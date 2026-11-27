@@ -88,7 +88,7 @@
   }
   const quote = (s) => `“${s}”`;
 
-  /** One field condition in words: "amount is about 22,000 (±10%)", "sender is one of “Gil” / “Maya”". */
+  /** One field condition in words: "amount is about 22,000 (±10%)", "sender is one of “Noa” / “Maya”". */
   function conditionWords(c) {
     if (!c) return "";
     const f = fieldWords(c.field);
@@ -555,7 +555,7 @@
     return `${n > 0 ? "+" : n < 0 ? "−" : ""}${s} ₪`;
   }
 
-  /** An event's data in a short line ("+21,800 ₪ · Robin", "WhatsApp · Gil: are you home?"). */
+  /** An event's data in a short line ("+21,800 ₪ · Robin", "WhatsApp · Noa: are you home?"). */
   function eventSummary(type, data) {
     const d = data || {};
     const t = String(type || "");

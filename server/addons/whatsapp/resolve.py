@@ -105,7 +105,7 @@ async def _resolve_name_with_llm(query: str, candidates: list[dict]) -> Optional
         "Instructions:\n"
         "1. Identify if one of the candidates is a clear match for the user's query.\n"
         "2. Keep in mind that Hebrew and English names match phonetically or by translation (e.g. 'ענבל' matches 'Inbal Cohen', 'דן' matches 'Dan', 'נוה' matches 'Nave', etc.).\n"
-        "3. Nicknames or partial name matches are allowed (e.g. 'Dan' matches 'Dan Haimov', 'Yaffa' matches 'יפה כהן').\n"
+        "3. Nicknames or partial name matches are allowed (e.g. 'Dan' matches 'Dan Levi', 'Yaffa' matches 'יפה כהן').\n"
         "4. If there is a single clear best match, output only the index number of that candidate. Example: 'Index: 3'.\n"
         "5. If there are multiple close matches and you are not absolutely sure which one is correct (ambiguous), output 'AMBIGUOUS: <index1>, <index2>, ...'. Example: 'AMBIGUOUS: 1, 4'.\n"
         "6. If there is absolutely no reasonable match, output 'NO_MATCH'.\n"
