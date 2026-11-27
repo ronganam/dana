@@ -20,7 +20,7 @@ phone's battery sensor first and labelled, each user's own entities only,
 none before the first read) and the compiler's catalog showing them;
 validation naming close matches for an entity id that is not one; the
 dry run's history; and a watch compiled from "let me know when my phone
-battery is under 50% and tell Gil" (a fake model) firing once per crossing
+battery is under 50% and tell Noa" (a fake model) firing once per crossing
 with its notify and agent actions. No network beyond localhost.
 """
 
@@ -404,7 +404,7 @@ BATTERY_SPEC = {
                             {"field": "old_state", "op": "gte", "value": "50"},
                             {"field": "new_state", "op": "lt", "value": "50"}]}],
     "on_match": [{"type": "notify", "text": "Your phone battery is under 50%"},
-                 {"type": "agent", "instructions": "Tell Gil on WhatsApp that my phone battery is low",
+                 {"type": "agent", "instructions": "Tell Noa on WhatsApp that my phone battery is low",
                   "autonomy": "act_and_tell"}]}
 
 
@@ -435,7 +435,7 @@ async def test_watch_end_to_end() -> None:
     COMPILE_CALLS.clear()
     COMPILE_REPLIES[:] = [json.dumps(wrong), json.dumps(BATTERY_SPEC)]
     with users.acting_as(BOB):
-        row, compiled = await service.create_from_text(BOB, "let me know when my phone battery is under 50% and tell Gil")
+        row, compiled = await service.create_from_text(BOB, "let me know when my phone battery is under 50% and tell Noa")
     sysmsg = COMPILE_CALLS[0][0]["content"]
     check("compiler: the catalog shows the known entity ids, the phone battery first and labelled",
           '"known_values": {"entity_id": ["sensor.phone_battery_level (Bob phone battery, battery, the user\'s phone '
@@ -465,8 +465,8 @@ async def test_watch_end_to_end() -> None:
           len(told) == 1 and "Your phone battery is under 50%" in told[0] and "Bob phone battery · 52 → 49" in told[0]
           and not [uid for uid, _ in SENT if uid != BOB.id], SENT)
     await until(lambda: AGENT_TEXTS)
-    check("end to end: the agent action got the instructions to tell Gil and the event",
-          AGENT_TEXTS and AGENT_TEXTS[0][0] == BOB.id and "Tell Gil" in AGENT_TEXTS[0][1]
+    check("end to end: the agent action got the instructions to tell Noa and the event",
+          AGENT_TEXTS and AGENT_TEXTS[0][0] == BOB.id and "Tell Noa" in AGENT_TEXTS[0][1]
           and "sensor.phone_battery_level" in AGENT_TEXTS[0][1], AGENT_TEXTS)
 
     await HA_A.push("sensor.phone_battery_level", "48")  # held by the throttle; below 50 already: no crossing
