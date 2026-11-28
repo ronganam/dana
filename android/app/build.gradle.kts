@@ -228,6 +228,8 @@ dependencies {
     // TV only: camera picture-in-picture plays go2rtc's RTSP restream.
     "tvImplementation"("androidx.media3:media3-exoplayer:1.11.1")
     "tvImplementation"("androidx.media3:media3-exoplayer-rtsp:1.11.1")
+    // TV only: the dashboard WebView resolves through LanDns via a local proxy (TvWebProxy).
+    "tvImplementation"("androidx.webkit:webkit:1.14.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")

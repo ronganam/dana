@@ -18,7 +18,37 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import io.github.ronganam.dana.ui.theme.DanaTheme
 import androidx.activity.OnBackPressedCallback
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -37,6 +67,11 @@ import kotlinx.coroutines.launch
  * row. It signs in like the kiosk: the device token at `POST /login` for the
  * session cookie. The remote's D-pad moves between the page's focusable
  * controls (or scrolls when there are none); Back returns to the home screen.
+ *
+ * The WebView goes through [TvWebProxy], so the server's name resolves like
+ * every other request of the app ([LanDns]) even when the router hides LAN
+ * answers. Until the page has loaded a loading screen covers it; when it can't
+ * load, an error screen says why, with Retry (it also retries by itself).
  */
 class TvDashboardActivity : ComponentActivity() {
     private val main = Handler(Looper.getMainLooper())
@@ -44,6 +79,9 @@ class TvDashboardActivity : ComponentActivity() {
     /** Whether the last load signed in with the token (then a login page is not met by signing in again). */
     private var lastLoadSignedIn = false
     private var reloadPending = false
+    private var root: FrameLayout? = null
+
+    private var status by mutableStateOf<Status>(Status.Loading)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,7 +94,17 @@ class TvDashboardActivity : ComponentActivity() {
             finish()
             return
         }
-        showWebView()
+        root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        setContentView(root)
+        root!!.addView(ComposeView(this).apply {
+            setContent { DanaTheme(darkTheme = true) { StatusOverlay(status, onRetry = ::retry, onBack = ::finish) } }
+        }, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        TvWebProxy.apply { if (!isFinishing && !isDestroyed) showWebView() }
+    }
+
+    private fun retry() {
+        status = Status.Loading
+        webView?.let { loadDashboard(it) } ?: showWebView()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -85,7 +133,8 @@ class TvDashboardActivity : ComponentActivity() {
     private fun showWebView() {
         val view = buildWebView()
         webView = view
-        setContentView(view)
+        // Under the status overlay; it shows once the page has loaded.
+        root?.addView(view, 0)
         view.requestFocus()
         loadWhenSized(view)
     }
@@ -108,26 +157,29 @@ class TvDashboardActivity : ComponentActivity() {
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (request.isForMainFrame) {
                     Log.w(TAG, "Dashboard failed to load: ${error.errorCode} ${error.description}")
-                    scheduleReload(view)
+                    fail(view, describe(error))
                 }
             }
 
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
                 if (request.isForMainFrame && response.statusCode >= 500) {
                     Log.w(TAG, "Dashboard HTTP ${response.statusCode}")
-                    scheduleReload(view)
+                    fail(view, "Dana answered with an error (HTTP ${response.statusCode}).")
                 }
             }
 
             override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
                 Log.w(TAG, "SSL error on ${error.url}: ${error.primaryError}")
                 handler.cancel()
-                scheduleReload(view)
+                fail(view, "The server's certificate wasn't accepted (error ${error.primaryError}).")
             }
 
             override fun onPageFinished(view: WebView, url: String) {
                 when (WebSignIn.landing(ServerConfig.load(this@TvDashboardActivity).url, url)) {
-                    WebSignIn.LoginLanding.NONE -> {}
+                    WebSignIn.LoginLanding.NONE -> if (status !is Status.Failed && url.contains("/dashboard")) {
+                        status = Status.Ready
+                        view.requestFocus()
+                    }
                     // The cookie went stale: sign in with the token again (once; then retry later).
                     WebSignIn.LoginLanding.SIGN_IN_AGAIN -> if (lastLoadSignedIn) scheduleReload(view) else {
                         CookieManager.getInstance().removeAllCookies { if (webView === view) loadDashboard(view) }
@@ -164,16 +216,30 @@ class TvDashboardActivity : ComponentActivity() {
         })
     }
 
+    /** Show why, keep the WebView behind it, and try again by itself in a while. */
+    private fun fail(view: WebView, why: String) {
+        status = Status.Failed(why)
+        scheduleReload(view)
+    }
+
+    private fun describe(error: WebResourceError): String = when (error.errorCode) {
+        WebViewClient.ERROR_HOST_LOOKUP -> "The TV couldn't find the Dana server's address (${ServerConfig.load(this).url})."
+        WebViewClient.ERROR_CONNECT, WebViewClient.ERROR_TIMEOUT -> "The Dana server didn't answer. Is it running and on this network?"
+        WebViewClient.ERROR_PROXY_AUTHENTICATION, WebViewClient.ERROR_UNKNOWN -> "The connection to Dana failed (${error.description})."
+        else -> "The dashboard couldn't load (${error.description})."
+    }
+
     private fun scheduleReload(view: WebView) {
         if (reloadPending) return
         reloadPending = true
         main.postDelayed({
             reloadPending = false
-            if (webView === view) loadDashboard(view)
+            if (webView === view && status is Status.Failed) retry()
         }, 15_000)
     }
 
     private fun loadDashboard(view: WebView) {
+        if (status !is Status.Ready) status = Status.Loading
         val (server, token) = ServerConfig.load(this)
         val load = WebSignIn.load(server, token, PATH, CookieManager.getInstance().getCookie(server))
         lastLoadSignedIn = load is WebSignIn.Load.Post
@@ -198,5 +264,39 @@ class TvDashboardActivity : ComponentActivity() {
 
         /** The dashboard page; a TV has its own brightness, so the page's scheduled night dimming is off. */
         const val PATH = "/dashboard?night=off"
+    }
+}
+
+/** Where the dashboard page is. */
+private sealed interface Status {
+    data object Loading : Status
+    data object Ready : Status
+    data class Failed(val why: String) : Status
+}
+
+/** What covers the WebView until the dashboard is up: a loading screen, or why it failed. */
+@androidx.compose.runtime.Composable
+private fun StatusOverlay(status: Status, onRetry: () -> Unit, onBack: () -> Unit) {
+    if (status == Status.Ready) return
+    val retry = remember { FocusRequester() }
+    if (status is Status.Failed) LaunchedEffect(status) { runCatching { retry.requestFocus() } }
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
+        Column(Modifier.widthIn(max = 520.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (status !is Status.Failed) {
+                CircularProgressIndicator(Modifier.size(40.dp), strokeWidth = 3.dp)
+                Text("Opening the dashboard…", style = TvType.value, color = MaterialTheme.colorScheme.onSurface)
+            } else {
+                Icon(Icons.Rounded.CloudOff, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.error)
+                Text("Can't open the dashboard", style = TvType.value, color = MaterialTheme.colorScheme.onSurface)
+                Text(status.why, style = TvType.body, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                Text("Trying again every 15 seconds.", style = TvType.small, color = MaterialTheme.colorScheme.outline)
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TvButton("Try again", primary = true, icon = Icons.Rounded.Refresh, focusRequester = retry, onClick = onRetry)
+                    TvButton("Back", onClick = onBack)
+                }
+            }
+        }
     }
 }

@@ -73,6 +73,12 @@ data class TvSettings(
      * the key service catches Home and replaces Google TV's home whenever it comes forward.
      */
     val homeOverride: Boolean,
+    /**
+     * Where go2rtc's RTSP restream listens, as `rtsp://host:port`, for cameras picked
+     * from Frigate's list; "" = worked out from the cameras already added, else from
+     * the server's Frigate address ([TvCameras.rtspBase]).
+     */
+    val rtspBase: String = "",
 )
 
 /**
@@ -139,6 +145,7 @@ object TvConfig {
         .put("pip_corner", s.pipCorner.name)
         .put("pip_scale", s.pipScale.toDouble())
         .put("home_override", s.homeOverride)
+        .put("rtsp_base", s.rtspBase)
 
     private fun decode(o: JSONObject, base: TvSettings): TvSettings {
         fun strings(name: String, fallback: List<String>) =
@@ -164,6 +171,7 @@ object TvConfig {
             pipCorner = runCatching { Corner.valueOf(o.getString("pip_corner")) }.getOrDefault(base.pipCorner),
             pipScale = o.optDouble("pip_scale", base.pipScale.toDouble()).toFloat().coerceIn(0.2f, 0.6f),
             homeOverride = o.optBoolean("home_override", true),
+            rtspBase = o.optString("rtsp_base", base.rtspBase),
         )
     }
 
