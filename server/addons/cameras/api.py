@@ -5,6 +5,7 @@ and HA camera snapshots (docs/dashboard.md; the Frigate logic is client.py).
   the caller's Home Assistant: need ``homeassistant`` too
 - ``POST /api/frigate/webrtc/{camera_name}`` — go2rtc SDP signaling
 - ``GET /api/frigate/events/{camera_name}``
+- ``GET /api/cameras`` — the Frigate cameras and their go2rtc RTSP streams (the TV's camera picker)
 - ``GET /api/frigate/event/{event_id}/preview.gif|clip.mp4``,
   ``GET /api/frigate/motion/{camera_name}/{start}/{end}/preview.gif|clip.mp4``
 
@@ -262,8 +263,20 @@ async def frigate_motion_clip_api(request: web.Request) -> web.Response:
         return web.json_response(e.body, status=e.status)
 
 
+async def cameras_api(request: web.Request) -> web.Response:
+    """GET /api/cameras — the caller's Frigate cameras with their go2rtc streams and
+    where the RTSP restream listens (``client.camera_list``): the TV's camera picker."""
+    conn = _cameras_conn(request)
+    try:
+        payload = await cameras_client.cameras(conn)
+    except cameras_client.FrigateError as e:
+        return web.json_response(e.body, status=e.status)
+    return web.json_response(payload, headers={"Cache-Control": "no-store"})
+
+
 def setup(app: web.Application) -> None:
     """Register the camera routes."""
+    app.router.add_get("/api/cameras", cameras_api)
     app.router.add_get("/api/camera/{entity_id}/proxy", ha_camera_proxy_api)
     app.router.add_get("/api/frigate/{camera_name}", frigate_camera_proxy_api)
     app.router.add_post("/api/frigate/webrtc/{camera_name}", frigate_webrtc_signaling_api)

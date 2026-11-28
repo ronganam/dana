@@ -308,6 +308,62 @@ async def motion_clip(conn: Connection, camera: str, start: int, end: int) -> by
 
 
 # ---------------------------------------------------------------------------
+# Camera list (the TV's camera picker)
+# ---------------------------------------------------------------------------
+
+def _pip_stream(name: str, streams: List[str]) -> str:
+    """The stream a small window should play: the camera's sub stream when go2rtc has one."""
+    for s in (f"{name}_sub", *[s for s in streams if "sub" in s.lower()], name):
+        if s in streams:
+            return s
+    return streams[0] if streams else name
+
+
+def camera_list(config: Dict[str, Any], frigate_url: str) -> Dict[str, Any]:
+    """What the TV's camera picker shows, from Frigate's ``/api/config``: each
+    camera with the go2rtc streams that belong to it (its ``live.streams`` and
+    the go2rtc streams named after it) and the one to play in a small window,
+    plus where go2rtc's RTSP restream listens (Frigate's host, go2rtc's port)."""
+    go2rtc = config.get("go2rtc") or {}
+    restreams = [str(s) for s in (go2rtc.get("streams") or {})]
+    cameras = []
+    for name, cam in (config.get("cameras") or {}).items():
+        if not isinstance(cam, dict) or cam.get("enabled") is False or not valid_camera(name):
+            continue
+        live = (cam.get("live") or {}).get("streams") or {}
+        streams = [str(v) for v in (live.values() if isinstance(live, dict) else [])]
+        streams += [s for s in restreams if (s == name or s.startswith(name + "_")) and s not in streams]
+        if not streams:
+            continue  # nothing go2rtc restreams: no RTSP for the TV to play
+        title = (cam.get("friendly_name") or name.replace("_", " ")).strip()
+        cameras.append({"name": name, "title": title[:1].upper() + title[1:],
+                        "streams": streams, "pip_stream": _pip_stream(name, streams)})
+    listen = str(((go2rtc.get("rtsp") or {}).get("listen")) or ":8554")
+    try:
+        port = int(listen.rsplit(":", 1)[-1])
+    except ValueError:
+        port = 8554
+    host = httpx.URL(frigate_url).host if frigate_url else ""
+    return {"rtsp_host": host, "rtsp_port": port, "cameras": cameras}
+
+
+async def cameras(conn: Connection) -> Dict[str, Any]:
+    """:func:`camera_list` for the connection's Frigate.
+
+    Raises:
+        FrigateError: Frigate unreachable (502) or not answering 200.
+    """
+    try:
+        async with httpx.AsyncClient() as client:
+            r = await client.get(_url(conn, "/api/config"), timeout=10.0)
+    except httpx.HTTPError as e:
+        raise FrigateError(502, {"error": f"could not reach Frigate ({type(e).__name__})"}) from None
+    if r.status_code != 200:
+        raise FrigateError(502, {"error": f"Frigate returned {r.status_code}"})
+    return camera_list(r.json(), base_url(conn))
+
+
+# ---------------------------------------------------------------------------
 # go2rtc WebRTC signaling
 # ---------------------------------------------------------------------------
 
