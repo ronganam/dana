@@ -135,6 +135,11 @@ class TvHomeActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         TvConfig.load(this)
         model = HomeModel(applicationContext, lifecycleScope)
+        // The screen survives the activity being recreated (the system can do that behind
+        // another app); without this, coming back from Android's settings landed on home.
+        savedInstanceState?.getString(STATE_SCREEN)?.let { name ->
+            Screen.entries.firstOrNull { it.name == name }?.takeIf { it != Screen.PAIR }?.let { screen = it }
+        }
         applyIntent(intent)
         if (!ServerConfig.load(this).isConfigured) showPairing()
 
@@ -172,6 +177,11 @@ class TvHomeActivity : ComponentActivity() {
         ensureMic()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_SCREEN, screen.name)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         applyIntent(intent)
@@ -190,6 +200,8 @@ class TvHomeActivity : ComponentActivity() {
             }
         }
         if (intent.getBooleanExtra("settings", false) && screen != Screen.PAIR) screen = Screen.SETTINGS
+        // The remote's Home button (caught by the key service): back to the top of home.
+        if (intent.getBooleanExtra(EXTRA_GO_HOME, false) && screen != Screen.PAIR) goHome()
         // adb: `--ez assistant true` opens Dana, as the Ask Dana button does.
         if (intent.getBooleanExtra("assistant", false)) askDana()
     }
@@ -266,5 +278,8 @@ class TvHomeActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "TvHomeActivity"
+        private const val STATE_SCREEN = "screen"
+        /** Set by [DanaKeyService] when Home is pressed: show the top of the home screen. */
+        const val EXTRA_GO_HOME = "go_home"
     }
 }

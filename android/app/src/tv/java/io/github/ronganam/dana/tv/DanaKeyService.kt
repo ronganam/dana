@@ -64,7 +64,8 @@ class DanaKeyService : AccessibilityService() {
         if (now - lastRedirectAt < 1500) return
         lastRedirectAt = now
         Log.i(TAG, "Google TV home came forward; opening Dana TV")
-        goHome()
+        // Back out of another app: Dana TV as it was (settings stay open), not its top.
+        goHome(top = false)
     }
 
     private var lastRedirectAt = 0L
@@ -151,10 +152,12 @@ class DanaKeyService : AccessibilityService() {
         }
     }
 
-    private fun goHome() {
+    /** Dana TV forward; [top] (the Home button) also returns it to the top of its home screen. */
+    private fun goHome(top: Boolean = true) {
         startActivity(
             Intent(this, TvHomeActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                .putExtra(TvHomeActivity.EXTRA_GO_HOME, top)
         )
     }
 

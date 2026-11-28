@@ -1,0 +1,232 @@
+package io.github.ronganam.dana.tv
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.ronganam.dana.ui.screens.MarkdownText
+import io.github.ronganam.dana.ui.theme.DanaFontFamily
+import io.github.ronganam.dana.ui.viewmodels.MainViewModel
+import io.github.ronganam.dana.wake.MicHub
+import kotlinx.coroutines.launch
+
+private val UserText = TextStyle(fontFamily = DanaFontFamily, fontSize = 19.sp, lineHeight = 25.sp)
+private val ReplyText = TextStyle(fontFamily = DanaFontFamily, fontSize = 18.sp, lineHeight = 26.sp)
+
+/**
+ * Dana over whatever is playing, made for the TV: one panel low on the screen
+ * with only the exchange in progress (what you said, Dana's answer, a question
+ * she asks back), so most of the picture stays visible. No scrim over the
+ * picture, only a soft shade behind the panel; nothing animates per frame
+ * except the listening ring, which is redrawn (not recomposed) with the mic level.
+ *
+ * Remote: OK talks again, Up / Down scroll a long answer, Back closes.
+ */
+@Composable
+fun TvAssistantOverlay(vm: MainViewModel, onListen: () -> Unit) {
+    val messages by vm.chatController.chatMessages.collectAsState()
+    val recording by vm.chatController.isRecording.collectAsState()
+    val streaming by vm.chatController.isStreaming.collectAsState()
+    val statusText by vm.chatController.chatStatusText.collectAsState()
+    val approval by vm.chatController.pendingApproval.collectAsState()
+    val selection by vm.chatController.selectionRequest.collectAsState()
+    val server by vm.serverStatus.collectAsState()
+
+    // The exchange in progress: the last thing said and everything after it.
+    val lastUser = messages.indexOfLast { it.isUser }
+    val said = messages.getOrNull(lastUser)?.takeIf { it.message.isNotBlank() }
+    val after = if (lastUser >= 0) messages.drop(lastUser + 1) else emptyList()
+    val reply = after.lastOrNull { !it.isUser && it.toolCall == null && it.message.isNotBlank() }
+    val tool = after.lastOrNull { it.toolCall != null }?.toolCall
+    val thinking = streaming && reply == null
+
+    val status = when {
+        recording -> "Listening"
+        server.isOffline -> "Can't reach Dana"
+        thinking && tool?.isRunning == true -> tool.toolSummary.ifBlank { "Working" }
+        streaming -> statusText.ifBlank { "Thinking" }
+        approval != null -> "Waiting for you"
+        else -> "Dana"
+    }
+
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    val body = remember { FocusRequester() }
+    val prompt = approval != null || selection != null
+    LaunchedEffect(prompt) { if (!prompt) runCatching { body.requestFocus() } }
+    // Follow a reply while it streams in.
+    LaunchedEffect(reply?.message?.length) { scroll.scrollTo(scroll.maxValue) }
+
+    Box(Modifier.fillMaxSize()) {
+        // A soft shade at the bottom so the panel reads over a bright picture.
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(260.dp)
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f)))))
+
+        Column(
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 28.dp).widthIn(max = 760.dp).fillMaxWidth(0.8f)
+                .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(24.dp))
+                .padding(horizontal = 24.dp, vertical = 18.dp)
+                .onKeyEvent { ev ->
+                    // OK anywhere the panel doesn't use it: talk again.
+                    if (ev.type == KeyEventType.KeyUp && (ev.key == Key.DirectionCenter || ev.key == Key.Enter) && !prompt) {
+                        onListen(); true
+                    } else false
+                },
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StatusOrb(recording = recording, thinking = thinking || streaming, offline = server.isOffline)
+                Spacer(Modifier.width(14.dp))
+                Text(status, style = TvType.name, color = MaterialTheme.colorScheme.onSurface, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text(if (prompt) "Back to close" else "OK to talk · Back to close", style = TvType.small,
+                    color = MaterialTheme.colorScheme.outline)
+            }
+
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 200.dp)
+                    .focusRequester(body).focusable()
+                    .onPreviewKeyEvent { ev ->
+                        if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when (ev.key) {
+                            Key.DirectionDown -> { scope.launch { scroll.animateScrollTo(scroll.value + 160) }; true }
+                            Key.DirectionUp -> { scope.launch { scroll.animateScrollTo(scroll.value - 160) }; true }
+                            else -> false
+                        }
+                    }
+                    .verticalScroll(scroll),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                when {
+                    said != null -> Directional(said.message) {
+                        Text("“${said.message}”", style = UserText, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    recording -> Text("Say something, like “turn off the living room lights”.", style = UserText,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (reply != null) Directional(reply.message) {
+                    MarkdownText(reply.message, color = MaterialTheme.colorScheme.onSurface, style = ReplyText)
+                }
+            }
+
+            approval?.let { a ->
+                ApprovalRow(a.toolName, tool?.toolSummary, onAnswer = { vm.chatController.approveAction(it) })
+            }
+            selection?.let { sel ->
+                SelectionRows(sel.prompt, sel.options.map { it.label }, multiple = sel.multiple,
+                    onPick = { vm.chatController.sendSelection(listOf(it)) },
+                    onCancel = { vm.chatController.cancelSelection() })
+            }
+        }
+    }
+}
+
+/** RTL for Hebrew text, LTR otherwise (per message, like the phone). */
+@Composable
+private fun Directional(text: String, content: @Composable () -> Unit) {
+    val rtl = remember(text) { text.any { it in '֐'..'׿' } }
+    CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) { content() }
+}
+
+/** Mic while listening (its ring follows the voice), a spinner while working. */
+@Composable
+private fun StatusOrb(recording: Boolean, thinking: Boolean, offline: Boolean) {
+    val cs = MaterialTheme.colorScheme
+    Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+        when {
+            offline -> Icon(Icons.Rounded.CloudOff, null, Modifier.size(24.dp), tint = cs.error)
+            recording -> {
+                val level = MicHub.level.collectAsState()
+                Box(
+                    Modifier.size(40.dp).drawBehind {
+                        // Read in the draw: the ring redraws with the voice, nothing recomposes.
+                        val v = (level.value.rms / 2500.0).toFloat().coerceIn(0f, 1f)
+                        drawCircle(cs.primary.copy(alpha = 0.28f), radius = size.minDimension / 2 * (0.72f + 0.28f * v))
+                    }.padding(6.dp).background(cs.primary, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) { Icon(Icons.Rounded.Mic, "Listening", Modifier.size(18.dp), tint = cs.onPrimary) }
+            }
+            thinking -> CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 2.5.dp)
+            else -> Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(24.dp), tint = cs.primary)
+        }
+    }
+}
+
+/** A tool that asks first: what it is, Allow / Don't allow (Allow has focus). */
+@Composable
+private fun ApprovalRow(toolName: String, summary: String?, onAnswer: (Boolean) -> Unit) {
+    val allow = remember { FocusRequester() }
+    LaunchedEffect(toolName) { runCatching { allow.requestFocus() } }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(summary?.ifBlank { null } ?: "Dana wants to use ${toolName.replace('_', ' ')}.", style = TvType.body,
+            color = MaterialTheme.colorScheme.onSurface)
+        ChipRow {
+            TvButton("Allow", primary = true, focusRequester = allow) { onAnswer(true) }
+            TvButton("Don't allow") { onAnswer(false) }
+        }
+    }
+}
+
+/** Dana asks to choose: the options as rows (the first has focus), then Cancel. */
+@Composable
+private fun SelectionRows(prompt: String, options: List<String>, multiple: Boolean, onPick: (Int) -> Unit, onCancel: () -> Unit) {
+    val first = remember { FocusRequester() }
+    LaunchedEffect(options) { runCatching { first.requestFocus() } }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (prompt.isNotBlank()) Text(prompt, style = TvType.body, color = MaterialTheme.colorScheme.onSurface)
+        options.take(6).forEachIndexed { i, label ->
+            TvRow(label, focusRequester = if (i == 0) first else null) { onPick(i) }
+        }
+        if (multiple) Text("Pick one here; say more to choose several.", style = TvType.small, color = MaterialTheme.colorScheme.outline)
+        TvButton("Cancel", onClick = onCancel)
+    }
+}

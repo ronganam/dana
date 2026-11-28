@@ -14,7 +14,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
 import io.github.ronganam.dana.data.network.ServerStatusMonitor
-import io.github.ronganam.dana.ui.components.FloatingAssistantOverlay
 import io.github.ronganam.dana.ui.theme.DanaTheme
 import io.github.ronganam.dana.ui.viewmodels.MainViewModel
 import io.github.ronganam.dana.wake.AssistantSession
@@ -23,7 +22,7 @@ import io.github.ronganam.dana.wake.OpenTimer
 import io.github.ronganam.dana.wake.WakeWordService
 
 /**
- * Dana over whatever is on the TV: a translucent activity in its own task
+ * Dana over whatever is on the TV ([TvAssistantOverlay]): a translucent activity in its own task
  * (so closing it returns to the app that was playing, not to the home
  * screen), opened by the wake-word service on "Hey Dana", by a remote-button
  * binding, or from the home screen. It is kept alive between conversations
@@ -57,12 +56,7 @@ class AssistantActivity : ComponentActivity() {
                             withFrameNanos { }
                             OpenTimer.mark("sheet first frame")
                         }
-                        FloatingAssistantOverlay(
-                            viewModel = vm,
-                            onMoveToApp = null,
-                            onDismiss = { session.close() },
-                            onMinimizeOverride = { session.close() }
-                        )
+                        TvAssistantOverlay(vm, onListen = { session.open(null) })
                     }
                 }
             }
