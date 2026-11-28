@@ -83,6 +83,7 @@ class FakeFrigate:
         r.add_get("/api/{camera}/start/{s}/end/{e}/preview.gif", self.media)
         r.add_get("/api/{camera}/start/{s}/end/{e}/clip.mp4", self.media)
         r.add_post("/api/go2rtc/webrtc", self.webrtc)
+        r.add_get("/api/config", self.config)
         r.add_route("*", "/{tail:.*}", self.other)
         self.server = TestServer(app)
 
@@ -117,6 +118,18 @@ class FakeFrigate:
         offer = await request.read()
         return web.Response(status=201, body=b"answer from " + self.name.encode() + b" to " + offer,
                             content_type="application/sdp")
+
+    async def config(self, request):
+        self._log(request)
+        return web.json_response({
+            "go2rtc": {"streams": {self.camera: [], f"{self.camera}_sub": [], "doorbell": []}},
+            "cameras": {
+                self.camera: {"enabled": True, "live": {"streams": {"Main": self.camera}}},
+                "doorbell": {"friendly_name": "front door", "live": {}},
+                "attic": {"live": {}},  # nothing go2rtc restreams: left out
+                "old": {"enabled": False, "live": {"streams": {"Main": "old"}}},
+            },
+        })
 
     async def other(self, request):
         self._log(request)
@@ -197,6 +210,7 @@ def build_app() -> web.Application:
     app = web.Application()
     setup_auth(app)
     r = app.router
+    r.add_get("/api/cameras", cameras_api.cameras_api)
     r.add_get("/api/camera/{entity_id}/proxy", cameras_api.ha_camera_proxy_api)
     r.add_get("/api/frigate/{camera_name}", cameras_api.frigate_camera_proxy_api)
     r.add_post("/api/frigate/webrtc/{camera_name}", cameras_api.frigate_webrtc_signaling_api)
@@ -216,6 +230,7 @@ CAMERA_ROUTES = [
     ("GET", f"/api/frigate/motion/yard/{MOTION_S0}/{MOTION_S0 + 60}/preview.gif"),
     ("GET", f"/api/frigate/motion/yard/{MOTION_S0}/{MOTION_S0 + 60}/clip.mp4"),
     ("POST", "/api/frigate/webrtc/yard"),
+    ("GET", "/api/cameras"),
 ]
 HA_ROUTES = [("GET", "/api/camera/camera.porch/proxy"), ("GET", "/api/frigate/porch")]
 
@@ -229,6 +244,18 @@ async def test_endpoints() -> None:
             r = await http.request(method, path, headers=AUTH[user.id], **kw)
             body = await r.read()
             return r.status, body, r.headers
+
+        # Camera list (the TV's picker): the caller's own Frigate, streams per camera.
+        status, body, _ = await call(BOB, "GET", "/api/cameras")
+        p = json.loads(body)
+        host = FR_B.url.split("//", 1)[1].split(":")[0]
+        check("camera list: the caller's Frigate cameras with their go2rtc streams, sub stream for PiP",
+              status == 200 and p == {"rtsp_host": host, "rtsp_port": 8554, "cameras": [
+                  {"name": "porch", "title": "Porch", "streams": ["porch", "porch_sub"], "pip_stream": "porch_sub"},
+                  {"name": "doorbell", "title": "Front door", "streams": ["doorbell"], "pip_stream": "doorbell"},
+              ]}, (status, p))
+        check("camera list: only Frigate B's config was read", FR_B.calls() == [("GET", "/api/config", {})]
+              and not FR_A.calls())
 
         # Events rail: the admin's payload exactly as before, from Frigate A only.
         status, body, headers = await call(ADMIN, "GET", "/api/frigate/events/yard?limit=6")
@@ -315,10 +342,10 @@ async def test_endpoints() -> None:
         # No addon: every camera route refused, nothing reaches any Frigate.
         for method, path in CAMERA_ROUTES:
             status, body, _ = await call(CARL, method, path, data=b"offer")
-            check(f"no addon: {method} {path.split('/')[3]}/… → 403 not_connected",
+            check(f"no addon: {method} {path} → 403 not_connected",
                   status == 403 and json.loads(body) == not_connected("cameras"), (path, status, body))
             status, body, _ = await call(ERIN, method, path, data=b"offer")
-            check(f"Home Assistant only: {method} {path.split('/')[3]}/… → 403 not_connected cameras",
+            check(f"Home Assistant only: {method} {path} → 403 not_connected cameras",
                   status == 403 and json.loads(body) == not_connected("cameras"), (path, status, body))
         status, body, _ = await call(CARL, "GET", "/api/frigate/events/bad!name")
         check("no addon: refused before anything else (even a bad camera name)", status == 403)
