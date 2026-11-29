@@ -347,12 +347,38 @@ def camera_list(config: Dict[str, Any], frigate_url: str) -> Dict[str, Any]:
     return {"rtsp_host": host, "rtsp_port": port, "cameras": cameras}
 
 
+CAMERAS_TTL_SECONDS = 120
+_cameras_cache: Dict[Signature, Tuple[float, Dict[str, Any]]] = {}
+
+
 async def cameras(conn: Connection) -> Dict[str, Any]:
-    """:func:`camera_list` for the connection's Frigate.
+    """:func:`camera_list` for the connection's Frigate (read again after
+    :data:`CAMERAS_TTL_SECONDS`).
 
     Raises:
         FrigateError: Frigate unreachable (502) or not answering 200.
     """
+    key = signature(conn)
+    hit = _cameras_cache.get(key)
+    if hit and time.monotonic() - hit[0] < CAMERAS_TTL_SECONDS:
+        return hit[1]
+    found = await _read_cameras(conn)
+    _cameras_cache[key] = (time.monotonic(), found)
+    return found
+
+
+def find_camera(found: Dict[str, Any], wanted: str) -> Optional[Dict[str, Any]]:
+    """The camera of :func:`cameras` that ``wanted`` names (its name, a stream of
+    it or its title, any case; empty: the first), or None."""
+    cams = found.get("cameras") or []
+    w = (wanted or "").strip().lower()
+    if not w:
+        return cams[0] if cams else None
+    return next((c for c in cams if w == c["name"].lower() or w == c["title"].lower()
+                 or w in (s.lower() for s in c["streams"])), None)
+
+
+async def _read_cameras(conn: Connection) -> Dict[str, Any]:
     try:
         async with httpx.AsyncClient() as client:
             r = await client.get(_url(conn, "/api/config"), timeout=10.0)

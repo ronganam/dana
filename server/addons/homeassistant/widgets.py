@@ -43,6 +43,34 @@ async def _states(user: User) -> Dict[str, Dict[str, Any]]:
     return {s["entity_id"]: s for s in await client.cached_states(conn) if s.get("entity_id")}
 
 
+def _picks(states: Dict[str, Dict[str, Any]], keep) -> List[Dict[str, str]]:
+    """The entities ``keep(entity_id, state)`` accepts as ``{value, label}``, by name."""
+    found = [{"value": eid, "label": _name(s)} for eid, s in states.items() if keep(eid, s)]
+    return sorted(found, key=lambda c: c["label"].lower())
+
+
+async def climate_choices(user: User) -> List[Dict[str, str]]:
+    return _picks(await _states(user), lambda eid, s: eid.startswith("climate."))
+
+
+async def light_choices(user: User) -> List[Dict[str, str]]:
+    return _picks(await _states(user), lambda eid, s: eid.startswith("light."))
+
+
+# Domains worth showing on a dashboard (not automations' internals, zones, people's trackers…).
+SHOWN = TOGGLES + ("sensor", "binary_sensor", "climate", "cover", "lock", "media_player", "input_number",
+                   "input_select", "scene", "script", "vacuum", "water_heater", "weather")
+
+
+async def entity_choices(user: User) -> List[Dict[str, str]]:
+    return _picks(await _states(user), lambda eid, s: eid.split(".", 1)[0] in SHOWN and eid.split(".", 1)[0] != "automation")
+
+
+async def battery_choices(user: User) -> List[Dict[str, str]]:
+    return _picks(await _states(user), lambda eid, s: eid.startswith("sensor.") and (
+        (s.get("attributes") or {}).get("device_class") == "battery"))
+
+
 def _entities_field(label: str, help_text: str, placeholder: str) -> Field:
     return Field("entities", label, default="", required=False, label=label, help=help_text, placeholder=placeholder)
 
@@ -52,6 +80,7 @@ def _entities_field(label: str, help_text: str, placeholder: str) -> Field:
               settings=(Field("entity", "The climate device (an AC or a thermostat)", default="", required=False,
                               label="Climate device", help="Its entity id; empty: the first climate device.",
                               placeholder="climate.bedroom"),),
+              choices={"entity": climate_choices},
               description="An AC or thermostat: the temperature, the target and its modes, with controls")
 async def climate_widget(user: User, ctx: WidgetContext) -> Dict[str, Any]:
     """The climate device's state (``entity_id``, ``name``, ``mode``, ``modes``,
@@ -76,6 +105,7 @@ async def climate_widget(user: User, ctx: WidgetContext) -> Dict[str, Any]:
               sizes=("medium", "small", "large"),
               settings=(_entities_field("Lights", "Their entity ids, separated by commas; empty: every light.",
                                         "light.kitchen, light.hall"),),
+              choices={"entities": light_choices}, multiple=("entities",),
               description="Lights, on or off, with a tap to switch each")
 async def lights_widget(user: User, ctx: WidgetContext) -> Dict[str, Any]:
     """``lights``: ``{entity_id, name, on, brightness}`` (brightness 0-100 or None)."""
@@ -97,6 +127,7 @@ async def lights_widget(user: User, ctx: WidgetContext) -> Dict[str, Any]:
               sizes=("small", "medium", "large"),
               settings=(_entities_field("Entities", "Their entity ids, separated by commas.",
                                         "sensor.outside_temperature, switch.boiler"),),
+              choices={"entities": entity_choices}, multiple=("entities",),
               description="The entities you choose: their state, with a tap to switch the ones that switch")
 async def entities_widget(user: User, ctx: WidgetContext) -> Dict[str, Any]:
     """``entities``: ``{entity_id, name, state, unit, toggles}`` of the chosen ones (missing ones left out)."""
@@ -118,6 +149,7 @@ async def entities_widget(user: User, ctx: WidgetContext) -> Dict[str, Any]:
                               help="Their entity ids, separated by commas; empty: your phone's battery sensor "
                                    "(Home Assistant settings).",
                               placeholder="sensor.phone_battery_level, sensor.watch_battery_level"),),
+              choices={"sensors": battery_choices}, multiple=("sensors",),
               description="Battery levels of your phone, watch or other devices")
 async def batteries_widget(user: User, ctx: WidgetContext) -> Dict[str, Any]:
     """``batteries``: ``{entity_id, name, level}`` (level 0-100 or None when unknown)."""
