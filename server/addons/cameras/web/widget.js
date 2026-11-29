@@ -79,6 +79,16 @@
       video.requestVideoFrameCallback(loop);
     }
     video.addEventListener("playing", () => { lastVideoTime = video.currentTime; alive(); });
+    // Fill the frame when that crops little (at most a fifth of the picture), else show it whole.
+    const fit = () => {
+      if (!video.videoWidth || !viewport.offsetHeight) return;
+      const box = viewport.offsetWidth / viewport.offsetHeight, pic = video.videoWidth / video.videoHeight;
+      video.style.objectFit = Math.min(box, pic) / Math.max(box, pic) >= 0.8 ? "cover" : "contain";
+    };
+    video.addEventListener("loadedmetadata", fit);
+    video.addEventListener("resize", fit);
+    const fitObserver = window.ResizeObserver ? new ResizeObserver(fit) : null;
+    if (fitObserver) fitObserver.observe(viewport);
 
     function scheduleReconnect(delay) {
       if (reconnectTimer || stopped) return;
@@ -252,6 +262,7 @@
         stopped = true;
         gen++;
         clearInterval(timer);
+        if (fitObserver) fitObserver.disconnect();
         if (reconnectTimer) clearTimeout(reconnectTimer);
         if (pc) { try { pc.close(); } catch (_) { /* closed */ } }
         if (resize) resize.disconnect();
@@ -369,6 +380,11 @@
         + (rail ? `<aside class="cw-events" aria-label="Recent camera events"><div class="cw-events-list"></div></aside>` : "");
       el._live = livePicture(el.querySelector(".cw-viewport"), d.camera, d.webrtc);
       el._rail = rail ? eventsRail(el.querySelector(".cw-events"), api) : null;
+      // A tall widget (a TV's large cell) puts the events under the picture instead of beside it.
+      if (rail && window.ResizeObserver) {
+        el._shape = new ResizeObserver(() => el.classList.toggle("cw-tall", el.clientHeight > el.clientWidth * 0.8));
+        el._shape.observe(el);
+      }
       if (el._rail) el._rail.show(d);
     },
     update(el, w, api) {
@@ -383,7 +399,8 @@
     unmount(el) {
       if (el._live) el._live.stop();
       if (el._rail) el._rail.stop();
-      el._live = el._rail = null;
+      if (el._shape) el._shape.disconnect();
+      el._live = el._rail = el._shape = null;
     },
   });
 })();
