@@ -43,6 +43,9 @@
     return out;
   }
 
+  /** The values of a setting that takes several, stored separated by commas. */
+  const splitValues = (text) => [...new Set(String(text || "").split(/[,\s]+/).filter(Boolean))];
+
   const remove = (list, index) => list.filter((_, i) => i !== index);
   const add = (list, info) => [...list, fresh(info)];
   const withSize = (list, index, size) => list.map((w, i) => (i === index ? { ...w, size } : w));
@@ -81,7 +84,7 @@
   const sizeLabel = (s) => SIZE_LABELS[s] || s;
 
   const core = { entry, fresh, move, remove, add, withSize, withSetting, presetList, isPreset, saveBody, infoOf,
-                 addable, sizeLabel };
+                 addable, sizeLabel, splitValues };
   (typeof window !== "undefined" ? window : globalThis).DanaDashboardEditorCore = core;
   if (typeof document === "undefined") return;
 
@@ -120,13 +123,34 @@
     }
     let open_ = -1;   // the widget whose settings are shown
 
+    /** A setting's input: its choices when it lists them (a select, or a checklist for several), else a text box. */
+    function settingInput(f, w, i) {
+      const id = `dde-s-${i}-${esc(f.name)}`, value = String(w.settings[f.name] ?? "");
+      const attrs = `data-setting="${esc(f.name)}" data-i="${i}"`;
+      if (Array.isArray(f.choices) && f.multiple) {
+        const picked = splitValues(value);
+        const known = new Set(f.choices.map((c) => c.value));
+        const all = [...f.choices, ...picked.filter((v) => !known.has(v)).map((v) => ({ value: v, label: `${v} (not found)` }))];
+        return `<div class="dde-checks" id="${id}" ${attrs} data-multiple="1">${all.map((c) => `<label class="dde-check">
+          <input type="checkbox" value="${esc(c.value)}"${picked.includes(c.value) ? " checked" : ""}> ${esc(c.label)}</label>`).join("")
+          || `<span class="dde-help">Nothing to choose from.</span>`}</div>`;
+      }
+      if (Array.isArray(f.choices)) {
+        const missing = value && !f.choices.some((c) => c.value === value);
+        return `<select class="settings-input" id="${id}" ${attrs}>
+          <option value=""${value ? "" : " selected"}>Automatic</option>
+          ${missing ? `<option value="${esc(value)}" selected>${esc(value)} (not found)</option>` : ""}
+          ${f.choices.map((c) => `<option value="${esc(c.value)}"${c.value === value ? " selected" : ""}>${esc(c.label)}</option>`).join("")}</select>`;
+      }
+      return `<input class="settings-input" id="${id}" ${attrs} maxlength="300" value="${esc(value)}" placeholder="${esc(f.placeholder || "")}">`;
+    }
+
     function settingsFields(w, i, info) {
       if (!info || !(info.settings || []).length) return "";
       return `<div class="dde-settings">${info.settings.map((f) => `
         <label class="settings-label" for="dde-s-${i}-${esc(f.name)}">${esc(f.label || f.name)}</label>
-        <input class="settings-input" id="dde-s-${i}-${esc(f.name)}" data-setting="${esc(f.name)}" data-i="${i}"
-          maxlength="300" value="${esc(w.settings[f.name] ?? "")}" placeholder="${esc(f.placeholder || "")}">
-        ${f.help ? `<span class="dde-help">${esc(f.help)}</span>` : ""}`).join("")}</div>`;
+        ${settingInput(f, w, i)}
+        ${f.help && !Array.isArray(f.choices) ? `<span class="dde-help">${esc(f.help)}</span>` : ""}`).join("")}</div>`;
     }
 
     function draw() {
@@ -187,6 +211,13 @@
       const t = e.target;
       if (t.id === "dde-preset") { preset = t.value; list = presetList(catalog.presets, preset, catalog.widgets); open_ = -1; draw(); }
       else if (t.dataset.size !== undefined) { list = withSize(list, Number(t.dataset.size), t.value); state(); }
+      else if (t.tagName === "SELECT" && t.dataset.setting) { list = withSetting(list, Number(t.dataset.i), t.dataset.setting, t.value); state(); }
+      else if (t.type === "checkbox") {
+        const box = t.closest("[data-multiple]");
+        const values = [...box.querySelectorAll("input:checked")].map((c) => c.value);
+        list = withSetting(list, Number(box.dataset.i), box.dataset.setting, values.join(", "));
+        state();
+      }
     });
     body.addEventListener("input", (e) => {
       const t = e.target;

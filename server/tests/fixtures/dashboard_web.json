@@ -18,9 +18,9 @@
      "data": {
       "weather": {
        "condition": "sunny",
-       "high": 20,
-       "low": 10,
-       "rain_chance": 5,
+       "high": 30,
+       "low": 18,
+       "rain_chance": 0,
        "temperature": 27,
        "unit": "°C"
       }
@@ -53,7 +53,7 @@
       "briefing": null,
       "due": [
        {
-        "due_date": "2026-11-22",
+        "due_date": "2026-11-29",
         "id": "task-1",
         "overdue": false,
         "priority": "medium",
@@ -288,7 +288,7 @@
    "widgets": [
     {
      "addon": "essentials",
-     "description": "The time and date in large type, with the weather when one of your add-ons gives it",
+     "description": "The time and date in large type, with the weather at your Home zone",
      "icon": "clock",
      "key": "clock",
      "refresh": 900,
@@ -350,9 +350,20 @@
      "refresh": 30,
      "settings": [
       {
+       "choices": [
+        {
+         "label": "Bedroom AC",
+         "value": "climate.bedroom"
+        },
+        {
+         "label": "Office AC",
+         "value": "climate.office"
+        }
+       ],
        "default": "",
        "help": "Its entity id; empty: the first climate device.",
        "label": "Climate device",
+       "multiple": false,
        "name": "entity",
        "placeholder": "climate.bedroom"
       }
@@ -371,9 +382,20 @@
      "refresh": 30,
      "settings": [
       {
+       "choices": [
+        {
+         "label": "Hall",
+         "value": "light.hall"
+        },
+        {
+         "label": "Kitchen",
+         "value": "light.kitchen"
+        }
+       ],
        "default": "",
        "help": "Their entity ids, separated by commas; empty: every light.",
        "label": "Lights",
+       "multiple": true,
        "name": "entities",
        "placeholder": "light.kitchen, light.hall"
       }
@@ -393,9 +415,36 @@
      "refresh": 30,
      "settings": [
       {
+       "choices": [
+        {
+         "label": "Bedroom AC",
+         "value": "climate.bedroom"
+        },
+        {
+         "label": "Hall",
+         "value": "light.hall"
+        },
+        {
+         "label": "Kitchen",
+         "value": "light.kitchen"
+        },
+        {
+         "label": "Office AC",
+         "value": "climate.office"
+        },
+        {
+         "label": "Robin's phone battery",
+         "value": "sensor.robin_phone_battery"
+        },
+        {
+         "label": "Robin's watch battery",
+         "value": "sensor.robin_watch_battery"
+        }
+       ],
        "default": "",
        "help": "Their entity ids, separated by commas.",
        "label": "Entities",
+       "multiple": true,
        "name": "entities",
        "placeholder": "sensor.outside_temperature, switch.boiler"
       }
@@ -415,9 +464,11 @@
      "refresh": 60,
      "settings": [
       {
+       "choices": [],
        "default": "",
        "help": "Their entity ids, separated by commas; empty: your phone's battery sensor (Home Assistant settings).",
        "label": "Battery sensors",
+       "multiple": true,
        "name": "sensors",
        "placeholder": "sensor.phone_battery_level, sensor.watch_battery_level"
       }

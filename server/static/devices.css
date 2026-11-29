@@ -71,6 +71,9 @@
 .dde-line .icon-btn.active { background: var(--accent-tint); color: var(--accent-text); }
 .dde-line .icon-btn:disabled { opacity: .35; cursor: default; }
 .dde-settings { display: flex; flex-direction: column; gap: 6px; padding: 10px 0 4px 42px; }
+.dde-checks { display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow-y: auto;
+              padding: 6px 10px; border: 1px solid var(--hairline); border-radius: var(--radius-md, 4px); }
+.dde-check { display: flex; align-items: center; gap: 8px; font-size: 14px; padding: 3px 0; cursor: pointer; }
 .dde-add { display: flex; gap: 8px; }
 .dde-add select { flex: 1; min-width: 0; }
 @media (max-width: 560px) {

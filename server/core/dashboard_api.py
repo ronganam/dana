@@ -92,7 +92,7 @@ async def catalog_api(request: web.Request) -> web.Response:
         return device
     owner = users.get(device.user_id)
     return web.json_response({"presets": dashboard.presets_payload(),
-                              "widgets": dashboard.catalog(owner) if owner is not None else [],
+                              "widgets": await dashboard.catalog(owner) if owner is not None else [],
                               "sizes": list(WIDGET_SIZES),
                               "default_preset": dashboard.default_preset(device)})
 
