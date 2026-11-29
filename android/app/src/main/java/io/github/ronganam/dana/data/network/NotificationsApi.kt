@@ -207,6 +207,18 @@ class NotificationsApi(private val http: ApiClient) {
         return actResult(json, if (n == 1) "Cleared 1" else "Cleared $n")
     }
 
+    /**
+     * The user's own sorting: move [ids] to [bucket] (needs_you | normal | dismiss),
+     * kept through later rule changes. Answers the server's wording and an undo id.
+     */
+    suspend fun move(ids: List<String>, bucket: String): ActResult {
+        val payload = buildJsonObject {
+            putJsonArray("ids") { ids.forEach { add(JsonPrimitive(it)) } }
+            put("bucket", bucket)
+        }
+        return actResult(http.post("/api/notifications/bucket", payload, "Couldn't move"), "Moved")
+    }
+
     /** The user saw these on the alert screen: the server stops re-nudging. */
     suspend fun markSeen(ids: List<String>) {
         val body = buildJsonObject { putJsonArray("ids") { ids.forEach { add(JsonPrimitive(it)) } } }

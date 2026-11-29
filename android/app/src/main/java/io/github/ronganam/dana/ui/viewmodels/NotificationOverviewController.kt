@@ -11,6 +11,7 @@ import io.github.ronganam.dana.data.network.ApiService
 import io.github.ronganam.dana.data.notifications.DanaNotificationListener
 import io.github.ronganam.dana.data.notifications.NotificationSettings
 import io.github.ronganam.dana.data.notifications.NotificationSyncWorker
+import io.github.ronganam.dana.data.notifications.Snoozer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -66,6 +67,30 @@ class NotificationOverviewController(
     /** Notification access on this phone (without it nothing new arrives). */
     val accessGranted: StateFlow<Boolean> = _accessGranted.asStateFlow()
 
+    private val _boardItems = MutableStateFlow<List<PhoneNotification>?>(null)
+    /** Every active notification, for the board (null until the first load). */
+    val boardItems: StateFlow<List<PhoneNotification>?> = _boardItems.asStateFlow()
+
+    private val _boardState = MutableStateFlow(BoardState())
+    /** The board's changes the server hasn't confirmed yet ([BoardModel]). */
+    val boardState: StateFlow<BoardState> = _boardState.asStateFlow()
+
+    private val _boardSelection = MutableStateFlow<Set<String>>(emptySet())
+    /** Selected cards (ids); selecting while not empty. Kept here so a fold doesn't lose it. */
+    val boardSelection: StateFlow<Set<String>> = _boardSelection.asStateFlow()
+
+    private val _boardTab = MutableStateFlow(BoardColumn.NEEDS_YOU)
+    /** The column shown when the board shows one at a time. */
+    val boardTab: StateFlow<BoardColumn> = _boardTab.asStateFlow()
+
+    /** The board is on screen: every fetch also loads it. */
+    @Volatile var boardWanted: Boolean = false
+        set(value) {
+            val was = field
+            field = value
+            if (value && !was) fetchBoard()
+        }
+
     private var pollJob: Job? = null
     private var recheck: Job? = null
 
@@ -90,6 +115,7 @@ class NotificationOverviewController(
                 _loading.value = false
             }
         }
+        if (boardWanted) fetchBoard()
     }
 
     /** Push what the phone has (sync), then fetch. */
@@ -262,6 +288,127 @@ class NotificationOverviewController(
     private fun cancelAlert(notificationId: String) {
         (appContext.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager)
             .cancel("alert:$notificationId".hashCode())
+    }
+
+    // --- Board -----------------------------------------------------------------------------
+
+    fun fetchBoard() {
+        ctx.scope.launch {
+            val page = ctx.load("NotificationBoard") { ctx.api.notifications.list(status = "active", limit = 500) } ?: return@launch
+            val items = page.first
+            _boardState.value = BoardModel.reconcile(_boardState.value, items)
+            _boardItems.value = items
+            _boardSelection.value = BoardModel.prune(_boardSelection.value, BoardModel.columns(items, _boardState.value))
+        }
+    }
+
+    fun boardSelect(id: String) { _boardSelection.value = BoardModel.toggle(_boardSelection.value, id) }
+    fun boardSelectAll(ids: List<String>) { _boardSelection.value = BoardModel.selectAll(_boardSelection.value, ids) }
+    fun boardClearSelection() { _boardSelection.value = emptySet() }
+    fun boardShowTab(column: BoardColumn) { _boardTab.value = column }
+
+    private fun leaveSelection(ids: Collection<String>) {
+        _boardSelection.value = _boardSelection.value - ids.toSet()
+    }
+
+    /** Clear [list] from the board: gone at once, back if the server refuses; Undo restores in Dana. */
+    fun boardClear(list: List<PhoneNotification>) {
+        if (list.isEmpty()) return
+        val ids = list.map { it.id }
+        _boardState.value = BoardModel.hide(_boardState.value, ids)
+        leaveSelection(ids)
+        dropAllLocally(list)
+        ctx.scope.launch {
+            try {
+                val r = ctx.api.notifications.clear(ids = ids)
+                DanaNotificationListener.cancel(r.cancelKeys)
+                ids.forEach(::cancelAlert)
+                val text = BoardModel.countText("Cleared", ids.size)
+                val undoId = r.undoId
+                if (undoId != null) ctx.messages.postUndoable(text, onUndo = {
+                    _boardState.value = BoardModel.show(_boardState.value, ids)
+                    undo(undoId)
+                }) else ctx.messages.post(text)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _boardState.value = BoardModel.show(_boardState.value, ids)
+                ctx.messages.post("Couldn't clear: ${ctx.texts.reason(e)}")
+            }
+            afterBoardChange()
+        }
+    }
+
+    /** Snooze [list] until [untilMillis] (server, then Android's own snooze); Undo wakes them. */
+    fun boardSnooze(list: List<PhoneNotification>, untilMillis: Long) {
+        if (list.isEmpty()) return
+        val ids = list.map { it.id }
+        _boardState.value = BoardModel.hide(_boardState.value, ids)
+        leaveSelection(ids)
+        dropAllLocally(list)
+        ctx.scope.launch {
+            try {
+                Snoozer.snooze(appContext, ctx.api, list.map { Snoozer.Target(it.id, it.key, it.appName, it.title) }, untilMillis)
+                val text = BoardModel.countText("Snoozed", ids.size, " · back " + Snoozer.untilLabel(untilMillis).removePrefix("until "))
+                ctx.messages.postUndoable(text, onUndo = {
+                    _boardState.value = BoardModel.show(_boardState.value, ids)
+                    ctx.scope.launch {
+                        try {
+                            Snoozer.wake(appContext, ctx.api, ids, list.mapNotNull { it.key })
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            ctx.messages.post("Couldn't undo: ${ctx.texts.reason(e)}")
+                        }
+                        afterBoardChange()
+                    }
+                })
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _boardState.value = BoardModel.show(_boardState.value, ids)
+                ctx.messages.post("Couldn't snooze: ${ctx.texts.reason(e)}")
+            }
+            afterBoardChange()
+        }
+    }
+
+    /** Move [list] to [column] by hand (`POST /api/notifications/bucket`), at once; Undo puts them back. */
+    fun boardMove(list: List<PhoneNotification>, column: BoardColumn) {
+        val moving = list.filter { it.bucket != column.bucket || _boardState.value.moved[it.id] != null }
+        if (moving.isEmpty()) return
+        val ids = moving.map { it.id }
+        _boardState.value = BoardModel.move(_boardState.value, ids, column.bucket)
+        leaveSelection(ids)
+        ctx.scope.launch {
+            try {
+                val r = ctx.api.notifications.move(ids, column.bucket)
+                val text = r.message.takeIf { it.isNotBlank() && it != "Moved" } ?: BoardModel.countText("Moved", ids.size, " to ${column.title}")
+                val undoId = r.undoId
+                if (undoId != null) ctx.messages.postUndoable(text, onUndo = {
+                    _boardState.value = BoardModel.unmove(_boardState.value, ids)
+                    undo(undoId)
+                }) else ctx.messages.post(text)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _boardState.value = BoardModel.unmove(_boardState.value, ids)
+                ctx.messages.post("Couldn't move: ${ctx.texts.reason(e)}")
+            }
+            afterBoardChange()
+        }
+    }
+
+    private fun dropAllLocally(list: List<PhoneNotification>) {
+        list.forEach { n -> _overview.value = _overview.value?.let { OverviewMath.withoutOne(it, n) } }
+        val ids = list.mapTo(mutableSetOf()) { it.id }
+        _appItems.value = _appItems.value.mapValues { (_, l) -> l.filterNot { it.id in ids } }
+    }
+
+    private fun afterBoardChange() {
+        onChanged()
+        fetch()   // the board too, while it is on screen
+        refetchOpenApps()
     }
 
     // --- Rules -----------------------------------------------------------------------------

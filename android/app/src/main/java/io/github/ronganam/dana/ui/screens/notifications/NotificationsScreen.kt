@@ -79,6 +79,7 @@ internal fun summaryPoint(raw: String): Pair<String, Boolean> =
 class NotificationsActions(
     val refresh: () -> Unit,
     val openApp: (OverviewApp) -> Unit,
+    val openBoard: () -> Unit,
     val clearNoise: () -> Unit,
     val clearApp: (OverviewApp) -> Unit,
     val answer: (RuleSuggestion, Boolean) -> Unit,
@@ -103,6 +104,7 @@ class NotificationsActions(
 fun NotificationsListPane(
     overview: NotificationsOverview?,
     selected: String?,
+    boardOpen: Boolean,
     wide: Boolean,
     loading: Boolean,
     failed: Boolean,
@@ -148,6 +150,7 @@ fun NotificationsListPane(
                         modifier = Modifier.padding(horizontal = GUTTER, vertical = 16.dp))
                 }
                 else -> {
+                    item(key = "board") { BoardRow(overview, selected = wide && boardOpen, onOpen = actions.openBoard) }
                     item(key = "apps_head") {
                         Row(Modifier.fillMaxWidth().padding(horizontal = GUTTER).padding(top = 22.dp, bottom = 8.dp)) {
                             MetaLabel("By app", modifier = Modifier.weight(1f))
@@ -259,6 +262,37 @@ fun AppTile(pkg: String, name: String, size: Dp = 30.dp) {
     ) {
         if (bmp != null) Image(bmp, contentDescription = null, modifier = Modifier.fillMaxSize())
         else Text(name.take(2), style = MaterialTheme.typography.labelMedium, color = h.text(hue))
+    }
+}
+
+/** "All notifications": the board, first in the list (the stage's default unfolded). */
+@Composable
+private fun BoardRow(o: NotificationsOverview, selected: Boolean, onOpen: () -> Unit) {
+    val accent = MaterialTheme.colorScheme.primary
+    val c = o.counts
+    val canWait = (c.total - c.needsYou - c.noise).coerceAtLeast(0)
+    Column(
+        Modifier
+            .padding(top = 18.dp)
+            .fillMaxWidth()
+            .then(
+                if (selected) Modifier.background(MaterialTheme.colorScheme.background).drawBehind {
+                    drawLine(accent, Offset(1.5.dp.toPx(), 0f), Offset(1.5.dp.toPx(), size.height), 3.dp.toPx())
+                } else Modifier
+            )
+            .clickable(onClickLabel = "Open the board", onClick = onOpen)
+    ) {
+        Rule(Modifier.padding(horizontal = GUTTER))
+        Column(Modifier.fillMaxWidth().padding(horizontal = GUTTER, vertical = 12.dp)) {
+            Text("All notifications", style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold))
+            Text(
+                "Needs you ${c.needsYou} · Can wait $canWait · Noise ${c.noise}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 3.dp)
+            )
+        }
+        Rule(Modifier.padding(horizontal = GUTTER))
     }
 }
 

@@ -91,6 +91,10 @@ class ShellController(
     /** The app open in the Inbox (package name). */
     val notifApp: StateFlow<Pick?> = _notifApp.asStateFlow()
 
+    private val _notifBoard = MutableStateFlow<Pick?>(null)
+    /** The Notifications board is on the stage (id "board"; auto = the unfolded default, not the user's pick). */
+    val notifBoard: StateFlow<Pick?> = _notifBoard.asStateFlow()
+
     private val _quietOpen = MutableStateFlow(false)
     /** Now: the "quieter suggestions" fold is open. */
     val quietOpen: StateFlow<Boolean> = _quietOpen.asStateFlow()
@@ -237,12 +241,20 @@ class ShellController(
 
     fun selectNotifApp(packageName: String?, auto: Boolean = false) {
         _notifApp.value = packageName?.let { Pick(it, auto) }
+        if (packageName != null || !auto) _notifBoard.value = null
+    }
+
+    /** The board on the Notifications stage ("All notifications"); an app's page closes. */
+    fun selectNotifBoard(auto: Boolean = false) {
+        _notifApp.value = null
+        _notifBoard.value = Pick("board", auto)
     }
 
     /** Open [packageName] in the Inbox (from search, Now). */
     fun openNotifApp(packageName: String) {
         closeThread()
         _place.value = Place.INBOX
+        _notifBoard.value = null
         _notifApp.value = Pick(packageName)
     }
 
@@ -262,7 +274,7 @@ class ShellController(
         when (place) {
             Place.NOW -> _now.value = null
             Place.REMINDERS -> _reminder.value = null
-            Place.INBOX -> _notifApp.value = null
+            Place.INBOX -> { _notifApp.value = null; _notifBoard.value = null }
             // Phase 2 gives Watching its picks.
             Place.WATCHING -> Unit
             Place.MORE -> _more.value = when (_more.value) {
