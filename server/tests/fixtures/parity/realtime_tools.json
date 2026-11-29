@@ -102,6 +102,50 @@
   },
   {
     "type": "function",
+    "name": "get_dashboard",
+    "description": "Show the dashboard of the user's tablet or TV (its widgets in order, with their sizes and settings) and the widgets that can go on it, with the values each setting takes. Read it before set_dashboard.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "device": {
+          "type": "string",
+          "description": "The tablet or TV (its name or room); empty when the user has only one."
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "type": "function",
+    "name": "set_dashboard",
+    "description": "Replace the dashboard of the user's tablet or TV with these widgets, in order (it shows the change within minutes). Call get_dashboard first and keep the widgets the user didn't ask to change.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "widgets": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "type": "array",
+          "description": "The whole list, each {\"widget\": key, \"size\": \"small\"|\"medium\"|\"large\", \"settings\": {name: value}}; values that take several are separated by commas. An empty list with a preset goes back to that preset's own widgets."
+        },
+        "device": {
+          "type": "string",
+          "description": "The tablet or TV (its name or room); empty when the user has only one."
+        },
+        "preset": {
+          "type": "string",
+          "description": "A preset to start from (kitchen, bedroom, hall, living_room); empty keeps the current one."
+        }
+      },
+      "required": [
+        "widgets"
+      ]
+    }
+  },
+  {
+    "type": "function",
     "name": "add_task",
     "description": "Add a task to the user's task list; a time, place, car or wake-up trigger makes it a reminder.",
     "parameters": {
