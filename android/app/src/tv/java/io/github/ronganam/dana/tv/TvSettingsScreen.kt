@@ -33,7 +33,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Keyboard
@@ -329,6 +328,10 @@ private fun LazyListScope.homeSection(model: HomeModel, settings: TvSettings, ro
     if (ids.isEmpty()) item(key = "ent_empty") { TvNote("No controls yet. Add lights, the air conditioner, blinds and more.") }
     itemsIndexed(ids, key = { _, id -> "ent_$id" }) { i, id -> EntityRow(model, id, i, ids, rows) }
     item(key = "ent_add") { AddEntityRow(model, rows) }
+    item(key = "dash_head") { TvSection("Dashboard") }
+    item(key = "dash_note") {
+        TvNote("To change what the dashboard shows, ask Dana, for example “Hey Dana, put the front camera big on the dashboard”. It can also be edited on the web: Devices → this TV.")
+    }
 }
 
 @Composable
@@ -418,8 +421,6 @@ private fun LazyListScope.camerasSection(settings: TvSettings, rows: RowFocus) {
     if (cams.isEmpty()) item(key = "cam_empty") { TvNote("No cameras yet. Add one from your Frigate cameras.") }
     itemsIndexed(cams, key = { _, c -> "cam_${c.id}" }) { i, cam -> CameraRow(cam, i, cams, rows) }
     item(key = "cam_add") { AddCameraRow(rows) }
-    item(key = "cam_server_head") { TvSection("Stream address") }
-    item(key = "cam_server") { StreamAddressRow(settings) }
 }
 
 @Composable
@@ -427,7 +428,6 @@ private fun CameraRow(cam: Camera, index: Int, cams: List<Camera>, rows: RowFocu
     val context = LocalContext.current
     val showing by CameraPip.showing.collectAsState()
     var menu by remember { mutableStateOf(false) }
-    var renaming by remember { mutableStateOf(false) }
     TvRow(cam.name, icon = Icons.Rounded.Videocam, focusRequester = rows.of("cam_${cam.id}"),
         subtitle = listOfNotNull(if (showing == cam.id) "Showing now" else null, "Stream ${TvCameras.streamOf(cam.url)}",
             if (cam.snapshotEntity == null) "no home-screen picture" else null).joinToString(" · "),
@@ -436,7 +436,6 @@ private fun CameraRow(cam: Camera, index: Int, cams: List<Camera>, rows: RowFocu
         TvMenuItem(if (showing == cam.id) "Hide picture-in-picture" else "Show picture-in-picture", Icons.Rounded.PictureInPicture) {
             CameraPip.toggle(context, cam.id)
         },
-        TvMenuItem("Rename", Icons.Rounded.Edit) { renaming = true },
         TvMenuItem("Remove", Icons.Rounded.Delete, danger = true) {
             if (showing == cam.id) CameraPip.toggle(context, cam.id)
             TvConfig.update(context) { s ->
@@ -446,12 +445,6 @@ private fun CameraRow(cam: Camera, index: Int, cams: List<Camera>, rows: RowFocu
             rows.focusSoon(neighbour(cams.map { "cam_${it.id}" }, index, "cam_add"))
         },
     ), onDismiss = { menu = false }, message = cam.url)
-    if (renaming) TvTextDialog("Rename camera", cam.name, "Name", onSave = { name ->
-        if (name.isNotEmpty()) TvConfig.update(context) { s ->
-            s.copy(cameras = s.cameras.map { if (it.id == cam.id) it.copy(name = name) else it })
-        }
-        rows.focusSoon("cam_${cam.id}")
-    }, onDismiss = { renaming = false })
 }
 
 @Composable
@@ -461,7 +454,10 @@ private fun AddCameraRow(rows: RowFocus) {
     if (picking) CameraPickerDialog(rows) { picking = false }
 }
 
-/** Frigate's cameras (from the server), ready to add; typing an RTSP address is the fallback. */
+/**
+ * Frigate's cameras (from the server), ready to add: picked, never typed. Only
+ * when Dana can't list any (no Frigate connected) is an RTSP address typed.
+ */
 @Composable
 private fun CameraPickerDialog(rows: RowFocus, onDismiss: () -> Unit) {
     val context = LocalContext.current
@@ -520,36 +516,16 @@ private fun CameraPickerDialog(rows: RowFocus, onDismiss: () -> Unit) {
                 rows.focusSoon("cam_${fc.name}")
             })
         }
-        add(TvMenuItem("Enter an RTSP address", Icons.Rounded.Keyboard, subtitle = "For a camera that isn't in Frigate") { manual = true })
+        if (cat == null || cat.cameras.isEmpty()) {
+            add(TvMenuItem("Type an RTSP address", Icons.Rounded.Keyboard, subtitle = "Without Frigate, the camera's own stream") { manual = true })
+        }
     }
-    // Choosing "Enter an RTSP address" keeps the dialog (switches to the address entry).
+    // Choosing "Type an RTSP address" keeps the dialog (switches to the address entry).
     TvMenuDialog("Add a camera", items, onDismiss = { if (!manual) onDismiss() }, message = when {
         error != null -> "Couldn't list Frigate's cameras: $error"
         cat != null && cat.cameras.isEmpty() -> "Frigate has no cameras that go2rtc restreams."
         else -> null
     })
-}
-
-@Composable
-private fun StreamAddressRow(settings: TvSettings) {
-    val context = LocalContext.current
-    var editing by remember { mutableStateOf(false) }
-    val current = TvCameras.rtspBase(settings, null)
-    TvRow("RTSP restream", icon = Icons.Rounded.Settings,
-        subtitle = if (settings.rtspBase.isBlank()) "Automatic: Frigate's host and go2rtc's port 8554" else "Set by hand",
-        value = current ?: "Automatic", chevron = true) { editing = true }
-    if (editing) TvTextDialog("RTSP restream", current ?: "rtsp://", "Address (rtsp://host:port)",
-        message = "Where the TV plays the cameras from: go2rtc's RTSP restream, normally rtsp://<Frigate's host>:8554. Leave it empty for automatic. Cameras already added move to the new address.",
-        keyboardType = KeyboardType.Uri,
-        onSave = { value ->
-            val next = value.trimEnd('/').takeIf { it.startsWith("rtsp") && it.length > 8 } ?: ""
-            TvConfig.update(context) { s ->
-                val old = TvCameras.rtspBase(s, null)
-                s.copy(rtspBase = next, cameras = if (next.isNotEmpty() && old != null) s.cameras.map {
-                    if (TvCameras.baseOf(it.url) == old) it.copy(url = next + it.url.removePrefix(old)) else it
-                } else s.cameras)
-            }
-        }, onDismiss = { editing = false })
 }
 
 // --- Remote buttons ---
