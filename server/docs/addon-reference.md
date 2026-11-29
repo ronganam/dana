@@ -832,7 +832,7 @@ def thirsty_count(user: User) -> int:
     return len(store.due(user, clock.now()))
 ```
 
-### `@addon.widget(key, *, title, script, sizes=('small', 'medium', 'large'), settings=(), description='', icon='', refresh=60)`
+### `@addon.widget(key, *, title, script, sizes=('small', 'medium', 'large'), settings=(), description='', icon='', refresh=60, choices=None, multiple=())`
 
 `def f(user, ctx: WidgetContext) -> dict` (or async): the data of this
 addon's dashboard widget `key` (unique across addons) for `user`, as
@@ -844,7 +844,11 @@ drawn at, of `small` / `medium` / `large` (the first is its
 default). `settings`: what each placed widget lets the user choose
 (`Field`; values are text, the default used while one is
 empty). `refresh`: seconds between its data refreshes on a dashboard
-(0: only when the page loads or its script asks).
+(0: only when the page loads or its script asks). `choices`: for a
+setting, `f(user)` (or async) listing the values to pick from,
+`[{"value", "label"}]` (the user's cameras, their lights…): the editor
+and Dana offer those instead of a text box. `multiple`: the settings
+that take several of their choices (stored separated by commas).
 
 From [`examples/addons/showcase/now.py`](https://github.com/ronganam/dana/blob/master/examples/addons/showcase/now.py):
 
