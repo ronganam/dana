@@ -1013,8 +1013,7 @@
   `;
 
   Dana.panel({
-    opens: ["notification"],
-    start(api) { A = api; pollBadge(); setInterval(pollBadge, BADGE_MS); },
+    start(api) { A = api; },
     mount(el) {
       if (!el.firstChild) { el.innerHTML = TEMPLATE; init(); }
       show();

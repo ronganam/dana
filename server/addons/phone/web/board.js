@@ -163,7 +163,7 @@
       for (const id of [...S.selected]) if (!ids.has(id)) S.selected.delete(id);
       if (S.focus && !ids.has(S.focus)) S.focus = null;
       S.loadedOnce = true;
-      A?.badge?.(null);
+      setBadge(S.counts);
     } catch (e) {
       if (!quiet) toast(`Couldn't load notifications: ${e.message}`);
     } finally {
@@ -331,7 +331,11 @@
       : `<button class="bd-act" data-act="snooze" title="Snooze (s)"><i data-lucide="clock"></i></button>
          ${n.bucket !== "needs_you" ? `<button class="bd-act" data-act="to-needs" title="Needs me (u)"><i data-lucide="arrow-up"></i></button>` : ""}
          ${n.bucket !== "dismiss" ? `<button class="bd-act" data-act="to-noise" title="Noise (n)"><i data-lucide="arrow-down"></i></button>` : ""}`;
-    return `<article class="bd-card${prio}${sel ? " selected" : ""}${S.focus === n.id ? " focus" : ""}" data-id="${esc(n.id)}" draggable="true" tabindex="-1" aria-selected="${sel}">
+    // A faint wash tells cards apart at a glance: the app's hue, or (grouped by app, where every card is the
+    // same app) Dana's sort.
+    const tint = col.kind === "app" || (col.kind === "person" && col.isApp)
+      ? ({ needs_you: "ember", dismiss: "", normal: "sky" }[n.bucket] ?? "") : hue(n.package);
+    return `<article class="bd-card${prio}${sel ? " selected" : ""}${S.focus === n.id ? " focus" : ""}${tint ? " tinted" : ""}" data-id="${esc(n.id)}" draggable="true" tabindex="-1" aria-selected="${sel}"${tint ? ` style="--c:var(--${tint}-rgb)"` : ""}>
       <span class="bd-box${sel ? " all" : ""}" data-act="select" role="checkbox" aria-checked="${sel}" title="Select (x)"></span>
       ${showApp ? avatar(n.package, appName(n), "xs") : ""}
       <div class="bd-c-main">
@@ -384,6 +388,7 @@
     const scrolls = {};
     $.board.querySelectorAll(".bd-col").forEach((c) => { scrolls[c.dataset.col] = c.querySelector(".bd-col-body")?.scrollTop || 0; });
     const left = $.board.scrollLeft;
+    const top = $.board.scrollTop;
     if (!S.loadedOnce) {
       $.board.innerHTML = `<div class="bd-empty"><i data-lucide="loader"></i>Loading…</div>`;
       icons();
@@ -396,6 +401,7 @@
       icons();
       return;
     }
+    const fit = S.group !== "sort";
     let html = suggColumn();
     for (const col of COLS) {
       const hueVar = col.hue ? `var(--${col.hue})` : col.pkg ? `var(--${hue(col.pkg)})` : `var(--${hue(col.name)})`;
@@ -406,9 +412,10 @@
         <div class="bd-col-body">${col.items.length ? col.items.map((n) => cardHtml(n, col)).join("") : emptyCol(col)}</div>
       </section>`;
     }
-    $.board.innerHTML = html;
-    $.board.classList.toggle("fit", S.group !== "sort");
+    $.board.innerHTML = fit ? `<div class="bd-masonry">${html}</div>` : html;
+    $.board.classList.toggle("fit", fit);
     $.board.scrollLeft = left;
+    $.board.scrollTop = top;
     $.board.querySelectorAll(".bd-col").forEach((c) => { const b = c.querySelector(".bd-col-body"); if (b && scrolls[c.dataset.col]) b.scrollTop = scrolls[c.dataset.col]; });
     $.root.classList.toggle("selecting", S.selected.size > 0);
     icons();
@@ -508,6 +515,71 @@
         <input class="form-control" name="text" dir="auto" placeholder="${esc(a.title)}…" maxlength="2000" autocomplete="off" ${busy ? "disabled" : ""}>
         <button class="btn-primary" type="submit" ${busy ? "disabled" : ""}><i data-lucide="send"></i></button></form>`).join("")}
       ${status}</div>`;
+  }
+
+  // ---------- hover card: the whole notification, beside the card the mouse rests on ----------
+  let hoverTimer = null;
+  let hoverHide = null;
+  let hoverId = null;
+  function hoverHtml(n) {
+    const sug = pendingSuggs(n);
+    const tags = [];
+    if (n.priority === "urgent") tags.push('<span class="bd-hv-tag urgent">Urgent</span>');
+    else if (n.priority === "important") tags.push('<span class="bd-hv-tag important">Important</span>');
+    tags.push(`<span class="bd-hv-tag">${esc(isSnoozed(n) ? `Snoozed until ${when(n.snoozed_until)}` : BUCKET_NAME[n.bucket] || n.bucket)}</span>`);
+    if (n.category) tags.push(`<span class="bd-hv-tag">${esc(n.category_emoji || "")} ${esc(n.category.replace(/_/g, " "))}</span>`);
+    if (n.is_group) tags.push('<span class="bd-hv-tag">Group chat</span>');
+    return `<div class="bd-hv-head">${avatar(n.package, appName(n), "sm")}
+        <div class="bd-hv-who"><div class="app">${esc(appName(n))}</div><div class="sub" dir="auto">${esc([who(n), when(n.posted_at)].filter(Boolean).join(" · "))}</div></div></div>
+      ${n.title ? `<div class="bd-hv-title" dir="auto">${esc(n.title)}</div>` : ""}
+      ${n.text ? `<div class="bd-hv-text" dir="auto">${esc(n.text)}</div>` : ""}
+      ${n.sub_text ? `<div class="bd-hv-sub" dir="auto">${esc(n.sub_text)}</div>` : ""}
+      ${sug.length ? `<div class="bd-hv-sugg">${sug.map((x) => `<div dir="auto">✨ ${esc(x.payload?.title || "Suggestion")}</div>`).join("")}</div>` : ""}
+      <div class="bd-hv-tags">${tags.join("")}</div>
+      <div class="bd-hv-keys"><span><kbd>Click</kbd> open</span><span><kbd>e</kbd> dismiss</span><span><kbd>s</kbd> snooze</span><span><kbd>x</kbd> select</span></div>`;
+  }
+  function placeHover(card) {
+    const r = card.getBoundingClientRect();
+    const h = $.hover;
+    const w = h.offsetWidth; const hh = h.offsetHeight;
+    const gap = 10;
+    let left = r.right + gap;
+    if (left + w > innerWidth - 8) left = r.left - gap - w;
+    if (left < 8) left = Math.max(8, Math.min(innerWidth - w - 8, r.left));
+    let top = Math.min(Math.max(8, r.top - 4), innerHeight - hh - 8);
+    if (left === Math.max(8, Math.min(innerWidth - w - 8, r.left))) top = r.bottom + gap + hh > innerHeight ? Math.max(8, r.top - gap - hh) : r.bottom + gap;
+    h.style.left = `${Math.round(left)}px`;
+    h.style.top = `${Math.round(top)}px`;
+  }
+  function showHover(card) {
+    const n = byId(card.dataset.id);
+    if (!n || S.dragIds || !card.isConnected) return;
+    if (S.preview && S.focus === n.id) return;
+    hoverId = n.id;
+    $.hover.innerHTML = hoverHtml(n);
+    $.hover.classList.add("on");
+    placeHover(card);
+  }
+  function hideHover() {
+    clearTimeout(hoverTimer);
+    hoverId = null;
+    $.hover?.classList.remove("on");
+  }
+  function onCardOver(e) {
+    const card = e.target.closest?.(".bd-card");
+    if (!card || matchMedia("(hover: none)").matches) return;
+    clearTimeout(hoverHide);
+    if (card.dataset.id === hoverId) return;
+    clearTimeout(hoverTimer);
+    // Already showing one: follow the mouse at once; else wait a moment so passing over cards stays quiet.
+    hoverTimer = setTimeout(() => showHover(card), $.hover.classList.contains("on") ? 60 : 550);
+  }
+  function onCardOut(e) {
+    const card = e.target.closest?.(".bd-card");
+    if (!card || card.contains(e.relatedTarget)) return;
+    clearTimeout(hoverTimer);
+    if (e.relatedTarget?.closest?.(".bd-card")) return;
+    hoverHide = setTimeout(hideHover, 120);
   }
 
   // ---------- actions ----------
@@ -754,7 +826,8 @@
       return;
     }
     const card = t.closest(".bd-card");
-    if (!card) return;
+    hideHover();
+    if (!card) { if (!t.closest(".bd-col") && S.preview && S.focus) { S.preview = false; renderPreview(); renderTop(); } return; }
     const id = card.dataset.id;
     if (act === "select" || e.metaKey || e.ctrlKey || (e.shiftKey && S.anchor)) { e.preventDefault(); return toggleSelect(id, e.shiftKey); }
     if (act === "dismiss") return dismiss([id]);
@@ -764,7 +837,9 @@
     if (act === "to-noise") return moveTo([id], "dismiss");
     S.anchor = id;
     if (S.selected.size) return toggleSelect(id, false);
-    if (!S.preview) S.preview = true;
+    // A second click on the open card closes the preview.
+    if (S.preview && S.focus === id && $.root.classList.contains("previewing")) { S.preview = false; renderPreview(); return renderTop(); }
+    S.preview = true;
     focusCard(id, { scroll: false });
     renderTop();
   }
@@ -884,6 +959,7 @@
 
   function onKey(e) {
     if (!S.visible) return;
+    hideHover();
     S.lastInput = Date.now();
     if (!$.modal.classList.contains("hidden")) { if (e.key === "Escape") closeModal(); return; }
     const tag = (e.target.tagName || "").toLowerCase();
@@ -1006,6 +1082,7 @@
         <div class="bd-drop danger" data-drop="quiet"><i data-lucide="volume-x"></i>Quiet the app</div>
       </div>
     </div>
+    <div class="bd-hover" id="bd-hover" role="tooltip"></div>
     <div class="ibx-toast hidden" id="bd-toast" role="status" aria-live="polite"></div>
     <div class="ibx-modal hidden" id="bd-modal"></div>`;
 
@@ -1014,7 +1091,7 @@
     const g = (id) => el.querySelector(`#${id}`);
     $ = { root: g("bd-root"), board: g("bd-board"), preview: g("bd-preview"), bulk: g("bd-bulk"), toast: g("bd-toast"), modal: g("bd-modal"),
       kicker: g("bd-kicker"), groups: g("bd-groups"), search: g("bd-search"), progress: g("bd-progress"), glance: g("bd-glance"),
-      summaryToggle: g("bd-summary-toggle"), previewToggle: g("bd-preview-toggle"), dockCount: g("bd-dock-n") };
+      summaryToggle: g("bd-summary-toggle"), hover: g("bd-hover"), previewToggle: g("bd-preview-toggle"), dockCount: g("bd-dock-n") };
     S.group = store("bd.group") || "sort";
     if (!GROUPINGS.some((x) => x.id === S.group)) S.group = "sort";
     S.showSummaries = store("bd.summaries") !== "0";
@@ -1022,7 +1099,21 @@
     el.addEventListener("error", onIconEvent, true);
     $.groups.addEventListener("click", (e) => { const b = e.target.closest("[data-group]"); if (b) setGroup(b.dataset.group); });
     $.board.addEventListener("click", onBoardClick);
-    $.board.addEventListener("dragstart", onDragStart);
+    $.board.addEventListener("dragstart", (e) => { hideHover(); onDragStart(e); });
+    $.board.addEventListener("mouseover", onCardOver);
+    $.board.addEventListener("mouseout", onCardOut);
+    $.board.addEventListener("scroll", hideHover, true);
+    $.hover.addEventListener("mouseenter", () => clearTimeout(hoverHide));
+    $.hover.addEventListener("mouseleave", () => { hoverHide = setTimeout(hideHover, 120); });
+    // The mouse wheel over the board (not over a column that scrolls itself) scrolls the columns sideways.
+    $.board.addEventListener("wheel", (e) => {
+      if ($.board.classList.contains("fit") || e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      const body = e.target.closest(".bd-col-body");
+      if (body && body.scrollHeight > body.clientHeight) return;
+      if ($.board.scrollWidth <= $.board.clientWidth) return;
+      $.board.scrollLeft += e.deltaY;
+      e.preventDefault();
+    }, { passive: false });
     $.board.addEventListener("dragend", endDrag);
     $.root.addEventListener("dragover", onDragOver);
     $.root.addEventListener("drop", onDrop);
@@ -1046,6 +1137,7 @@
 
   function show() {
     S.visible = true;
+    if (location.hash !== "#board") history.replaceState(null, "", "#board");
     load();
     loadSummaries();
     loadRules();
@@ -1058,15 +1150,27 @@
     }, POLL_MS);
   }
   function hide() {
+    if (S.visible && location.hash === "#board") history.replaceState(null, "", location.pathname + location.search);
     S.visible = false;
+    hideHover();
     clearInterval(pollTimer);
     endDrag();
   }
 
+  // The navigation's badge (this page is the Inbox in the navigation): what needs the user + suggestions waiting.
+  function setBadge(c) { A?.badge?.((c.needs_you || 0) + (c.pending_suggestions || 0)); }
+  async function pollBadge() {
+    if (S.visible || document.hidden) return;
+    try { setBadge((await api("/api/notifications?status=active&bucket=needs_you&limit=1")).counts || {}); } catch (_) { /* offline */ }
+  }
+
   Dana.panel({
-    mount(el, api) {
+    opens: ["notification"],
+    start(api) { A = api; pollBadge(); setInterval(pollBadge, 60000); },
+    mount(el, api, arg) {
       A = api;
       if (!el.firstChild) init(el);
+      if (arg) { S.focus = String(arg); S.preview = true; }
       show();
     },
     unmount: hide,
