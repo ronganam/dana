@@ -14,7 +14,7 @@ from core import undo
 from core.db import get_db_connection
 from core.users import User
 from addons.phone.notifications import processing, rules, triage
-from addons.phone.notifications.values import s
+from addons.phone.notifications.values import BUCKETS, s
 
 _NOUL_QUESTIONS = ("needs_action", "from_person", "time_sensitive", "urgent_request", "promotional",
                    "owner_wrote_it", "addressed_to_owner", "tracked_elsewhere", "record_only", "self_clearing")
@@ -62,6 +62,8 @@ def reapply_rule(user: User, package: str, sender: str, action: str, *,
             f"FROM notifications WHERE {where}", params)]
         low = rules.is_low_engagement(rules.engagement(conn, user, package)) if rows else False
         for r in rows:
+            if user_bucket(r):
+                continue  # the user put it there by hand (move()): no rule moves it
             rule = rules.rule_for(conn, user, package, r.get("sender") or "")
             answers = stored_answers(r)
             if answers is not None:
@@ -86,6 +88,67 @@ def reapply_rule(user: User, package: str, sender: str, action: str, *,
         conn.commit()
     processing.schedule(user, untriaged)
     return len(rows)
+
+
+def user_bucket(n: Dict[str, Any]) -> Optional[str]:
+    """The bucket the user moved this notification to by hand (:func:`move`), else None."""
+    try:
+        tri = json.loads(n.get("triage") or "{}") or {}
+    except (TypeError, ValueError):
+        return None
+    b = tri.get("user_bucket") if isinstance(tri, dict) else None
+    return b if b in BUCKETS else None
+
+
+def move(user: User, ids: List[str], bucket: str) -> Dict[str, Any]:
+    """Move ``user``'s active notifications to ``bucket`` by hand (the web
+    board's columns, the phone's "Needs me" / "Noise"). Kept in ``triage`` as
+    ``user_bucket``, so a rule change (:func:`reapply_rule`) leaves them where
+    the user put them; needs_you raises a low priority to important, the
+    others lower an important / urgent one to normal. Returns
+    ``{moved, message, undo_id}`` (undo restores bucket, priority and triage)."""
+    if bucket not in BUCKETS:
+        raise ValueError(f"bucket must be one of: {', '.join(BUCKETS)}")
+    before: List[Dict[str, Any]] = []
+    with get_db_connection() as conn:
+        for nid in dict.fromkeys(i for i in ids if isinstance(i, str) and i):
+            r = conn.execute("SELECT id, bucket, priority, triage FROM notifications "
+                             "WHERE id = ? AND user_id = ? AND status = 'active'", (nid, user.id)).fetchone()
+            if not r:
+                continue
+            r = dict(r)
+            try:
+                tri = json.loads(r.get("triage") or "{}") or {}
+            except (TypeError, ValueError):
+                tri = {}
+            if not isinstance(tri, dict):
+                tri = {}
+            pr = r["priority"]
+            if bucket == "needs_you" and pr not in ("important", "urgent"):
+                pr = "important"
+            elif bucket != "needs_you" and pr in ("important", "urgent"):
+                pr = "normal"
+            if r["bucket"] == bucket and tri.get("user_bucket") == bucket:
+                continue
+            before.append({"id": r["id"], "bucket": r["bucket"], "priority": r["priority"], "triage": r["triage"]})
+            tri["user_bucket"] = bucket
+            conn.execute("UPDATE notifications SET bucket = ?, priority = ?, triage = ?, "
+                         "updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?",
+                         (bucket, pr, json.dumps(tri, ensure_ascii=False), r["id"], user.id))
+        conn.commit()
+    n = len(before)
+    label = {"needs_you": "Needs you", "normal": "Can wait", "dismiss": "Noise"}[bucket]
+    message = f"Moved {n} notification{'s' if n != 1 else ''} to {label}"
+
+    def _undo():
+        with get_db_connection() as conn:
+            for b in before:
+                conn.execute("UPDATE notifications SET bucket = ?, priority = ?, triage = ?, "
+                             "updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?",
+                             (b["bucket"], b["priority"], b["triage"], b["id"], user.id))
+            conn.commit()
+    return {"moved": n, "message": message,
+            "undo_id": undo.record(message, _undo, source="notifications.bucket") if n else None}
 
 
 def restore_buckets(user: User, before: List[Dict[str, Any]]) -> int:

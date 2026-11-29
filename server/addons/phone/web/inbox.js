@@ -943,6 +943,7 @@
     $.group.addEventListener("click", toggleGroup);
     document.getElementById("ibx-refresh")?.addEventListener("click", () => { load(); loadSummaries(true); });
     document.getElementById("ibx-help-btn")?.addEventListener("click", help);
+    document.getElementById("ibx-board")?.addEventListener("click", () => A.open("board"));
     $.modal.addEventListener("click", (e) => { if (e.target === $.modal || e.target.closest("[data-act=modal-close]")) closeModal(); });
     $.search.addEventListener("input", () => {
       clearTimeout(searchTimer);
@@ -984,6 +985,9 @@
         <div class="top-bar-actions">
             <button class="chip" id="ibx-group-toggle" title="Group by app (g)">
                 <i data-lucide="layers" style="width:14px;height:14px;"></i><span>By app</span>
+            </button>
+            <button class="chip" id="ibx-board" title="Every notification in columns, for clearing fast">
+                <i data-lucide="square-kanban" style="width:14px;height:14px;"></i><span>Board</span>
             </button>
             <button class="icon-btn" id="ibx-help-btn" title="Keyboard shortcuts (?)"><i data-lucide="keyboard"></i></button>
             <button class="icon-btn" id="ibx-refresh" title="Refresh (r)"><i data-lucide="refresh-cw"></i></button>

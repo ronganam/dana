@@ -207,6 +207,7 @@ def build_app():
     r.add_delete("/api/notifications", notifications_api.notifications_delete_app_api)
     r.add_post("/api/notifications/status", notifications_api.notifications_status_api)
     r.add_post("/api/notifications/snooze", notifications_api.notifications_snooze_api)
+    r.add_post("/api/notifications/bucket", notifications_api.notifications_bucket_api)
     r.add_get("/api/notifications/apps", notifications_api.notifications_apps_api)
     r.add_post("/api/notifications/rules", notifications_api.notifications_rule_api)
     r.add_post("/api/notifications/seen", notifications_api.notifications_seen_api)
@@ -605,6 +606,23 @@ async def main():
             back = rules.rule_for(conn, OWNER, "com.shop", "")
         check("rule important → undo: no rule, back in dismiss", back is None and row(ids["k2"])["bucket"] == "dismiss"
               and row(ids["k2"])["priority"] == k2["priority"])
+        # Moved by hand (the board's columns): kept through a rule change, undo puts it back.
+        r = await client.post("/api/notifications/bucket", json={"ids": [ids["k2"], "nope"], "bucket": "needs_you"})
+        mv = await r.json()
+        check("move by hand: noise → needs_you, priority raised, one moved",
+              mv["moved"] == 1 and row(ids["k2"])["bucket"] == "needs_you" and row(ids["k2"])["priority"] == "important"
+              and mv["message"] == "Moved 1 notification to Needs you" and mv["undo_id"], mv)
+        r = await client.post("/api/notifications/rules", json={"package": "com.shop", "action": "mute"})
+        mute2 = await r.json()
+        check("move by hand: a mute rule leaves it where the user put it", row(ids["k2"])["bucket"] == "needs_you",
+              row(ids["k2"])["bucket"])
+        await client.post(f"/api/undo/{mute2['undo_id']}")
+        r = await client.post(f"/api/undo/{mv['undo_id']}")
+        check("move by hand → undo: back in dismiss with its priority",
+              r.status == 200 and row(ids["k2"])["bucket"] == "dismiss" and row(ids["k2"])["priority"] == k2["priority"]
+              and "user_bucket" not in (row(ids["k2"])["triage"] or ""), row(ids["k2"]))
+        r = await client.post("/api/notifications/bucket", json={"ids": [ids["k2"]], "bucket": "later"})
+        check("move by hand: unknown bucket → 400", r.status == 400)
         # A sender rule only covers that sender; the app rule still applies to the rest.
         r = await client.post("/api/notifications/rules", json={"package": "com.whatsapp", "sender": "Gal", "action": "mute"})
         sm_ = await r.json()

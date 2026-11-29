@@ -14,6 +14,7 @@ CALLS_GUIDE = (
 )
 
 addon = Addon("phone", web=(Page("inbox", panel="inbox.js", style="inbox.css", nav=Nav("Inbox", icon="inbox", order=30, primary=True)),
+                   Page("board", panel="board.js", style="board.css", nav=Nav("Board", icon="square-kanban", order=31)),
                    Page("calls", panel="calls.js", style="calls.css", nav=Nav("Calls", icon="phone", order=90))), order=70, default_on=True, modules=('calls.tools', 'notification_tools'), llm_jobs={"call_transcript": LlmJob("fast", "Call transcription", background=True), "call_analysis": LlmJob("fast", "Call analysis", background=True), "notification_triage": LlmJob("fast", "Notification sorting", background=True), "notification_extract": LlmJob("fast", "Notification → task / event", background=True), "notification_summary": LlmJob("fast", "Inbox summaries", background=True)}, title="Phone", icon="smartphone",
     needs=(Need("app", "Dana for Android on your phone, with notification access", "Sends your notifications and call recordings, gets Dana's push"),
            Need("hardware", "a phone or recorder app that saves call recordings to a folder", "Call transcripts and the tasks and events suggested from them", optional=True),
