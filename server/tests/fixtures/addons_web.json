@@ -817,7 +817,6 @@
      "options": false,
      "pages": [
       "Inbox",
-      "Board",
       "Calls"
      ],
      "requires": null,
@@ -847,26 +846,21 @@
      "version": "",
      "web": [
       {
-       "id": "inbox",
+       "id": "board",
        "nav": {
         "icon": "inbox",
         "label": "Inbox",
         "order": 30,
         "primary": true
        },
-       "panel": "/addons/phone/web/inbox.js",
-       "style": "/addons/phone/web/inbox.css"
-      },
-      {
-       "id": "board",
-       "nav": {
-        "icon": "square-kanban",
-        "label": "Board",
-        "order": 31,
-        "primary": false
-       },
        "panel": "/addons/phone/web/board.js",
        "style": "/addons/phone/web/board.css"
+      },
+      {
+       "id": "inbox",
+       "nav": null,
+       "panel": "/addons/phone/web/inbox.js",
+       "style": "/addons/phone/web/inbox.css"
       },
       {
        "id": "calls",
@@ -2244,7 +2238,6 @@
      "options": false,
      "pages": [
       "Inbox",
-      "Board",
       "Calls"
      ],
      "requires": null,
@@ -3606,7 +3599,6 @@
      "options": false,
      "pages": [
       "Inbox",
-      "Board",
       "Calls"
      ],
      "requires": null,
@@ -4933,7 +4925,6 @@
      "options": false,
      "pages": [
       "Inbox",
-      "Board",
       "Calls"
      ],
      "requires": null,
@@ -6274,7 +6265,6 @@
      "options": false,
      "pages": [
       "Inbox",
-      "Board",
       "Calls"
      ],
      "requires": null,
@@ -7615,7 +7605,6 @@
      "options": false,
      "pages": [
       "Inbox",
-      "Board",
       "Calls"
      ],
      "requires": null,
