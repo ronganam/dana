@@ -126,6 +126,24 @@ async def notifications_status_api(request: web.Request) -> web.Response:
     return web.json_response(result)
 
 
+async def notifications_bucket_api(request: web.Request) -> web.Response:
+    """POST /api/notifications/bucket {ids, bucket: needs_you|normal|dismiss} → {moved, message, undo_id}
+
+    The user moves notifications between Dana's sorting by hand (the web
+    board, the phone's Inbox); a later rule change leaves them there."""
+    user = phone_user(request)
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"error": "Invalid JSON"}, status=400)
+    ids = [i for i in (data.get("ids") or []) if isinstance(i, str)][:1000] if isinstance(data, dict) else []
+    try:
+        result = await asyncio.to_thread(notification_buckets.move, user, ids, str(data.get("bucket") or ""))
+    except ValueError as e:
+        return web.json_response({"error": str(e)}, status=400)
+    return web.json_response(result)
+
+
 async def notifications_overview_api(request: web.Request) -> web.Response:
     """GET /api/notifications/overview — the Notifications screen in one call
     (counts, apps with rule + cached summary, quiet apps, rule suggestions)."""
@@ -303,6 +321,7 @@ def setup(app: web.Application) -> None:
     app.router.add_delete("/api/notifications", notifications_delete_app_api)
     app.router.add_post("/api/notifications/status", notifications_status_api)
     app.router.add_post("/api/notifications/snooze", notifications_snooze_api)
+    app.router.add_post("/api/notifications/bucket", notifications_bucket_api)
     app.router.add_post("/api/notifications/seen", notifications_seen_api)
     app.router.add_get("/api/notifications/apps", notifications_apps_api)
     app.router.add_get("/api/notifications/overview", notifications_overview_api)
