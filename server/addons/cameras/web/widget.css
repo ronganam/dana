@@ -1,5 +1,5 @@
 /* The cameras addon's dashboard widget (web/widget.js): the live picture fills its widget (cropped when that
- * cuts at most a fifth, else black around it); the events rail (large size) beside it, under it when the widget is tall; the live / connecting / frozen badge in sage / amber / rose. */
+ * cuts at most a fifth, else black around it); the events rail (large size) beside it, or under it when that draws the picture bigger; the live / connecting / frozen badge in sage / amber / rose. */
 .cw-body { padding: 0 !important; flex-direction: row !important; gap: 8px; }
 .cw-body .dw-note { padding: 10px; }
 .cw-viewport {
@@ -62,7 +62,7 @@
 .ev-ago { font-size: 11px; color: rgba(247, 245, 240, 0.6); font-variant-numeric: tabular-nums; }
 .ev-card.ev-live .ev-ago { color: var(--amber); font-weight: 600; }
 .ev-card.ev-motion .ev-label { color: rgba(247, 245, 240, 0.7); font-weight: 500; }
-/* A tall widget: the three events in a row under the picture. */
+/* Events under the picture (.cw-tall, set by widget.js): the three in a row. */
 .cw-body.cw-tall { flex-direction: column !important; }
 .cw-tall .cw-events { flex: 0 0 32%; padding: 0 8px 8px; }
 .cw-tall .cw-events-list { grid-template-rows: none; grid-template-columns: repeat(3, minmax(0, 1fr)); }

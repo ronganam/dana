@@ -380,9 +380,16 @@
         + (rail ? `<aside class="cw-events" aria-label="Recent camera events"><div class="cw-events-list"></div></aside>` : "");
       el._live = livePicture(el.querySelector(".cw-viewport"), d.camera, d.webrtc);
       el._rail = rail ? eventsRail(el.querySelector(".cw-events"), api) : null;
-      // A tall widget (a TV's large cell) puts the events under the picture instead of beside it.
+      // The events go beside the picture or under it (.cw-tall), wherever the picture is drawn bigger.
       if (rail && window.ResizeObserver) {
-        el._shape = new ResizeObserver(() => el.classList.toggle("cw-tall", el.clientHeight > el.clientWidth * 0.8));
+        const video = el.querySelector("video");
+        el._shape = new ResizeObserver(() => {
+          const W = el.clientWidth, H = el.clientHeight;
+          const pic = video.videoWidth ? video.videoWidth / video.videoHeight : 16 / 9;
+          const beside = Math.min(W - Math.min(180, Math.max(120, W * 0.24)) - 8, H * pic);
+          const under = Math.min(W, H * 0.68 * pic);
+          el.classList.toggle("cw-tall", under > beside);
+        });
         el._shape.observe(el);
       }
       if (el._rail) el._rail.show(d);

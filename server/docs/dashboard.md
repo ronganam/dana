@@ -137,7 +137,7 @@ The `cameras` widget plays a camera of the owner's Frigate through go2rtc WebRTC
 `?camtcp=0` turns this off): a tablet's Wi-Fi loses packets that go2rtc does not resend, and a 1440p keyframe is
 ~420 packets, so over UDP nothing decoded. A watchdog reconnects a frozen stream with backoff. One finger drags,
 two pinch, the wheel zooms at the cursor, a double tap resets; the pan always keeps the picture covering the frame.
-At the large size a rail beside it (under it when the widget is taller than wide) shows the latest 3 events (refreshed with the widget); a tap plays the clip
+At the large size a rail beside it (under it when that draws the picture bigger) shows the latest 3 events (refreshed with the widget); a tap plays the clip
 full-screen.
 
 **Per user** (`addons/cameras/`: `config` the setting, `client` the Frigate logic: events, previews / clips,
