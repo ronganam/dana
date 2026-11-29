@@ -257,6 +257,24 @@ async def test_endpoints() -> None:
         check("camera list: only Frigate B's config was read", FR_B.calls() == [("GET", "/api/config", {})]
               and not FR_A.calls())
 
+        # The dashboard widget: the setting picks a camera by name, title or stream in any case (empty: the first),
+        # a medium widget plays its sub stream; its choices are the cameras (one config read, then cached).
+        from addons.cameras import hooks as camera_hooks
+        from core.addons import WidgetContext
+
+        async def widget(value):
+            return await camera_hooks.camera_widget(BOB, WidgetContext(settings={"camera": value}, size="medium",
+                                                                        now=None))
+        got = [(d["camera"], d["webrtc"], d.get("error")) for d in
+               [await widget(v) for v in ("PORCH", "Front door", "", "garage")]]
+        check("camera widget: matched in any case, by title, empty = the first, unknown = bad_camera",
+              got == [("porch", "/api/frigate/webrtc/porch_sub", None), ("doorbell", "/api/frigate/webrtc/doorbell", None),
+                      ("porch", "/api/frigate/webrtc/porch_sub", None), (None, None, "bad_camera")], got)
+        picks = await camera_hooks.camera_choices(BOB)
+        check("camera widget: its choices are the caller's cameras; Frigate's config read once (cached)",
+              picks == [{"value": "porch", "label": "Porch"}, {"value": "doorbell", "label": "Front door"}]
+              and not FR_B.calls(), picks)
+
         # Events rail: the admin's payload exactly as before, from Frigate A only.
         status, body, headers = await call(ADMIN, "GET", "/api/frigate/events/yard?limit=6")
         p = json.loads(body)

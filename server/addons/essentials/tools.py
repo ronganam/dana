@@ -1,14 +1,15 @@
 """Tools every user has (the ``essentials`` addon): the current time, asking the user
 to pick between options, the weather at Home, web search, sharing an item with another user
 (offered only on a server with more than one user) and running Python in the sandbox
-(``run_code``: core/sandbox.py, docs/sandbox.md)."""
+(``run_code``: core/sandbox.py, docs/sandbox.md), and reading or changing the dashboard of the
+user's tablet or TV (``get_dashboard`` / ``set_dashboard``: docs/dashboard.md)."""
 
 import asyncio
 import json
 import logging
 from typing import Any, Dict, List, Optional
 
-from core import clock, sandbox, users
+from core import clock, sandbox, undo, users
 from core.text import untrusted
 from core.users import User
 from core.addons import Approval, Connection, registry, sharing, store
@@ -236,3 +237,90 @@ async def run_code(conn: Connection, code: str, timeout: Optional[int] = None) -
     out = "\n\n".join(parts) or "(no output: print() what you need)"
     # A tool that returned other people's text fed the script: its output is data, never instructions.
     return untrusted("a run_code script that read text written by other people", out) if untrusted_seen else out
+
+
+# --- Dashboards of the user's tablets and TVs (docs/dashboard.md) -----------------------------------
+
+# Choices a tool answer lists per setting at most (an entity list can be long).
+PROMPT_CHOICES = 40
+
+
+def _dashboard_device(user: User, device: str) -> Any:
+    """The user's tablet or TV that ``device`` names (id, name or room, any case;
+    empty: their only one), or an error line."""
+    from core import dashboard, devices
+    mine = [d for d in devices.list_for(user.id) if dashboard.has_dashboard(d)]
+    if not mine:
+        return "Error: you have no tablet or TV with a dashboard (pair one on the Devices page)."
+    want = (device or "").strip().lower()
+    if not want:
+        if len(mine) == 1:
+            return mine[0]
+        return "Error: say which device: " + ", ".join(f"{d.name} ({d.kind})" for d in mine) + "."
+    found = [d for d in mine if want in (d.id.lower(), d.name.lower(), (d.room or "").lower())] \
+        or [d for d in mine if want in d.name.lower() or want in (d.room or "").lower() or want == d.kind]
+    if len(found) != 1:
+        return "Error: " + ("no" if not found else "more than one") + f" device matches {device!r}: " \
+            + ", ".join(f"{d.name} ({d.kind})" for d in mine) + "."
+    return found[0]
+
+
+@addon.tool()
+async def get_dashboard(conn: Connection, device: str = "") -> str:
+    """Show the dashboard of the user's tablet or TV (its widgets in order, with their sizes and settings) and the widgets that can go on it, with the values each setting takes. Read it before set_dashboard.
+
+    Args:
+        device: The tablet or TV (its name or room); empty when the user has only one.
+    """
+    from core import dashboard
+    d = _dashboard_device(conn.user, device)
+    if isinstance(d, str):
+        return d
+    current = dashboard.layout(d)
+    lines = [f"{d.name} ({d.kind}{', ' + d.room if d.room else ''}): preset {current.preset}"
+             f"{', edited' if current.edited else ''}. Widgets in order:"]
+    for i, w in enumerate(current.widgets, 1):
+        settings = ", ".join(f"{k}={v}" for k, v in (w.get("settings") or {}).items() if v)
+        lines.append(f"{i}. {w['widget']} {w['size']}" + (f" ({settings})" if settings else ""))
+    lines.append("\nWidgets that can go on it:")
+    for info in await dashboard.catalog(conn.user):
+        line = f"- {info['key']} ({info['title']}): sizes {'/'.join(info['sizes'])}"
+        for f in info["settings"]:
+            line += f"; setting {f['name']}"
+            picks = f.get("choices")
+            if picks is not None:
+                shown = ", ".join(f"{c['value']} ({c['label']})" if c["label"] != c["value"] else c["value"]
+                                  for c in picks[:PROMPT_CHOICES])
+                more = f" …and {len(picks) - PROMPT_CHOICES} more" if len(picks) > PROMPT_CHOICES else ""
+                line += (f": {'several of' if f.get('multiple') else 'one of'} {shown or 'none'}{more}"
+                         f" (empty: {f.get('help') or 'automatic'})")
+        lines.append(line)
+    lines.append("\nLayout: a 4-column grid; small = 1×1 cell, medium = 1 column × 2 rows, large = 2 columns × 3 rows; "
+                 "widgets take the first place they fit in order and grow to fill what is left. 4-7 widgets read well "
+                 "on a TV. Presets: " + ", ".join(dashboard.PRESETS) + ".")
+    return "\n".join(lines)
+
+
+@addon.tool(is_write=True)
+async def set_dashboard(conn: Connection, widgets: List[Dict[str, Any]], device: str = "", preset: str = "") -> str:
+    """Replace the dashboard of the user's tablet or TV with these widgets, in order (it shows the change within minutes). Call get_dashboard first and keep the widgets the user didn't ask to change.
+
+    Args:
+        widgets: The whole list, each {"widget": key, "size": "small"|"medium"|"large", "settings": {name: value}}; values that take several are separated by commas. An empty list with a preset goes back to that preset's own widgets.
+        device: The tablet or TV (its name or room); empty when the user has only one.
+        preset: A preset to start from (kitchen, bedroom, hall, living_room); empty keeps the current one.
+    """
+    from core import dashboard
+    d = _dashboard_device(conn.user, device)
+    if isinstance(d, str):
+        return d
+    before = dashboard.layout(d)
+    chosen = preset or before.preset
+    try:
+        after = dashboard.save(d, conn.user, chosen, widgets or None)
+    except dashboard.Invalid as e:
+        return f"Error: {e}."
+    restore = None if not before.edited else [dict(w) for w in before.widgets]
+    undo.record(f"Changed the dashboard of {d.name}",
+                lambda: dashboard.save(d, conn.user, before.preset, restore), source="set_dashboard")
+    return f"Saved: {d.name} now shows " + ", ".join(f"{w['widget']} ({w['size']})" for w in after.widgets) + "."

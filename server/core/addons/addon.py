@@ -739,7 +739,8 @@ class Addon:
 
     def widget(self, key: str, *, title: str, script: str, sizes: Sequence[str] = WIDGET_SIZES,
                settings: Sequence[Field] = (), description: str = "", icon: str = "",
-               refresh: int = 60) -> Callable[[F], F]:
+               refresh: int = 60, choices: Optional[Mapping[str, Callable[..., Any]]] = None,
+               multiple: Sequence[str] = ()) -> Callable[[F], F]:
         """``def f(user, ctx: WidgetContext) -> dict`` (or async): the data of this
         addon's dashboard widget ``key`` (unique across addons) for ``user``, as
         JSON. Offered on the dashboards of users who have the addon; on one of a
@@ -750,7 +751,11 @@ class Addon:
         default). ``settings``: what each placed widget lets the user choose
         (:class:`Field`; values are text, the default used while one is
         empty). ``refresh``: seconds between its data refreshes on a dashboard
-        (0: only when the page loads or its script asks)."""
+        (0: only when the page loads or its script asks). ``choices``: for a
+        setting, ``f(user)`` (or async) listing the values to pick from,
+        ``[{"value", "label"}]`` (the user's cameras, their lights…): the editor
+        and Dana offer those instead of a text box. ``multiple``: the settings
+        that take several of their choices (stored separated by commas)."""
         owner = f"{self.name}: @addon.widget({key!r})"
         if not WIDGET_KEY.match(key or ""):
             raise ValueError(f"{owner}: the key must be lower-case letters, digits and _, starting with a letter")
@@ -773,8 +778,13 @@ class Addon:
             raise ValueError(f"{owner}: icon {icon!r} must be a Lucide icon name")
         if not isinstance(refresh, int) or refresh < 0 or 0 < refresh < 10:
             raise ValueError(f"{owner}: refresh is 0 or at least 10 seconds")
+        choices = dict(choices or {})
+        if any(n not in names or not callable(f) for n, f in choices.items()) \
+                or isinstance(multiple, str) or any(n not in choices for n in multiple):
+            raise ValueError(f"{owner}: choices maps settings it declares to functions; multiple names some of them")
         return self._hook("widget", key, title=title, script=script, sizes=tuple(sizes), settings=tuple(settings),
-                          description=description, icon=icon, refresh=refresh)
+                          description=description, icon=icon, refresh=refresh,
+                          choices=tuple(choices.items()), multiple=tuple(multiple))
 
     def provide(self, key: str, *, rank: int = 50, source: str = "", label: str = "") -> Callable[[F], F]:
         """Register a named capability ``key`` (sync or async) that core composers

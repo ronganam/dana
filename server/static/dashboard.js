@@ -34,7 +34,60 @@
         document.body.style.zoom = z;
         document.body.style.setProperty("--zoom-scale", String(z));
         const w = window.innerWidth / z, h = window.innerHeight / z;
-        document.documentElement.dataset.layout = w < 760 ? "narrow" : (w < 1150 || h < 660 ? "compact" : "wide");
+        const layout = w < 760 ? "narrow" : (w < 1150 || h < 660 ? "compact" : "wide");
+        const changed = document.documentElement.dataset.layout !== layout;
+        document.documentElement.dataset.layout = layout;
+        if (changed) pack();
+    }
+    // A TV (the Dana TV app): margins inside the overscan area.
+    document.documentElement.toggleAttribute("data-tv", / DanaTV\//.test(navigator.userAgent) || params.get("tv") === "1");
+
+    // ── Packing ──
+    // Each widget in order takes the first place it fits on the grid (small 1×1, medium 1×2, large 2×3 cells), then
+    // widgets grow into the empty cells beside them until none is left, so the dashboard fills the screen whatever
+    // the mix of sizes. A narrow screen keeps its own two-column scrolling flow.
+    const SPANS = { small: [1, 1], medium: [1, 2], large: [2, 3] };
+    function pack() {
+        const items = [...grid.querySelectorAll(".dw")];
+        const narrow = document.documentElement.dataset.layout === "narrow";
+        if (narrow || !items.length) {
+            items.forEach((el) => { el.style.gridColumn = el.style.gridRow = ""; });
+            grid.style.gridTemplateRows = "";
+            return;
+        }
+        const cols = 4, taken = [];   // taken[row][col]
+        const free = (r, c) => c >= 0 && c < cols && r >= 0 && !(taken[r] && taken[r][c]);
+        const fits = (b) => { for (let r = b.r; r < b.r + b.h; r++) for (let c = b.c; c < b.c + b.w; c++) if (!free(r, c)) return false; return true; };
+        const mark = (b, v) => { for (let r = b.r; r < b.r + b.h; r++) for (let c = b.c; c < b.c + b.w; c++) (taken[r] = taken[r] || [])[c] = v; };
+        const boxes = items.map((el) => {
+            const [w0, h] = SPANS[el.dataset.size] || SPANS.medium, w = Math.min(w0, cols);
+            for (let r = 0; ; r++) for (let c = 0; c + w <= cols; c++) {
+                const b = { r, c, w, h };
+                if (fits(b)) { mark(b, true); return b; }
+            }
+        });
+        const rows = Math.max(...boxes.map((b) => b.r + b.h));
+        const inside = (b) => b.r >= 0 && b.c >= 0 && b.c + b.w <= cols && b.r + b.h <= rows;
+        for (let grew = true; grew;) {
+            grew = false;
+            for (const b of boxes) {
+                for (const g of [{ w: 1 }, { c: -1, w: 1 }, { h: 1 }, { r: -1, h: 1 }]) {
+                    const edge = { r: g.h ? (g.r ? b.r - 1 : b.r + b.h) : b.r, c: g.w ? (g.c ? b.c - 1 : b.c + b.w) : b.c,
+                                   w: g.w ? 1 : b.w, h: g.h ? 1 : b.h };
+                    if (!inside(edge) || !fits(edge)) continue;
+                    mark(edge, true);
+                    b.r += g.r || 0; b.c += g.c || 0; b.w += g.w || 0; b.h += g.h || 0;
+                    grew = true;
+                }
+            }
+        }
+        grid.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
+        items.forEach((el, i) => {
+            const b = boxes[i];
+            el.style.gridColumn = `${b.c + 1} / span ${b.w}`;
+            el.style.gridRow = `${b.r + 1} / span ${b.h}`;
+            el.dataset.cols = b.w;
+        });
     }
     applyZoom();
     window.addEventListener("resize", applyZoom);
@@ -231,14 +284,21 @@
         grid.hidden = false;
         document.title = `Dana — ${payload.device.name || "Dashboard"}`;
         const regs = await Promise.all(payload.widgets.map(loadRenderer));
-        payload.widgets.forEach((w, i) => {
+        // Every widget is placed before any is drawn, so each renderer sees its real size.
+        const els = payload.widgets.map((w, i) => {
             const reg = regs[i];
             const el = document.createElement("section");
             el.className = `dw dw-${w.size}`;
             el.dataset.widget = w.widget;
+            el.dataset.size = w.size;
             const bare = reg && reg.def.bare;
             el.innerHTML = (bare ? "" : `<div class="dw-head">${esc(w.title)}</div>`) + `<div class="dw-body"></div>`;
             grid.appendChild(el);
+            return el;
+        });
+        pack();
+        payload.widgets.forEach((w, i) => {
+            const reg = regs[i], el = els[i];
             const m = { w, el, body: el.querySelector(".dw-body"), def: reg ? reg.def : null, drawn: false, timer: null };
             m.api = reg ? window.Dana.widgetApi(reg.addon, w.script, {
                 size: w.size,

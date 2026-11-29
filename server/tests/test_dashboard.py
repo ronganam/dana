@@ -369,6 +369,33 @@ async def test_page(client: TestClient) -> None:
           "climate." not in open(os.path.join(statics, "dashboard.js"), encoding="utf-8").read())
 
 
+async def test_tools() -> None:
+    """Dana reads and changes a dashboard (get_dashboard / set_dashboard), and the change can be undone."""
+    from core import undo
+    with users.acting_as(ROBIN):
+        out = await registry.execute(ROBIN, "get_dashboard", {})
+        check("tools: two devices: get_dashboard asks which", out.startswith("Error: say which device"), out)
+        out = await registry.execute(ROBIN, "get_dashboard", {"device": "bedroom"})
+        check("tools: get_dashboard lists the widgets in order and the lights to choose from",
+              out.startswith("Bedroom tablet (tablet): preset bedroom. Widgets in order:\n1. clock medium")
+              and "setting entities: several of light.hall (Hall), light.kitchen (Kitchen)" in out, out)
+        with undo.collect() as undos:
+            out = await registry.execute(ROBIN, "set_dashboard", {"device": "Bedroom tablet", "widgets": [
+                {"widget": "clock", "size": "large"},
+                {"widget": "ha_lights", "size": "medium", "settings": {"entities": "light.hall"}}]})
+        edited = dashboard.layout(DEV["robin_tablet"])
+        check("tools: set_dashboard saves the whole list",
+              out.startswith("Saved: Bedroom tablet now shows clock (large), ha_lights (medium)") and edited.edited
+              and edited.widgets[1]["settings"] == {"entities": "light.hall"}, (out, edited))
+        out = await registry.execute(ROBIN, "set_dashboard", {"device": "bedroom", "widgets": [{"widget": "nope"}]})
+        check("tools: an unknown widget is refused in words", out == "Error: there is no widget 'nope'.", out)
+        await undo.run(undos[0]["id"])
+        check("tools: undo brings back the preset's own widgets", not dashboard.layout(DEV["robin_tablet"]).edited)
+    with get_db_connection() as conn:   # as before: the later checks count the stored rows
+        conn.execute("DELETE FROM dashboards WHERE device_id = ?", (DEV["robin_tablet"].id,))
+        conn.commit()
+
+
 def shape(value: Any) -> Any:
     if isinstance(value, dict):
         return {k: shape(v) for k, v in sorted(value.items())}
@@ -415,6 +442,7 @@ async def main() -> None:
     async with TestClient(TestServer(build_app())) as client:
         await test_read(client, captured)
         await test_page(client)
+        await test_tools()
         await test_write(client, captured)
     write_fixture(captured)
     await HA.server.close()

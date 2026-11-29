@@ -20,7 +20,8 @@ addon's `web/` folder that draws it with `Dana.widget(key, {mount, update?, unmo
 it declares, defaults filled in), the `size` it is drawn at and `now`. Like every hook it runs only for a user
 who has the addon: on the dashboard of one who does not it answers `not_connected` (and the editor does not
 offer it). Sizes: `small` (one cell), `medium` (one column, two rows), `large` (two columns, three rows) of a
-four-column grid (two on a narrow screen), filled in order, gaps back-filled.
+four-column grid (two on a narrow screen): each widget in order takes the first place it fits, then widgets grow into
+the empty cells beside them until none is left (`pack()` in `static/dashboard.js`), so any mix fills the screen.
 
 | Widget | Addon | Data | Settings |
 |---|---|---|---|
@@ -29,15 +30,18 @@ four-column grid (two on a narrow screen), filled in order, gaps back-filled.
 | `shopping` Shopping list | shopping | the active list: `list`, `to_buy`, `items` (6 / 12 / 30); live: the script follows `/api/shopping/events` | |
 | `calendar` Calendar | calendar | `days`: today and tomorrow with their events (the user's Google Calendar) | |
 | `reminders` Reminders | tasks | due today and overdue, high priority, today's timed reminders, and before noon today's briefing (`headline`, three `points`) | |
-| `cameras` Camera | cameras | `camera`, `webrtc` (`/api/frigate/webrtc/<camera>`), at the large size the latest 3 events | `camera` (a Frigate camera name) |
-| `ha_climate` Climate | homeassistant | an AC / thermostat: modes, fan modes, current / target temperature, humidity; controls call `POST /api/ha/service` | `entity` (empty: the first `climate.*`) |
-| `ha_lights` Lights | homeassistant | lights on / off and brightness, a tap toggles | `entities` (empty: every light, up to 12) |
-| `ha_entities` Home Assistant | homeassistant | the chosen entities' states; switches toggle | `entities` |
-| `ha_batteries` Batteries | homeassistant | battery levels | `sensors` (empty: the phone battery sensor of the Home Assistant settings) |
+| `cameras` Camera | cameras | `camera`, `title`, `webrtc` (`/api/frigate/webrtc/<stream>`: the main stream at the large size, else its sub stream), at the large size the latest 3 events | `camera` (one of the Frigate cameras; matched by name, stream or title in any case; empty: the first) |
+| `ha_climate` Climate | homeassistant | an AC / thermostat: modes, fan modes, current / target temperature, humidity; controls call `POST /api/ha/service` | `entity` (one of the `climate.*`; empty: the first) |
+| `ha_lights` Lights | homeassistant | lights on / off and brightness, a tap toggles | `entities` (several of the lights; empty: every light, up to 12) |
+| `ha_entities` Home Assistant | homeassistant | the chosen entities' states; switches toggle | `entities` (several of the entities worth showing: sensors, switches, covers…) |
+| `ha_batteries` Batteries | homeassistant | battery levels | `sensors` (several `battery` sensors; empty: the phone battery sensor of the Home Assistant settings) |
 | `money` Money | money | this month so far: `spent`, `typical`, `on_track`, the forecast's `balance` / `low` | |
 
-Entity and camera settings are text a person types on the editor (entity ids separated by commas); a
-deployment's own ids are never in the presets.
+A setting that lists its **choices** (`@addon.widget(choices={setting: f(user)}, multiple=(…))`: `f` gives
+`[{value, label}]` for the dashboard's owner, sync or async) is picked, never typed: a select on the editor (Automatic
+= empty), a checklist when it takes several (stored separated by commas), and the values Dana's `get_dashboard`
+lists. A list that cannot be read (Home Assistant down) falls back to a text box. A deployment's own ids are never in
+the presets.
 
 ## Presets
 
@@ -94,10 +98,19 @@ characters. Removing the device removes its dashboard.
 - `GET /api/dashboard/widget?device=<id>&id=<widget id>` — `{id, data[, error]}` of one widget (its `refresh`
   timer); 403 `not_connected` for an addon the owner lacks, 404 for an id not on the dashboard.
 - `GET /api/dashboard/catalog?device=<id>` — `{presets: [{key, title, widgets}], widgets: [{key, addon, title,
-  description, icon, sizes, refresh, settings: [{name, label, help, placeholder, default}]}], sizes,
-  default_preset}`: what the editor offers (the owner's widgets).
+  description, icon, sizes, refresh, settings: [{name, label, help, placeholder, default, choices, multiple}]}], sizes,
+  default_preset}`: what the editor offers (the owner's widgets; `choices` `[{value, label}]` read for the owner, at
+  most 200, or null for a free-text setting or a list that could not be read).
 - `PUT /api/dashboard?device=<id>` `{preset, widgets: [{id?, widget, size?, settings?}] | null}` — choose a preset
   (`widgets` null) or save the edited list; answers the layout (no data). 400 `invalid` names what is wrong.
+
+## Dana changes it
+
+Two tools every user has (`addons/essentials/tools.py`): `get_dashboard(device)` lists a tablet's or TV's widgets
+in order with their sizes and settings, the widgets that can go on it and each setting's choices (40 at most per
+setting); `set_dashboard(widgets, device, preset)` saves the whole list (or a preset's own with an empty list),
+checked like the editor's save, and registers an undo. `device` is the device's name or room, empty when the user
+has one. So "put the front camera big on the TV and drop the money card" is a voice request on the TV itself.
 
 ## The page
 
