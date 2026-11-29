@@ -244,7 +244,9 @@ An addon page gets the same helpers as `api.motion` (`docs/writing-an-addon.md`)
 
 A low-power target: a wall tablet's or TV's WebView (`docs/dashboard.md`). It has the Ink tokens and the hues
 (written as plain hex and rgba, no `rgb(var() / a)`), Ink only, no glow. Each widget is a card (`.dw`, a
-title line `.dw-head` as a DM Mono eyebrow unless the renderer is `bare`) on a four-column grid; widgets build on the
+title line `.dw-head`, the widget's name in plain 13 px semibold, unless the renderer is `bare`) on a four-column grid,
+packed with no holes left (`pack()` in `dashboard.js`: widgets grow into the empty cells beside them); a TV (the
+Dana TV app's user agent, or `?tv=1`) gets wider margins inside the overscan area. Widgets build on the
 shared pieces of `dashboard.css` (`.dw-big` a large value in Instrument Serif, `.dw-sub`, `.dw-list` / `.dw-item` hairline rows,
 `.dw-dot`, `.dw-end`, `.dw-pill` / `.active`, `.dw-bar`, `.dw-empty`, `.dw-note` for a widget that has nothing
 to show, `.dw-rtl` for Hebrew or Arabic text) and keep their own CSS small and prefixed. Colour: today's date

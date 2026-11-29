@@ -352,8 +352,9 @@
       const d = w.data || {};
       el.classList.add("cw-body");
       if (!d.camera) {
-        el.innerHTML = `<div class="dw-note">${d.error === "bad_camera" ? "That camera name cannot be used."
-          : "Choose a camera for this widget in the dashboard editor (Devices)."}</div>`;
+        el.innerHTML = `<div class="dw-note">${d.error === "bad_camera" ? "That camera isn't in Frigate any more: choose another in the dashboard editor."
+          : d.error === "frigate_unavailable" ? "Frigate didn't answer; trying again."
+          : "Frigate has no cameras to show."}</div>`;
         el._camera = null;
         return;
       }
@@ -361,7 +362,7 @@
       const rail = w.size === "large";
       el.innerHTML = `<div class="cw-viewport"><div class="cw-loading"><div class="spinner-sm"></div><span></span></div>`
         + `<video autoplay muted playsinline></video>`
-        + `<div class="cw-overlay"><span class="cw-label"><i data-lucide="video"></i> ${api.esc(d.camera)}</span>`
+        + `<div class="cw-overlay"><span class="cw-label"><i data-lucide="video"></i> ${api.esc(d.title || d.camera)}</span>`
         + `<span class="cw-live connecting"><span class="live-dot"></span><span class="cw-live-text">CONNECTING</span></span></div>`
         + `<div class="cw-frozen"><i data-lucide="triangle-alert"></i><span>Stream frozen — reconnecting…</span>`
         + `<button class="cw-retry">Retry now</button></div></div>`

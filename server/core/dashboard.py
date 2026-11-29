@@ -127,22 +127,50 @@ def _fields(hook: Hook) -> Tuple[Field, ...]:
     return tuple(hook.option("settings", ()))
 
 
-def _field_json(f: Field) -> Dict[str, Any]:
+def _field_json(f: Field, hook: Hook, picks: Mapping[str, Any]) -> Dict[str, Any]:
     return {"name": f.name, "label": f.title, "help": f.help, "placeholder": f.placeholder,
-            "default": "" if f.default is None else str(f.default)}
+            "default": "" if f.default is None else str(f.default),
+            "choices": picks.get(f.name), "multiple": f.name in hook.option("multiple", ())}
 
 
-def widget_info(hook: Hook) -> Dict[str, Any]:
-    """A widget as the editor offers it."""
+# Choices listed per setting at most (an editor's list, a prompt's lines).
+MAX_CHOICES = 200
+
+
+async def choices(hook: Hook, user: Optional[User]) -> Dict[str, Optional[List[Dict[str, str]]]]:
+    """``{setting: [{value, label}]}`` for each setting of ``hook`` that lists
+    its choices (``@addon.widget(choices=)``), read for ``user``; a list that
+    could not be read is None (the editor falls back to a text box)."""
+    out: Dict[str, Optional[List[Dict[str, str]]]] = {}
+    for name, func in hook.option("choices", ()):
+        if user is None:
+            out[name] = None
+            continue
+        try:
+            with users.acting_as(user):
+                found = func(user)
+                if inspect.isawaitable(found):
+                    found = await asyncio.wait_for(found, WIDGET_TIMEOUT_SECONDS)
+            out[name] = [{"value": str(c["value"]), "label": str(c.get("label") or c["value"])}
+                         for c in list(found)[:MAX_CHOICES] if isinstance(c, dict) and c.get("value")]
+        except Exception as e:
+            logger.info(f"Widget {hook.key}: no choices for {name} ({e!r})")
+            out[name] = None
+    return out
+
+
+async def widget_info(hook: Hook, user: Optional[User] = None) -> Dict[str, Any]:
+    """A widget as the editor offers it, with each setting's choices for ``user``."""
+    picks = await choices(hook, user)
     return {"key": hook.key, "addon": hook.addon, "title": hook.option("title"),
             "description": hook.option("description", ""), "icon": hook.option("icon", ""),
             "sizes": list(hook.option("sizes")), "refresh": hook.option("refresh", 60),
-            "settings": [_field_json(f) for f in _fields(hook)]}
+            "settings": [_field_json(f, hook, picks) for f in _fields(hook)]}
 
 
-def catalog(user: User) -> List[Dict[str, Any]]:
-    """The widgets ``user`` can place: those of the addons active for them, in addon order."""
-    return [widget_info(h) for h in registry.hooks("widget", user)]
+async def catalog(user: User) -> List[Dict[str, Any]]:
+    """The widgets ``user`` can place (those of the addons active for them, in addon order), with their choices."""
+    return list(await asyncio.gather(*(widget_info(h, user) for h in registry.hooks("widget", user))))
 
 
 def presets_payload() -> List[Dict[str, Any]]:
