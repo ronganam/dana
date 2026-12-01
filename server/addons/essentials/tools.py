@@ -295,7 +295,7 @@ async def get_dashboard(conn: Connection, device: str = "") -> str:
                 line += (f": {'several of' if f.get('multiple') else 'one of'} {shown or 'none'}{more}"
                          f" (empty: {f.get('help') or 'automatic'})")
         lines.append(line)
-    lines.append("\nLayout: a 4-column grid; small = 1×1 cell, medium = 1 column × 2 rows, large = 2 columns × 3 rows; "
+    lines.append("\nLayout: a 4-column grid; small = 1×1 cell, medium = 1 column × 2 rows, large = 2 columns × 3 rows, wide = the whole row × 2 rows (only the widgets that offer it); "
                  "widgets take the first place they fit in order and grow to fill what is left. 4-7 widgets read well "
                  "on a TV. Presets: " + ", ".join(dashboard.PRESETS) + ".")
     return "\n".join(lines)
@@ -306,7 +306,7 @@ async def set_dashboard(conn: Connection, widgets: List[Dict[str, Any]], device:
     """Replace the dashboard of the user's tablet or TV with these widgets, in order (it shows the change within minutes). Call get_dashboard first and keep the widgets the user didn't ask to change.
 
     Args:
-        widgets: The whole list, each {"widget": key, "size": "small"|"medium"|"large", "settings": {name: value}}; values that take several are separated by commas. An empty list with a preset goes back to that preset's own widgets.
+        widgets: The whole list, each {"widget": key, "size": "small"|"medium"|"large"|"wide", "settings": {name: value}}; values that take several are separated by commas. An empty list with a preset goes back to that preset's own widgets.
         device: The tablet or TV (its name or room); empty when the user has only one.
         preset: A preset to start from (kitchen, bedroom, hall, living_room); empty keeps the current one.
     """
