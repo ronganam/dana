@@ -1,11 +1,119 @@
-/* The calendar addon's dashboard widget (web/widget.js): today and tomorrow. Calendars on the hues. */
+/* The calendar addon's dashboard widget (web/widget.js): the week grid with its 1W / 2W switch, the full-screen
+   calendar, and the today / tomorrow list of a narrow widget. Calendars on the hues; today in ember. Plain hex /
+   rgba (older WebViews); no motion but presses. */
+.cw-body { padding-top: 8px; }
+
+/* --- Header: title, the dates shown, the switch --- */
+.cw-top { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; min-height: 34px; margin-bottom: 6px; }
+.cw-title { font-size: 13px; font-weight: 600; color: var(--body); }
+.cw-range { font-size: 13px; color: var(--mute); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.cw-switch {
+    margin-left: auto; flex: 0 0 auto; display: inline-flex; padding: 3px; gap: 2px;
+    background: var(--canvas); border: 1px solid var(--hairline); border-radius: var(--radius-full);
+}
+.cw-sw {
+    min-width: 48px; height: 30px; padding: 0 12px; border-radius: var(--radius-full);
+    font-size: 13px; font-weight: 600; color: var(--mute); letter-spacing: 0.02em;
+    transition: transform var(--dur-fast) var(--ease-standard);
+}
+.cw-sw.active { background: var(--ember-tint); color: var(--ember-text); }
+.cw-sw:active { transform: scale(0.97); }
+.cw-sw:focus-visible, .cw-col:focus-visible, .cw-close:focus-visible { outline: 2px solid var(--ember); outline-offset: 1px; }
+.cw-open { margin-left: auto; width: 15px; height: 15px; color: var(--mute); }
+
+/* --- The grid: one row per week, one column per day --- */
+.cw-cal { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; --cw-fs: 14px; }
+.cw-weeks { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.cw-week { flex: 1 1 0; min-height: 0; display: grid; gap: 5px; }
+.cw-cal[data-weeks="1"] .cw-next { display: none; }
+
+.cw-col {
+    display: flex; flex-direction: column; min-width: 0; min-height: 0;
+    padding: 6px 6px 5px; border-radius: var(--radius-md);
+    background: var(--canvas); border: 1px solid transparent;
+    cursor: pointer; outline: none;
+}
+.cw-col.cw-is-today { background: var(--canvas-raised); border-color: var(--hairline-strong); }
+.cw-col.cw-gone { opacity: 0.45; }
+.cw-dh { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; margin-bottom: 5px; min-width: 0; overflow: hidden; white-space: nowrap; }
+.cw-dn { font-size: 11.5px; font-weight: 600; color: var(--mute); text-transform: uppercase; letter-spacing: 0.05em; }
+.cw-dd { font-size: 19px; font-weight: 600; color: var(--body-strong); line-height: 1; font-variant-numeric: tabular-nums; }
+.cw-is-today .cw-dd {
+    display: inline-flex; align-items: center; justify-content: center; min-width: 27px; height: 27px; padding: 0 4px;
+    border-radius: var(--radius-full); background: var(--ember); color: var(--on-accent); font-size: 16px;
+}
+.cw-is-today .cw-dn { color: var(--ember-text); }
+.cw-mo { font-size: 11.5px; font-weight: 600; color: var(--ember-text); text-transform: uppercase; letter-spacing: 0.05em; }
+.cw-gone .cw-dh { margin-bottom: 3px; }
+
+.cw-evs { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 3px; overflow: hidden; }
+.cw-ev {
+    flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: flex-start; column-gap: 6px; min-width: 0;
+    padding: 4px 7px 4px 8px; border-radius: var(--radius-sm);
+    font-size: var(--cw-fs); line-height: 1.25; color: var(--ink);
+    box-shadow: inset 3px 0 0 var(--cw-hue, var(--mute));
+    background: var(--cw-tint, var(--canvas-raised));
+}
+.cw-en {
+    flex: 1 1 4.5em; min-width: 0; overflow: hidden; overflow-wrap: break-word; text-align: start;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
+.cw-et { flex: 0 0 auto; font-size: 0.86em; color: var(--body); font-variant-numeric: tabular-nums; padding-top: 0.08em; }
+.cw-ev.cw-allday { background: transparent; box-shadow: inset 0 0 0 1px var(--cw-hue, var(--mute)); opacity: 0.9; font-size: calc(var(--cw-fs) * 0.9); padding-left: 7px; }
+.cw-ev.cw-done { opacity: 0.45; }
+/* A narrow column: the time goes under the name (flex-wrap above) rather than breaking words; one line stays one. */
+.cw-ev.cw-compact { flex-wrap: nowrap; font-size: calc(var(--cw-fs) * 0.82); padding-top: 2px; padding-bottom: 2px; }
+.cw-ev.cw-compact .cw-en { display: block; white-space: nowrap; text-overflow: ellipsis; }
+.cw-ev[hidden], .cw-more[hidden] { display: none; }
+.cw-more { flex: 0 0 auto; font-size: 12px; font-weight: 600; color: var(--mute); padding: 1px 2px; }
+.cw-free { font-size: 12.5px; color: var(--mute); opacity: 0.6; padding: 2px 1px; }
+/* Now, between what is over and what is next in today's column. */
+.cw-now { flex: 0 0 auto; position: relative; height: 2px; margin: 2px 0 2px 4px; background: var(--ember); border-radius: 1px; }
+.cw-now::before { content: ""; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--ember); }
+
+/* The hues of the calendars: a bar and a ~24% tint. */
+.cw-ev.cw-sky { --cw-hue: var(--sky); --cw-tint: rgba(90, 167, 240, 0.22); }
+.cw-ev.cw-plum { --cw-hue: var(--plum); --cw-tint: rgba(184, 146, 242, 0.22); }
+.cw-ev.cw-teal { --cw-hue: var(--teal); --cw-tint: rgba(61, 191, 179, 0.22); }
+.cw-ev.cw-sage { --cw-hue: var(--sage); --cw-tint: rgba(95, 191, 138, 0.22); }
+.cw-ev.cw-amber { --cw-hue: var(--amber); --cw-tint: rgba(242, 169, 59, 0.22); }
+.cw-ev.cw-rose { --cw-hue: var(--rose); --cw-tint: rgba(240, 112, 154, 0.22); }
+
+/* --- The full-screen calendar, over the dashboard (below the night dimmer) --- */
+.cw-overlay { position: fixed; inset: 0; z-index: 80; background: rgba(20, 17, 15, 0.6); display: flex; padding: 10px 14px; }
+html[data-tv] .cw-overlay { padding: 22px 30px; }
+.cw-sheet {
+    flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; padding: 12px 14px 14px;
+    background: var(--canvas-soft); border: 1px solid var(--hairline-strong); border-radius: var(--radius-card);
+}
+.cw-sheet .cw-cal { --cw-fs: clamp(16px, 1.2vw, 22px); }
+.cw-sheet .cw-cal[data-weeks="1"] { --cw-fs: clamp(17px, 1.45vw, 26px); }
+.cw-sheet .cw-top { min-height: 42px; margin-bottom: 10px; }
+.cw-sheet .cw-title { font-size: 16px; }
+.cw-sheet .cw-range { font-size: 15px; }
+.cw-sheet .cw-sw { min-width: 60px; height: 38px; font-size: 15px; }
+.cw-sheet .cw-dd { font-size: 23px; }
+.cw-sheet .cw-is-today .cw-dd { min-width: 32px; height: 32px; font-size: 19px; }
+.cw-sheet .cw-dn { font-size: 13px; }
+.cw-sheet .cw-col { cursor: default; padding: 8px 8px 6px; }
+.cw-close {
+    flex: 0 0 auto; width: 42px; height: 42px; border-radius: var(--radius-full);
+    display: inline-flex; align-items: center; justify-content: center; color: var(--body-strong);
+    background: var(--canvas-raised); transition: transform var(--dur-fast) var(--ease-standard);
+}
+.cw-close svg { width: 20px; height: 20px; }
+.cw-close:active { transform: scale(0.97); }
+
+/* --- A narrow widget: today and tomorrow --- */
+.cw-list { display: flex; flex-direction: column; min-height: 0; cursor: pointer; }
+.cw-list .cw-top { min-height: 0; margin-bottom: 4px; }
 .cw-day + .cw-day { margin-top: 8px; }
 .cw-label { font-size: 12px; font-weight: 600; color: var(--body); margin-bottom: 2px; }
 .cw-label.cw-today { color: var(--ember-text); }
 .cw-past { opacity: 0.5; }
-.cw-sky { background: var(--sky); }
-.cw-plum { background: var(--plum); }
-.cw-teal { background: var(--teal); }
-.cw-sage { background: var(--sage); }
-.cw-amber { background: var(--amber); }
-.cw-rose { background: var(--rose); }
+.dw-dot.cw-sky { background: var(--sky); }
+.dw-dot.cw-plum { background: var(--plum); }
+.dw-dot.cw-teal { background: var(--teal); }
+.dw-dot.cw-sage { background: var(--sage); }
+.dw-dot.cw-amber { background: var(--amber); }
+.dw-dot.cw-rose { background: var(--rose); }

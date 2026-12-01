@@ -35,7 +35,7 @@ const plain = (x) => JSON.parse(JSON.stringify(x));
 
 check("core: loads without a page (no DOM)", C && typeof C.saveBody === "function");
 check("fixture: the catalog has the four presets and the sizes",
-      eq(presets.map((p) => p.key), ["kitchen", "bedroom", "hall", "living_room"]) && eq(sizes, ["small", "medium", "large"]));
+      eq(presets.map((p) => p.key), ["kitchen", "bedroom", "hall", "living_room"]) && eq(sizes, ["small", "medium", "large", "wide"]));
 
 const kitchen = plain(C.presetList(presets, "kitchen", catalog));
 check("preset list: the preset's widgets in order, no ids yet",
@@ -92,7 +92,7 @@ check("add menu: widgets not yet placed first, the placed ones after (a widget m
       offered);
 check("info: a key's catalog entry, null when its addon is gone",
       C.infoOf(catalog, "money")?.title === "Money" && C.infoOf(catalog, "cameras") === null);
-check("labels: sizes", C.sizeLabel("small") === "Small" && C.sizeLabel("large") === "Large");
+check("labels: sizes", C.sizeLabel("small") === "Small" && C.sizeLabel("large") === "Large" && C.sizeLabel("wide") === "Wide");
 
 console.log(`\n${pass}/${pass + failures.length} passed`);
 if (failures.length) process.exit(1);
