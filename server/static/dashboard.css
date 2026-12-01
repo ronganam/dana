@@ -96,7 +96,7 @@ a { color: inherit; text-decoration: none; }
 
 /* --- The grid ---
    Four columns (two on a narrow screen), rows sharing the height. small = 1 column x 1 row, medium = 1 x 2,
-   large = 2 x 3; the order is the dashboard's, holes filled by later widgets (dense). */
+   large = 2 x 3, wide = the whole row x 2; the order is the dashboard's, holes filled by later widgets (dense). */
 .dash-grid {
     --cols: 4;
     position: relative; left: var(--shift-x, 0px); top: var(--shift-y, 0px);
@@ -115,6 +115,7 @@ html[data-layout="narrow"] .dash-grid { --cols: 2; overflow-y: auto; grid-auto-r
 .dw-small { grid-column: span 1; grid-row: span 1; }
 .dw-medium { grid-column: span 1; grid-row: span 2; }
 .dw-large { grid-column: span 2; grid-row: span 3; }
+.dw-wide { grid-column: 1 / -1; grid-row: span 2; }
 
 /* --- A widget --- */
 .dw {
