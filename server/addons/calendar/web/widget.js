@@ -125,8 +125,9 @@
       + `</div></div>`;
   }
 
-  // Busy days: the last events shrink to one line, latest first, until the day fits; then the last ones hide
-  // behind "+N more".
+  // Busy days: events shrink to one line until the day fits, then hide behind "+N more". What gives way first:
+  // the ones already over (earliest first), then all-day ones (shrink only), then the latest. So today's column
+  // keeps what is still coming.
   function fitDay(list) {
     const cards = [...list.querySelectorAll(".cw-ev")];
     const more = list.querySelector(".cw-more");
@@ -134,10 +135,14 @@
     more.hidden = true;
     if (list.closest(".cw-gone")) cards.forEach((c) => c.classList.add("cw-compact"));
     const over = () => list.scrollHeight > list.clientHeight + 1;
-    for (let i = cards.length - 1; i >= 0 && over(); i--) cards[i].classList.add("cw-compact");
+    const done = cards.filter((c) => c.classList.contains("cw-done"));
+    const allDay = cards.filter((c) => c.classList.contains("cw-allday") && !done.includes(c));
+    const rest = cards.filter((c) => !done.includes(c) && !allDay.includes(c)).reverse();
+    for (const c of [...done, ...allDay, ...rest]) { if (!over()) break; c.classList.add("cw-compact"); }
     let hidden = 0;
-    for (let i = cards.length - 1; i >= 0 && over(); i--) {
-      cards[i].hidden = true;
+    for (const c of [...done, ...rest, ...allDay.reverse()]) {
+      if (!over()) break;
+      c.hidden = true;
       hidden++;
       more.hidden = false;
       more.textContent = `+${hidden} more`;
