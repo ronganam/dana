@@ -19,7 +19,7 @@ addon's `web/` folder that draws it with `Dana.widget(key, {mount, update?, unmo
 (`docs/writing-an-addon.md`, "Dashboard widgets"). `ctx` holds the placed widget's `settings` (every setting
 it declares, defaults filled in), the `size` it is drawn at and `now`. Like every hook it runs only for a user
 who has the addon: on the dashboard of one who does not it answers `not_connected` (and the editor does not
-offer it). Sizes: `small` (one cell), `medium` (one column, two rows), `large` (two columns, three rows), `wide` (the whole row, two rows; only a widget that names it) of a
+offer it). Sizes: `small` (one cell), `medium` (one column, two rows), `large` (two columns, three rows), `wide` (the whole row, three rows; only a widget that names it) of a
 four-column grid (two on a narrow screen): each widget in order takes the first place it fits, then widgets grow into
 the empty cells beside them until none is left (`pack()` in `static/dashboard.js`), so any mix fills the screen.
 
