@@ -58,11 +58,11 @@
   // ── Drawing ──
   function chip(ev, key, live, api) {
     const t = timeOn(ev, key);
-    const cls = ["cw-ev", `cw-${hue(ev.calendar_id)}`];
-    if (ev.all_day) cls.push("cw-allday");
-    if (live && ended(ev)) cls.push("cw-done");
-    return `<div class="${cls.join(" ")}"><span class="cw-en" dir="auto">${api.esc(ev.title)}</span>`
-      + (t ? `<span class="cw-et">${t}</span>` : "") + `</div>`;
+    const cls = ["cal-ev", `cal-${hue(ev.calendar_id)}`];
+    if (ev.all_day) cls.push("cal-allday");
+    if (live && ended(ev)) cls.push("cal-done");
+    return `<div class="${cls.join(" ")}"><span class="cal-en" dir="auto">${api.esc(ev.title)}</span>`
+      + (t ? `<span class="cal-et">${t}</span>` : "") + `</div>`;
   }
 
   function column(day, todayKey, tomorrowKey, api) {
@@ -72,19 +72,19 @@
     const evs = (day.events || []).slice().sort((a, b) => instant(a) - instant(b));
     let html = "", nowShown = !isToday;
     for (const ev of evs) {
-      if (!nowShown && !ev.all_day && instant(ev) > Date.now()) { html += `<div class="cw-now"></div>`; nowShown = true; }
+      if (!nowShown && !ev.all_day && instant(ev) > Date.now()) { html += `<div class="cal-now"></div>`; nowShown = true; }
       html += chip(ev, key, isToday, api);
     }
-    if (!nowShown && evs.length) html += `<div class="cw-now"></div>`;
-    if (!evs.length) html = past ? "" : `<div class="cw-free">Free</div>`;
-    const cls = ["cw-col"];
-    if (past) cls.push("cw-gone");
-    if (isToday) cls.push("cw-is-today");
-    if (key === tomorrowKey) cls.push("cw-is-tomorrow");
+    if (!nowShown && evs.length) html += `<div class="cal-now"></div>`;
+    if (!evs.length) html = past ? "" : `<div class="cal-free">Free</div>`;
+    const cls = ["cal-col"];
+    if (past) cls.push("cal-gone");
+    if (isToday) cls.push("cal-is-today");
+    if (key === tomorrowKey) cls.push("cal-is-tomorrow");
     return `<div class="${cls.join(" ")}" data-date="${key}" tabindex="0">`
-      + `<div class="cw-dh"><span class="cw-dn">${DAY_NAMES[d.getDay()]}</span><span class="cw-dd">${d.getDate()}</span>`
-      + (d.getDate() === 1 ? `<span class="cw-mo">${MONTHS[d.getMonth()]}</span>` : "") + `</div>`
-      + `<div class="cw-evs">${html}<div class="cw-more" hidden></div></div></div>`;
+      + `<div class="cal-dh"><span class="cal-dn">${DAY_NAMES[d.getDay()]}</span><span class="cal-dd">${d.getDate()}</span>`
+      + (d.getDate() === 1 ? `<span class="cal-mo">${MONTHS[d.getMonth()]}</span>` : "") + `</div>`
+      + `<div class="cal-evs">${html}<div class="cal-more" hidden></div></div></div>`;
   }
 
   // The columns of a week: today the widest, tomorrow next, the days gone narrower.
@@ -101,12 +101,12 @@
   }
 
   function header(title, extra) {
-    return `<div class="cw-top"><span class="cw-title">${title}</span>${extra}</div>`;
+    return `<div class="cal-top"><span class="cal-title">${title}</span>${extra}</div>`;
   }
 
   function switcher(weeks) {
-    return `<div class="cw-switch" role="group" aria-label="Weeks shown">`
-      + [1, 2].map((n) => `<button type="button" class="cw-sw${n === weeks ? " active" : ""}" data-weeks="${n}"`
+    return `<div class="cal-switch" role="group" aria-label="Weeks shown">`
+      + [1, 2].map((n) => `<button type="button" class="cal-sw${n === weeks ? " active" : ""}" data-weeks="${n}"`
         + ` aria-pressed="${n === weeks}">${n}W</button>`).join("") + `</div>`;
   }
 
@@ -117,9 +117,9 @@
     const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
     const tomorrowKey = keyOf(tomorrow);
     const rows = [days.slice(0, 7), days.slice(7, 14)];
-    host.innerHTML = `<div class="cw-cal" data-weeks="${weeks}">`
-      + header(opts.title, `<span class="cw-range" data-range>${range(days, weeks)}</span>${switcher(weeks)}${opts.tail || ""}`)
-      + `<div class="cw-weeks">` + rows.map((row, i) => `<div class="cw-week${i ? " cw-next" : ""}"`
+    host.innerHTML = `<div class="cal-cal" data-weeks="${weeks}">`
+      + header(opts.title, `<span class="cal-range" data-range>${range(days, weeks)}</span>${switcher(weeks)}${opts.tail || ""}`)
+      + `<div class="cal-weeks">` + rows.map((row, i) => `<div class="cal-week${i ? " cal-next" : ""}"`
         + ` style="grid-template-columns:${template(row, todayKey, tomorrowKey)}">`
         + row.map((d) => column(d, todayKey, tomorrowKey, api)).join("") + `</div>`).join("")
       + `</div></div>`;
@@ -129,16 +129,16 @@
   // the ones already over (earliest first), then all-day ones (shrink only), then the latest. So today's column
   // keeps what is still coming.
   function fitDay(list) {
-    const cards = [...list.querySelectorAll(".cw-ev")];
-    const more = list.querySelector(".cw-more");
-    cards.forEach((c) => { c.classList.remove("cw-compact"); c.hidden = false; });
+    const cards = [...list.querySelectorAll(".cal-ev")];
+    const more = list.querySelector(".cal-more");
+    cards.forEach((c) => { c.classList.remove("cal-compact"); c.hidden = false; });
     more.hidden = true;
-    if (list.closest(".cw-gone")) cards.forEach((c) => c.classList.add("cw-compact"));
+    if (list.closest(".cal-gone")) cards.forEach((c) => c.classList.add("cal-compact"));
     const over = () => list.scrollHeight > list.clientHeight + 1;
-    const done = cards.filter((c) => c.classList.contains("cw-done"));
-    const allDay = cards.filter((c) => c.classList.contains("cw-allday") && !done.includes(c));
+    const done = cards.filter((c) => c.classList.contains("cal-done"));
+    const allDay = cards.filter((c) => c.classList.contains("cal-allday") && !done.includes(c));
     const rest = cards.filter((c) => !done.includes(c) && !allDay.includes(c)).reverse();
-    for (const c of [...done, ...allDay, ...rest]) { if (!over()) break; c.classList.add("cw-compact"); }
+    for (const c of [...done, ...allDay, ...rest]) { if (!over()) break; c.classList.add("cal-compact"); }
     let hidden = 0;
     for (const c of [...done, ...rest, ...allDay.reverse()]) {
       if (!over()) break;
@@ -149,17 +149,17 @@
     }
   }
   function fit(host) {
-    host.querySelectorAll(".cw-cal .cw-week").forEach((row) => {
-      if (row.offsetParent !== null) row.querySelectorAll(".cw-evs").forEach(fitDay);
+    host.querySelectorAll(".cal-cal .cal-week").forEach((row) => {
+      if (row.offsetParent !== null) row.querySelectorAll(".cal-evs").forEach(fitDay);
     });
   }
 
   // Switch weeks in place: the second week shows or hides, the range follows, the days fit again. No redraw.
   function setWeeks(host, data, weeks) {
-    const cal = host.querySelector(".cw-cal");
+    const cal = host.querySelector(".cal-cal");
     if (!cal) return;
     cal.dataset.weeks = String(weeks);
-    cal.querySelectorAll(".cw-sw").forEach((b) => {
+    cal.querySelectorAll(".cal-sw").forEach((b) => {
       const on = Number(b.dataset.weeks) === weeks;
       b.classList.toggle("active", on);
       b.setAttribute("aria-pressed", String(on));
@@ -173,14 +173,14 @@
     const days = data.days || [];
     const small = api.size === "small";
     const limit = small ? 3 : (api.size === "large" ? 10 : 5);
-    host.innerHTML = `<div class="cw-list">` + header("Calendar", `<i data-lucide="maximize-2" class="cw-open"></i>`)
+    host.innerHTML = `<div class="cal-list">` + header("Calendar", `<i data-lucide="maximize-2" class="cal-open"></i>`)
       + days.map((day, i) => {
         if (small && i > 0) return "";
         const evs = (day.events || []).slice().sort((a, b) => instant(a) - instant(b));
         const shown = evs.slice(0, limit);
-        return `<div class="cw-day"><div class="cw-label${i === 0 ? " cw-today" : ""}">${api.esc(day.label)}</div>`
-          + (shown.length ? `<ul class="dw-list">${shown.map((ev) => `<li class="dw-item${i === 0 && ended(ev) ? " cw-past" : ""}${rtl(ev.title) ? " dw-rtl" : ""}">`
-              + `<span class="dw-dot cw-${hue(ev.calendar_id)}"></span><span class="dw-grow">${api.esc(ev.title)}</span>`
+        return `<div class="cal-day"><div class="cal-label${i === 0 ? " cal-today" : ""}">${api.esc(day.label)}</div>`
+          + (shown.length ? `<ul class="dw-list">${shown.map((ev) => `<li class="dw-item${i === 0 && ended(ev) ? " cal-past" : ""}${rtl(ev.title) ? " dw-rtl" : ""}">`
+              + `<span class="dw-dot cal-${hue(ev.calendar_id)}"></span><span class="dw-grow">${api.esc(ev.title)}</span>`
               + `<span class="dw-end">${ev.all_day ? "All day" : (timeOn(ev, day.date) || "")}</span></li>`).join("")}</ul>`
               + (evs.length > shown.length ? `<div class="dw-sub dw-mute">+${evs.length - shown.length} more</div>` : "")
             : `<div class="dw-empty">Nothing planned</div>`)
@@ -207,7 +207,7 @@
     const o = overlay;
     drawGrid(o.body, o.data, o.weeks, o.api, {
       title: "Calendar",
-      tail: `<button type="button" class="cw-close" data-close aria-label="Close"><i data-lucide="x"></i></button>`,
+      tail: `<button type="button" class="cal-close" data-close aria-label="Close"><i data-lucide="x"></i></button>`,
     });
     if (window.lucide) window.lucide.createIcons();
     fit(o.body);
@@ -216,8 +216,8 @@
     if (!data || !data.weeks) return;
     closeOverlay();
     const el = document.createElement("div");
-    el.className = "cw-overlay";
-    el.innerHTML = `<div class="cw-sheet"></div>`;
+    el.className = "cal-overlay";
+    el.innerHTML = `<div class="cal-sheet"></div>`;
     document.body.appendChild(el);
     overlay = { el, body: el.firstChild, data, weeks: 2, api, timer: null, ro: null };
     overlay.onKey = (e) => {
@@ -232,14 +232,14 @@
     document.addEventListener("keydown", overlay.onKey, true);
     el.addEventListener("pointerdown", touchOverlay);
     el.addEventListener("click", (e) => {
-      const sw = e.target.closest(".cw-sw");
+      const sw = e.target.closest(".cal-sw");
       if (sw) { overlay.weeks = Number(sw.dataset.weeks); setWeeks(overlay.body, overlay.data, overlay.weeks); return; }
       if (e.target.closest("[data-close]") || e.target === el) closeOverlay();
     });
     if (window.ResizeObserver) { overlay.ro = new ResizeObserver(() => overlay && fit(overlay.body)); overlay.ro.observe(el); }
     drawOverlay();
     touchOverlay();
-    const first = el.querySelector(".cw-sw.active");
+    const first = el.querySelector(".cal-sw.active");
     if (first) first.focus({ preventScroll: true });
   }
 
@@ -267,19 +267,19 @@
     mount(el, w, api) {
       const s = { w, api, weeks: savedWeeks(w), mode: "", ro: null, tick: null, width: 0 };
       states.set(el, s);
-      el.classList.add("cw-body");
+      el.classList.add("cal-body");
       el.addEventListener("click", (e) => {
-        const sw = e.target.closest(".cw-sw");
+        const sw = e.target.closest(".cal-sw");
         if (sw) {
           s.weeks = Number(sw.dataset.weeks);
           saveWeeks(s.w, s.weeks);
           setWeeks(el, s.w.data, s.weeks);
           return;
         }
-        if (s.mode === "list" || e.target.closest(".cw-col")) openOverlay(s.w.data, api);
+        if (s.mode === "list" || e.target.closest(".cal-col")) openOverlay(s.w.data, api);
       });
       el.addEventListener("keydown", (e) => {
-        if ((e.key === "Enter" || e.key === " ") && e.target.closest(".cw-col")) { e.preventDefault(); openOverlay(s.w.data, api); }
+        if ((e.key === "Enter" || e.key === " ") && e.target.closest(".cal-col")) { e.preventDefault(); openOverlay(s.w.data, api); }
       });
       if (window.ResizeObserver) {
         s.ro = new ResizeObserver(() => {
