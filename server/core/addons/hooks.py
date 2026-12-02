@@ -404,7 +404,7 @@ class NowContext:
 
 
 # The sizes a dashboard widget can be drawn at (``@addon.widget``; docs/dashboard.md): small 1×1 cell, medium 1 column
-# × 2 rows, large 2 × 3, wide the whole row × 2 (a widget offers wide only when it names it).
+# × 2 rows, large 2 × 3, wide the whole row × 3 (a widget offers wide only when it names it).
 WIDGET_SIZES = ("small", "medium", "large", "wide")
 DEFAULT_WIDGET_SIZES = ("small", "medium", "large")
 

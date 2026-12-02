@@ -43,10 +43,10 @@
     document.documentElement.toggleAttribute("data-tv", / DanaTV\//.test(navigator.userAgent) || params.get("tv") === "1");
 
     // ── Packing ──
-    // Each widget in order takes the first place it fits on the grid (small 1×1, medium 1×2, large 2×3, wide 4×2 cells), then
+    // Each widget in order takes the first place it fits on the grid (small 1×1, medium 1×2, large 2×3, wide 4×3 cells), then
     // widgets grow into the empty cells beside them until none is left, so the dashboard fills the screen whatever
     // the mix of sizes. A narrow screen keeps its own two-column scrolling flow.
-    const SPANS = { small: [1, 1], medium: [1, 2], large: [2, 3], wide: [4, 2] };
+    const SPANS = { small: [1, 1], medium: [1, 2], large: [2, 3], wide: [4, 3] };
     function pack() {
         const items = [...grid.querySelectorAll(".dw")];
         const narrow = document.documentElement.dataset.layout === "narrow";

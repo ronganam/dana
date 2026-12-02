@@ -295,7 +295,7 @@ async def get_dashboard(conn: Connection, device: str = "") -> str:
                 line += (f": {'several of' if f.get('multiple') else 'one of'} {shown or 'none'}{more}"
                          f" (empty: {f.get('help') or 'automatic'})")
         lines.append(line)
-    lines.append("\nLayout: a 4-column grid; small = 1×1 cell, medium = 1 column × 2 rows, large = 2 columns × 3 rows, wide = the whole row × 2 rows (only the widgets that offer it); "
+    lines.append("\nLayout: a 4-column grid; small = 1×1 cell, medium = 1 column × 2 rows, large = 2 columns × 3 rows, wide = the whole row × 3 rows (only the widgets that offer it); "
                  "widgets take the first place they fit in order and grow to fill what is left. 4-7 widgets read well "
                  "on a TV. Presets: " + ", ".join(dashboard.PRESETS) + ".")
     return "\n".join(lines)
