@@ -141,7 +141,7 @@
               "type": "object"
             },
             "type": "array",
-            "description": "The whole list, each {\"widget\": key, \"size\": \"small\"|\"medium\"|\"large\", \"settings\": {name: value}}; values that take several are separated by commas. An empty list with a preset goes back to that preset's own widgets."
+            "description": "The whole list, each {\"widget\": key, \"size\": \"small\"|\"medium\"|\"large\"|\"wide\", \"settings\": {name: value}}; values that take several are separated by commas. An empty list with a preset goes back to that preset's own widgets."
           },
           "device": {
             "type": "string",

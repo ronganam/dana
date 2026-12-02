@@ -26,7 +26,7 @@ from typing import (Any, Awaitable, Callable, Collection, Dict, List, Mapping, O
 
 from core.access import CAPABILITIES
 from core.users import User
-from core.addons.hooks import (ADDON as ADDON_NEED, CONNECT, EVENT_NAME, WIDGET_SIZES, Channel, EventType, Fix,
+from core.addons.hooks import (ADDON as ADDON_NEED, CONNECT, DEFAULT_WIDGET_SIZES, EVENT_NAME, WIDGET_SIZES, Channel, EventType, Fix,
                                Handler, Hook, Job, LlmJob, Need, Page, Service, Touches, Worker)
 from core.addons.schema import generate_schema
 
@@ -737,7 +737,7 @@ class Addon:
         through the model or an outside service."""
         return self._hook("demo")(func)
 
-    def widget(self, key: str, *, title: str, script: str, sizes: Sequence[str] = WIDGET_SIZES,
+    def widget(self, key: str, *, title: str, script: str, sizes: Sequence[str] = DEFAULT_WIDGET_SIZES,
                settings: Sequence[Field] = (), description: str = "", icon: str = "",
                refresh: int = 60, choices: Optional[Mapping[str, Callable[..., Any]]] = None,
                multiple: Sequence[str] = ()) -> Callable[[F], F]:
@@ -747,8 +747,8 @@ class Addon:
         user who does not, it answers ``not_connected``. ``script``: the file of
         the addon's ``web/`` folder that draws it, registering with
         ``Dana.widget(key, …)`` (static/dana.js). ``sizes``: the sizes it can be
-        drawn at, of ``small`` / ``medium`` / ``large`` (the first is its
-        default). ``settings``: what each placed widget lets the user choose
+        drawn at, of ``small`` / ``medium`` / ``large`` / ``wide`` (the first is
+        its default). ``settings``: what each placed widget lets the user choose
         (:class:`Field`; values are text, the default used while one is
         empty). ``refresh``: seconds between its data refreshes on a dashboard
         (0: only when the page loads or its script asks). ``choices``: for a

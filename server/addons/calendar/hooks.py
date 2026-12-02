@@ -3,7 +3,8 @@
 - self-check: ``calendar``;
 - morning briefing: ``events`` (today's events);
 - providers: ``events_today`` (Now screen cache) and ``events_between`` (meeting cards, weekly review);
-- the dashboard's Calendar widget (``calendar``: today and tomorrow; drawn by ``web/widget.js``);
+- the dashboard's Calendar widget (``calendar``: today and tomorrow, and two weeks for its grid; drawn by
+  ``web/widget.js``);
 - jobs: ``starting`` (``calendar.event.starting`` before each event: event_types.py) and its daily prune.
 """
 
@@ -13,7 +14,7 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from core import clock
-from core.addons import BriefingContext, Check, Section, WidgetContext, helpers, store
+from core.addons import BriefingContext, Check, Field, Section, WidgetContext, helpers, store
 from core.db import get_db_connection
 from core.users import User
 from addons.calendar import config, event_types, events as calendar_events, today as calendar_today
@@ -100,22 +101,32 @@ async def provide_events_between(user: User, start: datetime.datetime, end: date
 
 
 @addon.widget("calendar", title="Calendar", script="widget.js", icon="calendar-days", refresh=300,
-              sizes=("medium", "small", "large"),
-              description="Today's and tomorrow's events from your selected calendars")
+              sizes=("medium", "wide", "large", "small"),
+              settings=(Field("weeks", "Weeks shown at first (1 or 2)", "1", label="Weeks",
+                              help="The grid starts on this many weeks; its 1W / 2W switch changes it on the spot."),),
+              choices={"weeks": lambda user: [{"value": "1", "label": "One week"}, {"value": "2", "label": "Two weeks"}]},
+              description="Your week at a glance: one or two weeks of events, today and tomorrow when small")
 def calendar_widget(user: User, ctx: WidgetContext) -> Dict[str, Any]:
-    """``days``: today and tomorrow (``{date, label, events}``; an event is
-    ``{id, title, start, end, all_day, location, calendar_id}``)."""
+    """``days``: today and tomorrow (``{date, label, events}``); ``today``; ``weeks``: the two calendar weeks from
+    the start of this one (``clock.week_start``), ``{start, days: [{date, events}] × 14}``, so the grid's 1W / 2W
+    switch never waits. An event is ``{id, title, start, end, all_day, location, calendar_id}``."""
     conn = store.require(user, config.ADDON)
     start = ctx.now.replace(hour=0, minute=0, second=0, microsecond=0)
-    found = calendar_events.list_events(conn, start, start + datetime.timedelta(days=2), limit=60)
-    days = []
-    for offset, label in ((0, "Today"), (1, "Tomorrow")):
-        day = (start + datetime.timedelta(days=offset)).date()
-        days.append({"date": day.isoformat(), "label": label,
-                     "events": [{k: e.get(k) for k in ("id", "title", "start", "end", "all_day", "location",
-                                                       "calendar_id")}
-                                for e in found if _on_day(e, day, ctx.now.tzinfo)]})
-    return {"days": days}
+    week_start = start - (start.date() - clock.week_start(start.date()))
+    found = calendar_events.list_events(conn, week_start, week_start + datetime.timedelta(days=14), limit=250)
+    tz = ctx.now.tzinfo
+
+    def on(day: datetime.date) -> List[Dict[str, Any]]:
+        return [{k: e.get(k) for k in ("id", "title", "start", "end", "all_day", "location", "calendar_id")}
+                for e in found if _on_day(e, day, tz)]
+
+    days = [{"date": (start + datetime.timedelta(days=offset)).date().isoformat(), "label": label,
+             "events": on((start + datetime.timedelta(days=offset)).date())}
+            for offset, label in ((0, "Today"), (1, "Tomorrow"))]
+    grid = [{"date": d.isoformat(), "events": on(d)}
+            for d in ((week_start + datetime.timedelta(days=i)).date() for i in range(14))]
+    return {"today": start.date().isoformat(), "days": days,
+            "weeks": {"start": week_start.date().isoformat(), "days": grid}}
 
 
 def _local_date(value: Any, tz: Any, end: bool = False) -> Optional[datetime.date]:

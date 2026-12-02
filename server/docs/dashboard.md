@@ -19,7 +19,7 @@ addon's `web/` folder that draws it with `Dana.widget(key, {mount, update?, unmo
 (`docs/writing-an-addon.md`, "Dashboard widgets"). `ctx` holds the placed widget's `settings` (every setting
 it declares, defaults filled in), the `size` it is drawn at and `now`. Like every hook it runs only for a user
 who has the addon: on the dashboard of one who does not it answers `not_connected` (and the editor does not
-offer it). Sizes: `small` (one cell), `medium` (one column, two rows), `large` (two columns, three rows) of a
+offer it). Sizes: `small` (one cell), `medium` (one column, two rows), `large` (two columns, three rows), `wide` (the whole row, three rows; only a widget that names it) of a
 four-column grid (two on a narrow screen): each widget in order takes the first place it fits, then widgets grow into
 the empty cells beside them until none is left (`pack()` in `static/dashboard.js`), so any mix fills the screen.
 
@@ -28,7 +28,7 @@ the empty cells beside them until none is left (`pack()` in `static/dashboard.js
 | `clock` Clock and weather | essentials | `weather` from the highest-ranked `weather` provider that answers (`core.briefing.weather`: Open-Meteo at the Home zone), or null; the time is the page's own clock | |
 | `now` Now | essentials | the top of the user's Now screen: `lede`, `total`, `items` (3 / 5 / 8 by size) | |
 | `shopping` Shopping list | shopping | the active list: `list`, `to_buy`, `items` (6 / 12 / 30); live: the script follows `/api/shopping/events` | |
-| `calendar` Calendar | calendar | `days`: today and tomorrow with their events (the user's Google Calendar) | |
+| `calendar` Calendar | calendar | `days`: today and tomorrow with their events (the user's Google Calendar); `weeks`: the 14 days from the start of this week (`clock.week_start`). With room (wide, large, or a box ≥ 480 px) a week grid with a 1W / 2W switch that shows one or two weeks on the spot (remembered per widget); narrower, today and tomorrow. A tap on a day (or on the list) opens the full-screen calendar, two weeks, the same switch (keys 1 / 2, Escape closes; it closes by itself after 3 idle minutes) | `weeks` (1 or 2: what the grid starts on) |
 | `reminders` Reminders | tasks | due today and overdue, high priority, today's timed reminders, and before noon today's briefing (`headline`, three `points`) | |
 | `cameras` Camera | cameras | `camera`, `title`, `webrtc` (`/api/frigate/webrtc/<stream>`: the main stream at the large size, else its sub stream), at the large size the latest 3 events | `camera` (one of the Frigate cameras; matched by name, stream or title in any case; empty: the first) |
 | `ha_climate` Climate | homeassistant | an AC / thermostat: modes, fan modes, current / target temperature, humidity; controls call `POST /api/ha/service` | `entity` (one of the `climate.*`; empty: the first) |

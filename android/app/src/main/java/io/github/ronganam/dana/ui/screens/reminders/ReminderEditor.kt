@@ -1,8 +1,6 @@
 package io.github.ronganam.dana.ui.screens.reminders
 
 import io.github.ronganam.dana.data.network.TaskChanges
-import android.app.DatePickerDialog
-import android.app.TimePickerDialog
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -10,13 +8,27 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.style.TextDecoration
+import io.github.ronganam.dana.ui.theme.circuitColors
+import io.github.ronganam.dana.ui.theme.motionOff
+import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -26,9 +38,11 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.ronganam.dana.data.models.Task
+import io.github.ronganam.dana.ui.components.celebrate
+import io.github.ronganam.dana.ui.components.celebrationHues
 import io.github.ronganam.dana.data.models.TaskGroup
 import io.github.ronganam.dana.ui.components.InkChoice
-import io.github.ronganam.dana.ui.components.MonoLabel
+import io.github.ronganam.dana.ui.components.MetaLabel
 import io.github.ronganam.dana.ui.components.Rule
 import io.github.ronganam.dana.ui.components.friendlyDateTime
 import io.github.ronganam.dana.ui.components.isolate
@@ -39,9 +53,8 @@ import java.time.LocalDateTime
 
 /**
  * The reminder editor (the stage of Reminders): name and note edited in
- * place, "Remind me" as one choice with its follow-ups and a sentence that
- * says what will happen, the list, priority, where it came from, Done and
- * Delete. Every change saves as it is made (optimistically, through the
+ * place beside the circle that completes it (the List's and the Board's circle, with Undo), its moments in a
+ * sentence (changed in the moment sheet), the list, priority, where it came from, Mark as done and Delete. Every change saves as it is made (optimistically, through the
  * offline queue); there is no Save button.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -50,24 +63,26 @@ fun ReminderEditor(
     task: Task,
     tasks: TasksController,
     groups: List<TaskGroup>,
-    zones: List<String>,
     onBack: (() -> Unit)?,
     onDoneChanged: (done: Boolean) -> Unit,
     onDeleted: () -> Unit,
     onOpenCall: (String) -> Unit,
     onAsk: () -> Unit,
+    onMoments: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     val now by rememberNow()
     val current by rememberUpdatedState(task)
     val done = !isOpen(task)
     val whens = remember(task.triggers) { remindWhens(task) }
-    val primary = whens.firstOrNull() ?: RemindWhen.None
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val focus = LocalFocusManager.current
-
-    fun setWhen(w: RemindWhen) = tasks.setTriggers(task.id, w.toTriggers())
+    val completion = remember(task.id) { Completion() }
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val animate = !motionOff()
+    val doneChanged by rememberUpdatedState(onDoneChanged)
+    fun changeDone(d: Boolean) = doneChanged(d)
 
     // Name and note: saved 0.8 s after typing stops, and when the editor goes away.
     var title by remember(task.id) { mutableStateOf(task.title) }
@@ -106,23 +121,42 @@ fun ReminderEditor(
             )
         }
         val listName = task.groupId?.let { id -> groups.firstOrNull { it.id == id }?.name } ?: task.groupName ?: "General"
-        MonoLabel("${if (done) "Done" else bucketOf(task, now).label} · $listName")
+        MetaLabel("${if (done) "Done" else momentGroupOf(task, now).title} · $listName")
 
-        InlineField(
-            value = title,
-            onValueChange = { title = it },
-            placeholder = "Name",
-            style = MaterialTheme.typography.headlineSmall.copy(
-                fontFamily = MaterialTheme.typography.bodyLarge.fontFamily,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 22.sp,
-                lineHeight = 28.sp
-            ),
-            singleLine = false,
-            imeAction = ImeAction.Done,
-            onDone = { focus.clearFocus() },
-            modifier = Modifier.padding(top = 6.dp)
-        )
+        // The same circle as in the List and on the Board: it completes the reminder (Undo in the message), or brings it back.
+        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.Top) {
+            CompleteCircle(
+                done = done,
+                hue = reminderHue(task),
+                late = !done && momentGroupOf(task, now) == MomentGroup.LATE,
+                onClick = {
+                    if (!done) {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        scope.launch { completion.play(animate, fold = false) { changeDone(true) } }
+                    } else changeDone(false)
+                },
+                progress = { completion.progress.value },
+                size = 26.dp,
+                modifier = Modifier.offset(x = (-10).dp, y = (-6).dp)
+                    .then(if (completion.running) Modifier.celebrate(true, celebrationHues(), reach = 22.dp) else Modifier)
+            )
+            InlineField(
+                value = title,
+                onValueChange = { title = it },
+                placeholder = "Name",
+                style = MaterialTheme.typography.headlineSmall.copy(
+                    fontFamily = MaterialTheme.typography.bodyLarge.fontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 22.sp,
+                    lineHeight = 28.sp,
+                    textDecoration = if (done) TextDecoration.LineThrough else null
+                ),
+                singleLine = false,
+                imeAction = ImeAction.Done,
+                onDone = { focus.clearFocus() },
+                modifier = Modifier.offset(x = (-8).dp)
+            )
+        }
         InlineField(
             value = note,
             onValueChange = { note = it },
@@ -133,53 +167,14 @@ fun ReminderEditor(
             modifier = Modifier.padding(top = 4.dp)
         )
 
-        Field("Remind me") {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                InkChoice("No reminder", primary == RemindWhen.None) { setWhen(RemindWhen.None) }
-                InkChoice("At a time", primary is RemindWhen.At) { if (primary !is RemindWhen.At) setWhen(RemindWhen.At(defaultTime(now))) }
-                InkChoice("At a place", primary is RemindWhen.Place) {
-                    if (primary !is RemindWhen.Place) setWhen(RemindWhen.Place(homeZoneName(zones), leave = false))
-                }
-                InkChoice("In the car", primary is RemindWhen.Car) { if (primary !is RemindWhen.Car) setWhen(RemindWhen.Car(leave = false)) }
-                InkChoice("On waking", primary == RemindWhen.Wake) { setWhen(RemindWhen.Wake) }
+        Field("Moments") {
+            Text(sentence(task, now), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+            if (task.snoozeCount > 0) Text(
+                "Snoozed ${task.snoozeCount}×", style = MaterialTheme.typography.bodyMedium, color = muted, modifier = Modifier.padding(top = 4.dp)
+            )
+            FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                InkChoice(if (whens.isEmpty()) "Pick a moment" else "Change moments", solid = whens.isEmpty()) { onMoments() }
             }
-            when (primary) {
-                is RemindWhen.At -> {
-                    val quick = quickTimes(now)
-                    FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (quick.none { it.second == primary.time }) InkChoice(timeLabel(primary.time, now), selected = true) {}
-                        quick.forEach { (label, t) -> InkChoice(label, t == primary.time) { setWhen(RemindWhen.At(t)) } }
-                        InkChoice("Pick a time…") {
-                            val start = primary.time
-                            DatePickerDialog(context, { _, y, m, d ->
-                                TimePickerDialog(context, { _, h, min ->
-                                    setWhen(RemindWhen.At(LocalDateTime.of(y, m + 1, d, h, min)))
-                                }, start.hour, start.minute, true).show()
-                            }, start.year, start.monthValue - 1, start.dayOfMonth).apply {
-                                datePicker.minDate = System.currentTimeMillis() - 1000
-                            }.show()
-                        }
-                    }
-                }
-                is RemindWhen.Place -> {
-                    val choices = (zones + primary.zone).distinctBy { it.lowercase() }
-                    FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        choices.forEach { z ->
-                            InkChoice(z.replaceFirstChar { it.titlecase() }, z.equals(primary.zone, true)) { setWhen(primary.copy(zone = z)) }
-                        }
-                    }
-                    FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        InkChoice("When I arrive", !primary.leave) { setWhen(primary.copy(leave = false)) }
-                        InkChoice("When I leave", primary.leave) { setWhen(primary.copy(leave = true)) }
-                    }
-                }
-                is RemindWhen.Car -> FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    InkChoice("Getting in", !primary.leave) { setWhen(RemindWhen.Car(leave = false)) }
-                    InkChoice("Getting out", primary.leave) { setWhen(RemindWhen.Car(leave = true)) }
-                }
-                else -> {}
-            }
-            Text(sentence(task, now), style = MaterialTheme.typography.bodyMedium, color = muted, modifier = Modifier.padding(top = 10.dp))
         }
 
         if (groups.isNotEmpty()) Field("List") {
@@ -223,10 +218,27 @@ fun ReminderEditor(
             }
         }
 
-        FlowRow(Modifier.padding(top = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            InkChoice(if (done) "Not done" else "Done", solid = true) { onDoneChanged(!done) }
-            InkChoice("Delete") { onDeleted() }
-            TextButton(onClick = onAsk) { Text("Ask Dana about this →") }
+        FlowRow(
+            Modifier.padding(top = 28.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            itemVerticalAlignment = Alignment.CenterVertically
+        ) {
+            val c = circuitColors
+            if (done) FilledTonalButton(onClick = { changeDone(false) }) {
+                Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Not done")
+            } else Button(
+                onClick = { scope.launch { completion.play(animate, fold = false) { changeDone(true) } } },
+                colors = ButtonDefaults.buttonColors(containerColor = c.accentFilled, contentColor = c.onAccentFilled)
+            ) {
+                Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Mark as done")
+            }
+            OutlinedButton(onClick = onDeleted) { Text("Delete", color = c.ink) }
+            TextButton(onClick = onAsk) { Text("Ask Dana about this") }
         }
         Text("Saved as you change it.", style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.padding(top = 12.dp, bottom = 24.dp))
     }
@@ -235,7 +247,7 @@ fun ReminderEditor(
 @Composable
 private fun Field(label: String, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxWidth().padding(top = 20.dp)) {
-        MonoLabel(label, modifier = Modifier.padding(bottom = 8.dp))
+        MetaLabel(label, modifier = Modifier.padding(bottom = 8.dp))
         content()
     }
 }
