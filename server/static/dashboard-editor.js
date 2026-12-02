@@ -16,7 +16,7 @@
 (() => {
   "use strict";
 
-  const SIZE_LABELS = { small: "Small", medium: "Medium", large: "Large" };
+  const SIZE_LABELS = { small: "Small", medium: "Medium", large: "Large", wide: "Wide" };
 
   /** The catalog entry of a widget key, or null (its addon is no longer the owner's). */
   const infoOf = (catalog, key) => (catalog || []).find((c) => c.key === key) || null;

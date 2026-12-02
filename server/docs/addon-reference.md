@@ -840,8 +840,8 @@ JSON. Offered on the dashboards of users who have the addon; on one of a
 user who does not, it answers `not_connected`. `script`: the file of
 the addon's `web/` folder that draws it, registering with
 `Dana.widget(key, …)` (static/dana.js). `sizes`: the sizes it can be
-drawn at, of `small` / `medium` / `large` (the first is its
-default). `settings`: what each placed widget lets the user choose
+drawn at, of `small` / `medium` / `large` / `wide` (the first is
+its default). `settings`: what each placed widget lets the user choose
 (`Field`; values are text, the default used while one is
 empty). `refresh`: seconds between its data refreshes on a dashboard
 (0: only when the page loads or its script asks). `choices`: for a

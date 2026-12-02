@@ -108,7 +108,7 @@ def setup_devices() -> None:
 
 
 def fake_events(conn, time_min, time_max, limit=50):
-    today = time_min.date()
+    today = clock.now().date()
     tomorrow = today + datetime.timedelta(days=1)
     return [
         {"id": "e1", "title": "Dentist", "start": f"{today}T09:30:00+00:00", "end": f"{today}T10:00:00+00:00",
@@ -250,6 +250,13 @@ async def test_read(client: TestClient, captured: Dict[str, Any]) -> None:
     check("read: calendar: today and tomorrow (an all-day event on its day only)",
           [d["label"] for d in cal] == ["Today", "Tomorrow"] and [e["title"] for e in cal[0]["events"]] == ["Dentist"]
           and [e["title"] for e in cal[1]["events"]] == ["Gal's birthday"], cal)
+    weeks = by_widget(tvd, "calendar")["data"]["weeks"]
+    today_s = clock.now().date().isoformat()
+    check("read: calendar: two weeks from the start of this one, each event on its own day",
+          len(weeks["days"]) == 14 and weeks["start"] == clock.week_start(clock.now().date()).isoformat()
+          and [d["date"] for d in weeks["days"]].index(today_s) < 7
+          and next(d for d in weeks["days"] if d["date"] == today_s)["events"][0]["title"] == "Dentist"
+          and sum(len(d["events"]) for d in weeks["days"]) == 2, weeks)
     lights = by_widget(tvd, "ha_lights")["data"]["lights"]
     check("read: lights with none chosen: every light, on / off and brightness",
           lights == [{"entity_id": "light.hall", "name": "Hall", "on": True, "brightness": 50},

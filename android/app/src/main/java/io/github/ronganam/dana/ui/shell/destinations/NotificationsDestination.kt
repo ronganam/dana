@@ -13,6 +13,7 @@ import io.github.ronganam.dana.ui.screens.notifications.NoAppPicked
 import io.github.ronganam.dana.ui.screens.notifications.NotificationsActions
 import io.github.ronganam.dana.ui.screens.notifications.NotificationsListPane
 import io.github.ronganam.dana.ui.shell.Destination
+import io.github.ronganam.dana.ui.shell.HeaderAsk
 import io.github.ronganam.dana.ui.shell.LocalShellLayout
 import io.github.ronganam.dana.ui.shell.ShellLayout
 import io.github.ronganam.dana.ui.viewmodels.MainViewModel
@@ -20,10 +21,10 @@ import io.github.ronganam.dana.ui.viewmodels.OverviewMath
 import io.github.ronganam.dana.ui.viewmodels.Place
 
 /**
- * Notifications, per app (`NotificationOverviewController`, from
+ * The Inbox: notifications per app (`NotificationOverviewController`, from
  * `GET /api/notifications/overview`): the apps as the list, the open app on
  * the stage (unfolded: the first app is picked for you; on the cover a tap
- * drills down with "← Notifications"). The old Inbox stays behind Settings'
+ * drills down with "← Inbox"). The old Inbox stays behind Settings'
  * "Previous layout".
  */
 @Composable
@@ -107,12 +108,16 @@ fun rememberNotificationsDestination(viewModel: MainViewModel): Destination {
 
     val userPicked = pick != null && pick?.auto == false
     return Destination(
-        place = Place.NOTIFICATIONS,
+        place = Place.INBOX,
         picked = userPicked && shown != null,
         onBack = { shell.selectNotifApp(null) },
         list = {
-            NotificationsListPane(overview, pick?.id, wide, loading, failed, access, quietOpen, actions)
+            NotificationsListPane(
+                overview, pick?.id, wide, loading, failed, access, quietOpen, actions,
+                headerAsk = if (!wide) ({ HeaderAsk(viewModel, conversation = true) }) else null
+            )
         },
+        askSlot = false,
         stage = {
             val app = shown
             if (app != null) AppDetail(app, appItems[app.packageName], onBack = if (wide) null else ({ shell.selectNotifApp(null) }), actions)

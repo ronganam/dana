@@ -53,7 +53,7 @@
       "briefing": null,
       "due": [
        {
-        "due_date": "2026-11-29",
+        "due_date": "2026-12-02",
         "id": "task-1",
         "overdue": false,
         "priority": "medium",
@@ -283,7 +283,8 @@
    "sizes": [
     "small",
     "medium",
-    "large"
+    "large",
+    "wide"
    ],
    "widgets": [
     {
@@ -481,15 +482,35 @@
     },
     {
      "addon": "calendar",
-     "description": "Today's and tomorrow's events from your selected calendars",
+     "description": "Your week at a glance: one or two weeks of events, today and tomorrow when small",
      "icon": "calendar-days",
      "key": "calendar",
      "refresh": 300,
-     "settings": [],
+     "settings": [
+      {
+       "choices": [
+        {
+         "label": "One week",
+         "value": "1"
+        },
+        {
+         "label": "Two weeks",
+         "value": "2"
+        }
+       ],
+       "default": "1",
+       "help": "The grid starts on this many weeks; its 1W / 2W switch changes it on the spot.",
+       "label": "Weeks",
+       "multiple": false,
+       "name": "weeks",
+       "placeholder": ""
+      }
+     ],
      "sizes": [
       "medium",
-      "small",
-      "large"
+      "wide",
+      "large",
+      "small"
      ],
      "title": "Calendar"
     },
