@@ -1,13 +1,15 @@
 # Dana website
 
 The project's one-page site, in six sections the sticky nav follows (the current one is highlighted, a thin line
-under the nav shows how far down you are):
+under the nav shows how far down you are). The hero ends with the quick start: the install prompt for a coding agent,
+with a Copy button, so it is the first thing a visitor can act on.
 
 - **A day**: the showreel of one day with Dana (scenes that advance on their own, with chapters, pause, arrow keys,
   and no motion under reduced motion).
 - **How it works**: "Everything in. One thing out.", a live diagram (SVG + `site.js`, no libraries) of what Dana takes
   in (notifications, calls, the phone's signals, accounts, bank & cards, you), the steps on your server (Sort,
-  Understand, Remember, Decide), what comes out and the model provider outside the server. The output side is the
+  Understand, Remember, Decide: one row each, name and what it gives, on a spine down the server's left gutter whose
+  foot is the bus out), what comes out and the model provider outside the server. The output side is the
   showreel's devices, small: a phone on its Now screen (the date, the serif lede, the day strip, rows with an app icon
   or the kind's dot, one muted line and the primary as a pill), a watch over its corner and a wall tablet with the
   shared list. Every 1.5 s a made-up event travels through it; most are kept quiet, and a counter shows read vs. told.
@@ -49,7 +51,9 @@ scaffold, the loop, installing, publishing) with the add-on prompt.
 
 Plain static files, no build step: `index.html`, `make-an-addon.html`, `install.md`, `build-an-addon.md`, `llms.txt`,
 `copy.js`, `style.css` (the apps' "Ember" design:
-`../server/docs/web-design.md`), `site.js`, `favicon.png`. Open `index.html` in a browser, or serve the folder
+`../server/docs/web-design.md`), `site.js`, the mark (`dana-mark.svg`, `favicon.png`, `apple-touch-icon.png`: the
+Android launcher icon's own paths, the italic serif "d" with the vermilion full stop on ink; the web app's
+`server/static/icons/` are rendered from the same SVG with `rsvg-convert`). Open `index.html` in a browser, or serve the folder
 from any static host. `.github/workflows/pages.yml` publishes it to GitHub Pages on every push to master that
 changes it, once the repository is public and Pages is set to deploy from GitHub Actions.
 

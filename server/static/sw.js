@@ -54,6 +54,7 @@ const SHELL = [
   "/static/backups.js",
   "/static/favicon.png",
   "/static/icons/icon-192x192.png",
+  "/static/icons/dana-mark.svg",
   "/static/vendor/lucide.min.js",
   "/static/vendor/marked.min.js",
   "/static/vendor/purify.min.js",
