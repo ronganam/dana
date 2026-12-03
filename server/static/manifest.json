@@ -4,8 +4,8 @@
   "description": "Dana, a personal assistant",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#070913",
-  "theme_color": "#070913",
+  "background_color": "#13100E",
+  "theme_color": "#2b2521",
   "categories": [
     "productivity",
     "utilities"

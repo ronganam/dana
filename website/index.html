@@ -9,6 +9,8 @@
   <meta property="og:title" content="Dana — the assistant that doesn't wait to be asked">
   <meta property="og:description" content="Self-hosted and open source. Proactive, on every screen in the house, and undo-first.">
   <link rel="icon" href="favicon.png">
+  <link rel="icon" type="image/svg+xml" href="dana-mark.svg">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -18,7 +20,7 @@
   <a class="skip" href="#reel">Skip to the showreel</a>
 
   <header class="top">
-    <a class="brand" href="#" aria-label="Dana, home"><span class="brand-mark" aria-hidden="true"></span>Dana</a>
+    <a class="brand" href="#" aria-label="Dana, home"><img class="brand-mark" src="dana-mark.svg" alt="" width="28" height="28">Dana</a>
     <span class="top-here" aria-hidden="true"></span>
     <nav class="top-nav" aria-label="Sections">
       <a href="#reel">A day</a>
@@ -38,6 +40,11 @@
       <p class="eyebrow reveal">Self-hosted · Open source · Built for a household</p>
       <h1 class="reveal">The assistant that <em>doesn't wait</em> to be asked.</h1>
       <p class="lede reveal">Dana keeps an eye on the trains, your notifications, your calls, your car and your bank, all day. It tells you the one thing that matters, right when it matters. Then it gets out of the way.</p>
+      <div class="quick reveal">
+        <p class="quick-k">Quick start: paste this into your coding agent</p>
+        <div class="agent-row quick-row"><code>Read https://ronganam.github.io/dana/install.md and help me install Dana.</code><button class="agent-copy" type="button" aria-label="Copy the install prompt">Copy</button></div>
+        <p class="agent-note">Claude Code, Codex, Cursor…: it asks where Dana runs and which model, then does the steps with you. Or by hand: <a href="#build">docker compose</a>.</p>
+      </div>
       <div class="cta reveal">
         <a class="btn btn-primary" href="#reel">Watch a day with Dana</a>
         <a class="btn btn-quiet" href="#build">Run it yourself</a>
@@ -432,8 +439,7 @@
           <li><b>Open source, AGPL-3.0.</b> Your data stays on your server.</li>
         </ul>
         <div class="agent reveal">
-          <p class="agent-k">Let your coding agent do it</p>
-          <div class="agent-row"><span class="agent-l">Install</span><code>Read https://ronganam.github.io/dana/install.md and help me install Dana.</code><button class="agent-copy" type="button" aria-label="Copy the install prompt">Copy</button></div>
+          <p class="agent-k">Let your coding agent build one</p>
           <div class="agent-row"><span class="agent-l">Add-on</span><code>Read https://ronganam.github.io/dana/build-an-addon.md and help me build a Dana add-on.</code><button class="agent-copy" type="button" aria-label="Copy the add-on prompt">Copy</button></div>
           <p class="agent-note">Paste into Claude Code, Codex, Cursor…: it asks, then does the steps with you. <a href="llms.txt">llms.txt</a></p>
         </div>
@@ -504,7 +510,7 @@
   </main>
 
   <footer class="foot">
-    <span class="brand"><span class="brand-mark" aria-hidden="true"></span>Dana</span>
+    <span class="brand"><img class="brand-mark" src="dana-mark.svg" alt="" width="28" height="28">Dana</span>
     <span>Self-hosted personal assistant · AGPL-3.0 · The names in this page are made up.</span>
   </footer>
 
