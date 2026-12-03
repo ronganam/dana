@@ -4,7 +4,7 @@
   "name": "Dana",
   "version": "1.0.0",
   "author": "ronganam",
-  "license": "MIT",
+  "license": "AGPL-3.0-only",
   "homepage": "https://github.com/ronganam/dana/tree/master/extensions/omarchy",
   "description": "Your Dana assistant on the Omarchy desktop: ask from anywhere with Super+D, attach a part of the screen, approve what she asks inline, and see what needs you from the bar.",
   "kinds": [

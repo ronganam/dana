@@ -1,6 +1,6 @@
 # Third-party files
 
-Dana's own code is under the [MIT license](LICENSE). These files in the repository come from other projects, under their own licenses:
+Dana's own code is under the [GNU AGPL v3.0](LICENSE) (the example add-ons and the Raycast extension: MIT, see the README). These files in the repository come from other projects, under their own licenses:
 
 | Files | What | License |
 |---|---|---|
