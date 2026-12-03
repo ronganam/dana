@@ -29,6 +29,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.ronganam.dana.ui.adaptive.asidePaneWidth
 import io.github.ronganam.dana.ui.adaptive.sidePaneWidth
+import io.github.ronganam.dana.ui.components.circuit.HeaderSlot
+import io.github.ronganam.dana.ui.components.circuit.LocalAskSlotInset
 import io.github.ronganam.dana.ui.components.enterOnChange
 import io.github.ronganam.dana.ui.theme.Motion
 import io.github.ronganam.dana.ui.viewmodels.Place
@@ -36,8 +38,9 @@ import io.github.ronganam.dana.ui.viewmodels.Place
 /**
  * How the shell arranges itself, from the window width (not the device):
  *  STACKED < 600dp  cover screen: one column, a pick drills down (Back returns), thread is a sheet
- *  SPLIT  600–899   unfolded portrait: list | stage, thread is a sheet, day strip on top
- *  FULL   ≥ 900     unfolded landscape: list | stage | thread, under the day strip
+ *  SPLIT  600–899   unfolded portrait: list | stage, thread is a sheet
+ *  FULL   ≥ 900     unfolded landscape: list | stage | thread
+ * Only Reminders has the day strip on top (unfolded); the docked ask bar comes with the thread.
  *                   (a [Destination.wide] place is drawn like SPLIT, with the whole width for itself)
  */
 enum class ShellLayout { STACKED, SPLIT, FULL }
@@ -65,6 +68,9 @@ val LocalShellLayout = compositionLocalOf { ShellLayout.STACKED }
  *   over the place is backable from its own list, back to More).
  * - [wide]: unfolded landscape gives the content the whole width (list | stage, the thread as a
  *   sheet and the ask bar under them, as in portrait) instead of three columns: Projects, Money.
+ * - [askSlot]: on the cover, Ask Dana floats in the list's top-right header slot (the list's
+ *   header keeps room for it through `askSlotInset()`, or uses `PlaceHeader`).
+ * - [conversation]: see the property.
  */
 class Destination(
     val place: Place,
@@ -75,7 +81,15 @@ class Destination(
     val title: String = place.label,
     val kicker: String? = null,
     val backable: Boolean = picked,
-    val wide: Boolean = false
+    val wide: Boolean = false,
+    /** The cover floats Ask Dana in the list's top-right header slot (not on a More item's own pages). */
+    val askSlot: Boolean = true,
+    /**
+     * Unfolded, the conversation is a pane beside [list], which spans the rest ([ConversationFrame]):
+     * Now. (Folded every place is the same: Ask Dana and the conversation button in the header,
+     * the docked ask bar only with the open thread.)
+     */
+    val conversation: Boolean = false
 )
 
 /**
@@ -119,15 +133,24 @@ class ShellSlots(
     val ask: @Composable () -> Unit,
     val nav: @Composable () -> Unit,
     val strip: @Composable () -> Unit,
+    /** Ask Dana and the conversation button, for the cover's header slot. */
+    val headerAsk: @Composable () -> Unit,
     val snackbar: SnackbarHostState,
     /** Kept free under the snackbar (a place's own bar at the bottom of its content). */
     val snackbarLift: Dp = 0.dp
 )
 
 private const val STAGE_KEY = "stage"
+/** What a header keeps free for the floating buttons: the conversation button, Ask Dana and the gap before them. */
+private val askSlotWidth: Dp = 96.dp + HeaderSlot.gap
 private const val LIST_KEY = "list"
 
-/** Cover screen: content, then the ask bar, then the places. The thread slides up over the content. */
+/**
+ * Cover screen: content, then the places. The thread slides up over the content as a page of its
+ * own: the docked ask bar comes with it and the places step aside until it closes. A place whose
+ * list has no header buttons of its own ([Destination.askSlot]) gets them floated in its top-right
+ * header slot.
+ */
 @Composable
 internal fun StackedFrame(dest: Destination, slots: ShellSlots, threadOpen: Boolean, onCloseThread: () -> Unit, showNav: Boolean) {
     val holder = rememberSaveableStateHolder()
@@ -136,19 +159,25 @@ internal fun StackedFrame(dest: Destination, slots: ShellSlots, threadOpen: Bool
             val stage = dest.stage
             // The list keeps its scroll position while a pick is open. Drilling in slides from the end, Back from the start.
             val drilled = stage != null && dest.picked
+            val ask = !drilled && dest.askSlot
             Box(Modifier.fillMaxSize().enterOnChange(drilled, if (drilled) 1 else -1)) {
                 if (drilled) holder.SaveableStateProvider("${dest.place}-$STAGE_KEY") { stage() }
-                else holder.SaveableStateProvider("${dest.place}-$LIST_KEY") { dest.list() }
+                else CompositionLocalProvider(LocalAskSlotInset provides if (ask) askSlotWidth else 0.dp) {
+                    holder.SaveableStateProvider("${dest.place}-$LIST_KEY") { dest.list() }
+                }
             }
+            // On the header row, its end on the content's margin.
+            if (ask) Box(Modifier.align(Alignment.TopEnd).padding(top = HeaderSlot.top, end = HeaderSlot.margin)) { slots.headerAsk() }
             SnackbarHost(slots.snackbar, Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = slots.snackbarLift))
             ThreadSheet(threadOpen, onCloseThread) { slots.thread(onCloseThread) }
         }
-        slots.ask()
-        if (showNav) slots.nav()
+        // Only the conversation docks the ask bar; the places come back when it closes.
+        if (threadOpen) slots.ask()
+        if (showNav && !threadOpen) slots.nav()
     }
 }
 
-/** Unfolded portrait: day strip, list | stage, ask bar, places. The thread is a sheet over the panes. */
+/** Unfolded portrait: (Reminders: the day strip), list | stage. The thread is a sheet over the panes, its ask bar under it. */
 @Composable
 internal fun SplitFrame(dest: Destination, slots: ShellSlots, threadOpen: Boolean, onCloseThread: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
@@ -167,8 +196,34 @@ internal fun SplitFrame(dest: Destination, slots: ShellSlots, threadOpen: Boolea
             SnackbarHost(slots.snackbar, Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp + slots.snackbarLift).widthIn(max = 520.dp))
             ThreadSheet(threadOpen, onCloseThread) { slots.thread(onCloseThread) }
         }
-        slots.ask()
+        if (threadOpen) slots.ask()
         slots.nav()
+    }
+}
+
+/**
+ * Unfolded, a [Destination.conversation] place: its content across the
+ * width, the conversation as a tinted pane at the end with the ask bar under
+ * it (drawn as in landscape: always there, no sheet). No day strip.
+ */
+@Composable
+internal fun ConversationFrame(dest: Destination, slots: ShellSlots) {
+    Row(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).fillMaxHeight()) {
+            // A pick (search results from the ask bar) takes the content's place.
+            val stage = dest.stage
+            if (dest.picked && stage != null) stage() else dest.list()
+            SnackbarHost(slots.snackbar, Modifier.align(Alignment.BottomStart).padding(12.dp).widthIn(max = 520.dp))
+        }
+        CompositionLocalProvider(LocalShellLayout provides ShellLayout.FULL) {
+            Column(
+                Modifier.width(io.github.ronganam.dana.ui.adaptive.PaneWidth.aside).fillMaxHeight()
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow).edgeRule(start = true)
+            ) {
+                Box(Modifier.weight(1f).fillMaxWidth()) { slots.thread(null) }
+                slots.ask()
+            }
+        }
     }
 }
 

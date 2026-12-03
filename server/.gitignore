@@ -94,7 +94,7 @@ ipython_config.py
 # pdm.lock
 
 # virtualenv
-.venv/
+.venv
 venv/
 ENV/
 env/
