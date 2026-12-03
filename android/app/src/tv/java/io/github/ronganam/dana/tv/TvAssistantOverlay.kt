@@ -54,13 +54,13 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.ronganam.dana.ui.screens.MarkdownText
-import io.github.ronganam.dana.ui.theme.DanaFontFamily
+import io.github.ronganam.dana.ui.theme.DanaSans
 import io.github.ronganam.dana.ui.viewmodels.MainViewModel
 import io.github.ronganam.dana.wake.MicHub
 import kotlinx.coroutines.launch
 
-private val UserText = TextStyle(fontFamily = DanaFontFamily, fontSize = 19.sp, lineHeight = 25.sp)
-private val ReplyText = TextStyle(fontFamily = DanaFontFamily, fontSize = 18.sp, lineHeight = 26.sp)
+private val UserText = TextStyle(fontFamily = DanaSans, fontSize = 19.sp, lineHeight = 25.sp)
+private val ReplyText = TextStyle(fontFamily = DanaSans, fontSize = 18.sp, lineHeight = 26.sp)
 
 /**
  * Dana over whatever is playing, made for the TV: one panel low on the screen

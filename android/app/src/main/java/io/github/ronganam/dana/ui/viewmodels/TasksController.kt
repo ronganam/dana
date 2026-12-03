@@ -46,6 +46,10 @@ class TasksController(private val ctx: ControllerContext, private val appContext
     private val _zones = MutableStateFlow<List<String>>(emptyList())
     val zones: StateFlow<List<String>> = _zones.asStateFlow()
 
+    /** The user's saved places as the server lists them (`isHome` marks home). */
+    private val _zoneItems = MutableStateFlow<List<io.github.ronganam.dana.data.models.ZoneItem>>(emptyList())
+    val zoneItems: StateFlow<List<io.github.ronganam.dana.data.models.ZoneItem>> = _zoneItems.asStateFlow()
+
     fun fetchTasks() {
         ctx.scope.launch {
             _isLoadingTasks.value = true
@@ -115,6 +119,7 @@ class TasksController(private val ctx: ControllerContext, private val appContext
         ctx.scope.launch {
             val zones = ctx.load("Zones") { ctx.api.tasks.zones() }
             _zones.value = zones?.map { it.name } ?: listOf("Home")
+            if (zones != null) _zoneItems.value = zones
         }
     }
 
@@ -161,12 +166,19 @@ class TasksController(private val ctx: ControllerContext, private val appContext
     /** Complete / reopen with "Undo". */
     fun setDone(taskId: String, done: Boolean, undoable: Boolean = true) {
         val status = if (done) "completed" else "needs_action"
+        val title = _tasks.value.firstOrNull { it.id == taskId }?.title?.takeIf { it.isNotBlank() }
         applyLocal(taskId) { it.copy(status = status, updatedAt = nowStamp()) }
         ctx.scope.launch {
             report(TaskActionQueue.setStatus(appContext, taskId, status), "Couldn't update the reminder")
         }
         if (undoable) {
-            ctx.messages.postUndoable(if (done) "Completed" else "Back on the list", onUndo = { setDone(taskId, !done, undoable = false) })
+            ctx.messages.postUndoable(
+                when {
+                    title == null -> if (done) "Done" else "Back on the list"
+                    done -> "Done: \u2068$title\u2069"
+                    else -> "Back on the list: \u2068$title\u2069"
+                },
+                onUndo = { setDone(taskId, !done, undoable = false) })
         }
     }
 
