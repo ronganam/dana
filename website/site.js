@@ -189,7 +189,7 @@
     const readEl = dia.querySelector("[data-read]"), toldEl = dia.querySelector("[data-told]"), foldEl = dia.querySelector("[data-folded]");
     const node = (k) => dia.querySelector(`.node[data-node="${k}"]`);
     const stepEl = (k) => dia.querySelector(`.dia-step[data-step="${k}"]`);
-    const stacked = matchMedia("(max-width: 900px)");
+    const stacked = matchMedia("(max-width: 1100px)");
     const HUE = { notif: "var(--teal)", call: "var(--sage)", signal: "var(--amber)", account: "var(--sky)", bank: "var(--rose)", you: "var(--plum)" };
     const MODEL_STEPS = { sort: 1, understand: 1, remember: 1 }; // the steps that ask a model; Decide is rules and triggers
     const STEPS = ["sort", "understand", "remember", "decide"];
@@ -261,7 +261,10 @@
         g.inB = I.b; g.inY = I.b + 26; g.outY = O.t - 24; // the sources' wires leave from under their column, never across a card
         g.entry = [g.railL, g.topY]; g.exit = [g.railR, g.busY];
       } else {
-        g.entry = [S.l, g.topY]; g.exit = [S.r, g.busY];
+        // left to right: in at the left, into a step's row along the left spine, across the row, out along the right rail
+        g.midY = (g.steps[STEPS[0]].cy + g.steps[STEPS[STEPS.length - 1]].cy) / 2;
+        g.railR = L.r + (S.r - L.r) / 2;
+        g.entry = [S.l, g.midY]; g.exit = [S.r, g.midY];
       }
       return g;
     }
@@ -269,6 +272,8 @@
     const pt = (p) => `${f(p[0])},${f(p[1])}`;
     // a polyline with rounded corners
     function poly(pts, rad = 12) {
+      pts = pts.filter((p, i) => i === 0 || Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) > 0.5);
+      if (pts.length < 2) pts = [pts[0], pts[0]];
       let d = `M${pt(pts[0])}`;
       for (let i = 1; i < pts.length - 1; i++) {
         const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
@@ -282,10 +287,13 @@
     const foot = () => [G.spineX, G.busY];
     const tail = (d) => d.replace(/^M\S+/, ""); // a path's segments without its first point, to continue another
     const inStart = (k) => { const n = G.nodes[k]; return G.stack ? [n.cx, G.inB] : [n.r, n.cy]; };
-    const toTray = (from) => poly([from, [G.spineX, G.trayY], [G.trayL + 24, G.trayY]]);
+    const toTray = (from) => G.stack ? poly([from, [G.spineX, G.trayY], [G.trayL + 24, G.trayY]]) : poly([from, [G.railR, from[1]]]); // wide: across the row, then it fades
+    // from one stop to the next: down the spine on a phone; across the row and down the right rail on a wide screen
+    const hop = (a, b) => G.stack ? `M${pt(port(a))} L${pt(port(b))}` : poly([port(a), [G.railR, G.steps[a].cy], [G.railR, G.steps[b].cy]]);
+    const after = (stops) => G.stack || stops.length < 2 ? port(stops[stops.length - 1][0]) : [G.railR, G.steps[stops[stops.length - 1][0]].cy];
     function toServer(k, to) {
       const s = inStart(k);
-      return G.stack ? poly([s, [s[0], G.inY], [G.railL, G.inY], to]) : `${curve(s, G.entry)} ${tail(poly([G.entry, port(STEPS[0]), to]))}`;
+      return G.stack ? poly([s, [s[0], G.inY], [G.railL, G.inY], to]) : `${curve(s, G.entry)} ${tail(poly([G.entry, [G.spineX, G.midY], to]))}`;
     }
     // where a wire ends on the devices: beside them on a wide screen; on a phone from above (the tablet, a push at the
     // phone's top), from the side (the Now list) or round the left (the watch)
@@ -304,7 +312,7 @@
     }
     function toOutput(from, k) {
       const route = outRoute(k);
-      return G.stack ? poly([from, foot(), G.exit, ...route]) : `${poly([from, foot(), G.exit])} ${route[0]}`;
+      return G.stack ? poly([from, foot(), G.exit, ...route]) : `${poly([from, [G.railR, from[1]], [G.railR, G.midY], G.exit])} ${route[0]}`;
     }
     const OUTS = ["wall", "push", "now", "watch"];
     const modelWire = () => {
@@ -329,12 +337,18 @@
         const maxIn = Math.max(...ins.map((k) => G.nodes[k].cx));
         path(poly([[maxIn, G.inY], [G.railL, G.inY], G.entry]), "wire");
         OUTS.forEach((k) => path(poly([G.exit, ...outRoute(k)]), "wire"));
+        path(poly([port(STEPS[0]), foot(), G.exit]), "wire bus");
+        STEPS.forEach((k) => { const s = G.steps[k]; path(`M${pt(port(k))} L${pt([s.l, s.cy])}`, "wire"); });
       } else {
+        const y0 = G.steps[STEPS[0]].cy, y1 = G.steps[STEPS[STEPS.length - 1]].cy;
         ins.forEach((k) => path(curve(inStart(k), G.entry), "wire"));
         OUTS.forEach((k) => path(`M${pt(G.exit)} ${outRoute(k)[0]}`, "wire"));
+        path(`M${pt(G.entry)} L${pt([G.spineX, G.midY])}`, "wire bus");
+        path(`M${pt([G.railR, G.midY])} L${pt(G.exit)}`, "wire bus");
+        path(`M${pt([G.spineX, y0])} L${pt([G.spineX, y1])}`, "wire");
+        path(`M${pt([G.railR, y0])} L${pt([G.railR, y1])}`, "wire");
+        STEPS.forEach((k) => { const s = G.steps[k]; path(`M${pt(port(k))} L${pt([s.l, s.cy])}`, "wire"); path(`M${pt([s.r, s.cy])} L${pt([G.railR, s.cy])}`, "wire"); });
       }
-      path(poly([G.stack ? port(STEPS[0]) : G.entry, port(STEPS[0]), foot(), G.exit]), "wire bus");
-      STEPS.forEach((k) => { const s = G.steps[k]; path(`M${pt(port(k))} L${pt([s.l, s.cy])}`, "wire"); });
       path(modelWire(), "wire dash");
     }
 
@@ -539,12 +553,12 @@
       const first = e.stops[0][0];
       move(toServer(e.in, port(first)), { start: () => ping(e.in), end: () => count("read") });
       e.stops.forEach(([sk, text, needs], i) => {
-        if (i > 0) move(`M${pt(port(e.stops[i - 1][0]))} L${pt(port(sk))}`);
+        if (i > 0) move(hop(e.stops[i - 1][0], sk));
         wait(i === e.stops.length - 1 && !e.out && !e.quiet ? 1300 : 850, {
           start: () => { light(sk, text, needs, hue); if (MODEL_STEPS[sk]) modelCall(); },
         });
       });
-      const lastPort = port(e.stops[e.stops.length - 1][0]);
+      const lastPort = after(e.stops);
       if (e.out) move(toOutput(lastPort, e.out), { end: () => deliver(e) });
       else if (e.quiet) move(toTray(lastPort), { shrink: true, end: () => keepQuiet(e.quiet) });
       live.push({ el, w, h, segs, i: 0, t: 0, trails: segs.filter((s) => s.p).map((s) => s.p), started: false });
