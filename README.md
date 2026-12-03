@@ -135,4 +135,6 @@ Issues and pull requests are welcome: [`CONTRIBUTING.md`](CONTRIBUTING.md). Secu
 
 ## License
 
-[MIT](LICENSE). Bundled fonts, icons and wake-word models keep their own licenses: [`THIRD_PARTY.md`](THIRD_PARTY.md).
+Copyright (c) 2026 Ron Ganam. Dana is free software under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only): use it, self-host it, change it and share it, as long as what you share or run for others stays under the same license, with its source and this credit. Running a modified Dana as a service for other people means offering them its source.
+
+Two folders are MIT so their code can start your own work: the example add-ons ([`examples/addons/`](examples/addons/LICENSE)) and the Raycast extension ([`extensions/raycast-assistant/`](extensions/raycast-assistant/LICENSE), as the Raycast Store requires). Bundled fonts, icons and wake-word models keep their own licenses: [`THIRD_PARTY.md`](THIRD_PARTY.md).
