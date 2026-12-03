@@ -40,10 +40,17 @@
       <p class="eyebrow reveal">Self-hosted · Open source · Built for a household</p>
       <h1 class="reveal">The assistant that <em>doesn't wait</em> to be asked.</h1>
       <p class="lede reveal">Dana keeps an eye on the trains, your notifications, your calls, your car and your bank, all day. It tells you the one thing that matters, right when it matters. Then it gets out of the way.</p>
-      <div class="quick reveal">
-        <p class="quick-k">Quick start: paste this into your coding agent</p>
-        <div class="agent-row quick-row"><code>Read https://ronganam.github.io/dana/install.md and help me install Dana.</code><button class="agent-copy" type="button" aria-label="Copy the install prompt">Copy</button></div>
-        <p class="agent-note">Claude Code, Codex, Cursor…: it asks where Dana runs and which model, then does the steps with you. Or by hand: <a href="#build">docker compose</a>.</p>
+      <div class="term reveal" role="group" aria-label="Quick start: a prompt for your coding agent">
+        <div class="term-bar">
+          <span class="term-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span class="term-title">Quick start · your coding agent</span>
+          <button class="agent-copy" type="button" aria-label="Copy the install prompt">Copy</button>
+        </div>
+        <div class="term-body">
+          <p class="term-you"><span class="term-ps" aria-hidden="true">&gt;</span><code>Read https://ronganam.github.io/dana/install.md and help me install Dana.</code><span class="term-caret" aria-hidden="true"></span></p>
+          <p class="term-agent"><span class="term-dot" aria-hidden="true">●</span>I'll read the guide first. Where should Dana run: this computer, a home server or a VPS? And which model provider do you use?</p>
+        </div>
+        <p class="term-note">Paste it into Claude Code, Codex, Cursor…: it asks, then does the steps with you. Or by hand: <a href="#build">docker compose</a>.</p>
       </div>
       <div class="cta reveal">
         <a class="btn btn-primary" href="#reel">Watch a day with Dana</a>

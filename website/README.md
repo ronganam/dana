@@ -1,15 +1,18 @@
 # Dana website
 
 The project's one-page site, in six sections the sticky nav follows (the current one is highlighted, a thin line
-under the nav shows how far down you are). The hero ends with the quick start: the install prompt for a coding agent,
-with a Copy button, so it is the first thing a visitor can act on.
+under the nav shows how far down you are). The hero ends with the quick start: a terminal with a coding agent (your
+prompt, the install prompt, with a Copy button in its bar; the agent's first answer), so it is the first thing a visitor
+can act on.
 
 - **A day**: the showreel of one day with Dana (scenes that advance on their own, with chapters, pause, arrow keys,
   and no motion under reduced motion).
 - **How it works**: "Everything in. One thing out.", a live diagram (SVG + `site.js`, no libraries) of what Dana takes
   in (notifications, calls, the phone's signals, accounts, bank & cards, you), the steps on your server (Sort,
-  Understand, Remember, Decide: one row each, name and what it gives, on a spine down the server's left gutter whose
-  foot is the bus out), what comes out and the model provider outside the server. The output side is the
+  Understand, Remember, Decide: one row each, name and what it gives). On a wide screen everything flows left to right:
+  an event comes in on the left, along the left rail into its step's row, across the row, and out along the right rail
+  to the devices (shown larger); stacked (up to 1100 px) it comes down from above, along a spine down the server's
+  left gutter, and leaves along the bus at its foot, what comes out and the model provider outside the server. The output side is the
   showreel's devices, small: a phone on its Now screen (the date, the serif lede, the day strip, rows with an app icon
   or the kind's dot, one muted line and the primary as a pill), a watch over its corner and a wall tablet with the
   shared list. Every 1.5 s a made-up event travels through it; most are kept quiet, and a counter shows read vs. told.

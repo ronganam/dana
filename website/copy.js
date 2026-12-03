@@ -4,7 +4,7 @@
   document.addEventListener("click", (e) => {
     const btn = e.target.closest(".agent-copy");
     if (!btn) return;
-    const code = btn.parentElement.querySelector("code");
+    const code = (btn.closest(".term") || btn.parentElement).querySelector("code");
     const done = (ok) => {
       btn.textContent = ok ? "Copied" : "Select";
       btn.classList.toggle("done", ok);
