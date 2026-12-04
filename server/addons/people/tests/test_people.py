@@ -32,6 +32,19 @@ os.environ["FCM_SERVICE_ACCOUNT_JSON"] = '{"project_id": "dana-test"}'
 os.environ["WAKE_CONFIRM_SECONDS"] = "0"
 os.environ["WAKE_POLL_SECONDS"] = "3600"
 
+
+def _daytime_zone() -> str:
+    """A timezone where it is now between 03:00 and 21:00. The wake checks look minutes back (an unlock 5 min ago,
+    screen sessions up to ~30 min) and must stay on today's date: run just after midnight, they fell on yesterday."""
+    from zoneinfo import ZoneInfo
+    for name in ("UTC", "Asia/Tokyo", "America/Los_Angeles"):  # 8-9 hours apart: one of them is always in range
+        if 3 <= datetime.datetime.now(ZoneInfo(name)).hour < 21:
+            return name
+    return "UTC"
+
+
+os.environ["TIMEZONE"] = _daytime_zone()
+
 import httpx
 import litellm
 from aiohttp import web
