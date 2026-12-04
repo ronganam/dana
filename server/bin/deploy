@@ -82,8 +82,18 @@ echo "deploy: $image is published"
 workers=()
 if [ -n "$DANA_EXEC" ]; then
   # shellcheck disable=SC2086
-  listing="$($DANA_EXEC dana addons workers --json)" \
-    || { echo "deploy: '$DANA_EXEC dana addons workers --json' failed" >&2; exit 1; }
+  # Dana down (a crash loop, a pod not started) can't be asked: deploy anyway with the worker
+  # images left as they are, so a fixed build can still replace a broken one. Dana up but the
+  # listing failing (a worker that can't be pinned) still stops the deploy.
+  # shellcheck disable=SC2086
+  if ! $DANA_EXEC true >/dev/null 2>&1; then
+    echo "deploy: Dana can't be reached ($DANA_EXEC): worker images are left as they are" >&2
+    listing="[]"
+  else
+    # shellcheck disable=SC2086
+    listing="$($DANA_EXEC dana addons workers --json)" \
+      || { echo "deploy: '$DANA_EXEC dana addons workers --json' failed" >&2; exit 1; }
+  fi
   while IFS= read -r line; do
     [ -n "$line" ] && workers+=("$line")
   done < <(python3 -c 'import json, sys
