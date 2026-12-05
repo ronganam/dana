@@ -5,7 +5,7 @@
    "banks": [],
    "cards": [],
    "everyday": {
-    "on_track": 0,
+    "on_track": null,
     "total": 0,
     "typical": null
    },
@@ -23,26 +23,27 @@
      "company": "psagot",
      "company_name": "Psagot Trade",
      "day_change": 41230,
-     "id": "3afc51386bf74cd0aa0dc72281977145",
+     "id": "36fd0460059b4b23b5d34f972d66fe44",
      "label": "Psagot Trade ••••456",
      "number": "••••456",
      "profit": 399706,
      "profit_pct": 6.98,
      "value": 3950000,
-     "value_at": "2026-11-18T10:21:45+00:00"
+     "value_at": "2026-12-05T11:45:27+00:00"
     }
    ],
-   "last_sync_at": "2026-11-18T10:21:45+00:00",
+   "last_sync_at": "2026-12-05T11:45:27+00:00",
    "meals": [],
-   "month": "2026-11",
+   "month": "2026-12",
    "net": 0,
    "one_off": 0,
+   "payday": null,
    "period": {
-    "end": "2026-11-18",
+    "end": "2026-12-05",
     "in_progress": true,
-    "key": "2026-11",
-    "label": "November 2026",
-    "start": "2026-11-01"
+    "key": "2026-12",
+    "label": "December 2026",
+    "start": "2026-12-01"
    },
    "recurring_monthly": 0,
    "set_aside": 0,
@@ -50,12 +51,12 @@
     {
      "company": "psagot",
      "company_name": "Psagot Trade",
-     "id": "37bef9b98e2d4e148fcbaaa10c2fda02",
+     "id": "1fec8545938743bcac48ff2343e6ff78",
      "label": null,
-     "last_ok_at": "2026-11-18T10:21:45+00:00",
-     "last_sync_at": "2026-11-18T10:21:45+00:00",
+     "last_ok_at": "2026-12-05T11:45:27+00:00",
+     "last_sync_at": "2026-12-05T11:45:27+00:00",
      "name": "Psagot Trade",
-     "next_sync_at": "2026-11-18T17:03:00+00:00",
+     "next_sync_at": "2026-12-05T17:19:00+00:00",
      "state": "ok",
      "state_reason": null
     }
@@ -64,16 +65,16 @@
     "compare": [
      {
       "count": 0,
-      "end": "2026-10-18",
+      "end": "2026-11-05",
       "label": "at this point last month",
-      "start": "2026-10-01",
+      "start": "2026-11-01",
       "total": 0
      },
      {
       "count": 0,
-      "end": "2026-10-31",
+      "end": "2026-11-30",
       "label": "all of last month",
-      "start": "2026-10-01",
+      "start": "2026-11-01",
       "total": 0
      }
     ],
@@ -96,27 +97,27 @@
      "day_change": 41230,
      "history": [
       {
-       "date": "2026-10-09",
+       "date": "2026-10-26",
        "value": 3750000
       },
       {
-       "date": "2026-10-19",
+       "date": "2026-11-05",
        "value": 3800000
       },
       {
-       "date": "2026-11-15",
+       "date": "2026-12-02",
        "value": 3935000
       },
       {
-       "date": "2026-11-16",
+       "date": "2026-12-03",
        "value": 3940000
       },
       {
-       "date": "2026-11-17",
+       "date": "2026-12-04",
        "value": 3945000
       },
       {
-       "date": "2026-11-18",
+       "date": "2026-12-05",
        "value": 3950000
       }
      ],
@@ -146,13 +147,13 @@
        "weight": 13.6
       }
      ],
-     "id": "3afc51386bf74cd0aa0dc72281977145",
+     "id": "36fd0460059b4b23b5d34f972d66fe44",
      "label": "Psagot Trade ••••456",
      "number": "••••456",
      "profit": 399706,
      "profit_pct": 6.98,
      "value": 3950000,
-     "value_at": "2026-11-18T10:21:45+00:00"
+     "value_at": "2026-12-05T11:45:27+00:00"
     }
    ],
    "allocation": [
@@ -175,37 +176,37 @@
    "flows": [
     {
      "amount": 2000000,
-     "date": "2026-10-19"
+     "date": "2026-11-05"
     }
    ],
    "history": [
     {
-     "date": "2026-10-09",
+     "date": "2026-10-26",
      "value": 3750000
     },
     {
-     "date": "2026-10-19",
+     "date": "2026-11-05",
      "value": 3800000
     },
     {
-     "date": "2026-11-15",
+     "date": "2026-12-02",
      "value": 3935000
     },
     {
-     "date": "2026-11-16",
+     "date": "2026-12-03",
      "value": 3940000
     },
     {
-     "date": "2026-11-17",
+     "date": "2026-12-04",
      "value": 3945000
     },
     {
-     "date": "2026-11-18",
+     "date": "2026-12-05",
      "value": 3950000
     }
    ],
    "total": {
-    "as_of": "2026-11-18T10:21:45+00:00",
+    "as_of": "2026-12-05T11:45:27+00:00",
     "cash": 100000,
     "cost": 3443750,
     "day_change": 41230,
@@ -214,13 +215,13 @@
    },
    "trades": [
     {
-     "account_id": "3afc51386bf74cd0aa0dc72281977145",
+     "account_id": "36fd0460059b4b23b5d34f972d66fe44",
      "action": "פעולה חדשה כלשהי",
      "amount": 0,
      "commission": null,
      "currency": null,
-     "date": "2026-11-16",
-     "id": "840d5ece6eba4430a56affe74a9b95d8",
+     "date": "2026-12-03",
+     "id": "5c88a0c330dc465e8554306cf5291a96",
      "kind": "other",
      "name": null,
      "price": null,
@@ -229,13 +230,13 @@
      "tax": null
     },
     {
-     "account_id": "3afc51386bf74cd0aa0dc72281977145",
+     "account_id": "36fd0460059b4b23b5d34f972d66fe44",
      "action": "חיוב מס",
      "amount": -333,
      "commission": null,
      "currency": "ILS",
-     "date": "2026-11-09",
-     "id": "94d386d1f92b406ebda1c9d2e408e722",
+     "date": "2026-11-26",
+     "id": "4565ae08fddc4860aae6ca976c3673e6",
      "kind": "tax",
      "name": null,
      "price": null,
@@ -244,13 +245,13 @@
      "tax": null
     },
     {
-     "account_id": "3afc51386bf74cd0aa0dc72281977145",
+     "account_id": "36fd0460059b4b23b5d34f972d66fe44",
      "action": "דיבידנד",
      "amount": 1332,
      "commission": null,
      "currency": "USD",
-     "date": "2026-11-09",
-     "id": "ae9b888e1a6f40edb8e3804ac4874f48",
+     "date": "2026-11-26",
+     "id": "fd13c4593f334e2192997e6c46785a4d",
      "kind": "dividend",
      "name": "Example Corp",
      "price": 0.24,
@@ -259,13 +260,13 @@
      "tax": 333
     },
     {
-     "account_id": "3afc51386bf74cd0aa0dc72281977145",
+     "account_id": "36fd0460059b4b23b5d34f972d66fe44",
      "action": "קניה בבורסה",
      "amount": -496000,
      "commission": -750,
      "currency": "ILS",
-     "date": "2026-10-29",
-     "id": "0f7d6871847c4248bb3601eaeeb08b29",
+     "date": "2026-11-15",
+     "id": "3773aa3a8fa84d808fac80187e2f20ae",
      "kind": "buy",
      "name": "קרן מחקה דוגמה 500",
      "price": 24800.0,
@@ -274,13 +275,13 @@
      "tax": 0
     },
     {
-     "account_id": "3afc51386bf74cd0aa0dc72281977145",
+     "account_id": "36fd0460059b4b23b5d34f972d66fe44",
      "action": "התקבל מח.בסניף",
      "amount": 2000000,
      "commission": 0,
      "currency": "ILS",
-     "date": "2026-10-19",
-     "id": "29bac3ab42f84cb1b5a6a98a376b7b83",
+     "date": "2026-11-05",
+     "id": "3c8c8119e88541f18320f26a4e36e501",
      "kind": "deposit",
      "name": null,
      "price": 0.0,
@@ -289,13 +290,13 @@
      "tax": 0
     },
     {
-     "account_id": "3afc51386bf74cd0aa0dc72281977145",
+     "account_id": "36fd0460059b4b23b5d34f972d66fe44",
      "action": "קניה בבורסה",
      "amount": -2180000,
      "commission": -1500,
      "currency": "ILS",
-     "date": "2026-09-19",
-     "id": "9559956934244c77b8dee46280f7ed68",
+     "date": "2026-10-06",
+     "id": "cab9e69b47a34b54b3c3df76d296cdf5",
      "kind": "buy",
      "name": "אג\"ח מדינה לדוגמה [id]",
      "price": 109.0,
@@ -314,8 +315,8 @@
      "accounts": [
       {
        "balance": 3950000,
-       "balance_at": "2026-11-18T10:21:45+00:00",
-       "id": "3afc51386bf74cd0aa0dc72281977145",
+       "balance_at": "2026-12-05T11:45:27+00:00",
+       "id": "36fd0460059b4b23b5d34f972d66fe44",
        "kind": "investment",
        "label": null,
        "next_charge": null,
@@ -329,11 +330,11 @@
      "company_name": "Psagot Trade",
      "credentials_set": true,
      "error_type": null,
-     "id": "37bef9b98e2d4e148fcbaaa10c2fda02",
+     "id": "1fec8545938743bcac48ff2343e6ff78",
      "label": null,
-     "last_ok_at": "2026-11-18T10:21:45+00:00",
-     "last_sync_at": "2026-11-18T10:21:45+00:00",
-     "next_sync_at": "2026-11-18T17:03:00+00:00",
+     "last_ok_at": "2026-12-05T11:45:27+00:00",
+     "last_sync_at": "2026-12-05T11:45:27+00:00",
+     "next_sync_at": "2026-12-05T17:19:00+00:00",
      "state": "ok",
      "state_reason": null
     }
