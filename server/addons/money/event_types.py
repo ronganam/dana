@@ -15,7 +15,7 @@ statement file) is not announced.
 
 import datetime
 import re
-from typing import Any, Dict, Iterable, List, Mapping
+from typing import Any, Dict, Iterable, List, Mapping, Optional
 
 from core import events
 from core.addons import EventType
@@ -104,6 +104,13 @@ def history(user: User, since: datetime.datetime) -> List[PastEvent]:
     return out
 
 
+def lookup(user: User, transaction_id: str) -> Optional[Dict[str, Any]]:
+    """The data of ``user``'s transaction ``transaction_id`` (None: not theirs)."""
+    with store.db() as conn:
+        row = conn.execute(_SELECT + "AND t.id = ?", (user.id, transaction_id)).fetchone()
+    return transaction_data(row) if row else None
+
+
 MONEY_EVENTS = (
     EventType("money.transaction.added", "A new bank or card transaction (synced, imported, or from a payment "
               "notification).",
@@ -118,5 +125,5 @@ MONEY_EVENTS = (
                "account": "the account's name",
                "account_kind": "bank | card",
                "status": "provisional (from a notification) | pending | completed"},
-              history=history),
+              history=history, lookup=lookup),
 )

@@ -9,18 +9,21 @@
 (() => {
   "use strict";
 
-  const SECTIONS = [
-    { why: "overdue", label: "Overdue" },
-    { why: "snoozed_often", label: "Snoozed again and again" },
-    { why: "stale", label: "Untouched for weeks" },
-    { why: "old_suggestion", label: "Old suggestions" },
-    { why: "drifting", label: "People to reach out to" },
-  ];
   const LABELS = {
     complete: "Mark done", reschedule: "Reschedule", delete: "Delete", move_group: "Move to group", keep: "Keep as is",
-    accept: "Accept", dismiss: "Dismiss", reach_out: "Remind me to reach out",
+    accept: "Accept", dismiss: "Dismiss", reach_out: "Remind me to reach out", snooze: "Snooze until",
   };
-  const ACTIONS = { task: ["reschedule", "complete", "move_group", "delete", "keep"], suggestion: ["accept", "dismiss", "keep"], person: ["reach_out", "keep"] };
+  // The actions that take a date (snooze: until when; the rest: the new due date).
+  const DATED = ["reschedule", "reach_out", "snooze"];
+  const label = (a) => LABELS[a] || String(a).replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+  /** The review's sections in order, each with its items: the server's `sections`, else by each item's `section`. */
+  function sectionsOf(rv) {
+    const listed = (rv.sections || []).map((s) => ({ ...s, items: rv.items.filter((i) => i.section === s.key) }));
+    const known = new Set(listed.map((s) => s.key));
+    const rest = rv.items.filter((i) => !known.has(i.section));
+    if (rest.length) listed.push({ key: "", title: "Other", more: 0, items: rest });
+    return listed.filter((s) => s.items.length);
+  }
 
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const icons = () => { try { window.lucide?.createIcons(); } catch (_) { /* ignore */ } };
@@ -54,15 +57,15 @@
 
   function itemHtml(raw) {
     const it = item(raw);
-    const acts = ACTIONS[it.type] || ["keep"];
-    const dateCtl = ["reschedule", "reach_out"].includes(it.action)
+    const acts = it.actions && it.actions.length ? it.actions : ["keep"];
+    const dateCtl = DATED.includes(it.action)
       ? `<input type="date" data-f="due_date" value="${esc(it.due_date || "")}" min="${today()}">` : "";
     const groupCtl = it.action === "move_group"
       ? `<select data-f="group">${(R.review.groups || []).map((g) => `<option ${g === it.group ? "selected" : ""}>${esc(g)}</option>`).join("")}</select>` : "";
     return `<div class="rv-item ${it.enabled ? "" : "off"}" data-ref="${esc(it.ref)}">
       <input type="checkbox" data-f="enabled" ${it.enabled ? "checked" : ""} aria-label="Apply this change">
       <span class="t"${rtl(it.title)}>${esc(it.title)}</span>
-      <span class="ctl"><select data-f="action">${acts.map((a) => `<option value="${a}" ${a === it.action ? "selected" : ""}>${LABELS[a]}</option>`).join("")}</select>${dateCtl}${groupCtl}</span>
+      <span class="ctl"><select data-f="action">${acts.map((a) => `<option value="${esc(a)}" ${a === it.action ? "selected" : ""}>${esc(label(a))}</option>`).join("")}</select>${dateCtl}${groupCtl}</span>
       <span class="f">${esc((it.facts || []).join(" · "))}</span>
       ${it.reason ? `<span class="r"${rtl(it.reason)}>${esc(it.reason)}</span>` : ""}
     </div>`;
@@ -86,7 +89,7 @@
         <br><button class="btn-secondary" data-generate>Make a new one</button></div></div>`;
       return;
     }
-    const groups = SECTIONS.map((s) => ({ ...s, items: rv.items.filter((i) => i.why === s.why) })).filter((s) => s.items.length);
+    const groups = sectionsOf(rv);
     const on = rv.items.map(item).filter((i) => i.enabled && i.action !== "keep").length;
     const st = rv.stats || {};
     const nw = rv.next_week;
@@ -95,7 +98,7 @@
         <ul>${(rv.summary || []).map((s) => `<li${rtl(s)}>${esc(s)}</li>`).join("")}
           ${nw && nw.busiest ? `<li>Next week: ${nw.events} events, busiest ${esc(nw.busiest.weekday)} (${nw.busiest.count})</li>` : ""}
           ${st.done_titles && st.done_titles.length ? `<li${rtl(st.done_titles.join(" "))}>Done: ${st.done_titles.slice(0, 5).map(esc).join(", ")}${st.done > 5 ? "…" : ""}</li>` : ""}</ul></div>
-      ${rv.items.length ? groups.map((g) => `<div class="rv-section">${g.label} <span>${g.items.length}</span></div>${g.items.map(itemHtml).join("")}`).join("")
+      ${rv.items.length ? groups.map((g) => `<div class="rv-section">${esc(g.title)} <span>${g.items.length}${g.more ? ` of ${g.items.length + g.more}` : ""}</span></div>${g.items.map(itemHtml).join("")}`).join("")
         : `<div class="rv-done"><strong>Nothing to decide</strong>Your list is in good shape.</div>`}
     </div>
     ${rv.items.length ? `<div class="rv-bar"><span class="grow">${on} change${on === 1 ? "" : "s"} selected</span>
@@ -149,8 +152,11 @@
       if (f === "action") {
         e.enabled = ev.target.value !== "keep";
         const base = R.review.items.find((i) => i.ref === row.dataset.ref);
-        if (["reschedule", "reach_out"].includes(e.action) && !(e.due_date || base.due_date)) {
-          const d = new Date(); d.setDate(d.getDate() + ((7 - d.getDay()) % 7 || 7)); e.due_date = d.toISOString().slice(0, 10);
+        // Snooze starts at two weeks out, whatever date the proposal had; the others keep the proposal's date.
+        if (e.action === "snooze" ? !e.due_date || e.due_date === base.due_date : DATED.includes(e.action) && !(e.due_date || base.due_date)) {
+          const d = new Date();
+          d.setDate(d.getDate() + (e.action === "snooze" ? 14 : ((7 - d.getDay()) % 7 || 7)));
+          e.due_date = d.toISOString().slice(0, 10);
         }
         if (e.action === "move_group" && !e.group) e.group = (R.review.groups || [])[0];
       }

@@ -28,6 +28,11 @@ transition but sends no reminder). The wake flow (core/wake.py) delivers
 ``wake`` and ``sleep`` itself; data signals (``screen``, ``weather``) are read
 through their providers (``screen_sessions``, ``weather``) and recorded with
 :func:`record` when one answers.
+
+**History**: every counted place, car and sleep transition is kept
+(``core.signal_history.remember``), and a ``car`` / ``location`` event carries
+what the history says about its moment (``place_facts``: how long the user
+stayed, was away or drove, their usual time for it).
 """
 
 import datetime
@@ -37,6 +42,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
 from core import clock, events
+from core.signal_history import place_facts, remember
 from core.addons import registry
 from core.addons.helpers import parse_time
 from core.db import get_db_connection
@@ -152,12 +158,14 @@ def record(user: User, signal: str, source: str, detail: str = "",
 
 
 def deliver(user: User, signal: str, source: str, *, at: Optional[datetime.datetime] = None, detail: str = "",
-            action: str = "", target: str = "") -> bool:
+            action: str = "", target: str = "", start: Optional[datetime.datetime] = None) -> bool:
     """An event of ``signal`` (an event signal) for ``user`` from ``source``,
-    which happened ``at`` (aware; default now). Recorded either way; True when
-    it counts: ``source`` is one of the user's sources of the signal and no
-    higher-ranked one is recent. A counted ``car`` / ``location`` event is
-    emitted (``core.signal.<signal>``)."""
+    which happened ``at`` (aware; default now; a sleep's end, ``start`` its
+    start). Recorded either way; True when it counts: ``source`` is one of the
+    user's sources of the signal and no higher-ranked one is recent. A counted
+    ``car`` / ``location`` / ``sleep`` transition joins the history
+    (``signal_history.remember``); a counted ``car`` / ``location`` event is emitted
+    (``core.signal.<signal>``) with ``signal_history.place_facts``."""
     if signal not in EVENT_SIGNALS:
         raise ValueError(f"{signal!r} is not an event signal")
     states = sources(user, signal)
@@ -171,12 +179,20 @@ def deliver(user: User, signal: str, source: str, *, at: Optional[datetime.datet
     if above:
         logger.info(f"Signal {signal} from {source} for user {user.id}: {above[0].source} is active; ignored")
         return False
+    late = (datetime.datetime.now(datetime.timezone.utc) - when).total_seconds() > LATE_MINUTES * 60
+    if signal == "sleep":
+        if start is not None and start < when:
+            remember(user, "sleep", "asleep", start, source=source, late=late)
+        remember(user, "sleep", "awake", when, source=source, late=late)
     if signal in ("car", "location"):
-        late = (datetime.datetime.now(datetime.timezone.utc) - when).total_seconds() > LATE_MINUTES * 60
+        zone = target if signal == "location" else ""
+        facts = place_facts(user, signal, action, zone, when)
+        remember(user, signal, action, when, zone=zone, source=source, late=late)
         data: Dict[str, Any] = {"action": action, "source": source, "late": late}
         if signal == "location":
             data["target"] = target
             data["zone"] = target
+        data.update(facts)
         events.emit(f"core.signal.{signal}", user, **data)
     return True
 

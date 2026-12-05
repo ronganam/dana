@@ -17,6 +17,7 @@ import io.github.ronganam.dana.data.watches.WatchSpec
 import io.github.ronganam.dana.data.watches.WatchTrace
 import io.github.ronganam.dana.data.watches.WatchTrigger
 import io.github.ronganam.dana.data.watches.circuitOf
+import io.github.ronganam.dana.data.watches.conditionWords
 import io.github.ronganam.dana.data.watches.countChecks
 import io.github.ronganam.dana.data.watches.draftOf
 import io.github.ronganam.dana.data.watches.groupChecks
@@ -80,6 +81,13 @@ class WatchesViewTest {
         assertEquals("Not a group", c.rule)
         assertEquals("A courier asks when to deliver", c.ai)
         assertEquals("Tell you", c.action)
+    }
+
+    @Test fun chatKindsReadAsWords() {
+        assertEquals("A private chat", conditionWords(WatchCondition("chat_kind", "eq", "person")))
+        assertEquals("In a group", conditionWords(WatchCondition("chat_kind", "eq", "group")))
+        assertEquals("A status update", conditionWords(WatchCondition("chat_kind", "eq", "broadcast")))
+        assertEquals("Chat not “channel”", conditionWords(WatchCondition("chat_kind", "ne", "channel")))
     }
 
     @Test fun onlyRunsOfWatchesCountAndAWaitingOneComesFirst() {

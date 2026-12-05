@@ -76,7 +76,7 @@ async def test_messages() -> None:
     check("1:1 text: one event for Ann, as Ann, with the contract's data",
           got == [("whatsapp.message.received", ANN.id, ANN.id,
                    {"message_id": f"false_{NOA}_T1", "chat": "Noa Example", "chat_id": NOA, "sender": "Noa Example",
-                    "is_group": False, "from_me": False, "text": "Can we meet Sunday at 10?", "reply_to": "",
+                    "chat_kind": "person", "from_me": False, "text": "Can we meet Sunday at 10?", "reply_to": "",
                     "transcript": "", "has_media": False, "media_type": ""})], got)
 
     got = await deliver(body(A_ACCOUNT, "default", id=f"false_{NOA}_R1", **{"from": NOA}, body="Yes, that one",
@@ -93,9 +93,20 @@ async def test_messages() -> None:
                              participant=NOA, body="Who is bringing the cake to the wedding?",
                              _data={"pushName": "Noa Example"}))
     data = got[0][3] if got else {}
-    check("group text: the group's name as chat, the writer as sender, is_group",
-          len(got) == 1 and (data["chat"], data["sender"], data["is_group"], data["from_me"])
-          == ("Family Example", "Noa Example", True, False), got)
+    check("group text: the group's name as chat, the writer as sender, chat_kind group",
+          len(got) == 1 and (data["chat"], data["sender"], data["chat_kind"], data["from_me"])
+          == ("Family Example", "Noa Example", "group", False), got)
+
+    got = await deliver(body(A_ACCOUNT, "default", id="false_120363000000000001@newsletter_N1",
+                             **{"from": "120363000000000001@newsletter"}, body="Today's headlines"))
+    data = got[0][3] if got else {}
+    check("a channel post: chat_kind channel (not a private message)",
+          len(got) == 1 and data["chat_kind"] == "channel", got)
+
+    got = await deliver(body(A_ACCOUNT, "default", id="false_status@broadcast_S1", **{"from": "status@broadcast"},
+                             participant=NOA, body="Beach day"))
+    data = got[0][3] if got else {}
+    check("a status update: chat_kind broadcast", len(got) == 1 and data["chat_kind"] == "broadcast", got)
 
     got = await deliver(body(A_ACCOUNT, "default", id=f"true_{NOA}_M1", **{"from": A_ACCOUNT, "to": NOA},
                              fromMe=True, body="On my way"))
@@ -158,10 +169,13 @@ def test_catalog() -> None:
     et = ann.get("whatsapp.message.received")
     check("catalog: whatsapp.message.received for a user with WhatsApp, no history (Dana keeps no messages)",
           et is not None and et.history is None and set(et.fields) == {
-              "message_id", "chat", "chat_id", "sender", "is_group", "from_me", "text", "reply_to", "transcript",
+              "message_id", "chat", "chat_id", "sender", "chat_kind", "from_me", "text", "reply_to", "transcript",
               "has_media", "media_type"}, ann.keys())
     check("catalog: the from_me field says watches usually want from_me eq false",
           et is not None and "from_me eq false" in et.fields["from_me"])
+    check("catalog: chat_kind's known values are the four kinds (a closed set for watches)",
+          et is not None and et.values is not None
+          and et.values(ANN) == {"chat_kind": ["person", "group", "channel", "broadcast"]})
     check("catalog: none for a user without WhatsApp", "whatsapp.message.received" not in carl, carl)
 
 

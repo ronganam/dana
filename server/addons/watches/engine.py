@@ -100,10 +100,16 @@ def forget_caches() -> None:
 
 
 def history(user: User, days: int = S.DRY_RUN_DAYS, only: Optional[Set[str]] = None) -> Dict[str, List[S.Event]]:
-    """``user``'s past events of the last ``days`` (each type with a history; ``only`` these types)."""
+    """``user``'s past events of the last ``days`` (``only`` these types): each type's own history, and for a
+    type without one (WhatsApp messages: Dana keeps none) the events the trace kept of it."""
     since = clock.now() - dt.timedelta(days=days)
     types = [e for name, e in catalog(user).items() if only is None or name in only]
-    return S.history_events(types, user, since)
+    out = S.history_events(types, user, since)
+    for et in types:
+        if et.history is None:
+            out[et.name] = [S.Event(et.name, r["data"], S.parse_local(r["at"]) or since, r["event_id"] or f"s{i}")
+                            for i, r in enumerate(store.seen_events(user, et.name, since))]
+    return out
 
 
 def load(user: User, watch: Mapping[str, Any]) -> Dict[str, Any]:

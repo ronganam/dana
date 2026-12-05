@@ -11,6 +11,10 @@
  *   GET    /api/watches · GET /api/watches/{id} · GET /api/watches/{id}/trace · POST /api/watches {text} · PATCH /api/watches/{id}
  *          {spec} | {status} | {change} · DELETE /api/watches/{id} → {undo_id} · POST /api/undo/{id}
  *   POST   /api/watches/dry-run {spec, days} · GET /api/watches/catalog
+ *   POST   /api/watches/suggest {event_type, id} → paused follow-ups ("Watch this": another page opens this one with
+ *          {watch_this: {event_type, id, label}}; turning one on is PATCH {status: "active"})
+ *   GET    /api/watches/offers · PATCH /api/watches/offers/{id} {status} (the "Asked often" group: standing watches
+ *          offered from questions asked again and again; every answer stays listed and changeable)
  *   GET    /api/watches/pipeline · GET /api/watches/pipeline/stream (SSE, one PipelineEvent per message)
  *
  * The pure part is watches-core.js (DanaWatchesCore; tests/test_web_watches.mjs).
@@ -37,6 +41,8 @@
     openSamples: new Set(),
     saving: false, changing: false, changeError: "",
     creating: "", createError: "",
+    suggest: null,        // "Watch this": {from: {event_type, id, label}, busy, error, event, items: [{watch, dry_run}]}
+    offers: [],           // GET /api/watches/offers
   };
   const $ = (id) => root.querySelector(`#${id}`);
   const esc = (s) => A.esc(s == null ? "" : String(s));
@@ -116,6 +122,11 @@
   async function loadCatalog() {
     const r = await A.json("GET", "/api/watches/catalog");
     if (r.status === 200 && r.body) S.catalog = Object.assign({ event_types: [], ops: [], action_types: [], tools: [] }, r.body);
+  }
+
+  async function loadOffers() {
+    const r = await A.json("GET", "/api/watches/offers");
+    if (r.status === 200 && r.body && Array.isArray(r.body.offers)) S.offers = r.body.offers;
   }
 
   async function loadFires(id) {
@@ -210,8 +221,50 @@
       <section class="wch-group" aria-label="${esc(g.title)}">
         <h3 class="wch-group-head dn-eyebrow">${esc(g.title)} · ${g.items.length}</h3>
         ${g.items.map(rowHtml).join("")}
-      </section>`).join("");
+      </section>`).join("") + offersHtml();
     A.icons();
+  }
+
+  const OFFER_WORDS = { offered: "Offered", accepted: "Standing", declined: "Declined" };
+
+  /** The "Asked often" group: every offer with its answer, changeable (a declined one stays listed). */
+  function offersHtml() {
+    const shown = S.q ? S.offers.filter((o) => `${o.title} ${o.request}`.toLowerCase().includes(S.q.toLowerCase())) : S.offers;
+    if (!shown.length) return "";
+    return `
+      <section class="wch-group" aria-label="Asked often">
+        <h3 class="wch-group-head dn-eyebrow">Asked often · ${shown.length}</h3>
+        ${shown.map((o) => `
+          <div class="wch-row dn-row${o.status === "declined" ? " is-quiet" : ""}" data-offer="${esc(o.id)}">
+            <span class="wch-row-main">
+              <span class="wch-dot hue-${o.status === "accepted" ? "teal" : o.status === "declined" ? "mute" : "plum"}" aria-hidden="true"></span>
+              <span class="wch-row-text">
+                <span class="wch-row-line"><span class="wch-row-title" dir="auto">${esc(o.title)}</span><span class="wch-row-end">${esc(OFFER_WORDS[o.status] || o.status)}</span></span>
+                <span class="wch-row-said" dir="auto">Asked ${esc(String(o.times))} times in two weeks, usually around ${esc(o.hour)}</span>
+              </span>
+            </span>
+            <button type="button" class="dn-overflow" data-offer-menu="${esc(o.id)}" aria-haspopup="menu" aria-expanded="false" aria-label="Answer for ${esc(o.title)}">${icon("more-horizontal")}</button>
+          </div>`).join("")}
+      </section>`;
+  }
+
+  function offerMenu(btn) {
+    const o = S.offers.find((x) => x.id === btn.dataset.offerMenu);
+    if (!o) return;
+    A.menu(btn, [
+      o.status !== "accepted" ? { label: "Make it standing", icon: "repeat", onSelect: () => answerOffer(o.id, "accepted") } : null,
+      o.status !== "declined" ? { label: o.status === "accepted" ? "Stop it" : "No thanks", icon: "x", onSelect: () => answerOffer(o.id, "declined") } : null,
+      o.watch_id && watchOf(o.watch_id) ? { label: "Open the watch", icon: "pencil", onSelect: () => select(o.watch_id) } : null,
+    ].filter(Boolean), { label: `Answer for ${o.title}` });
+  }
+
+  async function answerOffer(id, status) {
+    const r = await A.json("PATCH", `/api/watches/offers/${encodeURIComponent(id)}`, { status });
+    if (r.status === 200 && r.body && r.body.offer) {
+      S.offers = S.offers.map((o) => (o.id === id ? r.body.offer : o));
+      await loadList();
+      toast(status === "accepted" ? "Standing watch on" : "Declined; it stays listed here");
+    } else toast(C.normalizeErrors(r.body)[0]?.message || "Couldn't change it");
   }
 
   const rowEl = (id) => $("wch-list") && $("wch-list").querySelector(`.wch-row[data-id="${CSS.escape(id)}"]`);
@@ -310,6 +363,7 @@
   function select(id, { force = false } = {}) {
     if (!force && id !== S.selected && dirty() && !window.confirm("Discard your changes to this watch?")) return;
     S.selected = id;
+    if (id) S.suggest = null;
     const w = id ? watchOf(id) : null;
     S.draft = w ? C.clone(w.spec) : null;
     S.orig = w ? C.clone(w.spec) : null;
@@ -572,9 +626,69 @@
       </div>`;
   }
 
+  /** "Watch this": the follow-ups proposed from one event, each with its dry run and a "Turn on". */
+  function suggestHtml() {
+    const g = S.suggest;
+    const head = `
+      <div class="wch-d-bar">
+        <button type="button" class="icon-btn ibx-close" data-act="close-suggest" aria-label="Back to the list">${icon("arrow-left")}</button>
+        <span class="dn-eyebrow">Watch this</span>
+      </div>
+      <p class="wch-intro-title" dir="auto">${esc((g.event && g.event.summary) || g.from.label || "Follow-ups for this")}</p>`;
+    if (g.busy) return `<div class="wch-d wch-suggest">${head}<div class="wch-skel dn-shimmer"></div><div class="wch-skel dn-shimmer"></div><p class="wch-row-said">Looking for useful follow-ups…</p></div>`;
+    if (g.error) return `<div class="wch-d wch-suggest">${head}<div class="ibx-empty">${icon("eye-off")}<strong>${esc(g.error)}</strong></div></div>`;
+    if (!g.items.length) return `<div class="wch-d wch-suggest">${head}<div class="ibx-empty">${icon("search-x")}<strong>Nothing worth watching came out of this one.</strong></div></div>`;
+    const card = (it) => {
+      const w = it.watch;
+      const on = w.status === "active";
+      const runs = Object.values(it.dry_run || {});
+      const matches = runs.reduce((n, r) => n + (r.matches || 0), 0);
+      const perDay = runs.reduce((n, r) => n + (r.per_day || 0), 0);
+      const dry = runs.length ? `Would have matched ${matches} time${matches === 1 ? "" : "s"} in the last two weeks${perDay ? ` (about ${perDay < 1 ? perDay.toFixed(1) : Math.round(perDay)} a day)` : ""}` : "";
+      return `
+        <div class="wch-row dn-row${on ? "" : " is-quiet"}" data-id="${esc(w.id)}">
+          <span class="wch-row-main">
+            <span class="wch-dot hue-${on ? "teal" : "plum"}" aria-hidden="true"></span>
+            <span class="wch-row-text">
+              <span class="wch-row-line"><span class="wch-row-title" dir="auto">${esc(w.title)}</span></span>
+              ${w.request ? `<span class="wch-row-said" dir="auto">${esc(w.request)}</span>` : ""}
+              ${dry ? `<span class="wch-row-said">${esc(dry)}</span>` : ""}
+            </span>
+          </span>
+          ${on ? `<button type="button" class="dn-pill small" data-open="${esc(w.id)}">Open</button>`
+               : `<button type="button" class="dn-pill small" data-act="turn-on" data-id="${esc(w.id)}">Turn on</button>`}
+        </div>`;
+    };
+    return `<div class="wch-d wch-suggest">${head}${g.items.map(card).join("")}
+      <p class="wch-row-said">The ones you don't turn on are dropped tomorrow.</p></div>`;
+  }
+
+  async function watchThis(from) {
+    S.suggest = { from, busy: true, error: "", event: null, items: [] };
+    select(null, { force: true });
+    if (narrow()) $("wch-list-view").classList.add("detail-open");
+    const r = await A.json("POST", "/api/watches/suggest", { event_type: from.event_type, id: from.id });
+    if (!S.suggest || S.suggest.from !== from) return;
+    if (r.status === 200 && r.body) Object.assign(S.suggest, { busy: false, event: r.body.event, items: r.body.suggestions || [] });
+    else Object.assign(S.suggest, { busy: false, error: r.status === 404 ? "That one is gone." : (C.normalizeErrors(r.body)[0]?.message || (r.status ? "Couldn't suggest anything." : "No connection.")) });
+    renderDetail();
+  }
+
+  async function turnOn(id) {
+    const r = await A.json("PATCH", `/api/watches/${encodeURIComponent(id)}`, { status: "active" });
+    if (r.status === 200 && r.body && r.body.watch) {
+      if (S.suggest) S.suggest.items = S.suggest.items.map((it) => (it.watch.id === id ? { ...it, watch: r.body.watch } : it));
+      replaceWatch(r.body.watch, { keepDraft: true });
+      renderKicker(); renderList(); renderDetail();
+      A.motion.flash(rowEl(id));
+      toast("Watching");
+    } else toast(C.normalizeErrors(r.body)[0]?.message || "Couldn't turn it on");
+  }
+
   function renderDetail() {
     const pane = $("wch-detail");
     const w = S.selected ? watchOf(S.selected) : null;
+    if (!w && S.suggest) { pane.innerHTML = suggestHtml(); A.icons(); return; }
     if (!w || !S.draft) { pane.innerHTML = S.loaded && !S.loadError ? introHtml() : ""; A.icons(); return; }
     keepFocus(() => {
       const s = S.draft;
@@ -1128,6 +1242,7 @@
         return;
       }
       if ((n = t.closest("[data-menu]"))) { openRowMenu(n); return; }
+      if ((n = t.closest("[data-offer-menu]"))) { offerMenu(n); return; }
       if ((n = t.closest("[data-open]"))) { if (n.dataset.open !== S.selected) select(n.dataset.open); else if (narrow()) $("wch-list-view").classList.add("detail-open"); return; }
       if ((n = t.closest("[data-set]"))) {
         const path = n.dataset.set, p = path.split(".");
@@ -1139,6 +1254,8 @@
       const act = n.dataset.act, i = n.dataset.i, j = +n.dataset.j;
       switch (act) {
         case "close": $("wch-list-view").classList.remove("detail-open"); break;
+        case "close-suggest": S.suggest = null; $("wch-list-view").classList.remove("detail-open"); renderDetail(); break;
+        case "turn-on": turnOn(n.dataset.id); break;
         case "toggle": { const w = watchOf(S.selected); if (w) setStatus(w.id, w.status === "active" ? "paused" : "active"); break; }
         case "more": detailMenu(n); break;
         case "add-trig": addTriggerMenu(n); break;
@@ -1232,12 +1349,15 @@
         renderList();
         await loadCatalog();
       }
+      const from = arg && typeof arg === "object" && arg.watch_this ? arg.watch_this : null;
       const wantLive = arg === "live";
       setView(wantLive ? "live" : (arg ? "list" : (A.store.get("dana_watches_view", "list") === "live" ? "live" : "list")));
       const first = !S.loaded;
-      await loadList();
+      await Promise.all([loadList(), loadOffers()]);
+      renderList();
       if (first) A.motion.arrive($("wch-list"));
-      if (arg && arg !== "live" && watchOf(arg)) select(arg, { force: true });
+      if (from) watchThis({ event_type: String(from.event_type || ""), id: String(from.id || ""), label: String(from.label || "") });
+      else if (typeof arg === "string" && arg !== "live" && watchOf(arg)) select(arg, { force: true });
       else if (!S.selected) renderDetail();
     },
     unmount() { stopLive(); },

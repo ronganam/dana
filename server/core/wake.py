@@ -96,7 +96,7 @@ async def sleep_ended(user: User, start_utc: datetime.datetime, end_utc: datetim
     in today's wake window it is the wake, at ``end_utc``. Returns
     "unavailable" | "ignored" | "outside_window" | "done" | "woke"."""
     start, end = _local(start_utc), _local(end_utc)
-    signals.deliver(user, "sleep", source, at=end_utc, detail=f"{start:%H:%M}–{end:%H:%M}")
+    signals.deliver(user, "sleep", source, at=end_utc, start=start_utc, detail=f"{start:%H:%M}–{end:%H:%M}")
     if not available(user):
         return "unavailable"
     today = clock.now().date()

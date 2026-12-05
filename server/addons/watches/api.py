@@ -4,6 +4,9 @@
     POST   /api/watches                    {text} → 201 {watch}; 400 {error, errors}
     GET    /api/watches/catalog            → {event_types, ops, action_types, tools}
     POST   /api/watches/dry-run            {spec, days} → {triggers: {id: {matches, per_day, over_budget, sample}}}
+    POST   /api/watches/suggest            {event_type, id} → {event, suggestions: [{watch, dry_run}]} (paused)
+    GET    /api/watches/offers             → {offers: [Offer]} (repeated asks offered as standing watches)
+    PATCH  /api/watches/offers/{id}        {status: accepted|declined|offered} → {offer}
     GET    /api/watches/pipeline           → {stats, recent, watches_active, triggers_active}
     GET    /api/watches/pipeline/stream    server-sent events: one ``data: <PipelineEvent>`` per step
     GET    /api/watches/{id}               → {watch, fires} (newest first, last 50)
@@ -28,7 +31,7 @@ from core.addons import registry
 from core.addons import store as addon_store
 from core.auth import request_user
 from core.users import User
-from addons.watches import compiler, engine, pipeline, service, store, trace
+from addons.watches import compiler, engine, offers, pipeline, service, store, suggest, trace
 from addons.watches import spec as S
 from addons.watches.addon import ADDON
 
@@ -62,7 +65,7 @@ async def _body(request: web.Request) -> Dict[str, Any]:
 
 async def list_api(request: web.Request) -> web.Response:
     user = watches_user(request)
-    return web.json_response({"watches": [service.watch_json(user, r) for r in store.list_for(user)]})
+    return web.json_response({"watches": [service.watch_json(user, r) for r in service.visible(store.list_for(user))]})
 
 
 async def create_api(request: web.Request) -> web.Response:
@@ -121,6 +124,8 @@ async def patch_api(request: web.Request) -> web.Response:
         try:
             if "spec" in body:
                 row = await service.set_spec(user, row, service.validate(user, body["spec"]))
+            elif "status" in body and body["status"] == store.ACTIVE and suggest.hidden(row):
+                row = await service.enable(user, row)
             elif "status" in body:
                 row = service.set_status(user, row, str(body["status"]))
             elif str(body.get("change") or "").strip():
@@ -151,12 +156,62 @@ async def dry_run_api(request: web.Request) -> web.Response:
     except (TypeError, ValueError):
         return _invalid(["days must be a number"])
     try:
-        sp = service.validate(user, body.get("spec"))
+        sp = service.validate(user, body.get("spec"), budget=False)
     except service.Invalid as e:
         return _invalid(e.errors)
     types = {t.get("event_type") for t in sp["triggers"] if t.get("kind") == "event"}
     hist = engine.history(user, days, only=types)
     return web.json_response({"triggers": S.dry_run(sp, hist, days)})
+
+
+async def suggest_api(request: web.Request) -> web.Response:
+    """POST /api/watches/suggest {event_type, id} — 2–3 follow-up watches from that event, stored paused."""
+    user = watches_user(request)
+    body = await _body(request)
+    event_type, event_id = str(body.get("event_type") or "").strip(), str(body.get("id") or "").strip()
+    if not event_type or not event_id:
+        return _invalid(["event_type and id are required"])
+    with users.acting_as(user):
+        try:
+            got = await suggest.propose(user, event_type, event_id)
+        except suggest.NotWatchable as e:
+            if e.reason == "not_found":
+                return _not_found()
+            return _invalid([f"{event_type} events cannot be watched from here"])
+    return web.json_response({"event": got["event"], "suggestions": [
+        {"watch": service.watch_json(user, s["row"], with_load=False),
+         "dry_run": {tid: {"matches": r["matches"], "per_day": r["per_day"]} for tid, r in s["dry_run"].items()}}
+        for s in got["suggestions"]]})
+
+
+def offer_json(o: Dict[str, Any]) -> Dict[str, Any]:
+    """A repeated-ask offer as the API answers it."""
+    return {"id": o["id"], "title": o["title"], "request": o["request"], "hour": o["hour"], "times": o["times"],
+            "examples": o["examples"], "status": o["status"], "watch_id": o["watch_id"],
+            "created_at": o["created_at"], "decided_at": o["decided_at"]}
+
+
+async def offers_api(request: web.Request) -> web.Response:
+    """GET /api/watches/offers — the caller's standing-watch offers with their answers, newest first."""
+    user = watches_user(request)
+    return web.json_response({"offers": [offer_json(o) for o in offers.list_for(user)]})
+
+
+async def offer_patch_api(request: web.Request) -> web.Response:
+    """PATCH /api/watches/offers/{id} {status: accepted|declined|offered} — change the answer."""
+    user = watches_user(request)
+    offer = offers.get(user, request.match_info["id"])
+    if offer is None:
+        return _not_found()
+    status = str((await _body(request)).get("status") or "")
+    if status not in offers.STATUSES:
+        return _invalid([f"status must be one of {', '.join(offers.STATUSES)}"])
+    with users.acting_as(user):
+        try:
+            offer = await offers.answer(user, offer, status)
+        except compiler.CompileError as e:
+            return _invalid(e.errors)
+    return web.json_response({"offer": offer_json(offer)})
 
 
 async def catalog_api(request: web.Request) -> web.Response:
@@ -206,6 +261,9 @@ def setup(app: web.Application) -> None:
     r.add_post("/api/watches", create_api)
     r.add_get("/api/watches/catalog", catalog_api)
     r.add_post("/api/watches/dry-run", dry_run_api)
+    r.add_post("/api/watches/suggest", suggest_api)
+    r.add_get("/api/watches/offers", offers_api)
+    r.add_patch("/api/watches/offers/{id}", offer_patch_api)
     r.add_get("/api/watches/pipeline", pipeline_api)
     r.add_get("/api/watches/pipeline/stream", stream_api)
     r.add_get("/api/watches/{id}", get_api)

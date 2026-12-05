@@ -17,12 +17,23 @@ from core.users import User
 from addons.whatsapp.client import get_message_sender_name
 
 EVENT = "whatsapp.message.received"
-GROUP_SUFFIX = "@g.us"
+# A chat id's suffix → the kind of chat (anything else, e.g. @c.us, @s.whatsapp.net, @lid, is a person).
+CHAT_KINDS = {"@g.us": "group", "@newsletter": "channel", "@broadcast": "broadcast"}
 
 
 def chat_id(payload: Mapping[str, Any]) -> str:
     """The chat a message is in: the recipient for one the user sent, else its sender (a group's id in a group)."""
     return str((payload.get("to") if payload.get("fromMe") else payload.get("from")) or "").strip()
+
+
+def chat_kind(jid: str) -> str:
+    """person | group | channel | broadcast, from a chat id's suffix (a status update is a broadcast)."""
+    return next((kind for suffix, kind in CHAT_KINDS.items() if jid.endswith(suffix)), "person")
+
+
+def known_values(user: User) -> Dict[str, list]:
+    """The closed field of the event: its chat kinds."""
+    return {"chat_kind": ["person", "group", "channel", "broadcast"]}
 
 
 def _name(jid: str, names: Mapping[str, str]) -> str:
@@ -55,17 +66,17 @@ def message_data(payload: Mapping[str, Any], names: Mapping[str, str], transcrip
     ``names``: the connection's chat id → name map (``client.get_chat_id_to_name_map``);
     ``transcript``: the voice note's text when it was transcribed."""
     jid = chat_id(payload)
-    is_group = jid.endswith(GROUP_SUFFIX)
+    kind = chat_kind(jid)
     from_me = bool(payload.get("fromMe"))
     sender = get_message_sender_name(dict(payload), dict(names)) or ""
-    if is_group:
+    if kind != "person":
         chat = _name(jid, names) or jid.split("@")[0]
     else:
         chat = (_name(jid, names) or jid.split("@")[0]) if from_me else (sender or _name(jid, names))
     mid = payload.get("id")
     if isinstance(mid, Mapping):  # some engines nest it
         mid = mid.get("_serialized") or mid.get("id")
-    return {"message_id": str(mid or ""), "chat": chat, "chat_id": jid, "sender": sender, "is_group": is_group,
+    return {"message_id": str(mid or ""), "chat": chat, "chat_id": jid, "sender": sender, "chat_kind": kind,
             "from_me": from_me, "text": str(payload.get("body") or ""), "reply_to": reply_to(payload),
             "transcript": transcript or "",
             "has_media": bool(payload.get("hasMedia")), "media_type": media_type(payload)}
@@ -80,13 +91,16 @@ def announce_message(user: User, payload: Mapping[str, Any], names: Mapping[str,
 
 
 WHATSAPP_EVENTS = (
-    EventType(EVENT, "A new WhatsApp message in one of the user's chats or groups (as WAHA delivers it).",
+    EventType(EVENT, "A new WhatsApp message in one of the user's chats, groups or channels (as WAHA "
+                     "delivers it).",
               {"message_id": "the message's id (forward_whatsapp_message / read_whatsapp_file take it)",
                "chat_id": "the chat's id (e.g. 15550100301@c.us, 120363…@g.us, or …@lid): pass it as chat_id to "
                           "send_whatsapp_message / read_chat_messages to answer in this chat",
-               "chat": "the chat's name: the contact for a 1:1 chat, the group's name in a group",
+               "chat": "the chat's name: the contact for a 1:1 chat, the group's or channel's name otherwise",
                "sender": "who wrote it (a display name; \"Me\" for the user's own)",
-               "is_group": "true for a group chat",
+               "chat_kind": "person (a private 1:1 chat) | group | channel (a WhatsApp channel the user follows) | "
+                            "broadcast (status updates, broadcast lists); \"a private message\" is chat_kind eq "
+                            "person",
                "from_me": "true when the user sent it (from another device); watches usually want "
                           "from_me eq false",
                "text": "its text, or a file's caption (empty for a voice note or a file without one)",
@@ -94,5 +108,6 @@ WHATSAPP_EVENTS = (
                "transcript": "a voice note's text: incoming 1:1 voice notes are transcribed (when the "
                              "server has a transcription model), empty otherwise",
                "has_media": "true when it carries a file, photo, video or voice note",
-               "media_type": "voice | audio | image | video | sticker | document, empty without media"}),
+               "media_type": "voice | audio | image | video | sticker | document, empty without media"},
+              values=known_values),
 )

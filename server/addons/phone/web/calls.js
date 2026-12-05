@@ -121,6 +121,7 @@
           <h2 style="font-size:20px;font-weight:600;color:var(--ink);">${esc(contact)}</h2>
           <span style="font-size:12px;color:var(--mute);">${esc(when(call.call_timestamp))} · ${C.duration(call.duration_seconds)}</span>
         </div>
+        ${A.me && (A.me.addons || []).includes("watches") ? `<button class="icon-btn" id="btn-watch-call" title="Watch this: follow-ups from this call"><i data-lucide="eye"></i></button>` : ""}
         <button class="icon-btn destructive" id="btn-delete-call" title="Delete Call"><i data-lucide="trash-2"></i></button>
       </div>
       <h3 style="font-size:16px;font-weight:600;color:var(--ink);margin-bottom:12px;">${esc(call.title || "Phone Call")}</h3>
@@ -217,6 +218,11 @@
         const call = S.calls.find((c) => c.id === S.selected);
         $("reanalyze-call-label").textContent = call ? `Call with ${C.contactOf(call)}` : "";
         $("call-reanalyze-modal").classList.add("open");
+        return;
+      }
+      if (t.closest("#btn-watch-call")) {   // "Watch this" (the watches add-on, docs/watches.md)
+        const call = S.calls.find((c) => c.id === S.selected);
+        if (call) A.open("watches", { watch_this: { event_type: "phone.call.ended", id: call.id, label: call.title || C.contactOf(call) } });
         return;
       }
       if (t.closest("#btn-delete-call")) {
