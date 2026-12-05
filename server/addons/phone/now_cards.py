@@ -188,6 +188,11 @@ def _suggestion_card(user: User, s: Dict[str, Any], now: datetime.datetime, tran
         start = cards.parse_local(p.get("start"))
         primary = cards.action("accept", f"Add to calendar · {helpers.when_phrase(start, now)}" if start else "Add to calendar")
         secondary = [cards.action("dismiss", "Dismiss")]
+    elif s["kind"] != "task":  # another addon's kind (entry_update): one Apply, its words in the payload
+        primary = cards.action("accept", cards.clip(p.get("action_label") or "Apply", 40))
+        secondary = [cards.action("dismiss", "Dismiss")]
+        if p.get("project_title"):
+            why = " · ".join(x for x in (p["project_title"], cards.clip(p.get("evidence") or "", 120)) if x)
     else:
         trig = p.get("triggers") or {}
         primary = cards.action("accept", now_screen.remind_label(trig, now), {"triggers": trig})
@@ -321,6 +326,18 @@ async def _accept_suggestion(user: User, sid: str, s: Dict[str, Any], overrides:
                     raise RuntimeError(out)
             _restore_suggestion(sid, original, "accepted")
         return cards.result(msg, undo.record(msg, _undo_event, source="now.accept"))
+    if res.get("status") == "accepted":  # another addon's kind: its own undo, then the suggestion back
+        inner_ids = [i["id"] for i in inner]
+
+        async def _undo_other():
+            for uid in inner_ids:
+                try:
+                    await undo.run(uid)
+                except KeyError:
+                    pass
+            _restore_suggestion(sid, original, "accepted")
+        msg = res.get("message") or "Done"
+        return cards.result(msg, undo.record(msg, _undo_other, source="now.accept"))
     return cards.result("Dismissed", undo.record("Dismissed", lambda: _restore_suggestion(sid, original, "dismissed"),
                                                  source="now.accept"))
 

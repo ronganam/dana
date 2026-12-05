@@ -24,8 +24,9 @@ from core.db import get_db_connection
 from core.text import untrusted
 from core.users import User
 from core.addons import store as connections
-from addons.people import activity, linking, person_tasks, store
-from addons.people.values import BRIEF_BATCH, BRIEF_INTERVAL, BRIEF_STYLE, ADDON, loads, now_iso
+from addons.people import activity, linking, person_tasks, proposals, store
+from addons.people.values import (ADDON, BRIEF_BATCH, BRIEF_INTERVAL, BRIEF_MESSAGE_BURST, BRIEF_MIN_AGE_HOURS,
+                                  BRIEF_STYLE, loads, now_iso, parse_time)
 
 logger = logging.getLogger(__name__)
 
@@ -38,18 +39,43 @@ _BRIEF_SCHEMA = {"type": "object", "properties": {
 
 
 def signature(conn: sqlite3.Connection, user: User, r: sqlite3.Row) -> Optional[str]:
-    """What the brief of ``user``'s person ``r`` depends on (None: not enough to say anything)."""
+    """What the brief of ``user``'s person ``r`` depends on, as ``"<activity>:<profile>"``: the
+    activity part hashes their last 8 calls and their open tasks, the profile part the brief's
+    style, language, relation and notes. None: not enough to say anything (no calls and fewer than
+    3 messages in 30 days). Messages are not part of it: :func:`is_stale` counts the new ones."""
     pid = r["id"]
     calls = activity.recent_call_states(conn, user, pid, 8)
     since = (clock.now() - datetime.timedelta(days=30)).isoformat(timespec="seconds")
-    msg = activity.message_stats(conn, user, pid, since)
-    if not calls and (msg["n"] or 0) < 3:
-        return None  # not enough to say anything
+    if not calls and (activity.message_stats(conn, user, pid, since)["n"] or 0) < 3:
+        return None
     tasks = sorted(t["id"] for t in person_tasks.tasks_for(conn, user, pid))
-    h = hashlib.sha1(f"{BRIEF_STYLE}:{_language(user)}".encode())  # a new language rewrites the brief
-    h.update(("|".join(f"{c['id']}:{c['status']}" for c in calls)).encode())
-    h.update(f"|{msg['n']}:{msg['t']}|{','.join(tasks)}|{r['relation']}|{r['notes']}".encode())
-    return h.hexdigest()[:16]
+    act = hashlib.sha1(("|".join(f"{c['id']}:{c['status']}" for c in calls) + "|" + ",".join(tasks)).encode())
+    # A new language rewrites the brief (daily at most, like an edit of the relation or notes).
+    prof = hashlib.sha1(f"{BRIEF_STYLE}:{_language(user)}|{r['relation']}|{r['notes']}".encode())
+    return f"{act.hexdigest()[:12]}:{prof.hexdigest()[:8]}"
+
+
+def is_stale(conn: sqlite3.Connection, user: User, r: sqlite3.Row, sig: Optional[str] = None) -> bool:
+    """Whether the brief of ``user``'s person ``r`` should be rewritten: at once when it has none,
+    after a new call or a change of their tasks, or after ``PEOPLE_BRIEF_MESSAGE_BURST`` new
+    messages; once it is a day old for anything else (a few messages, the relation or notes edited)."""
+    sig = sig if sig is not None else signature(conn, user, r)
+    if not sig:
+        return False
+    old = r["brief_signature"] or ""
+    if not r["brief"] or not old:
+        return True
+    act, _, prof = sig.partition(":")
+    old_act, _, old_prof = old.partition(":")
+    if act != old_act:
+        return True
+    fresh = activity.messages_since(conn, user, r["id"], r["brief_updated_at"])
+    if fresh >= BRIEF_MESSAGE_BURST:
+        return True
+    if prof == old_prof and not fresh:
+        return False
+    written = parse_time(r["brief_updated_at"])
+    return written is None or clock.now() - written >= datetime.timedelta(hours=BRIEF_MIN_AGE_HOURS)
 
 
 def _language(user: Optional[User]) -> str:
@@ -104,7 +130,7 @@ async def refresh_brief(user: User, person_id: str, *, force: bool = False) -> b
             if not r:
                 return False
             sig = signature(conn, user, r)
-            if not sig or (sig == r["brief_signature"] and not force):
+            if not sig or not (force or is_stale(conn, user, r, sig)):
                 return False
             prompt = brief_prompt(conn, user, r)
         raw = await llm.complete_json(prompt, _BRIEF_SCHEMA, job="briefs", purpose="people_brief",
@@ -128,8 +154,7 @@ def stale_briefs(user: User, limit: int = BRIEF_BATCH) -> List[str]:
         for pid in order:
             if pid not in acts:
                 continue
-            sig = signature(conn, user, everyone[pid])
-            if sig and sig != everyone[pid]["brief_signature"]:
+            if is_stale(conn, user, everyone[pid]):
                 out.append(pid)
             if len(out) >= limit:
                 break
@@ -186,6 +211,7 @@ def after_call(user: User, call_id: str) -> None:
                 pid = None
         if pid:
             schedule_briefs(user, [pid])
+            proposals.refresh(user, [pid])
     except Exception as e:
         logger.warning(f"People after_call {call_id} failed: {e}")
 

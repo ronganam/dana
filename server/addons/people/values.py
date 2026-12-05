@@ -20,6 +20,11 @@ ADDON = "people"
 BRIEF_INTERVAL = int(os.getenv("PEOPLE_BRIEF_INTERVAL_SECONDS", "600"))
 BRIEF_BATCH = int(os.getenv("PEOPLE_BRIEF_BATCH", "6"))
 DRIFT_MIN_DAYS = int(os.getenv("PEOPLE_DRIFT_MIN_DAYS", "14"))
+PROPOSAL_MIN_CALLS = int(os.getenv("PEOPLE_PROPOSAL_MIN_CALLS", "2"))
+# A brief is rewritten at once after a new call, a task change or this many new messages; any other
+# change (a few messages, the relation or notes edited) waits until it is a day old.
+BRIEF_MESSAGE_BURST = int(os.getenv("PEOPLE_BRIEF_MESSAGE_BURST", "5"))
+BRIEF_MIN_AGE_HOURS = 24
 BRIEF_STYLE = "1"
 UNKNOWN_NAMES = {"", "unknown", "me", "private number", "מספר חסוי", "חסוי", "no caller id"}
 

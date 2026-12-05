@@ -42,6 +42,9 @@ def merge_people(user: User, keep_id: str, other_id: str) -> Dict[str, Any]:
         conn.execute("UPDATE person_phones SET person_id = ? WHERE person_id = ?", (keep_id, other_id))
         activity.move_person(conn, other_id, keep_id)
         task_links.move_ref("person", other_id, keep_id, conn)
+        # Proposals (and the choices made on them) come along; one keep already has stays.
+        conn.execute("UPDATE OR IGNORE person_proposals SET person_id = ? WHERE person_id = ? AND user_id = ?",
+                     (keep_id, other_id, user.id))
         # scoped: both people checked as the user's (store.row) above
         conn.execute("DELETE FROM people WHERE id = ?", (other_id,))
         activity.recheck_unmatched(conn, user)
