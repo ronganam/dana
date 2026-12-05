@@ -350,7 +350,7 @@ class WearMessageListenerService : WearableListenerService() {
                             getApiService().chat.send(
                                 msg.message, THREAD, chatModel(), onEvent, device = DEVICE,
                                 origin = io.github.ronganam.dana.data.network.MessageOrigin(
-                                    msg.input ?: io.github.ronganam.dana.data.network.MessageOrigin.SPOKEN,
+                                    msg.input.ifEmpty { io.github.ronganam.dana.data.network.MessageOrigin.SPOKEN },
                                     SURFACE
                                 )
                             )

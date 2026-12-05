@@ -86,6 +86,8 @@ class MoneyDashHoldingsTest {
     }
 
     @Test fun valueChart() {
+        val pToday = LocalDate.parse(pf.history.last().date)
+        val pFrom = MoneyDashText.shortDate(pf.history.first().date, pToday)
         val g = MoneyDashGeometry.value(pf.history, box)!!
         assertEquals(pf.history.size, g.points.size)
         assertEquals(box.l, g.points.first().x, 0.01)
@@ -93,9 +95,9 @@ class MoneyDashHoldingsTest {
         assertTrue(g.geo.lo > 0 && g.geo.lo <= pf.history.minOf { it.value } && g.geo.hi >= pf.history.maxOf { it.value })
         assertTrue(g.points.all { it.y >= box.t && it.y <= box.h - box.b })
         assertEquals(pf.history.last().value - pf.history.first().value, g.change)
-        assertEquals("Up ₪2,000 (+5.33%) since 9 Oct", MoneyDashText.valueChangeText(g, today))
+        assertEquals("Up ₪2,000 (+5.33%) since $pFrom", MoneyDashText.valueChangeText(g, pToday))
 
-        assertTrue(MoneyDashGeometry.value(pf.history, box, days = 7)!!.points.all { it.date >= "2026-11-11" })
+        assertTrue(MoneyDashGeometry.value(pf.history, box, days = 7)!!.points.all { it.date >= pf.history[(pf.history.size - 8).coerceAtLeast(0)].date })
         assertEquals("", MoneyDashText.valueChangeText(MoneyDashGeometry.value(listOf(DatedValue("2026-11-18", 100)), box), today))
         assertNull(MoneyDashGeometry.value(emptyList(), box))
         assertEquals("Down ₪1 (${MINUS}20%) since 1 Nov",
@@ -103,13 +105,15 @@ class MoneyDashHoldingsTest {
     }
 
     @Test fun valueChartFlows() {
+        val pToday = LocalDate.parse(pf.history.last().date)
+        val pFrom = MoneyDashText.shortDate(pf.history.first().date, pToday)
         val fg = MoneyDashGeometry.value(pf.history, box, flows = pf.flows)!!
         assertEquals(1, pf.flows.size)
         assertEquals(1, fg.marks.size)
         assertEquals(pf.flows[0].date, fg.marks[0].date)
         assertEquals(pf.flows[0].amount, fg.marks[0].flow)
         assertEquals(pf.flows[0].amount, fg.moved)
-        assertEquals("Down ₪18,000 since 9 Oct, besides ₪20,000 put in", MoneyDashText.valueChangeText(fg, today))
+        assertEquals("Down ₪18,000 since $pFrom, besides ₪20,000 put in", MoneyDashText.valueChangeText(fg, pToday))
 
         val h = listOf(DatedValue("2026-11-01", 1000), DatedValue("2026-11-03", 1600), DatedValue("2026-11-04", 1500))
         val g = MoneyDashGeometry.value(h, box, flows = listOf(Flow("2026-11-02", 500), Flow("2026-11-01", 9), Flow("2026-12-01", 9)))!!

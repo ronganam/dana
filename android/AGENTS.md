@@ -117,7 +117,8 @@ CI (`../.github/workflows/ci.yml`, the `android` job, on changes under `android/
 | `docs/shopping.md` | Shopping (under More), offline store + queue, live stream / push, widget + quick add, the watch's shopping data and actions (the watch screen itself: `docs/wear.md`) |
 | `docs/notifications.md` | Notification Inbox, direct push (UnifiedPush / FCM, Settings → Push), urgent alerts, suggestion pop-up, buttons, snooze |
 | `docs/people.md` | Caller card, People / weekly review screens, briefing / meeting / review pushes, home-screen widgets |
-| `docs/wear.md` | Watch app: pairing (its own device, through the phone or a typed code), performance rules, hands-free turns, phone bridge, alarm, tiles / complications, the Shopping screen (and its debug fake phone) |
+| `docs/wear.md` | Watch app: pairing (its own device, through the phone or a typed code), performance rules, hands-free turns, phone bridge, alarm, tiles / complications, live activities, approvals, spoken replies, phone hand-off, the Shopping screen (and its debug fake phone) |
+| `docs/car.md` | Android Auto app (`DanaCarService`, Ask Dana, Home quick actions, Now, On the way, Live), car connection brief (`CarBrief`), the "Dana" conversation notification (`DanaConversation`), Unknown sources & DHU testing |
 | `docs/kiosk.md` | Wall-tablet kiosk, wake word, voice turn tuning |
 | `docs/tv.md` | Dana TV: home override, key service, camera PiP, Dashboard row, TCL/MTK quirks |
 | `docs/hardware.md` | Tablets and TVs Dana is tested on, which flavor to install, what the wake word needs (mic, always-on power, Android 8+) |
