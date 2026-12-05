@@ -648,17 +648,33 @@
      "examples": [],
      "features": [
       "Remembers short facts about you and uses them in every answer",
-      "Learns them from your chats; see and edit them on the Memory page"
+      "Learns them from your chats and add-ons; facts from other people's words wait for your OK",
+      "Keeps your past conversations, summarised and searchable"
      ],
      "icon": "star",
      "name": "about",
      "needs": [],
      "options": false,
      "pages": [
-      "Memory"
+      "About you"
      ],
      "requires": null,
-     "settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": "",
+       "description": "How many days past conversations are kept (empty: forever)",
+       "help": "",
+       "label": "Keep past conversations",
+       "name": "keep_conversations",
+       "placeholder": "forever, or days (e.g. 90)",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "",
+       "why_not": null
+      }
+     ],
      "setup": [],
      "source": "official",
      "state": "on",
@@ -666,9 +682,7 @@
      "touches": {
       "acts_outside": false,
       "hosts": [],
-      "reads": [
-       "phone"
-      ],
+      "reads": [],
       "stores_credentials": false
      },
      "version": "",
@@ -677,12 +691,12 @@
        "id": "memory",
        "nav": {
         "icon": "star",
-        "label": "Memory",
+        "label": "About you",
         "order": 60,
         "primary": false
        },
-       "panel": "/addons/about/web/memory.js",
-       "style": "/addons/about/web/memory.css"
+       "panel": "/addons/about/web/about.js",
+       "style": "/addons/about/web/about.css"
       }
      ],
      "why_not": null,
@@ -2115,17 +2129,33 @@
      "examples": [],
      "features": [
       "Remembers short facts about you and uses them in every answer",
-      "Learns them from your chats; see and edit them on the Memory page"
+      "Learns them from your chats and add-ons; facts from other people's words wait for your OK",
+      "Keeps your past conversations, summarised and searchable"
      ],
      "icon": "star",
      "name": "about",
      "needs": [],
      "options": false,
      "pages": [
-      "Memory"
+      "About you"
      ],
      "requires": null,
-     "settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": "",
+       "description": "How many days past conversations are kept (empty: forever)",
+       "help": "",
+       "label": "Keep past conversations",
+       "name": "keep_conversations",
+       "placeholder": "forever, or days (e.g. 90)",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "",
+       "why_not": null
+      }
+     ],
      "setup": [],
      "source": "official",
      "state": "available",
@@ -2133,9 +2163,7 @@
      "touches": {
       "acts_outside": false,
       "hosts": [],
-      "reads": [
-       "phone"
-      ],
+      "reads": [],
       "stores_credentials": false
      },
      "version": "",
@@ -3492,17 +3520,33 @@
      "examples": [],
      "features": [
       "Remembers short facts about you and uses them in every answer",
-      "Learns them from your chats; see and edit them on the Memory page"
+      "Learns them from your chats and add-ons; facts from other people's words wait for your OK",
+      "Keeps your past conversations, summarised and searchable"
      ],
      "icon": "star",
      "name": "about",
      "needs": [],
      "options": false,
      "pages": [
-      "Memory"
+      "About you"
      ],
      "requires": null,
-     "settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": "",
+       "description": "How many days past conversations are kept (empty: forever)",
+       "help": "",
+       "label": "Keep past conversations",
+       "name": "keep_conversations",
+       "placeholder": "forever, or days (e.g. 90)",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "",
+       "why_not": null
+      }
+     ],
      "setup": [],
      "source": "official",
      "state": "available",
@@ -3510,9 +3554,7 @@
      "touches": {
       "acts_outside": false,
       "hosts": [],
-      "reads": [
-       "phone"
-      ],
+      "reads": [],
       "stores_credentials": false
      },
      "version": "",
@@ -4834,17 +4876,33 @@
      "examples": [],
      "features": [
       "Remembers short facts about you and uses them in every answer",
-      "Learns them from your chats; see and edit them on the Memory page"
+      "Learns them from your chats and add-ons; facts from other people's words wait for your OK",
+      "Keeps your past conversations, summarised and searchable"
      ],
      "icon": "star",
      "name": "about",
      "needs": [],
      "options": false,
      "pages": [
-      "Memory"
+      "About you"
      ],
      "requires": null,
-     "settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": "",
+       "description": "How many days past conversations are kept (empty: forever)",
+       "help": "",
+       "label": "Keep past conversations",
+       "name": "keep_conversations",
+       "placeholder": "forever, or days (e.g. 90)",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "",
+       "why_not": null
+      }
+     ],
      "setup": [],
      "source": "official",
      "state": "available",
@@ -4852,9 +4910,7 @@
      "touches": {
       "acts_outside": false,
       "hosts": [],
-      "reads": [
-       "phone"
-      ],
+      "reads": [],
       "stores_credentials": false
      },
      "version": "",
@@ -6190,17 +6246,33 @@
      "examples": [],
      "features": [
       "Remembers short facts about you and uses them in every answer",
-      "Learns them from your chats; see and edit them on the Memory page"
+      "Learns them from your chats and add-ons; facts from other people's words wait for your OK",
+      "Keeps your past conversations, summarised and searchable"
      ],
      "icon": "star",
      "name": "about",
      "needs": [],
      "options": false,
      "pages": [
-      "Memory"
+      "About you"
      ],
      "requires": null,
-     "settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": "",
+       "description": "How many days past conversations are kept (empty: forever)",
+       "help": "",
+       "label": "Keep past conversations",
+       "name": "keep_conversations",
+       "placeholder": "forever, or days (e.g. 90)",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "",
+       "why_not": null
+      }
+     ],
      "setup": [],
      "source": "official",
      "state": "available",
@@ -6208,9 +6280,7 @@
      "touches": {
       "acts_outside": false,
       "hosts": [],
-      "reads": [
-       "phone"
-      ],
+      "reads": [],
       "stores_credentials": false
      },
      "version": "",
@@ -7546,17 +7616,33 @@
      "examples": [],
      "features": [
       "Remembers short facts about you and uses them in every answer",
-      "Learns them from your chats; see and edit them on the Memory page"
+      "Learns them from your chats and add-ons; facts from other people's words wait for your OK",
+      "Keeps your past conversations, summarised and searchable"
      ],
      "icon": "star",
      "name": "about",
      "needs": [],
      "options": false,
      "pages": [
-      "Memory"
+      "About you"
      ],
      "requires": null,
-     "settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": "",
+       "description": "How many days past conversations are kept (empty: forever)",
+       "help": "",
+       "label": "Keep past conversations",
+       "name": "keep_conversations",
+       "placeholder": "forever, or days (e.g. 90)",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "",
+       "why_not": null
+      }
+     ],
      "setup": [],
      "source": "official",
      "state": "available",
@@ -7564,9 +7650,7 @@
      "touches": {
       "acts_outside": false,
       "hosts": [],
-      "reads": [
-       "phone"
-      ],
+      "reads": [],
       "stores_credentials": false
      },
      "version": "",

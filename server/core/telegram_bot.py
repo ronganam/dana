@@ -269,7 +269,7 @@ class TelegramBot:
                 category = parts[2].strip()
             
             try:
-                res = await registry.execute(users.current(), "list_memories", {"category": category})
+                res = await registry.execute(users.current(), "recall", {"query": "", "category": category})
                 await message.reply(res, reply_markup=self.get_keyboard(), parse_mode="Markdown")
             except Exception as e:
                 logger.error(f"Error listing memories in bot command: {e}", exc_info=True)
@@ -282,7 +282,7 @@ class TelegramBot:
             
             query = parts[2].strip()
             try:
-                res = await registry.execute(users.current(), "recall_info", {"query": query})
+                res = await registry.execute(users.current(), "recall", {"query": query})
                 await message.reply(res, reply_markup=self.get_keyboard(), parse_mode="Markdown")
             except Exception as e:
                 logger.error(f"Error recalling memory in bot command: {e}", exc_info=True)
@@ -435,7 +435,7 @@ class TelegramBot:
                 return
             if state == "awaiting_search_query":
                 try:
-                    res = await registry.execute(user, "recall_info", {"query": user_text})
+                    res = await registry.execute(user, "recall", {"query": user_text})
                     await message.reply(res, reply_markup=self.get_keyboard(), parse_mode="Markdown")
                 except Exception as e:
                     logger.error(f"Error recalling memory in user message state: {e}", exc_info=True)
@@ -998,7 +998,7 @@ class TelegramBot:
             cat_arg = None if category == "all" else category
             
             try:
-                res = await registry.execute(users.current(), "list_memories", {"category": cat_arg})
+                res = await registry.execute(users.current(), "recall", {"query": "", "category": cat_arg})
                 keyboard = types.InlineKeyboardMarkup(inline_keyboard=[
                     [types.InlineKeyboardButton(text="🔙 Back to Categories", callback_data="mem_list_cats")]
                 ])

@@ -1,7 +1,20 @@
-"""About you: the learner. For each user who has ``about`` connected, it reads
-their own conversations that went quiet and their own processed calls since
-their bookmark and asks the background model (one call per pass) for durable
-facts worth keeping about them (docs/about.md, "Learner").
+"""About you: the learner. For each user who has ``about`` connected, it
+reads what finished since their bookmark and asks the background model (one
+call per pass) for durable facts worth keeping about them (docs/about.md,
+"Learner"):
+
+- the shared thread (``thread_messages``, bookmark: the last ``seq`` read),
+  in exchanges split by quiet gaps, once an exchange has been quiet for
+  ``ABOUT_LEARN_QUIET_MINUTES``;
+- the user's other chats (``sessions``) that went quiet, new messages only;
+- every ``@addon.provide("learn_source")`` of the add-ons the user has
+  (``core.addons.LearnItem``; the phone add-on gives processed calls), each
+  with its own bookmark.
+
+Facts from other people's words (an item ``by_others``, or a chat carrying a
+framed text) become proposals the user accepts in About you, unless the model
+is certain and the fact is about the user; a low-confidence fact from any
+source is a proposal too.
 
 Every pass runs as its user (usage attributed to them); bookmarks
 (``about_state`` row ``learner``) and the failure back-off are per user, and
@@ -12,19 +25,21 @@ from __future__ import annotations
 import asyncio
 import datetime
 import hashlib
+import inspect
 import json
 import logging
 import os
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
-from core import budget, llm, user_profile, users
+from core import budget, llm, thread, user_profile, users
+from core.addons import LearnItem, registry
 from core.db import get_db_connection
-from core.text import untrusted
+from core.text import carries_untrusted, untrusted
 from core.users import User
 from addons.about import facts
-from addons.about.values import (FACT_MAX_CHARS, LEARNED_KINDS, MAX_CHARS, SECTION_KEYS, clean_text,
-                                       env_int, looks_sensitive, normalize, now_iso)
+from addons.about.values import (FACT_MAX_CHARS, MAX_CHARS, SECTION_KEYS, clean_text, env_int, is_learned,
+                                 looks_sensitive, normalize, now_iso)
 from core.addons import store
 
 logger = logging.getLogger(__name__)
@@ -35,10 +50,13 @@ LEARN_QUIET_MINUTES = env_int("ABOUT_LEARN_QUIET_MINUTES", 20)
 LEARN_LOOKBACK_DAYS = env_int("ABOUT_LEARN_LOOKBACK_DAYS", 14)
 LEARN_MAX_ITEMS = env_int("ABOUT_LEARN_MAX_ITEMS", 8)
 LEARN_MAX_INPUT_CHARS = 14_000            # all items in one model call
-LEARN_ITEM_CHARS = 2_500                  # one conversation or call
-LEARN_MAX_NEW = 5                         # facts added or sharpened per pass
+LEARN_ITEM_CHARS = 2_500                  # one chat or add-on item
+LEARN_THREAD_ITEM_CHARS = 4_000           # one exchange of the shared thread (its end is kept)
+LEARN_THREAD_SCAN = 600                   # thread messages read per pass at most
+LEARN_MAX_NEW = 5                         # facts added, proposed or sharpened per pass
 LEARN_MAX_BACKOFF_MINUTES = 6 * 60
 LOOP_TICK_SECONDS = 60.0                  # how often the loop looks for users whose pass is due
+SOURCE_KEY = "learn_source"               # the provider key add-ons feed the learner with
 
 # Agent tools whose use, alone, makes a conversation a home command or a quick
 # lookup with nothing to learn.
@@ -51,7 +69,7 @@ TRIVIAL_TOOLS = {
 
 def _sql_ts(dt: datetime.datetime) -> str:
     """UTC timestamp in SQLite's CURRENT_TIMESTAMP format (what sessions and
-    phone_calls store), for string comparison."""
+    most add-on tables store), for string comparison."""
     return dt.astimezone(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
 
@@ -102,15 +120,21 @@ def _new_messages(history: List[Dict[str, Any]], tail: Optional[str]) -> List[Di
     return history
 
 
-def _conversation_item(msgs: List[Dict[str, Any]]) -> Tuple[Optional[str], bool]:
-    """``(text, trivial)`` for the new part of a conversation."""
+def _conversation_item(msgs: List[Dict[str, Any]], limit: int = LEARN_ITEM_CHARS) -> Tuple[Optional[str], bool]:
+    """``(text, by_others)`` for the new part of a conversation; text None
+    when it is trivial. ``by_others``: a message carries text other people
+    wrote (a framed forward or context), so facts from it are proposals."""
     user_texts: List[str] = []
     tools: set = set()
     lines: List[str] = []
+    by_others = False
     for m in msgs:
         role = m.get("role")
+        raw = _msg_text(m.get("content"))
+        if role in ("user", "assistant") and carries_untrusted(raw):
+            by_others = True
         if role == "user":
-            t = clean_text(_msg_text(m.get("content")))
+            t = clean_text(raw)
             if t:
                 user_texts.append(t)
                 lines.append(f"Owner: {t[:500]}")
@@ -119,7 +143,7 @@ def _conversation_item(msgs: List[Dict[str, Any]]) -> Tuple[Optional[str], bool]
                 fn = (tc.get("function") or {}) if isinstance(tc, dict) else {}
                 if fn.get("name"):
                     tools.add(fn["name"])
-            t = clean_text(_msg_text(m.get("content")))
+            t = clean_text(raw)
             if t:
                 lines.append(f"Dana: {t[:400]}")
     user_chars = sum(len(t) for t in user_texts)
@@ -129,58 +153,89 @@ def _conversation_item(msgs: List[Dict[str, Any]]) -> Tuple[Optional[str], bool]
         or (len(user_texts) == 1 and user_chars < 80 and bool(tools) and tools <= TRIVIAL_TOOLS)
     )
     if trivial:
-        return None, True
+        return None, by_others
     text = "\n".join(lines)
-    if len(text) > LEARN_ITEM_CHARS:
-        text = "…" + text[-LEARN_ITEM_CHARS:]
-    return text, False
+    if len(text) > limit:
+        text = "…" + text[-limit:]
+    return text, by_others
 
 
-def _call_item(row: Dict[str, Any]) -> Optional[str]:
-    summary = clean_text(row.get("summary"))
-    if not summary or (row.get("importance") or "") == "low":
-        return None
-    who = row.get("caller") if (row.get("caller") or "Me") != "Me" else row.get("receiver")
-    when = str(row.get("call_timestamp") or "")[:10]
-    text = f"Phone call with {who or 'unknown'} ({row.get('direction') or 'call'}, {when}). " \
-           f"Title: {clean_text(row.get('title'))}. Summary: {summary}"
-    return text[:LEARN_ITEM_CHARS]
+def _exchanges(rows: List[Dict[str, Any]], quiet: float) -> List[List[Dict[str, Any]]]:
+    """Thread rows split where ``quiet`` seconds passed between two messages."""
+    out: List[List[Dict[str, Any]]] = []
+    for r in rows:
+        if out and r["ts"] - out[-1][-1]["ts"] < quiet:
+            out[-1].append(r)
+        else:
+            out.append([r])
+    return out
 
 
-def _calls_of(conn, user: User, after: str) -> List[Dict[str, Any]]:
-    """``user``'s own calls created after ``after`` that are ready, processing
-    or failed (the one place the learner reads calls)."""
-    return [dict(r) for r in conn.execute(
-        "SELECT id, title, caller, receiver, direction, summary, importance, call_timestamp, created_at, status "
-        "FROM phone_calls WHERE user_id = ? AND created_at > ? AND status IN ('ready', 'processing', 'failed') "
-        "ORDER BY created_at ASC", (user.id, after)).fetchall()]
+def _thread_candidates(conn, user: User, state: Dict[str, Any], now: datetime.datetime,
+                       floor: datetime.datetime) -> List[Tuple[str, str, Dict[str, Any]]]:
+    """The finished exchanges of ``user``'s shared thread after their bookmark."""
+    after = int((state.get("thread") or {}).get("after_seq") or 0)
+    rows = [dict(r) for r in conn.execute(
+        "SELECT seq, ts, message FROM thread_messages WHERE user_id = ? AND thread_id = ? AND seq > ? AND ts > ? "
+        "ORDER BY seq LIMIT ?", (user.id, thread.THREAD_ID, after, floor.timestamp(), LEARN_THREAD_SCAN)).fetchall()]
+    if not rows:
+        return []
+    busy = conn.execute("SELECT 1 FROM sessions WHERE user_id = ? AND session_id = ? "
+                        "AND status IN ('running', 'waiting_approval')", (user.id, thread.THREAD_ID)).fetchone()
+    quiet = 60.0 * LEARN_QUIET_MINUTES
+    groups = _exchanges(rows, quiet)
+    if busy or now.timestamp() - groups[-1][-1]["ts"] < quiet:
+        groups = groups[:-1]  # still going: read it once it went quiet
+    out = []
+    for g in groups:
+        msgs = []
+        for r in g:
+            try:
+                msgs.append(json.loads(r["message"]))
+            except (TypeError, ValueError):
+                continue
+        when = _sql_ts(datetime.datetime.fromtimestamp(g[-1]["ts"], datetime.timezone.utc))
+        out.append((when, "thread", {"msgs": msgs, "last_seq": g[-1]["seq"]}))
+    return out
 
 
-def collect_items(user: User, now: Optional[datetime.datetime] = None) -> Dict[str, Any]:
-    """What ``user``'s next pass would read (their chats and their calls), and
-    the bookmark it would save.
+async def _source_items(hook: Any, user: User, after: str) -> List[LearnItem]:
+    """What one add-on's learn source offers ``user`` after ``after`` (a source
+    that fails offers nothing this pass)."""
+    try:
+        if inspect.iscoroutinefunction(hook.func):
+            got = await hook.func(user, after)
+        else:
+            got = await asyncio.to_thread(hook.func, user, after)
+    except Exception as e:
+        logger.warning(f"About learner: learn source of {hook.addon} failed for user {user.id}: {e}")
+        return []
+    return [i for i in (got or []) if isinstance(i, LearnItem) and i.id and i.at]
 
-    Returns ``{"items": [{ref, kind, source_ref, label, text}], "state": new_state}``.
-    Conversations count once they have been quiet for ``ABOUT_LEARN_QUIET_MINUTES``;
-    calls once they are ``ready``. Trivial ones advance the bookmark without
-    being sent. At most ``ABOUT_LEARN_MAX_ITEMS`` items / ``LEARN_MAX_INPUT_CHARS``
-    per pass, oldest first; the rest waits for the next pass."""
+
+async def collect_items(user: User, now: Optional[datetime.datetime] = None) -> Dict[str, Any]:
+    """What ``user``'s next pass would read, and the bookmark it would save.
+
+    Returns ``{"items": [{ref, kind, source_ref, label, text, by_others}], "state": new_state}``.
+    Chats count once they have been quiet for ``ABOUT_LEARN_QUIET_MINUTES``;
+    add-on items once they are ready. Trivial ones advance the bookmark
+    without being sent. At most ``ABOUT_LEARN_MAX_ITEMS`` items /
+    ``LEARN_MAX_INPUT_CHARS`` per pass, oldest first; the rest waits for the
+    next pass (and nothing after it is skipped)."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
-    floor = _sql_ts(now - datetime.timedelta(days=LEARN_LOOKBACK_DAYS))
+    floor_dt = now - datetime.timedelta(days=LEARN_LOOKBACK_DAYS)
+    floor = _sql_ts(floor_dt)
     quiet = _sql_ts(now - datetime.timedelta(minutes=LEARN_QUIET_MINUTES))
     with get_db_connection() as conn:
         state = _get_state(conn, user.id, "learner", {}) or {}
         sessions_bm: Dict[str, Dict[str, str]] = dict(state.get("sessions") or {})
-        calls_after = state.get("calls_after") or floor
-        calls_done: Dict[str, str] = dict(state.get("calls_done") or {})
         srows = [dict(r) for r in conn.execute(
             "SELECT session_id, history, status, updated_at FROM sessions "
-            "WHERE user_id = ? AND updated_at > ? AND updated_at <= ? "
+            "WHERE user_id = ? AND session_id != ? AND updated_at > ? AND updated_at <= ? "
             "AND COALESCE(status, 'idle') NOT IN ('running', 'waiting_approval') "
-            "ORDER BY updated_at ASC", (user.id, floor, quiet)).fetchall()]
-        crows = _calls_of(conn, user, calls_after)
+            "ORDER BY updated_at ASC", (user.id, thread.THREAD_ID, floor, quiet)).fetchall()]
+        candidates: List[Tuple[str, str, Dict[str, Any]]] = _thread_candidates(conn, user, state, now, floor_dt)
 
-    candidates: List[Tuple[str, str, Dict[str, Any]]] = []  # (timestamp, kind, data)
     for s in srows:
         bm = sessions_bm.get(s["session_id"]) or {}
         if bm.get("at") == s["updated_at"]:
@@ -190,60 +245,85 @@ def collect_items(user: User, now: Optional[datetime.datetime] = None) -> Dict[s
         except Exception:
             history = []
         candidates.append((s["updated_at"], "chat", {"row": s, "history": history, "bm": bm}))
-    for c in crows:
-        if c["id"] in calls_done:
-            continue
-        candidates.append((c["created_at"], "call", {"row": c}))
+
+    sources_bm: Dict[str, Dict[str, Any]] = dict(state.get("sources") or {})
+    source_state: Dict[str, Dict[str, Any]] = {}
+    for hook in registry.providers(SOURCE_KEY, user):
+        name = registry.source_of(hook)
+        bm = sources_bm.get(name) or {}
+        after = str(bm.get("after") or floor)
+        done = dict(bm.get("done") or {})
+        source_state[name] = {"after": after, "done": done, "pending": []}
+        for item in await _source_items(hook, user, after):
+            if item.id in done or item.at <= after:
+                continue
+            candidates.append((item.at, "source", {"source": name, "item": item}))
     candidates.sort(key=lambda p: p[0])
 
     items: List[Dict[str, Any]] = []
     used = 0
     capped = False
-    for ts, kind, data in candidates:
-        if kind == "call":
-            c = data["row"]
-            if c["status"] == "processing":  # not done yet: the bookmark stays before it
+    thread_after = int((state.get("thread") or {}).get("after_seq") or 0)
+
+    def fits(text: str) -> bool:
+        nonlocal capped
+        if capped or len(items) >= LEARN_MAX_ITEMS or used + len(text) > LEARN_MAX_INPUT_CHARS:
+            capped = True
+        return not capped
+
+    for _, kind, data in candidates:
+        if kind == "source":
+            item: LearnItem = data["item"]
+            st = source_state[data["source"]]
+            if not item.ready:  # not done yet: the bookmark stays before it
+                st["pending"].append(item.at)
                 continue
-            text = _call_item(c) if c["status"] == "ready" else None
-            if not text:  # failed / no summary / low importance: handled, nothing to send
-                calls_done[c["id"]] = c["created_at"]
-                continue
-            if capped or len(items) >= LEARN_MAX_ITEMS or used + len(text) > LEARN_MAX_INPUT_CHARS:
-                capped = True  # wait for the next pass
-                continue
-            who = c["caller"] if (c["caller"] or "Me") != "Me" else c["receiver"]
-            items.append({"ref": f"call-{len(items) + 1}", "kind": "call", "source_ref": c["id"],
-                          "label": f"a call with {who}" if who else "a call", "text": text})
-            used += len(text)
-            calls_done[c["id"]] = c["created_at"]
+            text = clean_text(item.text)[:LEARN_ITEM_CHARS] if item.text else ""
+            if text:
+                if not fits(text):
+                    st["pending"].append(item.at)  # wait for the next pass
+                    continue
+                items.append({"ref": f"{item.kind}-{len(items) + 1}", "kind": item.kind, "source_ref": item.id,
+                              "label": item.label, "text": text, "by_others": item.by_others})
+                used += len(text)
+            st["done"][item.id] = item.at
+        elif kind == "thread":
+            if capped:
+                continue  # the thread is read in order: nothing after a capped exchange
+            text, by_others = _conversation_item(data["msgs"], LEARN_THREAD_ITEM_CHARS)
+            if text:
+                if not fits(text):
+                    continue
+                items.append({"ref": f"chat-{len(items) + 1}", "kind": "chat",
+                              "source_ref": f"{thread.THREAD_ID}#{data['last_seq']}",
+                              "label": "a chat", "text": text, "by_others": by_others})
+                used += len(text)
+            thread_after = max(thread_after, data["last_seq"])
         else:
             s, history, bm = data["row"], data["history"], data["bm"]
             new = _new_messages(history, bm.get("tail"))
-            text = _conversation_item(new)[0] if new else None
+            text, by_others = _conversation_item(new) if new else (None, False)
             if text:
-                if capped or len(items) >= LEARN_MAX_ITEMS or used + len(text) > LEARN_MAX_INPUT_CHARS:
-                    capped = True
+                if not fits(text):
                     continue
                 items.append({"ref": f"chat-{len(items) + 1}", "kind": "chat", "source_ref": s["session_id"],
-                              "label": "a chat", "text": text})
+                              "label": "a chat", "text": text, "by_others": by_others})
                 used += len(text)
             sessions_bm[s["session_id"]] = {"tail": _msg_hash(history[-1]) if history else "",
                                             "at": s["updated_at"]}
 
-    # Calls bookmark: advance past every handled call, but never past one still
-    # processing or one left for the next pass; ids handled beyond it are kept.
-    pending = [c["row"]["created_at"] for _, k, c in candidates
-               if k == "call" and c["row"]["id"] not in calls_done]
-    handled = sorted(calls_done.values())
-    if handled:
+    # A source's bookmark advances past every handled item, but never past one
+    # still processing or one left for the next pass; ids handled beyond it are kept.
+    for name, st in source_state.items():
+        after, done, pending = st["after"], st["done"], st["pending"]
         limit = min(pending) if pending else None
-        advanced = [t for t in handled if limit is None or t < limit]
+        advanced = sorted(t for t in done.values() if limit is None or t < limit)
         if advanced:
-            calls_after = max(calls_after, advanced[-1])
-    calls_done = {cid: ts for cid, ts in calls_done.items() if ts > calls_after}
+            after = max(after, advanced[-1])
+        sources_bm[name] = {"after": after, "done": {i: t for i, t in done.items() if t > after}}
     sessions_bm = {sid: bm for sid, bm in sessions_bm.items() if (bm.get("at") or "") > floor}
-    new_state = dict(state)
-    new_state.update({"sessions": sessions_bm, "calls_after": calls_after, "calls_done": calls_done})
+    new_state = {k: v for k, v in state.items() if k in ("last_run",)}
+    new_state.update({"sessions": sessions_bm, "thread": {"after_seq": thread_after}, "sources": sources_bm})
     return {"items": items, "state": new_state}
 
 
@@ -260,8 +340,10 @@ LEARN_SCHEMA: Dict[str, Any] = {
                     "text": {"type": "string"},
                     "section": {"type": "string", "enum": SECTION_KEYS},
                     "from": {"type": "string"},
+                    "confidence": {"type": "string", "enum": ["high", "medium", "low"]},
+                    "about": {"type": "string", "enum": ["owner", "other"]},
                 },
-                "required": ["text", "section", "from"],
+                "required": ["text", "section", "from", "confidence", "about"],
             },
         },
         "update": {
@@ -272,8 +354,9 @@ LEARN_SCHEMA: Dict[str, Any] = {
                     "id": {"type": "string"},
                     "text": {"type": "string"},
                     "from": {"type": "string"},
+                    "confidence": {"type": "string", "enum": ["high", "medium", "low"]},
                 },
-                "required": ["id", "text", "from"],
+                "required": ["id", "text", "from", "confidence"],
             },
         },
     },
@@ -282,48 +365,67 @@ LEARN_SCHEMA: Dict[str, Any] = {
 
 
 def build_learn_prompt(user: User, items: List[Dict[str, Any]], known_facts: List[Dict[str, Any]],
-                       forgotten: List[Dict[str, Any]]) -> str:
+                       forgotten: List[Dict[str, Any]], proposed: Optional[List[Dict[str, Any]]] = None) -> str:
     """The learner's prompt for ``user`` (their name and pronoun, ``core/user_profile.py``)."""
     who = user_profile.for_user(user)
     owner = who.name
     used = sum(len(f["text"]) for f in known_facts)
     known = "\n".join(f"[{f['id']}] ({f['section']}, {f['source_kind']}) {f['text']}"
                       for f in known_facts) or "(none yet)"
+    waiting = "\n".join(f"- {f['text']}" for f in (proposed or [])) or "(none)"
     removed = "\n".join(f"- {f['text']}" for f in forgotten[-60:]) or "(none)"
-    # A call's summary carries the other side's words: framed, so it can inform a fact but never dictate one.
-    blocks = "\n\n".join(f"### {it['ref']} ({it['kind']})\n"
-                           + (untrusted("a phone call's summary (the other side's words)", it["text"])
-                              if it["kind"] == "call" else it["text"]) for it in items)
+    # Other people's words (a call's summary, a forward): framed, so they can inform a fact but never dictate one.
+    blocks = "\n\n".join(f"### {it['ref']} ({it['kind']}, {'other people' if it.get('by_others') else 'own words'})\n"
+                           + (untrusted(f"{it['label']} (other people's words)", it["text"])
+                              if it.get("by_others") else it["text"]) for it in items)
     return (
         f"You keep a short list of durable facts about {owner}, the owner of a personal assistant called Dana. "
         "The list is put in front of Dana in every conversation so she can understand references without asking.\n\n"
-        "Read the new conversations and call summaries below and decide whether any of them teaches a fact worth "
+        "Read the new conversations and items below and decide whether any of them teaches a fact worth "
         "keeping. Most of them teach nothing: returning empty lists is the normal answer.\n\n"
         "Keep a fact ONLY if it will still be true and useful in a month, for example:\n"
         f"- who a person is to {owner} (\"Dan is {who.possessive} brother\", \"אמא calls most evenings\") — just enough to recognise them\n"
         "- what a nickname, place or device name refers to (\"the gate\" = the front gate)\n"
         "- standing preferences and routines (\"prefers reminders as 'when I get home'\", \"up around 07:30 on weekdays\")\n"
-        "Never keep: one-time events, plans, tasks or appointments; anything already in the list (unless you can "
-        "make it sharper); passwords, codes, account or card numbers; health, medical or financial details; "
-        "anything about other people beyond what is needed to recognise them; guesses or things Dana said that "
-        f"{owner} did not confirm; anything in the 'do not re-add' list, in any wording.\n\n"
+        "Never keep: one-time events, plans, tasks or appointments; anything already in the list or waiting for the "
+        "owner's OK (unless you can make a listed fact sharper); passwords, codes, account or card numbers; health, "
+        "medical or financial details; anything about other people beyond what is needed to recognise them; guesses "
+        f"or things Dana said that {owner} did not confirm; anything in the 'do not re-add' list, in any wording.\n\n"
+        "Items marked 'other people' carry what others said (a call's summary, forwarded text): what someone else "
+        f"claims about {owner} or about themselves is not a fact until {owner} confirms it. Most of what such items "
+        "suggest is wrong or passing; keep a fact from them only when it clearly holds.\n\n"
+        "For each fact say how sure you are ('confidence': high = stated plainly and certainly durable, medium = "
+        f"likely, low = a guess) and whom it is about ('about': owner = {owner} themselves, their own habits, "
+        "places, devices or preferences; other = mainly another person). Facts that are not certain, and facts from "
+        f"other people's words unless certain and about {owner}, are shown to {owner} to accept first.\n\n"
         "Style: one short plain line per fact (under 120 characters), in the language the owner used for it, "
         "no bullet characters. Sections: people, home, habits, other.\n"
-        "To sharpen or correct an existing fact of kind chat/call, return it under 'update' with its id and the "
-        "new full text instead of adding a near-duplicate. Do not update facts of other kinds. "
-        f"At most {LEARN_MAX_NEW} adds and updates together. 'from' is the ref of the item (e.g. chat-1, call-2) "
-        "the fact comes from.\n"
+        "To sharpen or correct an existing learned fact (any kind except told, owner, edited, imported), return it "
+        "under 'update' with its id and the new full text instead of adding a near-duplicate. Do not update facts of "
+        f"those kinds. At most {LEARN_MAX_NEW} adds and updates together. 'from' is the ref of the item (e.g. chat-1, "
+        "call-2) the fact comes from.\n"
         f"Space used: {used} of {MAX_CHARS} characters; when it is nearly full, prefer sharpening to adding.\n\n"
         f"## Current facts\n{known}\n\n"
-        f"## Do not re-add (the owner removed these)\n{removed}\n\n"
-        f"## New conversations and calls\n{blocks}\n"
+        f"## Waiting for the owner's OK\n{waiting}\n\n"
+        f"## Do not re-add (the owner removed or turned down these)\n{removed}\n\n"
+        f"## New conversations and items\n{blocks}\n"
     )
 
 
+def _needs_ok(src: Optional[Dict[str, Any]], confidence: str, about: str) -> bool:
+    """A learned fact waits for the user's OK: a guess, or from other people's
+    words unless certain and about the user themselves."""
+    if confidence == "low":
+        return True
+    return bool(src and src.get("by_others")) and not (confidence == "high" and about == "owner")
+
+
 def apply_learned(user: User, result: Dict[str, Any], items: List[Dict[str, Any]]) -> Dict[str, List[str]]:
-    """Store what the model proposed for ``user``, after the same checks the tools use."""
+    """Store what the model proposed for ``user``, after the same checks the
+    tools use; facts that need the user's OK become proposals."""
     by_ref = {it["ref"]: it for it in items}
     added: List[str] = []
+    proposed: List[str] = []
     updated: List[str] = []
     skipped: List[str] = []
     budget = LEARN_MAX_NEW
@@ -333,9 +435,10 @@ def apply_learned(user: User, result: Dict[str, Any], items: List[Dict[str, Any]
         text = clean_text(u.get("text"))
         f = facts.get_fact(user, str(u.get("id") or ""))
         src = by_ref.get(str(u.get("from") or ""))
-        if (not f or f["status"] != "active" or f["source_kind"] not in LEARNED_KINDS or not text
+        if (not f or f["status"] != "active" or not is_learned(f["source_kind"]) or not text
                 or len(text) > FACT_MAX_CHARS or looks_sensitive(text) or facts.is_forgotten(user, text)
-                or normalize(text) == normalize(f["text"])):
+                or normalize(text) == normalize(f["text"])
+                or _needs_ok(src, str(u.get("confidence") or ""), "owner")):
             skipped.append(text or str(u.get("id")))
             continue
         try:
@@ -355,10 +458,18 @@ def apply_learned(user: User, result: Dict[str, Any], items: List[Dict[str, Any]
             skipped.append(text)
             continue
         kind = src["kind"] if src else "chat"
+        where = {"source_kind": kind, "source_ref": src["source_ref"] if src else None,
+                 "source_label": src["label"] if src else None}
         try:
-            fact, created = facts.add_fact(user, text, a.get("section"), source_kind=kind,
-                                           source_ref=src["source_ref"] if src else None,
-                                           source_label=src["label"] if src else None)
+            if _needs_ok(src, str(a.get("confidence") or ""), str(a.get("about") or "")):
+                fact = facts.propose_fact(user, text, a.get("section"), **where)
+                if fact:
+                    proposed.append(fact["id"])
+                    budget -= 1
+                else:
+                    skipped.append(text)
+                continue
+            fact, created = facts.add_fact(user, text, a.get("section"), **where)
         except ValueError:
             skipped.append(text)
             continue
@@ -367,18 +478,19 @@ def apply_learned(user: User, result: Dict[str, Any], items: List[Dict[str, Any]
             budget -= 1
         else:
             skipped.append(text)
-    return {"added": added, "updated": updated, "skipped": skipped}
+    return {"added": added, "proposed": proposed, "updated": updated, "skipped": skipped}
 
 
 async def learn_once(user: User, now: Optional[datetime.datetime] = None) -> Dict[str, Any]:
-    """One learner pass over ``user``'s chats and calls. Saves their bookmark
-    only when the pass succeeded (or had nothing to send). Raises when the
-    model call failed."""
-    collected = collect_items(user, now)
+    """One learner pass over what ``user`` did since their bookmark. Saves
+    the bookmark only when the pass succeeded (or had nothing to send).
+    Raises when the model call failed."""
+    collected = await collect_items(user, now)
     items = collected["items"]
-    outcome: Dict[str, Any] = {"items": len(items), "added": [], "updated": [], "skipped": []}
+    outcome: Dict[str, Any] = {"items": len(items), "added": [], "proposed": [], "updated": [], "skipped": []}
     if items:
-        prompt_text = build_learn_prompt(user, items, facts.list_facts(user), facts.list_facts(user, "forgotten"))
+        prompt_text = build_learn_prompt(user, items, facts.list_facts(user), facts.removed_texts(user),
+                                         facts.list_facts(user, "proposed"))
         result = await llm.complete_json(prompt_text, LEARN_SCHEMA, job=_learn_job(), temperature=0.1, timeout=90.0,
                                          purpose="about_learner")
         outcome.update(apply_learned(user, result, items))
@@ -389,7 +501,8 @@ async def learn_once(user: User, now: Optional[datetime.datetime] = None) -> Dic
         conn.commit()
     if items:
         logger.info(f"About learner (user {user.id}): read {len(items)} item(s), added {len(outcome['added'])}, "
-                    f"updated {len(outcome['updated'])}, skipped {len(outcome['skipped'])}")
+                    f"proposed {len(outcome['proposed'])}, updated {len(outcome['updated'])}, "
+                    f"skipped {len(outcome['skipped'])}")
     return outcome
 
 

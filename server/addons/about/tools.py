@@ -4,18 +4,18 @@ from typing import Any, Dict, Literal, Optional
 from core.undoable import safe_record
 from core.text import escape_markdown
 from core.users import User
-from addons.about import facts, legacy
+from addons.about import facts, legacy, recall as recall_mod
 from addons.about.addon import addon
-from addons.about.values import FACT_MAX_CHARS, SECTIONS, clean_text, looks_sensitive, section_for_category
+from addons.about.values import FACT_MAX_CHARS, clean_text, looks_sensitive, section_for_category
 from core.addons import Approval, Connection
 from core.addons.hooks import clean
 
 logger = logging.getLogger(__name__)
 
-# --- "About you" facts: the model's memory tools ------------------------------
-# The tool names are the ones the system prompt and old conversations use; they
-# are backed by addons/about/facts.py: the connection's user's own facts,
-# always in their system prompt. They act at once and register an undo
+# --- The model's memory tools ---------------------------------------------------
+# remember_info / forget_info write the connection's user's own facts
+# (addons/about/facts.py, always in their system prompt); recall searches
+# everything remembered for them (addons/about/recall.py). They act at once and register an undo
 # (core/undo.py); nothing waits for approval.
 # Registered without is_write on purpose: then no registry version ever asks
 # for approval, and they are safe to run alongside read tools (no await inside,
@@ -98,27 +98,22 @@ async def remember_info(conn: Connection, fact: str = "", section: Optional[Sect
 
 
 @addon.tool()
-async def recall_info(conn: Connection, query: str) -> str:
-    """Search what you know about the owner ("About you" facts, plus a few older saved notes). Everything in About you is already in your instructions, so call this only to look for something specific that is not there, or to get a fact's id.
+async def recall(conn: Connection, query: str = "", section: Optional[Section] = None, **kwargs) -> str:
+    """Search everything you remember for the owner in one call: "About you" facts, your past conversations with them (summaries and messages, dated), and what their add-ons find (calls, messages, notifications, people, notes, tasks). Use it before saying you don't know or asking, whenever the owner refers to something from before ("what did I say about…", "the place we talked about", "what did Maya want"), and instead of several separate lookups. About-you facts are already in your instructions; results from add-ons may hold other people's words.
 
     Args:
-        query: Words to look for, e.g. a name ("Dan", "אמא") or a topic ("gate", "wifi").
+        query: A few words to look for: a name ("Dan", "אמא"), a topic ("gate", "dentist", "flight"). Empty lists every About-you fact (with ids).
+        section: With an empty query, only this About-you section: people, home, habits or other.
     """
-    q = (query or "").strip()
-    if not q:
-        return "Error: Search query cannot be empty."
+    cat = kwargs.get("category")
+    if section is None and cat and str(cat).strip().lower() not in ("all", ""):
+        section = section_for_category(str(cat))
     try:
-        found = facts.search(conn.user, q)
-        older = legacy.unmigrated_rows(conn.user, q)
-        if not found and not older:
-            return f"Nothing in About you matches '{escape_markdown(q)}'."
-        lines = [f"Found {len(found) + len(older)}:"]
-        lines += [_fmt_fact(f) for f in found]
-        lines += [f"- (older note) {r['key']}: {r['value']}" for r in older]
-        return escape_markdown("\n".join(lines))
+        found = await recall_mod.search(conn.user, query, section)
+        return recall_mod.as_text(conn.user, found)
     except Exception as e:
-        logger.error(f"Error recalling facts: {e}", exc_info=True)
-        return f"Error recalling facts: {e}"
+        logger.error(f"Error recalling: {e}", exc_info=True)
+        return f"Error recalling: {e}"
 
 
 @addon.tool(describe=_describe_forget)
@@ -126,7 +121,7 @@ async def forget_info(conn: Connection, fact: str = "", **kwargs) -> str:
     """Remove a fact from "About you" when the owner asks you to forget it or says it is wrong. It is removed at once (Undo is offered) and will not be learned again.
 
     Args:
-        fact: The fact's id (from recall_info / list_memories) or its text. Required.
+        fact: The fact's id (from recall) or its text. Required.
     """
     user = conn.user
     target = (fact or str(kwargs.get("key") or "")).strip()
@@ -151,31 +146,3 @@ async def forget_info(conn: Connection, fact: str = "", **kwargs) -> str:
     except Exception as e:
         logger.error(f"Error forgetting fact: {e}", exc_info=True)
         return f"Error forgetting fact: {e}"
-
-
-@addon.tool()
-async def list_memories(conn: Connection, section: Optional[Section] = None, **kwargs) -> str:
-    """List the facts in "About you", optionally one section. They are already in your instructions; use this when the owner asks what you know about them, or to get ids.
-
-    Args:
-        section: people, home, habits or other. All sections when omitted.
-    """
-    cat = kwargs.get("category")
-    if section is None and cat and str(cat).strip().lower() not in ("all", ""):
-        section = section_for_category(str(cat))
-    try:
-        listed = facts.list_facts(conn.user)
-        if section:
-            listed = [f for f in listed if f["section"] == section]
-        if not listed:
-            return f"Nothing in About you{f' under {section}' if section else ''} yet."
-        lines = []
-        for key, label in SECTIONS:
-            group = [f for f in listed if f["section"] == key]
-            if group:
-                lines.append(f"{label}:")
-                lines += [_fmt_fact(f) for f in group]
-        return escape_markdown("\n".join(lines))
-    except Exception as e:
-        logger.error(f"Error listing facts: {e}", exc_info=True)
-        return f"Error listing facts: {e}"

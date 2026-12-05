@@ -1,0 +1,63 @@
+/* About you (about.js), the about addon's page. Tokens from static/styles.css, the screen kit from static/kit.css;
+   rows as in server/docs/web-design.md ("Rows, not boxes"). */
+
+/* Facts: one column, no detail pane. */
+.abt-facts .ibx-detail-pane { display: none; }
+.abt-facts .ibx-list-pane { width: 100%; max-width: 780px; border-right: 0; }
+
+.abt-group { padding: 6px 0 4px; }
+.abt-eyebrow { padding: 16px 16px 6px; }
+.abt-note { font-size: 12.5px; color: var(--mute); line-height: 1.45; padding: 0 16px 6px; margin: 0; }
+.abt-usage { padding-top: 14px; }
+
+.abt-row {
+  display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; column-gap: 14px; align-items: start;
+  padding: 12px 16px;
+}
+.abt-row + .abt-row { border-top: 1px solid var(--hairline); }
+.abt-row.abt-open { cursor: pointer; }
+.abt-row.abt-open:hover { background: rgb(var(--ink-rgb) / .04); }
+.abt-row.active { background: var(--accent-tint); }
+.abt-row:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.abt-dot { width: 8px; height: 8px; margin-top: 7px; border-radius: var(--radius-full); background: var(--hue, var(--plum)); }
+.abt-body { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.abt-title { font-size: 14.5px; font-weight: 500; color: var(--ink); line-height: 1.4; text-align: start; overflow-wrap: anywhere; }
+.abt-meta {
+  font-size: 12.5px; color: var(--mute); line-height: 1.45; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.abt-acts { display: flex; align-items: center; gap: 2px; }
+
+.abt-fold {
+  display: flex; align-items: center; gap: 6px; width: 100%; padding: 16px 16px 6px; background: none; cursor: pointer; color: var(--mute);
+}
+.abt-fold svg { width: 14px; height: 14px; }
+.abt-more { padding: 12px 16px; }
+
+.abt-settings { border-top: 1px solid var(--hairline); margin-top: 18px; padding-bottom: 12px; }
+.abt-keep { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 16px 10px; font-size: 13.5px; color: var(--body-strong); }
+.abt-keep select { width: auto; min-width: 130px; }
+.abt-settings .btn-ghost-danger { margin: 2px 10px; }
+
+.abt-modal-btns { justify-content: flex-end; margin-top: 6px; }
+.abt-confirm { font-size: 13.5px; line-height: 1.55; color: var(--body); margin: 0 0 14px; }
+
+/* A past conversation */
+.abt-detail { padding: 18px 22px 40px; max-width: 760px; }
+.abt-detail-head { display: flex; align-items: flex-start; gap: 10px; }
+.abt-detail-head .ibx-titles { flex: 1; }
+.abt-detail-title { font-family: var(--font-serif); font-size: 24px; color: var(--ink); line-height: 1.2; }
+.abt-summary { font-size: 14px; line-height: 1.55; color: var(--body-strong); margin: 14px 0 6px; }
+.abt-msgs { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.abt-msg-who { font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--mute); margin-bottom: 3px; }
+.abt-msg-text { font-size: 14px; line-height: 1.55; color: var(--body-strong); white-space: pre-wrap; overflow-wrap: anywhere; }
+.abt-msg.me .abt-msg-text { color: var(--ink); }
+.abt-skel { height: 120px; border-radius: var(--radius-card); }
+
+@media (max-width: 767px) {
+  .abt-row .abt-acts { display: contents; }
+  .abt-row .dn-overflow { grid-column: 3; grid-row: 1; }
+  .abt-row .dn-pill { grid-column: 2; grid-row: 2; justify-self: start; margin-top: 8px; }
+  .abt-detail { padding: 14px 16px 40px; }
+  .abt-keep { flex-wrap: wrap; }
+}

@@ -139,7 +139,7 @@ def make_spy(name: str, original: Callable[..., Any]) -> Callable[..., Any]:
 
 
 SPIED = ("run_kubectl", "run_python", "send_whatsapp_message", "call_ha_service", "link_task_to_person",
-         "list_memories", "recall_info", "remember_info", "forget_info", "add_event", "delete_event")
+         "recall", "remember_info", "forget_info", "add_event", "delete_event")
 for _name in SPIED:
     _tool = find_tool(_name)
     _tool.func = make_spy(_name, _tool.func)  # same schema, spied function
@@ -573,11 +573,11 @@ async def test_telegram_memory():
         check("telegram: a memory button without about gets the same message",
               edit.await_count == 1 and edit.await_args.args[0] == tb.NO_MEMORY_TEXT, str(edit.await_args))
     check("telegram: no About tool ran for the member",
-          not any(called(n, MEMBER.id) for n in ("list_memories", "recall_info", "remember_info", "forget_info")))
+          not any(called(n, MEMBER.id) for n in ("recall", "remember_info", "forget_info")))
     msg = message(111, "/memory list")
     await as_sender(msg, bot.handle_memory)
     check("telegram: the admin's /memory list runs the tool as today",
-          called("list_memories", ADMIN.id) == 1 and msg.reply.await_args.args[0] == "list_memories ran.",
+          called("recall", ADMIN.id) == 1 and msg.reply.await_args.args[0] == "recall ran.",
           str(msg.reply.await_args))
 
 
