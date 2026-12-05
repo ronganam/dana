@@ -6,6 +6,11 @@
 - every minute: the notification digest at ``NOTIFICATION_DIGEST_TIMES``;
 - every 5 minutes: try again the notifications the triage judge did not answer;
 - every 30 seconds: re-nudge unseen alerts;
+- every hour: suggestions pending for ``SUGGESTION_EXPIRE_DAYS`` (14) to the
+  dismissed list; every 5 minutes: the open loops' tick (``loops_hooks.py``,
+  with their Now section, briefing and weekly-review sections);
+- ``whatsapp.message.received``: the user's own message closes their open loops
+  with that person (``loops.py``), others' make WhatsApp suggestions;
 - the ``push`` channel of ``core.notify.send``: a message's ``kind`` and
   ``data`` as a push event to the user's phone (addons/phone/push.py);
 - ``live_action``: Hide on a coding-agent session's live activity forgets it
@@ -33,7 +38,8 @@ from core.addons import BriefingContext, Check, ContextRequest, Fix, Hit, Sectio
 from core.db import get_db_connection
 from core.notify import Message
 from core.users import User
-from addons.phone import agent_sessions, now_cards as _now_cards, push, signals as phone_signals, suggestions as phone_suggestions  # noqa: F401
+from addons.phone import (agent_sessions, loops, loops_hooks as _loops_hooks, now_cards as _now_cards,  # noqa: F401
+                          push, signals as phone_signals, suggestions as phone_suggestions)
 from addons.phone.addon import addon
 from addons.phone.calls import (actions as suggestion_actions, chat as phone_chat,
                                 processing as calls_processing, retention as calls_retention)
@@ -45,6 +51,8 @@ from addons.phone.notifications import (digest, escalation, format as notif_form
 
 logger = logging.getLogger(__name__)
 SUGGESTION_DAYS = int(os.getenv("REVIEW_SUGGESTION_DAYS", "7"))
+# Pending suggestions this old go to the dismissed list (after the weekly review asked about them).
+SUGGESTION_EXPIRE_DAYS = float(os.getenv("SUGGESTION_EXPIRE_DAYS", "14"))
 
 PUSH_FETCH_HOURS = float(os.getenv("CHECK_PUSH_FETCH_HOURS", "24"))
 NOTIFICATION_SYNC_HOURS = float(os.getenv("CHECK_NOTIFICATION_SYNC_HOURS", "12"))
@@ -86,6 +94,12 @@ async def renudge(user: User) -> int:
     return await escalation.renudge_due(user)
 
 
+@addon.job(every=hours(1))
+async def expire_suggestions(user: User) -> int:
+    """``user``'s suggestions pending for ``SUGGESTION_EXPIRE_DAYS`` go to the dismissed list (restorable)."""
+    return suggestion_actions.expire_pending(user, SUGGESTION_EXPIRE_DAYS)
+
+
 # --- Signals --------------------------------------------------------------------------------
 
 PHONE_SOURCE = {"rank": 10, "source": phone_signals.SOURCE, "label": phone_signals.LABEL}
@@ -116,8 +130,12 @@ async def zones_changed(user: User, data: Dict[str, Any]) -> None:
 
 @addon.on("whatsapp.message.received")
 async def whatsapp_message(user: User, data: Dict[str, Any]) -> None:
-    """A WhatsApp message through WAHA: the source of WhatsApp suggestions while WAHA
-    covers the user (notifications/whatsapp.py)."""
+    """A WhatsApp message through WAHA: the user's own closes their open loops with that
+    person (loops.py); others' are the source of WhatsApp suggestions while WAHA covers
+    the user (notifications/whatsapp.py)."""
+    if data.get("from_me"):
+        loops.on_own_message(user, str(data.get("chat") or ""), str(data.get("chat_id") or ""),
+                             bool(data.get("is_group")))
     await notification_whatsapp.on_message(user, data)
 
 

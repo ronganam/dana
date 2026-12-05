@@ -1,0 +1,28 @@
+/* Loops — the phone addon's open loops page (loops.js). Rows on the canvas, one visible action (web-design.md). */
+#panel-loops { display: flex; flex-direction: column; min-height: 0; }
+.lp-wrap { flex: 1; overflow-y: auto; padding: 8px 16px 48px; max-width: 760px; width: 100%; margin: 0 auto; }
+.lp-views { padding: 6px 0 12px; }
+.lp-row {
+  display: grid; grid-template-columns: 8px 1fr auto auto; align-items: start; gap: 4px 12px;
+  padding: 14px 6px; border-bottom: 1px solid var(--hairline);
+}
+.lp-row.selected { background: var(--accent-tint); }
+.lp-row:hover { background: rgb(var(--ink-rgb) / .03); }
+.lp-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 7px; background: rgb(var(--sky-rgb)); }
+.lp-dot.me { background: rgb(var(--ember-rgb)); }
+.lp-text { min-width: 0; }
+.lp-title { font-size: 15px; font-weight: 500; color: var(--ink); }
+.lp-line { font-size: 12.5px; color: var(--mute); margin-top: 2px; }
+.lp-detail { font-size: 13px; color: var(--body); margin-top: 6px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.lp-toast {
+  position: fixed; inset-inline: 0; bottom: 24px; margin: 0 auto; width: max-content; max-width: calc(100% - 32px);
+  display: flex; gap: 12px; align-items: center; padding: 10px 14px; border-radius: var(--radius-lg);
+  background: var(--primary); color: var(--on-primary); font-size: 13px; z-index: 50;
+}
+.lp-toast.hidden { display: none; }
+.lp-toast .ibx-link { color: var(--on-primary); text-decoration: underline; }
+@media (max-width: 767px) {
+  .lp-row { grid-template-columns: 8px 1fr auto; }
+  .lp-row .dn-pill { grid-column: 2; grid-row: 2; justify-self: start; margin-top: 6px; }
+  .lp-row .dn-overflow { grid-column: 3; grid-row: 1; }
+}

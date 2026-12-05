@@ -147,8 +147,10 @@ async def test_calls() -> None:
     got = [(n, u, d) for n, u, _, d in SEEN]
     check("call: phone.call.ended with the contract's data",
           ok and got == [("phone.call.ended", ANN.id, {"call_id": "call-ann-1", "person": "Plumber Example",
-                                                       "direction": "incoming", "duration_s": 125,
-                                                       "title": "Plumber visit", "summary": "- Comes on Monday"})], got)
+                                                       "person_id": "", "direction": "incoming", "duration_s": 125,
+                                                       "title": "Plumber visit", "summary": "- Comes on Monday",
+                                                       "labels": [], "action_items": [], "amounts": [],
+                                                       "project_id": ""})], got)
     check("call: another user's call is not announced", other is False)
     since = now - datetime.timedelta(hours=1)
     hist = event_types.call_history(ANN, since)

@@ -14,8 +14,10 @@ it again later, and after :data:`MAX_ATTEMPTS` it is ``failed``. When the
 triage finds something to do, the model extracts it into task / event
 suggestions (the ``call_suggestions`` table, ``source_type='notification'``),
 with the user's own context (open tasks, zones, task groups), accepted only by
-them like call suggestions. Urgent ones are announced on the user's phone
-(:mod:`.escalation`).
+them like call suggestions; what the user owes someone as an answer (a
+``reply`` item), a question left unanswered and a missed call are open loops
+instead (addons/phone/loops.py, :func:`loops.on_notification` after triage).
+Urgent ones are announced on the user's phone (:mod:`.escalation`).
 """
 from __future__ import annotations
 
@@ -29,10 +31,11 @@ from core import budget, clock, events, llm, user_profile, users
 from core.db import get_db_connection
 from core.text import untrusted
 from core.users import User
-from addons.phone import popups, suggestions
+from addons.phone import loops, popups, suggestions
 from addons.phone.calls.analysis import analysis_schema, normalize_analysis
 from addons.phone.calls.context import feedback_prompt, gather_context
 from addons.phone.calls.suggest import replace_pending_suggestions, suggestions_from_analysis
+from addons.phone.calls.values import MIN_SUGGESTION_CONFIDENCE
 from addons.phone.notifications import escalation, judges, rules, triage
 from addons.phone.notifications import whatsapp as notif_whatsapp
 from addons.phone.notifications.values import (CONCURRENCY, ESCALATE_MAX_AGE_SECONDS, EXTRACT_MAX_AGE_HOURS,
@@ -248,6 +251,10 @@ async def _follow_up(user: User, nid: str, decision: Dict[str, Any]) -> None:
     # delivers old notifications: announcing them now, or suggesting work from
     # days ago, is noise.
     age = age_seconds(n.get("posted_at"))
+    try:
+        loops.on_notification(user, n, decision)
+    except Exception as e:
+        logger.warning(f"Open loops for notification {nid} failed: {e}", exc_info=True)
     if decision["escalate"] and n["status"] == "active" and age <= ESCALATE_MAX_AGE_SECONDS:
         await escalation.escalate(user, n)
     if decision["extract"]:
@@ -319,6 +326,7 @@ def build_extraction_prompt(user: User, n: Dict[str, Any], ctx: Dict[str, Any]) 
     me = who_am_i.first_name
     he, him, himself = who_am_i.pronoun, who_am_i.obj, who_am_i.reflexive
     has, does = who_am_i.agree("has", "have"), who_am_i.agree("does", "do")
+    answers = who_am_i.agree("answers", "answer")
     open_tasks = "\n".join(f"- {t['title']}" for t in ctx.get("open_tasks") or []) or "- (none)"
     zones = ", ".join(ctx.get("zones") or []) or "(unavailable — do not set location triggers)"
     groups = ", ".join(ctx.get("groups") or [])
@@ -349,6 +357,7 @@ Return nothing for:
 - Meetings already in a calendar (a reminder is not a new event).
 Rules for an item you do return:
 - Only things {me} {himself} {has} to do (owner "me"), or attend (kind "event" with event_start "YYYY-MM-DDTHH:MM").
+- kind "reply" when what {me} owes is an answer to the person who wrote, or something they asked {him} to send them ("get back to Dan about Friday", "send Noa the contract"): Dana keeps it as waiting on {him} until {he} {answers}; kind "task" for everything else.
 - Write it in the notification's language, short, concrete, starting with the verb ("להחזיר לדן תשובה על שישי", "Pay the electricity bill").
 - Resolve relative dates against "Now"; write absolute dates. due_date "YYYY-MM-DD" when there is a deadline.
 - At most one trigger, and only when it helps: time_trigger "YYYY-MM-DD HH:MM" for the moment {he} can act (not a default 09:00 for work {he} {does} at work anyway); location_zone only from: {zones}; car_trigger "enter" for pickups on the way. No wake_trigger together with another trigger.
@@ -376,6 +385,10 @@ async def extract_suggestions(user: User, n: Dict[str, Any]) -> int:
             ctx = await gather_context(user)
             raw_items = await _model_items(user, n, ctx)
         analysis = normalize_analysis({"action_items": raw_items}, ctx)
+        replies = [it for it in analysis["action_items"] if it["kind"] == "reply" and it["owner"] == "me"
+                   and it["confidence"] >= MIN_SUGGESTION_CONFIDENCE]
+        if replies:
+            loops.from_reply_items(user, n, replies)
         who = n.get("sender") or n.get("title") or n.get("app_name")
         origin = f"From a {n.get('app_name')} notification" + (f" ({who})" if who and who != n.get("app_name") else "")
         existing = suggestions.pending_titles(user)

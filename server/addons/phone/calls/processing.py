@@ -8,10 +8,11 @@ Flow for an upload (``POST /api/calls/upload``, addons/phone/calls/upload.py):
    as the call's owner (``users.acting_as``: usage rows are theirs):
    transcribe (``core.llm``, audio inline) → ``analysis.analyze_transcript``
    (one structured model call, with the owner's own context) →
-   :func:`apply_analysis` (stores it and turns action items into the owner's
-   ``call_suggestions``) → people linking and the pop-up to the owner's phone;
-   the first analysis of a call is emitted as ``phone.call.ended``
-   (addons/phone/event_types.py).
+   :func:`apply_analysis` (stores it, turns the owner's action items into
+   ``call_suggestions`` and the rest into open loops: addons/phone/loops.py)
+   → people linking and the pop-up to the owner's phone; the first analysis
+   of a call is emitted as ``phone.call.ended`` (addons/phone/event_types.py)
+   and closes the owner's open loops with that person (``loops.on_call``).
 3. Clients poll ``GET /api/calls/{id}`` until ``status`` is ``ready``/``failed``
    and show the pending suggestions (welcome area, Debrief screen).
 
@@ -35,13 +36,14 @@ from core import budget, clock, llm, users
 from core.db import get_db_connection
 from core.users import User
 from addons.people import briefs as people_briefs
-from addons.phone import event_types
+from addons.phone import event_types, loops
 from addons.phone import popups as phone_popups
 from addons.phone.calls import store as calls_store
 from addons.phone.calls.analysis import analyze_transcript
 from addons.phone.calls.suggest import replace_pending_suggestions, suggestions_from_analysis
 from addons.phone.calls.transcription import audio_duration_seconds, err_text, transcribe_call_audio
-from addons.phone.calls.values import FAILED_TRANSCRIPT_PREFIX, PROCESSING_CONCURRENCY, transcript_usable
+from addons.phone.calls.values import (FAILED_TRANSCRIPT_PREFIX, MIN_SUGGESTION_CONFIDENCE, PROCESSING_CONCURRENCY,
+                                     transcript_usable)
 
 logger = logging.getLogger(__name__)
 
@@ -97,6 +99,8 @@ def apply_analysis(user: User, call_id: str, analysis: Dict[str, Any], *, replac
             count = replace_pending_suggestions(conn, user, call_id, suggestions_from_analysis(
                 user, call, analysis, only_future=only_future))
         conn.commit()
+    if create_suggestions and not only_future:
+        loops.from_call(user, call, analysis, MIN_SUGGESTION_CONFIDENCE)
     return count
 
 
@@ -180,6 +184,8 @@ async def _process(owner: User, call_id: str, custom_instructions: Optional[str]
     logger.info(f"Call {call_id} analysed: labels={analysis['labels']} suggestions={count}")
     if not row["analysis"]:
         event_types.announce_call(owner, call_id)
+        if recent_call(call, CALL_SUGGESTIONS_MAX_AGE_DAYS * 24):
+            loops.on_call(owner, call)
     people_briefs.after_call(owner, call_id)
     if count and recent_call(call):
         await phone_popups.announce_suggestions(owner, "call", call_id, f"From the call with {call['contact']}")

@@ -3,13 +3,16 @@ describes, through that user's own addons), dismiss, edit, reopen.
 
 Nothing is created without the user: a suggestion becomes a task / calendar
 event only through :func:`accept_suggestion` (a tap in the app, or the agent
-acting on an explicit request in a chat opened from that suggestion). Every
-function takes the user it acts for; another user's suggestion answers like
-one that does not exist.
+acting on an explicit request in a chat opened from that suggestion). One left
+pending for ``SUGGESTION_EXPIRE_DAYS`` goes to the dismissed list
+(:func:`expire_pending`), from which any dismissed one can be restored
+(:func:`restore_suggestion`). Every function takes the user it acts for;
+another user's suggestion answers like one that does not exist.
 """
 from __future__ import annotations
 
 import asyncio
+import datetime
 import json
 import re
 from typing import Any, Dict, Optional, Tuple
@@ -161,6 +164,31 @@ def dismiss_suggestion(user: Optional[User], suggestion_id: str) -> bool:
     if s["status"] == "pending":
         _resolve(suggestion_id, "dismissed", None)
     return True
+
+
+def restore_suggestion(user: Optional[User], suggestion_id: str) -> Optional[bool]:
+    """Put ``user``'s dismissed (or expired) suggestion back to pending. None: not
+    theirs; False: it is not dismissed (pending already, or accepted into a task)."""
+    s = phone_suggestions.get_suggestion(user, suggestion_id)
+    if not s or user is None:
+        return None
+    if s["status"] != "dismissed":
+        return False
+    reopen_suggestion(user, suggestion_id, s["payload"])
+    return True
+
+
+def expire_pending(user: User, days: float, now: Optional[datetime.datetime] = None) -> int:
+    """``user``'s suggestions pending longer than ``days`` go to the dismissed list
+    (``result_ref='expired'``: listed and restorable like any dismissed one). Returns how many."""
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    before = (now.astimezone(datetime.timezone.utc) - datetime.timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
+    with get_db_connection() as conn:
+        n = conn.execute("UPDATE call_suggestions SET status = 'dismissed', result_ref = 'expired', "
+                         "resolved_at = CURRENT_TIMESTAMP WHERE user_id = ? AND status = 'pending' AND created_at < ?",
+                         (user.id, before)).rowcount
+        conn.commit()
+    return n
 
 
 def update_suggestion_payload(user: Optional[User], suggestion_id: str,

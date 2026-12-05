@@ -1,15 +1,18 @@
 """The events the ``phone`` addon emits for the event catalog (../docs/addons.md,
-"Events"): a new notification, a new email (from an email app's notification)
-and an analysed call, with the data each is emitted with and their history
+"Events"): a new notification, a new email (from an email app's notification),
+a missed call, an analysed call and an open loop opened or closed
+(addons/phone/loops.py), with the data each is emitted with and their history
 from the user's own tables (dry runs of watches).
 
 :func:`announce_notifications` is called with the rows :mod:`.notifications.ingest`
 just inserted (the same dedupe as the Inbox: a notification seen before is not
-new); :func:`announce_call` once a call's first analysis is stored.
+new; a missed call's is also ``phone.call.missed``); :func:`announce_call` once
+a call's first analysis is stored; the loop events by :mod:`.loops`.
 """
 from __future__ import annotations
 
 import datetime
+import json
 import re
 import sqlite3
 from typing import Any, Dict, Iterable, List, Mapping, Optional
@@ -19,6 +22,7 @@ from core.addons import EventType
 from core.addons.hooks import PastEvent
 from core.db import get_db_connection
 from core.users import User
+from addons.phone import loops, parties
 
 # Email apps by package: their notifications are emails (phone.email.received), not notifications.
 EMAIL_APPS = {"com.google.android.gm": "Gmail", "com.microsoft.office.outlook": "Outlook"}
@@ -72,15 +76,26 @@ def email_data(n: Mapping[str, Any]) -> Dict[str, Any]:
             "amount": ils_amount(f"{subject}\n{body}")}
 
 
+def missed_call_data(user: User, n: Mapping[str, Any]) -> Dict[str, Any]:
+    """``phone.call.missed``'s data of a missed-call notification (the caller through
+    :func:`parties.missed_caller`: the person when the people add-on knows them)."""
+    who = parties.missed_caller(user, n)
+    return {"notification_id": n.get("id") or "", "app": n.get("app_name") or n.get("package") or "",
+            "person": who.who, "person_id": who.person_id, "number": who.phone}
+
+
 def announce_notifications(user: User, rows: Iterable[Mapping[str, Any]]) -> int:
     """Emit ``phone.email.received`` / ``phone.notification.received`` for each
-    of ``user``'s newly stored notifications; returns how many."""
+    of ``user``'s newly stored notifications (and ``phone.call.missed`` for a
+    missed call's); returns how many."""
     n = 0
     for row in rows:
         if email_account(row.get("package") or "", row.get("app_name") or ""):
             events.emit("phone.email.received", user, **email_data(row))
         else:
             events.emit("phone.notification.received", user, **notification_data(row))
+            if parties.is_missed_call(row):
+                events.emit("phone.call.missed", user, **missed_call_data(user, row))
         n += 1
     return n
 
@@ -131,16 +146,32 @@ def email_history(user: User, since: datetime.datetime) -> List[PastEvent]:
 # --- Calls ------------------------------------------------------------------------------
 
 
-def call_data(row: Mapping[str, Any]) -> Dict[str, Any]:
-    """``phone.call.ended``'s data of a ``phone_calls`` row."""
+def _json(raw: Any, default: Any) -> Any:
+    try:
+        v = json.loads(raw) if isinstance(raw, str) and raw else raw
+    except (TypeError, ValueError):
+        return default
+    return v if isinstance(v, type(default)) else default
+
+
+def call_data(user: Optional[User], row: Mapping[str, Any]) -> Dict[str, Any]:
+    """``phone.call.ended``'s data of ``user``'s ``phone_calls`` row: who (the person
+    when the people add-on knows them), labels, action items, amounts mentioned, project."""
     caller, receiver = (row.get("caller") or "").strip(), (row.get("receiver") or "").strip()
     direction = row.get("direction") or ""
     if direction not in ("incoming", "outgoing"):
         direction = "outgoing" if caller == "Me" else "incoming"
     person = receiver if caller == "Me" else (caller or "Unknown")
-    return {"call_id": row.get("id") or "", "person": person, "direction": direction,
+    analysis = _json(row.get("analysis"), {})
+    who = parties.party(user, person, row.get("phone_number") or "", row.get("person_id") or "")
+    items = [{"text": it.get("text") or "", "owner": it.get("owner") or "", "kind": it.get("kind") or "",
+              "due_date": it.get("due_date")} for it in analysis.get("action_items") or [] if isinstance(it, dict)]
+    amounts = [a for a in (ils_amount(f.get("text")) for f in analysis.get("key_facts") or []
+                           if isinstance(f, dict) and f.get("kind") == "money") if a is not None]
+    return {"call_id": row.get("id") or "", "person": person, "person_id": who.person_id, "direction": direction,
             "duration_s": int(row.get("duration_seconds") or 0), "title": row.get("title") or "",
-            "summary": row.get("summary") or ""}
+            "summary": row.get("summary") or "", "labels": _json(row.get("labels"), []), "action_items": items,
+            "amounts": amounts, "project_id": row.get("project_id") or ""}
 
 
 def announce_call(user: User, call_id: str) -> bool:
@@ -149,7 +180,7 @@ def announce_call(user: User, call_id: str) -> bool:
         row = conn.execute("SELECT * FROM phone_calls WHERE id = ? AND user_id = ?", (call_id, user.id)).fetchone()
     if not row:
         return False
-    events.emit("phone.call.ended", user, **call_data(dict(row)))
+    events.emit("phone.call.ended", user, **call_data(user, dict(row)))
     return True
 
 
@@ -162,9 +193,56 @@ def call_history(user: User, since: datetime.datetime) -> List[PastEvent]:
     for row in rows:
         when = _parse(row["call_timestamp"])
         if when is not None and when >= since:
-            out.append((when, call_data(dict(row))))
+            out.append((when, call_data(user, dict(row))))
     out.sort(key=lambda item: item[0])
     return out
+
+
+def missed_call_history(user: User, since: datetime.datetime) -> List[PastEvent]:
+    """``user``'s missed calls (their missed-call notifications) since ``since``, oldest first."""
+    with get_db_connection() as conn:
+        rows = conn.execute("SELECT * FROM notifications WHERE user_id = ? AND android_category = ? AND posted_at >= ? "
+                            "ORDER BY posted_at", (user.id, parties.MISSED_CALL, _from(since))).fetchall()
+    out: List[PastEvent] = []
+    for row in rows:
+        when = _parse(row["posted_at"])
+        if when is not None and when >= since:
+            out.append((when, missed_call_data(user, dict(row))))
+    return out
+
+
+def _loop_history(user: User, since: datetime.datetime, column: str) -> List[PastEvent]:
+    with get_db_connection() as conn:
+        rows = conn.execute(f"SELECT * FROM phone_loops WHERE user_id = ? AND {column} IS NOT NULL AND {column} >= ? "
+                            f"AND shown_at IS NOT NULL ORDER BY {column}",
+                            (user.id, since.astimezone(datetime.timezone.utc).isoformat(timespec="seconds"))).fetchall()
+    out: List[PastEvent] = []
+    for row in rows:
+        when = _parse(row[column])
+        if when is not None and when >= since:
+            out.append((when, loops.event_data(dict(row))))
+    return out
+
+
+def loop_opened_history(user: User, since: datetime.datetime) -> List[PastEvent]:
+    """``user``'s open loops by when they showed, since ``since``."""
+    return _loop_history(user, since, "shown_at")
+
+
+def loop_closed_history(user: User, since: datetime.datetime) -> List[PastEvent]:
+    """``user``'s loops by when they were closed (done or dismissed), since ``since``."""
+    return [e for e in _loop_history(user, since, "closed_at") if e[1]["state"] in ("done", "dismissed")]
+
+
+_LOOP_DATA = {"loop_id": "the loop's id (GET /api/loops)",
+              "direction": "waiting_on_me (the user owes it) | waiting_on_them (someone owes the user)",
+              "source": "notification | chat | call | missed_call",
+              "person": "the other side (a name or number)",
+              "person_id": "their id in the people add-on, empty when unknown",
+              "title": "what is owed (\"Reply to Gal\", \"Call back Maya\", \"Send the quote\")",
+              "deadline": "YYYY-MM-DD or YYYY-MM-DD HH:MM, empty without one",
+              "state": "open | done | dismissed",
+              "closed_by": "you | reply | call | expired (closed only; empty when opened)"}
 
 
 PHONE_EVENTS = (
@@ -194,9 +272,30 @@ PHONE_EVENTS = (
     EventType("phone.call.ended", "A recorded phone call was transcribed and analysed.",
               {"call_id": "the call's id",
                "person": "the other side (a name or number)",
+               "person_id": "their id in the people add-on, empty when unknown",
                "direction": "incoming | outgoing",
                "duration_s": "length in seconds",
                "title": "a short title of what it was about",
-               "summary": "a summary of the call"},
+               "summary": "a summary of the call",
+               "labels": "the call's labels (ids such as \"money\", \"health\", \"home\")",
+               "action_items": "what was agreed: [{text, owner: me | them | both, kind: task | event | info | reply, "
+                               "due_date}]",
+               "amounts": "amounts in shekels mentioned in the call (ILS, positive numbers), [] when none",
+               "project_id": "the project the call belongs to, empty when none"},
               history=call_history),
+    EventType("phone.call.missed", "A missed call on the user's phone (the dialer's or a chat app's missed-call "
+                                   "notification).",
+              {"notification_id": "the Inbox notification's id",
+               "app": "the app that showed it (the phone's dialer, WhatsApp…)",
+               "person": "the caller as shown (a name or number)",
+               "person_id": "their id in the people add-on, empty when unknown",
+               "number": "the caller's number's last 9 digits, empty when the notification shows none"},
+              history=missed_call_history),
+    EventType("phone.loop.opened", "An open loop showed: something waits on the user (a question unanswered for two "
+                                   "hours, a missed call not called back, an answer they owe) or on someone else "
+                                   "(what the other side of a call took on).",
+              _LOOP_DATA, history=loop_opened_history),
+    EventType("phone.loop.closed", "An open loop was closed: done by the user, by their reply or a call with that "
+                                   "person, dismissed, or expired.",
+              _LOOP_DATA, history=loop_closed_history),
 )

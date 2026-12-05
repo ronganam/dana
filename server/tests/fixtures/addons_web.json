@@ -863,6 +863,12 @@
        "style": "/addons/phone/web/inbox.css"
       },
       {
+       "id": "loops",
+       "nav": null,
+       "panel": "/addons/phone/web/loops.js",
+       "style": "/addons/phone/web/loops.css"
+      },
+      {
        "id": "calls",
        "nav": {
         "icon": "phone",
