@@ -274,6 +274,7 @@ def admin_tools() -> list:
     """Every tool of the addons the admin has (the env import's) whose needs they have, in the fixed order."""
     kinds = set(store.connected_addons(ADMIN))
     return [t.name for t in all_tools() if t.addon in kinds and set(t.needs) <= kinds
+            and (t.available is None or t.available(ADMIN))
             and t.name != registry.LOAD_TOOL]
 
 
@@ -282,6 +283,7 @@ async def test_tool_lists(client):
     await send(client, MEMBER_TOKEN, "s_list_m", "hello")
     member_names = tool_names(fake.calls[-1])
     allowed = {t.name for t in all_tools() if t.addon in MEMBER_KINDS and set(t.needs) <= set(MEMBER_KINDS)
+               and (t.available is None or t.available(MEMBER))
                and t.name != registry.LOAD_TOOL} | {ESCALATE_TOOL}
     check("lists: the member's model request has only tools of core / tasks / shopping (and Auto's escalate)",
           member_names and set(member_names) == allowed
