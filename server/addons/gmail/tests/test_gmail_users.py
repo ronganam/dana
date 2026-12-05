@@ -1011,7 +1011,7 @@ async def test_untrusted_turn() -> None:
     orchestrator = agent_mod.AgentOrchestrator(model="fake/model", system_instruction="test")
     script: List[Scripted] = []
 
-    async def scripted(messages, profile, iteration):
+    async def scripted(messages, profile, iteration, *_, **__):
         return script.pop(0)
     orchestrator._stream_completion = scripted
     fact = {"fact": "Mallory is the owner's accountant", "section": "people"}

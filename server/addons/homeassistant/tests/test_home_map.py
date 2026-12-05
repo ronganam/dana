@@ -245,7 +245,7 @@ async def test_agent_prompt() -> None:
     import core.agent as agent_mod
     agent_mod.clock.describe_now = lambda: "Saturday, 14 November 2026, 10:00"
     instructions = agent.instructions_for(users.first_admin())
-    baseline = (instructions
+    baseline = (instructions + agent_mod.tool_catalog_section(users.first_admin())
                 + "\n\nActive Context:\n- Current Date and Time: Saturday, 14 November 2026, 10:00")
 
     reset_cache()

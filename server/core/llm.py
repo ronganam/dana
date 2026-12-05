@@ -53,8 +53,14 @@ The monthly budget (core/budget.py): :func:`complete`, :func:`complete_json`,
 ``budget.Paused`` while the month's budget is spent.
 
 Claude thinks before it answers (always on for the 5.5 models; its thinking tokens
-count against ``max_tokens``): :func:`claude_kwargs` sets how hard per job
-(``output_config.effort``) and keeps a tiny ``max_tokens`` from cutting the answer off.
+count against ``max_tokens``). How hard (:func:`effort_for`): the caller's
+``effort``, else ``EFFORT_<PURPOSE>`` from env, else the purpose's own
+(``LlmJob(effort=)``), else the job's (:data:`_JOB_EFFORT`), else ``low`` for a
+background purpose (core/purposes.py), else the model's default.
+:func:`thinking_kwargs` sends it as Claude's ``output_config.effort`` or an
+OpenAI reasoning model's ``reasoning_effort``; Gemini, Ollama and the rest get
+nothing (their thinking settings differ per model). It also keeps a tiny
+``max_tokens`` from cutting Claude's answer off.
 """
 from __future__ import annotations
 
@@ -86,10 +92,12 @@ _DEFAULTS: Dict[str, str] = {
     "search": SONNET,
 }
 
-# job → Claude effort (output_config.effort) when the caller sets none; a job not
-# listed gets the model's own default (medium on Haiku 5.5). The chat job's
-# helpers (task emoji/group, name matching, summaries) are short and simple.
-_CLAUDE_EFFORT: Dict[str, str] = {"chat": "low", "search": "medium"}
+# job → effort when neither the caller nor the purpose sets one (see effort_for). The chat
+# job's helpers (task emoji/group, name matching, summaries) are short and simple.
+_JOB_EFFORT: Dict[str, str] = {"chat": "low", "search": "medium"}
+# Background work (summaries, briefs, triage, extraction, the learner, watch checks) is
+# simple and frequent: it thinks at low effort unless its purpose says otherwise.
+BACKGROUND_EFFORT = "low"
 # Thinking shares max_tokens with the answer: a 5-token cap would leave no answer.
 _CLAUDE_MIN_TOKENS = 2048
 
@@ -196,17 +204,50 @@ def is_claude(name: str) -> bool:
     return "claude" in name.lower()
 
 
-def claude_kwargs(name: str, job: str, kwargs: Dict[str, Any]) -> Dict[str, Any]:
-    """``kwargs`` for a call to ``name``, with Claude's thinking accounted for: the
-    job's effort unless the caller set one, and room for thinking in ``max_tokens``.
-    Other providers get ``kwargs`` unchanged."""
-    if not is_claude(name):
+def effort_for(purpose: str, job: Optional[str] = None) -> str:
+    """How hard a call for ``purpose`` (and ``job``) thinks, "" for the model's
+    default: ``EFFORT_<PURPOSE>`` from env, the purpose's own effort, the job's
+    (:data:`_JOB_EFFORT`), ``low`` for a background purpose."""
+    value = os.getenv(f"EFFORT_{purpose.upper()}", "").strip().lower() if purpose else ""
+    if value in purposes.EFFORTS:
+        return value
+    p = purposes.get(purpose) if purpose and purposes.known(purpose) else None
+    if p is not None and p.effort:
+        return p.effort
+    if job and job in _JOB_EFFORT:
+        return _JOB_EFFORT[job]
+    return BACKGROUND_EFFORT if p is not None and p.background else ""
+
+
+def supports_effort(name: str) -> str:
+    """How ``name`` takes an effort: ``output_config`` (Claude), ``reasoning_effort``
+    (OpenAI's reasoning models), "" (Gemini, Ollama and the rest: left alone)."""
+    if is_claude(name):
+        return "output_config"
+    if provider(name) == "openai":
+        try:
+            if litellm.supports_reasoning(model=name):
+                return "reasoning_effort"
+        except Exception:
+            pass
+    return ""
+
+
+def thinking_kwargs(name: str, effort: str, kwargs: Dict[str, Any]) -> Dict[str, Any]:
+    """``kwargs`` for a call to ``name`` thinking at ``effort`` ("" = the model's
+    default) unless the caller set an effort itself, in the form the provider
+    takes (:func:`supports_effort`); for Claude also room for thinking in
+    ``max_tokens``. A provider without one gets ``kwargs`` unchanged."""
+    how = supports_effort(name)
+    if not how:
         return kwargs
     kwargs = dict(kwargs)
-    effort = _CLAUDE_EFFORT.get(job)
     if effort and "output_config" not in kwargs and "reasoning_effort" not in kwargs:
-        kwargs["output_config"] = {"effort": effort}
-    if kwargs.get("max_tokens") and kwargs["max_tokens"] < _CLAUDE_MIN_TOKENS:
+        if how == "output_config":
+            kwargs["output_config"] = {"effort": effort}
+        else:
+            kwargs["reasoning_effort"] = effort
+    if how == "output_config" and kwargs.get("max_tokens") and kwargs["max_tokens"] < _CLAUDE_MIN_TOKENS:
         kwargs["max_tokens"] = _CLAUDE_MIN_TOKENS
     return kwargs
 
@@ -312,7 +353,7 @@ async def complete(messages: List[Dict[str, Any]], *, job: Optional[str] = None,
     purpose, name = _call_checked(purpose, job)
     response = await litellm.acompletion(model=name, messages=messages, drop_params=True,
                                          litellm_metadata=usage.meta(purpose, ref, source),
-                                         **claude_kwargs(name, job or "", kwargs))
+                                         **thinking_kwargs(name, effort_for(purpose, job), kwargs))
     return _text(response)
 
 
@@ -332,7 +373,7 @@ async def check_model(name: str, *, api_key: str = "", api_base: str = "", timeo
     await litellm.acompletion(model=name, messages=[{"role": "user", "content": "Reply with the word OK."}],
                               max_tokens=16, timeout=timeout, drop_params=True,
                               litellm_metadata=usage.meta("setup_check", "", "setup"),
-                              **claude_kwargs(name, "chat", extra))
+                              **thinking_kwargs(name, "low", extra))
 
 
 async def complete_json(prompt: str, schema: Dict[str, Any], *, job: Optional[str] = None, temperature: float = 0.2,
@@ -341,15 +382,15 @@ async def complete_json(prompt: str, schema: Dict[str, Any], *, job: Optional[st
     """Run ``prompt`` with structured output constrained to ``schema`` (standard JSON
     Schema) and return the parsed object. Retries network errors, 5xx/429, and empty or
     unparsable replies (a little warmer each time, so a stuck reply doesn't repeat).
-    ``effort``: Claude's ``output_config.effort`` for this call (default: the job's;
-    ignored by other providers).
+    ``effort``: how hard the model thinks for this call (default: :func:`effort_for`;
+    ignored by providers without one).
     Raises RuntimeError when every attempt failed, ``purposes.UnknownPurpose``
     for an unknown purpose, ``budget.Paused`` for a background purpose while the
     month's budget is spent (model: :func:`model_for`)."""
     purpose, name = _call_checked(purpose, job)
     response_format = {"type": "json_schema", "json_schema": {"name": "result", "schema": schema}}
     tag = usage.meta(purpose, ref, source)
-    extra = claude_kwargs(name, job or "", {"output_config": {"effort": effort}} if effort and is_claude(name) else {})
+    extra = thinking_kwargs(name, effort or effort_for(purpose, job), {})
     last: Optional[BaseException] = None
     for attempt in range(attempts):
         try:
@@ -495,7 +536,7 @@ async def search(prompt: str, *, purpose: str, ref: str = "", source: str = "",
             response = await litellm.acompletion(
                 model=name, messages=[{"role": "user", "content": prompt}],
                 web_search_options={"search_context_size": "medium"}, timeout=timeout, drop_params=True,
-                litellm_metadata=tag, **claude_kwargs(name, "search", {}))
+                litellm_metadata=tag, **thinking_kwargs(name, effort_for(purpose, "search"), {}))
             break
         except asyncio.CancelledError:
             raise
@@ -713,17 +754,24 @@ async def read_file(data: bytes, mime: str, *, purpose: str, ref: str = "", sour
                           purpose=purpose, ref=ref, source=source, timeout=timeout, max_tokens=8000)
 
 
-def cacheable_tools(tools: List[Dict[str, Any]], name: str) -> List[Dict[str, Any]]:
+def cacheable_tools(tools: List[Dict[str, Any]], name: str, prefix: Optional[int] = None) -> List[Dict[str, Any]]:
     """Mark the tool list as a cacheable prompt prefix where the provider needs it.
 
-    The tool schemas are the biggest fixed part of every agent call (~14k tokens).
-    Claude only caches up to an explicit breakpoint (cache reads cost a tenth of
-    input); Gemini and OpenAI cache repeated prefixes on their own, so their
-    tools stay untouched. The system prompt that follows holds the current time
-    (to the second), so the tools are the prefix that actually repeats."""
+    The tool schemas are the biggest fixed part of every agent call (all of a
+    user's tools: ~34k tokens for a household with most addons connected; the
+    always-on set a turn gets: a fraction of that, docs/usage.md "Where the
+    tokens go"). Claude only caches up to an explicit breakpoint (cache reads
+    cost a tenth of input), here after the first ``prefix`` tools (default:
+    all), the part that stays the same from call to call while the addons a
+    conversation loads come after it. Gemini and OpenAI cache repeated prefixes
+    on their own, so their tools stay untouched. The system prompt that follows
+    holds the current time, so the tools are the prefix that actually repeats."""
     if not tools or not is_claude(name):
         return tools
-    return [*tools[:-1], {**tools[-1], "cache_control": {"type": "ephemeral"}}]
+    at = len(tools) if prefix is None else max(0, min(prefix, len(tools)))
+    if at == 0:
+        return tools
+    return [*tools[:at - 1], {**tools[at - 1], "cache_control": {"type": "ephemeral"}}, *tools[at:]]
 
 
 def clean_points(items: Any, limit: int, chars: int = 160) -> List[str]:

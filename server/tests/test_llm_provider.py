@@ -23,7 +23,7 @@ from aiohttp.test_utils import TestClient, TestServer
 import litellm
 
 import addons  # noqa: F401
-from core import db, llm, llm_api, llm_provider, models, session_runner, users
+from core import db, llm, llm_api, llm_provider, models, session_runner, tool_usage, users
 from core.access import level
 from core.auth import setup_auth
 from core.paths import DATABASE_PATH
@@ -114,6 +114,24 @@ async def main() -> None:
         check("a member: GET /api/llm → 403", status == 403 and body["needs"] == "manage_server")
         status, _ = await call(c, "PUT", GAL, {"provider": "openai", "key": OPENAI_KEY})
         check("a member: PUT → 403, nothing tested", status == 403 and not CALLS)
+        # Which tools each chat call gets (core/tool_usage.py), server-wide.
+        r = await c.get("/api/llm/tools", headers=AUTH[GAL.id])
+        check("tools: a member may not read the mode (403)", r.status == 403)
+        r = await c.get("/api/llm/tools", headers=AUTH[ADMIN.id])
+        check("tools: as needed by default", r.status == 200 and await r.json() == {"mode": "auto", "from_env": False})
+        r = await c.put("/api/llm/tools", headers=AUTH[ADMIN.id], json={"mode": "everything"})
+        check("tools: an unknown mode → 400", r.status == 400 and (await r.json())["field"] == "mode")
+        r = await c.put("/api/llm/tools", headers=AUTH[GAL.id], json={"mode": "all"})
+        check("tools: a member may not change it (403)", r.status == 403 and tool_usage.mode() == "auto")
+        r = await c.put("/api/llm/tools", headers=AUTH[ADMIN.id], json={"mode": "all"})
+        check("tools: the admin sends every tool", r.status == 200 and (await r.json())["mode"] == "all"
+              and tool_usage.send_all())
+        os.environ["AGENT_TOOLS"] = "auto"
+        r = await c.get("/api/llm/tools", headers=AUTH[ADMIN.id])
+        check("tools: AGENT_TOOLS in env decides (and says so)", await r.json() == {"mode": "auto", "from_env": True})
+        del os.environ["AGENT_TOOLS"]
+        await c.put("/api/llm/tools", headers=AUTH[ADMIN.id], json={"mode": "auto"})
+
         status, body = await call(c, "GET", ADMIN)
         check("nothing chosen yet: no provider, no key, Claude's models; the four providers offered",
               status == 200 and body["provider"] is None and body["key"] == {"set": False, "from_env": False, "last4": ""}
@@ -152,11 +170,12 @@ async def main() -> None:
         check("purposes follow their profile", llm.model_for("weekly_review") == "openai/gpt-5.4-mini"
               and llm.model_for("chat") == "openai/gpt-5.5")
         profiles = models.list_profiles()
-        check("the chat profiles are the provider's (deep thinks hard)",
-              [(p.id, p.model) for p in profiles] == [("fast", "openai/gpt-5.4-mini"), ("balanced", "openai/gpt-5.5"),
-                                                       ("deep", "openai/gpt-5.5-pro")]
-              and profiles[2].reasoning_effort == "high" and models.default_profile().id == "fast"
-              and [p.id for p in models.profiles_for(level("member"))] == ["fast", "balanced"], profiles)
+        check("the chat profiles are the provider's (deep thinks hard), Auto first on its fast model",
+              [(p.id, p.model) for p in profiles] == [("auto", "openai/gpt-5.4-mini"), ("fast", "openai/gpt-5.4-mini"),
+                                                       ("balanced", "openai/gpt-5.5"), ("deep", "openai/gpt-5.5-pro")]
+              and profiles[3].reasoning_effort == "high" and models.default_profile().id == "auto"
+              and profiles[0].escalate_to == "balanced"
+              and [p.id for p in models.profiles_for(level("member"))] == ["auto", "fast", "balanced"], profiles)
         check("the agent's model follows without a restart", session_runner.agent().model == "openai/gpt-5.5")
 
         os.environ["MODEL"] = "anthropic/claude-sonnet-5-5"

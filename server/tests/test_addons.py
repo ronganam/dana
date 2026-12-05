@@ -108,7 +108,7 @@ def test_discovery():
           str([k.name for k in all_addons()]))
     check("discovery: the loader's order is the order", list(loader.loaded()) == EXPECTED_ORDER)
     tools = all_tools()
-    check("discovery: 115 tools", len(tools) == 115, str(len(tools)))
+    check("discovery: 116 tools", len(tools) == 116, str(len(tools)))
     check("discovery: tool names unique", len({t.name for t in tools}) == len(tools))
     check("discovery: cameras (no tools) has none, every other addon has some",
           not get_addon("cameras").tools and all(get_addon(k).tools for k in EXPECTED_ORDER if k != "cameras"))
@@ -118,7 +118,8 @@ def test_discovery():
               "money_insights", "meal_card", "investment_portfolio", "categorize_transaction", "sync_money", "saving_opportunities",
               "update_saving"], [t.name for t in get_addon("money").tools])
     check("discovery: core tools", [t.name for t in get_addon("essentials").tools]
-          == ["get_current_time", "request_user_selection", "get_weather", "web_search", "share_item", "run_code", "get_dashboard", "set_dashboard"])
+          == ["get_current_time", "request_user_selection", "get_weather", "web_search", "share_item", "run_code", "get_dashboard", "set_dashboard",
+              registry.LOAD_TOOL])
     check("discovery: ops is admin only, core is everyone's",
           get_addon("ops").requires == "ops" and get_addon("essentials").everyone)
     for t in tools[:3] + tools[-3:]:
@@ -177,17 +178,19 @@ def test_per_user_lists():
           str(store.connected_addons(MEMBER_USER)))
     member_tools = names(registry.tool_schemas(MEMBER_USER))
     check("tools: the member gets the core tools only", member_tools
-          == ["get_current_time", "request_user_selection", "get_weather", "web_search", "run_code", "get_dashboard", "set_dashboard"], str(member_tools))
+          == ["get_current_time", "request_user_selection", "get_weather", "web_search", "run_code", "get_dashboard", "set_dashboard",
+              registry.LOAD_TOOL], str(member_tools))
     admin_tools = names(registry.tool_schemas(ADMIN))
     expected = [t.name for k in all_addons() if k.name in store.connected_addons(ADMIN) for t in k.tools]
     check("tools: the admin's list is the tools of their addons, in addon then definition order",
           # two users: core has share_item (the admin has tasks, an addon with shareable items) and shopping
           # has choose_shopping_list
-          admin_tools == expected and len(admin_tools) == 8 + 7 + 5 + 15 + 4 + 4 + 11 + 6, str(len(admin_tools)))
+          admin_tools == expected and len(admin_tools) == 9 + 7 + 5 + 15 + 4 + 4 + 11 + 6, str(len(admin_tools)))
     check("tools: no HA / WhatsApp / calendar tools without those addons",
           not {"call_ha_service", "send_whatsapp_message", "add_event"} & set(admin_tools))
-    check("tools: the order is deterministic (same list every time, realtime too)",
-          names(registry.tool_schemas(ADMIN)) == admin_tools and names(registry.realtime_tool_schemas(ADMIN)) == admin_tools)
+    check("tools: the order is deterministic (same list every time, realtime too, which has nothing to load)",
+          names(registry.tool_schemas(ADMIN)) == admin_tools
+          and names(registry.realtime_tool_schemas(ADMIN)) == [n for n in admin_tools if n != registry.LOAD_TOOL])
     check("tools: core cannot be connected or disconnected",
           raises(lambda: store.connect(MEMBER_USER, "essentials"), ValueError)
           and raises(lambda: store.disconnect(MEMBER_USER, "essentials"), ValueError))

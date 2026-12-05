@@ -41,7 +41,7 @@ Another module of the addon imports the manifest as `from addons.<name>.addon im
 |---|---|---|---|
 | `name` | str | required | Unique id (`"homeassistant"`), the folder's name. |
 | `title` | str | `''` | Its name for people ("Home Assistant"); default: the name, capitalised. |
-| `description` | str | `''` | What it does, in a sentence. |
+| `description` | str | `''` | What it does, in a sentence (also the line the model reads to load its tools). |
 | `version` | str | `''` | Its own version ("1.0.0"). |
 | `needs` | list of Need | `()` | What running it takes, a `Need` each: env values, accounts, hardware, the phone app, a region, other addons (required or `optional`). The required addon needs are `depends`: loaded (and their migrations run) before it, on for a user before it is active for them; a site / installed addon whose required addons are missing is not loaded. |
 | `touches` | Touches | `Touches()` | What it may touch beyond Dana's own data (`Touches`: hosts, acting for the user outside Dana, stored credentials, other addons' data). An addon with `credentials` must say it stores them. |
@@ -216,13 +216,16 @@ An LLM purpose of the addon: its default model profile (`fast` /
 `balanced` / `deep`), how the Usage screen names it ("" = from the
 purpose's name), and whether it is `background` work Dana does on its
 own (the monthly budget pauses it; core/budget.py) rather than something a
-person asked for.
+person asked for, and how hard the model thinks (`effort`: `low` /
+`medium` / `high`; "" = `low` for background work, else the
+model's default; core/purposes.py).
 
 | Field | Type | Default |
 |---|---|---|
 | `profile` | str | required |
 | `label` | str | `''` |
 | `background` | bool | `False` |
+| `effort` | str | `''` |
 
 ### Page
 
@@ -1431,7 +1434,7 @@ The manifest's plain values (functions left out) follow this JSON schema, genera
   },
   "description": {
    "type": "string",
-   "description": "What it does, in a sentence."
+   "description": "What it does, in a sentence (also the line the model reads to load its tools)."
   },
   "version": {
    "type": "string",
@@ -1717,7 +1720,7 @@ The manifest's plain values (functions left out) follow this JSON schema, genera
   },
   "LlmJob": {
    "type": "object",
-   "description": "An LLM purpose of the addon: its default model profile (``fast`` / ``balanced`` / ``deep``), how the Usage screen names it (\"\" = from the purpose's name), and whether it is ``background`` work Dana does on its own (the monthly budget pauses it; core/budget.py) rather than something a person asked for.",
+   "description": "An LLM purpose of the addon: its default model profile (``fast`` / ``balanced`` / ``deep``), how the Usage screen names it (\"\" = from the purpose's name), and whether it is ``background`` work Dana does on its own (the monthly budget pauses it; core/budget.py) rather than something a person asked for, and how hard the model thinks (``effort``: ``low`` / ``medium`` / ``high``; \"\" = ``low`` for background work, else the model's default; core/purposes.py).",
    "properties": {
     "profile": {
      "type": "string",
@@ -1732,6 +1735,9 @@ The manifest's plain values (functions left out) follow this JSON schema, genera
     },
     "background": {
      "type": "boolean"
+    },
+    "effort": {
+     "type": "string"
     }
    },
    "required": [

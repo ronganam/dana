@@ -15,14 +15,21 @@ Configuration (both optional, above the provider chosen in the app):
           "reasoning_effort": "high", "description": "Slow, careful"}]
         (other keys go to the completion call as they are).
   * ``ASSISTANT_DEFAULT_MODEL`` — profile id used when a request names none
-        (defaults to the first profile, ``fast`` in the built-in catalog).
+        (defaults to the first profile, ``auto`` in the built-in catalog).
+
+**Auto** (:data:`AUTO`): a catalog with a ``fast`` and a ``balanced`` profile
+gets an ``auto`` profile first (so it is the default): a turn runs on the fast
+model and hands over to the balanced one (``escalate_to``) when the fast model
+asks to, a tool fails, the turn takes more than a few steps or the request is
+long (core/agent.py, "Auto"). An ``ASSISTANT_MODELS`` entry may name its own
+``escalate_to``.
 
 Each access level (core/access.py) may use only some profiles: the catalog a
 client gets, the default and the fallback for an id it may not use are per
 level (:func:`catalog_payload`, :func:`resolve_profile`).
 
-Telegram and background triggers do not go through this catalog; they keep
-using the ``MODEL`` env var the orchestrator was built with.
+A run that names no profile (the phone without a pick, Telegram, triggers)
+gets its user's default profile (core/agent.py).
 """
 
 import json
@@ -48,6 +55,8 @@ class ModelProfile:
     # (for Claude: adaptive thinking with a summarized display, and that effort).
     reasoning_effort: Optional[str] = None
     extra: Dict[str, Any] = field(default_factory=dict)
+    # The profile a turn hands over to when this one is not enough ("" = never; core/agent.py).
+    escalate_to: str = ""
 
     def completion_kwargs(self) -> Dict[str, Any]:
         kwargs: Dict[str, Any] = {"model": self.model, **self.extra}
@@ -64,6 +73,16 @@ class ModelProfile:
             "model": self.model,
             "shows_reasoning": bool(self.reasoning_effort),
         }
+
+
+AUTO = "auto"
+
+
+def _auto(fast: ModelProfile) -> ModelProfile:
+    """The Auto profile: ``fast``'s model and settings, handing over to ``balanced``."""
+    return ModelProfile(id=AUTO, label="Auto", model=fast.model, reasoning_effort=fast.reasoning_effort,
+                        extra=dict(fast.extra), escalate_to="balanced",
+                        description="Fast for commands, hands harder requests to Balanced on its own.")
 
 
 _BUILTIN_CATALOG: List[ModelProfile] = [
@@ -101,7 +120,7 @@ def _profiles(items: Any) -> List[ModelProfile]:
     """
     profiles = []
     for item in items:
-        known = {"id", "label", "model", "description", "reasoning_effort"}
+        known = {"id", "label", "model", "description", "reasoning_effort", "escalate_to"}
         profiles.append(ModelProfile(
             id=str(item["id"]),
             label=str(item.get("label") or item["id"]),
@@ -109,6 +128,7 @@ def _profiles(items: Any) -> List[ModelProfile]:
             description=str(item.get("description") or ""),
             reasoning_effort=item.get("reasoning_effort") or None,
             extra={k: v for k, v in item.items() if k not in known},
+            escalate_to=str(item.get("escalate_to") or ""),
         ))
     if not profiles:
         raise ValueError("empty list")
@@ -129,12 +149,21 @@ def _env_catalog() -> Optional[List[ModelProfile]]:
 _ENV_CATALOG: Optional[List[ModelProfile]] = _env_catalog()
 
 
+def _with_auto(catalog: List[ModelProfile]) -> List[ModelProfile]:
+    """``catalog`` with :func:`_auto` first when it has ``fast`` and ``balanced`` and no ``auto``."""
+    ids = {p.id: p for p in catalog}
+    if AUTO in ids or "fast" not in ids or "balanced" not in ids:
+        return catalog
+    return [_auto(ids["fast"]), *catalog]
+
+
 def _catalog() -> List[ModelProfile]:
-    """The catalog now: ``ASSISTANT_MODELS``, else the chosen provider's, else the built-in (Claude) one."""
+    """The catalog now: ``ASSISTANT_MODELS``, else the chosen provider's, else the built-in (Claude) one,
+    with Auto first (:func:`_with_auto`)."""
     if _ENV_CATALOG is not None:
-        return list(_ENV_CATALOG)
+        return _with_auto(list(_ENV_CATALOG))
     chosen = llm_provider.catalog()
-    return _profiles(chosen) if chosen else list(_BUILTIN_CATALOG)
+    return _with_auto(_profiles(chosen) if chosen else list(_BUILTIN_CATALOG))
 
 
 def list_profiles() -> List[ModelProfile]:
@@ -183,6 +212,13 @@ def resolve_profile(model_id: Optional[str], level: AccessLevel) -> ModelProfile
         why = f"Not allowed for access level {level.name!r}:" if known else "Unknown"
         logger.warning("%s model profile %r requested; using the default", why, model_id)
     return default_profile_for(level)
+
+
+def escalation(profile: ModelProfile, level: AccessLevel) -> Optional[ModelProfile]:
+    """The profile ``profile`` hands a turn over to, when ``level`` may use it (else None)."""
+    if not profile.escalate_to:
+        return None
+    return next((p for p in profiles_for(level) if p.id == profile.escalate_to), None)
 
 
 def catalog_payload(level: AccessLevel) -> Dict[str, Any]:

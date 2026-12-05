@@ -240,6 +240,7 @@ async def run_shortcut_background(user: User, session_id: str, user_text: str, i
         started = time.monotonic()
         with undo.collect() as undos:
             try:
+                registry.count_call(user, tool_name)
                 result_str = str(await registry.execute(user, tool_name, tool_args))
                 ok = not shortcuts.looks_failed(result_str)
             except asyncio.CancelledError:
@@ -306,6 +307,7 @@ async def resume_agent_background(user: User, session_id: str, action: str, devi
             if action == "approve":
                 logger.info(f"User approved action: '{tool_name}' with args: {pending['tool_args']}")
                 try:
+                    registry.count_call(user, tool_name)
                     tool_result = await registry.execute(user, tool_name, pending["tool_args"])
                     tool_result_str = str(tool_result)
                     ok = True
@@ -402,7 +404,8 @@ async def handle_agent_result(user: User, session_id: str, result, is_voice: boo
             "is_voice": is_voice,
             "user_text": user_text,
             "chat_id": chat_id_val,
-            "model_id": model_id,
+            # An Auto turn that handed over resumes on the stronger profile (core/agent.py).
+            "model_id": result.get("model_id") or model_id,
             "device": device,
             # The turn carries the shared phone screen (True) or a context others wrote
             # ("untrusted_context"): its resume keeps asking before acts_outside tools.

@@ -40,6 +40,9 @@ The choice sets every job's default (`llm.model`, `llm.model_for`: chat → bala
 | `ASSISTANT_MODELS` / `ASSISTANT_DEFAULT_MODEL` | chat profiles for the web/app/Raycast picker (below) |
 | `DEEP_MODEL` | the `deep` profile's model for LLM purposes that default to it (→ `anthropic/claude-opus-5-5`); `fast` purposes use `BACKGROUND_MODEL`, `balanced` ones `MODEL` |
 | `MODEL_<PURPOSE>` | the model of one LLM purpose alone (`MODEL_TASK_EMOJI`, `MODEL_PEOPLE_BRIEF`…), above every variable here. Purposes: core's in `core/purposes.py`, each addon's in its manifest (`llm_jobs=`); an unknown purpose is an error, not a fallback |
+| `EFFORT_<PURPOSE>` | how hard the model thinks for one LLM purpose (`low` / `medium` / `high`), above the purpose's own effort (background purposes: `low`; `docs/usage.md`, "Where the tokens go") |
+| `AGENT_TOOLS` | `all`: every chat call gets every tool the user has; `auto` (the default): the always-on tools and the favourites, the rest loaded with `use_tools`. Above the setting in Settings → The model (`docs/usage.md`, "Where the tokens go") |
+| `AGENT_FAVOURITE_TOOLS` | how many of a user's most-called tools every chat call carries (12) |
 
 ### Transcription
 
@@ -53,9 +56,9 @@ Voice notes (WhatsApp, Telegram), call recordings, the tablet / TV / web voice t
 
 Push-to-talk on the phone uses the phone's own speech recognition and needs none of this.
 
-Chat profiles (`core/models.py`): `fast` Claude Haiku 5.5 at low effort (thinking hidden), `balanced` Claude Sonnet 5.5 and `deep` Claude Opus 5.5, both at high effort with their thinking summary streamed (LiteLLM turns `reasoning_effort` into adaptive thinking, a summarized display and `output_config.effort`; Sonnet at medium often answers without thinking, so nothing would show). Telegram / trigger runs on a Claude `MODEL` think at medium.
+Chat profiles (`core/models.py`): `auto` (the default: `fast`'s model, handing a turn over to `balanced` when it needs more; `docs/usage.md`, "Where the tokens go"), `fast` Claude Haiku 5.5 at low effort (thinking hidden), `balanced` Claude Sonnet 5.5 and `deep` Claude Opus 5.5, both at high effort with their thinking summary streamed (LiteLLM turns `reasoning_effort` into adaptive thinking, a summarized display and `output_config.effort`; Sonnet at medium often answers without thinking, so nothing would show). Any catalog with a `fast` and a `balanced` profile gets `auto` first (a provider's, `ASSISTANT_MODELS`; an entry may name its own `escalate_to`). A run that names no profile (a client without a pick, Telegram, triggers) gets its user's default.
 
-Claude notes: Claude 5.5 models always think and the thinking counts against `max_tokens`, so `llm.claude_kwargs` gives each job an effort (`chat` helpers low, `search` medium, the rest the model's default) and raises a tiny `max_tokens` to 2048. The agent marks the tool list as a cache breakpoint (`llm.cacheable_tools`; Gemini/OpenAI cache on their own). Thinking blocks are sent back within a turn's tool loop but never stored: Claude binds each block to the exact conversation it came from, and the next turn's system prompt (it holds the time) differs, so a replayed block would be refused. Unsupported sampling params (`temperature` on these models) are dropped. Histories written by Gemini work as they are (LiteLLM cleans its tool-call ids).
+Claude notes: Claude 5.5 models always think and the thinking counts against `max_tokens`, so `llm.thinking_kwargs` gives each call its purpose's effort (`llm.effort_for`: background purposes low, `chat` helpers low, `search` medium, the rest the model's default) and raises a tiny `max_tokens` to 2048. The agent marks the end of the always-on tools as a cache breakpoint (`llm.cacheable_tools`; Gemini/OpenAI cache on their own). Thinking blocks are sent back within a turn's tool loop but never stored: Claude binds each block to the exact conversation it came from, and the next turn's system prompt (it holds the time) differs, so a replayed block would be refused. Unsupported sampling params (`temperature` on these models) are dropped. Histories written by Gemini work as they are (LiteLLM cleans its tool-call ids).
 
 ## The minimal first run
 
@@ -115,7 +118,7 @@ Nothing: a server with no users and no `API_TOKEN` starts in **setup mode** and 
 | `NOTIFICATION_ALERT_STYLE` | `screen` (default: full-screen alert on the phone, push event `alert`) or `notify` (a `⚡ Dana:` notification) |
 | `FCM_SERVICE_ACCOUNT_JSON` / `FCM_PROJECT_ID` | optional: direct push through Firebase, only for phones running an app you built with your own Firebase project (`addons/phone/push.py`), server-wide (each event still reaches only its user's devices): service-account key allowed only to send FCM messages. Unset = FCM registrations are refused; prebuilt apps push through UnifiedPush (the ntfy app), which needs no setting |
 | `NOTIFICATION_SUMMARY_MIN_ITEMS` / `NOTIFICATION_SUMMARY_MIN_SECONDS` | Inbox AI summaries: min notifications per app (2), min seconds between rewrites (45) |
-| `ASSISTANT_DEFAULT_MODEL` | catalog id used when a chat request names no model (default: first entry, `fast`) |
+| `ASSISTANT_DEFAULT_MODEL` | catalog id used when a chat request names no model (default: first entry, `auto`) |
 | `DEFAULT_COUNTRY_CODE` | calling code (e.g. `972`, `44`) that replaces the leading 0 of a local phone number in People, Contacts and the WhatsApp tools; server-wide, no default (unset: a number stays as typed) |
 | `CONTACTS_SYNC_MINUTES` | minutes between two syncs of every user's Google Contacts copy (60; `docs/contacts.md`) |
 | `MONEY_WORKER_URL` | the `money_il` catalog addon's bank worker (default `http://127.0.0.1:8090`: the same pod; that addon's README). Its token is a file Dana creates, `money/worker-token` next to the DB, not an env value |

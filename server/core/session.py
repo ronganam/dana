@@ -281,6 +281,8 @@ def save_session_debug(user_id: str, session_id: str, error_context: Optional[st
         debug_info_str = json.dumps({
             "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
             "agent_model": getattr(agent, "model", "unknown") if agent else "unknown",
+            # How the turn was routed (core/agent.py): its profile, and where Auto handed over.
+            "route": getattr(agent, "route", None) if agent else None,
             "error_context": error_context,
         })
         with get_db_connection() as conn:
@@ -309,6 +311,7 @@ def build_session_debug_payload(user_id: str, session_id: str,
         "timestamp": meta.get("timestamp"),
         "session_id": session_id,
         "agent_model": meta.get("agent_model", "unknown"),
+        "route": meta.get("route"),
         "error_context": meta.get("error_context"),
         "history_length": len(history),
         "history": history,

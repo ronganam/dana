@@ -242,7 +242,7 @@ class Addon:
     Args:
         name: Unique id (``"homeassistant"``), the folder's name.
         title: Its name for people ("Home Assistant"); default: the name, capitalised.
-        description: What it does, in a sentence.
+        description: What it does, in a sentence (also the line the model reads to load its tools).
         version: Its own version ("1.0.0").
         needs: What running it takes, a :class:`~core.addons.hooks.Need`
             each: env values, accounts, hardware, the phone app, a region,
