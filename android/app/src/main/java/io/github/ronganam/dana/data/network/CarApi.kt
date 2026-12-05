@@ -30,15 +30,15 @@ private data class PhraseWire(
 private data class CarHomeWire(val phrases: LenientList<PhraseWire> = emptyList())
 
 @Serializable
-private data class UndoWire(val id: String = "", val label: String = "")
+private data class CarUndoWire(val id: String = "", val label: String = "")
 
 @Serializable
-private data class PhraseRunWire(val ok: Boolean = false, val reply: String = "", val error: String = "", val undos: LenientList<UndoWire> = emptyList()) {
+private data class PhraseRunWire(val ok: Boolean = false, val reply: String = "", val error: String = "", val undos: LenientList<CarUndoWire> = emptyList()) {
     fun toModel() = PhraseRun(ok, reply.ifBlank { error }, undos.filter { it.id.isNotBlank() }.map { UndoAction(it.id, it.label.ifBlank { "Undo" }) })
 }
 
 @Serializable
-private data class LoopWire(
+private data class CarLoopWire(
     val id: String = "",
     val direction: String = "",
     val state: String = "",
@@ -53,7 +53,7 @@ private data class LoopWire(
 }
 
 @Serializable
-private data class LoopsWire(val loops: LenientList<LoopWire> = emptyList())
+private data class CarLoopsWire(val loops: LenientList<CarLoopWire> = emptyList())
 
 /**
  * What the car reads beyond the other areas: its Home buttons (server core/actions_api.py) and the
@@ -132,6 +132,6 @@ class CarApi(private val http: ApiClient) {
         fun parseRun(text: String): PhraseRun = ApiJson.decodeFromString(PhraseRunWire.serializer(), text.ifBlank { "{}" }).toModel()
 
         fun parseLoops(text: String): List<OpenLoop> =
-            ApiJson.decodeFromString(LoopsWire.serializer(), text.ifBlank { "{}" }).loops.mapNotNull { it.toModel() }
+            ApiJson.decodeFromString(CarLoopsWire.serializer(), text.ifBlank { "{}" }).loops.mapNotNull { it.toModel() }
     }
 }
