@@ -623,6 +623,9 @@ async def test_composers() -> None:
           not brief_carl["calendar_ok"] and brief_carl["events"] == [] and week_carl is None and not requests())
 
     from addons.phone import push as phone_push
+    from core import devices
+    _, bob_phone = devices.create(BOB, "phone", "Bob's phone")
+    phone_push.register(BOB, bob_phone, "unifiedpush", "https://push.invalid/up/bob")  # a phone reaches Bob
     with patch.object(phone_push, "send", AsyncMock()):
         with users.acting_as(BOB):
             await briefing.check_meetings(BOB)

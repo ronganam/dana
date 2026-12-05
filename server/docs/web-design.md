@@ -182,6 +182,10 @@ blocks, so an addon's own cards (any `kind`) need nothing here.
   the "⋯" menu) and "Dismiss all" (`quiet:all`) when there are several.
 - **Notifications**: one quiet line "17 notifications · 1 needs you · 11 noise" after a teal dot (ember when
   one needs you) that opens the page for `notification` (Inbox).
+- **Hidden**: at the end, folded "Hidden · N" (`GET /api/now/hidden`, read when it is opened): one compact row per
+  hidden card (dot in its kind's hue, the title it had, its source and "until …" / "for good") with **Bring back**,
+  then each kind seen fewer of ("Fewer money cards") with **Show all**; both toast with Undo. A card's "⋯"
+  menu ends with "Fewer like this" (not on an approval): `docs/now.md`, "Hidden".
 - **Freshness**: refreshed when it opens, when the window gets focus or the tab becomes visible, and every
   60 s while it is the screen on show (never in the background). A refresh keeps the rows on screen as they
   are (their open state and choices too), redraws a changed card in place with `Dana.motion.flash`, and only
@@ -254,6 +258,11 @@ and a selected mode in ember, calendar sources on the hues, the briefing in ambe
 connecting / frozen badge in sage / amber / rose, a low battery or overspending in rose. Motion only for
 presses (scale 0.97) and values that change after their first fill (`api.setValue`: the value crossfades,
 `.dash-changed`); no entrance, stagger, shimmer or glow. The clock is set directly.
+
+Room screens act: the Now widget's rows open into pills of their actions and the Live widget has its actions and
+Stop, all reachable with the D-pad (the focused row in an ember outline); a glance (a message for the owner) is one
+centred card over a dimmed grid with an OK button; the screensaver (`?screensaver=1`) is the same grid on black at
+low opacity, drifting slowly.
 
 The editor (Devices → a tablet's or TV's dashboard button, `static/dashboard-editor.js`) is a plain list in
 the shell's modal: one hairline row per widget (its icon, title and description, a size select, settings,

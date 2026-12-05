@@ -1223,7 +1223,7 @@ async def test_selection_toggles() -> None:
                               chat=types.Chat(id=chat, type="group")) for mid in (71, 72)}
     started = []
 
-    def fake_resume(user, session_id, selection):
+    def fake_resume(user, session_id, selection, follow_up=True):
         started.append((user.id, session_id, list(selection)))
         done = asyncio.get_running_loop().create_future()
         done.set_result(("ok", []))

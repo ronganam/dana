@@ -124,8 +124,9 @@ check("the service worker keeps every file the page loads from /static/", not se
       sorted(set(loaded) - set(shell_list)))
 missing = [u for u in shell_list if u.startswith("/static/") and not (STATIC / u[len("/static/"):]).is_file()]
 check("every file in the shell list exists", not missing, missing)
+fetch_handler = sw[sw.index('addEventListener("fetch"'):sw.index('addEventListener("push"')]
 check("the service worker leaves the API and live streams to the network (it handles only the shell and /addons/*/web/)",
-      "/api/" not in sw.replace("the API", "") and r"^\/addons\/[a-z0-9_]+\/web\//" in sw)
+      "/api/" not in fetch_handler and r"^\/addons\/[a-z0-9_]+\/web\//" in fetch_handler)
 
 
 async def served() -> None:

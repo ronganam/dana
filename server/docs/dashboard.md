@@ -26,7 +26,8 @@ the empty cells beside them until none is left (`pack()` in `static/dashboard.js
 | Widget | Addon | Data | Settings |
 |---|---|---|---|
 | `clock` Clock and weather | essentials | `weather` from the highest-ranked `weather` provider that answers (`core.briefing.weather`: Open-Meteo at the Home zone), or null; the time is the page's own clock | |
-| `now` Now | essentials | the top of the user's Now screen: `lede`, `total`, `items` (3 / 5 / 8 by size) | |
+| `now` Now | essentials | the top of the user's Now screen: `lede`, `total`, `items` (3 / 5 / 8 by size), each with `actions` `[{action, label, args}]` (its server actions, at most 4: Done, Snooze, Approve / Deny…). A row is a button (touch or D-pad: arrows move, Enter / OK opens it) that shows its actions as pills; one posts `POST /api/now/act {id, action, args}` and the widget reads again | |
+| `live` Live | essentials | the user's live activities, `GET /api/live`'s JSON (docs/live.md): each with its icon, title, text, timer, its server actions (`POST /api/live/{id}/act`) and Stop (`DELETE`); read again on a live change (see "Events") | |
 | `shopping` Shopping list | shopping | the active list: `list`, `to_buy`, `items` (6 / 12 / 30); live: the script follows `/api/shopping/events` | |
 | `calendar` Calendar | calendar | `days`: today and tomorrow with their events (the user's Google Calendar); `weeks`: the 14 days from the start of this week (`clock.week_start`). With room (wide, large, or a box ≥ 480 px) a week grid with a 1W / 2W switch that shows one or two weeks on the spot (remembered per widget); narrower, today and tomorrow. A tap on a day (or on the list) opens the full-screen calendar, two weeks, the same switch (keys 1 / 2, Escape closes; it closes by itself after 3 idle minutes) | `weeks` (1 or 2: what the grid starts on) |
 | `reminders` Reminders | tasks | due today and overdue, high priority, today's timed reminders, and before noon today's briefing (`headline`, three `points`) | |
@@ -103,6 +104,13 @@ characters. Removing the device removes its dashboard.
   most 200, or null for a free-text setting or a list that could not be read).
 - `PUT /api/dashboard?device=<id>` `{preset, widgets: [{id?, widget, size?, settings?}] | null}` — choose a preset
   (`widgets` null) or save the edited list; answers the layout (no data). 400 `invalid` names what is wrong.
+- `GET /api/dashboard/events[?device=<id>]` — Server-Sent Events for the owner's screens (`core/dashboard_events.py`,
+  in memory; a comment every 25 s keeps it open). Read like the data: the tablet / TV itself or its owner; anyone
+  else who may manage it 403 `private`. Events:
+  - `glance` `{kind, title, body, tag, url, …}`: a message Dana sent the owner (`core.notify.send`) of a kind they
+    chose for room screens (Settings → Notifications, "On tablets and TVs"; reminders and Dana's notes by default;
+    never with a push's action token);
+  - `live` `{count}`: their live activities changed, the Live widgets read again.
 
 ## Dana changes it
 
@@ -128,6 +136,11 @@ page's: `size`, `settings`, `refresh()`, `night()`, `kiosk` (`window.DanaKiosk` 
   `?night=23-6` forces a schedule, `?night=off` turns it off. At night the clock drops its seconds, the layout
   drifts a few pixels (burn-in) and a tap restores full brightness for 2 minutes.
 - **Ask Dana** (`#ask-dana`, kiosk only) calls `DanaKiosk.openAssistant()`.
+- **Glance**: a `glance` event shows as a card over the dashboard for 45 s (OK, or any key, closes it; at night it
+  wakes the screen). `?glance=off` turns them off for that screen.
+- **Screensaver**: `?screensaver=1` (the kiosk's or TV's idle mode): low power, the layout dimmed and drifting slowly
+  (up to 18 px, once a minute) against burn-in, widgets read half as often. A tap or key leaves it
+  (`DanaKiosk.exitScreensaver()` in the app, else the page without the parameter).
 - **Look**: `docs/web-design.md`, "Dashboards".
 
 ## Cameras

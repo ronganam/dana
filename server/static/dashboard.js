@@ -8,6 +8,15 @@
  * The page itself: ?zoom= (20-300, the kiosk's scale), night mode (inside the kiosk app the tablet's light sensor
  * decides and dims the real backlight; elsewhere the 22-7 schedule and a black overlay; ?night=23-6 | off,
  * ?nightdim=0.55, ?nightlux=5, ?backlight=6), the Ask Dana button (kiosk only), burn-in drift.
+ *
+ * Events: GET /api/dashboard/events (Server-Sent Events, reconnecting by itself) brings the owner's glances (a
+ * reminder, a message: a card over the grid for GLANCE_MS, OK or a tap closes it) and live changes (the Live
+ * widgets read again at once). ?glance=off leaves glances out.
+ *
+ * Screensaver (?screensaver=1, what a TV's or tablet's screensaver loads): a black page, the widgets dimmed, the
+ * whole grid drifting slowly (a slow transition to a new place every DRIFT_MS) so nothing stays on the same pixels,
+ * widgets read half as often, and a key or a tap leaves it (window.DanaKiosk.exitScreensaver(), or the page goes
+ * back without it).
  */
 (() => {
     "use strict";
@@ -154,12 +163,26 @@
         applyNight();
     }, true);
 
-    // Burn-in protection: nudge the layout a few px every 3 minutes.
-    setInterval(() => {
-        const r = () => Math.round((Math.random() * 2 - 1) * 4);
+    // Burn-in protection: nudge the layout a few px every 3 minutes; the screensaver drifts further, slowly.
+    const SCREENSAVER = params.get("screensaver") === "1";
+    const DRIFT_MS = 60 * 1000;
+    document.documentElement.toggleAttribute("data-screensaver", SCREENSAVER);
+    const drift = () => {
+        const reach = SCREENSAVER ? 18 : 4;
+        const r = () => Math.round((Math.random() * 2 - 1) * reach);
         document.documentElement.style.setProperty("--shift-x", r() + "px");
         document.documentElement.style.setProperty("--shift-y", r() + "px");
-    }, 3 * 60 * 1000);
+    };
+    setInterval(drift, SCREENSAVER ? DRIFT_MS : 3 * 60 * 1000);
+    if (SCREENSAVER) {
+        drift();
+        const leave = () => {
+            if (window.DanaKiosk && typeof window.DanaKiosk.exitScreensaver === "function") window.DanaKiosk.exitScreensaver();
+            else { const q = new URLSearchParams(location.search); q.delete("screensaver"); location.search = q.toString(); }
+        };
+        document.addEventListener("keydown", leave, { once: true });
+        document.addEventListener("pointerdown", leave, { once: true });
+    }
 
     // ── Ask Dana (the Dana Kiosk app exposes window.DanaKiosk) ──
     if (window.DanaKiosk && typeof window.DanaKiosk.openAssistant === "function") {
@@ -311,7 +334,7 @@
             mounted.set(w.id, m);
             draw(m);
             if (w.refresh > 0 && !w.error) {
-                m.timer = setInterval(() => { if (!document.hidden) refreshOne(w.id); }, w.refresh * 1000);
+                m.timer = setInterval(() => { if (!document.hidden) refreshOne(w.id); }, w.refresh * 1000 * (SCREENSAVER ? 2 : 1));
             }
         });
         signature = layoutSignature(payload);
@@ -347,7 +370,43 @@
         }
     }
 
-    reload();
+    // ── Events: glances and live changes ──
+    const GLANCE_MS = 45 * 1000;
+    const glanceBox = document.getElementById("dash-glance");
+    let glanceTimer = null;
+    function hideGlance() {
+        clearTimeout(glanceTimer);
+        glanceBox.hidden = true;
+        glanceBox.innerHTML = "";
+    }
+    function showGlance(g) {
+        if (!g || (!g.title && !g.body)) return;
+        const rtl = /[֐-׿؀-ۿ]/.test(`${g.title} ${g.body}`);
+        glanceBox.innerHTML = `<div class="dash-glance-card${rtl ? " dw-rtl" : ""}" role="alert">`
+            + `<div class="dash-glance-title">${esc(g.title)}</div>`
+            + (g.body ? `<div class="dash-glance-body">${esc(g.body)}</div>` : "")
+            + `<button type="button" class="dw-pill dash-glance-ok">OK</button></div>`;
+        glanceBox.hidden = false;
+        if (nightActive) { nightWakeUntil = Date.now() + NIGHT_WAKE_MS; applyNight(); }
+        const ok = glanceBox.querySelector(".dash-glance-ok");
+        ok.addEventListener("click", hideGlance);
+        ok.focus();
+        clearTimeout(glanceTimer);
+        glanceTimer = setTimeout(hideGlance, GLANCE_MS);
+    }
+    glanceBox.addEventListener("click", (e) => { if (e.target === glanceBox) hideGlance(); });
+    function listen() {
+        if (typeof EventSource !== "function") return;
+        const es = new EventSource(`/api/dashboard/events${query()}`);
+        if (params.get("glance") !== "off") {
+            es.addEventListener("glance", (ev) => { try { showGlance(JSON.parse(ev.data)); } catch (_) { /* skip */ } });
+        }
+        es.addEventListener("live", () => {
+            for (const [id, m] of mounted) if (m.w.widget === "live") refreshOne(id);
+        });
+    }
+
+    reload().then(() => { if (!grid.hidden) listen(); });
     setInterval(() => { if (!document.hidden) reload(); }, LAYOUT_MS);
     document.addEventListener("visibilitychange", () => { if (!document.hidden) reload(); });
 })();

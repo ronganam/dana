@@ -424,7 +424,7 @@ async def test_approvals_telegram():
                             chat=types.Chat(id=-500, type="group"))
     started = []
 
-    def fake_resume(user, session_id, action, device=""):
+    def fake_resume(user, session_id, action, device="", follow_up=True):
         started.append((user.id, session_id, action, users.current_id()))
         done = asyncio.get_running_loop().create_future()
         done.set_result(("Sent.", []))

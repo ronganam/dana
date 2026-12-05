@@ -150,7 +150,12 @@ async def whatsapp_message(user: User, data: Dict[str, Any]) -> None:
     await notification_whatsapp.on_message(user, data)
 
 
-@addon.channel("push")
+def has_phone(user: User) -> bool:
+    """Whether ``user`` has a phone registered for push (the push channel can reach them)."""
+    return bool(push.devices(user))
+
+
+@addon.channel("push", reaches=has_phone)
 async def push_channel(user: User, message: Message) -> bool:
     """A message with a ``kind`` goes to ``user``'s phone as that push event
     (``replace``: earlier events of the kind are superseded, e.g. core's ``live``)."""

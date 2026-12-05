@@ -98,4 +98,32 @@ Each activity: `id`, `addon`, `source` (the add-on's title), `rev` (one more for
 
 - **Phone** (`android/docs/notifications.md`): an Android 16 Live Update per activity, from the `live` push.
 - **Web** (`static/app-live.js`, its pure part `static/app-live-core.js`, `tests/test_web_live.mjs`; `docs/web-design.md`, "Now"): the **Live** strip on top of Now, one compact card per activity: the Lucide icon on its tone's tint, the title, text and context, the chip, the timer ticking every second in the browser ("Departs in 7:42", "1 h 05", "Elapsed 28:14"; `aria-live="off"` with the absolute time for screen readers), the bar (segments in their tones, faint until reached when styled by progress, the points, the tracker icon at the value) and the actions (Earlier / Next switch the shown choice at once, then `select`; a server action is the pill, `act`; Stop, `DELETE`). A tap on the card follows `open` (a `/path` is that screen in the shell, https a new tab). An ended one with a final shows muted with "Done" and a × until it leaves the list. A card is redrawn when its `rev`, `started_at`, the shown choice or a pending action changes (`signature`). `GET /api/live` when Now opens, every 20 s while Now is on screen and the tab visible, and when the window comes back (the push is for the phone only); hidden when there is none.
+- **Room screens** (docs/dashboard.md): the essentials add-on's **Live** widget shows the same list with its actions and Stop; a live change tells the owner's open dashboards to read it again (`GET /api/dashboard/events`, `live`).
 - **Omarchy** (`extensions/omarchy/README.md`): the bar's glyph becomes the soonest running activity's icon with its countdown (else its count-up, else its chip); the Now panel lists them with Earlier / Next / the server actions / Stop. It polls `GET /api/live` with Now, and every 20 s while one is running.
+
+## Follow-up push
+
+Dana's answer reaches the user when nobody was looking: when a run ends and no client stream got its end, the server pushes one `dana_reply` message (`core/followup.py`), a conversation-style notification on the phone and in the browser (web push, docs/access.md, "Delivery channels").
+
+**When.** A run counts as delivered when a client follows it to its end: the SSE relay (`GET /api/sessions/{id}/stream`, the chat) and the voice WebSocket hold it (`Run.attach`, `core/runs.py`); a run that ended while one was attached is `delivered`. Otherwise, `GRACE` (3 s) after the end (a client that reconnects at once still gets it), the push goes out, unless the user already sent something new in that session (the new run reports instead). It covers an answer, an approval or a pick Dana waits for (`pending_approval` / `awaiting_selection`), the step limit, and an error; a cancelled run, an empty answer and runs started with `follow_up=False` send nothing: Telegram (it answers in its own chat) and a watch's run (its live activity shows it, so it never alerts twice).
+
+**The message** (`tests/fixtures/reply_push_web.json`):
+
+```
+{"kind": "answer" | "approval" | "selection" | "steps" | "error",
+ "run_id", "session_id", "session_title", "message_id" (the thread message it is: "msg_assistant_<seq>", an approval's "msg_tool_<seq>_<call id>"),
+ "title" ("Dana", or the approval's question), "text" (≤ 400 characters, Markdown marks dropped), "asked" (the user's message it answers),
+ "call_id" + "card" (approval: core/approval_text.describe), "options" + "multiple" (selection),
+ "actions": ["reply", "approve", "deny", "select"], "action_token", "token_expires_at", "open": "/chat/<session id>", "created_at"}
+```
+
+On the phone it is the event `dana_reply` (`addons/phone/push.py`, TTL 12 h); in a browser, a notification with Approve / Deny buttons for an approval (`static/sw.js`); on the owner's room screens a glance when they chose answers there (docs/dashboard.md).
+
+**Answering from the notification.** Both routes accept the device's credentials or, for 12 h (`TOKEN_HOURS`), the push's `action_token` alone (only its SHA-256 is stored, table `push_actions`; core/auth.py `ACTION_TOKEN_PATHS`):
+
+| Route | Answer |
+|---|---|
+| `POST /api/followup/reply {token? \| session_id?, text, device?, input?, surface?}` | `{ok, session_id, run_id}`: `text` continues the session as the user's message (`input: "voice"` marks it spoken; `surface`, such as `car`, is logged) |
+| `POST /api/followup/answer {token? \| session_id + call_id?, action: approve \| deny \| select, selection?}` | `{ok, session_id, run_id}`: resumes the waiting call; an approve / deny uses the token up |
+
+Errors: 400 `invalid` (no text, an unknown action, one that doesn't fit what waits), 401 (no credentials and no valid token), 404 `not_found` (no session), 409 `gone` (that call was answered elsewhere, or a used token) or `session_busy`. The Now approval card's Approve / Deny run the same answer (docs/now.md). Tests: `test_followup.py`.

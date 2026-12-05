@@ -82,7 +82,7 @@ Order of `items` (each group capped): approval (1, sessions waiting ≤ 48 h, th
 
 | kind | primary | secondary | blocks |
 |---|---|---|---|
-| `approval` | `open` (client) "Review" / "Pick" | — | `title` says the action in words ("Send a WhatsApp message to גל", "Delete the reminder “…”", "Invite noa@… to “Dinner”"); `text` block = the content (label "Message" / "Caption" / "New text" / "Description"), `facts` "Details" = other "Label: value" lines; or `facts` Options for a pick. Same wording as the Telegram Approve message (`core/approval_text.py`); an unknown tool gets its name as the title and its arguments as "Label: value". `why` = "You asked: “…”" when the request is known. |
+| `approval` | `open` (client) "Review" / "Pick" | `approve` / `deny` "Approve" / "Deny" with `args.call_id` (the waiting call; not on a pick) | `title` says the action in words ("Send a WhatsApp message to גל", "Delete the reminder “…”", "Invite noa@… to “Dinner”"); `text` block = the content (label "Message" / "Caption" / "New text" / "Description"), `facts` "Details" = other "Label: value" lines; or `facts` Options for a pick. Same wording as the Telegram Approve message (`core/approval_text.py`); an unknown tool gets its name as the title and its arguments as "Label: value". `why` = "You asked: “…”" when the request is known. |
 | `notification` | `reply` (client) when `can_reply`, else `open` (client) | `snooze {minutes: 60}` "In 1 h", `dismiss` | `chat` for chats, else `text` |
 | `suggestion` task | `accept` "Remind me …" with `args.triggers` = proposed | `dismiss` | `lines` (or `text` summary / quote), `choices` key `triggers`: proposed (selected), Tomorrow 09:00, When I get home, When I wake (no proposed trigger → "No reminder" first) |
 | `suggestion` event | `accept` "Add to calendar · Tue 19:00" | `dismiss` | `lines` / `text` |
@@ -150,7 +150,19 @@ Time args, wherever `snooze` / `schedule` take them: `{minutes}`, `{until: ISO}`
 | `review:` | `apply` | `items`: checked refs (omitted = the stored proposals) | `weekly_review.apply` with the unchecked ones disabled | **✗ not undoable** (many changes at once: deletes, completions, new tasks) |
 | `review:` | `skip` / `dismiss` | | `weekly_review.dismiss` | ✓ back to pending |
 | `review:` | `snooze` / `schedule` | time / `slot` | Hides the card | ✓ |
-| `approval:` | any | | `400`: approve in the conversation | — |
+| `approval:` | `approve` / `deny` | `call_id` (the card's; `""` = whatever waits), `device`? | Resumes the session's waiting call (`core/followup.py` `answer`, as the follow-up push's Approve / Deny): `{run_id}` in the result, the outcome reaches the user like any answer (docs/live.md, "Follow-up push"); another call waits / nothing waits 409, the session still working 409; a pick 400 (choose in the thread) | — (it ran) |
+
+## Hidden
+
+A card hidden by `snooze` / `schedule` / `dismiss` / `ignore` keeps what it was: the server remembers the cards it last showed each user (in memory, `core/now_hidden.py` `remember`) and copies the card's `kind`, `title` and `source` into its row. The web Now lists them at the end ("Hidden"), each with **Bring back**; a row hidden before Dana kept them shows "A card you hid". Cards are back by themselves at their time (`until`; hidden for good: `null`).
+
+**Fewer like this** (a card's menu, every kind but `approval`): Now shows one card of that kind at a time (the first in queue order) until it is turned off. It is a row `fewer:<kind>` (reason `fewer`, for good), listed under the hidden cards with **Show all**. Both come with Undo.
+
+- `GET /api/now/hidden` → `{items: [{id, kind, title, source, reason, until, hidden_at}], fewer: [{kind, label, since}]}` (newest first; times local ISO; `tests/fixtures/now_hidden_web.json`).
+- `POST /api/now/hidden/restore {id}` → `{ok, message, undo_id}`: back on Now (404 when it is not hidden: another user's id included).
+- `POST /api/now/fewer {kind, on}` → `{ok, message, undo_id}` (`approval` 400).
+
+Tests: `test_now_hidden.py`.
 
 ## Notifications screen
 
@@ -251,7 +263,7 @@ Settings → Needs attention on the web (`static/attention.js`, `docs/web-design
 
 ## Storage (baseline tables, keyed by user since `m0015_composers_per_user`)
 
-- `now_hidden (user_id, item_id, until, reason, created_at)` — a user's hidden / snoozed / ignored cards (`core/now_hidden.py`).
+- `now_hidden (user_id, item_id, until, reason, created_at, kind, title, source)` — a user's hidden / snoozed / ignored cards and the kinds they see fewer of (`fewer:<kind>`), with what the card was (core migration `m0014_reach`; `core/now_hidden.py`).
 - `connection_reconnects (user_id, addon, part, label, reason, since)` — connections (or parts) whose credentials stopped working (core migration `m0010_reconnects`; `core/addons/store.py`).
 - `system_marks (key, last_at, ok, last_ok_at, last_fail_at, detail)` — signals with no other timestamp (per-user marks have `:<user id>` in the key).
 - `wake_log (user_id, date, at, why)` — one row per user and confirmed wake (the "once a day" record).

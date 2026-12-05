@@ -7,6 +7,11 @@
  * falling back to the last good copy offline. Everything else (the API, live streams, other pages) always
  * goes to the network: nobody's data is kept on the device. A new release's worker takes over at once and
  * deletes the older caches; the page then reloads onto it (app.js).
+ *
+ * Web push (core/webpush.py; turned on in Settings → Notifications, static/notifications.js): a push carries
+ * {kind, title, body, tag, url, actions, data}, shown as a notification. A click focuses an open Dana window (it
+ * gets {type: "dana-open", url, data} to open the chat) or opens `url`; Approve / Deny on an answer Dana waits for
+ * post POST /api/followup/answer with the push's action token, then say how it went.
  */
 const RELEASE = "__DANA_RELEASE__";
 const CACHE_NAME = `dana-${RELEASE}`;
@@ -39,6 +44,7 @@ const SHELL = [
   "/static/app-now.js",
   "/static/app-live-core.js",
   "/static/app-live.js",
+  "/static/notifications.js",
   "/static/app.js",
   "/static/review.js",
   "/static/usage.js",
@@ -119,4 +125,54 @@ self.addEventListener("fetch", (event) => {
         return response;
       })))
   );
+});
+
+self.addEventListener("push", (event) => {
+  let msg = {};
+  try { msg = event.data ? event.data.json() : {}; } catch (_) { msg = { title: "Dana", body: event.data ? event.data.text() : "" }; }
+  const title = msg.title || "Dana";
+  event.waitUntil(self.registration.showNotification(title, {
+    body: msg.body || "",
+    tag: msg.tag || undefined,
+    renotify: Boolean(msg.tag),
+    icon: "/static/icons/icon-192x192.png",
+    badge: "/static/icons/icon-192x192.png",
+    actions: Array.isArray(msg.actions) ? msg.actions.slice(0, 2) : [],
+    data: { url: msg.url || "/", kind: msg.kind || "", ...(msg.data || {}) },
+  }));
+});
+
+async function answer(data, action) {
+  try {
+    const r = await fetch("/api/followup/answer", {
+      method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: data.action_token, session_id: data.session_id, call_id: data.call_id, action }),
+    });
+    const body = await r.json().catch(() => ({}));
+    const text = r.ok ? (action === "approve" ? "Approved. Dana is on it." : "Denied.") : (body.message || "That didn't work.");
+    await self.registration.showNotification("Dana", { body: text, tag: `dana-${data.session_id || "main"}`, icon: "/static/icons/icon-192x192.png" });
+  } catch (_) {
+    await self.registration.showNotification("Dana", { body: "No connection. Open Dana to answer.", icon: "/static/icons/icon-192x192.png" });
+  }
+}
+
+async function openDana(data) {
+  const url = new URL(data.url || "/", self.location.origin).href;
+  const open = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  for (const client of open) {
+    if (new URL(client.url).origin !== self.location.origin) continue;
+    client.postMessage({ type: "dana-open", url: data.url || "/", data });
+    return client.focus();
+  }
+  return self.clients.openWindow(url);
+}
+
+self.addEventListener("notificationclick", (event) => {
+  const data = event.notification.data || {};
+  event.notification.close();
+  if ((event.action === "approve" || event.action === "deny") && data.action_token) {
+    event.waitUntil(answer(data, event.action));
+    return;
+  }
+  event.waitUntil(openDana(data));
 });

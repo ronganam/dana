@@ -2,6 +2,10 @@
 
 - ``GET /api/now`` — the queue, quiet suggestions, notification counts, lede, day slots
 - ``POST /api/now/act {id, action, args?}`` → ``{ok, message, undo_id?, …}``
+- ``GET /api/now/hidden`` → ``{items: [{id, kind, title, source, reason, until, hidden_at}], fewer: [{kind, label,
+  since}]}`` (the caller's hidden cards and the kinds they see fewer of)
+- ``POST /api/now/hidden/restore {id}`` → ``{ok, message, undo_id}`` (404 when it is not hidden)
+- ``POST /api/now/fewer {kind, on}`` → ``{ok, message, undo_id}`` (one card of that kind at a time, or all again)
 - ``GET /api/checks`` → ``{checks: [{key, label, ok, detail, since, ignored_until, title, why, blocks, fix, addon,
   server}]}`` (the caller's checks, their reconnects first: Settings → Needs attention)
 - ``POST /api/checks/{key}/ignore {days?}`` → ``{ok, message, until, undo_id}`` (only for the caller)
@@ -19,7 +23,7 @@ import logging
 
 from aiohttp import web
 
-from core import cards, checks, now, search
+from core import cards, checks, now, now_hidden, search
 from core.auth import request_user
 from core.addons.store import NotConnected
 
@@ -51,6 +55,30 @@ async def now_act_api(request: web.Request) -> web.Response:
         logger.error(f"Now action {data.get('action')} on {data.get('id')} failed: {e}", exc_info=True)
         return web.json_response({"ok": False, "error": f"That didn't work: {e}"}, status=500)
     return web.json_response(result)
+
+
+async def hidden_api(request: web.Request) -> web.Response:
+    """GET /api/now/hidden — the caller's hidden cards and the kinds they see fewer of."""
+    return web.json_response(await asyncio.to_thread(now_hidden.listed, request_user(request)))
+
+
+async def restore_api(request: web.Request) -> web.Response:
+    """POST /api/now/hidden/restore — a hidden card back on Now."""
+    data = await _json(request)
+    try:
+        return web.json_response(now.restore_hidden(request_user(request), str(data.get("id") or "")))
+    except cards.ActError as e:
+        return web.json_response({"ok": False, "error": str(e)}, status=e.status)
+
+
+async def fewer_api(request: web.Request) -> web.Response:
+    """POST /api/now/fewer — fewer cards of a kind (or all of them again)."""
+    data = await _json(request)
+    try:
+        return web.json_response(now.set_fewer(request_user(request), str(data.get("kind") or ""),
+                                               data.get("on", True) is not False))
+    except cards.ActError as e:
+        return web.json_response({"ok": False, "error": str(e)}, status=e.status)
 
 
 async def checks_api(request: web.Request) -> web.Response:
@@ -99,6 +127,9 @@ async def search_api(request: web.Request) -> web.Response:
 def setup(app: web.Application) -> None:
     app.router.add_get("/api/now", now_api)
     app.router.add_post("/api/now/act", now_act_api)
+    app.router.add_get("/api/now/hidden", hidden_api)
+    app.router.add_post("/api/now/hidden/restore", restore_api)
+    app.router.add_post("/api/now/fewer", fewer_api)
     app.router.add_get("/api/checks", checks_api)
     app.router.add_post("/api/checks/{key}/ignore", check_ignore_api)
     app.router.add_post("/api/checks/{key}/fix", check_fix_api)

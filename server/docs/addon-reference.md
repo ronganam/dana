@@ -570,11 +570,14 @@ async def task_created(user: User, data: Dict[str, Any]) -> None:
         store.add_plant(user, name, every_days=3)
 ```
 
-### `@addon.channel(name)`
+### `@addon.channel(name, *, reaches=None)`
 
 `async def f(user, message) -> bool`: a delivery channel of
 `send` for users who have this addon; True when it
-delivered the message (core/notify.py).
+delivered the message (core/notify.py). `reaches`: ``def r(user) ->
+bool`` (plain, quick) saying whether it can reach the user right now
+(a phone registered); without it, whenever the addon is theirs.
+`notify.has_channel` and the web push routing read it.
 
 From [`examples/addons/showcase/hooks.py`](https://github.com/ronganam/dana/blob/master/examples/addons/showcase/hooks.py):
 
