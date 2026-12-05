@@ -85,7 +85,7 @@ Add-ons you can load (call `use_tools` with their names first: their tools are n
 - about (About you) — What Dana remembers about you. Tools: remember_info, recall, forget_info
 - people (People) — The people you talk to and a brief on each. Tools: list_people, get_person, update_person, link_task_to_person
 - phone (Phone) — The Android phone: notifications Inbox, calls and suggestions, push. Tools: list_recent_calls, search_calls, get_call_transcript, list_call_suggestions, accept_call_suggestion, dismiss_call_suggestion, search_notifications, list_notifications, summarize_notifications, dismiss_notifications, snooze_notifications
-- homeassistant (Home Assistant) — Lights, devices and the TV, and which room each one is in. Tools: get_ha_exposed_entities, call_ha_service, control_android_tv
+- homeassistant (Home Assistant) — Lights, devices and the TV, and which room each one is in. Tools: get_ha_exposed_entities, call_ha_service, get_media_players, tv_open, tv_volume, control_android_tv
 - whatsapp (WhatsApp) — Read and send WhatsApp messages, voice notes as text. Tools: find_last_chats, search_whatsapp_contact_or_chat, read_chat_messages, send_whatsapp_message, check_whatsapp_number, send_whatsapp_file, forward_whatsapp_message, edit_whatsapp_message, delete_whatsapp_message, read_whatsapp_file, save_whatsapp_file, get_latest_messages
 - calendar (Google Calendar) — Your events in chat, on the Now screen and in the briefing. Tools: list_calendars, search_calendar, add_event, update_event, delete_event
 - ops (Ops) — Read-only kubectl and Python run on the server (asks first; not a sandbox). Tools: run_kubectl, run_python
