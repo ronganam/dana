@@ -37,8 +37,15 @@ fun short(text: String, max: Int = MAX_LINE): String {
 
 // --- Now ------------------------------------------------------------------------------
 
-/** A Now row in the car. [actions]: what the car offers on it (at most 2: a MessageTemplate's limit). */
-data class NowRow(val id: String, val kind: String, val title: String, val detail: String, val actions: List<NowAction>)
+/** A Now row in the car. [fullDetail] is shown verbatim in detail; [actions] has at most 2 server actions. */
+data class NowRow(
+    val id: String,
+    val kind: String,
+    val title: String,
+    val detail: String,
+    val actions: List<NowAction>,
+    val fullDetail: String = detail,
+)
 
 object CarNow {
     /** How many things need the user (the Home tile's count; 0 shows none). */
@@ -48,23 +55,36 @@ object CarNow {
     fun rows(p: NowPayload, max: Int = MAX_ROWS): List<NowRow> =
         p.items.sortedBy { if (it.kind == "approval") 0 else 1 }.take(max).map { row(it) }
 
-    fun row(item: NowItem): NowRow = NowRow(item.id, item.kind, short(item.title), short(detail(item)), actions(item))
+    fun row(item: NowItem): NowRow {
+        val full = detail(item)
+        return NowRow(item.id, item.kind, short(item.title), short(full), actions(item, full), full)
+    }
 
-    /** The line under the title: an approval's facts ("Text: on my way"), else Now's why. */
+    /** The line under the title: an approval's facts + text body, else Now's why. */
     fun detail(item: NowItem): String {
         if (item.kind == "approval") {
-            val facts = item.blocks.filterIsInstance<NowBlock.Facts>().flatMap { it.items }
-            if (facts.isNotEmpty()) return facts.joinToString(" · ")
+            val parts = mutableListOf<String>()
+            item.blocks.forEach { block ->
+                when (block) {
+                    is NowBlock.Facts -> parts += block.items.map { it.trim() }.filter { it.isNotEmpty() }
+                    is NowBlock.Text -> block.text.trim().takeIf { it.isNotEmpty() }?.let { parts += it }
+                    else -> Unit
+                }
+            }
+            if (parts.isNotEmpty()) return parts.joinToString(" · ")
         }
         return item.why
     }
 
-    /** Approve / Deny for an approval; else the primary and one more server action (the phone's own `client` actions can't run here). */
-    fun actions(item: NowItem): List<NowAction> {
+    /** Approve / Deny for an approval (Deny-only when cut or too long to read verbatim); else up to 2 server actions. */
+    fun actions(item: NowItem, fullDetail: String = detail(item)): List<NowAction> {
         val all = listOfNotNull(item.primary) + item.secondary
         val server = all.filter { !it.client && it.action !in CAR_SKIPS }
         if (item.kind == "approval") {
-            return listOfNotNull(server.firstOrNull { it.action == "approve" }, server.firstOrNull { it.action == "deny" })
+            val cut = fullDetail.length > CarLive.MAX_COMMAND ||
+                item.blocks.any { it is NowBlock.Text && it.text.trimEnd().endsWith("…") }
+            val approve = if (cut) null else server.firstOrNull { it.action == "approve" }
+            return listOfNotNull(approve, server.firstOrNull { it.action == "deny" })
         }
         return server.distinctBy { it.action }.take(2)
     }

@@ -77,6 +77,24 @@ class CarModelsTest {
             ),
             blocks = listOf(NowBlock.Facts("Details", listOf("To: Noa", "Text: on my way"))),
         )
+        val longApproval = nowItem(
+            id = "a2",
+            kind = "approval",
+            title = "Send long email",
+            primary = NowAction("approve", "Approve", JsonObject(emptyMap()), client = false),
+            secondary = listOf(NowAction("deny", "Deny", JsonObject(emptyMap()), client = false)),
+            blocks = listOf(NowBlock.Text("Body", "x".repeat(CarLive.MAX_COMMAND + 10))),
+        )
+        assertEquals(listOf("deny"), CarNow.row(longApproval).actions.map { it.action })
+        val textApproval = nowItem(
+            id = "a3",
+            kind = "approval",
+            title = "Send WhatsApp",
+            primary = NowAction("approve", "Approve", JsonObject(emptyMap()), client = false),
+            secondary = listOf(NowAction("deny", "Deny", JsonObject(emptyMap()), client = false)),
+            blocks = listOf(NowBlock.Facts("To", listOf("To: Gal")), NowBlock.Text("Message", "See you at 8")),
+        )
+        assertTrue(CarNow.row(textApproval).fullDetail.contains("See you at 8"))
         val suggestion = nowItem(
             id = "s1",
             kind = "suggestion",

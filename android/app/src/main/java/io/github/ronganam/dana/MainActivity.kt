@@ -38,6 +38,7 @@ const val EXTRA_OPEN_INBOX = "io.github.ronganam.dana.OPEN_INBOX"
 class MainActivity : ComponentActivity() {
     private companion object {
         const val EXTRA_SHARE_HANDLED = "io.github.ronganam.dana.SHARE_HANDLED"
+        val SAFE_SESSION_ID = Regex("[A-Za-z0-9_-]{1,128}")
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -117,7 +118,9 @@ class MainActivity : ComponentActivity() {
         val vm = ViewModelProvider(this)[MainViewModel::class.java]
         if (intent.action == Intent.ACTION_VIEW && intent.data?.scheme == "dana" && intent.data?.host == "thread") {
             // From the watch ("Open on phone"): dana://thread[/<session id>], the shared thread by default.
-            vm.showConversation(intent.data?.pathSegments?.firstOrNull()?.takeIf { it.isNotBlank() } ?: "main")
+            val raw = intent.data?.pathSegments?.firstOrNull()
+            val safeId = raw?.takeIf { SAFE_SESSION_ID.matches(it) } ?: "main"
+            vm.showConversation(safeId)
             vm.navigateTo("chat")
             intent.data = null
             return
