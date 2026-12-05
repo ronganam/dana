@@ -5,9 +5,14 @@ message (no images, no on-screen item, no shared phone screen, at most ``MAX_WOR
 exactly one successful call of a tool declared with ``@addon.tool(shortcut=...)``,
 optionally preceded by ``@addon.tool(shortcut_prep=True)`` lookups,
 and a short final reply, counts one outcome for the pair
-*normalised phrase → tool + exact arguments*. After ``LEARN_AFTER`` (3)
-identical outcomes in a row the phrase is **active**. A different outcome for
-the same phrase resets it (the new outcome starts again at 1).
+*normalised phrase → tool + arguments* (each phrase keeps its own count,
+``streak``). The same command is rarely worded the same way twice, so what is
+counted is the **outcome**: the tool and its arguments, normalised
+(:func:`normalize_args`: strings trimmed, empty values dropped, keys sorted),
+across every wording. Once ``LEARN_AFTER`` (3) turns of one user reached the
+same outcome, its ``MAX_PHRASINGS`` (5) most recent wordings are **active**.
+A different outcome for a phrase moves that phrase to the new outcome (its own
+count starts again at 1); a turn that did something else clears it.
 
 **Use** (:func:`match`, from ``core.session_runner.start_agent_task``): a new
 text message whose normalised phrase is active, in a session with no pending
@@ -35,6 +40,7 @@ from core.users import User
 logger = logging.getLogger(__name__)
 
 LEARN_AFTER = 3
+MAX_PHRASINGS = 5
 MAX_WORDS = 8
 MAX_REPLY_CHARS = 120
 _LLM_ERROR_PREFIX = "Sorry, I encountered an error communicating with the AI model"
@@ -126,13 +132,59 @@ def outcome_of(entries: Sequence[Dict[str, Any]], final_text: str) -> Optional[D
     return {"tool": main["name"], "args": main["args"], "reply": reply}
 
 
+def normalize_args(value: Any) -> Any:
+    """Tool arguments as one outcome: strings trimmed, empty values (None, "", {}, [])
+    dropped, recursively (keys are sorted when serialised by :func:`_args_key`)."""
+    if isinstance(value, dict):
+        out = {k: normalize_args(v) for k, v in value.items()}
+        return {k: v for k, v in out.items() if v not in (None, "", {}, [])}
+    if isinstance(value, list):
+        return [normalize_args(v) for v in value]
+    return value.strip() if isinstance(value, str) else value
+
+
 def _args_key(args: Dict[str, Any]) -> str:
-    return json.dumps(args or {}, sort_keys=True, ensure_ascii=False)
+    return json.dumps(normalize_args(args or {}), sort_keys=True, ensure_ascii=False)
+
+
+def _activate_outcome(conn: Any, user_id: str, tool: str, args: str, now: float) -> List[str]:
+    """When ``user_id``'s phrases reached ``tool`` + ``args`` ``LEARN_AFTER`` times in all, make
+    the outcome's ``MAX_PHRASINGS`` most recent phrases active (each keeps its own reply, in
+    the language it was asked in). Returns the ids that became active now."""
+    rows = [r for r in conn.execute("SELECT id, streak, active, args FROM shortcuts WHERE user_id = ? AND tool = ? "
+                                    "AND streak > 0 ORDER BY updated_at DESC", (user_id, tool)).fetchall()
+            if _args_key(_loads(r["args"])) == args]
+    if sum(r["streak"] for r in rows) < LEARN_AFTER:
+        return []
+    newly = []
+    for r in rows[:MAX_PHRASINGS]:
+        # scoped: the user's rows (query above)
+        conn.execute("UPDATE shortcuts SET active = 1, learned_at = COALESCE(learned_at, ?) WHERE id = ?",
+                     (now, r["id"]))
+        if not r["active"]:
+            newly.append(r["id"])
+    return newly
+
+
+def _loads(raw: Any) -> Dict[str, Any]:
+    try:
+        value = json.loads(raw or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _outcome_total(conn: Any, user_id: str, tool: str, args: Dict[str, Any]) -> int:
+    """How many turns of ``user_id`` reached ``tool`` + ``args`` (normalised), over every wording."""
+    key = _args_key(args)
+    return sum(r["streak"] for r in conn.execute("SELECT streak, args FROM shortcuts WHERE user_id = ? AND tool = ?",
+                                                  (user_id, tool)).fetchall() if _args_key(_loads(r["args"])) == key)
 
 
 def learn(user: User, user_text: str, entries: Sequence[Dict[str, Any]], final_text: str) -> Optional[str]:
     """Count one finished turn of ``user``. Returns what happened (for logs/tests):
-    ``counted`` / ``activated`` / ``reset`` / ``cleared`` / None (ignored)."""
+    ``counted`` / ``activated`` (this phrase became active) / ``reset`` (it moved
+    to another outcome) / ``cleared`` / None (ignored)."""
     if not enabled() or not is_short(user_text):
         return None
     if (final_text or "").startswith(_LLM_ERROR_PREFIX):
@@ -154,34 +206,33 @@ def learn(user: User, user_text: str, entries: Sequence[Dict[str, Any]], final_t
             logger.info(f"Shortcut '{row['phrase']}' cleared: the phrase did something else this time")
             return "cleared"
         args = _args_key(outcome["args"])
+        stored = json.dumps(outcome["args"] or {}, sort_keys=True, ensure_ascii=False)
         if row is None:
+            happened = "counted"
+            phrase_id = uuid.uuid4().hex[:12]
             conn.execute(
                 "INSERT INTO shortcuts (id, user_id, phrase_norm, phrase, tool, args, reply, streak, active, created_at, "
                 "updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?)",
-                (uuid.uuid4().hex[:12], user_id, norm, user_text.strip(), outcome["tool"], args, outcome["reply"],
-                 now, now))
-            conn.commit()
-            return "counted"
-        if row["tool"] == outcome["tool"] and row["args"] == args:
-            streak = row["streak"] + 1
-            activate = streak >= LEARN_AFTER and not row["active"]
+                (phrase_id, user_id, norm, user_text.strip(), outcome["tool"], stored, outcome["reply"], now, now))
+        elif row["tool"] == outcome["tool"] and _args_key(_loads(row["args"])) == args:
+            happened, phrase_id = "counted", row["id"]
             conn.execute(
                 # scoped: the user's row (query above)
-                "UPDATE shortcuts SET streak = ?, active = ?, reply = ?, phrase = ?, updated_at = ?, "
-                "learned_at = CASE WHEN ? THEN ? ELSE learned_at END WHERE id = ?",
-                (streak, 1 if streak >= LEARN_AFTER else 0, outcome["reply"], user_text.strip(), now,
-                 1 if activate else 0, now, row["id"]))
-            conn.commit()
-            if activate:
-                logger.info(f"Shortcut learned: '{user_text.strip()}' → {outcome['tool']} {args}")
-            return "activated" if activate else "counted"
-        conn.execute(
-            # scoped: the user's row (query above)
-            "UPDATE shortcuts SET tool = ?, args = ?, reply = ?, streak = 1, active = 0, phrase = ?, updated_at = ? "
-            "WHERE id = ?", (outcome["tool"], args, outcome["reply"], user_text.strip(), now, row["id"]))
+                "UPDATE shortcuts SET streak = streak + 1, reply = ?, phrase = ?, args = ?, updated_at = ? WHERE id = ?",
+                (outcome["reply"], user_text.strip(), stored, now, row["id"]))
+        else:
+            happened, phrase_id = "reset", row["id"]
+            conn.execute(
+                # scoped: the user's row (query above)
+                "UPDATE shortcuts SET tool = ?, args = ?, reply = ?, streak = 1, active = 0, phrase = ?, updated_at = ?, "
+                "learned_at = NULL WHERE id = ?",
+                (outcome["tool"], stored, outcome["reply"], user_text.strip(), now, row["id"]))
+            logger.info(f"Shortcut '{user_text.strip()}' reset: a different outcome this time")
+        newly = _activate_outcome(conn, user_id, outcome["tool"], args, now)
         conn.commit()
-        logger.info(f"Shortcut '{user_text.strip()}' reset: a different outcome this time")
-        return "reset"
+    if newly:
+        logger.info(f"Shortcut learned: {len(newly)} phrasing(s) → {outcome['tool']} {args}")
+    return "activated" if phrase_id in newly else happened
 
 
 # --- Use -------------------------------------------------------------------------
@@ -244,19 +295,24 @@ def describe(tool: str, args: Dict[str, Any], user: Optional[User]) -> str:
 
 
 def list_all(user_id: str) -> List[Dict[str, Any]]:
-    """The user's learned phrases (active first)."""
+    """The user's learned phrases (active first); ``seen`` counts the turns that
+    reached the phrase's outcome under any wording."""
     with get_db_connection() as conn:
         rows = conn.execute("SELECT * FROM shortcuts WHERE user_id = ? ORDER BY active DESC, uses DESC, updated_at DESC",
                             (user_id,)).fetchall()
     out = []
     user = users.get(user_id)
+    with get_db_connection() as conn:
+        totals = {r["id"]: _outcome_total(conn, user_id, r["tool"], _loads(r["args"])) if r["streak"] else 0
+                  for r in rows}
     for r in rows:
         sc = _row_to_shortcut(r)
         out.append({
             "id": sc["id"], "phrase": sc["phrase"], "does": describe(sc["tool"], sc["args"], user),
             "tool": sc["tool"], "args": sc["args"], "reply": sc["reply"],
             "active": sc["active"], "times_used": sc["uses"], "last_used": sc["last_used"],
-            "seen": sc["streak"], "learn_after": LEARN_AFTER, "learned_at": sc["learned_at"],
+            # seen: the turns that reached this phrase's outcome, over every wording
+            "seen": totals[sc["id"]], "learn_after": LEARN_AFTER, "learned_at": sc["learned_at"],
         })
     return out
 

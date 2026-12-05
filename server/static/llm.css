@@ -4,3 +4,5 @@
 .llm-form .btn-primary { align-self: flex-start; }
 .llm-error { color: var(--rose-text); background: var(--rose-tint); border-radius: var(--radius-md); padding: 8px 12px; font-size: 13.5px; }
 .llm-error:empty { display: none; }
+.llm-tools { display: flex; flex-direction: column; gap: 8px; margin-top: 18px; }
+.llm-tools:empty { display: none; }

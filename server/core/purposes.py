@@ -14,12 +14,19 @@ triage, briefs and briefings, the About learner, money categories,
 summaries…) or **user-started** (chat, voice, anything a person asked for).
 The monthly budget (core/budget.py) pauses only background purposes;
 an addon marks one with ``LlmJob("fast", "Label", background=True)``.
+
+A purpose may set how hard the model thinks (``effort``: ``low`` /
+``medium`` / ``high``; ``LlmJob("fast", effort="medium")``). Left unset, a
+background purpose thinks at ``low`` and a user-started one at its job's or
+model's default (core/llm.py :func:`~core.llm.effort_for`; ``EFFORT_<PURPOSE>``
+in env overrides it).
 """
 
 from dataclasses import dataclass
 from typing import Dict, Optional
 
 PROFILES = ("fast", "balanced", "deep")
+EFFORTS = ("low", "medium", "high")
 
 
 class UnknownPurpose(ValueError):
@@ -33,11 +40,13 @@ class Purpose:
     label: str
     addon: str = "core"
     background: bool = False
+    effort: str = ""
 
 
 # Core's own purposes: name → (default profile, label, background).
 CORE: Dict[str, tuple] = {
     "chat": ("balanced", "Chat with Dana", False),
+    "chat_escalated": ("balanced", "Chat, handed to the stronger model (Auto)", False),
     "voice_reply": ("balanced", "Voice chat replies", False),
     "realtime_voice": ("balanced", "Live voice conversation", False),
     "voice_transcript": ("fast", "Voice note transcripts", False),
@@ -52,19 +61,24 @@ _purposes: Dict[str, Purpose] = {name: Purpose(name, profile, label, background=
                                  for name, (profile, label, background) in CORE.items()}
 
 
-def register(name: str, profile: str, label: str = "", *, addon: str, background: bool = False) -> Purpose:
+def register(name: str, profile: str, label: str = "", *, addon: str, background: bool = False,
+             effort: str = "") -> Purpose:
     """Declare ``addon``'s purpose ``name`` with its default ``profile``
-    (``background``: the monthly budget may pause it).
+    (``background``: the monthly budget may pause it; ``effort``: how hard
+    the model thinks, "" for the default).
 
     Raises:
-        ValueError: an unknown profile, or ``name`` already belongs to core or another addon.
+        ValueError: an unknown profile or effort, or ``name`` already belongs to core or another addon.
     """
     if profile not in PROFILES:
         raise ValueError(f"{addon}: LLM purpose {name!r} has unknown profile {profile!r} (one of {PROFILES})")
+    if effort and effort not in EFFORTS:
+        raise ValueError(f"{addon}: LLM purpose {name!r} has unknown effort {effort!r} (one of {EFFORTS})")
     existing = _purposes.get(name)
     if existing is not None and existing.addon != addon:
         raise ValueError(f"{addon}: LLM purpose {name!r} already belongs to {existing.addon}")
-    p = _purposes[name] = Purpose(name, profile, label or name.replace("_", " ").capitalize(), addon, background)
+    p = _purposes[name] = Purpose(name, profile, label or name.replace("_", " ").capitalize(), addon, background,
+                                  effort)
     return p
 
 

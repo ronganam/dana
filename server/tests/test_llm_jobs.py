@@ -37,19 +37,39 @@ check("env: search falls back to MODEL", llm.model("search") == "anthropic/claud
 for var in ("BACKGROUND_MODEL", "CALL_ANALYSIS_MODEL", "MODEL"):
     del os.environ[var]
 
-# Claude shaping.
-helper = llm.claude_kwargs(llm.SONNET, "chat", {"temperature": 0.0, "max_tokens": 5})
+# Effort per job and purpose (thinking_kwargs / effort_for).
+helper = llm.thinking_kwargs(llm.SONNET, llm.effort_for("task_emoji_x", "chat"), {"temperature": 0.0, "max_tokens": 5})
 check("claude: chat helpers think at low effort", helper.get("output_config") == {"effort": "low"}, str(helper))
 check("claude: a tiny max_tokens leaves room for thinking", helper["max_tokens"] >= 1024, str(helper))
-check("claude: a job without a set effort keeps the model's default",
-      "output_config" not in llm.claude_kwargs(llm.HAIKU, "notifications", {}))
-check("claude: search thinks at medium", llm.claude_kwargs(llm.SONNET, "search", {}).get("output_config") == {"effort": "medium"})
-mine = llm.claude_kwargs(llm.SONNET, "chat", {"output_config": {"effort": "high"}})
+check("effort: a user-started purpose without one keeps the model's default",
+      llm.effort_for("voice_summary") == "" and "output_config" not in llm.thinking_kwargs(llm.HAIKU, "", {}))
+check("effort: search thinks at medium", llm.effort_for("chat", "search") == "medium"
+      and llm.thinking_kwargs(llm.SONNET, "medium", {}).get("output_config") == {"effort": "medium"})
+check("effort: background purposes think at low", llm.effort_for("wake_briefing") == "low"
+      and llm.effort_for("weekly_review", "briefs") == "low")
+check("effort: chat and search unchanged", llm.effort_for("chat", "chat") == "low" and llm.effort_for("", "search") == "medium")
+from core import purposes
+purposes.register("test_careful", "fast", "Careful", addon="test_effort", background=True, effort="high")
+check("effort: a purpose's own effort wins over background low", llm.effort_for("test_careful") == "high")
+os.environ["EFFORT_TEST_CAREFUL"] = "medium"
+check("effort: EFFORT_<PURPOSE> in env wins", llm.effort_for("test_careful") == "medium")
+del os.environ["EFFORT_TEST_CAREFUL"]
+try:
+    purposes.register("test_bad", "fast", addon="test_effort", effort="extreme")
+    check("effort: an unknown effort is refused", False)
+except ValueError:
+    check("effort: an unknown effort is refused", True)
+purposes.forget_addon("test_effort")
+mine = llm.thinking_kwargs(llm.SONNET, "low", {"output_config": {"effort": "high"}})
 check("claude: the caller's effort wins", mine["output_config"] == {"effort": "high"}, str(mine))
 check("claude: reasoning_effort is left to LiteLLM",
-      "output_config" not in llm.claude_kwargs(llm.SONNET, "chat", {"reasoning_effort": "high"}))
+      "output_config" not in llm.thinking_kwargs(llm.SONNET, "low", {"reasoning_effort": "high"}))
 plain = {"temperature": 0.0, "max_tokens": 5}
-check("other providers: kwargs untouched", llm.claude_kwargs("gemini/gemini-3.1-flash-lite", "chat", plain) == plain)
+check("gemini / ollama: kwargs untouched", llm.thinking_kwargs("gemini/gemini-3.1-flash-lite", "low", plain) == plain
+      and llm.thinking_kwargs("ollama/llama3.2", "low", plain) == plain)
+o = llm.thinking_kwargs("openai/o4-mini", "low", plain)
+check("openai reasoning models: reasoning_effort", o.get("reasoning_effort") == "low" and o["max_tokens"] == 5, str(o))
+check("openai non-reasoning models: untouched", llm.thinking_kwargs("openai/gpt-4o", "low", plain) == plain)
 
 # Telegram / trigger runs (the server profile) think at medium on Claude.
 server = AgentOrchestrator(model=llm.SONNET)._profile(None).completion_kwargs()
@@ -62,6 +82,11 @@ tools = [{"type": "function", "function": {"name": "a"}}, {"type": "function", "
 marked = llm.cacheable_tools(tools, llm.HAIKU)
 check("cache: Claude's last tool is a breakpoint", marked[-1].get("cache_control") == {"type": "ephemeral"} and "cache_control" not in marked[0])
 check("cache: other providers untouched", llm.cacheable_tools(tools, "gemini/x") is tools)
+three = [*tools, {"type": "function", "function": {"name": "c"}}]
+mid = llm.cacheable_tools(three, llm.HAIKU, prefix=2)
+check("cache: the breakpoint closes the stable prefix (loaded tools after it)",
+      [("cache_control" in t) for t in mid] == [False, True, False] and len(mid) == 3)
+check("cache: an empty prefix marks nothing", llm.cacheable_tools(three, llm.HAIKU, prefix=0) is three)
 
 passed = sum(results)
 print(f"\n{passed}/{len(results)} checks passed")

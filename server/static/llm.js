@@ -4,6 +4,7 @@
  *   GET /api/llm   {provider, providers: [{id, label, key_env, models, key_url, experimental, local}],
  *                   key: {set, from_env, last4}, base_url, model, models}
  *   PUT /api/llm   {provider, key?, base_url?, model?}: tested on the spot, then stored (the key encrypted)
+ *   GET / PUT /api/llm/tools {mode: "auto" | "all", from_env}: which tools each chat call gets (Settings only)
  *
  * The key is never shown again: only "set" and its last four characters. Server side: core/llm_api.py,
  * core/llm_provider.py, server/docs/configuration.md ("Models").
@@ -109,6 +110,25 @@
   }
   G.DanaModelPicker = { mount };
 
+  /** The tools each chat call gets (server/docs/usage.md, "Where the tokens go"): as needed, or every tool. */
+  async function mountTools(el) {
+    let state;
+    try { state = await api("GET", "/api/llm/tools"); } catch (_) { return; }
+    const draw = () => {
+      el.innerHTML = `
+        <label class="settings-label">Tools sent with each message</label>
+        <div class="segmented-control" role="radiogroup" aria-label="Tools sent with each message">${[["auto", "As needed"], ["all", "Every tool"]].map(([id, label]) => `
+          <button type="button" class="segmented-btn${state.mode === id ? " active" : ""}" role="radio" aria-checked="${state.mode === id}" data-mode="${id}"${state.from_env ? " disabled" : ""}>${label}</button>`).join("")}</div>
+        <span class="profile-hint">${state.from_env ? "Set on the server (AGENT_TOOLS)."
+          : "As needed: your most-used tools, the rest loaded when a request needs them. Every tool costs more per message."}</span>`;
+      el.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", async () => {
+        if (b.dataset.mode === state.mode) return;
+        try { state = await api("PUT", "/api/llm/tools", { mode: b.dataset.mode }); draw(); } catch (_) { /* unchanged */ }
+      }));
+    };
+    draw();
+  }
+
   const card = document.getElementById("llm-card");
   if (!card) return;
   card.classList.add("hidden");
@@ -116,5 +136,7 @@
     if (!me || !(me.capabilities || []).includes("manage_server")) return;
     card.classList.remove("hidden");
     mount(document.getElementById("llm-box"));
+    const tools = document.getElementById("llm-tools-box");
+    if (tools) mountTools(tools);
   }).catch(() => {});
 })();

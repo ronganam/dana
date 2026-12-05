@@ -1,4 +1,5 @@
 import asyncio
+import contextvars
 import json
 import logging
 import time
@@ -7,7 +8,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 import litellm
 from core.runs import emit, add_undos
-from core.models import ModelProfile, resolve_profile
+from core.models import ModelProfile, escalation, resolve_profile
 from core import clock, llm, undo, usage, user_locale, user_profile, users
 from core.text import carries_untrusted, framed_here, untrusted
 from core.users import User
@@ -39,6 +40,34 @@ UNTRUSTED_CONTEXT = "untrusted_context"
 
 # Attempts per LLM call when the stream breaks before completing.
 LLM_STREAM_ATTEMPTS = 3
+
+# ``untrusted_content`` of a turn handed over (Auto) after a tool of it read text others wrote.
+UNTRUSTED_RESULT = "untrusted_result"
+
+# --- Auto (core/models.py AUTO): a turn on the fast model hands over to a stronger one ---
+# The tool only the fast stage of an Auto turn gets; calling it hands the turn over.
+ESCALATE_TOOL = "escalate"
+ESCALATE_SCHEMA: Dict[str, Any] = {"type": "function", "function": {
+    "name": ESCALATE_TOOL,
+    "description": ("Hand this request to a stronger model, which continues it from here. Call it alone, before "
+                    "anything else, when the request needs planning, several steps, careful judgment, research "
+                    "or a long answer, or when you are unsure how to do it. Never for a quick command, question "
+                    "or lookup you can do now."),
+    "parameters": {"type": "object", "properties": {
+        "reason": {"type": "string", "description": "A few words on why."}}, "required": []},
+}}
+# The fast stage hands over before its step after this many steps.
+AUTO_FAST_STEPS = 4
+# A request longer than this (characters), or with an image or a file, starts on the stronger model.
+AUTO_LONG_CHARS = 300
+# The user message the stronger model continues from (the turn so far summarised above it).
+HANDOVER_NOTE = ("[Dana: a faster model started this request and handed it to you; what it did is above. "
+                 "Continue from there and do not repeat a change it already made.]")
+# Characters of each tool result kept in the hand-over summary.
+HANDOVER_RESULT_CHARS = 2_000
+
+# How the current run's turn was routed (Auto), for the session's debug info.
+_route: contextvars.ContextVar[Optional[Dict[str, Any]]] = contextvars.ContextVar("agent_route", default=None)
 
 
 def limit_tool_output(text: str, limit: int = MAX_TOOL_RESULT_CHARS) -> str:
@@ -81,6 +110,22 @@ def money_section(user: Optional[User]) -> str:
     """``user``'s bank accounts and cards as a system-prompt section: the ``money``
     addon's prompt section ("" without a user, without the addon or without accounts)."""
     return registry.prompt_section(user, "money")
+
+
+def tool_catalog_section(user: Optional[User]) -> str:
+    """The addons whose tools a turn of ``user`` loads with ``use_tools``, one line each
+    (name, title, what it is for, its tools; core/addons/registry.py ``loadable_addons``):
+    "" without a user or when every tool is always sent."""
+    if user is None:
+        return ""
+    lines = []
+    for addon, tools in registry.loadable_addons(user):
+        about = f" — {addon.description.rstrip('.')}" if addon.description else ""
+        lines.append(f"- {addon.name} ({addon.title}){about}. Tools: {', '.join(tools)}")
+    if not lines:
+        return ""
+    return (f"\n\nAdd-ons you can load (call `{registry.LOAD_TOOL}` with their names first: their tools are not "
+            "in your tool list until then):\n" + "\n".join(lines))
 
 
 def _listing(items: List[str], conjunction: str) -> str:
@@ -256,12 +301,20 @@ class AgentOrchestrator:
             i += 1
         return history[i:] if i > 0 else history
 
+    @property
+    def route(self) -> Optional[Dict[str, Any]]:
+        """How the current run's last turn was routed: its profile and model, and
+        under ``escalated`` where an Auto turn handed over (``to``, ``model``, ``reason``,
+        ``step``); None outside a run (core/session.py keeps it in the debug info)."""
+        return _route.get()
+
     def _profile(self, model_id: Optional[str]) -> ModelProfile:
         """The profile for a run: a catalog entry the current user's level may
-        use when the client picked one, otherwise this orchestrator's own
-        model (Telegram, triggers)."""
+        use, the one the client picked or else their default (Auto in the
+        built-in catalog); without a user, or when this orchestrator was given
+        its own model and the client picked none, that model."""
         user = users.current()
-        if model_id and user is not None:
+        if user is not None and (model_id or self._model is None):
             return resolve_profile(model_id, user.level)
         # Claude Sonnet's default effort is high: slower than these runs need.
         extra = {"output_config": {"effort": "medium"}} if llm.is_claude(self.model) else {}
@@ -307,7 +360,8 @@ class AgentOrchestrator:
         if base:
             # Stable parts first, the per-turn date/time last, so the prefix
             # stays cacheable across turns.
-            sys_inst = base + home_map_section(user) + about_section(user) + money_section(user)
+            sys_inst = (base + home_map_section(user) + about_section(user) + money_section(user)
+                        + tool_catalog_section(user))
             sys_inst += f"\n\nActive Context:\n- Current Date and Time: {clock.describe_now()}"
             if extra_context:
                 sys_inst += f"\n\n{extra_context}"
@@ -386,17 +440,46 @@ class AgentOrchestrator:
 
     # --- LLM call -----------------------------------------------------------
 
+    @classmethod
+    def _calls(cls, messages: List[Dict[str, Any]]) -> List[Tuple[str, Dict[str, Any]]]:
+        """(name, args) of every tool call in ``messages``, in order."""
+        found = []
+        for m in messages:
+            if m.get("role") == "assistant":
+                for tc in m.get("tool_calls") or []:
+                    if not isinstance(tc, str):
+                        _, name, args = cls._parse_tool_call(tc)
+                        found.append((name, args))
+        return found
+
+    def _turn_tools(self, user: Optional[User], messages: List[Dict[str, Any]], escalate: bool = False,
+                    loaded: Tuple[str, ...] = ()) -> Tuple[List[Dict[str, Any]], int]:
+        """The tool list of one call and the length of its stable prefix
+        (core/addons/registry.py ``turn_tools``): the addons the conversation
+        loaded (``use_tools``, or a tool of theirs called) and ``loaded`` (an
+        Auto hand-over's) on top of the always-on ones; :data:`ESCALATE_SCHEMA`
+        last in an Auto turn's fast stage."""
+        if user is None:
+            return [], 0
+        wanted = (*loaded, *registry.loaded_by(user, self._calls(messages)))
+        schemas, prefix = registry.turn_tools(user, wanted)
+        if escalate:
+            schemas = [*schemas, ESCALATE_SCHEMA]
+        return schemas, prefix
+
     async def _stream_completion(
-        self, messages: List[Dict[str, Any]], profile: ModelProfile, iteration: int
+        self, messages: List[Dict[str, Any]], profile: ModelProfile, iteration: int, purpose: str = "chat",
+        escalate: bool = False, loaded: Tuple[str, ...] = (),
     ) -> Any:
         """One streamed LLM call. Emits reasoning/text deltas and tool-call
         announcements as they arrive and returns the assembled message.
+        ``purpose``: what usage files it under (``chat_escalated`` after an
+        Auto hand-over); ``escalate`` / ``loaded``: see :meth:`_turn_tools`.
 
         A stream that breaks mid-way is retried from scratch; clients are told
         via a ``retry`` event to discard the step's partial output.
         """
-        user = users.current()
-        tools_schemas = registry.tool_schemas(user) if user else []
+        tools_schemas, prefix = self._turn_tools(users.current(), messages, escalate, loaded)
         kwargs: Dict[str, Any] = {
             **profile.completion_kwargs(),
             "messages": messages,
@@ -404,10 +487,10 @@ class AgentOrchestrator:
             # Retries the initial request (rate limits, 5xx). Mid-stream
             # failures are handled by the loop below.
             "num_retries": 2,
-            "litellm_metadata": usage.meta("chat"),
+            "litellm_metadata": usage.meta(purpose),
         }
         if tools_schemas:
-            kwargs["tools"] = llm.cacheable_tools(tools_schemas, profile.model)
+            kwargs["tools"] = llm.cacheable_tools(tools_schemas, profile.model, prefix)
             kwargs["tool_choice"] = "auto"
 
         attempt = 0
@@ -520,6 +603,7 @@ class AgentOrchestrator:
         """Run one tool call that needs no user decision and emit its tool_end
         (with the undo entries it registered)."""
         logger.info(f"Agent executing tool call: '{tool_name}' with args {tool_args}")
+        registry.count_call(users.current(), tool_name)
         started = time.monotonic()
         with undo.collect() as undos:
             try:
@@ -570,19 +654,40 @@ class AgentOrchestrator:
 
         ``untrusted_content`` is this turn's flag (never instance state: one
         orchestrator serves every session); every suspended result carries it
-        back so the resume of the same turn passes it in again."""
+        back so the resume of the same turn passes it in again.
+
+        Auto (a profile with ``escalate_to``): the turn runs on that profile's
+        fast model with :data:`ESCALATE_TOOL`, and hands over to the stronger
+        profile (:meth:`_hand_over`) when the model calls it, a tool fails, the
+        turn reaches :data:`AUTO_FAST_STEPS` steps, or the request is long
+        (:meth:`_starts_hard`). After a hand-over every suspended result names
+        the stronger profile as ``model_id``, so the turn resumes on it."""
         profile = self._profile(model_id)
+        user = users.current()
+        target = escalation(profile, user.level) if user is not None else None
+        purpose, handover_why, loaded = "chat", "", ()
+        _route.set({"profile": profile.id, "model": profile.model})
+        if target is not None and self._starts_hard(messages):
+            handover_why = "a long request"
         while iteration < max_iterations:
             if pending_tool_calls:
                 tool_calls_to_process = pending_tool_calls
                 pending_tool_calls = None
             else:
+                if target is not None and not handover_why and iteration >= AUTO_FAST_STEPS:
+                    handover_why = f"{AUTO_FAST_STEPS} steps"
+                if target is not None and handover_why:
+                    loaded = tuple(registry.loaded_by(user, self._calls(messages))) if user is not None else ()
+                    untrusted_content = self._hand_over(messages, untrusted_content, profile, target, handover_why,
+                                                        iteration)
+                    profile, target, purpose, model_id = target, None, "chat_escalated", target.id
                 iteration += 1
                 logger.info(f"ReAct agent iteration {iteration}/{max_iterations} ({profile.model})")
                 emit({"type": "step_start", "iteration": iteration, "max_iterations": max_iterations})
 
                 try:
-                    response_message = await self._stream_completion(messages, profile, iteration)
+                    response_message = await self._stream_completion(messages, profile, iteration, purpose,
+                                                                     escalate=target is not None, loaded=loaded)
                 except asyncio.CancelledError:
                     raise
                 except litellm.AuthenticationError as e:
@@ -599,6 +704,10 @@ class AgentOrchestrator:
                     new_entries.append({"role": "assistant", "content": error_msg})
                     emit({"type": "error", "message": str(e)})
                     return error_msg, new_entries
+
+                if target is not None and self._asks_to_escalate(response_message, iteration):
+                    handover_why = "the fast model asked"
+                    continue
 
                 model_response_dict = response_message.model_dump(exclude_none=True)
                 # The thinking summary was already streamed; keep it out of the
@@ -662,6 +771,9 @@ class AgentOrchestrator:
                     for tool_message in results:
                         messages.append(tool_message)
                         new_entries.append(tool_message)
+                    if target is not None and not handover_why and any(
+                            str(m["content"]).lstrip().lower().startswith("error") for m in results):
+                        handover_why = "a tool failed"
                     del tool_calls_to_process[:len(batch)]
                     continue
 
@@ -710,6 +822,7 @@ class AgentOrchestrator:
                         "iteration": iteration,
                         "pending_tool_calls": tool_calls_to_process,
                         "untrusted_content": untrusted_content,
+                        "model_id": model_id,
                     }
 
                 # Sends to someone / destroys something (or acts outside Dana
@@ -722,10 +835,10 @@ class AgentOrchestrator:
                     # Asks only because this turn carries the shared phone
                     # screen, a chat context others wrote, or text a tool read
                     # that other people wrote.
-                    if untrusted_content == UNTRUSTED_CONTEXT:
-                        reason = UNTRUSTED_CONTEXT
+                    if isinstance(untrusted_content, str):
+                        reason = untrusted_content  # untrusted_context, or untrusted_result after a hand-over
                     else:
-                        reason = "device_screen" if untrusted_content else "untrusted_result"
+                        reason = "device_screen" if untrusted_content else UNTRUSTED_RESULT
                     approval["reason"] = reason
                 # The card's words (the app's approval card; Telegram and Now use the same).
                 from core import approval_text
@@ -741,6 +854,7 @@ class AgentOrchestrator:
                     "iteration": iteration,
                     "pending_tool_calls": tool_calls_to_process,
                     "untrusted_content": untrusted_content,
+                    "model_id": model_id,
                     "approval_reason": reason,
                 }
 
@@ -753,6 +867,7 @@ class AgentOrchestrator:
             "iteration": iteration,
             "max_iterations": max_iterations,
             "untrusted_content": untrusted_content,
+            "model_id": model_id,
         }
         emit({
             "type": "iterations_exceeded",
@@ -761,6 +876,86 @@ class AgentOrchestrator:
             "summary": self.summarize_state(exhausted),
         })
         return exhausted
+
+    # --- Auto -----------------------------------------------------------------
+
+    @staticmethod
+    def _turn_start(messages: List[Dict[str, Any]]) -> int:
+        """The index of the last user message (the turn's start), -1 when none."""
+        for i in range(len(messages) - 1, -1, -1):
+            if messages[i].get("role") == "user":
+                return i
+        return -1
+
+    @classmethod
+    def _starts_hard(cls, messages: List[Dict[str, Any]]) -> bool:
+        """The turn has not started and its request is long, or carries an image or a file."""
+        start = cls._turn_start(messages)
+        if start < 0 or start != len(messages) - 1:
+            return False
+        content = messages[start].get("content")
+        if isinstance(content, list):
+            if any(isinstance(p, dict) and p.get("type") not in (None, "text") for p in content):
+                return True
+            content = " ".join(str(p.get("text") or "") for p in content if isinstance(p, dict))
+        return len(str(content or "")) > AUTO_LONG_CHARS
+
+    def _asks_to_escalate(self, response_message: Any, iteration: int) -> bool:
+        """The fast model called :data:`ESCALATE_TOOL`: its whole step is dropped (nothing
+        of it runs) and each of its calls ends for the client (the hand-over shown as done)."""
+        calls = [tc if isinstance(tc, dict) else tc.model_dump(exclude_none=True)
+                 for tc in (response_message.tool_calls or [])]
+        parsed = [self._parse_tool_call(tc) for tc in calls]
+        if not any(name == ESCALATE_TOOL for _, name, _ in parsed):
+            return False
+        for tc_id, name, args in parsed:
+            asked = name == ESCALATE_TOOL
+            emit({"type": "tool_start", "id": tc_id, "name": name, "args": args, "iteration": iteration})
+            emit({"type": "tool_end", "id": tc_id, "name": name, "ok": asked, "duration_ms": 0, "undos": [],
+                  "result": "Handed to the stronger model." if asked else "Not run: handed to the stronger model."})
+        return True
+
+    @classmethod
+    def handover_messages(cls, messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """``messages`` with the current turn's steps (after its user message) told
+        in one assistant message, followed by :data:`HANDOVER_NOTE`: the stronger
+        model continues from plain text, never from the fast model's thinking or
+        tool blocks (which only the model that made them may be sent)."""
+        start = cls._turn_start(messages)
+        steps = messages[start + 1:]
+        if start < 0 or not steps:
+            return list(messages)
+        results = {m.get("tool_call_id"): str(m.get("content") or "") for m in steps if m.get("role") == "tool"}
+        lines = []
+        for m in steps:
+            if m.get("role") != "assistant":
+                continue
+            if isinstance(m.get("content"), str) and m["content"].strip():
+                lines.append(f"I said: {m['content'].strip()}")
+            for tc in m.get("tool_calls") or []:
+                if isinstance(tc, str):
+                    continue
+                tc_id, name, args = cls._parse_tool_call(tc)
+                result = results.get(tc_id, "(no result)")
+                if len(result) > HANDOVER_RESULT_CHARS:
+                    result = result[:HANDOVER_RESULT_CHARS] + "… [cut]"
+                lines.append(f"I called {name}({json.dumps(args, ensure_ascii=False)}) → {result}")
+        summary = "What I did so far for this request:\n" + ("\n".join(lines) or "(nothing yet)")
+        return [*messages[:start + 1], {"role": "assistant", "content": summary},
+                {"role": "user", "content": HANDOVER_NOTE}]
+
+    def _hand_over(self, messages: List[Dict[str, Any]], untrusted_content: Union[bool, str],
+                   frm: ModelProfile, to: ModelProfile, why: str, iteration: int) -> Union[bool, str]:
+        """Hand an Auto turn from ``frm`` to ``to``: ``messages`` rewritten in place
+        (:meth:`handover_messages`), the route noted for the debug info. Returns the
+        turn's untrusted flag, :data:`UNTRUSTED_RESULT` when only a tool's result
+        tainted it (the summary would hide that from :meth:`_read_untrusted`)."""
+        tainted = untrusted_content or (UNTRUSTED_RESULT if self._read_untrusted(messages) else False)
+        messages[:] = self.handover_messages(messages)
+        logger.info(f"Auto: handing the turn from {frm.model} to {to.model} after step {iteration} ({why})")
+        _route.set({**(_route.get() or {}), "escalated": {"to": to.id, "model": to.model, "reason": why,
+                                                          "step": iteration}})
+        return tainted
 
     @staticmethod
     def _short_args(args: Any) -> str:

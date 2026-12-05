@@ -96,7 +96,7 @@ ALLOWED = {
     "create_project": "the user's project", "update_project": "the user's project",
     "create_section": "the user's section", "update_section": "the user's section",
     "list_projects": "project titles the user chose",
-    "get_weather": "the weather service's numbers",
+    "get_weather": "the weather service's numbers", "use_tools": "the names of the user's own tools",
     "get_dashboard": "the user's own layout and entity names", "set_dashboard": "a confirmation",
     "send_telegram_message": "a send; asks first",
 }
@@ -202,7 +202,7 @@ orchestrator = agent_mod.AgentOrchestrator(model="fake/model", system_instructio
 SCRIPT: List[Scripted] = []
 
 
-async def scripted(messages, profile, iteration):
+async def scripted(messages, profile, iteration, *_, **__):
     return SCRIPT.pop(0)
 orchestrator._stream_completion = scripted
 

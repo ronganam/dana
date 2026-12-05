@@ -324,3 +324,13 @@ async def set_dashboard(conn: Connection, widgets: List[Dict[str, Any]], device:
     undo.record(f"Changed the dashboard of {d.name}",
                 lambda: dashboard.save(d, conn.user, before.preset, restore), source="set_dashboard")
     return f"Saved: {d.name} now shows " + ", ".join(f"{w['widget']} ({w['size']})" for w in after.widgets) + "."
+
+
+@addon.tool(shortcut_prep=True)
+def use_tools(conn: Connection, addons: List[str]) -> str:
+    """Load the tools of one or more of the user's add-ons (the list "Add-ons you can load" in your instructions) so you can call them. Call it before any tool you were not given; the tools stay loaded while you use them.
+
+    Args:
+        addons: Add-on names from that list, e.g. ["homeassistant"].
+    """
+    return registry.load_addons(conn.user, addons)

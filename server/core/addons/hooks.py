@@ -212,10 +212,13 @@ class LlmJob:
     ``balanced`` / ``deep``), how the Usage screen names it ("" = from the
     purpose's name), and whether it is ``background`` work Dana does on its
     own (the monthly budget pauses it; core/budget.py) rather than something a
-    person asked for."""
+    person asked for, and how hard the model thinks (``effort``: ``low`` /
+    ``medium`` / ``high``; "" = ``low`` for background work, else the
+    model's default; core/purposes.py)."""
     profile: str
     label: str = ""
     background: bool = False
+    effort: str = ""
 
 
 def minutes(n: float) -> datetime.timedelta:
