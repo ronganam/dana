@@ -1,9 +1,18 @@
 """HTTP routes for "About you" (the learner runs as a job: hooks.py).
 
-    GET    /api/about                 → {sections: [{key, label, facts: [...]}], used_chars, max_chars}
+    GET    /api/about                 → {sections: [{key, label, facts: [...]}], used_chars, max_chars, proposed, removed}
     POST   /api/about/facts           {text, section?}   → 201 {ok, fact, undo_id}
     PUT    /api/about/facts/{id}      {text?, section?}  → {ok, fact, undo_id}
     DELETE /api/about/facts/{id}                          → {ok, undo_id}
+    POST   /api/about/facts/{id}/accept  {text?, section?} → {ok, fact, accepted, undo_id}
+    POST   /api/about/facts/{id}/dismiss                  → {ok, undo_id}
+    POST   /api/about/facts/{id}/restore                  → {ok, fact, undo_id}
+    GET    /api/about/recall?q=&section=                  → the recall tool's findings as JSON
+    GET    /api/about/conversations?q=&before=&limit=     → {conversations, before, keep_days, keep_choices}
+    GET    /api/about/conversations/{id}                  → {conversation}
+    DELETE /api/about/conversations/{id}                  → {ok}
+    DELETE /api/about/conversations   {confirm: true}     → {ok, deleted_messages} (the thread and the archive)
+    PUT    /api/about/conversations/keep  {keep}          → {ok, keep_days}
 
 Every route answers for the request's user, who must have ``about``
 connected (else 403 ``not_connected`` from the addon middleware);
@@ -21,10 +30,11 @@ from typing import Any, Dict, Optional
 
 from aiohttp import web
 
-from core import undo
+from core import thread, thread_archive, undo
 from core.auth import request_user
+from core.runs import runs
 from core.users import User
-from addons.about import facts, legacy
+from addons.about import archive, facts, legacy, recall
 from addons.about.values import SECTION_KEYS
 from core.addons import store
 
@@ -49,11 +59,6 @@ async def _body(request: web.Request) -> Optional[Dict[str, Any]]:
     except Exception:
         return None
     return data if isinstance(data, dict) else None
-
-
-def _public(fact: Dict[str, Any]) -> Dict[str, Any]:
-    return {k: fact.get(k) for k in ("id", "text", "section", "source", "source_kind", "source_ref",
-                                     "learned_at", "updated_at")}
 
 
 async def get_about_api(request: web.Request) -> web.Response:
@@ -81,7 +86,7 @@ async def add_fact_api(request: web.Request) -> web.Response:
     if created:
         fid = fact["id"]
         undo_id = undo.record(f"Added: {fact['text']}", lambda: facts.forget_fact(user, fid), source="about_api")
-    return web.json_response({"ok": True, "fact": _public(fact), "created": created, "undo_id": undo_id},
+    return web.json_response({"ok": True, "fact": facts.public(fact), "created": created, "undo_id": undo_id},
                              status=201 if created else 200)
 
 
@@ -102,7 +107,7 @@ async def update_fact_api(request: web.Request) -> web.Response:
         return _err(str(e))
     undo_id = undo.record(f"Changed back: {snap['text']}", lambda: facts.restore_snapshot(user, snap),
                           source="about_api") if snap else None
-    return web.json_response({"ok": True, "fact": _public(fact), "undo_id": undo_id})
+    return web.json_response({"ok": True, "fact": facts.public(fact), "undo_id": undo_id})
 
 
 async def delete_fact_api(request: web.Request) -> web.Response:
@@ -114,6 +119,122 @@ async def delete_fact_api(request: web.Request) -> web.Response:
     undo_id = undo.record(f"Forgot: {current['text']}", lambda: facts.restore_fact(user, fact_id),
                           source="about_api")
     return web.json_response({"ok": True, "undo_id": undo_id})
+
+
+async def accept_fact_api(request: web.Request) -> web.Response:
+    """Accept a proposal (its text / section edited when given)."""
+    user = about_user(request)
+    fact_id = request.match_info["id"]
+    data = await _body(request) or {}
+    snap = facts.snapshot(user, fact_id)
+    try:
+        fact, accepted = facts.accept_fact(user, fact_id, text=data.get("text"), section=data.get("section"))
+    except LookupError:
+        return _err("No such proposal.", 404)
+    except ValueError as e:
+        return _err(str(e))
+    undo_id = undo.record(f"Back to proposed: {snap['text']}", lambda: facts.restore_snapshot(user, snap),
+                          source="about_api") if snap else None
+    return web.json_response({"ok": True, "fact": facts.public(fact), "accepted": accepted, "undo_id": undo_id})
+
+
+async def dismiss_fact_api(request: web.Request) -> web.Response:
+    """Turn down a proposal (it stays listed under Dismissed, restorable)."""
+    user = about_user(request)
+    fact_id = request.match_info["id"]
+    snap = facts.snapshot(user, fact_id)
+    if not snap or snap["status"] != "proposed" or not facts.dismiss_fact(user, fact_id):
+        return _err("No such proposal.", 404)
+    undo_id = undo.record(f"Back to proposed: {snap['text']}", lambda: facts.restore_snapshot(user, snap),
+                          source="about_api")
+    return web.json_response({"ok": True, "undo_id": undo_id})
+
+
+async def restore_fact_api(request: web.Request) -> web.Response:
+    """Bring back a dismissed proposal (proposed again) or a removed fact (active again)."""
+    user = about_user(request)
+    fact_id = request.match_info["id"]
+    snap = facts.snapshot(user, fact_id)
+    if not snap or snap["status"] in ("active", "proposed") or not facts.restore_fact(user, fact_id):
+        return _err("No such fact.", 404)
+    undo_id = undo.record(f"Removed again: {snap['text']}", lambda: facts.restore_snapshot(user, snap),
+                          source="about_api")
+    return web.json_response({"ok": True, "fact": facts.public(facts.get_fact(user, fact_id) or {}), "undo_id": undo_id})
+
+
+async def recall_api(request: web.Request) -> web.Response:
+    """What the ``recall`` tool finds for ``q`` (docs/about.md, "Recall")."""
+    user = about_user(request)
+    section = request.query.get("section") or None
+    if section is not None and section not in SECTION_KEYS:
+        return _err(f"section must be one of: {', '.join(SECTION_KEYS)}")
+    return web.json_response(await recall.search(user, request.query.get("q", ""), section))
+
+
+def _int(value: Optional[str]) -> Optional[int]:
+    try:
+        return int(value) if value not in (None, "") else None
+    except ValueError:
+        return None
+
+
+async def conversations_api(request: web.Request) -> web.Response:
+    """A page of past conversations, newest first, or those matching ``q``."""
+    user = about_user(request)
+    q = (request.query.get("q") or "").strip()
+    limit = _int(request.query.get("limit")) or 30
+    if q:
+        body: Dict[str, Any] = {"conversations": thread_archive.search_conversations(user.id, q, min(limit, 50)),
+                                "before": None}
+    else:
+        body = thread_archive.conversations(user.id, before=_int(request.query.get("before")), limit=limit)
+    body.update({"keep_days": archive.keep_days(user), "keep_choices": list(archive.KEEP_CHOICES)})
+    return web.json_response(body)
+
+
+async def conversation_api(request: web.Request) -> web.Response:
+    user = about_user(request)
+    conv = thread_archive.conversation(user.id, _int(request.match_info["id"]) or 0)
+    if conv is None:
+        return _err("No such conversation.", 404)
+    return web.json_response({"conversation": conv})
+
+
+async def delete_conversation_api(request: web.Request) -> web.Response:
+    user = about_user(request)
+    if not thread_archive.delete_conversation(user.id, _int(request.match_info["id"]) or 0):
+        return _err("No such conversation.", 404)
+    return web.json_response({"ok": True})
+
+
+async def delete_history_api(request: web.Request) -> web.Response:
+    """Delete the whole conversation history: every message of the shared
+    thread and every past conversation (no undo). Needs ``{"confirm": true}``;
+    409 ``session_busy`` while Dana is answering in the thread."""
+    user = about_user(request)
+    data = await _body(request) or {}
+    if data.get("confirm") is not True:
+        return _err('Send {"confirm": true} to delete every message and past conversation.')
+    busy = runs.active(user.id, thread.THREAD_ID)
+    if busy is not None:
+        return web.json_response({"ok": False, "error": "Dana is still answering; try again in a moment.",
+                                  "code": "session_busy", "active_run": busy.info()}, status=409)
+    n = thread.delete_history(user.id)
+    logger.info(f"About: user {user.id} deleted their conversation history ({n} thread messages)")
+    return web.json_response({"ok": True, "deleted_messages": n})
+
+
+async def keep_api(request: web.Request) -> web.Response:
+    """Set how long past conversations are kept (``forever`` or days)."""
+    user = about_user(request)
+    data = await _body(request)
+    if data is None:
+        return _err("Expected a JSON object.")
+    try:
+        days = archive.set_keep(user, str(data.get("keep") or ""))
+    except ValueError as e:
+        return _err(str(e))
+    return web.json_response({"ok": True, "keep_days": days})
 
 
 # --- Old /api/memories endpoints -------------------------------------------------
@@ -193,6 +314,15 @@ def setup(app: web.Application) -> None:
     app.router.add_post("/api/about/facts", add_fact_api)
     app.router.add_put("/api/about/facts/{id}", update_fact_api)
     app.router.add_delete("/api/about/facts/{id}", delete_fact_api)
+    app.router.add_post("/api/about/facts/{id}/accept", accept_fact_api)
+    app.router.add_post("/api/about/facts/{id}/dismiss", dismiss_fact_api)
+    app.router.add_post("/api/about/facts/{id}/restore", restore_fact_api)
+    app.router.add_get("/api/about/recall", recall_api)
+    app.router.add_get("/api/about/conversations", conversations_api)
+    app.router.add_delete("/api/about/conversations", delete_history_api)
+    app.router.add_put("/api/about/conversations/keep", keep_api)
+    app.router.add_get("/api/about/conversations/{id}", conversation_api)
+    app.router.add_delete("/api/about/conversations/{id}", delete_conversation_api)
     app.router.add_get("/api/memories", get_memories_api)
     app.router.add_post("/api/memories", create_memory_api)
     app.router.add_delete("/api/memories/{key}", delete_memory_api)

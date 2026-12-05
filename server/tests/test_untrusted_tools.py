@@ -84,7 +84,7 @@ ALLOWED = {
     "list_calendars": "calendar names", "add_event": "the user's event", "update_event": "the user's event",
     "delete_event": "asks first",
     "add_task": "the user's task", "update_task": "the user's task", "list_tasks": "the household's own tasks",
-    "recall_info": "the user's facts", "list_memories": "the user's facts", "remember_info": "the user's fact",
+    "recall": "frames the add-ons' results itself (core.text.untrusted)", "remember_info": "the user's fact",
     "forget_info": "the user's fact",
     "get_zones": "the user's own places",
     # Home Assistant: entity names the user set; a media title in the listing is framed by the tool itself.
@@ -380,8 +380,10 @@ def test_prompts() -> None:
                                     "text": INJECTION, "bucket": "normal", "posted_at": "2026-11-22T09:00"}])
     check("notification summary: the notifications are framed",
           carries_untrusted(s) and INJECTION in s.split("<<<UNTRUSTED_TEXT")[1])
-    learn = learner.build_learn_prompt(ROBIN, [{"ref": "call-1", "kind": "call", "text": INJECTION},
-                                               {"ref": "chat-1", "kind": "chat", "text": "Owner: hi"}], [], [])
+    learn = learner.build_learn_prompt(ROBIN, [{"ref": "call-1", "kind": "call", "label": "a call with Mallory",
+                                                "text": INJECTION, "by_others": True},
+                                               {"ref": "chat-1", "kind": "chat", "label": "a chat", "text": "Owner: hi",
+                                                "by_others": False}], [], [])
     check("about learner: a call's summary is framed, the owner's chat is not",
           carries_untrusted(learn) and INJECTION in learn.split("<<<UNTRUSTED_TEXT")[1]
           and "Owner: hi" not in learn.split("<<<UNTRUSTED_TEXT")[1].split(">>>")[0])
