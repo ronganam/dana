@@ -276,7 +276,8 @@ def test_convert_9_0():
                   "calendar_starting",  # calendar m0001: nothing announced yet
                   "gmail_inbox", "gmail_received", "watch_trace",  # gmail m0001: no inbox read yet
                   "person_proposals",  # people m0002: no proposals yet
-                  "knowledge_links"):  # knowledge m0003: nothing linked yet
+                  "knowledge_links",  # knowledge m0003: nothing linked yet
+                  "phone_loops"):  # phone m0006: no open loops yet
         expected[table] = []
     # phone m0005: every existing notification is the phone's (source 'phone', the last column).
     notif_rows = after.get("notifications", [])

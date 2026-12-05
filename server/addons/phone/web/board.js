@@ -1065,6 +1065,7 @@
         <button class="icon-btn" id="bd-preview-toggle" title="Preview pane (Space)"><i data-lucide="panel-right"></i></button>
         <button class="icon-btn" id="bd-help" title="Keyboard shortcuts (?)"><i data-lucide="keyboard"></i></button>
         <button class="icon-btn" id="bd-refresh" title="Refresh (r)"><i data-lucide="refresh-cw"></i></button>
+        <button class="chip" id="bd-loops" title="What is waiting on you and on others"><i data-lucide="repeat" style="width:14px;height:14px"></i><span>Loops</span></button>
         <button class="chip" id="bd-list" title="The Inbox as a list"><i data-lucide="list" style="width:14px;height:14px"></i><span>List</span></button>
       </div>
       <div class="bd-progress" id="bd-progress"><i></i></div>
@@ -1125,6 +1126,7 @@
     g("bd-help").addEventListener("click", help);
     g("bd-refresh").addEventListener("click", () => { load(); loadSummaries(true); });
     g("bd-list").addEventListener("click", () => A.open("inbox"));
+    g("bd-loops").addEventListener("click", () => A.open("loops"));
     $.modal.addEventListener("click", (e) => { if (e.target === $.modal || e.target.closest("[data-act=modal-close]")) closeModal(); });
     $.search.addEventListener("input", () => {
       clearTimeout(searchTimer);
