@@ -491,7 +491,7 @@ def check_push(user: User, now: datetime.datetime) -> Check:
     why = "Reminders, alerts and the briefing may not reach the phone."
     if not push.configured() and any(d.get("transport") == "fcm" for d in devs):
         return Check(False, "FCM key missing on the server", None, title="Push isn't configured",
-                     why=why + " A phone is registered for FCM but the server has no FCM_SERVICE_ACCOUNT_JSON.",
+                     why=why + " A phone is registered for FCM but the server has no Firebase key (the phone addon's server settings, or FCM_SERVICE_ACCOUNT_JSON).",
                      blocks=blocks)
     if old_token and not (fetch and fetch >= old_token[0]):
         at, label, last_used = old_token

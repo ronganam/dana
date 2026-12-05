@@ -32,7 +32,7 @@ from core.auth import setup_auth  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
 from core.addons import (BriefingContext, ContextRequest, InvalidValue, NotConnected, NowContext,  # noqa: E402
                          WidgetContext)
-from core.addons import loader, registry, scheduler, store  # noqa: E402
+from core.addons import loader, registry, scheduler, store, webhooks  # noqa: E402
 from core.addons.addon import get_addon  # noqa: E402
 from core.addons.registry import ToolNotAvailable  # noqa: E402
 from addons.showcase import hooks as showcase_hooks  # noqa: E402
@@ -156,10 +156,17 @@ async def outside() -> None:
         return 200, {"tip": f"Keep the {request.query['plant']} soil moist."}
 
     async with fakes.FakeHTTP({"GET /tips": tips}) as svc:
+        showcase = get_addon("showcase")
+        showcase.set_server_value("service_url", svc.url, by=ROBIN.id)
+        tip = await registry.execute(ROBIN, "showcase_tip", {"plant": "fern"})
+        check("server setting: the plant service at the address an admin stored",
+              tip == "Keep the fern soil moist." and showcase.server_value_source("service_url") == "stored", tip)
+        showcase.set_server_value("service_url", "", by=ROBIN.id)
         os.environ["SHOWCASE_API_URL"] = svc.url
         tip = await registry.execute(ROBIN, "showcase_tip", {"plant": "fern"})
-        check("HTTP: the tip from the plant service, asked with the user's own key",
-              tip == "Keep the fern soil moist." and svc.requests[-1]["query"] == {"plant": "fern"}, tip)
+        check("HTTP: the tip from the plant service, asked with the user's own key (env overrides the setting)",
+              tip == "Keep the fern soil moist." and svc.requests[-1]["query"] == {"plant": "fern"}
+              and showcase.server_value_source("service_url") == "env", tip)
         refused = await registry.execute(GAL, "showcase_tip", {"plant": "fern"})
         check("HTTP: a user without a key gets the service's refusal in plain words",
               refused == "Error: The plant service refused the API key.", refused)
@@ -284,7 +291,23 @@ async def web_parts() -> None:
     app = web.Application()
     setup_auth(app)
     dict(loader.apis())["showcase"].setup(app)
+    webhooks.setup(app)
     async with TestClient(TestServer(app)) as c:
+        url = webhooks.url_for(store.require(GAL, "showcase"), "watered")
+        basil = next(p for p in plants.plants(GAL) if p["name"] == "Basil")
+        age(basil["id"], 5)
+        r = await c.post(url, json={"plant": "basil"})
+        body = await r.json()
+        check("webhook: the pot posts to Gal's own URL (no Dana token) and her Basil is watered",
+              r.status == 200 and body == {"status": "watered", "plant": "Basil"}
+              and plants.plant(GAL, basil["id"])["last_watered"] > (NOW - datetime.timedelta(days=1)).isoformat(), body)
+        r = await c.post(url.rsplit("/", 1)[0] + "/not-a-token", json={"plant": "basil"})
+        check("webhook: a URL without a user's token is 404", r.status == 404)
+        try:
+            webhooks.url_for(store.require(MAYA, "showcase"), "watered")
+            check("webhook: Maya (no addon) has no URL", False)
+        except NotConnected:
+            check("webhook: Maya (no addon) has no URL", True)
         async def get(user: users.User) -> tuple:
             r = await c.get("/api/showcase/plants",
                             headers={"Authorization": "Bearer " + users.issue_token(user.id, "t")[0]})

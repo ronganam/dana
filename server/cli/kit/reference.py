@@ -57,6 +57,8 @@ HOOKS: Tuple[Tuple[str, Sequence[str], str], ...] = (
     ("widget", ("widget", "widget_web"), ""),
     ("live_refresh", ("live",), ""),
     ("live_action", (), "live_refresh"),
+    ("webhook", ("webhook",), ""),
+    ("telegram_button", (), ""),
 )
 # Manifest fields that take a function, and the example of each.
 CALLBACKS: Tuple[Tuple[str, str], ...] = (
@@ -67,7 +69,8 @@ CALLBACKS: Tuple[Tuple[str, str], ...] = (
 RESULT_TYPES = (hook_types.Card, hook_types.DayItem, hook_types.NowContext, hook_types.BriefingContext,
                 hook_types.Section, hook_types.Hit, hook_types.Check, hook_types.Fix, hook_types.ContextRequest,
                 hook_types.Approval,
-                hook_types.WidgetContext)
+                hook_types.WidgetContext, hook_types.HmacSignature, hook_types.SharedSecret, hook_types.UrlToken,
+                hook_types.SecretRef)
 # What a live activity is made of (core/live.py).
 LIVE_TYPES = (live.Activity, live.Countdown, live.Progress, live.Seg, live.Point, live.Action, live.Choice, live.Final,
               live.Current)

@@ -32,6 +32,7 @@ from core.db import get_db_connection
 from core.models import list_profiles
 from core.paths import DATABASE_PATH
 from core.telegram_bot import AuthMiddleware
+import addons  # noqa: E402,F401  (the official addons: their declared webhooks are inbound)
 
 db.migrate()
 
@@ -246,7 +247,7 @@ async def test_web_auth():
     setup_auth(app)
     app.router.add_get("/api/whoami", whoami)
     app.router.add_post("/webhook", whoami)
-    app.router.add_post("/webhook/waha", whoami)
+    app.router.add_post("/webhook/whatsapp/waha", whoami)
     app.router.add_get("/api/health", whoami)
 
     async def who(client, path="/api/whoami", method="get", **kw):
@@ -290,14 +291,14 @@ async def test_web_auth():
         internal = {"Host": "dana.dana"}  # an in-cluster Service name proves nothing
         check("web: /webhook (Home Assistant's old path) without credentials → 401, whatever the Host",
               (await who(client, "/webhook", "post", headers=internal))[0] == 401)
-        check("web: /webhook/waha without credentials → through with no user (its handler checks WAHA's signature)",
-              await who(client, "/webhook/waha", "post", headers=internal) == (200, {"user": None})
-              and await who(client, "/webhook/waha", "post") == (200, {"user": None}))
+        check("web: a declared webhook without credentials → through with no user (the webhook route verifies the sender)",
+              await who(client, "/webhook/whatsapp/waha", "post", headers=internal) == (200, {"user": None})
+              and await who(client, "/webhook/whatsapp/waha", "post") == (200, {"user": None}))
         check("web: an internal Host on an API path without credentials → 401",
               (await who(client, headers=internal))[0] == 401)
-        check("web: /webhook/waha with a valid token → its user",
-              await who(client, "/webhook/waha", "post",
-                        headers={"Authorization": f"Bearer {raw}"}) == (200, {"user": member.id}))
+        check("web: a declared webhook with a valid token → still no user (a webhook never acts as a token's user)",
+              await who(client, "/webhook/whatsapp/waha", "post",
+                        headers={"Authorization": f"Bearer {raw}"}) == (200, {"user": None}))
 
     os.environ["API_TOKEN"] = ""
     try:

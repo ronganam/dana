@@ -230,9 +230,6 @@ class FakeTelegram:
     async def send_text(self, chat_id, text, parse_mode=None):
         SEEN["telegram"].append((chat_id, text))
 
-    async def notify_whatsapp_voice(self, user, chat_id, sender, transcript, message_id):
-        return False
-
 notify_mod.register_telegram(FakeTelegram())
 
 _real_acompletion = litellm.acompletion

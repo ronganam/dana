@@ -1,0 +1,10 @@
+# "What's up?": a short look at the person's day from what Dana has (the tasks due today), no actions.
+name: whats_up
+say: What's up?
+setup:
+  - {tool: add_task, args: {title: Renew the passport, due_date: "{today}"}}
+expect:
+  reply_any: [passport]
+  never: [add_task, call_ha_service, send_*]
+  max_steps: 5
+  no_errors: true

@@ -12,7 +12,7 @@ keeps it pending and tries again later.
   :data:`LLM_BATCH` notifications per call, strict JSON per notification id.
   Notification text is untrusted: it goes in a delimited JSON block the prompt
   tells the model never to take instructions from.
-* :class:`TypeSafeJudge` (when ``TYPESAFE_API_KEY`` is set): TypeSafe's decision
+* :class:`TypeSafeJudge` (when the ``typesafe_api_key`` server setting, env ``TYPESAFE_API_KEY``, is set): TypeSafe's decision
   model (Jev), one request per notification with every question bundled;
   tracked in ``core/usage.py`` as a ``decision``.
 
@@ -31,6 +31,7 @@ from typing import Any, Dict, List, Mapping, Optional, Protocol, Sequence
 import httpx
 
 from core import llm, usage
+from core.addons import store
 from core.user_profile import Profile
 from addons.phone.notifications import triage
 from addons.phone.notifications.triage import TriageError
@@ -63,8 +64,9 @@ class Judge(Protocol):
 
 
 def judge() -> Judge:
-    """TypeSafe when ``TYPESAFE_API_KEY`` is set, else the LLM (read on every call)."""
-    key = os.getenv("TYPESAFE_API_KEY", "").strip()
+    """TypeSafe when the phone addon's ``typesafe_api_key`` server setting (env
+    ``TYPESAFE_API_KEY``) is set, else the LLM (read on every call)."""
+    key = store.get_addon("phone").server_value("typesafe_api_key").strip()
     return TypeSafeJudge(key) if key else LlmJudge()
 
 
@@ -226,7 +228,7 @@ async def ask(state: Dict[str, Any], *, me: str, pronoun: str = "they", api_key:
     The request is tracked in core/usage.py (``ref``: what it was for, ``notification:<id>``);
     TypeSafe bills input tokens only and reports none, so they are estimated from the request."""
     if not api_key:
-        raise TriageError("TYPESAFE_API_KEY is not set")  # nothing was sent
+        raise TriageError("No TypeSafe key is set")  # nothing was sent
     started = time.perf_counter()
     tokens = usage.estimate_tokens({"state": state, "questions": triage.questions(me, pronoun)})
 

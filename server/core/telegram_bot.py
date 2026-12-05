@@ -1,12 +1,9 @@
 import logging
 import io
 import json
-import html
-import hashlib
 import traceback
 import datetime
-from collections import OrderedDict
-from typing import Dict, List, Any, Optional, Set, Tuple
+from typing import Dict, List, Any, Optional, Sequence, Set, Tuple
 from aiogram import Bot, Dispatcher, F, types
 from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.client.telegram import TelegramAPIServer
@@ -15,7 +12,6 @@ from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import BufferedInputFile, ReplyKeyboardMarkup, KeyboardButton
 from core.agent import AgentOrchestrator
 from core import llm
-from core.voice import summarize_text
 from core import action_log, debug_env, notify, session_runner, users
 from core.text import escape_markdown, untrusted
 from core.session import (build_session_debug_payload, clear_history, get_pending, save_session_debug,
@@ -30,12 +26,6 @@ import asyncio
 import os
 
 logger = logging.getLogger(__name__)
-
-# WhatsApp voice transcripts are short; keep the Telegram copy readable and
-# well under Telegram's 4096-char message limit.
-_WA_VOICE_MAX_TEXT = 3000
-_WA_VOICE_CACHE_MAX = 200
-
 
 UNAUTHORIZED_TEXT = "⛔ You are not authorized to use this bot."
 
@@ -111,6 +101,47 @@ def api_session() -> Optional[AiohttpSession]:
     return AiohttpSession(api=TelegramAPIServer.from_base(base))
 
 
+def button_markup(buttons: Sequence[notify.Button]) -> Optional[types.InlineKeyboardMarkup]:
+    """An addon's buttons as one row of inline buttons (None for none)."""
+    if not buttons:
+        return None
+    return types.InlineKeyboardMarkup(inline_keyboard=[[
+        types.InlineKeyboardButton(text=b.label, callback_data=b.data) for b in buttons]])
+
+
+class _Press:
+    """A press of an addon's button (core.notify.ButtonPress) over aiogram."""
+
+    def __init__(self, bot: Bot, query: types.CallbackQuery) -> None:
+        self._bot = bot
+        self._query = query
+        self._answered = False
+
+    async def answer(self, text: str = "", alert: bool = False) -> None:
+        if not self._answered:
+            self._answered = True
+            await self._query.answer(text or None, show_alert=alert)
+
+    async def edit(self, text: str, parse_mode: Optional[str] = None, buttons: Sequence[notify.Button] = ()) -> bool:
+        message = self._query.message
+        if message is None or not hasattr(message, "edit_text"):
+            return False
+        try:
+            await message.edit_text(text, parse_mode=parse_mode, reply_markup=button_markup(buttons))
+        except Exception as e:
+            logger.error(f"Editing a Telegram message failed: {e}")
+            return False
+        return True
+
+    async def typing(self) -> None:
+        chat_id = getattr(getattr(self._query.message, "chat", None), "id", None)
+        if chat_id is not None:
+            try:
+                await self._bot.send_chat_action(chat_id=chat_id, action="typing")
+            except Exception:
+                pass
+
+
 class TelegramBot:
     """The Telegram channel adapter: turns updates into runs of the conversation
     core (core/session_runner.py) for the user they come from, renders results,
@@ -142,13 +173,6 @@ class TelegramBot:
         self.selection_toggles: Dict[Tuple[str, str], Set[int]] = {}
         self.selection_messages: Dict[Tuple[str, str], int] = {}
 
-        # Recent inbound WhatsApp voice transcripts with the user they belong to,
-        # keyed by a short hash used as the callback_data of the "Summarize"
-        # button (Telegram caps callback_data at 64 bytes, so the raw message id
-        # won't fit). In-memory: a restart just invalidates old buttons, which
-        # the handler reports gracefully.
-        self.wa_voice_transcripts: "OrderedDict[str, Dict[str, str]]" = OrderedDict()
-
         # Register handlers
         self.dp.message.register(self.handle_start, Command("start"))
         self.dp.message.register(self.handle_clear, Command("clear"))
@@ -158,22 +182,24 @@ class TelegramBot:
         self.dp.message.register(self.handle_chatid, Command("chatid"))
         self.dp.message.register(self.handle_message)
         # Must be registered before the catch-all approval callback handler.
-        self.dp.callback_query.register(self.handle_whatsapp_summary_callback, F.data.startswith("wa_sum:"))
+        self.dp.callback_query.register(self.handle_addon_button, F.data.startswith(notify.BUTTON_PREFIX))
         self.dp.callback_query.register(self.handle_undo_callback, F.data.startswith("undo:"))
         self.dp.callback_query.register(self.handle_approval_callback)
 
         notify.register_telegram(self)
 
-    async def send_text(self, chat_id: int, text: str, parse_mode: Optional[str] = None) -> None:
-        """Send a plain message (core.notify's channel)."""
-        await self.bot.send_message(chat_id=chat_id, text=text, parse_mode=parse_mode)
+    async def send_text(self, chat_id: int, text: str, parse_mode: Optional[str] = None,
+                        buttons: Sequence[notify.Button] = ()) -> None:
+        """Send a message, with an addon's inline buttons (core.notify's channel)."""
+        await self.bot.send_message(chat_id=chat_id, text=text, parse_mode=parse_mode,
+                                    reply_markup=button_markup(buttons))
 
     async def handle_chatid(self, message: types.Message):
         """Reply with this chat's ID (setup helper for chat-id settings)."""
         ctype = getattr(message.chat, "type", "?")
         await message.reply(
             f"🆔 Chat ID: `{message.chat.id}`\nType: {ctype}\n\n"
-            f"Use this value for the WhatsApp connection's voice_telegram_chat_id setting.",
+            f"Use this value for an add-on's Telegram chat setting (where it sends you messages).",
             parse_mode="Markdown",
         )
 
@@ -518,117 +544,23 @@ class TelegramBot:
             await self._send_debug_file(user, message.chat.id, user_id, e)
             save_session_debug(user.id, session_id, error_context=traceback.format_exc(), agent=session_runner.agent())
 
-    @staticmethod
-    def _wa_voice_keyboard(key: str) -> types.InlineKeyboardMarkup:
-        return types.InlineKeyboardMarkup(inline_keyboard=[[
-            types.InlineKeyboardButton(text="✨ Summarize", callback_data=f"wa_sum:{key}")
-        ]])
-
-    @staticmethod
-    def _wa_voice_key(user: User, message_id: str) -> str:
-        """Short, callback_data-safe key for a user's WhatsApp message id (64-byte limit)."""
-        return hashlib.sha1(f"{user.id}:{message_id or ''}".encode("utf-8")).hexdigest()[:12]
-
-    async def notify_whatsapp_voice(self, user: User, chat_id: Optional[int], sender: str, transcript: str,
-                                    message_id: str) -> bool:
-        """Send ``user``'s inbound WhatsApp voice transcript to ``chat_id`` (their
-        ``voice_telegram_chat_id`` setting) with a Summarize button for them."""
-        if not chat_id:
-            logger.error(
-                f"Cannot send the WhatsApp voice transcript of user {user.id} to Telegram: their whatsapp "
-                "setting voice_telegram_chat_id is not set (or not a valid chat id)."
-            )
-            return False
-
-        body = (transcript or "").strip()
-        has_speech = bool(body)
-        body = body or "(no speech detected)"
-        if len(body) > _WA_VOICE_MAX_TEXT:
-            body = body[:_WA_VOICE_MAX_TEXT].rstrip() + "… (truncated)"
-
-        key = self._wa_voice_key(user, message_id)
-        text = f"🎙️ <b>WhatsApp voice — {html.escape(sender or 'Unknown')}</b>\n\n{html.escape(body)}"
-        self.wa_voice_transcripts[key] = {"sender": sender or "Unknown", "transcript": body, "text": text,
-                                          "user_id": user.id}
-        self.wa_voice_transcripts.move_to_end(key)
-        while len(self.wa_voice_transcripts) > _WA_VOICE_CACHE_MAX:
-            self.wa_voice_transcripts.popitem(last=False)
-
+    async def handle_addon_button(self, callback_query: types.CallbackQuery, user: User):
+        """A press of an addon's button (``a:<addon>:<key>``): its
+        ``@addon.telegram_button`` handler, run as the user who pressed it
+        while the addon is active for them (core/notify.py)."""
+        parsed = notify.parse_button(callback_query.data or "")
+        hook = registry.addon_hook("telegram_button", parsed[0], user) if parsed is not None else None
+        if parsed is None or hook is None:
+            await callback_query.answer("⚠️ This button no longer works here.", show_alert=True)
+            return
         try:
-            await self.bot.send_message(
-                chat_id=chat_id,
-                text=text,
-                parse_mode="HTML",
-                # Nothing to summarize when the note had no speech.
-                reply_markup=self._wa_voice_keyboard(key) if has_speech else None,
-            )
+            await hook.func(user, parsed[1], _Press(self.bot, callback_query))
         except Exception as e:
-            logger.error(f"Failed to send WhatsApp voice transcript to Telegram: {e}")
-            return False
-        logger.info(f"Sent WhatsApp voice transcript to Telegram chat {chat_id}")
-        return True
-
-    async def handle_whatsapp_summary_callback(self, callback_query: types.CallbackQuery, user: User):
-        """Summarize an inbound WhatsApp voice transcript on demand (✨ button),
-        only for the user the transcript belongs to (as that user: usage theirs)."""
-        data = callback_query.data or ""
-        key = data.split(":", 1)[1] if ":" in data else ""
-        entry = self.wa_voice_transcripts.get(key)
-        if not entry:
-            await callback_query.answer(
-                "⚠️ Transcript no longer available (the assistant may have restarted).",
-                show_alert=True,
-            )
-            return
-        if entry.get("user_id") != user.id:
-            await callback_query.answer("⛔ This transcript belongs to someone else.", show_alert=True)
-            return
-
-        message = callback_query.message
-        if message is None or not hasattr(message, "edit_text"):
-            await callback_query.answer("⚠️ This message can no longer be updated.", show_alert=True)
-            return
-
-        if not entry.get("transcript") or entry["transcript"] == "(no speech detected)":
-            await callback_query.answer("Nothing to summarize in this voice note.", show_alert=True)
-            return
-
-        await callback_query.answer("✨ Summarizing…")
-
-        chat_id = getattr(getattr(message, "chat", None), "id", None)
-        if chat_id is not None:
+            logger.error(f"Telegram button of the {parsed[0]} addon failed for user {user.id}: {e}", exc_info=True)
             try:
-                await self.bot.send_chat_action(chat_id=chat_id, action="typing")
+                await callback_query.answer("⚠️ That did not work.", show_alert=True)
             except Exception:
                 pass
-
-        try:
-            summary = await summarize_text(entry["transcript"])
-        except Exception as e:
-            logger.error(f"Failed to summarize WhatsApp voice transcript: {e}", exc_info=True)
-            summary = ""
-
-        if not summary:
-            try:
-                await message.edit_text(
-                    f"{entry['text']}\n\n⚠️ <i>Could not summarize. Tap the button to try again.</i>",
-                    parse_mode="HTML",
-                    reply_markup=self._wa_voice_keyboard(key),
-                )
-            except Exception:
-                pass
-            return
-
-        if len(summary) > 3500:
-            summary = summary[:3500].rstrip() + "…"
-
-        try:
-            await message.edit_text(
-                f"{entry['text']}\n\n<b>✨ Summary</b>\n{html.escape(summary)}",
-                parse_mode="HTML",
-            )
-        except Exception as e:
-            logger.error(f"Failed to edit WhatsApp voice message with summary: {e}")
 
     async def handle_approval_callback(self, callback_query: types.CallbackQuery, user: User):
         """Handle inline button actions for approving/denying non-read-only tool executions.

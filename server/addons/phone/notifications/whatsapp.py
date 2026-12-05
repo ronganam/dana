@@ -38,6 +38,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from core import clock, user_profile
 from core.addons import store
+from core.addons.addon import get_addon
 from core.db import get_db_connection
 from core.users import User
 
@@ -49,7 +50,8 @@ PACKAGES = ("com.whatsapp", "com.whatsapp.w4b")
 PACKAGE = "com.whatsapp"
 APP_NAME = "WhatsApp"
 ADDON = "whatsapp"
-WEBHOOK_SECRET_ENV = "WAHA_WEBHOOK_SECRET"
+# The whatsapp addon's server setting holding WAHA's webhook key.
+WEBHOOK_SECRET = "webhook_secret"
 MAX_BURST = 20
 NEW_LIMIT = 3000
 CONTEXT_LIMIT = 2500
@@ -83,8 +85,11 @@ def history_limit() -> int:
 def covered(user: User) -> bool:
     """Whether ``user``'s WhatsApp messages reach Dana through WAHA: the ``whatsapp`` addon
     connected with its account learned, not waiting to be reconnected, and the server
-    accepting WAHA's signed webhooks (``WAHA_WEBHOOK_SECRET``)."""
-    if not os.getenv(WEBHOOK_SECRET_ENV, "").strip():
+    accepting WAHA's signed webhooks (the whatsapp addon's server setting ``webhook_secret``)."""
+    try:
+        if not get_addon(ADDON).server_value(WEBHOOK_SECRET):
+            return False
+    except KeyError:  # the whatsapp addon is not loaded
         return False
     try:
         conn = store.get(user, ADDON)

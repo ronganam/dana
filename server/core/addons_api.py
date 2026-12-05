@@ -32,6 +32,9 @@
                                          → 201 {name, kind: "upload", replaced, touches, restart_needed: true,
                                            message}; the same 409 confirm_touches; 413 too_large
     POST   /api/addons/{name}/remove     → {name, removed: true, restart_needed: true}
+    PUT    /api/addons/{name}/server-settings {values: {name: str|null}} → <addon> (the addon's server-wide
+                                           settings, ``Addon(server_settings=)``: stored encrypted; null or ""
+                                           removes one; an env variable that is set still overrides it)
     POST   /api/server/restart           → 202 {restarting: true}: the process exits cleanly, the supervisor
                                            starts it again (core/lifecycle.py)
 
@@ -42,7 +45,15 @@ set, type, secret, value?, can_change, why_not, rule}], settings: [{name,
 label, description, help, url, placeholder, default, value, type,
 can_change, why_not, rule}], account, check, options, connect_url,
 connect_label, icon, features, pages, setup, examples,
-disconnect_warning}``. The onboarding words come from the manifest
+disconnect_warning, server_settings, webhooks}``. ``server_settings`` (only
+for a caller with ``manage_server``, else empty) = ``[{name, label,
+description, help, url, placeholder, type, env, source, set, value?}]``:
+``source`` is where the value comes from now (``env`` / ``stored`` /
+``default`` / null), ``value`` only for an address (a text one is
+write-only). ``webhooks`` = ``[{path, url, per_connection}]``: the paths
+(from the server's root) the addon's senders post to; a per-connection one's
+``url`` carries the user's own token, so it is given only to the user
+themselves while connected (else null). The onboarding words come from the manifest
 (``Field(label=, help=, url=, placeholder=)``, ``Addon(icon=, features=,
 setup=, examples=, disconnect_warning=)``): ``label`` is never empty (the
 name in words by default), ``url`` and ``disconnect_warning`` are null when
@@ -136,7 +147,7 @@ from core import addon_dirs, cards, lifecycle, now_hidden, user_locale, users
 from core.access import CAPABILITIES
 from core.auth import request_user, requires
 from core.users import User
-from core.addons import catalog, crypto, install, loader, state, store
+from core.addons import catalog, crypto, install, loader, state, store, webhooks
 from core.addons.addon import Addon, Field, InvalidValue, get_addon, all_addons
 from core.addons.hooks import Touches
 
@@ -303,6 +314,9 @@ def addon_payload(user: User, addon: Addon, by: User) -> Dict[str, Any]:
         "connect_url": addon.connect_url if by.id == user.id else None,
         "connect_label": addon.connect_label or None,
         **_onboarding(addon),
+        "server_settings": server_settings_payload(addon) if by.level.allows(MANAGE) else [],
+        "webhooks": [w if by.id == user.id or not w["per_connection"] else {**w, "url": None}
+                     for w in webhooks.described(addon, user)],
     }
     if conn is not None and conn.account_conflict:
         # The account its service reports is held by another user's connection (whatsapp).
@@ -322,6 +336,19 @@ def addon_payload(user: User, addon: Addon, by: User) -> Dict[str, Any]:
     return out
 
 
+def server_settings_payload(addon: Addon) -> List[Dict[str, Any]]:
+    """``addon``'s server settings for an admin: where each value comes from, never a secret one."""
+    out = []
+    for f in addon.server_settings:
+        source = addon.server_value_source(f.name) or None
+        item: Dict[str, Any] = {"name": f.name, **_field_words(f), "type": f.type, "env": f.env or None,
+                                "source": source, "set": source in ("env", "stored")}
+        if not f.secret:
+            item["value"] = addon.server_value(f.name) or None
+        out.append(item)
+    return out
+
+
 def failed_payload(failed: loader.Failed, by: User) -> Dict[str, Any]:
     """An addon that was found but did not load (its error only for an admin)."""
     out: Dict[str, Any] = {
@@ -331,6 +358,7 @@ def failed_payload(failed: loader.Failed, by: User) -> Dict[str, Any]:
         "requires": None, "can_change": False, "why_not": "It did not load", "credentials": [], "settings": [],
         "account": None, "check": False, "options": False, "connect_url": None, "connect_label": None,
         "icon": "", "features": [], "pages": [], "setup": [], "examples": [], "disconnect_warning": None,
+        "server_settings": [], "webhooks": [],
     }
     if by.level.allows(MANAGE):
         out["error"] = failed.error
@@ -654,6 +682,38 @@ async def enable_addon_api(request: web.Request) -> web.Response:
     return await _set_state(request, False)
 
 
+@requires(MANAGE)
+async def server_settings_api(request: web.Request) -> web.Response:
+    """PUT /api/addons/{name}/server-settings"""
+    caller = request_user(request)
+    addon = _loaded_addon(request.match_info["name"])
+    if isinstance(addon, web.Response):
+        return addon
+    try:
+        body = await request.json()
+    except Exception:
+        return _invalid(Invalid("body", "The body must be JSON."))
+    values = body.get("values") if isinstance(body, dict) else None
+    if not isinstance(values, dict):
+        return _invalid(Invalid("values", "values must be an object of server setting names."))
+    known = {f.name for f in addon.server_settings}
+    for name, value in values.items():
+        if name not in known:
+            return _invalid(Invalid(name, f"The {addon.name} addon has no server setting {name}."))
+        if value is not None and not isinstance(value, str):
+            return _invalid(Invalid(name, "A server setting is text (or null to remove it)."))
+    try:
+        for name, value in values.items():
+            addon.set_server_value(name, value, by=caller.id)
+        payload = addon_payload(caller, addon, caller)
+    except InvalidValue as e:
+        return _invalid(Invalid(e.field, str(e)))
+    except crypto.CredentialsKeyError as e:
+        return _key_error(e, f"Saving the {addon.name} server settings")
+    logger.info(f"Server settings of {addon.name} changed by {caller.id}: {', '.join(sorted(values)) or 'none'}")
+    return web.json_response(payload)
+
+
 def _present() -> Dict[str, str]:
     """The source of every addon folder found at start or in ``<data dir>/addons`` now, by name
     (``upload`` for one installed from an uploaded folder: a catalog install does not replace it)."""
@@ -903,6 +963,7 @@ def setup(app: web.Application) -> None:
     r.add_post("/api/addons/{name}/disable", disable_addon_api)
     r.add_post("/api/addons/{name}/enable", enable_addon_api)
     r.add_post("/api/addons/{name}/remove", remove_addon_api)
+    r.add_put("/api/addons/{name}/server-settings", server_settings_api)
     r.add_get("/addons/{name}/web/{file:.+}", addon_web_file)
     r.add_get("/api/addons/{name}", get_addon_api)
     r.add_put("/api/addons/{name}", put_addon_api)

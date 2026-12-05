@@ -253,7 +253,7 @@ async def test_whatsapp():
                "_data": {"key": {"remoteJid": "100200300@lid", "fromMe": False}, "pushName": "Maya",
                          "message": {"audioMessage": {"mimetype": "audio/ogg; codecs=opus", "ptt": True}}}}
     with patch.object(wa_events, "download_media_bytes", new=AsyncMock(return_value=b"fake-audio")), \
-            patch.object(wa_events.notify, "whatsapp_voice", new=AsyncMock()) as telegram:
+            patch.object(wa_events.telegram, "send_voice", new=AsyncMock()) as telegram:
         await wa_events.process_event(conn, {"event": "message", "session": "default", "payload": payload})
     check("whatsapp: a voice note without a transcription model is skipped (nothing sent)",
           not telegram.await_count)
