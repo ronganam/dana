@@ -26,6 +26,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Dict, List, Optional, Protocol
 
+from core import devices
 from core.users import User
 from core.addons import registry
 
@@ -70,6 +71,12 @@ def register_telegram(channel: Optional[TelegramChannel]) -> None:
     """Make ``channel`` the Telegram sender (None removes it)."""
     global _telegram
     _telegram = channel
+
+
+def has_device_channel(user: User) -> bool:
+    """Whether a structured message can reach a device of ``user``'s: a channel of an addon active for them
+    and a device of theirs a channel delivers to (any but a browser)."""
+    return bool(registry.channels(user)) and any(d.kind != "browser" for d in devices.list_for(user.id))
 
 
 async def notify(user: User, text: str, *, parse_mode: Optional[str] = None) -> bool:

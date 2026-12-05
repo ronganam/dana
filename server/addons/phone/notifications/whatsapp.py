@@ -170,7 +170,7 @@ async def _history(user: User, chat_id: str, skip: set) -> List[Dict[str, Any]]:
 def compose(user: User, burst: List[Mapping[str, Any]], history: List[Mapping[str, Any]]) -> str:
     """The row's text: the new messages, then the earlier ones as context."""
     first = burst[0]
-    group = bool(first.get("is_group"))
+    group = first.get("chat_kind") == "group"
     new = "\n".join(_line(m, group) for m in burst)[:NEW_LIMIT]
     if not history:
         return new
@@ -193,7 +193,7 @@ async def flush(user: User, chat_id: str, burst: List[Mapping[str, Any]]) -> Opt
         return None
     from addons.phone.notifications import processing
     last = burst[-1]
-    group = bool(last.get("is_group"))
+    group = last.get("chat_kind") == "group"
     ids = {str(m.get("message_id") or "") for m in burst} - {""}
     text = compose(user, burst, await _history(user, chat_id, ids))
     chat = str(last.get("chat") or "").strip()

@@ -1,18 +1,26 @@
-"""Weekly review: every Saturday evening, each user tidies their task list in one go.
+"""Weekly review: every Saturday evening, each user tidies their lists in one go.
 
 1. Plain queries find what needs a decision among the user's own data via each
    active addon's ``@addon.review`` hook (tasks: overdue / snoozed / stale;
    phone: old pending suggestions; people: drifting contacts; money: week
-   spending & savings summary).
+   spending & savings summary; any installed addon's section): at most the
+   section's ``max_items`` each, in section order, each item tagged with its
+   ``section``; items the user snoozed are left out until their date
+   (``review_snoozes``).
 2. The model proposes one action per item from each type's ``@addon.review_action``
    plus a few lines about the week, written for them (``core/user_profile.for_user``).
-3. They review the list (phone, web), untick what they disagree with and
-   apply it with one call: ``POST /api/review/{id}/apply``.
+3. They review the list (phone, web: grouped by section, each item with its
+   type's actions, ``snooze`` and ``keep``), untick what they disagree with and
+   apply it with one call: ``POST /api/review/{id}/apply``; ``snooze`` is core's
+   (the item comes back in a later review after ``due_date``, default
+   :data:`SNOOZE_DAYS`).
 
 For every user with a primary review addon (``tasks``); reviews belong to their
 user (``weekly_reviews.user_id``). Schedule: ``WEEKLY_REVIEW_AT`` ("sat 20:00");
-a review missed by a restart is still made until noon the next day. One review
-per user and ISO week.
+a review missed by a restart is still made until noon the next day; only for a
+user something reaches (:func:`reachable`), and not when there is nothing to
+decide and nothing happened. One review per user and ISO week; a new review
+supersedes every pending one of theirs (of any week).
 """
 from __future__ import annotations
 
@@ -37,6 +45,10 @@ logger = logging.getLogger(__name__)
 REVIEW_AT = os.getenv(clock.REVIEW_AT_ENV, clock.DEFAULT_REVIEW_AT)
 MAX_ITEMS = int(os.getenv("REVIEW_MAX_ITEMS", "25"))
 REVIEW_TELEGRAM = os.getenv("REVIEW_TELEGRAM", "1") != "0"
+# How long a snoozed item stays out of the reviews when no date is given.
+SNOOZE_DAYS = 14
+SNOOZE = "snooze"
+DEFAULT_SECTION_ITEMS = 8
 # user id → the lock that keeps one generation of their review at a time.
 _locks: Dict[str, asyncio.Lock] = {}
 
@@ -55,6 +67,12 @@ def actions_for(item_type: str) -> tuple:
 def available(user: Optional[User]) -> bool:
     """Whether ``user`` gets a weekly review (a primary review addon connected: ``tasks``)."""
     return user is not None and any(store.is_connected(user, a) for a in _review_addons())
+
+
+def reachable(user: User) -> bool:
+    """Whether a made review reaches ``user`` on its own: a device a channel delivers to, or (``REVIEW_TELEGRAM``)
+    their Telegram chat."""
+    return notify_mod.has_device_channel(user) or (REVIEW_TELEGRAM and user.telegram_chat_id is not None)
 
 
 def require(user: User) -> None:
@@ -112,22 +130,59 @@ def money_lines(week: Optional[Dict[str, Any]]) -> List[str]:
 # Finding what needs a decision
 # ---------------------------------------------------------------------------
 
+def snoozed(user: User, today: datetime.date) -> set:
+    """The (item type, ref) pairs ``user`` snoozed until after ``today`` (forgetting the ones that are due)."""
+    with get_db_connection() as conn:
+        conn.execute("DELETE FROM review_snoozes WHERE user_id = ? AND until <= ?", (user.id, today.isoformat()))
+        conn.commit()
+        rows = conn.execute("SELECT item_type, ref FROM review_snoozes WHERE user_id = ?", (user.id,)).fetchall()
+    return {(r["item_type"], r["ref"]) for r in rows}
+
+
+def snooze(user: User, item: Dict[str, Any], until: datetime.date) -> str:
+    """Keep ``user``'s review item out of their reviews until ``until``."""
+    with get_db_connection() as conn:
+        conn.execute("INSERT INTO review_snoozes (user_id, item_type, ref, until, title) VALUES (?, ?, ?, ?, ?) "
+                     "ON CONFLICT(user_id, item_type, ref) DO UPDATE SET until = excluded.until, title = excluded.title",
+                     (user.id, item["type"], str(item["ref"]), until.isoformat(), str(item.get("title") or "")[:200]))
+        conn.commit()
+    return f"Snoozed until {until.isoformat()}"
+
+
 def candidates(user: User, now: Optional[datetime.datetime] = None) -> Dict[str, Any]:
     """What needs a decision among ``user``'s own items: each active addon's
-    ``@addon.review`` section."""
+    ``@addon.review`` section (at most its ``max_items``, snoozed items left out),
+    and the sections as listed (``{key, title, count, more}``)."""
     now = now or clock.now()
-    parts = list(briefing.collect("review", user, now).values())
-    items: List[Dict[str, Any]] = [i for p in parts for i in p.items]
-    data: Dict[str, Any] = {}
-    for p in parts:
-        data.update(p.data or {})
-    groups = list(data.get("groups") or [])
-
+    parts = briefing.collect("review", user, now)
+    hooks = {h.key: h for h in registry.hooks("review", user)}
+    hidden = snoozed(user, now.date())
     order = {"overdue": 0, "snoozed_often": 1, "stale": 2, "old_suggestion": 3, "drifting": 4}
-    items.sort(key=lambda i: order.get(i["why"], 9))
+    items: List[Dict[str, Any]] = []
+    sections: List[Dict[str, Any]] = []
+    data: Dict[str, Any] = {}
+    for key, p in parts.items():
+        data.update(p.data or {})
+        hook = hooks.get(key)
+        cap = int(hook.option("max_items", DEFAULT_SECTION_ITEMS)) if hook else DEFAULT_SECTION_ITEMS
+        own = sorted((i for i in p.items if (i.get("type"), str(i.get("ref"))) not in hidden),
+                     key=lambda i: order.get(i.get("why"), 9))
+        room = max(0, MAX_ITEMS - len(items))
+        shown = [{**i, "section": key} for i in own[:min(cap, room)]]
+        items += shown
+        if own:
+            title = (hook.option("title", "") if hook else "") or key.replace("_", " ").capitalize()
+            sections.append({"key": key, "title": title, "count": len(shown), "more": len(own) - len(shown)})
+    groups = list(data.get("groups") or [])
     stats = {"done": 0, "done_titles": [], "created": 0, "open": 0, **(data.get("stats") or {}),
              "overdue": sum(1 for i in items if i["why"] == "overdue")}
-    return {"items": items[:MAX_ITEMS], "stats": stats, "groups": groups, "money": data.get("money")}
+    return {"items": items, "sections": sections, "stats": stats, "groups": groups, "money": data.get("money")}
+
+
+def worth_making(c: Dict[str, Any]) -> bool:
+    """A review has something in it: an item to decide, a task done or made this week, or another section's
+    facts (money)."""
+    return bool(c["items"] or c["stats"].get("done") or c["stats"].get("created") or c.get("money"))
 
 
 def money_week(user: User, now: datetime.datetime) -> Optional[Dict[str, Any]]:
@@ -244,7 +299,7 @@ def merge_proposals(c: Dict[str, Any], raw: Optional[Dict[str, Any]], today: dat
 
 async def generate(user: User, now: Optional[datetime.datetime] = None,
                    week: Optional[str] = None) -> Dict[str, Any]:
-    """Make ``user``'s review (superseding their pending one for the same week)."""
+    """Make ``user``'s review (superseding every pending one of theirs, of any week)."""
     async with _locks.setdefault(user.id, asyncio.Lock()):
         now = now or clock.now()
         today = now.date()
@@ -273,10 +328,11 @@ async def generate(user: User, now: Optional[datetime.datetime] = None,
                 summary.append(mlines[0])
         rid = str(uuid.uuid4())
         data = {"week": week or week_id(today), "stats": c["stats"], "next_week": nw, "summary": summary,
-                "groups": c["groups"], "items": items, "model": bool(raw), "money": c.get("money")}
+                "groups": c["groups"], "sections": c["sections"], "items": items, "model": bool(raw),
+                "money": c.get("money")}
         with get_db_connection() as conn:
             conn.execute("UPDATE weekly_reviews SET status = 'superseded', resolved_at = ? "
-                         "WHERE user_id = ? AND week = ? AND status = 'pending'", (_now_iso(), user.id, data["week"]))
+                         "WHERE user_id = ? AND status = 'pending'", (_now_iso(), user.id))
             conn.execute("INSERT INTO weekly_reviews (id, user_id, week, status, headline, data, created_at) "
                          "VALUES (?, ?, ?, 'pending', ?, ?, ?)",
                          (rid, user.id, data["week"], headline, json.dumps(data, ensure_ascii=False), _now_iso()))
@@ -297,12 +353,18 @@ def _has_money_review(user: User) -> bool:
         return False
 
 
+def item_actions(item_type: str) -> List[str]:
+    """What the user may choose for an item of ``item_type``: its type's actions, then ``snooze`` and ``keep``."""
+    return [a for a in actions_for(item_type) if a != "keep"] + [SNOOZE, "keep"]
+
+
 def _to_api(user: User, r) -> Dict[str, Any]:
     d = _loads(r["data"], {})
     money = d.get("money") if d.get("money") and _has_money_review(user) else None
+    items = [{**i, "actions": item_actions(i.get("type", ""))} for i in d.get("items") or []]
     return {"id": r["id"], "week": r["week"], "status": r["status"], "headline": r["headline"],
             "summary": d.get("summary") or [], "stats": d.get("stats") or {}, "next_week": d.get("next_week"),
-            "groups": d.get("groups") or [], "items": d.get("items") or [], "money": money,
+            "groups": d.get("groups") or [], "sections": d.get("sections") or [], "items": items, "money": money,
             "result": _loads(r["result"], None) if r["result"] else None,
             "created_at": r["created_at"], "resolved_at": r["resolved_at"]}
 
@@ -361,7 +423,9 @@ async def deliver(r: Dict[str, Any], user: User) -> bool:
 async def apply(user: User, rid: str, decisions: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """Apply the enabled items of ``user``'s review. ``decisions`` (from the
     client) override the stored proposals per ref: {ref, action?, due_date?,
-    group?, enabled?}. Without it, the stored proposals are applied as they are."""
+    group?, enabled?}; ``snooze`` (any item) keeps it out of the reviews until
+    ``due_date`` (default :data:`SNOOZE_DAYS`). Without it, the stored proposals
+    are applied as they are."""
     r = get_review(user, rid)
     if not r:
         raise LookupError("Review not found")
@@ -375,6 +439,12 @@ async def apply(user: User, rid: str, decisions: Optional[List[Dict[str, Any]]] 
         if not d.get("enabled") or d.get("action") == "keep":
             continue
         action = str(d.get("action") or "")
+        if action == SNOOZE:  # until the client's date (not the proposal's reschedule date), else two weeks
+            asked = over.get(item["ref"], {}).get("due_date")
+            until = valid_future_date(asked, today) or (today + datetime.timedelta(days=SNOOZE_DAYS)).isoformat()
+            results.append({"ref": item["ref"], "action": action, "ok": True,
+                            "result": snooze(user, item, datetime.date.fromisoformat(until))})
+            continue
         if action not in actions_for(item["type"]):
             results.append({"ref": item["ref"], "ok": False, "error": f"'{action}' isn't allowed here"})
             continue
@@ -441,7 +511,7 @@ async def _scheduled_for(user: User, now: datetime.datetime, week: str) -> bool:
     with get_db_connection() as conn:
         has = conn.execute("SELECT 1 FROM weekly_reviews WHERE user_id = ? AND week = ? AND status != 'superseded'",
                            (user.id, week)).fetchone()
-    if has:
+    if has or not worth_making(await asyncio.to_thread(candidates, user, now)):
         return False
     await deliver(await generate(user, now, week=week), user)
     return True
@@ -449,12 +519,14 @@ async def _scheduled_for(user: User, now: datetime.datetime, week: str) -> bool:
 
 async def schedule_once(now: Optional[datetime.datetime] = None) -> Dict[str, bool]:
     """When the review is due: make and deliver this week's review of every
-    user with a primary review addon who has none yet."""
+    user with a primary review addon whom it reaches, who has none yet and has
+    something in it."""
     now = now or clock.now()
     if not is_due(now):
         return {}
     week = week_id(review_day(now))
-    return await composers.for_each("Weekly review", available, lambda user: _scheduled_for(user, now, week))
+    return await composers.for_each("Weekly review", lambda u: available(u) and reachable(u),
+                                    lambda user: _scheduled_for(user, now, week))
 
 
 async def schedule_loop(interval_seconds: int = 60) -> None:

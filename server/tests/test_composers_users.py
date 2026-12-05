@@ -402,26 +402,6 @@ async def usage_rows(purpose: str) -> List[str]:
 
 # --- 2. First-admin prompts byte for byte ---------------------------------------------------------
 
-def old_briefing_prompt(d: Dict[str, Any]) -> str:
-    """core/briefing.py's prompt before composers were per user (git 1a98af3)."""
-    OWNER_NAME, OWNER_CONTEXT = testenv.OWNER_NAME, testenv.OWNER_CONTEXT
-    return f"""Write {OWNER_NAME}'s morning briefing. He just woke up and will glance at it on his phone, watch and bedroom tablet.
-
-About Robin:
-{OWNER_CONTEXT}
-
-Now: {clock.describe_now()}
-
-Today's data (JSON):
-{json.dumps({k: v for k, v in d.items() if k not in ('calendar_ok', briefing.SECTIONS)}, ensure_ascii=False, indent=1)}
-{'' if d.get('calendar_ok', True) else '(The calendar could not be read today — say nothing about meetings.)'}
-
-Return:
-- `headline`: 3–8 words capturing the shape of the day ("Busy morning, free after 2", "Quiet Friday, two things due").
-- `points`: 3–6 short fragments (4–12 words), most useful first: the first event and anything time-critical, what's due or overdue, what needs him in the Inbox, weather only if it matters (rain, heat, cold), birthdays, one person to reach out to. Skip empty categories; never pad.
-Fragments, not sentences; no trailing periods; no emoji; no advice beyond the facts. Use 24h times. Write in English; keep names, event titles and task titles as written, in their own language."""
-
-
 def old_review_prompt(c: Dict[str, Any], nw: Optional[Dict[str, Any]], today: datetime.date) -> str:
     """core/weekly_review.py's prompt before composers were per user (git 1a98af3)."""
     OWNER_NAME, OWNER_CONTEXT = testenv.OWNER_NAME, testenv.OWNER_CONTEXT
@@ -468,8 +448,13 @@ def test_prompts() -> None:
         for calendar_ok in (True, False):
             d = run(briefing.gather(ADMIN))
             d["calendar_ok"] = calendar_ok
-            check(f"prompts: the first admin's briefing prompt is the old one byte for byte (calendar_ok={calendar_ok})",
-                  briefing.briefing_prompt(d, ADMIN) == old_briefing_prompt(d))
+            got = briefing.briefing_prompt(d, ADMIN)
+            check(f"prompts: the first admin's briefing prompt is written for them, leads with what changed, no "
+                  f"internals (calendar_ok={calendar_ok})",
+                  got.startswith(f"Write {testenv.OWNER_NAME}'s morning briefing.") and testenv.OWNER_CONTEXT in got
+                  and "leading with what changed since yesterday" in got and briefing.SECTIONS not in got
+                  and '"section_points"' not in got
+                  and (("could not be read today" in got) != calendar_ok), got[:300])
         c = weekly_review.candidates(ADMIN)
         nw = run(weekly_review.next_week(ADMIN))
         check("prompts: the first admin's review prompt is the old one byte for byte",
@@ -516,9 +501,13 @@ def test_briefing_content() -> None:
           and c["suggestions"] == {"count": 0, "top": []}, (b["suggestions"], c["suggestions"]))
     check("briefing: no Inbox or people without the addons (Carl)",
           c["inbox"] == {"needs_you": 0, "active": 0, "points": []} and c["people"] == {"birthdays": [], "reach_out": []})
-    check("briefing: who gets one — phone, or a Telegram chat with something to say; not Eve",
+    check("briefing: who may read one — phone, or a Telegram chat with something to say; not Eve",
           briefing.available(ADMIN) and briefing.available(BOB) and briefing.available(CARL)
           and not briefing.available(EVE))
+    check("briefing: who gets one made on its own — a phone (a device a channel reaches); not Carl (Telegram "
+          "only, BRIEFING_TELEGRAM off) nor Eve",
+          briefing.reachable(ADMIN) and briefing.reachable(BOB) and not briefing.reachable(CARL)
+          and not briefing.reachable(EVE))
     check("briefing: a Telegram chat alone (no content addon) gets none",
           not briefing.available(users.create("Tom", telegram_chat_id=7002)))
 
@@ -877,28 +866,27 @@ async def test_loops() -> None:
     await clear_usage()
     real_gather = briefing.gather
 
-    async def gather_failing_for_admin(user):
+    async def gather_failing_for_admin(user, edition=briefing.MORNING):
         if user.id == ADMIN.id:
             raise RuntimeError("admin's data broke")
-        return await real_gather(user)
+        return await real_gather(user, edition)
 
     briefing.gather = gather_failing_for_admin
     try:
         out = await briefing.fallback_once(clock.now().replace(hour=10, minute=30))
     finally:
         briefing.gather = real_gather
-    check("briefing fallback: built for Bob and Carl although the first admin failed first",
-          out == {BOB.id: True, CARL.id: True}, out)
+    check("briefing fallback: built for Bob although the first admin failed first; not for Carl (no device, "
+          "Telegram briefings off: nothing would deliver it)", out == {BOB.id: True}, out)
     check("briefing fallback: not for Eve (no addons)", briefing.get_today(EVE) is None)
     rows = await usage_rows("wake_briefing")
-    check("briefing fallback: one usage row per built briefing, each the user's", sorted(rows) == sorted([BOB.id, CARL.id]),
-          rows)
+    check("briefing fallback: one usage row per built briefing, each the user's", rows == [BOB.id], rows)
     prompts = {m["user"]: m["prompt"] for m in SEEN["model"] if m["job"] == "briefing"}
-    check("briefing fallback: Carl's prompt is written for Carl", prompts[CARL.id].startswith("Write Carl Weiss's"))
+    check("briefing fallback: Bob's prompt is written for Bob", prompts[BOB.id].startswith("Write Bob Stone's"))
     check("briefing fallback: not pushed (no wake yet)", briefing.get_today(BOB)["delivered_at"] is None)
     out = await briefing.fallback_once(clock.now().replace(hour=10, minute=30))
     check("briefing fallback: the first admin's built on the next run; nobody else twice",
-          out == {ADMIN.id: True, BOB.id: False, CARL.id: False}, out)
+          out == {ADMIN.id: True, BOB.id: False}, out)
     check("briefing fallback: not before the fallback time",
           await briefing.fallback_once(clock.now().replace(hour=8, minute=0)) == {})
 

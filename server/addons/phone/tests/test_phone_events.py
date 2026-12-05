@@ -83,7 +83,7 @@ async def test_notifications() -> None:
     chat = next(d for n, d in ann if n == "phone.notification.received")
     check("notification: the contract's data",
           chat == {"notification_id": chat["notification_id"], "app": "WhatsApp", "sender": "Dana Example",
-                   "conversation": "Family", "is_group": True, "title": "Dana Example",
+                   "conversation": "Family", "is_group": True, "chat_kind": "group", "title": "Dana Example",
                    "text": "Sent you ₪250 for the tickets", "category": "", "priority": None, "amount": 250.0}
           and chat["notification_id"] in result["ids"], chat)
     mails = {d["account"]: d for n, d in ann if n == "phone.email.received"}

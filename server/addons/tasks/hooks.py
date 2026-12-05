@@ -418,7 +418,7 @@ def reminders_widget(user: User, ctx: WidgetContext) -> Dict[str, Any]:
     return data
 
 
-@addon.review("tasks")
+@addon.review("tasks", title="Tasks", max_items=15)
 def review_section(user: User, ctx: BriefingContext) -> Section:
     """Overdue, snoozed-often and stale tasks to decide on; the week's numbers and the groups."""
     return _review(user, ctx.now)

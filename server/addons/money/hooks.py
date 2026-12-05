@@ -25,8 +25,8 @@ from core.addons import (BriefingContext, Card, Check, ContextRequest, Fix, NowC
                          minutes, store)
 from core.db import get_db_connection
 from core.users import User
-from addons.money import (alerts, classify, config, dashboard as money_dashboard, insights, otp, providers, queries,
-                          savings, schedule, signals, store as money_store, sync)
+from addons.money import (alerts, classify, config, dashboard as money_dashboard, insights, otp, plan, providers,
+                          queries, savings, schedule, signals, store as money_store, sync)
 from addons.money.addon import addon
 
 logger = logging.getLogger(__name__)
@@ -225,7 +225,27 @@ async def act_money_target(user: User, ref: str, action: str, args: Dict[str, An
     return await _hide_saving_card(user, key, f"money_target:{ref}", action, args, now)
 
 
-# --- Weekly review & providers --------------------------------------------------------------
+# --- Briefing, weekly review & providers ----------------------------------------------------
+
+@addon.briefing("money", rank=55)
+def briefing_money(user: User, ctx: BriefingContext) -> Optional[Section]:
+    """Bills expected today and yesterday's unusual charges (none: no section)."""
+    today = ctx.now.date()
+    try:
+        book = money_dashboard.load(user, today)
+        bills = plan._due(book, today - datetime.timedelta(days=1), today + datetime.timedelta(days=1))
+        odd = insights.unusual(user, today - datetime.timedelta(days=1))
+    except Exception as e:
+        logger.warning(f"Briefing money section for user {user.id} failed: {e}")
+        return None
+    if not bills and not odd:
+        return None
+    due = [{"label": b["label"], "amount": money_store.money_text(b["amount"], cents=False)} for b in bills[:4]]
+    unusual = [u["text"] for u in odd[:3]]
+    pts = [f"Due today: {', '.join(f'{b['label']} {b['amount']}' for b in due)}"] if due else []
+    pts += [f"Unusual: {u}" for u in unusual[:1]]
+    return Section({"bills_due_today": due, "unusual": unusual}, points=pts)
+
 
 @addon.review("money")
 def review_money(user: User, ctx: BriefingContext) -> Optional[Section]:

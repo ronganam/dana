@@ -3,7 +3,7 @@ carries text others wrote (``acts_outside``: a watch acts later on its own);
 every write runs at once with an Undo."""
 
 import logging
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
 from core import undo
 from core.addons import Connection
@@ -13,11 +13,8 @@ from addons.watches.addon import addon
 logger = logging.getLogger(__name__)
 
 
-def _understood(row: Dict[str, Any], compiled: Optional[compiler.Compiled] = None) -> str:
-    text = service.describe(row)
-    if compiled is not None and any(v.get("over_budget") for v in compiled.load.values()):
-        text += "\n  note: a semantic check here may run often (over the daily budget in the last 2 weeks)."
-    return text
+def _understood(row: Dict[str, Any]) -> str:
+    return service.describe(row)
 
 
 @addon.tool(is_write=True, acts_outside=True)
@@ -29,11 +26,11 @@ async def create_watch(conn: Connection, request: str) -> str:
     """
     user = conn.user
     try:
-        row, compiled = await service.create_from_text(user, request)
+        row, _ = await service.create_from_text(user, request)
     except compiler.CompileError as e:
         return f"Error: could not build a watch from that: {e}"
     undo.record(f"Added watch “{row['title']}”", lambda: store.delete(user, row["id"]), source="create_watch")
-    return "Watching: " + _understood(row, compiled)
+    return "Watching: " + _understood(row)
 
 
 @addon.tool()
@@ -44,7 +41,7 @@ async def list_watches(conn: Connection, include_closed: bool = False) -> str:
         include_closed: Also list watches that are done or expired.
     """
     statuses = None if include_closed else [store.ACTIVE, store.PAUSED]
-    rows = store.list_for(conn.user, statuses)
+    rows = service.visible(store.list_for(conn.user, statuses))
     if not rows:
         return "No watches."
     return "\n".join(service.describe(r) for r in rows[:30])

@@ -48,7 +48,7 @@ import logging
 import threading
 from typing import Any, Awaitable, Callable, Dict, FrozenSet, Iterable, List, Optional, Set, Tuple
 
-from core import clock, users
+from core import clock, signal_history, users
 from core.db import get_db_connection
 from core.users import User
 from core.addons import registry
@@ -245,10 +245,20 @@ _SIGNAL_FIELDS = {"source": "the source that delivered it (\"phone\": Dana's pho
 
 CORE_EVENTS: Tuple[EventType, ...] = (
     EventType("core.signal.car", "The user got into or out of their car (the phone's car Bluetooth).",
-              {"action": "enter | leave", **_SIGNAL_FIELDS}),
+              {"action": "enter | leave", **_SIGNAL_FIELDS,
+               "drive_minutes": "on leave: minutes since getting in (null when not known)"},
+              history=signal_history.car_history),
     EventType("core.signal.location", "The user arrived at or left one of their places (zones).",
               {"action": "arrive | leave", "zone": "the place's name (\"Home\")",
-               "target": "the place's name (the same as zone)", **_SIGNAL_FIELDS}),
+               "target": "the place's name (the same as zone)", **_SIGNAL_FIELDS,
+               "stayed_minutes": "on leave: minutes since arriving there (\"stayed over 9 hours\": gt 540; "
+                                 "null when not known)",
+               "away_minutes": "on arrive: minutes since last leaving that place (null when not known)",
+               "usual_time": "the user's usual time (HH:MM) for this arrive / leave at this place on this kind of "
+                             "day (work day or weekend), from the last 4 weeks; empty until known",
+               "vs_usual_minutes": "the day's first such arrive / leave: minutes later (+) or earlier (-) than "
+                                   "usual_time (\"home later than usual\": gt 30); null otherwise"},
+              history=signal_history.location_history),
     EventType("core.user.woke", "The user is up for the day (once a day, from the phone's unlocks or screen time).",
               {"why": "what showed they are up, in a few words"}, history=_woke_history),
 )

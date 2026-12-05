@@ -217,8 +217,11 @@ def test_event_types() -> None:
           and rt_type.to_json() == {"name": "rt.plant.watered", "about": "A plant was watered.",
                                     "fields": {"plant": "its name"}}, rt_type)
     location = next(e for e in events.CORE_EVENTS if e.name == "core.signal.location")
-    check("catalog: core.signal.location names its zone, target, action, source, late",
-          set(location.fields) == {"zone", "target", "action", "source", "late"}, location.fields)
+    check("catalog: core.signal.location names its zone, target, action, source, late and the moment's facts, "
+          "with a history",
+          set(location.fields) == {"zone", "target", "action", "source", "late", "stayed_minutes", "away_minutes",
+                                   "usual_time", "vs_usual_minutes"} and location.history is not None,
+          location.fields)
 
     refused = []
     for make in (lambda: EventType("not a name", "About.", {}),

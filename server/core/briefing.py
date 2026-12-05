@@ -1,20 +1,35 @@
-"""Wake briefing + meeting context cards, per user.
+"""Wake briefing (and its optional evening edition) + meeting context cards, per user.
 
 A user's briefing is built once a day when they are confirmed awake (the wake
 signal in core/wake.py), from their active addons' ``@addon.briefing`` sections
-(calendar events, tasks, pending suggestions, Inbox, weather, people nudges,
-and any installed addon's section); an addon they have not connected adds
-nothing. The model turns that into a headline + a few points, written for
-them (``core/user_profile.for_user``); if it fails, a plain version is
-written from the same data. One row per user and local date in ``briefings``;
+(calendar events, tasks, pending suggestions, Inbox, calls, watches, money,
+weather, people nudges, and any installed addon's section); an addon they have
+not connected adds nothing. It leads with what changed since yesterday: a
+section's plain line that was in yesterday's briefing word for word ("3
+notifications need you" again) is left out, and a section whose lines are all
+yesterday's is passed to the model only by name, so standing lines come back
+only when their number changes (``section_points`` keeps each day's lines). The
+model turns that into a headline + a few points, written for them
+(``core/user_profile.for_user``); if it fails, a plain version is written from
+the same data. One row per user, local date and edition in ``briefings``;
 delivered through ``core.notify.send`` (``briefing``), read by the phone's
 widgets from ``GET /api/briefing/today`` and shown by the dashboards' Reminders
 widget in the morning (addons/tasks/hooks.py).
 
-Who gets one (:func:`available`): a user with a delivery channel (e.g. phone
-push), or with a Telegram chat and at least one briefing hook. If no wake is
-seen by ``BRIEFING_FALLBACK_TIME`` (10:00) each such user's briefing is made
-anyway (not pushed) so the app and widgets have it.
+The **evening edition** (off unless the user sets a time: ``briefing_settings``,
+``GET`` / ``PUT /api/briefing/settings``) is made at that time from the same
+sections asked for tomorrow (``BriefingContext.edition`` ``evening``, ``now``
+tomorrow morning): tomorrow's first event, what is due, the open loops count
+(an ``open_loops`` provider, when an addon has one); delivered as a plain
+notification.
+
+Who gets one made (:func:`reachable`): a user a device channel reaches
+(``core.notify.has_device_channel``: e.g. the phone's push; a browser alone is
+not one), or, with ``BRIEFING_TELEGRAM``, a Telegram chat and at least one
+briefing hook; nothing is composed on its own for anyone else (a user with a
+channel or a Telegram chat may still ask for one: :func:`available`). If no
+wake is seen by ``BRIEFING_FALLBACK_TIME`` (10:00) each reachable user's
+briefing is made anyway (not pushed) so the app and widgets have it.
 
 Meeting cards: ``MEETING_CARD_MINUTES`` (10) before an upcoming calendar event
 whose title or attendees name a person, that person's card is delivered as a
@@ -31,7 +46,7 @@ import logging
 import os
 import re
 import time
-from typing import Any, Dict, FrozenSet, List, Optional
+from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
 from core import budget, clock, composers, llm, notify as notify_mod, signals, user_locale, user_profile, users
 from core.addons import BriefingContext, Section, registry, store
@@ -48,11 +63,18 @@ MEETING_CARD_MINUTES = int(os.getenv("MEETING_CARD_MINUTES", "10"))
 MEETING_CARDS = os.getenv("MEETING_CARDS", "1") != "0"
 MEETING_BACKOFF_SECONDS = 900
 
-# Where gather() keeps the addons' sections (their plain points, headline and
-# counts) until the briefing is written; never stored or shown to the model.
+# Where gather() keeps the addons' sections (key → Section: their plain points,
+# headline and counts) until the briefing is written; never stored or shown to the model.
 SECTIONS = "_sections"
+# The sections whose lines are all yesterday's (only named to the model; never stored).
+UNCHANGED = "_unchanged"
+MORNING, EVENING = "morning", "evening"
+EDITIONS = (MORNING, EVENING)
+# The moment an evening edition's sections speak for: the next morning at this hour.
+EVENING_FOR_HOUR = 8
 # The keys of the briefing's own metadata: an addon section under one of these is left out.
-CORE_KEYS = frozenset({"date", "weekday", "calendar_ok", SECTIONS})
+CORE_KEYS = frozenset({"date", "weekday", "edition", "for_date", "calendar_ok", "changed", "yesterday",
+                       "section_points", "open_loops", SECTIONS, UNCHANGED})
 
 # user id → the lock that keeps one build of their briefing at a time.
 _build_locks: Dict[str, asyncio.Lock] = {}
@@ -62,16 +84,30 @@ _sent_meeting_cards: Dict[str, str] = {}
 _meeting_backoff: Dict[str, float] = {}
 
 
-def available(user: Optional[User]) -> bool:
-    """Whether ``user`` gets a briefing: a delivery channel (phone), or a
-    Telegram chat with at least one briefing section of an addon they turned
-    on (what every user has, the weather, is not reason enough)."""
+def reachable(user: Optional[User]) -> bool:
+    """Whether ``user``'s briefings are composed on their own (at the wake, the fallback time, the evening): a
+    device a channel reaches (a phone, not just a browser), or, with ``BRIEFING_TELEGRAM``, a Telegram chat and a
+    briefing section of an addon they turned on. Nothing is composed for anyone else."""
     if user is None:
         return False
-    if registry.channels(user):
+    if notify_mod.has_device_channel(user):
         return True
+    return BRIEFING_TELEGRAM and _telegram_worth_it(user)
+
+
+def _telegram_worth_it(user: User) -> bool:
+    """A Telegram chat and a briefing section of an addon the user turned on (what every user has, the weather,
+    is not reason enough)."""
     return user.telegram_chat_id is not None and any(not get_addon(h.addon).everyone
                                                      for h in registry.hooks("briefing", user))
+
+
+def available(user: Optional[User]) -> bool:
+    """Whether ``user`` may read or ask for a briefing (the API, the dashboards): a delivery channel, or a
+    Telegram chat with something to say; it is made on its own only when :func:`reachable`."""
+    if user is None:
+        return False
+    return reachable(user) or bool(registry.channels(user)) or _telegram_worth_it(user)
 
 
 def require(user: User) -> None:
@@ -91,15 +127,45 @@ def _now_iso() -> str:
 
 def _row_to_api(r) -> Dict[str, Any]:
     data = json.loads(r["data"] or "{}")
-    return {"date": r["date"], "headline": r["headline"], "points": json.loads(r["points"] or "[]"),
-            "data": data, "trigger": r["trigger"], "created_at": r["created_at"], "delivered_at": r["delivered_at"]}
+    return {"date": r["date"], "edition": r["edition"], "headline": r["headline"],
+            "points": json.loads(r["points"] or "[]"), "data": data, "trigger": r["trigger"],
+            "created_at": r["created_at"], "delivered_at": r["delivered_at"]}
 
 
-def get_today(user: User) -> Optional[Dict[str, Any]]:
-    """``user``'s briefing of today (None when not made yet)."""
+def get_day(user: User, date: str, edition: str = MORNING) -> Optional[Dict[str, Any]]:
+    """``user``'s briefing of ``date`` (YYYY-MM-DD) and ``edition`` (None when there is none)."""
     with get_db_connection() as conn:
-        r = conn.execute("SELECT * FROM briefings WHERE user_id = ? AND date = ?", (user.id, _today())).fetchone()
+        r = conn.execute("SELECT * FROM briefings WHERE user_id = ? AND date = ? AND edition = ?",
+                         (user.id, date, edition)).fetchone()
     return _row_to_api(r) if r else None
+
+
+def get_today(user: User, edition: str = MORNING) -> Optional[Dict[str, Any]]:
+    """``user``'s briefing of today (None when not made yet)."""
+    return get_day(user, _today(), edition)
+
+
+def evening_time(user: User) -> str:
+    """When ``user``'s evening edition is made ("HH:MM"; "" = off, the default)."""
+    with get_db_connection() as conn:
+        r = conn.execute("SELECT evening FROM briefing_settings WHERE user_id = ?", (user.id,)).fetchone()
+    return str(r["evening"]) if r else ""
+
+
+def set_evening_time(user: User, value: str) -> str:
+    """Set (``"HH:MM"``) or turn off (``""``) ``user``'s evening edition; returns the stored value.
+
+    Raises:
+        ValueError: not a time of day.
+    """
+    value = (value or "").strip()
+    if value and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", value):
+        raise ValueError("evening must be HH:MM or empty")
+    with get_db_connection() as conn:
+        conn.execute("INSERT INTO briefing_settings (user_id, evening) VALUES (?, ?) "
+                     "ON CONFLICT(user_id) DO UPDATE SET evening = excluded.evening", (user.id, value))
+        conn.commit()
+    return value
 
 
 # ---------------------------------------------------------------------------
@@ -116,13 +182,13 @@ def _trim_counts(kind: str, hook: Any, section: Section) -> Section:
 
 
 def collect(kind: str, user: User, now: datetime.datetime,
-            reserved: FrozenSet[str] = frozenset()) -> Dict[str, Section]:
+            reserved: FrozenSet[str] = frozenset(), edition: str = MORNING) -> Dict[str, Section]:
     """Section key → section of every synchronous ``@addon.<kind>`` hook
     (``briefing`` or ``review``) of the addons active for ``user``, in rank /
     addon order; one that fails or returns None is left out (logged), so is one
     under a ``reserved`` key. A briefing section keeps only its declared ``counts``."""
     out: Dict[str, Section] = {}
-    ctx = BriefingContext(now=now)
+    ctx = BriefingContext(now=now, edition=edition)
     hooks = sorted(registry.hooks(kind, user), key=lambda h: h.option("rank", 50))
     for hook in hooks:
         if hook.key in reserved:
@@ -142,11 +208,11 @@ def collect(kind: str, user: User, now: datetime.datetime,
 
 
 async def collect_async(kind: str, user: User, now: datetime.datetime,
-                        reserved: FrozenSet[str] = frozenset()) -> Dict[str, Section]:
+                        reserved: FrozenSet[str] = frozenset(), edition: str = MORNING) -> Dict[str, Section]:
     """Async counterpart to :func:`collect`: runs both sync (in a thread) and
     async ``@addon.<kind>`` hooks for ``user`` in rank / addon order."""
     out: Dict[str, Section] = {}
-    ctx = BriefingContext(now=now)
+    ctx = BriefingContext(now=now, edition=edition)
     hooks = sorted(registry.hooks(kind, user), key=lambda h: h.option("rank", 50))
     for hook in hooks:
         if hook.key in reserved:
@@ -182,20 +248,64 @@ async def weather(user: User) -> Optional[Dict[str, Any]]:
     return value
 
 
-async def gather(user: User) -> Dict[str, Any]:
-    """What ``user``'s briefing is made of, from their own active addons."""
+def speaks_for(now: datetime.datetime, edition: str) -> datetime.datetime:
+    """The moment an edition's sections speak for: now (morning), or the next morning (evening)."""
+    if edition != EVENING:
+        return now
+    return (now + datetime.timedelta(days=1)).replace(hour=EVENING_FOR_HOUR, minute=0, second=0, microsecond=0)
+
+
+def since_yesterday(parts: Dict[str, Section], before: Optional[Dict[str, Any]]) -> Tuple[List[str], List[str]]:
+    """What changed since ``before`` (yesterday's briefing of the same edition): the sections' plain lines that
+    were not among that section's lines then (all of them without one), in section order, and the keys of the
+    sections whose lines all were."""
+    old = ((before or {}).get("data") or {}).get("section_points") or {}
+    changed: List[str] = []
+    unchanged: List[str] = []
+    for key, section in parts.items():
+        then = set(old.get(key) or [])
+        fresh = [p for p in section.points if p not in then]
+        changed += fresh
+        if section.points and not fresh:
+            unchanged.append(key)
+    return changed, unchanged
+
+
+async def open_loops(user: User) -> Optional[int]:
+    """How many loops ``user`` has open (the ``open_loops`` provider of an addon of theirs); None without one."""
+    hook, value = await registry.answer("open_loops", user)
+    if hook is None:
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+async def gather(user: User, edition: str = MORNING) -> Dict[str, Any]:
+    """What ``user``'s briefing of today (``edition``) is made of, from their own active addons."""
     now = clock.now()
     today = now.date().isoformat()
+    when = speaks_for(now, edition)
     defaults: Dict[str, Any] = {}
     for hook in sorted(registry.hooks("briefing", None), key=lambda h: h.option("rank", 50)):
         if hook.key not in CORE_KEYS and hook.option("has_default", False):
             defaults[hook.key] = copy.deepcopy(hook.option("default"))
-    parts = await collect_async("briefing", user, now, CORE_KEYS)
-    data: Dict[str, Any] = {"date": today, "weekday": now.strftime("%A"), "calendar_ok": "events" in parts}
+    parts = await collect_async("briefing", user, when, CORE_KEYS, edition)
+    yesterday = get_day(user, (now.date() - datetime.timedelta(days=1)).isoformat(), edition)
+    changed, unchanged = since_yesterday(parts, yesterday)
+    data: Dict[str, Any] = {"date": today, "edition": edition, "for_date": when.date().isoformat(),
+                            "weekday": when.strftime("%A"), "calendar_ok": "events" in parts}
     data.update(defaults)
     for key, section in parts.items():
         data[key] = section.data
-    data[SECTIONS] = list(parts.values())
+    data["changed"] = changed
+    data["yesterday"] = list((yesterday or {}).get("points") or [])
+    data["section_points"] = {key: list(section.points) for key, section in parts.items()}
+    if edition == EVENING:
+        data["open_loops"] = await open_loops(user)
+    data[SECTIONS] = parts
+    data[UNCHANGED] = unchanged
     return data
 
 
@@ -204,12 +314,14 @@ async def gather(user: User) -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 def plain_briefing(d: Dict[str, Any]) -> Dict[str, Any]:
-    """The no-model version: always works, says the same things more plainly."""
-    parts: List[Section] = d.get(SECTIONS) or []
+    """The no-model version: always works, says the same things more plainly (only what changed since
+    yesterday's)."""
+    parts: List[Section] = list((d.get(SECTIONS) or {}).values())
     pts: List[str] = []
     if parts:
-        for p in parts:
-            pts += p.points
+        pts = list(d.get("changed") or [])
+        if d.get("edition") == EVENING and d.get("open_loops"):
+            pts.append(f"{d['open_loops']} open loop(s)")
     else:
         w = d.get("weather")
         if w and w.get("temperature") is not None:
@@ -230,27 +342,54 @@ def plain_briefing(d: Dict[str, Any]) -> Dict[str, Any]:
             pts.append(f"Haven't talked to {r['name']} in {r['days_since']} days")
     evs = d.get("events") or []
     n = len(evs)
-    headline = f"{d['weekday']}: " + (f"{n} event{'s' if n != 1 else ''}" if n else "a clear calendar")
+    head = "Tomorrow" if d.get("edition") == EVENING else d["weekday"]
+    headline = f"{head}: " + (f"{n} event{'s' if n != 1 else ''}" if n else "a clear calendar")
     headline += "".join(p.headline for p in parts)
-    return {"headline": headline, "points": pts[:6] or ["Nothing scheduled — enjoy the day"]}
+    return {"headline": headline, "points": pts[:6] or ["Nothing new since yesterday"]}
+
+
+_HIDDEN = ("calendar_ok", "section_points", "changed", "yesterday", SECTIONS, UNCHANGED)
 
 
 def briefing_prompt(d: Dict[str, Any], user: Optional[User]) -> str:
-    """The model prompt for ``user``'s briefing, written for them (their name, pronoun and context)."""
+    """The model prompt for ``user``'s briefing, written for them (their name, pronoun and context): the
+    sections that changed since yesterday as data, the others by name only."""
     who = user_profile.for_user(user)
     his = who.possessive
     language = user_locale.language_name(user_locale.languages(user)[0], native=False)
+    unchanged = list(d.get(UNCHANGED) or [])
+    shown = {k: v for k, v in d.items() if k not in _HIDDEN and k not in unchanged}
+    calendar = '' if d.get('calendar_ok', True) else '(The calendar could not be read today — say nothing about meetings.)'
+    same = (f"Unchanged since yesterday's briefing (do not mention them): {', '.join(unchanged)}.\n"
+            if unchanged else "")
+    yesterday = (f"Yesterday's briefing said: {json.dumps(d['yesterday'], ensure_ascii=False)}\n"
+                 if d.get("yesterday") else "")
+    changed = f"New since yesterday, most useful first: {json.dumps(d['changed'], ensure_ascii=False)}\n" \
+        if d.get("changed") else ""
+    if d.get("edition") == EVENING:
+        return f"""Write {who.name}'s evening note for tomorrow ({d['weekday']} {d['for_date']}). {who.pronoun.capitalize()} will glance at it on {his} phone before bed.
+
+{who.about()}Now: {clock.describe_now()}
+
+Tomorrow's data (JSON):
+{json.dumps(shown, ensure_ascii=False, indent=1)}
+{calendar}
+{same}{changed}
+Return:
+- `headline`: 3–8 words on the shape of tomorrow ("Early start, dentist at 8", "Quiet day, one bill due").
+- `points`: 2–4 short fragments (4–12 words): tomorrow's first event and when to leave if it matters, what is due tomorrow, how many loops are open (open_loops) when there are any, a bill due. Skip empty categories; never pad.
+Fragments, not sentences; no trailing periods; no emoji; no advice beyond the facts. Use 24h times. Write in {language}; keep names, event titles and task titles as written, in their own language."""
     return f"""Write {who.name}'s morning briefing. {who.pronoun.capitalize()} just woke up and will glance at it on {his} phone, watch and bedroom tablet.
 
 {who.about()}Now: {clock.describe_now()}
 
 Today's data (JSON):
-{json.dumps({k: v for k, v in d.items() if k not in ('calendar_ok', SECTIONS)}, ensure_ascii=False, indent=1)}
-{'' if d.get('calendar_ok', True) else '(The calendar could not be read today — say nothing about meetings.)'}
-
+{json.dumps(shown, ensure_ascii=False, indent=1)}
+{calendar}
+{same}{yesterday}{changed}
 Return:
 - `headline`: 3–8 words capturing the shape of the day ("Busy morning, free after 2", "Quiet Friday, two things due").
-- `points`: 3–6 short fragments (4–12 words), most useful first: the first event and anything time-critical, what's due or overdue, what needs {who.obj} in the Inbox, weather only if it matters (rain, heat, cold), birthdays, one person to reach out to. Skip empty categories; never pad.
+- `points`: 3–6 short fragments (4–12 words), leading with what changed since yesterday: the first event and anything time-critical, what's newly due, what a watch did or waits for, what needs {who.obj} in the Inbox, a bill due today, weather only if it matters (rain, heat, cold), birthdays, one person to reach out to. Never repeat a line of yesterday's briefing unless its number changed. Skip empty categories; never pad (fewer points is fine).
 Fragments, not sentences; no trailing periods; no emoji; no advice beyond the facts. Use 24h times. Write in {language}; keep names, event titles and task titles as written, in their own language."""
 
 
@@ -276,29 +415,30 @@ async def compose(d: Dict[str, Any], user: User) -> Dict[str, Any]:
     return {**plain_briefing(d), "model": False}
 
 
-async def build_and_store(user: User, trigger: str) -> Dict[str, Any]:
-    """Build ``user``'s briefing of today and store it (replacing one made earlier today)."""
+async def build_and_store(user: User, trigger: str, edition: str = MORNING) -> Dict[str, Any]:
+    """Build ``user``'s briefing of today (``edition``) and store it (replacing one made earlier today)."""
     async with _build_locks.setdefault(user.id, asyncio.Lock()):
-        d = await gather(user)
+        d = await gather(user, edition)
         text = await compose(d, user)
         d.pop(SECTIONS, None)
+        d.pop(UNCHANGED, None)
         d["model"] = text.pop("model", False)
         with get_db_connection() as conn:
-            prev = conn.execute("SELECT delivered_at FROM briefings WHERE user_id = ? AND date = ?",
-                                (user.id, d["date"])).fetchone()
+            prev = conn.execute("SELECT delivered_at FROM briefings WHERE user_id = ? AND date = ? AND edition = ?",
+                                (user.id, d["date"], edition)).fetchone()
             conn.execute(
-                "INSERT OR REPLACE INTO briefings (user_id, date, headline, points, data, trigger, created_at, "
-                "delivered_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (user.id, d["date"], text["headline"], json.dumps(text["points"], ensure_ascii=False),
+                "INSERT OR REPLACE INTO briefings (user_id, date, edition, headline, points, data, trigger, "
+                "created_at, delivered_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (user.id, d["date"], edition, text["headline"], json.dumps(text["points"], ensure_ascii=False),
                  json.dumps(d, ensure_ascii=False), trigger, _now_iso(), prev["delivered_at"] if prev else None))
             conn.commit()
-        logger.info(f"Briefing of user {user.id} for {d['date']} built ({trigger}, model={d['model']}): "
+        logger.info(f"Briefing ({edition}) of user {user.id} for {d['date']} built ({trigger}, model={d['model']}): "
                     f"{text['headline']}")
-        return get_today(user) or {}
+        return get_today(user, edition) or {}
 
 
-async def ensure_today(user: User, trigger: str) -> Dict[str, Any]:
-    return get_today(user) or await build_and_store(user, trigger)
+async def ensure_today(user: User, trigger: str, edition: str = MORNING) -> Dict[str, Any]:
+    return get_today(user, edition) or await build_and_store(user, trigger, edition)
 
 
 def push_payload(b: Dict[str, Any], counts: Optional[Dict[str, int]] = None) -> Dict[str, Any]:
@@ -306,7 +446,7 @@ def push_payload(b: Dict[str, Any], counts: Optional[Dict[str, int]] = None) -> 
     addons' ``counts`` (e.g. ``due`` from tasks, ``needs_you`` from inbox)."""
     d = b.get("data") or {}
     evs = d.get("events") or []
-    return {"date": b["date"], "headline": b["headline"], "points": b["points"],
+    return {"date": b["date"], "edition": b.get("edition", MORNING), "headline": b["headline"], "points": b["points"],
             "next_event": (f"{evs[0]['time']} {evs[0]['title']}" if evs else None),
             "due": (counts or {}).get("due", 0),
             "needs_you": (d.get("inbox") or {}).get("needs_you", (counts or {}).get("needs_you", 0))}
@@ -322,13 +462,19 @@ def counts(user: User) -> Dict[str, int]:
 
 
 async def deliver(b: Dict[str, Any], user: User) -> bool:
-    """Push the briefing to ``user``'s channels and, with ``BRIEFING_TELEGRAM``, to them on Telegram."""
-    payload = push_payload(b, await asyncio.to_thread(counts, user))
-    res = await notify_mod.send(user, notify_mod.Message(kind="briefing", data=payload))
-    ok = any(res.values())
+    """Push the briefing to ``user``'s channels (the morning's as the ``briefing`` event, the evening's as a
+    plain notification) and, with ``BRIEFING_TELEGRAM``, to them on Telegram."""
+    edition = b.get("edition", MORNING)
+    if edition == EVENING:
+        ok = await notify_mod.push_notify(user, b["headline"], "\n".join("• " + p for p in b["points"]),
+                                          tag="briefing-evening")
+    else:
+        payload = push_payload(b, await asyncio.to_thread(counts, user))
+        res = await notify_mod.send(user, notify_mod.Message(kind="briefing", data=payload))
+        ok = any(res.values())
     with get_db_connection() as conn:
-        conn.execute("UPDATE briefings SET delivered_at = ? WHERE user_id = ? AND date = ?",
-                     (_now_iso(), user.id, b["date"]))
+        conn.execute("UPDATE briefings SET delivered_at = ? WHERE user_id = ? AND date = ? AND edition = ?",
+                     (_now_iso(), user.id, b["date"], edition))
         conn.commit()
     if BRIEFING_TELEGRAM:
         await notify(user, "☀️ " + b["headline"] + "\n\n" + "\n".join("• " + p for p in b["points"]))
@@ -337,7 +483,7 @@ async def deliver(b: Dict[str, Any], user: User) -> bool:
 
 async def on_wake(user: User) -> Optional[Dict[str, Any]]:
     """``user`` is confirmed awake: build (if needed) and push their briefing of today once."""
-    if not available(user):
+    if not reachable(user):
         return None
     try:
         b = get_today(user)
@@ -373,13 +519,34 @@ async def fallback_once(now: Optional[datetime.datetime] = None) -> Dict[str, bo
     the next). user id → whether one was built."""
     if not _fallback_due(now or clock.now()):
         return {}
-    return await composers.for_each("Briefing fallback", available, _fallback_for)
+    return await composers.for_each("Briefing fallback", reachable, _fallback_for)
+
+
+def _evening_due(user: User, now: datetime.datetime) -> bool:
+    at = evening_time(user)
+    return bool(at) and now.strftime("%H:%M") >= at and get_today(user, EVENING) is None
+
+
+async def _evening_for(user: User) -> bool:
+    b = await build_and_store(user, "evening", EVENING)
+    await deliver(b, user)
+    return True
+
+
+async def evening_once(now: Optional[datetime.datetime] = None) -> Dict[str, bool]:
+    """Build and deliver the evening edition of every user who gets briefings, set a time for it, and has
+    none today once that time has come (each as that user). user id → whether one was made."""
+    now = now or clock.now()
+    return await composers.for_each("Evening briefing", lambda u: reachable(u) and _evening_due(u, now),
+                                    _evening_for)
 
 
 async def fallback_loop(interval_seconds: int = 60) -> None:
-    """Build each user's briefing at ``BRIEFING_FALLBACK_TIME`` when no wake came."""
+    """Build each user's briefing at ``BRIEFING_FALLBACK_TIME`` when no wake came, and evening editions when
+    due."""
     while True:
         await fallback_once()
+        await evening_once()
         await asyncio.sleep(interval_seconds)
 
 

@@ -64,6 +64,14 @@
   };
 
   let A = null;
+
+  // "Watch this" (the watches add-on, docs/watches.md): opens its page with the event; the email apps mirror EMAIL_APPS
+  // in addons/phone/event_types.py (their notifications are phone.email.received events).
+  const EMAIL_PACKAGES = new Set(["com.google.android.gm", "com.microsoft.office.outlook"]);
+  const canWatch = () => Boolean(A && A.me && (A.me.addons || []).includes("watches"));
+  const watchThis = (n) => A.open("watches", { watch_this: {
+    event_type: EMAIL_PACKAGES.has(n.package) ? "phone.email.received" : "phone.notification.received",
+    id: n.id, label: n.title || n.text || "" } });
   let $ = {};
   let pollTimer = null;
   let searchTimer = null;
@@ -476,6 +484,7 @@
         ${snoozed ? `<button class="btn-secondary" data-act="unsnooze"><i data-lucide="bell-ring"></i>Wake now</button>`
           : `<button class="btn-secondary" data-act="snooze"><i data-lucide="clock"></i>Snooze<kbd>s</kbd></button>`}
         <button class="btn-secondary" data-act="ask"><i data-lucide="sparkles"></i>Ask Dana<kbd>a</kbd></button>
+        ${canWatch() ? `<button class="btn-secondary" data-act="watch"><i data-lucide="eye"></i>Watch this</button>` : ""}
       </div>
       ${snoozed ? "" : `<div class="bd-pv-block"><div class="ibx-block-label">Sorted as</div>
         <div class="bd-seg small">${["needs_you", "normal", "dismiss"].map((b) => `<button class="bd-seg-btn${n.bucket === b ? " active" : ""}" data-act="bucket" data-bucket="${b}">${BUCKET_NAME[b]}</button>`).join("")}</div></div>`}
@@ -867,6 +876,7 @@
       case "snooze": return snoozeMenu(b, [n.id]);
       case "unsnooze": return snooze([n.id], { clear: true });
       case "ask": return askDana("notification", n.id);
+      case "watch": return watchThis(n);
       case "bucket": return moveTo([n.id], b.dataset.bucket);
       case "rule": return setRule(n.package, b.dataset.rule);
       case "sender-rule": return setRule(n.package, b.dataset.rule, n.sender || "");
