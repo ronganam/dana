@@ -81,10 +81,16 @@ async def gather_context(user: Optional[User]) -> Dict[str, Any]:
     }
 
 
+# Dismissals resolved together in this number or more are a bulk clear-out, not a judgment of each.
+BULK = 4
+
+
 def suggestion_feedback(user: Optional[User], days: int = 45, accepted: int = 8,
                         dismissed: int = 12) -> Dict[str, List[str]]:
     """The user's recent decisions on their suggestions, as short lines for the
-    prompts: what they accepted (and how they rewrote it) and what they dismissed."""
+    prompts: what they accepted (and how they rewrote it) and what they dismissed.
+    Not decisions, so left out: suggestions that expired unanswered and those
+    cleared in bulk (``BULK`` or more resolved in the same second)."""
     since = (clock.now() - datetime.timedelta(days=days)).strftime("%Y-%m-%d")
     out: Dict[str, List[str]] = {"call": [], "notification": []}
     if user is None:
@@ -92,10 +98,12 @@ def suggestion_feedback(user: Optional[User], days: int = 45, accepted: int = 8,
     try:
         with get_db_connection() as conn:
             rows = conn.execute(
-                "SELECT source_type, status, payload FROM call_suggestions WHERE user_id = ? "
-                "AND status IN ('accepted', 'dismissed') "
+                "SELECT source_type, status, payload FROM call_suggestions s WHERE user_id = ? "
+                "AND status IN ('accepted', 'dismissed') AND COALESCE(result_ref, '') != 'expired' "
                 "AND kind != 'alert' AND COALESCE(resolved_at, created_at) >= ? "
-                "ORDER BY COALESCE(resolved_at, created_at) DESC LIMIT 200", (user.id, since)).fetchall()
+                "AND (status = 'accepted' OR resolved_at IS NULL OR (SELECT COUNT(*) FROM call_suggestions b "
+                "     WHERE b.user_id = s.user_id AND b.status = 'dismissed' AND b.resolved_at = s.resolved_at) < ?) "
+                "ORDER BY COALESCE(resolved_at, created_at) DESC LIMIT 200", (user.id, since, BULK)).fetchall()
     except Exception as e:
         logger.warning(f"Couldn't read suggestion feedback: {e}")
         return out

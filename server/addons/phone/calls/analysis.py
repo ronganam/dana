@@ -46,7 +46,7 @@ def analysis_schema() -> Dict[str, Any]:
             "action_items": {"type": "array", "items": {"type": "object", "properties": {
                 "text": s,
                 "owner": enum("me", "them", "both"),
-                "kind": enum("task", "event", "info"),
+                "kind": enum("task", "event", "info", "reply"),
                 "due_date": ns,
                 "time_trigger": ns,
                 "location_zone": ns,
@@ -108,7 +108,7 @@ Return JSON matching the schema. Rules:
 - action_items: only real commitments and follow-ups that {me} would otherwise forget. Usually 0-2 per call.
   * Skip things already done during the call ("I'll check right now" and {who.pronoun} {who.agree('checks', 'check')}), vague intentions ("we should maybe…"), and several items for one topic — merge them into the single next step.
   * owner: "me" when {me} has to do it, "both" when shared, "them" when only the other side will act.
-  * kind: "event" for an appointment/meeting {me} attends at a specific date AND time (fill event_start "YYYY-MM-DDTHH:MM", event_end — default 1 hour later — and event_location if known); "task" for to-dos; "info" for things only the other side will do.
+  * kind: "event" for an appointment/meeting {me} attends at a specific date AND time (fill event_start "YYYY-MM-DDTHH:MM", event_end — default 1 hour later — and event_location if known); "reply" when what {me} owes is an answer or a follow-up to the other side ("I'll call you back tomorrow", "I'll send you the details"); "task" for other to-dos; "info" for things only the other side will do.
   * Resolve relative dates ("Thursday", "tomorrow", "next week") against the call date above; always write absolute dates.
   * due_date "YYYY-MM-DD" when there is a deadline or a natural day for it.
   * Triggers (only when they truly fit the task):
@@ -196,7 +196,7 @@ def normalize_analysis(raw: Dict[str, Any], ctx: Optional[Dict[str, Any]] = None
         item = {
             "text": text(it.get("text")),
             "owner": it.get("owner") if it.get("owner") in ("me", "them", "both") else "me",
-            "kind": it.get("kind") if it.get("kind") in ("task", "event", "info") else "task",
+            "kind": it.get("kind") if it.get("kind") in ("task", "event", "info", "reply") else "task",
             "due_date": valid_date(it.get("due_date")),
             "time_trigger": _valid_datetime(it.get("time_trigger"), "%Y-%m-%d %H:%M"),
             "location_zone": zones.get(zone) if zone else None,

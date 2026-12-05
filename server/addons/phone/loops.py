@@ -1,0 +1,589 @@
+"""Open loops (table ``phone_loops``, phone migration m0006): one self-clearing
+list of what is waiting on the user and what they are waiting on (docs/notifications.md,
+"Open loops").
+
+Where loops come from (no model call of their own):
+
+- **a question in a one-to-one chat** the triage judged as something to do,
+  written by a person to the user (``needs_action``, ``from_person``,
+  ``addressed_to_owner``; not their own, not marketing, not a work tool's
+  queue): ``waiting_on_me`` (:func:`on_notification`, after triage);
+- **a missed call** (Android's ``missed_call`` category): ``waiting_on_me``
+  "Call back …" (a second one from the same caller is folded in: ``count``);
+- **something the user owes someone** that the extraction or the call
+  analysis returned as a ``reply`` item (get back to them, send them what they
+  asked for): ``waiting_on_me`` instead of a task suggestion
+  (:func:`from_reply_items`, :func:`from_call`);
+- **what the other side of a call took on** (action items owned by ``them`` or
+  ``both``): ``waiting_on_them`` (:func:`from_call`).
+
+A chat keeps one open ``waiting_on_me`` loop per person: a newer question or
+a reply item updates it. Nothing shows before ``show_at`` (``LOOPS_SHOW_AFTER_HOURS``,
+2 h after the source): most questions are answered in minutes.
+
+What closes them (the counter-events):
+
+- the user's own message in a one-to-one chat with that person (WhatsApp through
+  WAHA: :func:`on_own_message`; a phone notification the triage judged as the
+  user's own) closes their ``waiting_on_me`` loops (``closed_by='reply'``);
+- a call with that person closes ``waiting_on_me`` (``'call'``)
+  (:func:`on_call`);
+- for ``waiting_on_them``, a later call or message from that person only
+  proposes "done?" (``proposal``), never closes it silently.
+
+A loop closed before it was shown is deleted (the user never saw it). Every
+other change is kept: done, dismissed and snoozed loops stay listed and can be
+restored (:func:`act`). The tick (:func:`tick`, every 5 minutes) brings back
+snoozed loops, emits ``phone.loop.opened`` when one shows, sends the one nudge
+at a loop's deadline (``LOOPS_NUDGE=0``: never) and moves loops left open past
+``LOOPS_EXPIRE_DAYS`` (7; with a deadline, 3 days after it) to the dismissed
+list (``closed_by='expired'``). Every read and write is the given user's;
+another user's loop answers like one that does not exist.
+"""
+from __future__ import annotations
+
+import datetime
+import hashlib
+import logging
+import os
+import uuid
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence
+
+from core import clock, events, undo
+from core.db import get_db_connection
+from core.users import User
+from addons.phone import parties, push
+from addons.phone.parties import Party
+
+logger = logging.getLogger(__name__)
+
+DIRECTIONS = ("waiting_on_me", "waiting_on_them")
+SOURCES = ("notification", "chat", "call", "missed_call")
+STATES = ("open", "done", "dismissed", "snoozed")
+ACTIONS = ("done", "dismiss", "snooze", "restore", "reopen", "keep")
+# Sources a chat's one open waiting_on_me loop is shared by.
+CHAT_SOURCES = ("notification", "chat")
+
+YES, NO = 0.7, 0.3  # the triage's Noul bands (notifications/triage.py)
+
+
+def _hours(name: str, default: float) -> float:
+    try:
+        return max(0.0, float(os.getenv(name, "") or default))
+    except ValueError:
+        return default
+
+
+SHOW_AFTER_HOURS = _hours("LOOPS_SHOW_AFTER_HOURS", 2)
+EXPIRE_DAYS = _hours("LOOPS_EXPIRE_DAYS", 7)
+DEADLINE_GRACE_DAYS = 3
+NUDGE = os.getenv("LOOPS_NUDGE", "1").strip().lower() not in ("0", "false", "no", "off")
+# A source older than this when it arrives (a phone's first sync, a recording uploaded late) opens no loop.
+MAX_SOURCE_AGE_HOURS = _hours("LOOPS_MAX_SOURCE_AGE_HOURS", 12)
+DETAIL_CHARS = 400
+
+
+# --- Times ------------------------------------------------------------------------------
+
+def _utc(dt: datetime.datetime) -> str:
+    return dt.astimezone(datetime.timezone.utc).isoformat(timespec="seconds")
+
+
+def _parse(value: Any) -> Optional[datetime.datetime]:
+    if isinstance(value, datetime.datetime):
+        dt = value
+    else:
+        try:
+            dt = datetime.datetime.fromisoformat(str(value or "").strip().replace("Z", "+00:00").replace(" ", "T", 1))
+        except ValueError:
+            return None
+    return dt.replace(tzinfo=clock.get_timezone()) if dt.tzinfo is None else dt
+
+
+def _local(value: Any) -> Optional[str]:
+    dt = _parse(value) if value else None
+    return dt.astimezone(clock.get_timezone()).isoformat(timespec="seconds") if dt else None
+
+
+def deadline_moment(deadline: Optional[str]) -> Optional[datetime.datetime]:
+    """When a deadline falls due: its time, or 09:00 on a date-only one."""
+    if not deadline:
+        return None
+    dt = _parse(deadline if len(deadline) > 10 else f"{deadline}T09:00:00")
+    return dt
+
+
+def _now(now: Optional[datetime.datetime]) -> datetime.datetime:
+    return now or clock.now()
+
+
+# --- Reads ------------------------------------------------------------------------------
+
+def to_api(row: Mapping[str, Any]) -> Dict[str, Any]:
+    """A loop as the API, the web panel and the apps read it (tests/fixtures/loops_web.json)."""
+    r = dict(row)
+    return {
+        "id": r["id"], "direction": r["direction"], "state": r["state"], "source": r["source"],
+        "source_id": r["source_id"] or None, "who": r["who"], "person_id": r["person_id"] or None,
+        "app": r["app"], "title": r["title"], "detail": r["detail"], "deadline": r["deadline"],
+        "count": int(r["count"] or 1), "proposal": r["proposal"] or None, "closed_by": r["closed_by"] or None,
+        "opened_at": _local(r["opened_at"]), "closed_at": _local(r["closed_at"]),
+        "snoozed_until": _local(r["snoozed_until"]), "nudged": bool(r["nudged_at"]),
+    }
+
+
+def _row(conn, user: User, loop_id: str) -> Optional[Dict[str, Any]]:
+    r = conn.execute("SELECT * FROM phone_loops WHERE id = ? AND user_id = ?", (loop_id, user.id)).fetchone()
+    return dict(r) if r else None
+
+
+def get_loop(user: User, loop_id: str, now: Optional[datetime.datetime] = None) -> Optional[Dict[str, Any]]:
+    """``user``'s loop (None: unknown, another user's, or not shown yet)."""
+    with get_db_connection() as conn:
+        r = _row(conn, user, loop_id)
+    return to_api(r) if r and r["show_at"] <= _utc(_now(now)) else None
+
+
+def list_loops(user: User, state: Optional[str] = "open", direction: Optional[str] = None,
+               person_id: Optional[str] = None, source: Optional[str] = None, limit: int = 100,
+               now: Optional[datetime.datetime] = None) -> List[Dict[str, Any]]:
+    """``user``'s loops that have shown (``state`` None: every state), proposals and the
+    oldest open first, closed ones newest first."""
+    where, args = ["user_id = ?", "show_at <= ?"], [user.id, _utc(_now(now))]
+    for col, val in (("state", state), ("direction", direction), ("person_id", person_id), ("source", source)):
+        if val:
+            where.append(f"{col} = ?")
+            args.append(val)
+    order = ("(proposal != '') DESC, opened_at" if state in ("open", "snoozed")
+             else "COALESCE(closed_at, opened_at) DESC")
+    with get_db_connection() as conn:
+        # scoped: ``where`` starts with user_id = ?
+        rows = conn.execute(f"SELECT * FROM phone_loops WHERE {' AND '.join(where)} ORDER BY {order} LIMIT ?",
+                            (*args, max(1, min(int(limit), 500)))).fetchall()
+    return [to_api(r) for r in rows]
+
+
+def counts(user: User, now: Optional[datetime.datetime] = None) -> Dict[str, int]:
+    """How many of ``user``'s shown loops are open per direction, look done (a proposal), snoozed, done, dismissed."""
+    out = {"waiting_on_me": 0, "waiting_on_them": 0, "proposals": 0, "snoozed": 0, "done": 0, "dismissed": 0}
+    with get_db_connection() as conn:
+        for r in conn.execute("SELECT state, direction, proposal != '' AS p, COUNT(*) AS n FROM phone_loops "
+                              "WHERE user_id = ? AND show_at <= ? GROUP BY 1, 2, 3", (user.id, _utc(_now(now)))):
+            if r["state"] == "open":
+                out[r["direction"]] += r["n"]
+                out["proposals"] += r["n"] if r["p"] else 0
+            elif r["state"] in out:
+                out[r["state"]] += r["n"]
+    return out
+
+
+# --- Opening ----------------------------------------------------------------------------
+
+def _clip(text: Any, n: int = DETAIL_CHARS) -> str:
+    s = " ".join(str(text or "").split())
+    return s if len(s) <= n else s[: n - 1].rstrip() + "…"
+
+
+def _fresh(when: datetime.datetime, now: datetime.datetime) -> bool:
+    return now - when <= datetime.timedelta(hours=MAX_SOURCE_AGE_HOURS)
+
+
+def _open_like(conn, user: User, direction: str, sources: Sequence[str], who: Party) -> Optional[Dict[str, Any]]:
+    marks = ",".join("?" * len(sources))
+    rows = conn.execute(f"SELECT * FROM phone_loops WHERE user_id = ? AND direction = ? AND source IN ({marks}) "
+                        "AND state IN ('open', 'snoozed') ORDER BY opened_at", (user.id, direction, *sources)).fetchall()
+    return next((dict(r) for r in rows if parties.same(dict(r), who)), None)
+
+
+def open_loop(user: User, *, direction: str, source: str, source_id: str, source_key: str, who: Party,
+              title: str, opened_at: datetime.datetime, detail: str = "", deadline: Optional[str] = None,
+              app: str = "", merge: Sequence[str] = (), fold: bool = False, generic: bool = False,
+              now: Optional[datetime.datetime] = None) -> Optional[str]:
+    """Open a loop for ``user`` (or update the open one of the same party among
+    the ``merge`` sources: a newer detail / deadline, and the title unless it is
+    ``generic`` ("Reply to …") while the open one says what is owed; ``fold``: count it).
+    Returns its id; None when ``source_key`` was seen before."""
+    if direction not in DIRECTIONS or source not in SOURCES or not title.strip():
+        raise ValueError("bad loop")
+    stamp = _utc(_now(now))
+    with get_db_connection() as conn:
+        same = _open_like(conn, user, direction, merge, who) if merge and who else None
+        if same:
+            if generic and not same["generic"]:
+                title = same["title"]
+            # scoped: same came from _open_like (user_id = ?)
+            conn.execute("UPDATE phone_loops SET title = ?, generic = ?, detail = ?, deadline = COALESCE(?, deadline), "
+                         "count = count + ?, updated_at = ? WHERE id = ?",
+                         (_clip(title, 200), 1 if generic and same["generic"] else 0, _clip(detail) or same["detail"],
+                          deadline, 1 if fold else 0, stamp, same["id"]))
+            conn.commit()
+            return same["id"]
+        loop_id = str(uuid.uuid4())
+        cur = conn.execute(
+            "INSERT OR IGNORE INTO phone_loops (id, user_id, direction, source, source_id, source_key, person_id, who, "
+            "who_key, phone, app, title, generic, detail, deadline, opened_at, show_at, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (loop_id, user.id, direction, source, source_id, source_key, who.person_id, who.who, who.who_key,
+             who.phone, app, _clip(title, 200), 1 if generic else 0, _clip(detail), deadline, _utc(opened_at),
+             _utc(opened_at + datetime.timedelta(hours=SHOW_AFTER_HOURS)), stamp, stamp))
+        conn.commit()
+    return loop_id if cur.rowcount else None
+
+
+def _new_messages(n: Mapping[str, Any]) -> str:
+    """The new messages of a notification (a WhatsApp burst's context left out)."""
+    return str(n.get("text") or "").split("\n\n--- Earlier in this chat", 1)[0]
+
+
+def _chat_party(user: User, n: Mapping[str, Any]) -> Party:
+    return parties.party(user, (n.get("sender") or n.get("title") or "").strip(), person_id=n.get("person_id") or "")
+
+
+def is_question(n: Mapping[str, Any], decision: Mapping[str, Any]) -> bool:
+    """A person asking the user for something in a one-to-one chat (from the triage's answers)."""
+    s = decision.get("signals") or {}
+
+    def v(name: str) -> float:
+        try:
+            return float(s.get(name))
+        except (TypeError, ValueError):
+            return 0.5
+    return (not n.get("is_group") and bool((n.get("sender") or "").strip()) and decision.get("bucket") != "dismiss"
+            and v("needs_action") >= YES and v("from_person") >= YES and v("addressed_to_owner") >= YES
+            and v("owner_wrote_it") < YES and v("promotional") < YES and v("tracked_elsewhere") < YES)
+
+
+def on_notification(user: User, n: Mapping[str, Any], decision: Mapping[str, Any],
+                    now: Optional[datetime.datetime] = None) -> Optional[str]:
+    """A notification of ``user``'s was triaged: open a missed-call or question loop,
+    close their loops with that person on their own message, propose "done?" on what
+    they wait for from a person who writes. Returns the loop opened or updated."""
+    now = _now(now)
+    when = _parse(n.get("posted_at")) or now
+    if parties.is_missed_call(n):
+        if decision.get("bucket") == "dismiss" or not _fresh(when, now):
+            return None
+        who = parties.missed_caller(user, n)
+        if not who:
+            return None
+        return open_loop(user, direction="waiting_on_me", source="missed_call", source_id=n["id"],
+                         source_key=f"missed:{n['id']}", who=who, title=f"Call back {who.who}", app=n.get("app_name") or "",
+                         detail="", opened_at=when, merge=("missed_call",), fold=True, now=now)
+    if n.get("is_group") or not (n.get("sender") or "").strip():
+        return None
+    s = decision.get("signals") or {}
+    who = _chat_party(user, n)
+    try:
+        own = float(s.get("owner_wrote_it"))
+    except (TypeError, ValueError):
+        own = 0.5
+    if own >= YES:
+        close_matching(user, who, direction="waiting_on_me", closed_by="reply", after=when, now=now)
+        return None
+    try:
+        person = float(s.get("from_person"))
+    except (TypeError, ValueError):
+        person = 0.5
+    if person >= YES:
+        propose_matching(user, who, f"{who.who} wrote after this", after=when, now=now)
+    if not is_question(n, decision) or not _fresh(when, now):
+        return None
+    source = "chat" if (n.get("source") or "phone") != "phone" else "notification"
+    return open_loop(user, direction="waiting_on_me", source=source, source_id=n["id"], source_key=f"notification:{n['id']}",
+                     who=who, title=f"Reply to {who.who}", detail=_new_messages(n), app=n.get("app_name") or "",
+                     opened_at=when, merge=CHAT_SOURCES, generic=True, now=now)
+
+
+def from_reply_items(user: User, n: Mapping[str, Any], items: Iterable[Mapping[str, Any]],
+                     now: Optional[datetime.datetime] = None) -> List[str]:
+    """``reply`` items the extraction found in ``user``'s notification ``n``: what
+    they owe someone, as that chat's waiting_on_me loop (not task suggestions)."""
+    now = _now(now)
+    when = _parse(n.get("posted_at")) or now
+    who = _chat_party(user, n)
+    if not who:
+        who = parties.party(user, n.get("app_name") or "")
+    source = "chat" if (n.get("source") or "phone") != "phone" else "notification"
+    out = []
+    for i, it in enumerate(items):
+        loop_id = open_loop(user, direction="waiting_on_me", source=source, source_id=n["id"],
+                            source_key=f"notification:{n['id']}:{i}", who=who, title=str(it.get("text") or ""),
+                            detail=it.get("evidence") or _new_messages(n), deadline=it.get("due_date"),
+                            app=n.get("app_name") or "", opened_at=when, merge=CHAT_SOURCES, now=now)
+        if loop_id:
+            out.append(loop_id)
+    return out
+
+
+def _item_key(call_id: str, text: str) -> str:
+    return f"call:{call_id}:{hashlib.sha256(text.encode('utf-8')).hexdigest()[:12]}"
+
+
+def from_call(user: User, call: Mapping[str, Any], analysis: Mapping[str, Any], min_confidence: float,
+              now: Optional[datetime.datetime] = None) -> List[str]:
+    """Loops from ``user``'s analysed call: action items owned by the other side (or
+    both) → waiting_on_them; ``reply`` items of the user's → waiting_on_me. A
+    reanalysis replaces the call's loops still open."""
+    now = _now(now)
+    when = call.get("when") if isinstance(call.get("when"), datetime.datetime) else None
+    when = when or _parse(call.get("call_timestamp")) or now
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=clock.get_timezone())
+    who = parties.party(user, call.get("contact") or "", call.get("phone_number") or "", call.get("person_id") or "")
+    with get_db_connection() as conn:
+        conn.execute("DELETE FROM phone_loops WHERE user_id = ? AND source = 'call' AND source_id = ? "
+                     "AND state IN ('open', 'snoozed')", (user.id, call["id"]))
+        conn.commit()
+    out = []
+    for it in analysis.get("action_items") or []:
+        text = str(it.get("text") or "").strip()
+        if not text or float(it.get("confidence") or 0) < min_confidence or it.get("kind") == "event":
+            continue
+        if it.get("owner") in ("them", "both"):
+            direction = "waiting_on_them"
+        elif it.get("kind") == "reply":
+            direction = "waiting_on_me"
+        else:
+            continue
+        loop_id = open_loop(user, direction=direction, source="call", source_id=call["id"],
+                            source_key=_item_key(call["id"], text), who=who, title=text,
+                            detail=it.get("evidence") or "", deadline=it.get("due_date"), app="Phone",
+                            opened_at=when, now=now)
+        if loop_id:
+            out.append(loop_id)
+    return out
+
+
+# --- Closing ----------------------------------------------------------------------------
+
+def _emit(user: User, name: str, row: Mapping[str, Any]) -> None:
+    events.emit(name, user, **event_data(row))
+
+
+def event_data(row: Mapping[str, Any]) -> Dict[str, Any]:
+    """``phone.loop.opened`` / ``phone.loop.closed``'s data of a loop row."""
+    return {"loop_id": row["id"], "direction": row["direction"], "source": row["source"],
+            "person": row["who"], "person_id": row["person_id"] or "", "title": row["title"],
+            "deadline": row["deadline"] or "", "state": row["state"], "closed_by": row["closed_by"] or ""}
+
+
+def _candidates(conn, user: User, direction: str, after: datetime.datetime,
+                exclude_source_id: str) -> List[Dict[str, Any]]:
+    return [dict(r) for r in conn.execute(
+        "SELECT * FROM phone_loops WHERE user_id = ? AND direction = ? AND state IN ('open', 'snoozed') "
+        "AND opened_at <= ? AND source_id != ?", (user.id, direction, _utc(after), exclude_source_id)).fetchall()]
+
+
+def close_matching(user: User, who: Party, *, direction: str, closed_by: str, after: datetime.datetime,
+                   exclude_source_id: str = "", now: Optional[datetime.datetime] = None) -> int:
+    """Close ``user``'s open loops with ``who`` in ``direction`` opened before ``after``
+    (deleted when they never showed). Returns how many."""
+    if not who:
+        return 0
+    stamp = _utc(_now(now))
+    closed: List[Dict[str, Any]] = []
+    with get_db_connection() as conn:
+        for r in _candidates(conn, user, direction, after, exclude_source_id):
+            if not parties.same(r, who):
+                continue
+            if r["show_at"] > stamp:
+                # scoped: r came from _candidates (user_id = ?)
+                conn.execute("DELETE FROM phone_loops WHERE id = ?", (r["id"],))
+                continue
+            # scoped: r came from _candidates (user_id = ?)
+            conn.execute("UPDATE phone_loops SET state = 'done', closed_by = ?, closed_at = ?, proposal = '', "
+                         "snoozed_until = NULL, updated_at = ? WHERE id = ?", (closed_by, stamp, stamp, r["id"]))
+            closed.append({**r, "state": "done", "closed_by": closed_by})
+        conn.commit()
+    for r in closed:
+        if r.get("shown_at"):
+            _emit(user, "phone.loop.closed", r)
+    return len(closed)
+
+
+def propose_matching(user: User, who: Party, reason: str, *, after: datetime.datetime,
+                     exclude_source_id: str = "", now: Optional[datetime.datetime] = None) -> int:
+    """Ask "done?" on ``user``'s waiting_on_them loops with ``who`` opened before ``after``."""
+    if not who:
+        return 0
+    stamp = _utc(_now(now))
+    n = 0
+    with get_db_connection() as conn:
+        for r in _candidates(conn, user, "waiting_on_them", after, exclude_source_id):
+            if parties.same(r, who) and not r["proposal"]:
+                # scoped: r came from _candidates (user_id = ?)
+                conn.execute("UPDATE phone_loops SET proposal = ?, updated_at = ? WHERE id = ?",
+                             (_clip(reason, 120), stamp, r["id"]))
+                n += 1
+        conn.commit()
+    return n
+
+
+def on_own_message(user: User, chat: str, chat_id: str, is_group: bool,
+                   now: Optional[datetime.datetime] = None) -> int:
+    """The user wrote in a chat (WhatsApp through WAHA): their waiting_on_me loops with
+    that person close. Group chats close nothing (who the answer is for is unknown)."""
+    if is_group:
+        return 0
+    phone = chat_id if chat_id.endswith("@c.us") or chat_id.endswith("@s.whatsapp.net") else ""
+    now = _now(now)
+    return close_matching(user, parties.party(user, chat, phone), direction="waiting_on_me", closed_by="reply",
+                          after=now, now=now)
+
+
+def on_call(user: User, call: Mapping[str, Any], now: Optional[datetime.datetime] = None) -> Dict[str, int]:
+    """A call with someone was analysed: the user's waiting_on_me loops with them close,
+    what the user waits for from them is proposed as done (not from this call itself)."""
+    now = _now(now)
+    when = call.get("when") if isinstance(call.get("when"), datetime.datetime) else _parse(call.get("call_timestamp"))
+    when = (when or now)
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=clock.get_timezone())
+    who = parties.party(user, call.get("contact") or "", call.get("phone_number") or "", call.get("person_id") or "")
+    closed = close_matching(user, who, direction="waiting_on_me", closed_by="call", after=when,
+                            exclude_source_id=call["id"], now=now)
+    proposed = propose_matching(user, who, f"You spoke with {who.who} on {when.strftime('%d/%m')}", after=when,
+                                exclude_source_id=call["id"], now=now)
+    return {"closed": closed, "proposed": proposed}
+
+
+# --- Acting -----------------------------------------------------------------------------
+
+_SAVED = ("state", "closed_by", "closed_at", "snoozed_until", "proposal", "updated_at")
+
+
+def _restore_fields(user: User, loop_id: str, before: Dict[str, Any]) -> None:
+    with get_db_connection() as conn:
+        conn.execute(f"UPDATE phone_loops SET {', '.join(f'{c} = ?' for c in _SAVED)} WHERE id = ? AND user_id = ?",
+                     (*(before[c] for c in _SAVED), loop_id, user.id))
+        conn.commit()
+
+
+def _snooze_until(args: Mapping[str, Any], now: datetime.datetime) -> datetime.datetime:
+    if args.get("minutes") is not None:
+        try:
+            m = float(args["minutes"])
+        except (TypeError, ValueError):
+            raise ValueError("minutes must be a number")
+        if m <= 0:
+            raise ValueError("minutes must be positive")
+        return now + datetime.timedelta(minutes=m)
+    if args.get("until"):
+        until = _parse(args["until"])
+        if not until or until <= now:
+            raise ValueError("until must be a time in the future")
+        return until
+    return (now + datetime.timedelta(days=1)).replace(hour=8, minute=0, second=0, microsecond=0)
+
+
+def act(user: User, loop_id: str, action: str, args: Optional[Mapping[str, Any]] = None,
+        now: Optional[datetime.datetime] = None) -> Dict[str, Any]:
+    """Act on ``user``'s loop: ``done``, ``dismiss``, ``snooze`` (``minutes`` / ``until``;
+    default tomorrow 08:00), ``restore`` / ``reopen`` (back to open), ``keep`` (not done:
+    clears a "done?"). Returns ``{loop, message, undo_id}``.
+
+    Raises:
+        LookupError: not their loop (or not shown yet).
+        ValueError: an unknown action or bad time.
+    """
+    args = args or {}
+    now = _now(now)
+    if action not in ACTIONS:
+        raise ValueError(f"action must be one of {', '.join(ACTIONS)}")
+    stamp = _utc(now)
+    with get_db_connection() as conn:
+        r = _row(conn, user, loop_id)
+        if not r or r["show_at"] > stamp:
+            raise LookupError("Loop not found")
+        before = {c: r[c] for c in _SAVED}
+        if action in ("done", "dismiss"):
+            sets = {"state": "done" if action == "done" else "dismissed", "closed_by": "you", "closed_at": stamp,
+                    "snoozed_until": None, "proposal": ""}
+            message = "Done" if action == "done" else "Dismissed"
+        elif action == "snooze":
+            until = _snooze_until(args, now)
+            sets = {"state": "snoozed", "snoozed_until": _utc(until), "closed_by": "", "closed_at": None}
+            message = f"Snoozed until {until.astimezone(clock.get_timezone()).strftime('%a %H:%M')}"
+        elif action == "keep":
+            sets = {"proposal": ""}
+            message = "Kept open"
+        else:
+            sets = {"state": "open", "closed_by": "", "closed_at": None, "snoozed_until": None, "proposal": ""}
+            message = "Back in your loops"
+        sets["updated_at"] = stamp
+        conn.execute(f"UPDATE phone_loops SET {', '.join(f'{c} = ?' for c in sets)} WHERE id = ? AND user_id = ?",
+                     (*sets.values(), loop_id, user.id))
+        conn.commit()
+        after = _row(conn, user, loop_id) or r
+    if before["state"] in ("open", "snoozed") and after["state"] in ("done", "dismissed") and after["shown_at"]:
+        _emit(user, "phone.loop.closed", after)
+    undo_id = undo.record(f"{message}: {r['title']}", lambda: _restore_fields(user, loop_id, before),
+                          source="loops.act")
+    return {"loop": to_api(after), "message": message, "undo_id": undo_id}
+
+
+# --- The tick ---------------------------------------------------------------------------
+
+async def tick(user: User, now: Optional[datetime.datetime] = None,
+               nudge: Optional[Any] = None) -> Dict[str, int]:
+    """``user``'s loops over time: snoozed ones back, ``phone.loop.opened`` for those that
+    showed, the one nudge at a deadline (``nudge(user, row)``, awaited; default a push
+    notification), old open ones to the dismissed list. Returns what it did."""
+    now = _now(now)
+    stamp = _utc(now)
+    out = {"woke": 0, "shown": 0, "nudged": 0, "expired": 0}
+    with get_db_connection() as conn:
+        out["woke"] = conn.execute(
+            "UPDATE phone_loops SET state = 'open', snoozed_until = NULL, updated_at = ? WHERE user_id = ? "
+            "AND state = 'snoozed' AND snoozed_until <= ?", (stamp, user.id, stamp)).rowcount
+        shown = [dict(r) for r in conn.execute(
+            "SELECT * FROM phone_loops WHERE user_id = ? AND state = 'open' AND shown_at IS NULL AND show_at <= ?",
+            (user.id, stamp)).fetchall()]
+        for r in shown:
+            # scoped: r is the user's (user_id = ? above)
+            conn.execute("UPDATE phone_loops SET shown_at = ? WHERE id = ?", (stamp, r["id"]))
+        open_rows = [dict(r) for r in conn.execute(
+            "SELECT * FROM phone_loops WHERE user_id = ? AND state = 'open' AND show_at <= ?",
+            (user.id, stamp)).fetchall()]
+        conn.commit()
+    for r in shown:
+        _emit(user, "phone.loop.opened", r)
+    out["shown"] = len(shown)
+    expired: List[Dict[str, Any]] = []
+    due: List[Dict[str, Any]] = []
+    for r in open_rows:
+        dl = deadline_moment(r["deadline"])
+        opened = _parse(r["opened_at"]) or now
+        if dl is not None:
+            stale = now - dl > datetime.timedelta(days=DEADLINE_GRACE_DAYS) and now - opened > datetime.timedelta(days=EXPIRE_DAYS)
+        else:
+            stale = now - opened > datetime.timedelta(days=EXPIRE_DAYS)
+        if stale:
+            expired.append(r)
+        elif dl is not None and dl <= now and not r["nudged_at"]:
+            due.append(r)
+    with get_db_connection() as conn:
+        for r in expired:
+            # scoped: r is the user's (user_id = ? above)
+            conn.execute("UPDATE phone_loops SET state = 'dismissed', closed_by = 'expired', closed_at = ?, "
+                         "updated_at = ? WHERE id = ?", (stamp, stamp, r["id"]))
+        for r in due:
+            # scoped: r is the user's (user_id = ? above); marked first: never a second nudge
+            conn.execute("UPDATE phone_loops SET nudged_at = ? WHERE id = ?", (stamp, r["id"]))
+        conn.commit()
+    for r in expired:
+        _emit(user, "phone.loop.closed", {**r, "state": "dismissed", "closed_by": "expired"})
+    out["expired"] = len(expired)
+    if NUDGE:
+        for r in due:
+            try:
+                await (nudge or _push_nudge)(user, r)
+                out["nudged"] += 1
+            except Exception as e:
+                logger.warning(f"Loop nudge failed for user {user.id}: {e}")
+    return out
+
+
+async def _push_nudge(user: User, row: Mapping[str, Any]) -> None:
+    head = "Waiting on you" if row["direction"] == "waiting_on_me" else f"Waiting on {row['who']}"
+    await push.notify(user, f"{head} · due now", row["title"], tag=f"loop:{row['id']}", channel="messages")

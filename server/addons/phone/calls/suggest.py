@@ -1,7 +1,11 @@
 """Action items → suggestions (``call_suggestions``: ``task|event|alert``, plus
 the kinds other addons add to a call with ``@addon.provide("call_suggestions")``,
-e.g. the knowledge addon's ``entry_update``), for calls and notifications
-alike; each suggestion belongs to its source's user (``user_id``)."""
+e.g. the knowledge addon's ``entry_update``),
+for calls and notifications alike; each suggestion belongs to its source's
+user (``user_id``). Only the user's own items become suggestions: what the
+other side owes and what the user owes someone as an answer (``reply``) are
+open loops (addons/phone/loops.py). Every task suggestion carries a moment
+(:mod:`.moments`)."""
 from __future__ import annotations
 
 import datetime
@@ -17,6 +21,7 @@ from core import clock
 from core.addons import registry
 from core.users import User
 from addons.phone.calls.context import open_tasks as user_open_tasks
+from addons.phone.calls import moments
 from addons.phone.calls.labels import group_for_labels
 from addons.phone.calls.values import MIN_SUGGESTION_CONFIDENCE
 
@@ -70,8 +75,9 @@ def suggestions_from_analysis(user: Optional[User], call: Dict[str, Any], analys
             "text": analysis["security_alert"],
         }})
 
+    habit: Optional[moments.Habits] = None
     for item in analysis.get("action_items") or []:
-        if item["owner"] not in ("me", "both") or item["kind"] == "info":
+        if item["owner"] != "me" or item["kind"] in ("info", "reply"):
             continue
         if item["confidence"] < MIN_SUGGESTION_CONFIDENCE:
             continue
@@ -114,7 +120,11 @@ def suggestions_from_analysis(user: Optional[User], call: Dict[str, Any], analys
             triggers["car"] = item["car_trigger"]
         if item.get("wake_trigger") and not triggers:
             triggers["wake"] = True  # with a time/place it would just fire twice
-        out.append({"kind": "task", "payload": {
+        picked = ""
+        if not triggers:
+            habit = habit or moments.habits(user, now)
+            triggers, picked = moments.propose(user, item, habit, now)
+        payload = {
             "title": item["text"],
             "description": description,
             "due_date": item.get("due_date"),
@@ -123,7 +133,10 @@ def suggestions_from_analysis(user: Optional[User], call: Dict[str, Any], analys
             "triggers": triggers,
             "confidence": item["confidence"],
             "evidence": item.get("evidence") or "",
-        }})
+        }
+        if picked:
+            payload["moment"] = picked
+        out.append({"kind": "task", "payload": payload})
     if origin is None and not only_future:
         # Other addons' proposals from a fresh call: ``f(user, call, analysis) -> [{kind, payload}]``.
         for hook in registry.providers("call_suggestions", user):
