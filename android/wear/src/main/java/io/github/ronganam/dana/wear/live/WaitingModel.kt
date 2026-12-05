@@ -1,0 +1,121 @@
+package io.github.ronganam.dana.wear.live
+
+import io.github.ronganam.dana.protocol.DanaSnapshot
+import io.github.ronganam.dana.protocol.WatchAnswer
+import io.github.ronganam.dana.protocol.WatchApproval
+import io.github.ronganam.dana.protocol.WatchLive
+
+/**
+ * What waits for the owner on the watch: a run's approval (from Now) or a
+ * live activity that asks (a coding agent's permission prompt). [key] is
+ * stable across snapshots; [title] says what, [detail] exactly what will run.
+ */
+sealed interface WaitingEntry {
+    val key: String
+    val title: String
+    val detail: String
+
+    data class Approval(val approval: WatchApproval) : WaitingEntry {
+        override val key get() = "approval:" + approval.id
+        override val title get() = approval.title
+        override val detail get() = approval.detail
+    }
+
+    data class Prompt(val live: WatchLive) : WaitingEntry {
+        override val key get() = "live:" + live.id
+        override val title get() = live.title
+        override val detail get() = live.subtitle
+    }
+}
+
+/** One answer button: [label] shown, [answer] sent; [positive] draws it as going ahead. */
+data class AnswerButton(val label: String, val answer: WatchAnswer, val positive: Boolean)
+
+/** How an answer the owner gave on the watch is doing. */
+sealed interface AnswerState {
+    data object Sending : AnswerState
+    /** Done: hidden until a snapshot without it arrives (or [at] + [WaitingModel.ANSWERED_HIDE_MS]). */
+    data class Done(val at: Long) : AnswerState
+    data class Failed(val error: String) : AnswerState
+}
+
+/** The pure rules of the watch's Live and Waiting on you (tested by `WaitingModelTest`). */
+object WaitingModel {
+    /** An answered entry stays hidden at most this long while the phone's next snapshot still lists it. */
+    const val ANSWERED_HIDE_MS = 60_000L
+
+    /** The running live activities, in the phone's order (most pressing first), without those past their end or stopped. */
+    fun running(snapshot: DanaSnapshot?, nowMs: Long, answers: Map<String, AnswerState> = emptyMap()): List<WatchLive> =
+        WatchLive.rank(
+            snapshot?.live.orEmpty().filter { live ->
+                if (!live.runningAt(nowMs)) return@filter false
+                val stopped = answers[stopKey(live.id)]
+                !(stopped is AnswerState.Done && nowMs - stopped.at < ANSWERED_HIDE_MS)
+            },
+            nowMs
+        )
+
+    /** The key in [answers] for stopping live activity [id] (kept apart from a prompt's answer). */
+    fun stopKey(id: String): String = "stop:$id"
+
+    /** The one the Ongoing Activity shows: what needs the owner, else the nearest countdown, else the newest. */
+    fun soonest(snapshot: DanaSnapshot?, nowMs: Long, answers: Map<String, AnswerState> = emptyMap()): WatchLive? =
+        running(snapshot, nowMs, answers).firstOrNull()
+
+    /** What waits for the owner: approvals first, then live activities that ask; answered ones left out. */
+    fun waiting(snapshot: DanaSnapshot?, nowMs: Long, answers: Map<String, AnswerState> = emptyMap()): List<WaitingEntry> {
+        val all = snapshot?.approvals.orEmpty().map { WaitingEntry.Approval(it) } +
+            running(snapshot, nowMs, answers).filter { it.needsYou }.map { WaitingEntry.Prompt(it) }
+        return all.filter { e ->
+            val a = answers[e.key]
+            !(a is AnswerState.Done && nowMs - a.at < ANSWERED_HIDE_MS)
+        }
+    }
+
+    /** How many things wait (the complication, the tile, the side menu). */
+    fun count(snapshot: DanaSnapshot?, nowMs: Long, answers: Map<String, AnswerState> = emptyMap()): Int =
+        waiting(snapshot, nowMs, answers).size
+
+    /** Answers that no longer matter: done ones the snapshot dropped, or older than [ANSWERED_HIDE_MS]. */
+    fun prune(answers: Map<String, AnswerState>, snapshot: DanaSnapshot?, nowMs: Long): Map<String, AnswerState> {
+        val listed = waiting(snapshot, nowMs).map { it.key }.toSet() +
+            running(snapshot, nowMs).map { stopKey(it.id) }
+        return answers.filter { (key, a) -> a !is AnswerState.Done || (key in listed && nowMs - a.at < ANSWERED_HIDE_MS) }
+    }
+
+    /**
+     * The answers an entry takes, in the order to show them. An approval:
+     * Approve and Deny, only Deny when its content was cut (it can't be read
+     * in full here). A prompt: the activity's own answers (the server already
+     * offers only Deny for what it couldn't show in full).
+     */
+    fun buttons(entry: WaitingEntry, approve: String, deny: String): List<AnswerButton> = when (entry) {
+        is WaitingEntry.Approval -> {
+            val a = entry.approval
+            fun answer(action: String) = WatchAnswer(WatchAnswer.APPROVAL, a.id, action, a.callId)
+            listOfNotNull(
+                AnswerButton(approve, answer("approve"), positive = true).takeIf { !a.cut },
+                AnswerButton(deny, answer("deny"), positive = false),
+            )
+        }
+        is WaitingEntry.Prompt -> entry.live.actions.filter { it.kind == "server" }.map {
+            AnswerButton(it.label, WatchAnswer(WatchAnswer.LIVE, entry.live.id, it.id), positive = !it.id.startsWith("deny"))
+        }
+    }
+
+    /** A countdown to [toMs] at [nowMs]: "7:42", "1 h 05"; null once it passed. */
+    fun countdown(toMs: Long, nowMs: Long): String? {
+        if (toMs <= 0 || toMs <= nowMs) return null
+        val s = (toMs - nowMs + 999) / 1000
+        return formatDuration(s)
+    }
+
+    /** Elapsed time since [sinceMs] at [nowMs]: "0:00", "7:42", "1 h 05"; null when unset or ahead. */
+    fun elapsed(sinceMs: Long, nowMs: Long): String? {
+        if (sinceMs <= 0 || sinceMs > nowMs) return null
+        return formatDuration((nowMs - sinceMs) / 1000)
+    }
+
+    private fun formatDuration(s: Long): String =
+        if (s >= 3600) "%d h %02d".format(s / 3600, (s % 3600) / 60) else "%d:%02d".format(s / 60, s % 60)
+}

@@ -12,6 +12,9 @@ import androidx.wear.tiles.TileBuilders.Tile
 import androidx.wear.tiles.TileService
 import io.github.ronganam.dana.protocol.DanaSnapshot
 import io.github.ronganam.dana.wear.cards.SnapshotStore
+import io.github.ronganam.dana.wear.live.LiveActivity
+import io.github.ronganam.dana.wear.live.WaitingModel
+import io.github.ronganam.dana.wear.live.WatchWaiting
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import java.text.SimpleDateFormat
@@ -131,13 +134,16 @@ class TodayTileService : TileService() {
 }
 
 /**
- * Waiting on you: how many suggestions are pending and the newest one, with
- * Accept / Dismiss (sent to the phone by [io.github.ronganam.dana.wear.cards.SuggestionActionActivity]).
+ * Waiting on you: approvals and permission prompts first (tap to read the
+ * exact command and answer in [LiveActivity]), then pending suggestions with
+ * Accept / Dismiss ([io.github.ronganam.dana.wear.cards.SuggestionActionActivity]).
  */
 class WaitingTileService : TileService() {
 
-    override fun onTileRequest(requestParams: RequestBuilders.TileRequest): ListenableFuture<Tile> =
-        Futures.immediateFuture(DanaTile.tile(build(SnapshotStore.load(applicationContext))))
+    override fun onTileRequest(requestParams: RequestBuilders.TileRequest): ListenableFuture<Tile> {
+        WatchWaiting.init(applicationContext)
+        return Futures.immediateFuture(DanaTile.tile(build(SnapshotStore.load(applicationContext))))
+    }
 
     override fun onTileResourcesRequest(requestParams: RequestBuilders.ResourcesRequest): ListenableFuture<ResourceBuilders.Resources> =
         DanaTile.resources()
@@ -163,14 +169,36 @@ class WaitingTileService : TileService() {
             .build()
 
     private fun build(s: DanaSnapshot?): LayoutElementBuilders.LayoutElement {
-        val count = s?.suggestionCount ?: 0
-        val top = s?.suggestions?.firstOrNull()
+        val now = System.currentTimeMillis()
+        val waiting = WaitingModel.waiting(s, now, WatchWaiting.answers.value)
+        val suggestionCount = s?.suggestionCount ?: 0
+        val total = waiting.size + suggestionCount
+        val openWaiting = DanaTile.launch(
+            "io.github.ronganam.dana.wear.live.LiveActivity",
+            "open_waiting",
+            mapOf(LiveActivity.EXTRA_SCREEN to LiveActivity.WAITING),
+        )
         val col = DanaTile.column()
-        col.addContent(DanaTile.text(if (count > 0) getString(R.string.tile_waiting_count, count) else getString(R.string.tile_waiting), COLOR_EMBER, 11f, bold = true))
+        col.addContent(DanaTile.text(if (total > 0) getString(R.string.tile_waiting_count, total) else getString(R.string.tile_waiting), COLOR_EMBER, 11f, bold = true))
         col.addContent(DanaTile.gap(4f))
+
+        val firstWaiting = waiting.firstOrNull()
+        if (firstWaiting != null) {
+            col.addContent(DanaTile.text(firstWaiting.title, COLOR_INK, 13f, bold = true, lines = 2))
+            if (firstWaiting.detail.isNotBlank()) {
+                col.addContent(DanaTile.gap(2f))
+                col.addContent(DanaTile.text(firstWaiting.detail, COLOR_INK_SOFT, 11f, lines = 2))
+            }
+            col.addContent(DanaTile.gap(6f))
+            val foot = if (waiting.size > 1) getString(R.string.tile_more, waiting.size - 1) else getString(R.string.tile_tap_to_review)
+            col.addContent(DanaTile.text(foot, COLOR_EMBER, 11f, bold = true))
+            return DanaTile.screen(col.build(), openWaiting)
+        }
+
+        val top = s?.suggestions?.firstOrNull()
         if (top == null) {
-            col.addContent(DanaTile.text(getString(R.string.tile_nothing_waiting), COLOR_INK_SOFT, 13f))
-            return DanaTile.screen(col.build(), null)
+            col.addContent(DanaTile.text(getString(if (s == null) R.string.open_dana_on_phone else R.string.tile_nothing_waiting), COLOR_INK_SOFT, 13f, lines = 2))
+            return DanaTile.screen(col.build(), openWaiting)
         }
         val id = top.id
         col.addContent(DanaTile.text(top.title, COLOR_INK, 13f, bold = true, lines = 3))
@@ -185,6 +213,6 @@ class WaitingTileService : TileService() {
                 .addContent(button("✕", COLOR_INK_SOFT, DanaTile.launch(cls, "dismiss_$id", mapOf("id" to id, "action" to "dismiss"))))
                 .build()
         )
-        return DanaTile.screen(col.build(), null)
+        return DanaTile.screen(col.build(), openWaiting)
     }
 }

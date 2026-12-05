@@ -518,6 +518,7 @@ object LiveActivities {
 
     private fun saveCache(context: Context, list: List<LiveActivity>) {
         _updates.tryEmit(list)
+        io.github.ronganam.dana.data.wear.WatchLiveBridge.onLive(context, list)
         try {
             cacheFile(context).writeText(LiveApi.encode(list))
         } catch (e: IOException) {

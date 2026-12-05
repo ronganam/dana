@@ -93,6 +93,18 @@ fun SettingsScreen(
             }
 
             item {
+                val speakReplies by viewModel.speakReplies.collectAsState()
+                ToggleChip(
+                    checked = speakReplies,
+                    onCheckedChange = { viewModel.setSpeakReplies(it) },
+                    label = { Text(stringResource(R.string.speak_replies), maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                    secondaryLabel = { Text(stringResource(R.string.speak_replies_summary), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    toggleControl = { Switch(checked = speakReplies) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            item {
                 val pairState by WatchPairing.state.collectAsState()
                 LaunchedEffect(Unit) { WatchPairing.load(context) }
                 Chip(

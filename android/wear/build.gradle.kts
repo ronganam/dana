@@ -94,12 +94,17 @@ dependencies {
     implementation("androidx.wear.watchface:watchface-complications-data-source:1.3.0")
     implementation("androidx.wear.watchface:watchface-complications-data-source-ktx:1.3.0")
 
+    // The soonest live activity as an Ongoing Activity (watch face, launcher, recents)
+    implementation("androidx.wear:wear-ongoing:1.1.1")
+    // "Open on phone": starts the phone app's thread from the watch
+    implementation("androidx.wear:wear-remote-interactions:1.2.0")
+
     // Wear Tiles
     implementation("androidx.wear.tiles:tiles:1.6.2")
     implementation("androidx.wear.protolayout:protolayout:1.4.2")
     implementation("androidx.wear.protolayout:protolayout-material:1.4.2")
     implementation("com.google.guava:guava:33.8.0-android")
 
-    // JVM tests of the pure shopping model (same version as :app)
+    // JVM tests of the pure models (shopping, live / waiting, speaking; same version as :app)
     testImplementation("junit:junit:4.13.2")
 }

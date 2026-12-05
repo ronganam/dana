@@ -1,0 +1,97 @@
+package io.github.ronganam.dana.data.wear
+
+import io.github.ronganam.dana.data.models.LiveAction
+import io.github.ronganam.dana.data.models.LiveActivity
+import io.github.ronganam.dana.data.models.LiveCountdown
+import io.github.ronganam.dana.data.network.ApiException
+import io.github.ronganam.dana.data.network.LiveApi
+import io.github.ronganam.dana.data.network.NowApi
+import io.github.ronganam.dana.protocol.WatchLiveAction
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.IOException
+import java.time.OffsetDateTime
+
+/** What the phone tells the watch is live and waiting, from the server's own payloads. */
+class WatchLiveBridgeTest {
+    private val fixture = LiveApi.parse(WatchLiveBridgeTest::class.java.classLoader!!.getResource("live_web.json")!!.readText())
+    private fun ms(iso: String) = OffsetDateTime.parse(iso).toInstant().toEpochMilli()
+
+    @Test fun aTrainFromTheFixture() {
+        val train = WatchLiveBridge.toWatch(fixture.first { it.id == "rail:watch-12" })!!
+        assertEquals("Departs 17:46 (+4)", train.title)
+        assertEquals("Platform 3 · Arrives 18:35", train.subtitle)
+        assertEquals("Central → Harbour · Train 404", train.context)
+        assertEquals(ms("2026-11-25T17:46:00+02:00"), train.countdownTo)
+        assertEquals("Departs", train.countdownLabel)
+        assertEquals(ms("2026-11-25T18:40:00+02:00"), train.endsAt)
+        // Earlier / Next switch choices on the phone; the watch gets Stop only.
+        assertEquals(listOf(WatchLiveAction("stop", "Stop", "stop")), train.actions)
+        assertFalse("a train asks nothing", train.needsYou)
+    }
+
+    @Test fun anEndedActivityIsNotLive() {
+        assertNull(WatchLiveBridge.toWatch(fixture.first { it.id == "phone:agent-claude-abc" }))
+        val now = ms("2026-11-25T17:30:00+02:00")
+        assertEquals(listOf("rail:watch-12"), WatchLiveBridge.liveFor(fixture, now).map { it.id })
+        assertTrue("past its end", WatchLiveBridge.liveFor(fixture, ms("2026-11-25T18:41:00+02:00")).isEmpty())
+    }
+
+    @Test fun aPermissionPromptNeedsYouAndComesFirst() {
+        val prompt = LiveActivity(
+            id = "phone:agent-claude-def", addon = "phone", title = "Needs you · Fix the parser", text = "Bash: bin/test --changed",
+            tone = "warn", chip = "Allow?", countdown = LiveCountdown("2026-11-25T17:32:00+02:00", "Time to answer"),
+            actions = listOf(LiveAction("allow.r1", "Allow"), LiveAction("always.r1", "Allow for session"), LiveAction("deny.r1", "Deny")),
+        )
+        val w = WatchLiveBridge.toWatch(prompt)!!
+        assertTrue(w.needsYou)
+        assertEquals("Bash: bin/test --changed", w.subtitle)
+        assertEquals(listOf("allow.r1", "always.r1", "deny.r1"), w.actions.map { it.id })
+        val ranked = WatchLiveBridge.liveFor(fixture + prompt, ms("2026-11-25T17:30:00+02:00"))
+        assertEquals(listOf("phone:agent-claude-def", "rail:watch-12"), ranked.map { it.id })
+        // A neutral activity with an action is not asking anything.
+        assertFalse(WatchLiveBridge.needsYou("neutral", listOf(WatchLiveAction("add", "+5 min"))))
+        assertFalse(WatchLiveBridge.needsYou("warn", listOf(WatchLiveAction("stop", "Stop", "stop"))))
+    }
+
+    private fun item(json: String) = NowApi.parse("""{"items":[$json]}""").items.single()
+
+    private val approvalJson = """{"id":"approval:main","kind":"approval","source":"Chat · Dana","title":"Send a WhatsApp message to Gal",
+        "why":"You asked: “tell Gal I'm late”","primary":{"action":"open","label":"Review","client":true},
+        "secondary":[{"action":"approve","label":"Approve","args":{"call_id":"call_7"}},{"action":"deny","label":"Deny","args":{"call_id":"call_7"}}],
+        "ref":{"type":"thread","id":"main"},
+        "blocks":[{"type":"text","label":"Message","text":"Running late, 10 minutes"},{"type":"facts","label":"Details","items":["To: Gal"]}]}"""
+
+    @Test fun aNowApprovalForTheWatch() {
+        val a = WatchLiveBridge.approvalOf(item(approvalJson))!!
+        assertEquals("approval:main", a.id)
+        assertEquals("main", a.sessionId)
+        assertEquals("call_7", a.callId)
+        assertEquals("Send a WhatsApp message to Gal", a.title)
+        assertEquals("Running late, 10 minutes\nTo: Gal", a.detail)
+        assertEquals("You asked: “tell Gal I'm late”", a.why)
+        assertFalse(a.cut)
+    }
+
+    @Test fun aLongApprovalIsCutAndAPickIsNotOffered() {
+        val long = "x".repeat(WatchLiveBridge.MAX_DETAIL + 50)
+        val cut = WatchLiveBridge.approvalOf(item(approvalJson.replace("Running late, 10 minutes", long)))!!
+        assertTrue(cut.cut)
+        assertEquals(WatchLiveBridge.MAX_DETAIL, cut.detail.length)
+        assertTrue(WatchLiveBridge.approvalOf(item(approvalJson.replace("Running late, 10 minutes", "Cut by the server…")))!!.cut)
+        val pick = item("""{"id":"approval:s2","kind":"approval","title":"Which one?","primary":{"action":"open","label":"Pick","client":true},"secondary":[],
+            "blocks":[{"type":"facts","label":"Options","items":["A","B"]}]}""")
+        assertNull(WatchLiveBridge.approvalOf(pick))
+        assertNull(WatchLiveBridge.approvalOf(item("""{"id":"task:1","kind":"reminder","title":"Call the bank"}""")))
+    }
+
+    @Test fun refusalsInWords() {
+        assertEquals("Dana isn't reachable.", WatchLiveBridge.refusal(IOException("down")))
+        assertEquals("Already answered, or Dana is still working.", WatchLiveBridge.refusal(ApiException(409, "gone")))
+        assertEquals("That isn't waiting any more.", WatchLiveBridge.refusal(ApiException(400, "unknown_action")))
+        assertEquals("That didn't work.", WatchLiveBridge.refusal(IllegalStateException()))
+    }
+}

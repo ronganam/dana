@@ -158,6 +158,8 @@ class WidgetRefreshWorker(context: Context, params: WorkerParameters) : Coroutin
             }
             o = o.copy(updatedAt = System.currentTimeMillis())
             WidgetSnapshot.save(context, o)
+            // What is live and waiting goes with it (Now's approvals read fresh).
+            safe { io.github.ronganam.dana.data.wear.WatchLiveBridge.refresh(context, send = false) }
             io.github.ronganam.dana.data.wear.WearCards.sendSnapshot(context, o)
         }
 

@@ -75,6 +75,11 @@ class WearPrefs(context: Context) {
         get() = prefs.getInt("phone_version_code", 0)
         set(value) = prefs.edit().putInt("phone_version_code", value).apply()
 
+    /** Read short replies to spoken turns aloud on the watch (default on; silenced mode / DND still wins). */
+    var speakReplies: Boolean
+        get() = prefs.getBoolean("speak_replies", true)
+        set(value) = prefs.edit { putBoolean("speak_replies", value) }
+
     private fun parseIsoDate(start: String): Date? {
         if (start.isEmpty()) return null
         val fmts = listOf(

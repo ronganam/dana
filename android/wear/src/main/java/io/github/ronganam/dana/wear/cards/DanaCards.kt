@@ -14,6 +14,8 @@ import androidx.wear.watchface.complications.datasource.ComplicationDataSourceUp
 import io.github.ronganam.dana.wear.MainActivity
 import io.github.ronganam.dana.wear.complications.InboxComplicationService
 import io.github.ronganam.dana.wear.complications.ShoppingComplicationService
+import io.github.ronganam.dana.wear.complications.WaitingComplicationService
+import io.github.ronganam.dana.wear.live.WatchWaiting
 import io.github.ronganam.dana.wear.shopping.WatchShopping
 import io.github.ronganam.dana.wear.tiles.ShoppingTileService
 import io.github.ronganam.dana.wear.tiles.TodayTileService
@@ -27,9 +29,9 @@ import io.github.ronganam.dana.wear.R
 /**
  * Phone → watch Dana cards (see the phone's `data/wear/WearCards.kt`):
  *
- *   /wear/dana_card        {kind, title, subtitle, lines[], ref}  → one notification per kind
+ *   /wear/dana_card        {kind, title, subtitle, lines[], ref}  → one notification per kind (`caller`, `meeting`, `briefing`; `dana_reply` bridges from the phone by itself and is never duplicated here)
  *   /wear/dana_card_clear  {kind}                                → removes it (call ended)
- *   /wear/dana_snapshot    trimmed widget snapshot               → Today / Waiting / Shopping tiles, complications, the Shopping screen
+ *   /wear/dana_snapshot    trimmed widget snapshot               → Today / Waiting / Shopping tiles, complications, the Shopping and Live / Waiting screens, the Ongoing Activity
  */
 class DanaCardListenerService : WearableListenerService() {
 
@@ -119,10 +121,11 @@ object SnapshotStore {
     fun load(context: Context): DanaSnapshot? =
         DanaSnapshot.decode(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null))
 
-    /** A new snapshot from the phone: stored, then the shopping list and the tiles / complications follow it. */
+    /** A new snapshot from the phone: stored, then Shopping, Live / Waiting (Ongoing Activity) and the tiles / complications follow it. */
     fun save(context: Context, snapshot: DanaSnapshot) {
         store(context, snapshot)
         WatchShopping.onSnapshot(context, snapshot)
+        WatchWaiting.onSnapshot(context, snapshot)
         refreshSurfaces(context)
     }
 
@@ -146,7 +149,7 @@ object SnapshotStore {
             updater.requestUpdate(WaitingTileService::class.java)
             updater.requestUpdate(ShoppingTileService::class.java)
         }.onFailure { Log.d("SnapshotStore", "Tile update request failed: ${it.message}") }
-        for (cls in listOf(InboxComplicationService::class.java, ShoppingComplicationService::class.java)) {
+        for (cls in listOf(InboxComplicationService::class.java, ShoppingComplicationService::class.java, WaitingComplicationService::class.java)) {
             runCatching {
                 ComplicationDataSourceUpdateRequester.create(context, ComponentName(context, cls)).requestUpdateAll()
             }.onFailure { Log.d("SnapshotStore", "Complication update request failed: ${it.message}") }

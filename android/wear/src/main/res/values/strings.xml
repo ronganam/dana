@@ -18,6 +18,7 @@
     <string name="label_inbox">Dana Inbox</string>
     <string name="complication_inbox">Inbox</string>
     <string name="complication_shop">Shop</string>
+    <string name="complication_waiting">Waiting</string>
     <string name="label_shopping_list">Shopping list</string>
 
     <!-- Common -->
@@ -38,6 +39,8 @@
     <string name="channel_caller_description">What\'s going on with the person calling you</string>
     <string name="channel_cards">Briefing &amp; meetings</string>
     <string name="channel_cards_description">Morning briefing and who you\'re about to meet</string>
+    <string name="channel_live">Live</string>
+    <string name="channel_live_description">What is live right now: trains, sessions waiting on you</string>
     <string name="channel_reminders">Task Reminders</string>
     <string name="channel_reminders_description">Urgent task reminders forwarded from phone</string>
     <string name="reminder_notification_text">Task Reminder</string>
@@ -82,6 +85,11 @@
     <string name="conversation_shared_thread">Conversation: the shared thread</string>
     <string name="reload_config">Reload Config</string>
     <string name="reload">Reload</string>
+    <string name="speak_replies">Speak short replies</string>
+    <string name="speak_replies_summary">When not silenced</string>
+    <string name="open_on_phone">Open on phone</string>
+    <string name="opened_on_phone">Opened on phone</string>
+    <string name="phone_not_reachable">Phone not reachable</string>
     <string name="watch_app_version">Watch app v%1$s</string>
     <string name="phone_app_version">Phone app v%1$s</string>
 
@@ -187,6 +195,22 @@
         <item quantity="other">%1$d need you</item>
     </plurals>
 
+    <!-- Live and waiting on you -->
+    <string name="live_title">Live</string>
+    <string name="live_nothing">Nothing live right now.</string>
+    <string name="live_countdown">%1$s · %2$s</string>
+    <string name="live_left">Left</string>
+    <string name="live_since">For %1$s</string>
+    <string name="live_answer">Tap to answer</string>
+    <string name="waiting_nothing">Nothing waiting on you.</string>
+    <string name="waiting_cut">Too long for the watch — approve on your phone.</string>
+    <string name="waiting_sending">Sending…</string>
+    <string name="waiting_no_answer">No answer from phone.</string>
+    <plurals name="waiting_count">
+        <item quantity="one">%1$d waiting</item>
+        <item quantity="other">%1$d waiting</item>
+    </plurals>
+
     <!-- Tiles -->
     <string name="tile_shopping">SHOPPING</string>
     <string name="tile_shopping_count">SHOPPING · %1$d</string>
@@ -201,6 +225,7 @@
     <string name="tile_waiting">WAITING ON YOU</string>
     <string name="tile_waiting_count">WAITING ON YOU · %1$d</string>
     <string name="tile_nothing_waiting">Nothing waiting ✓</string>
+    <string name="tile_tap_to_review">Tap to review</string>
     <string name="tile_from_notification">from a notification</string>
     <string name="tile_from_call">from a call</string>
     <string name="tile_tasks_count">TASKS (%1$d)</string>

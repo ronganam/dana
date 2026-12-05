@@ -148,7 +148,9 @@ data class SnapshotPerson(
  * and, trimmed ([forWatch]), the watch's tiles and complications
  * ([WearPaths.SNAPSHOT]). The shopping part: what is left to buy in aisle
  * order ([shopping], null when no list is known), how many in all, the list
- * they are on, its version, and whether it can be changed.
+ * they are on, its version, and whether it can be changed. The live part
+ * ([live], [approvals], [liveRev]; `WearLive.kt`) is what is live and what
+ * waits for the owner, merged in by the phone's watch bridge.
  */
 @Serializable
 data class DanaSnapshot(
@@ -170,6 +172,9 @@ data class DanaSnapshot(
     @SerialName("shopping_list_id") val shoppingListId: String = "",
     @SerialName("shopping_version") val shoppingVersion: Long = 0,
     @SerialName("shopping_can_edit") val shoppingCanEdit: Boolean = true,
+    val live: List<WatchLive> = emptyList(),
+    val approvals: List<WatchApproval> = emptyList(),
+    @SerialName("live_rev") val liveRev: String = "",
 ) {
     fun encode(): String = WearJson.encodeToString(serializer(), this)
 
@@ -182,7 +187,12 @@ data class DanaSnapshot(
         people = emptyList(),
         inboxPoints = emptyList(),
         shopping = shopping?.take(40),
+        live = live.take(WatchLivePart.MAX_LIVE),
+        approvals = approvals.take(WatchLivePart.MAX_APPROVALS),
     )
+
+    /** This snapshot with [part] as its live part (its [liveRev] with it). */
+    fun withLive(part: WatchLivePart): DanaSnapshot = copy(live = part.live, approvals = part.approvals, liveRev = part.rev)
 
     companion object {
         /** The snapshot in [text]; null when there is none or it doesn't read. */

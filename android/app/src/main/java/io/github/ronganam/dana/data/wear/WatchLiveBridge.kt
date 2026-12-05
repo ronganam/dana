@@ -1,0 +1,190 @@
+package io.github.ronganam.dana.data.wear
+
+import android.content.Context
+import android.util.Log
+import androidx.core.content.edit
+import io.github.ronganam.dana.data.models.LiveActivity
+import io.github.ronganam.dana.data.models.NowBlock
+import io.github.ronganam.dana.data.models.NowItem
+import io.github.ronganam.dana.data.network.ApiException
+import io.github.ronganam.dana.data.network.NowApi
+import io.github.ronganam.dana.data.network.ServerConfig
+import io.github.ronganam.dana.protocol.DanaSnapshot
+import io.github.ronganam.dana.protocol.WatchAnswer
+import io.github.ronganam.dana.protocol.WatchAnswerReply
+import io.github.ronganam.dana.protocol.WatchApproval
+import io.github.ronganam.dana.protocol.WatchLive
+import io.github.ronganam.dana.protocol.WatchLiveAction
+import io.github.ronganam.dana.protocol.WatchLivePart
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
+import java.io.IOException
+
+/**
+ * What is live and what waits for the owner, for the watch (docs/wear.md,
+ * "Live and waiting"): the running live activities (from the `live` push and
+ * every answer the phone redraws its Live Updates from: [onLive]) and Now's
+ * approvals ([refresh]), kept as one [WatchLivePart] (pref `watch_live`) and
+ * merged into every snapshot the watch gets ([withLive], `WearCards.sendSnapshot`).
+ * A change of the part alone sends the snapshot again only when its rev
+ * differs from the last one sent (battery). The watch's answers ([answer]) go
+ * to the server with the phone's credentials.
+ */
+object WatchLiveBridge {
+    private const val TAG = "WatchLiveBridge"
+    private const val KEY_PART = "watch_live"
+    private const val KEY_SENT = "watch_live_sent_rev"
+    /** The phone flavor's widget snapshot (`widgets/WidgetData.kt`): the rest of what the watch shows. */
+    private const val KEY_SNAPSHOT = "widget_snapshot"
+    /** What an approval shows of its content at most; longer is cut and only Deny is offered. */
+    const val MAX_DETAIL = 600
+
+    // ---------- the pure part (unit-tested) ----------
+
+    /** A running live activity as the watch shows it (its selected choice applied); null when it ended. */
+    fun toWatch(a: LiveActivity): WatchLive? {
+        if (a.ended || a.id.isBlank()) return null
+        val look = a.look()
+        val actions = a.actions.filter { it.kind == "server" || it.kind == "stop" }
+            .map { WatchLiveAction(it.id, it.label, it.kind) }
+        return WatchLive(
+            id = a.id,
+            title = look.title,
+            subtitle = look.text,
+            context = look.context,
+            source = a.source,
+            icon = look.icon,
+            tone = look.tone,
+            countdownTo = look.countdown?.toMs ?: 0L,
+            countdownLabel = look.countdown?.label.orEmpty(),
+            since = look.sinceMs ?: 0L,
+            endsAt = a.endsAtMs ?: 0L,
+            needsYou = needsYou(look.tone, actions),
+            actions = actions,
+        )
+    }
+
+    /**
+     * Whether an activity asks the owner for an answer: a warning tone and an
+     * action the add-on handles (a coding agent's permission prompt; a train
+     * has only Earlier / Next / Stop).
+     */
+    fun needsYou(tone: String, actions: List<WatchLiveAction>): Boolean =
+        (tone == "warn" || tone == "bad") && actions.any { it.kind == "server" }
+
+    /** The live activities the watch gets, most pressing first. */
+    fun liveFor(list: List<LiveActivity>, nowMs: Long): List<WatchLive> =
+        WatchLive.rank(list.mapNotNull(::toWatch).filter { it.runningAt(nowMs) }, nowMs).take(WatchLivePart.MAX_LIVE)
+
+    /** A Now approval card the watch can answer; null for anything else (a pick is answered in the thread). */
+    fun approvalOf(item: NowItem): WatchApproval? {
+        if (item.kind != "approval") return null
+        val approve = (listOfNotNull(item.primary) + item.secondary).firstOrNull { it.action == "approve" } ?: return null
+        val detail = item.blocks.mapNotNull { b ->
+            when (b) {
+                is NowBlock.Text -> b.text
+                is NowBlock.Facts -> b.items.joinToString("\n")
+                else -> null
+            }
+        }.filter { it.isNotBlank() }.joinToString("\n")
+        // The server cuts a long content with "…" itself; either way it can't be read in full here.
+        val cut = detail.length > MAX_DETAIL || item.blocks.any { it is NowBlock.Text && it.text.endsWith("…") }
+        return WatchApproval(
+            id = item.id,
+            sessionId = item.ref?.takeIf { it.type == "thread" }?.id.orEmpty(),
+            callId = (approve.args["call_id"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
+            title = item.title,
+            detail = if (cut) detail.take(MAX_DETAIL - 1).trimEnd() + "…" else detail,
+            why = item.why,
+            cut = cut,
+        )
+    }
+
+    /** The sentence the watch shows when the server refused an answer. */
+    fun refusal(e: Exception): String = when {
+        e is IOException -> "Dana isn't reachable."
+        e is ApiException && e.code == 409 -> "Already answered, or Dana is still working."
+        e is ApiException && (e.code == 404 || e.code == 400) -> "That isn't waiting any more."
+        else -> "That didn't work."
+    }
+
+    // ---------- the phone ----------
+
+    private fun prefs(context: Context) = ServerConfig.prefs(context)
+
+    private fun part(context: Context): WatchLivePart = WatchLivePart.decode(prefs(context).getString(KEY_PART, null))
+
+    /** [snapshot] with the current live part, for the watch. */
+    fun withLive(context: Context, snapshot: DanaSnapshot): DanaSnapshot = snapshot.withLive(part(context))
+
+    /** The snapshot carrying [rev] went to the watch. */
+    fun sent(context: Context, rev: String) = prefs(context).edit { putString(KEY_SENT, rev) }
+
+    /** The phone's live list changed (a push, an answer): the watch follows when what it shows changed. */
+    fun onLive(context: Context, list: List<LiveActivity>) {
+        if (io.github.ronganam.dana.BuildConfig.KIOSK || io.github.ronganam.dana.BuildConfig.TV) return
+        val now = System.currentTimeMillis()
+        update(context, part(context).copy(live = liveFor(list, now)), force = false)
+    }
+
+    /**
+     * Read the live activities and Now's approvals from the server. [send]:
+     * then send the snapshot (always when [force], as when the watch asks;
+     * else only when the part changed); without it the caller sends the
+     * snapshot itself (the widget refresh).
+     */
+    suspend fun refresh(context: Context, send: Boolean = true, force: Boolean = false) {
+        if (io.github.ronganam.dana.BuildConfig.KIOSK || io.github.ronganam.dana.BuildConfig.TV) return
+        val api = ServerConfig.load(context).api()
+        val now = System.currentTimeMillis()
+        val old = part(context)
+        val live = runCatching { liveFor(api.live.list(), now) }
+            .onFailure { if (it is CancellationException) throw it; Log.d(TAG, "Live not read: ${it.message}") }
+            .getOrElse { old.live }
+        val approvals = runCatching { NowApi.parse(api.now.nowText()).items.mapNotNull(::approvalOf).take(WatchLivePart.MAX_APPROVALS) }
+            .onFailure { if (it is CancellationException) throw it; Log.d(TAG, "Approvals not read: ${it.message}") }
+            .getOrElse { old.approvals }
+        val next = WatchLivePart(live, approvals)
+        if (send) update(context, next, force) else prefs(context).edit { putString(KEY_PART, next.encode()) }
+    }
+
+    private fun update(context: Context, next: WatchLivePart, force: Boolean) {
+        prefs(context).edit { putString(KEY_PART, next.encode()) }
+        if (!force && next.rev == prefs(context).getString(KEY_SENT, null)) return
+        val stored = DanaSnapshot.decode(prefs(context).getString(KEY_SNAPSHOT, null)) ?: DanaSnapshot()
+        WearCards.sendSnapshot(context, stored)
+    }
+
+    /** The owner answered on the watch: act on the server, then send the watch what is waiting now. */
+    suspend fun answer(context: Context, request: WatchAnswer): WatchAnswerReply {
+        val api = ServerConfig.load(context).api()
+        val reply = try {
+            when (request.kind) {
+                WatchAnswer.LIVE -> if (request.action == "stop") {
+                    if (!api.live.stop(request.id)) throw IOException("Not stopped")
+                    io.github.ronganam.dana.push.LiveActivities.replace(context, request.id, null)
+                } else {
+                    io.github.ronganam.dana.push.LiveActivities.replace(context, request.id, api.live.act(request.id, request.action))
+                }
+                WatchAnswer.APPROVAL -> {
+                    require(request.action == "approve" || request.action == "deny") { "Unknown answer ${request.action}" }
+                    val args: JsonObject = buildJsonObject { put("call_id", request.callId); put("device", "watch") }
+                    api.now.act(request.id, request.action, args)
+                }
+                else -> throw IllegalArgumentException("Unknown kind ${request.kind}")
+            }
+            WatchAnswerReply(ok = true, ref = request.ref)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Watch answer ${request.kind} ${request.action} failed", e)
+            WatchAnswerReply(ok = false, error = refusal(e), ref = request.ref)
+        }
+        runCatching { refresh(context, send = true, force = true) }.onFailure { if (it is CancellationException) throw it }
+        return reply
+    }
+}
