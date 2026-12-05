@@ -239,7 +239,11 @@ async def test_me_and_list(client: TestClient) -> None:
           set(ha) == {"name", "title", "description", "version", "source", "state", "needs", "touches", "everyone", "web",
                       "worker", "connected", "requires", "can_change", "why_not", "credentials",
                       "settings", "account", "check", "options", "connect_url", "connect_label",
-                      "icon", "features", "pages", "setup", "examples", "disconnect_warning"}
+                      "icon", "features", "pages", "setup", "examples", "disconnect_warning",
+                      "server_settings", "webhooks"}
+          and ha["server_settings"] == [] and ha["webhooks"] == []
+          and addons["whatsapp"]["webhooks"] == [{"path": "waha", "url": "/webhook/whatsapp/waha",
+                                                  "per_connection": False}]
           and ha["icon"] == "house" and ha["title"] == "Home Assistant" and ha["pages"] == []
           and ha["needs"][0] == {"kind": "hardware", "what": "a Home Assistant server Dana's server can reach",
                                  "why": "Lights, devices and rooms come from it", "optional": False}

@@ -73,29 +73,31 @@ gets the chat's name and the message's time. Its text is the one
 `read_whatsapp_file` just read, else it is read in the background.
 Docs/knowledge.md → Sections, decisions and files.
 
-## Inbound events (`/webhook/waha`)
+## Inbound events (`/webhook/whatsapp/waha`)
 
 - WAHA forwards `message` events (and `session.status`, when listed: a
   signed-out session then shows as a Reconnect card at once instead of at
-  the next check) to `POST /webhook/waha`, **signed**. On the
-  WAHA side (its environment, for every session):
+  the next check) to `POST /webhook/whatsapp/waha`, **signed**: the addon's
+  webhook (`addons/whatsapp/webhook.py`, `@addon.webhook("waha",
+  verify=hmac_signature("X-Webhook-Hmac", server_setting("webhook_secret"),
+  algorithm="sha512"))`; docs/writing-an-addon.md, "Webhooks"). On the WAHA
+  side (its environment, for every session):
 
   ```
-  WHATSAPP_HOOK_URL=http://<dana's address>/webhook/waha   # e.g. the in-cluster Service
+  WHATSAPP_HOOK_URL=http://<dana's address>/webhook/whatsapp/waha   # e.g. the in-cluster Service
   WHATSAPP_HOOK_EVENTS=message,session.status
-  WHATSAPP_HOOK_HMAC_KEY=<the same value as Dana's WAHA_WEBHOOK_SECRET>
+  WHATSAPP_HOOK_HMAC_KEY=<the same value as Dana's webhook key>
   ```
 
-  (or per session: `config.webhooks[].hmac.key` in WAHA's session API). WAHA
-  then sends `X-Webhook-Hmac` (hex HMAC-SHA512 of the raw body) and
-  `X-Webhook-Hmac-Algorithm: sha512`; Dana recomputes it with
-  `WAHA_WEBHOOK_SECRET` (`addons/whatsapp/api.py`, constant-time compare)
+  (or per session: `config.webhooks[].hmac.key` in WAHA's session API). The
+  key is the whatsapp addon's server setting `webhook_secret` (an admin sets
+  it on the Addons page → WhatsApp → Server settings; env
+  `WAHA_WEBHOOK_SECRET` overrides it). WAHA sends `X-Webhook-Hmac` (hex
+  HMAC-SHA512 of the raw body); Dana recomputes it (constant-time compare)
   and refuses anything else with 403 — an unsigned event, a changed body, a
-  forged `Host`. Without the secret every unsigned event is refused (the
-  start logs it). With a token only a user with `manage_server` may post
-  (testing; anyone else 403), so a user cannot forge an event for another
-  user's account. The handler answers at once and processes in the
-  background.
+  forged `Host`, a Dana token (a token proves nothing here, so no user can
+  forge an event for another user's account). Without the key every event
+  is refused. The handler answers at once and processes in the background.
 - **Media** named by an event is always fetched from the connection's own
   WAHA: its scheme and host, with only the path and query of the event's URL
   (`client.media_url_on_connection`), so the API key never goes to another
@@ -152,7 +154,7 @@ Docs/knowledge.md → Sections, decisions and files.
   WAHA, transcribed with `core/llm.transcribe` (`source="whatsapp"`, usage
   theirs), then delivered to the phone (`events._notify_phone`: the one phone
   seam; phone push is not per user yet, so only a user with the `phone` addon
-  gets it) and to Telegram (`core.notify.whatsapp_voice(user, chat_id, …)`,
+  gets it) and to Telegram (`addons/whatsapp/telegram.send_voice(user, chat_id, …)`,
   the chat of their `voice_telegram_chat_id` setting; none set: logged, not
   sent). This happens before the message is announced, so its event carries
   the transcript (`transcript`, below; remembered for the read tools, so
@@ -188,15 +190,15 @@ Docs/knowledge.md → Sections, decisions and files.
   No history: Dana keeps no copy of messages (dry runs see none; the phone
   addon keeps the burst rows it suggests from, like any notification, under
   its retention).
-- The Telegram copy carries a `✨ Summarize` inline button (`wa_sum:<hash>` →
-  `TelegramBot.handle_whatsapp_summary_callback`), which summarizes the
-  transcript on demand with the model (`core/voice.summarize_text`) and edits
-  the message in place — only for the user the transcript belongs to (anyone
-  else gets "⛔ This transcript belongs to someone else."). Transcripts live
-  in an in-memory bounded cache (`TelegramBot.wa_voice_transcripts`, with
-  their user), so old buttons report "expired" after a restart. At startup
-  the adapter logs, per user with WhatsApp, where their transcripts go
-  (`report_whatsapp_voice_chats`; a missing / malformed setting is a warning).
+- The Telegram copy (`addons/whatsapp/telegram.py`, sent with
+  `notify.telegram_send`) carries a `✨ Summarize` inline button (data
+  `a:whatsapp:<key>`, answered by the addon's `@addon.telegram_button`),
+  which summarizes the transcript on demand with the model
+  (`core/voice.summarize_text`) and edits the message in place — only for
+  the user the transcript belongs to (anyone else gets "⛔ This transcript
+  belongs to someone else."). Transcripts live in the addon's in-memory
+  bounded cache (`telegram.CACHE_MAX`, with their user), so old buttons
+  report "expired" after a restart.
 - Tests: `bin/test test_waha_voice` (the pipeline, all network calls mocked),
   `bin/test test_whatsapp_events` (`whatsapp.message.received`: shapes, groups,
   from_me, media, replies, transcripts, dedupe, two users),

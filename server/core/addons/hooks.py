@@ -21,11 +21,14 @@ What the framework keeps per hook registration: :class:`Job`,
 :class:`Service`, :class:`Handler`, :class:`Channel`, :class:`Hook`.
 """
 
+import base64
 import datetime
+import hashlib
+import hmac
 import json
 import re
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
 # --- Manifest values ----------------------------------------------------------------
 
@@ -612,3 +615,93 @@ class Approval:
                 "body_label": self.body_label if self.body else "", "body": clean(self.body, 1500),
                 "facts": [(k, clean(v, self.fact_limit)) for k, v in self.facts if clean(v)],
                 "question": self.question}
+
+
+# --- Webhooks (core/addons/webhooks.py) ---------------------------------------------
+
+ALGORITHMS = ("sha1", "sha256", "sha512")
+ENCODINGS = ("hex", "base64")
+SERVER, CREDENTIAL = "server", "credential"
+
+
+@dataclass(frozen=True)
+class SecretRef:
+    """Where a check's secret comes from: the addon's server setting or the connection's credential ``name``."""
+    kind: str
+    name: str
+
+
+def server_setting(name: str) -> SecretRef:
+    """The secret is the addon's server setting ``name`` (``Addon(server_settings=)``)."""
+    return SecretRef(SERVER, name)
+
+
+def credential(name: str) -> SecretRef:
+    """The secret is the credential ``name`` of the connection the URL token names (needs :func:`url_token`)."""
+    return SecretRef(CREDENTIAL, name)
+
+
+@dataclass(frozen=True)
+class HmacSignature:
+    """The header ``header`` carries the HMAC of the raw body with the secret
+    (``prefix`` + hex or base64 digest, e.g. GitHub's ``sha256=…``)."""
+    header: str
+    secret: SecretRef
+    algorithm: str = "sha256"
+    encoding: str = "hex"
+    prefix: str = ""
+
+
+@dataclass(frozen=True)
+class SharedSecret:
+    """The header ``header`` carries the secret itself (compared in constant time)."""
+    header: str
+    secret: SecretRef
+
+
+@dataclass(frozen=True)
+class UrlToken:
+    """The URL ends in a random token Dana made for one user's connection (:func:`url_for`)."""
+
+
+WebhookCheck = Union[HmacSignature, SharedSecret, UrlToken]
+
+
+def hmac_signature(header: str, secret: SecretRef, *, algorithm: str = "sha256", encoding: str = "hex",
+                   prefix: str = "") -> HmacSignature:
+    """Verify an HMAC signature of the raw body in ``header``."""
+    if algorithm not in ALGORITHMS or encoding not in ENCODINGS:
+        raise ValueError(f"hmac_signature: algorithm is one of {ALGORITHMS}, encoding one of {ENCODINGS}")
+    return HmacSignature(header, secret, algorithm, encoding, prefix)
+
+
+def shared_secret(header: str, secret: SecretRef) -> SharedSecret:
+    """Verify that ``header`` holds the secret."""
+    return SharedSecret(header, secret)
+
+
+def url_token() -> UrlToken:
+    """Verify (and find the connection by) a per-connection random token at the end of the URL."""
+    return UrlToken()
+
+
+def signature(secret: str, body: bytes, algorithm: str = "sha256", encoding: str = "hex") -> str:
+    """The HMAC of ``body`` with ``secret`` as :class:`HmacSignature` expects it (without a prefix)."""
+    digest = hmac.new(secret.encode(), body, getattr(hashlib, algorithm))
+    return digest.hexdigest() if encoding == "hex" else base64.b64encode(digest.digest()).decode()
+
+
+def checks_of(verify: Union[WebhookCheck, Sequence[WebhookCheck]]) -> Tuple[WebhookCheck, ...]:
+    """``verify`` as a tuple of checks.
+
+    Raises:
+        ValueError: no check, an unknown one, or a credential secret without :func:`url_token`.
+    """
+    checks = (verify,) if isinstance(verify, (HmacSignature, SharedSecret, UrlToken)) else tuple(verify or ())
+    if not checks or not all(isinstance(c, (HmacSignature, SharedSecret, UrlToken)) for c in checks):
+        raise ValueError("a webhook needs verify= (hmac_signature, shared_secret and/or url_token)")
+    per_connection = any(isinstance(c, UrlToken) for c in checks)
+    for c in checks:
+        if isinstance(c, (HmacSignature, SharedSecret)) and c.secret.kind == CREDENTIAL and not per_connection:
+            raise ValueError("a webhook whose secret is a connection's credential also needs url_token()")
+    return checks

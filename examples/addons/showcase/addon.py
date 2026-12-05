@@ -7,7 +7,8 @@ Everything the addon adds is declared on this object, as a field or as an
 
 from typing import Any, Dict, List, Mapping, Optional
 
-from core.addons import Addon, Connection, Field, InvalidValue, LlmJob, Nav, Need, Page, PromptPart, Touches, Worker
+from core.addons import (ADDRESS, Addon, Connection, Field, InvalidValue, LlmJob, Nav, Need, Page, PromptPart, Touches,
+                         Worker)
 from core.users import User
 
 
@@ -76,9 +77,7 @@ addon = Addon(
     setup=("Get a key at the plant service (any value works with the example's fake).",),
     examples=("Which plants need water today?", "Add a basil that needs water every 2 days"),
     disconnect_warning="Turning it off keeps your plants; turning it on again brings them back.",
-    needs=(Need("env", "SHOWCASE_API_URL", "Another address for the plant service (tests point it at a fake)",
-                optional=True),
-           Need("env", "SHOWCASE_WORKER_URL", "Where Dana reaches the worker (default http://127.0.0.1:8092)",
+    needs=(Need("env", "SHOWCASE_WORKER_URL", "Where Dana reaches the worker (default http://127.0.0.1:8092)",
                 optional=True),
            Need("account", "a plant service account", "Its key unlocks the care tips", optional=True),
            Need("addon", "tasks", "Watering can also become a task", optional=True)),
@@ -91,6 +90,11 @@ addon = Addon(
               Field("remind_hour", "The hour reminders appear", default=9, label="Reminder hour",
                     help="Between 6 and 22."),
               Field("paused", "Pause plant care", default=False, label="Paused", help="True pauses its tools.")),
+    # One value for the whole server, set by an admin on the Addons page (env SHOWCASE_API_URL overrides it).
+    server_settings=(Field("service_url", "Another address for the plant service", type=ADDRESS, required=False,
+                           env="SHOWCASE_API_URL", label="Plant service address",
+                           help="Leave empty for the public service; the tests point it at a fake.",
+                           placeholder="https://api.plants.example"),),
     prompt_parts=(PromptPart("tools", "your house plants"),
                   PromptPart("guides", "For house plants, use the showcase_ tools; add a plant before watering it.",
                              rank=90)),

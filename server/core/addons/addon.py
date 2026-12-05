@@ -19,15 +19,18 @@ hook's results.
 import datetime
 import inspect
 import logging
+import os
 import re
 from dataclasses import dataclass
 from typing import (Any, Awaitable, Callable, Collection, Dict, List, Mapping, Optional, Sequence, Tuple, TypeVar,
                     Union)
 
+from core import server_settings
 from core.access import CAPABILITIES
 from core.users import User
-from core.addons.hooks import (ADDON as ADDON_NEED, CONNECT, DEFAULT_WIDGET_SIZES, EVENT_NAME, WIDGET_SIZES, Channel, EventType, Fix,
-                               Handler, Hook, Job, LlmJob, Need, Page, Service, Touches, Worker)
+from core.addons import addresses, crypto
+from core.addons.hooks import (ADDON as ADDON_NEED, CONNECT, DEFAULT_WIDGET_SIZES, EVENT_NAME, WIDGET_SIZES, Channel,
+                               EventType, Fix, Handler, Hook, Job, LlmJob, Need, Page, Service, Touches, WebhookCheck, Worker, checks_of)
 from core.addons.schema import generate_schema
 
 logger = logging.getLogger(__name__)
@@ -123,6 +126,11 @@ MAX_PLACEHOLDER = 80
 MAX_LINE = 200
 MAX_LINES = 8
 ICON = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+ENV_VAR = re.compile(r"^[A-Z][A-Z0-9_]*$")
+TOOL_NAME = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+WEBHOOK_PATH = re.compile(r"^[a-z0-9]+([/_-][a-z0-9]+)*$")
+# Where an addon's server setting is stored in core.server_settings (encrypted).
+SERVER_SETTING_KEY = "addon.{addon}.{name}"
 # A dashboard widget's key, and the file of the addon's web/ folder that draws it.
 WIDGET_KEY = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 WIDGET_SCRIPT = re.compile(r"^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*\.js$")
@@ -158,6 +166,9 @@ class Field:
     token"), ``url`` (an ``https://`` page where it is found or made, shown as
     a link) and ``placeholder`` (an example value inside the empty input).
     ``description`` stays what the value is for.
+
+    ``env`` (server settings only, ``Addon(server_settings=)``): the
+    environment variable that overrides the value an admin stored.
     """
     name: str
     description: str = ""
@@ -168,11 +179,14 @@ class Field:
     help: str = ""
     url: str = ""
     placeholder: str = ""
+    env: str = ""
 
     def __post_init__(self) -> None:
         if self.type not in FIELD_TYPES:
             raise ValueError(f"Field {self.name!r} has unknown type {self.type!r}")
         owner = f"Field {self.name!r}"
+        if self.env and not ENV_VAR.match(self.env):
+            raise ValueError(f"{owner}: env {self.env!r} must be an environment variable name (A-Z, 0-9, _)")
         _short(owner, "label", self.label, MAX_LABEL)
         _short(owner, "help", self.help, MAX_HELP)
         _short(owner, "placeholder", self.placeholder, MAX_PLACEHOLDER)
@@ -256,6 +270,13 @@ class Addon:
             with ``credentials`` must say it stores them.
         credentials: Fields needed to connect, stored encrypted.
         settings: Per-user choices, stored as plain JSON (defaults allowed).
+        server_settings: Values for the whole server (an OAuth client, a
+            webhook's signing secret, a service key), declared like
+            ``settings`` (:class:`Field`; type ``TEXT`` or ``ADDRESS``). An
+            admin sets them on the Addons page; they are stored encrypted
+            (``core.server_settings``), a ``TEXT`` one is write-only, and a
+            field's ``env`` variable, when set, overrides the stored value.
+            Read with :meth:`server_value`.
         default_on: New users get it turned on (it must need no credentials):
             :func:`core.addons.store.connect_defaults`.
         everyone: Every user has it, with no row and no way to turn it off
@@ -349,6 +370,7 @@ class Addon:
     def __init__(self, name: str, *, title: str = "", description: str = "", version: str = "",
                  needs: Sequence[Need] = (), touches: Touches = Touches(),
                  credentials: Sequence[Field] = (), settings: Sequence[Field] = (),
+                 server_settings: Sequence[Field] = (),
                  default_on: bool = False, everyone: bool = False, requires: Optional[str] = None,
                  prompt_parts: Sequence[PromptPart] = (), llm_jobs: Optional[Mapping[str, Union[str, LlmJob]]] = None,
                  web: Sequence[Page] = (), worker: Optional[Worker] = None, events: Sequence[EventType] = (),
@@ -409,6 +431,15 @@ class Addon:
             raise TypeError(f"{owner}: touches= takes a Touches(...)")
         if credentials and not touches.stores_credentials:
             raise ValueError(f"{owner}: it declares credentials, so touches= must say stores_credentials=True")
+        if isinstance(server_settings, Field) or not all(isinstance(f, Field) for f in server_settings):
+            raise TypeError(f"{owner}: server_settings= takes a tuple of Field")
+        server_names = [f.name for f in server_settings]
+        if len(set(server_names)) != len(server_names):
+            raise ValueError(f"{owner} declares a server setting twice: {server_names}")
+        if any(f.type not in (TEXT, ADDRESS) for f in server_settings):
+            raise ValueError(f"{owner}: a server setting is TEXT or ADDRESS")
+        if any(f.env for f in (*credentials, *settings)):
+            raise ValueError(f"{owner}: only a server setting takes env= (a user's values never come from env)")
         if reconnect_fix is not None and (not isinstance(reconnect_fix, Fix) or reconnect_fix.kind == "server"):
             raise TypeError(f"{owner}: reconnect_fix= takes a Fix that opens something (connect, screen or link)")
         self.name = name
@@ -421,6 +452,7 @@ class Addon:
         self.depends: Tuple[str, ...] = tuple(n.what for n in needs if n.kind == ADDON_NEED and not n.optional)
         self.credentials: Tuple[Field, ...] = tuple(credentials)
         self.settings: Tuple[Field, ...] = tuple(settings)
+        self.server_settings: Tuple[Field, ...] = tuple(server_settings)
         self.default_on = default_on
         self.requires = requires
         self.everyone = everyone
@@ -484,6 +516,74 @@ class Addon:
     def field(self, name: str) -> Optional[Field]:
         """The credential or setting called ``name``."""
         return next((f for f in (*self.credentials, *self.settings) if f.name == name), None)
+
+    # --- Server settings ---------------------------------------------------------
+
+    def server_field(self, name: str) -> Field:
+        """The server setting called ``name``.
+
+        Raises:
+            KeyError: the addon declares no such server setting.
+        """
+        found = next((f for f in self.server_settings if f.name == name), None)
+        if found is None:
+            raise KeyError(f"The {self.name} addon has no server setting {name!r}")
+        return found
+
+    def _stored_server_value(self, name: str) -> str:
+        token = server_settings.get(SERVER_SETTING_KEY.format(addon=self.name, name=name))
+        if not isinstance(token, str) or not token:
+            return ""
+        try:
+            return str(crypto.decrypt(token).get("value") or "")
+        except crypto.CredentialsKeyError as e:
+            logger.error(f"The {self.name} server setting {name} cannot be read: {e}")
+            return ""
+
+    def server_value_source(self, name: str) -> str:
+        """Where :meth:`server_value` takes ``name`` from: ``env``, ``stored``, ``default`` or "" (not set)."""
+        field = self.server_field(name)
+        if field.env and os.getenv(field.env, "").strip():
+            return "env"
+        if self._stored_server_value(name):
+            return "stored"
+        return "default" if field.default not in (None, "") else ""
+
+    def server_value(self, name: str) -> str:
+        """The server setting ``name``: its ``env`` variable when set, else
+        the value an admin stored, else its default ("" for none).
+
+        Raises:
+            KeyError: the addon declares no such server setting.
+        """
+        field = self.server_field(name)
+        if field.env:
+            from_env = os.getenv(field.env, "").strip()
+            if from_env:
+                return from_env
+        return self._stored_server_value(name) or ("" if field.default is None else str(field.default))
+
+    def set_server_value(self, name: str, value: Optional[str], *, by: Optional[str] = None) -> None:
+        """Store the server setting ``name`` encrypted (None or "" removes it);
+        ``by``: the id of the user who changed it.
+
+        Raises:
+            KeyError: no such server setting.
+            InvalidValue: an address that is not a valid service address.
+            CredentialsKeyError: no usable credentials key.
+        """
+        field = self.server_field(name)
+        key = SERVER_SETTING_KEY.format(addon=self.name, name=name)
+        value = (value or "").strip()
+        if not value:
+            server_settings.delete(key)
+            return
+        if field.type == ADDRESS:
+            try:
+                value = addresses.normalize(value)
+            except ValueError as e:
+                raise InvalidValue(name, str(e)) from None
+        server_settings.put(key, crypto.encrypt({"value": value}), by=by)
 
     def tool(self, name: Optional[str] = None, *, is_write: bool = False, confirm: ConfirmRule = False,
              acts_outside: bool = False, needs: Sequence[str] = (), available: Optional[AvailabilityRule] = None,
@@ -567,6 +667,47 @@ class Addon:
             return func
         return decorator
 
+    def add_tool(self, name: str, func: Callable[..., Any], *, description: str, parameters: Mapping[str, Any],
+                 confirm: ConfirmRule = False, acts_outside: bool = False, untrusted_result: bool = False,
+                 available: Optional[AvailabilityRule] = None, describe: Optional[DescribeRule] = None) -> Tool:
+        """Register a tool known only at run time (an MCP server's), with its
+        JSON schema given instead of read from a signature. ``func(conn,
+        **arguments)`` (async or not); ``parameters``: a JSON Schema object.
+        The flags are those of :meth:`tool`. Re-adding a name of this addon
+        replaces that tool; :meth:`remove_tool` takes it away.
+
+        Raises:
+            ValueError: a bad name, or a name another addon owns.
+        """
+        if not TOOL_NAME.match(name or ""):
+            raise ValueError(f"{self.name}: tool name {name!r} must be letters, digits, _ or - (at most 64)")
+        existing = _tools.get(name)
+        if existing is not None and existing.addon != self.name:
+            raise ValueError(f"Tool {name!r} already belongs to the {existing.addon!r} addon")
+        params = dict(parameters) if isinstance(parameters, Mapping) else {}
+        params.setdefault("type", "object")
+        params.setdefault("properties", {})
+        schema = {"type": "function", "function": {"name": name, "description": description, "parameters": params}}
+        registered = Tool(name=name, addon=self.name, func=func, schema=schema, is_write=bool(confirm or acts_outside),
+                          confirm=confirm, acts_outside=bool(acts_outside), needs=(), available=available,
+                          untrusted_result=bool(untrusted_result), describe=describe)
+        if existing is not None:
+            self.tools[self.tools.index(existing)] = registered
+        else:
+            self.tools.append(registered)
+        _tools[name] = registered
+        _bump()
+        return registered
+
+    def remove_tool(self, name: str) -> None:
+        """Take away this addon's tool ``name`` (nothing when it has none)."""
+        existing = _tools.get(name)
+        if existing is None or existing.addon != self.name:
+            return
+        self.tools.remove(existing)
+        del _tools[name]
+        _bump()
+
     # --- Background work --------------------------------------------------------
 
     def job(self, *, every: Optional[datetime.timedelta] = None, daily: Optional[str] = None,
@@ -626,6 +767,44 @@ class Addon:
             self.channels.append(Channel(self.name, name, func))
             return func
         return decorator
+
+    def webhook(self, path: str, *, verify: Union[WebhookCheck, Sequence[WebhookCheck]]) -> Callable[[F], F]:
+        """``async def f(call: WebhookCall) -> dict | None``: an inbound
+        webhook at ``/webhook/<addon>/<path>`` (core/addons/webhooks.py),
+        reachable without a Dana token. ``verify``: how the sender proves
+        itself, one check or several that must all pass (``hmac_signature``,
+        ``shared_secret``, ``url_token``); a per-connection ``url_token``
+        webhook answers at ``/webhook/<addon>/<path>/<token>`` and runs as
+        that connection's user. ``path``: lower-case words joined by ``/``,
+        ``-`` or ``_``. A secret comes from ``server_setting(name)`` (declared
+        in ``server_settings=``) or ``credential(name)`` (the connection's,
+        with ``url_token`` only). It returns a JSON-able dict (200), an aiohttp
+        response, or None (``{"status": "accepted"}``); a failed check is 403."""
+        if not WEBHOOK_PATH.match(path or ""):
+            raise ValueError(f"{self.name}: webhook path {path!r} must be lower-case words joined by /, - or _")
+        checks = checks_of(verify)
+        for check in checks:
+            secret = getattr(check, "secret", None)
+            if secret is not None and secret.kind == "server" and secret.name not in {f.name for f in self.server_settings}:
+                raise ValueError(f"{self.name}: webhook {path!r} reads the server setting {secret.name!r}, "
+                                 f"which server_settings= does not declare")
+
+        def decorator(func: F) -> F:
+            _require_async(self.name, "webhook", func)
+            if any(h.kind == "webhook" and h.key == path for h in self.hooks):
+                raise ValueError(f"{self.name}: @addon.webhook({path!r}) is declared twice")
+            self.hooks.append(Hook(self.name, "webhook", func, path, (("verify", checks),)))
+            return func
+        return decorator
+
+    def telegram_button(self, func: F) -> F:
+        """``async def f(user, key, press: core.notify.ButtonPress)``: one of
+        this addon's Telegram buttons (``core.notify.Button(label, addon, key)``,
+        sent with ``notify.telegram_send``) was pressed by ``user``, who has the
+        addon active; it runs as them. Check that ``key`` is theirs before
+        acting, and answer the press (``press.answer``). One per addon."""
+        self._once("telegram_button")
+        return self._hook("telegram_button")(func)
 
     # --- Composer hooks (plain functions, see SYNC_HOOKS) ------------------------
 

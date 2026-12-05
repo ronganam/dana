@@ -2,7 +2,7 @@
 
 WAHA pushes WhatsApp events to us via a global webhook (``WHATSAPP_HOOK_URL`` /
 ``WHATSAPP_HOOK_EVENTS`` env vars on the WAHA deployment), which points at
-``POST /webhook/waha`` (route in addons/whatsapp/api.py → :func:`handle_webhook`).
+``POST /webhook/whatsapp/waha`` (addons/whatsapp/webhook.py → :func:`handle_webhook`).
 
 Each event is routed to the connection(s) whose WhatsApp account it names
 (:mod:`addons.whatsapp.accounts`) and processed as that connection's
@@ -13,7 +13,7 @@ and the phone addon's suggestions from WhatsApp). Beyond that we only act on
 downloaded from the user's WAHA, transcribed (``core/llm.transcribe``, usage
 theirs) and delivered to the phone (:func:`_notify_phone`) and to the
 Telegram chat of the user's ``voice_telegram_chat_id`` setting, where the
-transcript carries a "✨ Summarize" button handled by core/telegram_bot.py,
+transcript carries a "✨ Summarize" button (addons/whatsapp/telegram.py),
 before the message is announced, so its event carries the transcript.
 """
 
@@ -25,7 +25,7 @@ import httpx
 
 from core import llm, notify, users
 from core.addons import Connection
-from addons.whatsapp import accounts, event_types, messages
+from addons.whatsapp import accounts, event_types, messages, telegram
 from addons.whatsapp.client import (api_url, config, download_media_bytes, get_chat_id_to_name_map,
                                           get_message_sender_name, session_status, signature)
 from addons.whatsapp.config import voice_chat_id
@@ -176,7 +176,7 @@ async def _voice_note(conn: Connection, payload: Dict[str, Any], message_id: str
     sender = get_message_sender_name(payload, mapping) or "Unknown"
 
     await _notify_phone(conn, sender, transcript, message_id)
-    await notify.whatsapp_voice(conn.user, voice_chat_id(conn), sender, transcript, message_id)
+    await telegram.send_voice(conn.user, voice_chat_id(conn), sender, transcript, message_id)
     return transcript
 
 

@@ -1,4 +1,5 @@
-"""The ``showcase`` background work: a daily reminder job, a service, an event handler and a notify channel.
+"""The ``showcase`` background work: a daily reminder job, a service, an event handler, a notify channel and
+a webhook (a smart pot says it was watered).
 
 Jobs, handlers and channels run for (and as) one user who has the addon; the
 service runs once for the server.
@@ -8,7 +9,8 @@ import asyncio
 from typing import Any, Dict
 
 from core import clock, events, notify
-from core.addons import hours
+from core.addons import hours, url_token
+from core.addons.webhooks import WebhookCall
 from core.users import User
 from addons.showcase import store
 from addons.showcase.addon import addon
@@ -58,4 +60,21 @@ async def keep_message(user: User, message: notify.Message) -> bool:
         return False
     store.keep(user, message.text)
     return True
+# --- end ---
+
+
+# --- reference: webhook ---
+@addon.webhook("watered", verify=url_token())
+async def pot_watered(call: WebhookCall) -> Dict[str, Any]:
+    """A smart pot posts ``{"plant": "<name>"}`` to its user's own URL (``/webhook/showcase/watered/<token>``,
+    on the Addons page) when it was watered: that plant of theirs counts as watered now."""
+    try:
+        name = str((call.json() or {}).get("plant") or "").strip().lower()
+    except (ValueError, AttributeError):
+        return {"status": "not JSON"}
+    plant = next((p for p in store.plants(call.user) if p["name"].lower() == name), None)
+    if plant is None:
+        return {"status": "no such plant"}
+    store.water(call.user, plant["id"], clock.now())
+    return {"status": "watered", "plant": plant["name"]}
 # --- end ---

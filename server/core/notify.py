@@ -15,16 +15,17 @@ without the bot) or when sending fails (logged).
 
 The core never imports the Telegram adapter: at startup the adapter
 (core/telegram_bot.py) registers itself with :func:`register_telegram` as a
-:class:`TelegramChannel`. The same channel also renders a user's inbound
-WhatsApp voice transcripts (:func:`whatsapp_voice`, sent to the chat their
-``whatsapp`` addon names in its ``voice_telegram_chat_id`` setting).
+:class:`TelegramChannel`. An addon sends a message with its own buttons to a
+chat with :func:`telegram_send` (``whatsapp``: a voice-note transcript with
+"Summarize"); a press reaches that addon's ``@addon.telegram_button``
+handler, for the user who pressed it, with a :class:`ButtonPress`.
 
 """
 
 import asyncio
 import logging
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Dict, List, Optional, Protocol
+from typing import Any, Awaitable, Dict, List, Optional, Protocol, Sequence
 
 from core.users import User
 from core.addons import registry
@@ -51,15 +52,56 @@ class Message:
     replace: bool = False
 
 
-class TelegramChannel(Protocol):
-    async def send_text(self, chat_id: int, text: str, parse_mode: Optional[str] = None) -> None:
-        """Send a message to a chat; raise on failure."""
+# Telegram caps a button's callback data at 64 bytes: "a:<addon>:<key>".
+BUTTON_PREFIX = "a:"
+MAX_BUTTON_DATA = 64
+
+
+@dataclass(frozen=True)
+class Button:
+    """An inline button of an addon's Telegram message: pressing it calls the
+    addon's ``@addon.telegram_button`` handler with ``key`` (short: the whole
+    callback data, ``a:<addon>:<key>``, is at most 64 bytes)."""
+    label: str
+    addon: str
+    key: str
+
+    @property
+    def data(self) -> str:
+        data = f"{BUTTON_PREFIX}{self.addon}:{self.key}"
+        if len(data.encode()) > MAX_BUTTON_DATA:
+            raise ValueError(f"Telegram button data {data!r} is over {MAX_BUTTON_DATA} bytes; use a shorter key")
+        return data
+
+
+def parse_button(data: str) -> Optional[tuple]:
+    """``(addon, key)`` of an addon button's callback data, or None."""
+    if not data.startswith(BUTTON_PREFIX):
+        return None
+    addon, sep, key = data[len(BUTTON_PREFIX):].partition(":")
+    return (addon, key) if sep and addon else None
+
+
+class ButtonPress(Protocol):
+    """A press of an addon's Telegram button, as the adapter hands it to the addon."""
+
+    async def answer(self, text: str = "", alert: bool = False) -> None:
+        """Answer the press (a short toast, or an alert)."""
         ...
 
-    async def notify_whatsapp_voice(self, user: User, chat_id: Optional[int], sender: str, transcript: str,
-                                    message_id: str) -> bool:
-        """Show ``user``'s inbound WhatsApp voice transcript in ``chat_id`` (with a
-        Summarize button only ``user`` can use)."""
+    async def edit(self, text: str, parse_mode: Optional[str] = None, buttons: Sequence[Button] = ()) -> bool:
+        """Replace the pressed message's text and buttons; False when it cannot be edited."""
+        ...
+
+    async def typing(self) -> None:
+        """Show "typing…" in the chat while the handler works."""
+        ...
+
+
+class TelegramChannel(Protocol):
+    async def send_text(self, chat_id: int, text: str, parse_mode: Optional[str] = None,
+                        buttons: Sequence[Button] = ()) -> None:
+        """Send a message to a chat, with inline buttons; raise on failure."""
         ...
 
 
@@ -121,17 +163,16 @@ async def push_notify(user: User, title: str, text: str, tag: str = "", channel:
     return any(res.values())
 
 
-async def whatsapp_voice(user: User, chat_id: Optional[int], sender: str, transcript: str, message_id: str) -> bool:
-    """Hand ``user``'s inbound WhatsApp voice transcript to the Telegram
-    channel, for ``chat_id`` (their ``voice_telegram_chat_id`` setting; None:
-    none, nothing is sent). False when there is no channel or it could not be sent."""
-    if _telegram is None:
-        logger.debug("No Telegram channel for the WhatsApp voice transcript")
+async def telegram_send(chat_id: Optional[int], text: str, *, parse_mode: Optional[str] = None,
+                        buttons: Sequence[Button] = ()) -> bool:
+    """Send ``text`` with an addon's ``buttons`` to the Telegram chat ``chat_id``
+    (a chat its user named in a ``TELEGRAM_CHAT`` setting). False when there
+    is no chat or no Telegram channel, or sending failed (logged; never raises)."""
+    if not chat_id or _telegram is None:
         return False
     try:
-        return bool(await _telegram.notify_whatsapp_voice(user=user, chat_id=chat_id, sender=sender,
-                                                          transcript=transcript, message_id=message_id))
+        await _telegram.send_text(chat_id, text, parse_mode=parse_mode, buttons=buttons)
     except Exception as e:
-        # Telegram must never break the WhatsApp pipeline (or the webhook).
-        logger.error(f"Failed to send WhatsApp voice transcript to Telegram: {e}")
+        logger.error(f"Telegram message to chat {chat_id} failed: {e}")
         return False
+    return True

@@ -1,7 +1,7 @@
 """The Google sign-in: one consent connects every Google addon (docs/access.md, "Google account").
 Run: bin/test test_google_account
 
-Google's token endpoint is faked (``oauth._post_token``): each code answers
+Google's token endpoint is faked (``core.addons.oauth._post_token``, the generic OAuth helper's): each code answers
 with its own refresh token, scopes and id token. Checked: the consent URL
 (scopes of the addons the user may connect, offline + consent, the redirect
 address from ``PUBLIC_URL`` or the request), the one-time state bound to its
@@ -39,6 +39,7 @@ users.bootstrap()
 
 from core.auth import setup_auth  # noqa: E402
 from core.addons import Field, Addon, Touches, store  # noqa: E402
+from core.addons import oauth as core_oauth  # noqa: E402
 from addons.google_account import api as google_api, oauth  # noqa: E402
 import addons  # noqa: E402,F401 — registers every addon
 
@@ -77,12 +78,12 @@ def id_token(email: str) -> str:
 
 # code → (HTTP status, body) of Google's token endpoint; every request is recorded.
 CODES: Dict[str, Tuple[int, Dict[str, Any]]] = {
-    "robin-all": (200, {"refresh_token": "robin-refresh-1", "scope": f"openid {CAL_SCOPE} {MAIL_SCOPE}",
+    "robin-all": (200, {"access_token": "at", "refresh_token": "robin-refresh-1", "scope": f"openid {CAL_SCOPE} {MAIL_SCOPE}",
                       "id_token": id_token("robin@example.test")}),
-    "robin-again": (200, {"refresh_token": "robin-refresh-2", "scope": f"{CAL_SCOPE} openid",
+    "robin-again": (200, {"access_token": "at", "refresh_token": "robin-refresh-2", "scope": f"{CAL_SCOPE} openid",
                         "id_token": id_token("robin@example.test")}),
-    "robin-nothing": (200, {"refresh_token": "robin-refresh-3", "scope": "openid", "id_token": id_token("robin@example.test")}),
-    "bob-cal": (200, {"refresh_token": "bob-refresh-1", "scope": f"{CAL_SCOPE} {MAIL_SCOPE} openid",
+    "robin-nothing": (200, {"access_token": "at", "refresh_token": "robin-refresh-3", "scope": "openid", "id_token": id_token("robin@example.test")}),
+    "bob-cal": (200, {"access_token": "at", "refresh_token": "bob-refresh-1", "scope": f"{CAL_SCOPE} {MAIL_SCOPE} openid",
                       "id_token": id_token("bob@example.test")}),
     "no-refresh": (200, {"access_token": "at", "scope": CAL_SCOPE}),
     "refused": (400, {"error": "invalid_grant"}),
@@ -90,18 +91,24 @@ CODES: Dict[str, Tuple[int, Dict[str, Any]]] = {
 POSTED: List[Dict[str, str]] = []
 
 
-async def fake_post_token(data: Dict[str, str]) -> Tuple[int, Dict[str, Any]]:
-    POSTED.append(dict(data))
-    return CODES.get(data["code"], (400, {"error": "invalid_grant"}))
+async def fake_post_token(prov: core_oauth.Provider, data: Dict[str, str]) -> core_oauth.Grant:
+    client_id, client_secret = prov.client()  # what the real _post_token adds to the form
+    POSTED.append({**data, "client_id": client_id, "client_secret": client_secret})
+    status, body = CODES.get(data["code"], (400, {"error": "invalid_grant"}))
+    if status != 200 or not body.get("access_token"):
+        raise core_oauth.OAuthError(f"google refused (HTTP {status}, {body.get('error') or 'no token'})")
+    return core_oauth.Grant(body["access_token"], body.get("refresh_token", ""), 0.0,
+                            tuple(str(body.get("scope") or "").split()), body)
 
 
-oauth._post_token = fake_post_token
+core_oauth._post_token = fake_post_token
 
 
 def build_app() -> web.Application:
     app = web.Application()
     setup_auth(app)
     google_api.setup(app)
+    core_oauth.setup(app)
     return app
 
 
@@ -141,7 +148,7 @@ async def test_consent_url(client: TestClient) -> None:
     q = await start(client, ADMIN.id)
     check("connect: the server's client, a code for offline access, consent asked every time",
           q["client_id"] == "server-client-id" and q["response_type"] == "code" and q["access_type"] == "offline"
-          and q["prompt"] == "consent" and len(q["state"]) >= 32, q)
+          and q["prompt"] == "consent" and len(q["state"]) >= 32 and q["code_challenge_method"] == "S256", q)
     check("connect: the admin is asked for every Google addon's scopes and who they are",
           q["scope"].split() == [CAL_SCOPE, CONTACTS_SCOPE, GMAIL_SCOPE, GMAIL_SETTINGS_SCOPE, MAIL_SCOPE, "openid", "email"], q["scope"])
     check("connect: without PUBLIC_URL the redirect address is the one the request came to",
@@ -165,17 +172,18 @@ async def test_consent_url(client: TestClient) -> None:
     status, location, body = await get(client, "/api/google/connect", ADMIN.id)
     os.environ["GOOGLE_CLIENT_ID"] = "server-client-id"
     check("connect: 503 without the server's OAuth client, nothing sent to Google",
-          status == 503 and not location and body["error"] == "google_not_configured", (status, body))
+          status == 503 and not location and body["error"] == "oauth_not_configured", (status, body))
 
 
 async def test_callback(client: TestClient) -> None:
     POSTED.clear()
     q = await start(client, ADMIN.id)
     location = await finish(client, ADMIN.id, "robin-all", q["state"])
-    check("callback: back to the Addons page as connected", location == "/?google=connected#addons", location)
+    check("callback: back to the Addons page as connected", location == "/?oauth=connected&provider=google#addons", location)
     check("callback: the code went to Google with the server's client and the same redirect address",
           len(POSTED) == 1 and POSTED[0]["code"] == "robin-all" and POSTED[0]["grant_type"] == "authorization_code"
-          and POSTED[0]["client_secret"] == "server-client-secret" and POSTED[0]["redirect_uri"] == q["redirect_uri"],
+          and POSTED[0]["client_secret"] == "server-client-secret" and POSTED[0]["redirect_uri"] == q["redirect_uri"]
+          and len(POSTED[0].get("code_verifier", "")) >= 43,
           POSTED)
     cal, mail = store.get(ADMIN, "calendar"), store.get(ADMIN, "testmail")
     check("callback: every addon whose scopes were granted is connected with the token and the account's email",
@@ -184,14 +192,14 @@ async def test_callback(client: TestClient) -> None:
           and mail.account == "robin@example.test", (cal, mail))
 
     location = await finish(client, ADMIN.id, "robin-again", q["state"])
-    check("callback: a state works once", location == "/?google=expired#addons"
+    check("callback: a state works once", location == "/?oauth=expired&provider=google#addons"
           and token_of(ADMIN, "calendar") == "robin-refresh-1" and len(POSTED) == 1, location)
 
     store.update(ADMIN, "calendar", settings={"calendar_id": "robin-cal"})
     q = await start(client, ADMIN.id)
     location = await finish(client, ADMIN.id, "robin-again", q["state"])
     check("callback: signing in again replaces the token of a connected addon and keeps its settings",
-          location == "/?google=connected#addons" and token_of(ADMIN, "calendar") == "robin-refresh-2"
+          location == "/?oauth=connected&provider=google#addons" and token_of(ADMIN, "calendar") == "robin-refresh-2"
           and store.require(ADMIN, "calendar").settings["calendar_id"] == "robin-cal", location)
     check("callback: an addon whose scopes were not granted this time keeps what it had",
           token_of(ADMIN, "testmail") == "robin-refresh-1")
@@ -199,23 +207,23 @@ async def test_callback(client: TestClient) -> None:
     q = await start(client, ADMIN.id)
     location = await finish(client, ADMIN.id, "robin-nothing", q["state"])
     check("callback: no addon's scopes granted → denied, nothing changed",
-          location == "/?google=denied#addons" and token_of(ADMIN, "calendar") == "robin-refresh-2"
+          location == "/?oauth=denied&provider=google#addons" and token_of(ADMIN, "calendar") == "robin-refresh-2"
           and token_of(ADMIN, "testmail") == "robin-refresh-1", location)
 
     q = await start(client, ADMIN.id)
     before = len(POSTED)
     status, location, _ = await get(client, "/api/google/callback", ADMIN.id, error="access_denied", state=q["state"])
     check("callback: the user cancelled at Google → denied, Google not asked",
-          status == 302 and location == "/?google=denied#addons" and len(POSTED) == before, location)
+          status == 302 and location == "/?oauth=denied&provider=google#addons" and len(POSTED) == before, location)
 
     for code, what in (("refused", "Google refused the code"), ("no-refresh", "Google returned no refresh token")):
         q = await start(client, ADMIN.id)
         location = await finish(client, ADMIN.id, code, q["state"])
         check(f"callback: {what} → failed, nothing changed",
-              location == "/?google=failed#addons" and token_of(ADMIN, "calendar") == "robin-refresh-2", location)
+              location == "/?oauth=failed&provider=google#addons" and token_of(ADMIN, "calendar") == "robin-refresh-2", location)
 
     status, location, _ = await get(client, "/api/google/callback", ADMIN.id, code="robin-all", state="made-up")
-    check("callback: an unknown state → expired", status == 302 and location == "/?google=expired#addons")
+    check("callback: an unknown state → expired", status == 302 and location == "/?oauth=expired&provider=google#addons")
     status, _, _ = await get(client, "/api/google/callback", code="robin-all", state="made-up")
     check("callback: needs a signed-in user", status == 401, status)
 
@@ -226,13 +234,13 @@ async def test_isolation(client: TestClient) -> None:
     before = len(POSTED)
     location = await finish(client, BOB.id, "bob-cal", q["state"])
     check("isolation: another user cannot finish someone's sign-in (and it is used up)",
-          location == "/?google=expired#addons" and len(POSTED) == before and store.get(BOB, "calendar") is None
-          and (await finish(client, ADMIN.id, "robin-all", q["state"])) == "/?google=expired#addons", location)
+          location == "/?oauth=expired&provider=google#addons" and len(POSTED) == before and store.get(BOB, "calendar") is None
+          and (await finish(client, ADMIN.id, "robin-all", q["state"])) == "/?oauth=expired&provider=google#addons", location)
 
     q = await start(client, BOB.id)
     location = await finish(client, BOB.id, "bob-cal", q["state"])
     check("isolation: Bob's consent connects Bob's calendar with Bob's token",
-          location == "/?google=connected#addons" and token_of(BOB, "calendar") == "bob-refresh-1"
+          location == "/?oauth=connected&provider=google#addons" and token_of(BOB, "calendar") == "bob-refresh-1"
           and store.require(BOB, "calendar").account == "bob@example.test", location)
     check("isolation: an addon Bob's level cannot connect stays unconnected even when Google granted its scope",
           store.get(BOB, "testmail") is None)

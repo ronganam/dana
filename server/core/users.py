@@ -105,9 +105,10 @@ class Token:
 @dataclass(frozen=True)
 class Identity:
     """Who a credential belongs to: the user and the stored token it matched
-    (None for ``API_TOKEN``, which is not stored)."""
+    (None for ``API_TOKEN``, which is not stored) with that token's label."""
     user: User
     token_id: Optional[str]
+    label: str = ""
 
 
 @dataclass
@@ -115,6 +116,7 @@ class _Snapshot:
     users: Dict[str, User]
     first_admin_id: Optional[str]
     token_by_hash: Dict[str, Tuple[str, str]]  # token_hash -> (token id, user id)
+    token_labels: Dict[str, str]  # token id -> its label
     token_by_session: Dict[str, Tuple[str, str]]  # session_hash -> (token id, user id)
     by_telegram: Dict[int, str]  # telegram user id -> user id
     demo_ids: FrozenSet[str] = frozenset()
@@ -173,11 +175,12 @@ def _load() -> _Snapshot:
                                   demo=r["id"] in demo_ids)
             if first_admin_id is None and r["access"] == access.ADMIN and r["id"] not in demo_ids:
                 first_admin_id = r["id"]
-        tokens = conn.execute("SELECT id, user_id, token_hash, session_hash FROM user_tokens").fetchall()
+        tokens = conn.execute("SELECT id, user_id, label, token_hash, session_hash FROM user_tokens").fetchall()
     return _Snapshot(
         users=users,
         first_admin_id=first_admin_id,
         token_by_hash={t["token_hash"]: (t["id"], t["user_id"]) for t in tokens},
+        token_labels={t["id"]: t["label"] or "" for t in tokens},
         token_by_session={t["session_hash"]: (t["id"], t["user_id"]) for t in tokens},
         by_telegram={int(r["telegram_user_id"]): r["user_id"] for r in tg_rows},
         demo_ids=frozenset(demo_ids & set(users)),
@@ -302,7 +305,7 @@ def _resolve_token(hit: Optional[Tuple[str, str]]) -> Optional[Identity]:
     if user is None:
         return None
     _touch(token_id)
-    return Identity(user, token_id)
+    return Identity(user, token_id, _current().token_labels.get(token_id, ""))
 
 
 def telegram_unlinked() -> bool:
