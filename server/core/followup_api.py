@@ -1,0 +1,118 @@
+"""Answering a follow-up push (core/followup.py; docs/live.md, "Follow-up push").
+
+- ``POST /api/followup/reply {token? | session_id?, text, device?, input?, surface?}`` → ``{ok, session_id, run_id}``:
+  the text continues the session as the user's message (``input: "voice"`` marks it spoken; ``surface``
+  says where it was typed or said: ``notification``, ``car``, ``watch``, ``web``; logged)
+- ``POST /api/followup/answer {token? | session_id + call_id, action, selection?}`` → ``{ok, session_id, run_id}``:
+  ``approve`` / ``deny`` the waiting call, or ``select`` options (indices)
+
+Both take the device's own credentials (Bearer token or session cookie: then ``session_id`` names the session,
+``main`` by default, and ``call_id`` the call an answer is for) or, without any, the push's ``token`` (its session,
+run and call; it expires after ``followup.TOKEN_HOURS``, an approve / deny uses it up). Neither streams: the
+outcome comes as the next push, or in any client that attaches to the run. Errors: 400 ``invalid``, 401 without
+credentials or a valid token, 404 ``not_found`` (another user's session), 409 ``gone`` (the call was answered
+elsewhere or the token used) or ``session_busy``.
+"""
+
+import logging
+from typing import Any, Dict, Optional, Tuple, Union
+
+from aiohttp import web
+
+from core import followup, users
+from core.runs import SessionBusyError
+from core.session import owned_by_someone_else
+from core.users import User
+
+logger = logging.getLogger(__name__)
+
+def _error(code: str, message: str, status: int) -> web.Response:
+    return web.json_response({"ok": False, "error": code, "message": message}, status=status)
+
+
+async def _body(request: web.Request) -> Union[Dict[str, Any], web.Response]:
+    try:
+        body = await request.json()
+    except Exception:
+        body = None
+    if not isinstance(body, dict):
+        return _error("invalid", "Send a JSON object.", 400)
+    return body
+
+
+def _who(request: web.Request, body: Dict[str, Any]) -> Union[Tuple[User, str, str, Optional[str]], web.Response]:
+    """(user, session id, call id, token) from the credentials, else from the push's token."""
+    user = request.get("user")
+    if user is not None:
+        session_id = str(body.get("session_id") or "main")
+        if owned_by_someone_else(user.id, session_id):
+            return _error("not_found", "No such session.", 404)
+        return user, session_id, str(body.get("call_id") or ""), None
+    token = str(body.get("token") or "")
+    row = followup.redeem(token)
+    owner = users.get(row["user_id"]) if row else None
+    if row is None or owner is None:
+        return _error("unauthorized", "Sign in, or use a push that is less than a few hours old.", 401)
+    return owner, row["session_id"], row["call_id"], token
+
+
+def _started(session_id: str, run: Any) -> web.Response:
+    return web.json_response({"ok": True, "session_id": session_id, "run_id": run.run_id})
+
+
+async def reply_api(request: web.Request) -> web.Response:
+    """POST /api/followup/reply — the reply typed or said on a notification, a car or a watch."""
+    body = await _body(request)
+    if isinstance(body, web.Response):
+        return body
+    who = _who(request, body)
+    if isinstance(who, web.Response):
+        return who
+    user, session_id, _, _ = who
+    surface = str(body.get("surface") or "")[:20]
+    with users.acting_as(user):
+        try:
+            run = followup.reply(user, session_id, str(body.get("text") or ""), device=str(body.get("device") or ""),
+                                 is_voice=body.get("input") == "voice")
+        except ValueError as e:
+            return _error("invalid", str(e), 400)
+        except SessionBusyError:
+            return _error("session_busy", "Dana is still working on the previous request.", 409)
+    logger.info(f"Follow-up reply in {session_id} of user {user.id}" + (f" from {surface}" if surface else ""))
+    return _started(session_id, run)
+
+
+async def answer_api(request: web.Request) -> web.Response:
+    """POST /api/followup/answer — Approve / Deny (or a pick) pressed on a notification, a car or a room screen."""
+    body = await _body(request)
+    if isinstance(body, web.Response):
+        return body
+    who = _who(request, body)
+    if isinstance(who, web.Response):
+        return who
+    user, session_id, call_id, token = who
+    action = str(body.get("action") or "")
+    selection = body.get("selection")
+    if token is not None and followup.redeem(token).get("used_at"):
+        return _error("gone", "That was already answered.", 409)
+    with users.acting_as(user):
+        try:
+            run = followup.answer(user, session_id, action, call_id,
+                                  selection=selection if isinstance(selection, list) else None,
+                                  device=str(body.get("device") or ""))
+        except followup.Gone as e:
+            return _error("gone", str(e), 409)
+        except ValueError as e:
+            return _error("invalid", str(e), 400)
+        except SessionBusyError:
+            return _error("session_busy", "Dana is still working on the previous request.", 409)
+    if token is not None:
+        followup.use_up(token)
+    return _started(session_id, run)
+
+
+def setup(app: web.Application) -> None:
+    """Register the follow-up routes and start following runs' ends."""
+    followup.install()
+    app.router.add_post("/api/followup/reply", reply_api)
+    app.router.add_post("/api/followup/answer", answer_api)

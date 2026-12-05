@@ -51,6 +51,7 @@
     <script src="/static/app-now.js" defer></script>
     <script src="/static/app-live-core.js" defer></script>
     <script src="/static/app-live.js" defer></script>
+    <script src="/static/notifications.js" defer></script>
     <script src="/static/app.js" defer></script>
     <script src="/static/review.js" defer></script>
     <script src="/static/usage.js" defer></script>
@@ -258,6 +259,12 @@
                         </div>
                         <span class="profile-hint" id="zones-status" role="status" aria-live="polite"></span>
                         <div class="ibx-modal hidden" id="zones-modal"></div>
+                    </div>
+                    <!-- static/notifications.js: where Dana's messages reach you (web push, room screens) -->
+                    <div class="settings-card" id="notify-card">
+                        <h2 class="settings-card-title">Notifications</h2>
+                        <div id="notify-box"></div>
+                        <span class="profile-hint" id="notify-status" role="status" aria-live="polite"></span>
                     </div>
                     <!-- static/setup.js (the wizard) and static/llm.js (the model): server/docs/devices.md, configuration.md -->
                     <div class="settings-card" id="llm-card">

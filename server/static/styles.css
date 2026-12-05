@@ -2848,3 +2848,9 @@ textarea.form-control {
 @media (prefers-reduced-motion: reduce) {
   .siri-sphere-btn.listening::after, .dn-shimmer::after, .typing-dot { animation: none; }
 }
+
+/* Settings → Notifications (static/notifications.js): this browser's switch, then the kinds as checkboxes. */
+.nt-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0 10px; }
+.nt-row > span { flex: 1 1 220px; font-size: 13.5px; color: var(--body-strong); }
+.nt-kinds { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 12px; }
+.nt-kind { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--body-strong); }

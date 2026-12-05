@@ -8,17 +8,22 @@
   for a widget of an addon the device's owner does not have)
 - ``GET /api/dashboard/catalog?device=<id>`` — the presets and the widgets the device's owner can place
 - ``PUT /api/dashboard?device=<id>`` ``{preset, widgets: [...] | null}`` — choose a preset / save the edits
+- ``GET /api/dashboard/events?device=<id>`` → SSE of the owner's light events (core/dashboard_events.py:
+  ``glance``, ``live``), a comment line every ``EVENTS_HEARTBEAT`` seconds; 403 ``private`` when the caller may
+  manage the device but not see its owner's data
 
 A device id the caller may not read answers 404 ``not_found``, like a missing one.
 """
 
+import asyncio
+import json
 import logging
 from pathlib import Path
 from typing import Any, Dict, Optional, Union
 
 from aiohttp import web
 
-from core import dashboard, pages_api, users
+from core import dashboard, dashboard_events, pages_api, users
 from core.addons.hooks import WIDGET_SIZES
 from core.auth import request_device, request_user
 from core.devices import Device
@@ -27,6 +32,7 @@ logger = logging.getLogger(__name__)
 
 _PAGE = Path(__file__).resolve().parent.parent / "static" / "dashboard.html"
 _NOT_FOUND = {"error": "not_found", "message": "No such dashboard"}
+EVENTS_HEARTBEAT = 25.0
 
 
 def _not_found() -> web.Response:
@@ -121,6 +127,33 @@ async def save_api(request: web.Request) -> web.Response:
     return web.json_response(out)
 
 
+async def events_api(request: web.Request) -> web.StreamResponse:
+    """GET /api/dashboard/events — the owner's glances and live changes, as Server-Sent Events."""
+    device = _device(request)
+    if isinstance(device, web.Response):
+        return device
+    owner = dashboard.data_user(request_user(request), request_device(request), device)
+    if owner is None:
+        return web.json_response({"error": "private", "message": "Only the owner's screens get these"}, status=403)
+    response = web.StreamResponse(headers={"Content-Type": "text/event-stream; charset=utf-8",
+                                           "Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
+    await response.prepare(request)
+    try:
+        with dashboard_events.subscribe(owner) as queue:
+            await response.write(b": open\n\n")
+            while True:
+                try:
+                    event = await asyncio.wait_for(queue.get(), EVENTS_HEARTBEAT)
+                except asyncio.TimeoutError:
+                    await response.write(b": heartbeat\n\n")
+                    continue
+                data = json.dumps(event["data"], ensure_ascii=False, default=str)
+                await response.write(f"event: {event['type']}\ndata: {data}\n\n".encode())
+    except (ConnectionResetError, asyncio.CancelledError):
+        pass
+    return response
+
+
 def setup(app: web.Application) -> None:
     """Register the dashboard page and its API."""
     r = app.router
@@ -129,3 +162,4 @@ def setup(app: web.Application) -> None:
     r.add_put("/api/dashboard", save_api)
     r.add_get("/api/dashboard/widget", widget_api)
     r.add_get("/api/dashboard/catalog", catalog_api)
+    r.add_get("/api/dashboard/events", events_api)

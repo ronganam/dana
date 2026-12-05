@@ -46,6 +46,10 @@ Event types (``data`` fields) — handled by the app's ``PhoneEvents``:
   sent by core through the ``push`` channel; docs/live.md)
 - ``zones_changed``: changed_at (the user's zones changed: the app reads
   ``GET /api/zones`` again and registers its geofences; replaces earlier ones)
+- ``dana_reply``: Dana's answer, or the approval / selection it waits for,
+  when no client was following the run (core/followup.py; the fields there
+  and in ``tests/fixtures/reply_push_web.json``): the app shows it as a
+  conversation notification with Reply (and Approve / Deny), the car too
 
 Config (FCM, the server's sender identity, env): ``FCM_SERVICE_ACCOUNT_JSON``
 (service-account key, allowed only to send messages) and ``FCM_PROJECT_ID``
@@ -88,6 +92,7 @@ TTL = {
     "weekly_review": 3 * 24 * 3600,
     "shopping": 10 * 60,
     "live": 6 * 3600,
+    "dana_reply": 12 * 3600,
     "zones_changed": KEEP_EVENTS_DAYS * 24 * 3600,
 }
 DEFAULT_TTL = 3600

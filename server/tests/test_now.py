@@ -399,9 +399,11 @@ async def main():
               kinds == sorted(kinds, key=["approval", "notification", "suggestion", "reminder", "check", "review"].index),
               kinds)
         appr = item(p, "approval:main")
-        check("approval: first, opens the thread, no server action",
+        check("approval: first, opens the thread; Approve / Deny answer the waiting call from the card",
               p["items"][0]["id"] == "approval:main" and appr["ref"] == {"type": "thread", "id": "main"}
-              and appr["primary"].get("client") and appr["secondary"] == [], appr)
+              and appr["primary"].get("client")
+              and [(a["action"], a["args"]) for a in appr["secondary"]] == [("approve", {"call_id": ""}),
+                                                                           ("deny", {"call_id": ""})], appr)
         check("approval: the title says the action, the message is in a text block (no JSON)",
               appr["title"] == "Send a WhatsApp message to Gal"
               and appr["blocks"] == [{"type": "text", "label": "Message", "text": "on my way"}]
