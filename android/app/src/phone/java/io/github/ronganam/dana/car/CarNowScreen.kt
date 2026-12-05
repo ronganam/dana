@@ -35,8 +35,8 @@ class CarNowScreen(carContext: CarContext) : Screen(carContext) {
 
     override fun onGetTemplate(): Template {
         if (!ServerConfig.load(carContext).isConfigured) return CarUi.notPaired(carContext, R.string.car_now)
-        val header = CarUi.header(carContext.getString(R.string.car_now))
-        if (loading) return ListTemplate.Builder().setHeader(header).setLoading(true).build()
+        val title = carContext.getString(R.string.car_now)
+        if (loading) return CarUi.applyHeader(carContext, ListTemplate.Builder(), title).setLoading(true).build()
         error?.let { return CarUi.message(carContext, R.string.car_now, it) }
         if (rows.isEmpty()) return CarUi.message(carContext, R.string.car_now, carContext.getString(R.string.car_now_empty))
 
@@ -49,7 +49,7 @@ class CarNowScreen(carContext: CarContext) : Screen(carContext) {
             }
             list.addItem(b.build())
         }
-        return ListTemplate.Builder().setHeader(header).setSingleList(list.build()).build()
+        return CarUi.applyHeader(carContext, ListTemplate.Builder(), title).setSingleList(list.build()).build()
     }
 
     private fun load() {
@@ -83,8 +83,7 @@ class CarNowDetailScreen(carContext: CarContext, private val item: NowRow) : Scr
     override fun onGetTemplate(): Template {
         val body = item.fullDetail.ifBlank { item.title }
         val shown = if (item.kind == "approval" && body.length <= CarLive.MAX_COMMAND) body else short(body, CarLive.MAX_COMMAND)
-        val builder = MessageTemplate.Builder(shown)
-            .setHeader(CarUi.header(short(item.title, 40)))
+        val builder = CarUi.applyHeader(carContext, MessageTemplate.Builder(shown), short(item.title, 40))
         if (acting) return builder.setLoading(true).build()
         item.actions.take(2).forEachIndexed { idx, act ->
             val ab = Action.Builder()

@@ -41,8 +41,11 @@ class CarAskScreen(carContext: CarContext) : Screen(carContext) {
     override fun onGetTemplate(): Template = when (val s = engine.state.value) {
         is CarAskState.Listening -> {
             val body = s.partial.ifBlank { carContext.getString(R.string.car_listening) }
-            MessageTemplate.Builder(short(body, 200))
-                .setHeader(CarUi.header(carContext.getString(R.string.car_ask)))
+            CarUi.applyHeader(
+                carContext,
+                MessageTemplate.Builder(short(body, 200)),
+                carContext.getString(R.string.car_ask),
+            )
                 .setIcon(CarUi.icon(carContext, R.drawable.ic_live_sparkles))
                 .addAction(
                     Action.Builder()
@@ -56,8 +59,11 @@ class CarAskScreen(carContext: CarContext) : Screen(carContext) {
         is CarAskState.Thinking -> {
             val body = s.heard.ifBlank { carContext.getString(R.string.car_thinking) }
             // Car App Library forbids combining setLoading(true) with setIcon(...).
-            MessageTemplate.Builder(short(body, 200))
-                .setHeader(CarUi.header(carContext.getString(R.string.car_thinking)))
+            CarUi.applyHeader(
+                carContext,
+                MessageTemplate.Builder(short(body, 200)),
+                carContext.getString(R.string.car_thinking),
+            )
                 .setLoading(true)
                 .build()
         }
@@ -76,8 +82,11 @@ class CarAskScreen(carContext: CarContext) : Screen(carContext) {
         is CarAskState.Approval -> {
             val raw = s.detail.ifBlank { s.question }
             val shown = if (s.checkable) raw else short(raw, CarLive.MAX_COMMAND)
-            val b = MessageTemplate.Builder(shown)
-                .setHeader(CarUi.header(short(s.question, 40)))
+            val b = CarUi.applyHeader(
+                carContext,
+                MessageTemplate.Builder(shown),
+                short(s.question, 40),
+            )
             if (s.checkable) {
                 b.addAction(
                     Action.Builder()

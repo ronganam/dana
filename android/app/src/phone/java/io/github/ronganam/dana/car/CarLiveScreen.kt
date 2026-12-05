@@ -35,8 +35,8 @@ class CarLiveScreen(carContext: CarContext) : Screen(carContext) {
 
     override fun onGetTemplate(): Template {
         if (!ServerConfig.load(carContext).isConfigured) return CarUi.notPaired(carContext, R.string.car_live)
-        val header = CarUi.header(carContext.getString(R.string.car_live))
-        if (loading) return ListTemplate.Builder().setHeader(header).setLoading(true).build()
+        val title = carContext.getString(R.string.car_live)
+        if (loading) return CarUi.applyHeader(carContext, ListTemplate.Builder(), title).setLoading(true).build()
         error?.let { return CarUi.message(carContext, R.string.car_live, it) }
         if (rows.isEmpty()) return CarUi.message(carContext, R.string.car_live, carContext.getString(R.string.car_live_empty))
 
@@ -61,7 +61,7 @@ class CarLiveScreen(carContext: CarContext) : Screen(carContext) {
             }
             list.addItem(b.build())
         }
-        return ListTemplate.Builder().setHeader(header).setSingleList(list.build()).build()
+        return CarUi.applyHeader(carContext, ListTemplate.Builder(), title).setSingleList(list.build()).build()
     }
 
     private fun load() {
@@ -102,8 +102,11 @@ class CarPermissionScreen(
 
     override fun onGetTemplate(): Template {
         val body = if (permission.checkable) permission.command else carContext.getString(R.string.car_command_too_long)
-        val builder = MessageTemplate.Builder(body.ifBlank { carContext.getString(R.string.car_command_too_long) })
-            .setHeader(CarUi.header(carContext.getString(R.string.car_command)))
+        val builder = CarUi.applyHeader(
+            carContext,
+            MessageTemplate.Builder(body.ifBlank { carContext.getString(R.string.car_command_too_long) }),
+            carContext.getString(R.string.car_command),
+        )
         if (acting) return builder.setLoading(true).build()
 
         if (permission.checkable && permission.allow != null) {
@@ -155,8 +158,11 @@ class CarLiveActionScreen(carContext: CarContext, private val item: LiveRow) : S
     private var acting = false
 
     override fun onGetTemplate(): Template {
-        val builder = MessageTemplate.Builder(short(item.detail.ifBlank { item.title }, 240))
-            .setHeader(CarUi.header(short(item.title, 40)))
+        val builder = CarUi.applyHeader(
+            carContext,
+            MessageTemplate.Builder(short(item.detail.ifBlank { item.title }, 240)),
+            short(item.title, 40),
+        )
         if (acting) return builder.setLoading(true).build()
         item.serverActions.take(2).forEachIndexed { idx, act ->
             val ab = Action.Builder()

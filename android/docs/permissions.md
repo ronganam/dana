@@ -41,7 +41,7 @@ P = phone, K = kiosk, T = TV, W = watch.
 
 TV features: `leanback`, `touchscreen` and `microphone` are declared not required, so the TV build installs on TVs without a mic remote.
 
-Package visibility: `<queries>` on the phone names Health Connect's app (`com.google.android.apps.healthdata`) so the app can tell on Android 9–13 whether it is installed and up to date; Android Auto (`DanaCarService`, `IOT` category, `res/xml/automotive_app_desc.xml` declaring `template` and `notification`) adds no extra permissions beyond `RECORD_AUDIO` and `POST_NOTIFICATIONS` (the `androidx.car.app` library merges its own host `<queries>`). On the watch `<queries>` declares `RECOGNIZE_SPEECH` (Shopping voice add) and `TTS_SERVICE` (reading short replies aloud).
+Package visibility: `<queries>` on the phone names Health Connect's app (`com.google.android.apps.healthdata`) so the app can tell on Android 9–13 whether it is installed and up to date; Android Auto (`DanaCarService`, `IOT` category, `res/xml/automotive_app_desc.xml` declaring `template`) adds no extra permissions beyond `RECORD_AUDIO` and `POST_NOTIFICATIONS` (the `androidx.car.app` library merges its own host `<queries>`). On the watch `<queries>` declares `RECOGNIZE_SPEECH` (Shopping voice add) and `TTS_SERVICE` (reading short replies aloud).
 
 ## Special access (granted in system settings, not a runtime prompt)
 

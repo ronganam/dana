@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import androidx.car.app.notification.CarAppExtender
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
@@ -92,6 +93,11 @@ object DanaConversation {
             .setOnlyAlertOnce(!alert)
             .setSilent(!alert)
             .setAutoCancel(false)
+            .extend(
+                CarAppExtender.Builder()
+                    .setImportance(if (alert) NotificationManagerCompat.IMPORTANCE_HIGH else NotificationManagerCompat.IMPORTANCE_LOW)
+                    .build()
+            )
         for (a in ConversationModel.actions(conv)) {
             val action = action(context, conv.sessionId, a)
             if (a.visible) builder.addAction(action) else builder.addInvisibleAction(action)
