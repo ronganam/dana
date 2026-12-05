@@ -201,7 +201,7 @@ TOOL_ARGS = {
     "read_chat_messages": {"chat_id": "CONTACT"},
     "send_whatsapp_message": {"chat_id": "CONTACT", "text": "hi"},
     "check_whatsapp_number": {"phone": "0501234567"},
-    "send_whatsapp_file": {"chat_id": "CONTACT", "file_url": "https://example.invalid/f.pdf",
+    "send_whatsapp_file": {"chat_id": "CONTACT", "file": "https://example.invalid/f.pdf",
                            "mimetype": "application/pdf"},
     "edit_whatsapp_message": {"chat_id": "CONTACT", "message_id": "true_x@c.us_1", "new_text": "hey"},
     "delete_whatsapp_message": {"chat_id": "CONTACT", "message_id": "true_x@c.us_1"},

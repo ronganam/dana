@@ -9,11 +9,18 @@ name and type: ``read_whatsapp_file`` reads it) and keeps its caption.
 
 Only voice notes are downloaded by WAHA (:func:`message_query`): any other file
 is listed by the name and type WAHA reports without downloading it, so reading
-a chat with photos, PDFs or videos stays cheap."""
+a chat with photos, PDFs or videos stays cheap.
 
+:func:`history` reads a chat in pages (WAHA's ``limit`` / ``offset``, newest
+first) within a time range (``filter.timestamp.gte`` / ``lte``, applied again
+here for an engine that ignores them) and, for a text search WAHA does not
+offer, filters the pages here."""
+
+import datetime
 import logging
 from collections import OrderedDict
-from typing import Any, Dict, List, Tuple
+from dataclasses import dataclass
+from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 
@@ -43,6 +50,102 @@ def remember_transcript(conn: Connection, message_id: str, transcript: str) -> N
 def message_query(limit: int) -> Dict[str, Any]:
     """Query parameters for WAHA's chat messages endpoint."""
     return {"limit": limit, "downloadMedia": "true", "downloadMediaMimetypes": list(DOWNLOADED_MEDIA)}
+
+
+PAGE = 100          # messages asked of WAHA per request
+MAX_SCAN = 2000     # messages a text search looks through at most
+
+
+def parse_moment(text: Optional[str]) -> Optional[float]:
+    """'YYYY-MM-DD' (its start) or 'YYYY-MM-DD HH:MM[:SS]' in the user's zone as a Unix time; None for ''.
+
+    Raises:
+        ValueError: it is neither.
+    """
+    text = (text or "").strip().replace("T", " ")
+    if not text:
+        return None
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+        try:
+            return datetime.datetime.strptime(text, fmt).replace(tzinfo=clock.get_timezone()).timestamp()
+        except ValueError:
+            continue
+    raise ValueError(f"'{text}' is not a date ('YYYY-MM-DD' or 'YYYY-MM-DD HH:MM').")
+
+
+def _id_of(msg: Dict[str, Any]) -> str:
+    mid = msg.get("id")
+    if isinstance(mid, dict):  # some engines nest it
+        mid = mid.get("_serialized") or mid.get("id")
+    return str(mid or "")
+
+
+def _ts(msg: Dict[str, Any]) -> float:
+    try:
+        return float(msg.get("timestamp") or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def matches(conn: Connection, msg: Dict[str, Any], query: str) -> bool:
+    """Whether ``msg``'s text, caption, file name or known voice-note transcript contains ``query`` (any case)."""
+    media = msg.get("media") or {}
+    said = _transcripts.get((conn.user.id if conn.user else "", _id_of(msg)), "")
+    text = " ".join(str(x or "") for x in (msg.get("body"), media.get("filename"), said))
+    return query.casefold() in text.casefold()
+
+
+@dataclass
+class History:
+    """Messages read from a chat (oldest first) and whether older ones remain unread."""
+    messages: List[Dict[str, Any]]
+    more: bool
+    scanned: int
+
+
+async def history(conn: Connection, chat_id: str, *, limit: int, after: Optional[float] = None,
+                  before: Optional[float] = None, query: str = "") -> History:
+    """Up to ``limit`` messages of ``chat_id`` (a WhatsApp id) at or after ``after`` and before
+    ``before`` (Unix times), the newest of them, matching ``query`` when given (looking through at
+    most :data:`MAX_SCAN` messages). A search downloads nothing.
+
+    Raises:
+        httpx.HTTPError: WAHA could not be read.
+    """
+    _, headers, session = waha.config(conn)
+    endpoint = waha.api_url(conn, session, "chats", chat_id, "messages")
+    kept: List[Dict[str, Any]] = []
+    seen: set = set()
+    offset, scanned, more = 0, 0, False
+    async with httpx.AsyncClient() as client:
+        while True:
+            size = PAGE if query else min(PAGE, limit - len(kept))
+            params: Dict[str, Any] = ({"limit": size, "downloadMedia": "false"} if query else message_query(size))
+            params.update({"offset": offset, "sortBy": "timestamp", "sortOrder": "desc"})
+            if after is not None:
+                params["filter.timestamp.gte"] = int(after)
+            if before is not None:
+                params["filter.timestamp.lte"] = int(before) - 1
+            r = await client.get(endpoint, headers=headers, params=params, timeout=30.0)
+            r.raise_for_status()
+            page = [m for m in (r.json() or []) if isinstance(m, dict)]
+            offset += len(page)
+            scanned += len(page)
+            fresh = [m for m in page if _id_of(m) not in seen]
+            seen.update(_id_of(m) for m in fresh)
+            in_range = [m for m in fresh if (after is None or _ts(m) >= after) and (before is None or _ts(m) < before)]
+            kept += [m for m in in_range if not query or matches(conn, m, query)]
+            if len(page) < size or not fresh:
+                break  # the chat (or the range) has no more
+            if after is not None and min(_ts(m) for m in page) < after:
+                break  # an engine that ignored the filter went past the range
+            if len(kept) >= limit or (query and scanned >= MAX_SCAN):
+                more = True
+                break
+    kept.sort(key=_ts, reverse=True)
+    if len(kept) > limit:
+        kept, more = kept[:limit], True
+    return History(sorted(kept, key=_ts), more, scanned)
 
 
 def _time(msg: Dict[str, Any]) -> str:

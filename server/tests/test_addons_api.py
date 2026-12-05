@@ -273,7 +273,7 @@ async def test_me_and_list(client: TestClient) -> None:
                "type": "text", "secret": True, "can_change": True, "why_not": None, "rule": None}]
           and [f["name"] for f in ha["settings"]] == ["phone_battery_sensor", "tv_entity", "tv_channel_command"]
           and {"name": "tv_entity", "label": "TV",
-               "description": "Android TV media_player entity (the androidtv / ADB one) the TV tool controls by default",
+               "description": get_addon("homeassistant").field("tv_entity").description,
                "help": get_addon("homeassistant").field("tv_entity").help, "url": None,
                "placeholder": "media_player.living_room_tv",
                "default": None, "value": None, "type": "text",

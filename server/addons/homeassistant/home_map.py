@@ -1,5 +1,6 @@
 """The Home Assistant home map: the entities exposed to the assistant (ids,
-names, aliases; no state), cached per connection for the user's system
+names, aliases; no state) and the media players with their sources and apps
+(:mod:`.players`; no state), cached per connection for the user's system
 prompt (the addon's prompt section)."""
 
 import asyncio
@@ -13,7 +14,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from core import users
 from core.users import User
 from core.addons import Connection, store
-from addons.homeassistant import client as ha_api
+from addons.homeassistant import client as ha_api, players as ha_players
 from addons.homeassistant.config import ADDON
 
 logger = logging.getLogger(__name__)
@@ -39,6 +40,7 @@ HOME_MAP_FETCH_TIMEOUT = 30.0
 class HomeMapCache:
     """One connection's cached map."""
     text: str = ""
+    players: str = ""  # players.summary of the media players
     next_refresh: float = 0.0  # time.monotonic(); 0 = refresh on first read
     task: Optional["asyncio.Task[str]"] = None
 
@@ -96,6 +98,8 @@ async def refresh_home_map(conn: Connection) -> str:
         # States only supply friendly-name fallbacks; the map works without them.
         states_map = states_result if isinstance(states_result, dict) else None
         new_map = format_home_map(exposed_ids, registry_map, states_map)
+        if states_map is not None:
+            cache.players = ha_players.summary(await ha_players.load(conn, list(states_map.values())))
     except asyncio.CancelledError:
         raise
     except Exception as e:
@@ -150,19 +154,30 @@ def cached_text(user: Optional[User]) -> str:
 
 
 def prompt_section(user: User) -> str:
-    """The addon's section of ``user``'s system prompt: their home map ("" when
-    nothing is cached yet). Never waits on HA."""
+    """The addon's section of ``user``'s system prompt: their home map and media
+    players ("" when nothing is cached yet). Never waits on HA."""
     text = cached_text(user)
     if not text:
         return ""
-    return (
+    conn = store.get(user, ADDON)
+    players = cache_for(conn).players if conn is not None else ""
+    out = (
         "\n\n--- HOME DEVICES (Home Assistant) ---\n"
         "The smart-home entities exposed to you, as `entity_id | name  aliases`. These ids are verified: "
         "use them directly with call_ha_service. Call get_ha_exposed_entities only when you need a "
         "device's current state, or when the device asked for is not in this list.\n"
         f"{text}\n"
-        "-----------------------------------"
     )
+    if players:
+        out += (
+            "TV and media players, as `entity_id | name (integration) | what it can do | sources | apps`: "
+            "open an app, a source / input or a link with tv_open (it picks the service, turns the TV on and "
+            "says what is on after); volume with tv_volume (level, or change for louder / quieter); "
+            "get_media_players for what is playing now. These are their real sources and apps: never guess "
+            "other names.\n"
+            f"{players}\n"
+        )
+    return out + "-----------------------------------"
 
 
 def warm_home_map(conn: Connection) -> Optional["asyncio.Task[str]"]:

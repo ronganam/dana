@@ -637,7 +637,7 @@ Rules:
 | `about` | About-you facts and learner | none | none | built in, no sharing; facts, "do not re-add", the size cap, the prompt section and the learner per user (docs/about.md) |
 | `people` | people, briefs | none | none | built in, no sharing; people, their numbers (unique per user), briefs and the call card per user; calls / notifications linked only from the user's own (both by their `user_id`, `activity.calls_sql` / `notifications_sql`) (docs/people.md) |
 | `phone` | the Android phone: push, notifications Inbox, calls and suggestions, app icons (files per user under `app-icons/<user id>/`) | none (each device pairs and gets its own token; its push registration is keyed by that device) | none | built in. Devices, push events (one `seq` numbering for the server, each event fetched only by its user), notifications (FTS, rules, summaries, declines, action requests, digest state), calls (uploads, recordings, transcripts, labels, FTS search, processing / reanalysis / backfill as the owner), call and notification suggestions (only their owner's: listed, accepted, dismissed, edited, undone, popped up), context chats on them, the self-check marks `push` / `notification_sync` / `triage`, the calls check and the loops per user; `/api/phone/*`, `/api/notifications/*`, `/api/calls/*` and `/api/suggestions/*` for the caller, 403 `not_connected` without the addon (docs/notifications.md, docs/calls.md) |
-| `homeassistant` | Home Assistant | `host` (an address), `token` | `phone_battery_sensor` (the dashboards' Batteries widget default), `tv_entity` (the Android TV media player `control_android_tv` uses when not given one) + `tv_channel_command` (an ADB command with `{channel}` for its `watch_channel`, e.g. a TV provider app's deep link; unset: no channel changes); no other defaults | no limits on Dana's side: whatever the token can do. Everything per connection: REST / WebSocket clients, zones, states cache, home map. Tools, `/api/ha/*` (zone import included), the HA camera proxies (which also need `cameras`): the caller's connection, 403 `not_connected` without it |
+| `homeassistant` | Home Assistant | `host` (an address), `token` | `phone_battery_sensor` (the dashboards' Batteries widget default), `tv_entity` (the TV's media player `tv_open` / `tv_volume` / `control_android_tv` use when not given one; its device's other players are used too) + `tv_channel_command` (an ADB command with `{channel}` for `control_android_tv`'s `watch_channel`, e.g. a TV provider app's deep link; unset: no channel changes); no other defaults | no limits on Dana's side: whatever the token can do. Everything per connection: REST / WebSocket clients, zones, states cache, home map, media players' details. Tools, `/api/ha/*` (zone import included), the HA camera proxies (which also need `cameras`): the caller's connection, 403 `not_connected` without it |
 | `whatsapp` | WAHA | `url` (an address), `api_key` (optional), `session` (a name, not one another user's connection uses) | `voice_telegram_chat_id` (none): the user's voice-transcript chat (their own Telegram id unless an admin sets it) | account: the session's WhatsApp id, learned from WAHA (routes inbound events, see "Inbound"). Tools, name maps, "me", dedupe, saved contacts (`whatsapp_contacts`) and the images its tools save per connection / user (docs/whatsapp.md). No HTTP endpoint of its own besides the inbound webhook |
 | `calendar` | Google Calendar | `refresh_token` (from the Google sign-in, "Google account") | `calendar_id` (`primary`): where new events go, `selected_calendars` (none): ids of the calendars shown and searched (none chosen: `calendar_id`) | OAuth client id/secret are server-wide. The tools take a calendar by name or ID (default: `calendar_id` for writes, the selected ones for `search_calendar`), times as `YYYY-MM-DDTHH:MM` (the user's zone) or `YYYY-MM-DD` (all day; an end names the last day); `search_calendar` defaults to today + 30 days (with a query: a year back and ahead) and cuts descriptions; `update_event` with only a new start keeps the event's length. Tools, `/api/calendar/*`, undo of events, accepting an event suggestion and the composers' calendar reads (Now, briefing, meeting cards, weekly review, the `calendar` self-check) use the acting user's connection; credentials (access token) and today's events cached per connection; 403 `not_connected` without it. No sharing on Dana's side: calendars Google shares with a user show through their own account (docs/now.md). Watches: `calendar.event.starting` (`addons/calendar/event_types.py`, the `starting` job every minute) is emitted once per event start per user about 10 minutes before a timed event (not all-day, started or declined ones) with `{event_id, title, start, end (local ISO), location, attendees (comma-joined, without the user), minutes_before, description (short, plain)}`; the next hour is read per connection every 5 minutes; each emit is claimed in `calendar_starting` (user, event id, start: once across restarts, again for a moved event), whose rows are its history (pruned after 30 days) |
 | `contacts` | Google Contacts | `refresh_token` (from the Google sign-in) | none | a copy of the user's contacts, synced in the background (`CONTACTS_SYNC_MINUTES`) and deleted on disconnect; search / read tools, `add_contact` / `update_contact` ask first; fills the user's people and names unknown callers (docs/contacts.md) |
@@ -761,12 +761,45 @@ the voice-exposed entities with live state, only those whose id, name, alias
 or domain contains `search` when given, cut at 10,000 characters with a note.
 `call_ha_service` checks the entity id before any request and says the
 entity's new state when Home Assistant reports it. `control_android_tv`
-checks its action and arguments first (nothing is sent for a wrong one),
-asks Home Assistant for the TV's own entities one at a time (never every
-state), turns the TV on and waits for ADB only when it is off, and puts a
-YouTube / Netflix search into the ADB command as one quoted shell word. The
-WebSocket registry read gives up after 20 s (`client.REGISTRY_TIMEOUT`);
-every REST call has its own timeout.
+(ADB only: `watch_channel`, `send_key`, `run_command`) checks its action and
+arguments first (nothing is sent for a wrong one), asks Home Assistant for
+the TV's own entities one at a time (never every state) and turns the TV on
+and waits for ADB only when it is off. The WebSocket registry read gives up
+after 20 s (`client.REGISTRY_TIMEOUT`); every REST call has its own timeout.
+
+**TVs and media players** (`addons/homeassistant/players.py`). Each
+`media_player` is read with what it can do: `supported_features` (play
+media, select source, volume set / step / mute, turn on, browse, search),
+its `source_list`, the apps its media browser lists
+(`media_player/browse_media`: items of class or type `app`, one level into
+an "apps" folder) and its integration and device (entity registry
+`platform`, `device_id`); players of one device are siblings, so a TV seen
+through several integrations acts as one. Registry details and app lists are
+cached per connection (30 min; 2 min after a browse that listed nothing).
+`get_media_players(player?)` shows each now (state, app, source, volume,
+the playing title framed as others' text) with its abilities, sources and
+apps. `tv_open(what, target_player?, app?)` picks the player (`target_player`
+by id or name, else `tv_entity`, else the one TV), turns it on through a
+sibling that can when all are off, then opens `what` on the first player of
+the group that can: a link → `play_media` (`url`) on a player that plays
+media (one that lists apps first), else an ADB `VIEW` intent; a source (any
+case) → `select_source` with its exact name; a listed app → `play_media`
+with its id and type; an Android package → `play_media` (`app`), else
+`select_source` over ADB; a title → `media_player.search_media`
+(`return_response`) then `play_media` of the first playable result where a
+player searches, or with `app` an ADB `SEARCH` intent to that app's package
+(the query one quoted shell word); with `app` and nothing that searches it
+opens the app and says so. Nothing fits → an error with the group's sources
+and apps and the hint to pass the title's link. It then reads the group back
+until something changed (8 s at most) and says what the TV shows. The only
+integration-specific service is `androidtv.adb_command`, offered where the
+entity is the androidtv integration's. `tv_volume(target_player?, level?,
+change?, mute?)` does it in one call: `volume_set` from the reported level
+(`change` is points up or down), `volume_up` / `volume_down` presses (at
+most 30) where no level is reported, `volume_mute`; it says the volume
+after. The prompt's home map carries one line per available player (id,
+name, integration, siblings, abilities, sources, apps; no state), refreshed
+with the map, so the model names real sources and apps.
 
 **Timezone.** One for the server: `core/clock.py` resolves `TIMEZONE` → the
 first-run wizard's server setting → `TZ` → UTC, once at startup.

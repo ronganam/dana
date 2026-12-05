@@ -923,12 +923,12 @@
      "examples": [
       "Turn off the living room lights",
       "Which lights are on?",
-      "Is the gate open?"
+      "Open Netflix on the TV"
      ],
      "features": [
       "Turn lights, the AC, gates and other devices on and off",
       "Knows which devices are in which room",
-      "Controls the TV"
+      "Opens apps, inputs and links on the TV and sets its volume"
      ],
      "icon": "house",
      "name": "homeassistant",
@@ -967,8 +967,8 @@
       {
        "can_change": true,
        "default": null,
-       "description": "Android TV media_player entity (the androidtv / ADB one) the TV tool controls by default",
-       "help": "Your Android TV's media player (the Android Debug Bridge one), if Dana should control it.",
+       "description": "The TV's media_player entity: the default of tv_open / tv_volume (any brand), and of control_android_tv when it is the Android TV's ADB one",
+       "help": "Your TV's media player, used when you don't name one. Its other Home Assistant players (the same device) are used too.",
        "label": "TV",
        "name": "tv_entity",
        "placeholder": "media_player.living_room_tv",
@@ -2315,12 +2315,12 @@
      "examples": [
       "Turn off the living room lights",
       "Which lights are on?",
-      "Is the gate open?"
+      "Open Netflix on the TV"
      ],
      "features": [
       "Turn lights, the AC, gates and other devices on and off",
       "Knows which devices are in which room",
-      "Controls the TV"
+      "Opens apps, inputs and links on the TV and sets its volume"
      ],
      "icon": "house",
      "name": "homeassistant",
@@ -2359,8 +2359,8 @@
       {
        "can_change": true,
        "default": null,
-       "description": "Android TV media_player entity (the androidtv / ADB one) the TV tool controls by default",
-       "help": "Your Android TV's media player (the Android Debug Bridge one), if Dana should control it.",
+       "description": "The TV's media_player entity: the default of tv_open / tv_volume (any brand), and of control_android_tv when it is the Android TV's ADB one",
+       "help": "Your TV's media player, used when you don't name one. Its other Home Assistant players (the same device) are used too.",
        "label": "TV",
        "name": "tv_entity",
        "placeholder": "media_player.living_room_tv",
@@ -3676,12 +3676,12 @@
      "examples": [
       "Turn off the living room lights",
       "Which lights are on?",
-      "Is the gate open?"
+      "Open Netflix on the TV"
      ],
      "features": [
       "Turn lights, the AC, gates and other devices on and off",
       "Knows which devices are in which room",
-      "Controls the TV"
+      "Opens apps, inputs and links on the TV and sets its volume"
      ],
      "icon": "house",
      "name": "homeassistant",
@@ -3720,8 +3720,8 @@
       {
        "can_change": true,
        "default": null,
-       "description": "Android TV media_player entity (the androidtv / ADB one) the TV tool controls by default",
-       "help": "Your Android TV's media player (the Android Debug Bridge one), if Dana should control it.",
+       "description": "The TV's media_player entity: the default of tv_open / tv_volume (any brand), and of control_android_tv when it is the Android TV's ADB one",
+       "help": "Your TV's media player, used when you don't name one. Its other Home Assistant players (the same device) are used too.",
        "label": "TV",
        "name": "tv_entity",
        "placeholder": "media_player.living_room_tv",
@@ -5002,12 +5002,12 @@
      "examples": [
       "Turn off the living room lights",
       "Which lights are on?",
-      "Is the gate open?"
+      "Open Netflix on the TV"
      ],
      "features": [
       "Turn lights, the AC, gates and other devices on and off",
       "Knows which devices are in which room",
-      "Controls the TV"
+      "Opens apps, inputs and links on the TV and sets its volume"
      ],
      "icon": "house",
      "name": "homeassistant",
@@ -5046,8 +5046,8 @@
       {
        "can_change": true,
        "default": null,
-       "description": "Android TV media_player entity (the androidtv / ADB one) the TV tool controls by default",
-       "help": "Your Android TV's media player (the Android Debug Bridge one), if Dana should control it.",
+       "description": "The TV's media_player entity: the default of tv_open / tv_volume (any brand), and of control_android_tv when it is the Android TV's ADB one",
+       "help": "Your TV's media player, used when you don't name one. Its other Home Assistant players (the same device) are used too.",
        "label": "TV",
        "name": "tv_entity",
        "placeholder": "media_player.living_room_tv",
@@ -6342,12 +6342,12 @@
      "examples": [
       "Turn off the living room lights",
       "Which lights are on?",
-      "Is the gate open?"
+      "Open Netflix on the TV"
      ],
      "features": [
       "Turn lights, the AC, gates and other devices on and off",
       "Knows which devices are in which room",
-      "Controls the TV"
+      "Opens apps, inputs and links on the TV and sets its volume"
      ],
      "icon": "house",
      "name": "homeassistant",
@@ -6386,8 +6386,8 @@
       {
        "can_change": true,
        "default": null,
-       "description": "Android TV media_player entity (the androidtv / ADB one) the TV tool controls by default",
-       "help": "Your Android TV's media player (the Android Debug Bridge one), if Dana should control it.",
+       "description": "The TV's media_player entity: the default of tv_open / tv_volume (any brand), and of control_android_tv when it is the Android TV's ADB one",
+       "help": "Your TV's media player, used when you don't name one. Its other Home Assistant players (the same device) are used too.",
        "label": "TV",
        "name": "tv_entity",
        "placeholder": "media_player.living_room_tv",
@@ -7682,12 +7682,12 @@
      "examples": [
       "Turn off the living room lights",
       "Which lights are on?",
-      "Is the gate open?"
+      "Open Netflix on the TV"
      ],
      "features": [
       "Turn lights, the AC, gates and other devices on and off",
       "Knows which devices are in which room",
-      "Controls the TV"
+      "Opens apps, inputs and links on the TV and sets its volume"
      ],
      "icon": "house",
      "name": "homeassistant",
@@ -7726,8 +7726,8 @@
       {
        "can_change": true,
        "default": null,
-       "description": "Android TV media_player entity (the androidtv / ADB one) the TV tool controls by default",
-       "help": "Your Android TV's media player (the Android Debug Bridge one), if Dana should control it.",
+       "description": "The TV's media_player entity: the default of tv_open / tv_volume (any brand), and of control_android_tv when it is the Android TV's ADB one",
+       "help": "Your TV's media player, used when you don't name one. Its other Home Assistant players (the same device) are used too.",
        "label": "TV",
        "name": "tv_entity",
        "placeholder": "media_player.living_room_tv",

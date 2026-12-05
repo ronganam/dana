@@ -7,12 +7,16 @@
   provider answers first (``core.briefing.weather``);
 - the dashboard widgets every user has (docs/dashboard.md): the clock with
   the weather, and Now (what needs the user and the household), drawn by
-  ``web/widgets.js``.
+  ``web/widgets.js``;
+- the ``file`` provider for images sent in chat (``image:<name>`` or their
+  ``/api/images/`` URL; ``core/images.py``), which a send-file tool sends.
 """
 
 from typing import Any, Dict, Optional
 
-from core import briefing, now as now_screen, zones
+import mimetypes
+
+from core import briefing, images, now as now_screen, zones
 from core.addons import BriefingContext, Section, WidgetContext
 from core.users import User
 from addons.essentials import weather
@@ -65,3 +69,16 @@ async def now_widget(user: User, ctx: WidgetContext) -> Dict[str, Any]:
     return {"lede": screen.get("lede"), "total": len(items),
             "items": [{"id": i.get("id"), "kind": i.get("kind"), "title": i.get("title"), "source": i.get("source"),
                        "why": i.get("why") or ""} for i in items[:limit]]}
+
+
+@addon.provide("file")
+def chat_image(user: User, ref: str) -> Optional[Dict[str, Any]]:
+    """``user``'s image ``image:<name>`` (or its ``/api/images/<name>`` URL) as ``{name, mime, path}``;
+    None for anything else or someone else's image."""
+    ref = ref.strip()
+    if not (ref.startswith("image:") or ref.startswith(images.URL_PREFIX)):
+        return None
+    path = images.get_image_path(ref.removeprefix("image:").strip(), user)
+    if path is None:
+        return None
+    return {"name": path.name, "mime": mimetypes.guess_type(path.name)[0] or "image/jpeg", "path": str(path)}
