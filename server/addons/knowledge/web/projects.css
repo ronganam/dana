@@ -332,3 +332,8 @@ button.prj-item:hover { border-color: var(--hairline-strong); }
   .prj-toast { bottom: calc(var(--bottomnav-height) + 16px); }
 }
 @media (prefers-reduced-motion: reduce) { .prj-sheet, .prj-sheet-backdrop { animation: none; } .prj-card { transition: none; } }
+
+/* From calls (the project keeper): paid line, proposals with Apply, the people, the calls. */
+.prj-keep-paid { margin: 0 0 10px; color: var(--body); }
+.prj-keep-props .prj-item { align-items: center; }
+.prj-keep-people { margin: 6px 0 10px; color: var(--mute); font-size: 13px; }

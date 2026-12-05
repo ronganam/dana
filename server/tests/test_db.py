@@ -274,7 +274,9 @@ def test_convert_9_0():
     for table in ("signal_sources", "wake_windows", "phone_screen_sessions", "phone_signal_keys",
                   "watches", "watch_fires",  # ... watches m0001: no watches yet
                   "calendar_starting",  # calendar m0001: nothing announced yet
-                  "gmail_inbox", "gmail_received", "watch_trace"):  # gmail m0001: no inbox read yet
+                  "gmail_inbox", "gmail_received", "watch_trace",  # gmail m0001: no inbox read yet
+                  "person_proposals",  # people m0002: no proposals yet
+                  "knowledge_links"):  # knowledge m0003: nothing linked yet
         expected[table] = []
     # phone m0005: every existing notification is the phone's (source 'phone', the last column).
     notif_rows = after.get("notifications", [])

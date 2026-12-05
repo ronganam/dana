@@ -89,3 +89,12 @@
   .ppl-detail { padding: 14px 16px 90px; }
   .ppl-head-actions .btn-primary span { display: none; }
 }
+
+/* Proposals from calls: one row each, Save visible, the rest in the menu; dismissed ones folded below. */
+.ppl-prop { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--hairline); }
+.ppl-prop:first-of-type { border-top: 0; }
+.ppl-prop.dim { opacity: .65; }
+.ppl-prop-main { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.ppl-prop-field { font-size: 12px; color: var(--mute); text-transform: uppercase; letter-spacing: .04em; }
+.ppl-prop-value { font-weight: 500; overflow-wrap: anywhere; }
+.ppl-props-dismissed summary { cursor: pointer; font-size: 13px; color: var(--mute); padding-top: 6px; }

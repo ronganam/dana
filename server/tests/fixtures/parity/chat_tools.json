@@ -1513,6 +1513,102 @@
   {
     "type": "function",
     "function": {
+      "name": "get_project_overview",
+      "description": "What a project gathered: its calls (date, who, summary), the people in them, amounts quoted in those calls, options chosen / rejected with prices, linked tasks and payments, and budget vs paid vs remaining. Use it for \"how much did we pay / are we on budget / who did we talk to about X\".",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project's ID or title."
+          }
+        },
+        "required": [
+          "project"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "update_project_from_calls",
+      "description": "Compile a project from its calls in one step: every call tagged with the project is read (no model) and each change it implies to the project's options — a new option for a caller who is none of them, a phone number or a price an option lacks or quotes differently, what was agreed — becomes a proposal the user accepts or dismisses (with Undo) on the project page or the Now screen. Use this for \"find my calls about X and add what's missing\"; do not go call by call. A proposal made before is not made again.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project's ID or title."
+          }
+        },
+        "required": [
+          "project"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "keep_chat_images",
+      "description": "Keep the photo(s) the user just sent in this chat in a project: on an existing entry (`item_id`) or as a new note in `project` (in `section` when given). Use it when the user sends a photo of a quote, a venue, a receipt… and says to keep or save it.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The project's ID or title (for a new note)."
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An existing entry to attach the photo(s) to instead."
+          },
+          "section": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional section (title or ID) of the project for the new note."
+          },
+          "title": {
+            "type": "string",
+            "description": "The new note's short title."
+          },
+          "note": {
+            "type": "string",
+            "description": "A line about the photo."
+          },
+          "count": {
+            "type": "integer",
+            "description": "How many of the newest photos to keep (default 1, at most 10)."
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
       "name": "remember_info",
       "description": "Save a durable fact about the owner in \"About you\" (kept at once, with an Undo button). Call it without being asked for what will still be true and useful in a month (who a person is to the owner, what a nickname, place or device name means, a standing preference or routine), and when told \"remember ...\". Never save passwords, codes, account or card numbers, health or money details, plans, one-time events or unconfirmed guesses. Don't re-save what your instructions already list; reply briefly (\"Noted.\") after saving.",
       "parameters": {

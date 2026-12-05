@@ -554,6 +554,12 @@ function fillBubble(bubble, msg) {
     if (msg.content) {
         html += renderMarkdown(msg.content);
     }
+    if (role === "user" && !msg.streaming && String(msg.imageUrl || "").startsWith("/api/images/")) {
+        html += `
+                <div class="chat-bubble-actions">
+                    <button class="chat-bubble-act-btn btn-keep" title="Keep the photo in a project"><i data-lucide="folder-plus" style="width:12px;height:12px;"></i> Keep</button>
+                </div>`;
+    }
     if (msg.streaming) {
         html += `<span class="stream-caret" aria-hidden="true"></span>`;
     } else if (role === "assistant" && msg.content && !msg.isNote) {
@@ -569,6 +575,7 @@ function fillBubble(bubble, msg) {
     bubble.querySelector(".reasoning-block")?.addEventListener("toggle", (e) => {
         msg.reasoningOpen = e.target.open;
     });
+    bubble.querySelector(".btn-keep")?.addEventListener("click", (ev) => keepPhoto(ev.currentTarget, msg.imageUrl));
     bubble.querySelector(".btn-copy")?.addEventListener("click", () => {
         navigator.clipboard.writeText(msg.content);
     });
@@ -583,6 +590,29 @@ function fillBubble(bubble, msg) {
             window.speechSynthesis.speak(utter);
         }
     });
+}
+
+/** "Keep" on a photo the user sent: pick one of their active projects (the knowledge add-on) and
+ *  keep it there as a new note (POST /api/knowledge/keep). */
+async function keepPhoto(anchor, imageUrl) {
+    let list = null;
+    try {
+        const r = await fetch("/api/projects", { cache: "no-store", credentials: "same-origin" });
+        list = r.ok ? await r.json() : null;
+    } catch (_) { /* offline */ }
+    const active = (Array.isArray(list) ? list : []).filter((p) => p.status === "active" && p.access !== "read");
+    if (!active.length) { showAppToast(list ? "No project to keep it in yet" : "Projects aren't available"); return; }
+    const keep = async (p) => {
+        try {
+            const r = await fetch("/api/knowledge/keep", {
+                method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ image: imageUrl, project_id: p.id }),
+            });
+            showAppToast(r.ok ? `Kept in ${p.title}` : "Couldn't keep the photo");
+        } catch (_) { showAppToast("Couldn't keep the photo"); }
+    };
+    window.Dana.menu(anchor, active.slice(0, 12).map((p) => ({ label: `${p.icon || "📁"} ${p.title}`, onSelect: () => keep(p) })),
+                     { label: "Keep the photo in" });
 }
 
 /** Update a single streaming bubble in place. Returns false if it isn't on screen. */

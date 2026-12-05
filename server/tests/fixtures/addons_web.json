@@ -702,7 +702,8 @@
      "examples": [],
      "features": [
       "A page per person: who they are, your calls and open things",
-      "A short brief before you call or meet them"
+      "A short brief before you call or meet them",
+      "Relations, names and notes proposed from your calls, for you to accept"
      ],
      "icon": "users",
      "name": "people",
@@ -725,7 +726,22 @@
       "People"
      ],
      "requires": null,
-     "settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": "now",
+       "description": "Where Dana's proposals to fill people in from your calls show",
+       "help": "now (also one a day on the Now screen), page (only on each person's page and in the weekly review) or off",
+       "label": "Proposals from calls",
+       "name": "proposals",
+       "placeholder": "now",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "now",
+       "why_not": null
+      }
+     ],
      "setup": [],
      "source": "official",
      "state": "on",
@@ -2135,7 +2151,8 @@
      "examples": [],
      "features": [
       "A page per person: who they are, your calls and open things",
-      "A short brief before you call or meet them"
+      "A short brief before you call or meet them",
+      "Relations, names and notes proposed from your calls, for you to accept"
      ],
      "icon": "users",
      "name": "people",
@@ -2158,7 +2175,22 @@
       "People"
      ],
      "requires": null,
-     "settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": "now",
+       "description": "Where Dana's proposals to fill people in from your calls show",
+       "help": "now (also one a day on the Now screen), page (only on each person's page and in the weekly review) or off",
+       "label": "Proposals from calls",
+       "name": "proposals",
+       "placeholder": "now",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "now",
+       "why_not": null
+      }
+     ],
      "setup": [],
      "source": "official",
      "state": "available",
@@ -3496,7 +3528,8 @@
      "examples": [],
      "features": [
       "A page per person: who they are, your calls and open things",
-      "A short brief before you call or meet them"
+      "A short brief before you call or meet them",
+      "Relations, names and notes proposed from your calls, for you to accept"
      ],
      "icon": "users",
      "name": "people",
@@ -3519,7 +3552,22 @@
       "People"
      ],
      "requires": null,
-     "settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": "now",
+       "description": "Where Dana's proposals to fill people in from your calls show",
+       "help": "now (also one a day on the Now screen), page (only on each person's page and in the weekly review) or off",
+       "label": "Proposals from calls",
+       "name": "proposals",
+       "placeholder": "now",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "now",
+       "why_not": null
+      }
+     ],
      "setup": [],
      "source": "official",
      "state": "available",
@@ -4822,7 +4870,8 @@
      "examples": [],
      "features": [
       "A page per person: who they are, your calls and open things",
-      "A short brief before you call or meet them"
+      "A short brief before you call or meet them",
+      "Relations, names and notes proposed from your calls, for you to accept"
      ],
      "icon": "users",
      "name": "people",
@@ -4845,7 +4894,22 @@
       "People"
      ],
      "requires": null,
-     "settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": "now",
+       "description": "Where Dana's proposals to fill people in from your calls show",
+       "help": "now (also one a day on the Now screen), page (only on each person's page and in the weekly review) or off",
+       "label": "Proposals from calls",
+       "name": "proposals",
+       "placeholder": "now",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "now",
+       "why_not": null
+      }
+     ],
      "setup": [],
      "source": "official",
      "state": "available",
@@ -6162,7 +6226,8 @@
      "examples": [],
      "features": [
       "A page per person: who they are, your calls and open things",
-      "A short brief before you call or meet them"
+      "A short brief before you call or meet them",
+      "Relations, names and notes proposed from your calls, for you to accept"
      ],
      "icon": "users",
      "name": "people",
@@ -6185,7 +6250,22 @@
       "People"
      ],
      "requires": null,
-     "settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": "now",
+       "description": "Where Dana's proposals to fill people in from your calls show",
+       "help": "now (also one a day on the Now screen), page (only on each person's page and in the weekly review) or off",
+       "label": "Proposals from calls",
+       "name": "proposals",
+       "placeholder": "now",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "now",
+       "why_not": null
+      }
+     ],
      "setup": [],
      "source": "official",
      "state": "available",
@@ -7502,7 +7582,8 @@
      "examples": [],
      "features": [
       "A page per person: who they are, your calls and open things",
-      "A short brief before you call or meet them"
+      "A short brief before you call or meet them",
+      "Relations, names and notes proposed from your calls, for you to accept"
      ],
      "icon": "users",
      "name": "people",
@@ -7525,7 +7606,22 @@
       "People"
      ],
      "requires": null,
-     "settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": "now",
+       "description": "Where Dana's proposals to fill people in from your calls show",
+       "help": "now (also one a day on the Now screen), page (only on each person's page and in the weekly review) or off",
+       "label": "Proposals from calls",
+       "name": "proposals",
+       "placeholder": "now",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "now",
+       "why_not": null
+      }
+     ],
      "setup": [],
      "source": "official",
      "state": "available",

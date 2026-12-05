@@ -8,6 +8,17 @@
 - ``POST /api/entries/{id}/files`` (multipart ``file`` + optional ``note``),
   ``GET|PUT|DELETE /api/entries/{id}/files/{file_id}`` — files kept on an entry
 - ``GET /media/{name}`` — a stored media file of an entry the caller can see
+- ``GET /api/projects/{id}/keeper`` — what the project gathered (calls, people, amounts, decisions,
+  tasks, payments, budget, proposals: keeper.overview); ``POST /api/projects/{id}/compile`` — proposals
+  from every call of the project (keeper.compile_from_calls); the proposals are accepted / dismissed
+  as suggestions (``POST /api/suggestions/{id}/accept|dismiss``, the phone addon)
+- ``GET /api/knowledge/links?ref_type=transaction&ref_id=``, ``POST /api/knowledge/links``
+  ``{ref_type, ref_id, project_id?, entry_id?, role?}``, ``DELETE /api/knowledge/links/{id}`` — the
+  caller's items (a money transaction) linked to projects and entries (links.py)
+- ``POST /api/knowledge/keep`` ``{image, project_id?, entry_id?, section_id?, title?, note?}`` — a chat
+  photo kept on an entry (keep.keep_image); ``POST /api/knowledge/receipts`` (JSON or multipart:
+  ``transaction_id``, ``project_id?``, ``warranty_until?``, ``note?``, ``image?``, ``file?``) — a
+  receipt / warranty entry linked to a transaction (keep.keep_receipt)
 
 Every route answers for the request's user, who must have ``knowledge``
 connected (else 403 ``not_connected`` from the middleware).
@@ -23,7 +34,8 @@ from core import outbound
 from core.auth import request_user
 from core.users import User
 from core.addons import sharing, store
-from addons.knowledge import entries as knowledge_entries, files as knowledge_files
+from core.addons.store import NotConnected
+from addons.knowledge import entries as knowledge_entries, files as knowledge_files, keep, keeper, links
 from addons.knowledge import projects as knowledge_projects, sections as knowledge_sections
 
 logger = logging.getLogger(__name__)
@@ -400,6 +412,119 @@ async def media_file_api(request: web.Request) -> web.StreamResponse:
     return web.FileResponse(path)
 
 
+async def _body(request: web.Request) -> dict:
+    try:
+        data = await request.json()
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _refused(e: Exception, what: str) -> web.Response:
+    """The answer for an error of the keeper / links / keep routes (NotConnected is re-raised)."""
+    if isinstance(e, NotConnected):
+        raise e
+    refused = _knowledge_error(e)
+    if refused is not None:
+        return refused
+    if isinstance(e, LookupError):
+        return web.json_response({"error": str(e) or "Not found"}, status=404)
+    if isinstance(e, ValueError):
+        return web.json_response({"error": str(e)}, status=400)
+    logger.error(f"API Error {what}: {e}", exc_info=True)
+    return web.json_response({"error": str(e)}, status=500)
+
+
+async def keeper_api(request: web.Request) -> web.Response:
+    """GET /api/projects/{id}/keeper → {calls, people, amounts, decisions, tasks, payments, budget, proposals}"""
+    user = _knowledge_user(request)
+    found = keeper.overview(user, request.match_info.get("id", ""))
+    if found is None:
+        return web.json_response({"error": "Project not found"}, status=404)
+    return web.json_response(found)
+
+
+async def compile_api(request: web.Request) -> web.Response:
+    """POST /api/projects/{id}/compile → {calls, new, proposals}"""
+    user = _knowledge_user(request)
+    try:
+        return web.json_response(keeper.compile_from_calls(user, request.match_info.get("id", "")))
+    except Exception as e:
+        return _refused(e, "compiling a project from calls")
+
+
+async def links_api(request: web.Request) -> web.Response:
+    """GET /api/knowledge/links?ref_type=transaction&ref_id= → {links}"""
+    user = _knowledge_user(request)
+    q = request.query
+    try:
+        if links.item(user, q.get("ref_type", ""), q.get("ref_id", "")) is None:
+            return web.json_response({"error": "Not found"}, status=404)
+        return web.json_response({"links": links.links_of(user, q["ref_type"], q["ref_id"])})
+    except Exception as e:
+        return _refused(e, "reading links")
+
+
+async def create_link_api(request: web.Request) -> web.Response:
+    """POST /api/knowledge/links {ref_type, ref_id, project_id?, entry_id?, role?} → {link, undo_id, already}"""
+    user = _knowledge_user(request)
+    d = await _body(request)
+    try:
+        res = links.link(user, str(d.get("ref_type") or ""), str(d.get("ref_id") or ""),
+                         project_id=d.get("project_id") or None, entry_id=d.get("entry_id") or None,
+                         role=str(d.get("role") or "payment"))
+        return web.json_response(res, status=200 if res["already"] else 201)
+    except Exception as e:
+        return _refused(e, "linking")
+
+
+async def delete_link_api(request: web.Request) -> web.Response:
+    """DELETE /api/knowledge/links/{id}"""
+    user = _knowledge_user(request)
+    if not links.unlink(user, request.match_info.get("id", "")):
+        return web.json_response({"error": "Not found"}, status=404)
+    return web.json_response({"status": "deleted"})
+
+
+async def keep_api(request: web.Request) -> web.Response:
+    """POST /api/knowledge/keep {image, project_id?, entry_id?, section_id?, title?, note?} → {entry_id, file, undo_id, created}"""
+    user = _knowledge_user(request)
+    d = await _body(request)
+    try:
+        res = await keep.keep_image(user, str(d.get("image") or ""), project_id=d.get("project_id") or None,
+                                    entry_id=d.get("entry_id") or None, section_id=d.get("section_id") or None,
+                                    title=str(d.get("title") or ""), note=str(d.get("note") or ""))
+        return web.json_response(res, status=201)
+    except Exception as e:
+        return _refused(e, "keeping a photo")
+
+
+async def receipt_api(request: web.Request) -> web.Response:
+    """POST /api/knowledge/receipts (JSON or multipart) → {entry_id, link, file, undo_id}"""
+    user = _knowledge_user(request)
+    d: dict = {}
+    upload = None
+    try:
+        if request.content_type.startswith("multipart/"):
+            async for part in await request.multipart():
+                if part.name == "file":
+                    data = await part.read(decode=False)
+                    if len(data) > knowledge_files.MAX_BYTES:
+                        raise knowledge_files.TooLarge()
+                    upload = {"name": urllib.parse.unquote(part.filename or "receipt"),
+                              "mime": part.headers.get("Content-Type", ""), "data": bytes(data)}
+                elif part.name:
+                    d[part.name] = (await part.text())[:500]
+        else:
+            d = await _body(request)
+        res = await keep.keep_receipt(user, str(d.get("transaction_id") or ""), project_id=d.get("project_id") or None,
+                                      warranty_until=str(d.get("warranty_until") or ""), note=str(d.get("note") or ""),
+                                      image_url=d.get("image") or None, upload=upload)
+        return web.json_response(res, status=201)
+    except Exception as e:
+        return _refused(e, "keeping a receipt")
+
+
 def setup(app: web.Application) -> None:
     """Register the projects, entries and media routes."""
     app.router.add_get("/api/projects", get_projects_api)
@@ -419,3 +544,10 @@ def setup(app: web.Application) -> None:
     app.router.add_put("/api/entries/{id}/files/{file_id}", update_file_api)
     app.router.add_delete("/api/entries/{id}/files/{file_id}", delete_file_api)
     app.router.add_get("/media/{name}", media_file_api)
+    app.router.add_get("/api/projects/{id}/keeper", keeper_api)
+    app.router.add_post("/api/projects/{id}/compile", compile_api)
+    app.router.add_get("/api/knowledge/links", links_api)
+    app.router.add_post("/api/knowledge/links", create_link_api)
+    app.router.add_delete("/api/knowledge/links/{id}", delete_link_api)
+    app.router.add_post("/api/knowledge/keep", keep_api)
+    app.router.add_post("/api/knowledge/receipts", receipt_api)

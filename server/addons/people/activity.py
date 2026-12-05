@@ -247,3 +247,19 @@ def suggestions_for(conn: sqlite3.Connection, user: User, person_id: str) -> Lis
         (person_id, *ca, person_id, *na)).fetchall()
     return [{"id": r["id"], "kind": r["kind"], "title": loads(r["payload"], {}).get("title") or "",
              "created_at": r["created_at"]} for r in rows]
+
+
+def analysed_calls(conn: sqlite3.Connection, user: User, person_id: str, limit: int = 40) -> List[sqlite3.Row]:
+    """Their analysed calls (id, time, labels, analysis JSON, summary), newest first."""
+    where, args = calls_sql(user)
+    return conn.execute(
+        "SELECT id, call_timestamp, labels, analysis, summary FROM phone_calls WHERE person_id = ? "
+        f"AND status = 'ready' AND analysis IS NOT NULL AND {where} ORDER BY call_timestamp DESC LIMIT ?",
+        (person_id, *args, limit)).fetchall()
+
+
+def messages_since(conn: sqlite3.Connection, user: User, person_id: str, since: Optional[str]) -> int:
+    """How many messages from them arrived after ``since`` (all of them when None)."""
+    where, args = notifications_sql(user)
+    return conn.execute(f"SELECT COUNT(*) FROM notifications WHERE person_id = ? AND posted_at > ? AND {where}",
+                        (person_id, since or "", *args)).fetchone()[0]

@@ -1,21 +1,26 @@
-"""Action items → suggestions (``call_suggestions``: ``task|event|alert``),
-for calls and notifications alike; each suggestion belongs to its source's
-user (``user_id``)."""
+"""Action items → suggestions (``call_suggestions``: ``task|event|alert``, plus
+the kinds other addons add to a call with ``@addon.provide("call_suggestions")``,
+e.g. the knowledge addon's ``entry_update``), for calls and notifications
+alike; each suggestion belongs to its source's user (``user_id``)."""
 from __future__ import annotations
 
 import datetime
 import difflib
 import json
+import logging
 import re
 import sqlite3
 import uuid
 from typing import Any, Dict, List, Optional
 
 from core import clock
+from core.addons import registry
 from core.users import User
 from addons.phone.calls.context import open_tasks as user_open_tasks
 from addons.phone.calls.labels import group_for_labels
 from addons.phone.calls.values import MIN_SUGGESTION_CONFIDENCE
+
+logger = logging.getLogger(__name__)
 
 
 def _similar(a: str, b: str) -> float:
@@ -119,7 +124,26 @@ def suggestions_from_analysis(user: Optional[User], call: Dict[str, Any], analys
             "confidence": item["confidence"],
             "evidence": item.get("evidence") or "",
         }})
+    if origin is None and not only_future:
+        # Other addons' proposals from a fresh call: ``f(user, call, analysis) -> [{kind, payload}]``.
+        for hook in registry.providers("call_suggestions", user):
+            try:
+                out += [x for x in hook.func(user, call, analysis) or []
+                        if isinstance(x, dict) and x.get("kind") and isinstance(x.get("payload"), dict)]
+            except Exception:
+                logger.warning(f"call_suggestions of {hook.addon} failed", exc_info=True)
     return out
+
+
+def add_suggestions(conn: sqlite3.Connection, user: User, source_id: str, suggestions: List[Dict[str, Any]],
+                    source_type: str = "call") -> int:
+    """Add ``suggestions`` to ``user``'s source ``source_id`` (its pending ones stay), in the caller's transaction."""
+    for s in suggestions:
+        conn.execute(
+            "INSERT INTO call_suggestions (id, user_id, call_id, source_type, kind, payload, status) "
+            "VALUES (?, ?, ?, ?, ?, ?, 'pending')",
+            (str(uuid.uuid4()), user.id, source_id, source_type, s["kind"], json.dumps(s["payload"], ensure_ascii=False)))
+    return len(suggestions)
 
 
 def replace_pending_suggestions(conn: sqlite3.Connection, user: User, source_id: str,
