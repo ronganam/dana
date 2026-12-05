@@ -210,6 +210,17 @@ week" / "Show on Now again" as a quiet text button beside it. A server fix shows
 "Working…" and then its answer on the row. Nothing failing: Now's italic serif "All clear." with its sage dot, centred, over a muted line. The place's badge is the count of failing checks not ignored, read at start, on window
 focus, after each fix and every five minutes while the tab is visible.
 
+## What Dana did (`static/actions.js`, `static/actions.css`)
+
+A core screen (`actions`), opened from Settings or `/#actions`, drawn from `GET /api/actions/log`
+(`docs/agent-actions.md`, "What Dana did"): the header's kicker says how long the log is kept (its "⋯" changes
+it for a user who runs the server); the views as chips (All, On its own, Approvals, Didn't work) and a search;
+then rows by day under a mono eyebrow ("TODAY", "YESTERDAY", "THU 3 DEC"), each an 8 px dot in the outcome's
+hue (sage done / approved, rose failed / denied, amber not answered, ember waiting), the title and one muted
+line (why · what came of it · the time). Undo is the one visible action while it is possible; the row's "⋯"
+shows the details inline or only rows with the same why (a chip with × clears it). "Show older" pages back.
+Nothing yet: the serif italic "Nothing yet." over a muted line saying what will be listed.
+
 The Addons page shows an addon whose connection needs reconnecting with the rose "Reconnect" status, the
 reason on its row, and on its view the reason in the note with the Reconnect button: the addon's sign-in
 link, its fields to enter again (focuses the first), or the screen its `reconnect_fix` names.

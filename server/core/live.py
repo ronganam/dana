@@ -46,7 +46,7 @@ import sqlite3
 from dataclasses import dataclass, replace
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
-from core import clock, notify, users
+from core import action_log, clock, notify, users
 from core.addons import registry
 from core.addons.addon import Addon, get_addon
 from core.db import get_db_connection
@@ -685,7 +685,7 @@ async def _call(user: User, kind: str, c: Current, *args: Any) -> Tuple[bool, An
     if hook is None:
         return False, None
     try:
-        with users.acting_as(user):
+        with users.acting_as(user), action_log.because("live", c.id, c.activity.title):
             return True, await asyncio.wait_for(hook.func(user, c, *args), timeout=HOOK_TIMEOUT)
     except asyncio.CancelledError:
         raise
