@@ -17,7 +17,7 @@ from core.text import untrusted
 from core.db import get_db_connection
 from core.users import User
 from addons.contacts import store as contacts
-from addons.people import activity, briefs, cadence, linking, person_tasks, store
+from addons.people import activity, briefs, cadence, linking, person_tasks, proposals, store
 from core.addons.helpers import ago
 from addons.people.values import initials, loads, parse_time, upcoming_birthday
 
@@ -38,8 +38,8 @@ def get_person(user: User, person_id: str, *, schedule_brief: bool = True) -> Op
         p["timeline"] = sorted(calls + msgs, key=lambda e: e["at"], reverse=True)[:60]
         p["tasks"] = person_tasks.tasks_for(conn, user, person_id)
         p["suggestions"] = activity.suggestions_for(conn, user, person_id)
-        sig = briefs.signature(conn, user, r)
-    p["brief_stale"] = bool(sig and sig != r["brief_signature"])
+        p["brief_stale"] = briefs.is_stale(conn, user, r)
+        p["proposals"] = proposals.list_proposals(user, person_id=person_id, status=None)
     if schedule_brief and p["brief_stale"]:
         briefs.schedule_briefs(user, [person_id])
     return p

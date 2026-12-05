@@ -8,7 +8,8 @@ Code: `addons/knowledge/`; the `/api/projects*`, `/api/sections*` and
 `addons/knowledge/api.py` and call into the package. Web panel, the addon's
 page (`web/`, registered with `Dana.panel`): `web/projects.js` +
 `web/projects-core.js` (pure, tested by `bin/test test_web_projects` against
-`tests/fixtures/projects_web.json`) + `web/projects.css`. Tests: `bin/test test_knowledge_users` (per user,
+`tests/fixtures/projects_web.json`) + `web/projects.css`. Tests: `bin/test test_project_keeper` (the keeper,
+links, keeping photos and receipts), `bin/test test_knowledge_users` (per user,
 sharing, media), `bin/test test_knowledge_sections` (sections, decisions,
 columns, files, budget, the tools, search, `save_whatsapp_file`, the web fixture),
 `bin/test test_db` (the addon's migrations), `bin/test test_addons`.
@@ -21,7 +22,10 @@ columns, files, budget, the tools, search, `save_whatsapp_file`, the web fixture
 | `sections.py` | sections of a project: `list_sections`, `get_section`, `find_section` (id or title), `create_section`, `update_section` (renaming a column renames that field in the section's entries), `delete_section` (its entries become loose, or go with it) |
 | `files.py` | files on entries (`paths.KNOWLEDGE_FILES_DIR`, table `entry_files`, up to 60 MB each): `add_file` (a file Dana can read, `llm.readable`: audio, a PDF, a photo, text, is read in the background as the owner with `llm.read_file`, purpose `knowledge_file`, into `transcript`), `fill_texts` (reads the files of an entry that have no text yet, waiting up to 90 s), `files_of`, `file_path`, `update_file`, `delete_file`, `forget_entries` (rows and disk files when entries go) |
 | `media.py` | link processing: yt-dlp download, transcript (`llm.transcribe`), summary + tags (`llm.complete_json`, purpose `media_summary`), stored on the entry; `file_for` (the `/media/` files) |
-| `tools.py` | the 14 agent tools (`create_project`, `list_projects`, `list_project_entries`, `get_knowledge_item`, `save_knowledge_item`, `search_knowledge`, `update_project`, `delete_project`, `update_knowledge_item` (`project` moves the entry), `delete_knowledge_item`, `update_entry_file` (rename / note; `remove` asks first: the file leaves the disk, no undo), `create_section`, `update_section` (`columns` merge by key, else name; `"remove": true` drops one), `delete_section` (`confirm`, an Approve card naming it)) and their undos; `record_file_added` registers the undo of a file a tool attached |
+| `keeper.py` | the project keeper: `overview` (calls, people, amounts, decisions, tasks, payments, budget, proposals), `entry_updates_for_call` / `compile_from_calls` (proposals from calls), `apply_entry_update` (accepting one, with an Undo), `amount_in` |
+| `links.py` | the user's outside items (a money `transaction`) linked to projects and entries: `item`, `link`, `unlink`, `links_of`, `project_links` (table `knowledge_links`, `migrations/m0003_links.py`) |
+| `keep.py` | keeping things: `keep_image` (a chat photo on an entry or a new note), `chat_images` (the photos of the current conversation), `keep_receipt` (a receipt / warranty entry linked to a transaction), `receipts_project` |
+| `tools.py` | the agent tools: the 14 below plus `get_project_overview`, `update_project_from_calls`, `link_transaction_to_project` and `keep_receipt` (both need `money`), `keep_chat_images`; the 14 (`create_project`, `list_projects`, `list_project_entries`, `get_knowledge_item`, `save_knowledge_item`, `search_knowledge`, `update_project`, `delete_project`, `update_knowledge_item` (`project` moves the entry), `delete_knowledge_item`, `update_entry_file` (rename / note; `remove` asks first: the file leaves the disk, no undo), `create_section`, `update_section` (`columns` merge by key, else name; `"remove": true` drops one), `delete_section` (`confirm`, an Approve card naming it)) and their undos; `record_file_added` registers the undo of a file a tool attached |
 
 ## Sections, decisions and files
 
@@ -74,6 +78,94 @@ columns, files, budget, the tools, search, `save_whatsapp_file`, the web fixture
   when a price or decision changed under a written summary, asks to refresh
   it. A quote or contract beats a chat about it: the guide has Dana read the
   newest one before writing its figures.
+
+## The project keeper (`keeper.py`)
+
+A project gathers what happened around it outside knowledge, for the viewer
+only (a project shared with someone shows them their own calls and payments):
+
+- **Calls**: the viewer's analysed calls the call analysis tagged with the
+  project (`phone_calls.project_id`, set by the phone addon's analysis from
+  the active projects in its prompt), newest first, with their date, who
+  (their person's name, else the caller), summary and money facts; **people**:
+  who those calls were with and how many; **amounts**: every money fact, with
+  the amount read from it where a number is written with a currency
+  (`amount_in`: "45,000 ₪", "38k ₪", "$1.5k"; "200 guests" is none).
+- **Decisions**: the options chosen and rejected, with their price column;
+  **tasks**: the project's tasks the viewer can see; **payments**: the
+  viewer's transactions linked to it (Links, below).
+- **Budget**: `budget`, `committed` (chosen options' prices), `paid` (linked
+  spending), `remaining` (budget − paid) and `left_to_pay` (committed − paid).
+
+`GET /api/projects/{id}/keeper` → `{calls, people, amounts, decisions, tasks,
+payments, budget, proposals}` (`tests/fixtures/project_keeper_web.json`); 404
+for a project the caller cannot see. The web panel draws it as "From calls"
+on the project page (paid line, proposals with Apply, people, calls).
+
+**Proposals from calls** are suggestions of kind `entry_update` in the phone
+addon's `call_suggestions`, worked out without a model from the call's
+contact, number, participants, money facts and summary against the project's
+options sections: an option the call names (by title, or by its phone
+column's number) gets `set_field` proposals for a phone number it lacks and a
+price that differs from its price column, and an `append_note` with what was
+agreed (the call's date, title and summary, once); a caller none of the
+options is becomes a `new_option` in the only options section (or the one the
+call's title, summary or roles name), its phone and price filled. Payload:
+`{title, change, project_id, project_title, entry_id?, entry_title,
+section_id, section_title, field?, value?, old?, fields?, text?, evidence,
+call_id, confidence, description, action_label}`. Two ways in, one compiler:
+
+- a **fresh call**: the phone addon asks `@addon.provide("call_suggestions")`
+  of every addon while it turns a new analysis into suggestions (not for a
+  backlog recording); knowledge answers with these (confidence 0.8: loud on Now);
+- **`update_project_from_calls(project)`** (tool) / `POST
+  /api/projects/{id}/compile` → `{calls, new, proposals}`: every call of the
+  project at once, oldest first, stored as quiet suggestions (confidence 0.3);
+  a proposal made before (pending, accepted or dismissed: same call, change,
+  entry / section and field; a new option once per name) is not made again,
+  so it never needs retrying call by call.
+
+Accepting one (`POST /api/suggestions/{id}/accept`, the Now card's Apply, the
+`accept_call_suggestion` tool, the project page) goes to
+`@addon.provide("suggestion_kind:entry_update")` → `apply_entry_update`: the
+entry is changed (or created in its section) by the accepting user while they
+can still write the project, with an Undo that restores (or deletes) it while
+it is unchanged; the Now card's and the tool's Undo also put the suggestion
+back to pending. Dismissed ones stay in the suggestions' history.
+
+## Links (`links.py`)
+
+`knowledge_links` (`m0003_links`) links one of the user's outside items to a
+project and / or an entry: today a money `transaction` (role `payment`: it
+counts toward the project's `paid`; role `receipt`: the entry is its
+receipt). A link is its user's (the item's owner) and only they see it; it
+can only point at a project or entry they can see and change (else 404 /
+403 `read_only`); linking needs the `money` addon (403 `not_connected`).
+`GET /api/knowledge/links?ref_type=transaction&ref_id=` → `{links: [{id,
+ref_type, ref_id, project_id, entry_id, role, created_at, project_title,
+project_icon, entry_title}]}` (what the money detail shows),
+`POST /api/knowledge/links {ref_type, ref_id, project_id?, entry_id?, role?}`
+→ `{link, undo_id, already}` (201; 200 when it was there),
+`DELETE /api/knowledge/links/{id}`. Tool: `link_transaction_to_project`.
+
+## Keep this (`keep.py`)
+
+- **A photo sent in chat** (`/api/images/<name>`, the sender's own: core/images.py)
+  is kept as a file on an entry: an existing one, or a new note in a project
+  (in a section when given), with an Undo. `POST /api/knowledge/keep {image,
+  project_id?, entry_id?, section_id?, title?, note?}` → `{entry_id, file,
+  undo_id, created}` (the web chat's **Keep** button under a photo: a menu of
+  the user's active projects); the `keep_chat_images` tool keeps the newest
+  photo(s) the user sent in the conversation it runs in (read from that
+  session's history).
+- **A receipt or warranty** for a purchase: `keep_receipt` (tool) / `POST
+  /api/knowledge/receipts` (JSON or multipart: `transaction_id`,
+  `project_id?`, `warranty_until?`, `note?`, `image?` a chat photo, `file?`)
+  → `{entry_id, link, file, undo_id}`: a `record` entry "Receipt · <merchant>"
+  with Amount, Date, Merchant and Warranty until, tagged `receipt`, in the
+  project given or the user's own "Receipts" project (made on first use),
+  linked to the transaction (role `receipt`); the Undo deletes the entry with
+  its file and link.
 
 ## The web panel
 

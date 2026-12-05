@@ -1,6 +1,8 @@
 """The people addon's background work and composer hooks (docs/people.md):
 
 - every ``PEOPLE_BRIEF_INTERVAL_SECONDS`` (600): refresh people briefs;
+- daily at 05:10: proposals to fill people in from their calls (``proposals.refresh``);
+- the Now card asking about one proposal a day, and pending proposals in the weekly review;
 - context chat for ``person``;
 - global search over the user's people;
 - morning briefing (birthdays, reach out) and weekly review (drifting people + ``reach_out``);
@@ -12,10 +14,11 @@ import logging
 import re
 from typing import Any, Dict, List, Optional, Sequence
 
-from core.addons import BriefingContext, ContextRequest, Hit, Section, helpers, store
+from core import cards
+from core.addons import BriefingContext, Card, ContextRequest, Hit, NowContext, Section, helpers, store
 from core.db import get_db_connection
 from core.users import User
-from addons.people import briefs, cadence, detail, store as people_store
+from addons.people import briefs, cadence, detail, proposals, store as people_store
 from addons.people.addon import addon
 from addons.people.values import BRIEF_INTERVAL, norm_name, norm_phone
 
@@ -25,6 +28,50 @@ logger = logging.getLogger(__name__)
 @addon.job(every=datetime.timedelta(seconds=BRIEF_INTERVAL), delay=30)
 async def refresh_briefs(user: User) -> int:
     return await briefs.refresh_briefs(user)
+
+
+@addon.job(daily="05:10")
+async def refresh_proposals(user: User) -> int:
+    return proposals.refresh(user)
+
+
+@addon.now_cards(order=70)
+def proposal_card(user: User, ctx: NowContext) -> List[Card]:
+    key, today = proposals.today_key()
+    if key in ctx.hidden:
+        return []
+    p = proposals.card_proposal(user, today)
+    if not p:
+        return []
+    return [Card(id=key, kind="person_proposal", source="People · from your calls", title=proposals.card_title(p),
+                 why=p["reason"], primary=cards.action("accept", "Save", {"proposal_id": p["id"]}),
+                 secondary=[cards.action("dismiss", "Not right", {"proposal_id": p["id"]}),
+                            cards.action("later", "Not today")],
+                 schedulable=False, ref={"type": "person", "id": p["person_id"]},
+                 blocks=[{"type": "facts", "label": p["field"].capitalize(), "items": [p["value"]]}],
+                 extra={"proposal": p})]
+
+
+@addon.now_action(proposals.CARD_PREFIX)
+async def act_proposal_card(user: User, ref: str, action: str, args: Dict[str, Any],
+                            now: datetime.datetime) -> Dict[str, Any]:
+    item_id = f"{proposals.CARD_PREFIX}:{ref}"
+    if action == "later":
+        until = (now + datetime.timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        return cards.result("Not today", cards.hide_with_undo(user, item_id, until, "Not today"))
+    pid = str(args.get("proposal_id") or "")
+    try:
+        if action == "accept":
+            out = proposals.accept(user, pid, args.get("value"))
+            return cards.result(f"Saved to {out['person']['name']}", out["undo_id"], proposal=out["proposal"])
+        if action == "dismiss":
+            out = proposals.dismiss(user, pid)
+            return cards.result("Dismissed · it stays on their page", out["undo_id"], proposal=out["proposal"])
+    except LookupError as e:
+        raise cards.ActError(str(e), 404)
+    except ValueError as e:
+        raise cards.ActError(str(e))
+    raise cards.ActError(f"'{action}' isn't an action for a proposal")
 
 
 @addon.context_card("person")
@@ -89,7 +136,23 @@ def review_people(user: User, ctx: BriefingContext) -> Section:
                                     f"usually every ~{st['typical_gap_days']} days", p.get("relation") or ""]})
     except Exception as e:
         logger.debug(f"Review people failed: {e}")
+    try:
+        for p in proposals.list_proposals(user)[:5]:
+            items.append({"ref": p["id"], "type": "person_proposal", "title": proposals.card_title(p),
+                          "why": "proposal", "facts": [p["reason"], f"{p['field']}: {p['value']}"]})
+    except Exception as e:
+        logger.debug(f"Review people proposals failed: {e}")
     return Section(items=items)
+
+
+@addon.review_action("person_proposal", ("accept", "dismiss"), primary=False)
+async def apply_review_proposal(user: User, item: Dict[str, Any], action: str, decision: Dict[str, Any],
+                                today: datetime.date) -> str:
+    if action == "accept":
+        out = proposals.accept(user, item["ref"])
+        return f"saved to {out['person']['name']}"
+    proposals.dismiss(user, item["ref"])
+    return "dismissed"
 
 
 @addon.review_action("person", ("reach_out", "keep"), primary=False)

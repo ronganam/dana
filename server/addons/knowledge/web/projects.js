@@ -2,6 +2,9 @@
  * projects-core.js (loaded first, Dana.panel `scripts`).
  *
  *   GET    /api/projects                         the list (with date, budget, decisions made, committed)
+ *   GET    /api/projects/{id}/keeper             from calls and payments (calls, people, amounts, paid, proposals)
+ *   POST   /api/projects/{id}/compile            read the project's calls again → proposals
+ *   POST   /api/suggestions/{id}/accept|dismiss  apply / dismiss a proposal (entry_update)
  *   GET    /api/projects/{id}/items              {project, sections, entries (+ files), tasks}
  *   POST   /api/projects · PUT|DELETE /api/projects/{id}        (change / delete: the owner)
  *   POST   /api/projects/{id}/sections · PUT|DELETE /api/sections/{id}
@@ -113,7 +116,17 @@
       S.data = r.body;
       C.setCurrency(S.data.project?.currency);
       if (S.sectionId && !section()) S.sectionId = null;
+      loadKeeper(S.projectId, seq);
     } else { S.data = null; S.projectId = null; }
+  }
+
+  // What the project gathered from calls and payments (GET /api/projects/{id}/keeper), drawn when it arrives.
+  async function loadKeeper(id, seq) {
+    const r = await api("GET", `/api/projects/${encodeURIComponent(id)}/keeper`);
+    if (seq !== loadSeq || S.projectId !== id) return;
+    S.keeper = r.status === 200 ? r.body : null;
+    if (!S.sectionId) renderMain();
+    icons();
   }
 
   async function refresh({ list = true } = {}) {
@@ -124,6 +137,7 @@
 
   async function openProject(id) {
     S.projectId = id; S.sectionId = null; S.sheet = null; S.summaryEdit = null; S.summaryOpen = false;
+    S.keeper = null; S.keeperAll = false;
     store.set("dana_project", id || "");
     S.data = null;
     render();
@@ -258,7 +272,7 @@
       ? `<button class="prj-card dn-row prj-card-add" data-act="new-section" data-kind="${kind}"><i data-lucide="plus"></i><span>${label}</span></button>` : "";
 
     return `<div class="prj-wrap" dir="${projectDir()}">
-      ${hero}${budgetCard}
+      ${hero}${budgetCard}${keeperHtml()}
       <div class="prj-h2"><h2>${t("Decisions", "החלטות")}</h2>${decisions.length ? `<span>${decidedText}</span>` : ""}</div>
       <div class="prj-grid">${decisionCards}${addCard("options", t("Add a decision", "החלטה חדשה"))}</div>
       ${notes.length || canEdit() ? `<div class="prj-h2"><h2>${t("Notes", "הערות")}</h2></div><div class="prj-grid">${noteCards}${addCard("notes", t("Add notes", "הערות חדשות"))}</div>` : ""}
@@ -266,6 +280,51 @@
       ${tasks.length ? `<div class="prj-h2"><h2>${t("Tasks", "משימות")}</h2><span>${tasks.length}</span></div><div class="prj-items">${tasks.map((t) =>
         `<div class="prj-item dn-row prj-task ${t.status === "done" ? "done" : ""}"><i data-lucide="${t.status === "done" ? "circle-check" : "circle"}"></i><span dir="auto">${esc(t.title)}</span></div>`).join("")}</div>` : ""}
     </div>`;
+  }
+
+  // From calls and payments: proposals (Apply; Dismiss in the menu), paid vs budget, the calls, who, amounts quoted.
+  function keeperHtml() {
+    const k = S.keeper;
+    if (!k || (!k.calls.length && !k.payments.length && !k.proposals.length)) return "";
+    const b = k.budget || {};
+    const paid = k.payments.length ? `<div class="prj-keep-paid">${t("Paid", "שולם")} <strong class="prj-num">${C.money(b.paid)}</strong>${
+      b.remaining != null ? ` · ${t("remaining", "נשאר")} <strong class="prj-num">${C.money(b.remaining)}</strong>` : ""}${
+      b.left_to_pay ? ` · ${t("left to pay on chosen", "נותר לשלם על מה שנבחר")} ${C.money(b.left_to_pay)}` : ""}</div>` : "";
+    const props = k.proposals.map((x) => `<div class="prj-item dn-row prj-keep-prop" data-sug="${esc(x.id)}">
+        <i data-lucide="${x.change === "new_option" ? "circle-plus" : "pencil-line"}"></i>
+        <span class="prj-item-text"><span class="prj-item-title" dir="auto">${esc(x.title)}</span>${x.evidence ? `<span class="prj-item-sub" dir="auto">${esc(C.preview(x.evidence, 110))}</span>` : ""}</span>
+        ${canEdit() ? `<button class="prj-linkbtn" data-act="keep-apply" data-id="${esc(x.id)}">${t("Apply", "החל")}</button>
+        <button class="icon-btn" data-act="keep-more" data-id="${esc(x.id)}" title="${t("More", "עוד")}"><i data-lucide="more-horizontal"></i></button>` : ""}
+      </div>`).join("");
+    const calls = k.calls.slice(0, S.keeperAll ? 200 : 5).map((c) => `<div class="prj-item dn-row prj-keep-call">
+        <i data-lucide="phone"></i>
+        <span class="prj-item-text"><span class="prj-item-title" dir="auto">${esc(c.contact || "")} · ${esc(c.title)}</span>
+          <span class="prj-item-sub" dir="auto">${esc(String(c.at || "").slice(0, 10))}${c.amounts.length ? " · " + esc(c.amounts.join(" · ")) : ""}</span></span>
+      </div>`).join("");
+    const more = k.calls.length > 5 && !S.keeperAll ? `<button class="prj-linkbtn" data-act="keep-all">${t(`All ${k.calls.length} calls`, `כל ${k.calls.length} השיחות`)}</button>` : "";
+    const people = k.people.length ? `<div class="prj-keep-people" dir="auto">${k.people.slice(0, 12).map((x) => `${esc(x.name)} (${x.calls})`).join(" · ")}</div>` : "";
+    return `<div class="prj-h2"><h2>${t("From calls", "משיחות")}</h2><span>${k.calls.length}</span>
+        ${canEdit() && k.calls.length ? `<button class="prj-linkbtn" data-act="keep-compile">${t("Read the calls again", "לקרוא שוב את השיחות")}</button>` : ""}</div>
+      ${paid}
+      ${props ? `<div class="prj-items prj-keep-props">${props}</div>` : ""}
+      ${people}
+      ${calls ? `<div class="prj-items">${calls}</div>${more}` : ""}`;
+  }
+
+  async function keeperAct(act, id, el) {
+    if (act === "keep-all") { S.keeperAll = true; renderMain(); icons(); return; }
+    if (act === "keep-more") {
+      window.Dana.menu(el, [{ label: t("Dismiss", "לא רלוונטי"), icon: "x", onSelect: () => keeperAct("keep-dismiss", id) }],
+                       { label: t("More", "עוד") });
+      return;
+    }
+    const url = act === "keep-compile" ? `/api/projects/${encodeURIComponent(S.projectId)}/compile`
+      : `/api/suggestions/${encodeURIComponent(id)}/${act === "keep-apply" ? "accept" : "dismiss"}`;
+    const r = await api("POST", url, {});
+    if (r.status >= 300) { toast(r.body?.error || t("Couldn't do that", "לא הצלחתי")); return; }
+    toast(act === "keep-compile" ? t(`${r.body.new} new proposal(s)`, `${r.body.new} הצעות חדשות`)
+      : act === "keep-apply" ? (r.body?.message || t("Updated", "עודכן")) : t("Dismissed", "נדחה"));
+    await refresh({ list: act === "keep-apply" });
   }
 
   function sectionCard(s) {
@@ -622,6 +681,8 @@
       case "project-home": openSection(null); return;
       case "open-project": await openProject(id); return;
       case "open-section": openSection(id); return;
+      case "keep-all": case "keep-more": case "keep-compile": case "keep-apply": case "keep-dismiss":
+        await keeperAct(act, id, el); return;
       case "open-entry": S.sheet = { type: "entry", id, edit: null }; renderSheet(); icons(); focusSheet(); return;
       case "close-sheet": closeSheet(); return;
       case "toggle-archived": S.showArchived = !S.showArchived; renderSide(); icons(); return;

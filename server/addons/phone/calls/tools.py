@@ -302,6 +302,8 @@ async def accept_call_suggestion(
         src = (f"notification {s['source_id']}" if s and s.get("source_type") == "notification"
                else f"call {s['call_id'] if s else ''}")
         return f"Created task (ID: {result['task_id']}) from the suggestion, linked to {src}."
+    if result.get("message"):  # another addon's kind (entry_update)
+        return f"{result['message']}."
     return f"Suggestion {result.get('status')}."
 
 

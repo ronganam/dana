@@ -269,8 +269,9 @@ def build_app() -> web.Application:
 # --- 1. Tool lists ----------------------------------------------------------------------------
 
 def admin_tools() -> list:
-    """Every tool of the addons the admin has (the env import's), in the fixed order."""
-    return [t.name for t in all_tools() if t.addon in store.connected_addons(ADMIN)]
+    """Every tool of the addons the admin has (the env import's) whose needs they have, in the fixed order."""
+    kinds = set(store.connected_addons(ADMIN))
+    return [t.name for t in all_tools() if t.addon in kinds and set(t.needs) <= kinds]
 
 
 async def test_tool_lists(client):

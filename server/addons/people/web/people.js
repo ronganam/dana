@@ -6,6 +6,7 @@
  *   POST   /api/people/{id}/merge {other_id}    · GET /api/people/merge-candidates
  *   POST   /api/people/{id}/brief               rewrite the AI brief now
  *   POST   /api/chat/context {kind: "person"}   "Ask Dana" about them
+ *   POST   /api/people/proposals/{id}/accept|dismiss|restore   proposals from calls (Save, Edit, Dismiss, Restore)
  * The people addon's page (Dana.panel, static/dana.js); opened with a person's id (api.open("people", id))
  * it shows that person.
  */
@@ -163,6 +164,36 @@
     }).join("");
   }
 
+  const FIELD_LABELS = { relation: "Relation", name: "Name", notes: "Note", birthday: "Birthday", email: "Email" };
+
+  // Proposals from calls: pending ones with Save (Edit / Dismiss in the menu); dismissed ones stay listed with Restore.
+  function proposalsHtml(list) {
+    const pending = list.filter((x) => x.status === "pending");
+    const dismissed = list.filter((x) => x.status === "dismissed");
+    if (!pending.length && !dismissed.length) return "";
+    const row = (x, act, label) => `<div class="ppl-prop${x.status === "dismissed" ? " dim" : ""}" data-prop="${esc(x.id)}">
+        <div class="ppl-prop-main"><span class="ppl-prop-field">${esc(FIELD_LABELS[x.field] || x.field)}</span>
+          <span class="ppl-prop-value"${rtl(x.value)}>${esc(x.value)}</span>
+          <span class="ppl-muted">${esc(x.reason)}</span></div>
+        <button class="ibx-link" data-prop-act="${act}">${label}</button>
+        ${x.status === "pending" ? `<button class="icon-btn" data-prop-more title="More"><i data-lucide="more-horizontal"></i></button>` : ""}
+      </div>`;
+    return `<section class="ppl-card"><div class="ppl-card-head"><span>From your calls</span></div>
+      ${pending.map((x) => row(x, "accept", "Save")).join("") || `<p class="ppl-muted">Nothing new to fill in.</p>`}
+      ${dismissed.length ? `<details class="ppl-props-dismissed"><summary>Dismissed (${dismissed.length})</summary>
+        ${dismissed.map((x) => row(x, "restore", "Restore")).join("")}</details>` : ""}
+    </section>`;
+  }
+
+  async function actProposal(id, action, value) {
+    try {
+      const body = action === "accept" && value !== undefined ? { value } : {};
+      await api(`/api/people/proposals/${id}/${action}`, { body });
+      toast(action === "accept" ? "Saved" : action === "dismiss" ? "Dismissed · listed below" : "Restored");
+      await Promise.all([open(S.openId), loadList()]);
+    } catch (e) { toast(e.message); }
+  }
+
   function renderDetail() {
     const p = S.person;
     if (!p) return;
@@ -200,6 +231,7 @@
           <button class="ibx-link" data-brief ${S.briefBusy ? "disabled" : ""}>${S.briefBusy ? "Writing…" : "Refresh"}</button></div>
         ${briefBody}
       </section>
+      ${proposalsHtml(p.proposals || [])}
       ${p.notes ? `<section class="ppl-card"><div class="ppl-card-head"><span>Notes</span></div><p class="ppl-notes"${rtl(p.notes)}>${esc(p.notes)}</p></section>` : ""}
       ${p.tasks.length || p.suggestions.length ? `<section class="ppl-card"><div class="ppl-card-head"><span>Open tasks</span></div>
         ${p.tasks.map((t) => `<div class="ppl-task"><i data-lucide="circle"></i><span${rtl(t.title)}>${esc(t.title)}</span>${t.due_date ? `<span class="ppl-muted">${esc(t.due_date)}</span>` : ""}</div>`).join("")}
@@ -352,6 +384,18 @@
       if (t.closest("[data-edit]")) { editModal(S.person); return; }
       if (t.closest("[data-ask]")) { ask(); return; }
       if (t.closest("[data-brief]")) { refreshBrief(); return; }
+      const pa = t.closest("[data-prop-act]");
+      if (pa) { actProposal(pa.closest("[data-prop]").dataset.prop, pa.dataset.propAct); return; }
+      const pm = t.closest("[data-prop-more]");
+      if (pm) {
+        const id = pm.closest("[data-prop]").dataset.prop;
+        const x = (S.person.proposals || []).find((y) => y.id === id);
+        window.Dana.menu(pm, [
+          { label: "Edit and save…", icon: "pencil", onSelect: () => { const v = prompt(FIELD_LABELS[x.field] || x.field, x.value); if (v !== null) actProposal(id, "accept", v); } },
+          { label: "Dismiss", icon: "x", onSelect: () => actProposal(id, "dismiss") },
+        ], { label: `More for ${x.value}` });
+        return;
+      }
       const c = t.closest("[data-call]");
       if (c) A.open("calls", c.dataset.call || null);
     });

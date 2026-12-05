@@ -8,6 +8,10 @@
     POST   /api/people/{id}/merge       {other_id}
     POST   /api/people/{id}/brief       → {updated, person}
     GET    /api/people/{id}/card        → {found, card}
+    GET    /api/people/proposals?status=pending|dismissed|accepted|all&person_id=  → {proposals}
+    POST   /api/people/proposals/{id}/accept   {value?}  → {proposal, person, undo_id}
+    POST   /api/people/proposals/{id}/dismiss            → {proposal, undo_id}
+    POST   /api/people/proposals/{id}/restore            → {proposal}
 
 Every route answers for the request's user, who must have ``people``
 connected (else 403 ``not_connected`` from the addon middleware);
@@ -24,7 +28,7 @@ from core import budget
 from core.auth import request_user
 from core.users import User
 from core.addons import store as connections
-from addons.people import cadence, detail, merge, store
+from addons.people import cadence, detail, merge, proposals, store
 from addons.people.briefs import refresh_brief
 from addons.people.values import ADDON
 
@@ -137,12 +141,40 @@ async def card_api(request: web.Request) -> web.Response:
     return web.json_response({"found": True, "card": c})
 
 
+async def list_proposals_api(request: web.Request) -> web.Response:
+    """GET /api/people/proposals?status=pending|dismissed|accepted|all&person_id="""
+    user = people_user(request)
+    status = request.query.get("status", "pending")
+    if status not in (*proposals.STATUSES, "all"):
+        return web.json_response({"error": "status must be pending, accepted, dismissed or all"}, status=400)
+    return web.json_response({"proposals": proposals.list_proposals(
+        user, person_id=request.query.get("person_id") or None, status=None if status == "all" else status)})
+
+
+async def act_proposal_api(request: web.Request) -> web.Response:
+    """POST /api/people/proposals/{id}/accept|dismiss|restore"""
+    user = people_user(request)
+    pid, action = request.match_info["id"], request.match_info["action"]
+    try:
+        if action == "accept":
+            return web.json_response(proposals.accept(user, pid, (await _json(request)).get("value")))
+        if action == "dismiss":
+            return web.json_response(proposals.dismiss(user, pid))
+        return web.json_response({"proposal": proposals.restore(user, pid)})
+    except LookupError as e:
+        return web.json_response({"error": str(e)}, status=404)
+    except ValueError as e:
+        return web.json_response({"error": str(e)}, status=400)
+
+
 def setup(app: web.Application) -> None:
     r = app.router
     r.add_get("/api/people", list_people_api)
     r.add_post("/api/people", create_person_api)
     r.add_get("/api/people/lookup", lookup_api)
     r.add_get("/api/people/merge-candidates", merge_candidates_api)
+    r.add_get("/api/people/proposals", list_proposals_api)
+    r.add_post("/api/people/proposals/{id}/{action:accept|dismiss|restore}", act_proposal_api)
     r.add_get("/api/people/{id}", get_person_api)
     r.add_put("/api/people/{id}", update_person_api)
     r.add_delete("/api/people/{id}", delete_person_api)
