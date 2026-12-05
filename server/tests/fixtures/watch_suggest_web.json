@@ -1,0 +1,79 @@
+{
+  "event": {
+    "event_type": "phone.notification.received",
+    "id": "order1",
+    "summary": "Parcel · Parcel Co"
+  },
+  "suggestions": [
+    {
+      "watch": {
+        "id": "e7466ff25bf8",
+        "title": "Order delivered",
+        "kind": "watch",
+        "status": "paused",
+        "request": "Tell me: order delivered",
+        "spec": {
+          "title": "Order delivered",
+          "kind": "watch",
+          "task_title": "",
+          "task_id": null,
+          "triggers": [
+            {
+              "id": "d",
+              "kind": "event",
+              "event_type": "phone.notification.received",
+              "where": [
+                {
+                  "field": "sender",
+                  "op": "eq",
+                  "value": "Parcel Co"
+                }
+              ],
+              "keywords": [
+                "delivered"
+              ]
+            }
+          ],
+          "repeat": "once",
+          "cooldown_minutes": 10,
+          "on_match": [
+            {
+              "type": "notify",
+              "text": "Your order arrived",
+              "urgency": "now",
+              "autonomy": "ask_first"
+            }
+          ],
+          "on_deadline": [],
+          "evidence_event_types": [],
+          "evidence_keywords": [],
+          "evidence_question": "",
+          "unsupported": "",
+          "window_start": "2026-12-05 13:18",
+          "window_end": "2026-12-12 13:18",
+          "suggestion": "bc0f62f01f",
+          "from_event": {
+            "event_type": "phone.notification.received",
+            "id": "order1"
+          }
+        },
+        "created_at": "2026-12-05T13:18:12+02:00",
+        "window": {
+          "start": "2026-12-05 13:18",
+          "end": "2026-12-12 13:18"
+        },
+        "fires_count": 0,
+        "last_fired_at": null,
+        "next_time": null,
+        "task_id": null,
+        "load": {}
+      },
+      "dry_run": {
+        "d": {
+          "matches": 1,
+          "per_day": 0.1
+        }
+      }
+    }
+  ]
+}

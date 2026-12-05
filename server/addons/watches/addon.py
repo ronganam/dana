@@ -20,6 +20,7 @@ addon = Addon(
            Need("addon", "money", "Bank and card transactions to watch for", optional=True)),
     touches=Touches(acts_outside=True, reads=("phone", "money", "tasks")),
     llm_jobs={"watch_compile": LlmJob("balanced", "Watch builder"),
+              "watch_suggest": LlmJob("balanced", "Watch this (follow-ups from an event)"),
               "watch_match": LlmJob("fast", "Watch checks", background=True),
               "watch_agent": LlmJob("balanced", "Watch actions", background=True)},
     web=(Page("watches", panel="watches.js", style="watches.css", nav=Nav("Watches", icon="radar", order=45)),),

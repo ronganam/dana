@@ -32,13 +32,17 @@ async def _json(request: web.Request) -> dict:
 # --- Briefing ----------------------------------------------------------------
 
 async def briefing_today_api(request: web.Request) -> web.Response:
-    """GET /api/briefing/today?generate=1 — the caller's briefing of today; with
-    generate=1 it's made now if missing (null for a user who gets none)."""
+    """GET /api/briefing/today?generate=1&edition=morning|evening — the caller's briefing of today (the
+    morning's by default); with generate=1 the morning's is made now if missing (null for a user who gets
+    none)."""
     user = request_user(request)
+    edition = request.query.get("edition") or briefing.MORNING
+    if edition not in briefing.EDITIONS:
+        return web.json_response({"error": "invalid", "field": "edition"}, status=400)
     if not briefing.available(user):
         return web.json_response({"briefing": None})
-    b = briefing.get_today(user)
-    if not b and request.query.get("generate") in ("1", "true"):
+    b = briefing.get_today(user, edition)
+    if not b and edition == briefing.MORNING and request.query.get("generate") in ("1", "true"):
         try:
             b = await briefing.ensure_today(user, trigger="app_open")
         except Exception as e:
@@ -55,6 +59,25 @@ async def briefing_generate_api(request: web.Request) -> web.Response:
     if d.get("deliver"):
         await briefing.deliver(b, user)
     return web.json_response({"briefing": b})
+
+
+async def briefing_settings_api(request: web.Request) -> web.Response:
+    """GET /api/briefing/settings — ``{evening: "HH:MM" | ""}`` (the evening edition's time; "" = off)."""
+    user = request_user(request)
+    briefing.require(user)
+    return web.json_response({"evening": briefing.evening_time(user)})
+
+
+async def briefing_settings_put_api(request: web.Request) -> web.Response:
+    """PUT /api/briefing/settings {evening: "HH:MM" | ""} — turn the evening edition on at a time, or off."""
+    user = request_user(request)
+    briefing.require(user)
+    d = await _json(request)
+    try:
+        value = briefing.set_evening_time(user, str(d.get("evening") or ""))
+    except ValueError:
+        return web.json_response({"error": "invalid", "field": "evening"}, status=400)
+    return web.json_response({"evening": value})
 
 
 # --- Weekly review -----------------------------------------------------------
@@ -108,6 +131,8 @@ def setup(app: web.Application) -> None:
     r = app.router
     r.add_get("/api/briefing/today", briefing_today_api)
     r.add_post("/api/briefing/generate", briefing_generate_api)
+    r.add_get("/api/briefing/settings", briefing_settings_api)
+    r.add_put("/api/briefing/settings", briefing_settings_put_api)
     r.add_get("/api/review/latest", review_latest_api)
     r.add_post("/api/review/generate", review_generate_api)
     r.add_get("/api/review/{id}", review_get_api)

@@ -248,7 +248,7 @@ async def act_money_target(user: User, ref: str, action: str, args: Dict[str, An
     return await _hide_saving_card(user, key, f"money_target:{ref}", action, args, now)
 
 
-# --- Weekly review & providers --------------------------------------------------------------
+# --- Briefing, weekly review & providers ----------------------------------------------------
 
 @addon.review("money")
 def review_money(user: User, ctx: BriefingContext) -> Optional[Section]:

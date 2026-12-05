@@ -278,3 +278,26 @@ def prune_trace(user: User, now: dt.datetime) -> int:
                 (user.id, r["watch_id"], user.id, r["watch_id"], TRACE_PER_WATCH)).rowcount
         conn.commit()
     return n
+
+
+def seen_events(user: User, event_type: str, since: dt.datetime) -> List[Dict[str, Any]]:
+    """The distinct events of ``event_type`` the trace kept for ``user`` since ``since`` (any watch's), oldest
+    first: ``{at, event_id, data}``; what dry runs see of a type that has no history of its own."""
+    with get_db_connection() as conn:
+        rows = conn.execute("SELECT at, event_id, data FROM watch_trace WHERE user_id = ? AND event_type = ? "
+                            "AND at >= ? AND outcome != 'unstored' ORDER BY id",
+                            (user.id, event_type, since.isoformat(timespec="seconds"))).fetchall()
+    out: List[Dict[str, Any]] = []
+    seen = set()
+    for r in rows:
+        key = r["event_id"] or f"{r['at']}|{r['data']}"
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            data = json.loads(r["data"] or "{}")
+        except ValueError:
+            continue
+        if isinstance(data, dict) and data:
+            out.append({"at": r["at"], "event_id": r["event_id"], "data": data})
+    return out

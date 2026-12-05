@@ -104,7 +104,12 @@ private val FIELD_WORDS = mapOf(
     "sender" to "From", "from" to "From", "conversation" to "In", "counterparty" to "With", "person" to "With",
     "amount" to "Amount", "text" to "Text", "title" to "Title", "subject" to "Subject", "zone" to "At",
     "account" to "Account", "category" to "Category", "direction" to "Direction", "app" to "App",
-    "is_group" to "Group", "duration_s" to "Seconds", "flow" to "Flow", "status" to "Status",
+    "is_group" to "Group", "chat_kind" to "Chat", "duration_s" to "Seconds", "flow" to "Flow", "status" to "Status",
+)
+
+// What kind of chat a message came from (chat_kind: WhatsApp's four, a phone notification's person | group).
+private val CHAT_KIND_WORDS = mapOf(
+    "person" to "A private chat", "group" to "In a group", "channel" to "A channel", "broadcast" to "A status update",
 )
 
 /** A field's name for people ("sender" → "From"). */
@@ -116,6 +121,7 @@ internal fun conditionWords(c: WatchCondition): String {
     val v = c.value.orEmpty()
     val q = "“$v”"
     val yes = v.lowercase().takeIf { (c.op == "eq" || c.op == "ne") && (it == "true" || it == "false") }?.let { (it == "true") == (c.op == "eq") }
+    if (c.field == "chat_kind" && c.op == "eq") return CHAT_KIND_WORDS[v] ?: "Chat: $q"
     if (yes != null) return when (c.field) {
         "is_group" -> if (yes) "In a group" else "Not a group"
         else -> if (yes) f else "Not ${f.lowercase()}"

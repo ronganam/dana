@@ -214,7 +214,25 @@ def briefing_suggestions(user: User, ctx: BriefingContext) -> Section:
     return Section(data, points=pts)
 
 
-@addon.review("phone")
+@addon.briefing("calls", rank=42)
+def briefing_calls(user: User, ctx: BriefingContext) -> Optional[Section]:
+    """Dates heard in calls that fall today: their suggested tasks due and events starting today."""
+    with get_db_connection() as conn:
+        rows = conn.execute("SELECT kind, payload, status FROM call_suggestions WHERE user_id = ? AND source_type = 'call' "
+                            "AND status IN ('pending', 'accepted') AND kind IN ('task', 'event')",
+                            (user.id,)).fetchall()
+    today = []
+    for r in rows:
+        p = cards.loads(r["payload"], {})
+        when = str(p.get("due_date") if r["kind"] == "task" else p.get("start") or "")[:10]
+        if when == ctx.today and p.get("title"):
+            today.append({"title": p["title"], "kind": r["kind"], "pending": r["status"] == "pending"})
+    if not today:
+        return None
+    return Section({"today": today[:5]}, points=[f"From a call: {t['title']} (today)" for t in today[:2]])
+
+
+@addon.review("phone", title="Old suggestions")
 def review_suggestions(user: User, ctx: BriefingContext) -> Section:
     vis, vis_args = phone_suggestions.visible_sql(user)
     with get_db_connection() as conn:

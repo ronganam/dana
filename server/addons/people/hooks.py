@@ -125,7 +125,7 @@ def briefing_people(user: User, ctx: BriefingContext) -> Section:
     return Section({"birthdays": bdays, "reach_out": reach}, points=points)
 
 
-@addon.review("people")
+@addon.review("people", title="People to reach out to")
 def review_people(user: User, ctx: BriefingContext) -> Section:
     items: List[Dict[str, Any]] = []
     try:

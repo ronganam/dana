@@ -253,7 +253,12 @@ class EventType:
     text before `` (`` is the value), e.g. the user's entity ids: shown to the
     model that writes watches, and a field listed there is a closed set (an
     ``eq`` / ``in`` condition naming another value is refused); sync, cheap
-    (no network), scoped to the user. None: none known."""
+    (no network), scoped to the user. None: none known. ``lookup``:
+    ``lookup(user, id)`` gives the data of this user's one event with that id
+    (the id field the event carries: a notification's, a call's, a
+    transaction's), as emitted, or None when it is not theirs or gone ("Watch
+    this" builds follow-up watches from it); sync, one query. None: events of
+    this type cannot be looked up."""
     name: str
     about: str
     fields: Dict[str, str]
@@ -261,6 +266,8 @@ class EventType:
     history: Optional[Callable[[Any, datetime.datetime], Iterable[PastEvent]]] = None
     # values(user: core.users.User) -> {field: [known value, ...]}.
     values: Optional[Callable[[Any], Dict[str, List[str]]]] = None
+    # lookup(user: core.users.User, event id) -> the event's data, or None.
+    lookup: Optional[Callable[[Any, str], Optional[Dict[str, Any]]]] = None
 
     def __post_init__(self) -> None:
         owner = f"EventType({self.name!r})"
@@ -274,6 +281,8 @@ class EventType:
             raise ValueError(f"{owner}: history must be a function of (user, since)")
         if self.values is not None and not callable(self.values):
             raise ValueError(f"{owner}: values must be a function of (user)")
+        if self.lookup is not None and not callable(self.lookup):
+            raise ValueError(f"{owner}: lookup must be a function of (user, event id)")
 
     def to_json(self) -> Dict[str, Any]:
         return {"name": self.name, "about": self.about, "fields": dict(self.fields)}
@@ -446,8 +455,11 @@ class DemoContext:
 
 @dataclass(frozen=True)
 class BriefingContext:
-    """What ``@addon.briefing`` and ``@addon.review`` get besides the user: the moment."""
+    """What ``@addon.briefing`` and ``@addon.review`` get besides the user: the moment the section speaks for
+    and the briefing's ``edition``: ``morning`` (``now`` is the moment it is made), or ``evening`` (made the
+    evening before: ``now`` is the next morning, so "today" is tomorrow)."""
     now: datetime.datetime
+    edition: str = "morning"
 
     @property
     def today(self) -> str:

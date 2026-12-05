@@ -63,6 +63,14 @@
 
   let $ = {};
   let A = null;          // the page's Dana api (static/dana.js)
+
+  // "Watch this" (the watches add-on, docs/watches.md): opens its page with the event; the email apps mirror EMAIL_APPS
+  // in addons/phone/event_types.py (their notifications are phone.email.received events).
+  const EMAIL_PACKAGES = new Set(["com.google.android.gm", "com.microsoft.office.outlook"]);
+  const canWatch = () => Boolean(A && A.me && (A.me.addons || []).includes("watches"));
+  const watchThis = (n) => A.open("watches", { watch_this: {
+    event_type: EMAIL_PACKAGES.has(n.package) ? "phone.email.received" : "phone.notification.received",
+    id: n.id, label: n.title || n.text || "" } });
   let pollTimer = null;
   let searchTimer = null;
   let toastTimer = null;
@@ -529,6 +537,7 @@
         ${avatar(n.package, appName(n), `<span class="emo">${esc(n.category_emoji || "")}</span>`, "lg")}
         <div class="who"><div class="app">${esc(appName(n))}</div><div class="sub" dir="auto">${esc([who(n), when(n.posted_at)].filter(Boolean).join(" · "))}</div></div>
         <button class="btn-secondary" data-act="ask"><i data-lucide="sparkles"></i>Ask Dana</button>
+        ${canWatch() ? `<button class="btn-secondary" data-act="watch"><i data-lucide="eye"></i>Watch this</button>` : ""}
       </div>
       <div class="ibx-tags">${tags.join("")}</div>
       ${n.title ? `<h2 dir="auto">${esc(n.title)}</h2>` : ""}
@@ -921,6 +930,7 @@
     if (act === "unsnooze") return snooze([n.id], { clear: true });
     if (act === "snooze") return snoozeMenu(b, [n.id]);
     if (act === "ask") return askDana("notification", n.id);
+    if (act === "watch") return watchThis(n);
     if (act === "rule") return setRule(n.package, b.dataset.rule);
     if (act === "phone") return phoneAction(n, b.dataset.action);
   }

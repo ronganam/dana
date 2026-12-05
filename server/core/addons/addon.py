@@ -681,14 +681,19 @@ class Addon:
             opts["default"] = default
         return self._hook("briefing", key, **opts)
 
-    def review(self, key: str) -> Callable[[F], F]:
+    def review(self, key: str, *, title: str = "", max_items: int = 8) -> Callable[[F], F]:
         """``def f(user, ctx: BriefingContext) -> Section | None``: this addon's
         section of the weekly review (``key`` unique across addons): its
-        ``items`` are the decisions, acted on by its ``@addon.review_action``,
-        its ``data`` joins the review's facts."""
+        ``items`` are the decisions, acted on by its ``@addon.review_action``
+        (every item can also be snoozed, which core keeps), its ``data`` joins
+        the review's facts. ``title``: the section's heading (default: the key);
+        ``max_items``: at most this many of its items in one review, in the
+        order given (the rest are counted as ``more``)."""
         if not key:
             raise ValueError(f"{self.name}: @addon.review needs a section key")
-        return self._hook("review", key)
+        if max_items < 1:
+            raise ValueError(f"{self.name}: @addon.review max_items must be at least 1")
+        return self._hook("review", key, title=title, max_items=max_items)
 
     def review_action(self, item_type: str, actions: Sequence[str], *, primary: bool = True) -> Callable[[F], F]:
         """``async def f(user, item, action, decision, today) -> str``: applying

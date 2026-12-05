@@ -110,6 +110,13 @@ def history(user: User, since: datetime.datetime) -> List[PastEvent]:
     return out
 
 
+def lookup(user: User, transaction_id: str) -> Optional[Dict[str, Any]]:
+    """The data of ``user``'s transaction ``transaction_id`` (None: not theirs)."""
+    with store.db() as conn:
+        row = conn.execute(_SELECT + "AND t.id = ?", (user.id, transaction_id)).fetchone()
+    return transaction_data(row) if row else None
+
+
 def emit_once(user: User, key: str, event: str, data: Dict[str, Any]) -> bool:
     """Emit ``event`` with ``data`` for ``user`` unless ``key`` was emitted before (kept in ``money_events``,
     its history); False when it was."""
@@ -163,7 +170,7 @@ MONEY_EVENTS = (
                "account": "the account's name",
                "account_kind": "bank | card",
                "status": "provisional (from a notification) | pending | completed"},
-              history=history),
+              history=history, lookup=lookup),
     EventType("money.forecast.low", "The bank balance forecast goes below the low-balance line within the next "
               "two weeks (checked during the day; once per day it is expected).",
               {"date": "the day it is expected low (YYYY-MM-DD)", "days": "days from today",
