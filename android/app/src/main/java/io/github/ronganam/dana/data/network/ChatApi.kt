@@ -189,7 +189,9 @@ private data class MessageBody(
     val model: String? = null,
     val device: String? = null,
     val screen: ScreenBody? = null,
-    val deviceScreen: JsonObject? = null
+    val deviceScreen: JsonObject? = null,
+    val input: String? = null,
+    val surface: String? = null
 )
 
 @Serializable
@@ -217,7 +219,9 @@ class ChatApi(private val http: ApiClient) {
      * Send a message and follow its run. [device] stamps it in the shared
      * thread (`phone`, `watch`, `tablet`, `tv`); [screen] is what is open while
      * asking (that turn only); [deviceScreen] is the app under the
-     * power-button sheet when the owner included it.
+     * power-button sheet when the owner included it. [input] (`typed` |
+     * `spoken`) and [surface] (`watch`, …) say how and where it was said
+     * (server `docs/agent-actions.md`, "Input and surface").
      */
     suspend fun send(
         message: String,
@@ -226,11 +230,13 @@ class ChatApi(private val http: ApiClient) {
         onEvent: (RunEvent) -> Unit,
         device: String? = null,
         screen: ScreenRef? = null,
-        deviceScreen: DeviceScreen? = null
+        deviceScreen: DeviceScreen? = null,
+        input: String? = null,
+        surface: String? = null
     ) {
         val body = MessageBody(
             message, sessionId, model?.ifEmpty { null }, device?.ifEmpty { null },
-            screen?.let { ScreenBody(it.kind, it.id) }, deviceScreen?.toJson()
+            screen?.let { ScreenBody(it.kind, it.id) }, deviceScreen?.toJson(), input, surface
         )
         follow(http.request("/api/assistant/message") { post(jsonBody(MessageBody.serializer(), body)) }, onEvent)
     }
@@ -318,11 +324,15 @@ class ChatApi(private val http: ApiClient) {
 
     suspend fun deleteSession(sessionId: String): Boolean = http.send(http.request("/api/sessions/$sessionId") { delete() })
 
-    /** The voice socket's request: PCM goes up it, the run's events come down (`/api/assistant/voice_stream`). */
-    fun voiceRequest(serverUrl: String, apiToken: String, sessionId: String, model: String?, device: String?): Request {
+    /**
+     * The voice socket's request: PCM goes up it, the run's events come down
+     * (`/api/assistant/voice_stream`, always `input: spoken`); [surface] says where it was said.
+     */
+    fun voiceRequest(serverUrl: String, apiToken: String, sessionId: String, model: String?, device: String?, surface: String? = null): Request {
         val m = model?.let { "&model=" + enc(it) }.orEmpty()
         val d = device?.let { "&device=$it" }.orEmpty()
-        val url = serverUrl.replaceFirst("http", "ws") + "/api/assistant/voice_stream?session_id=$sessionId$m$d"
+        val s = surface?.let { "&surface=" + enc(it) }.orEmpty()
+        val url = serverUrl.replaceFirst("http", "ws") + "/api/assistant/voice_stream?session_id=$sessionId$m$d$s"
         return Request.Builder().url(url).bearerAuth(apiToken).build()
     }
 

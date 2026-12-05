@@ -89,6 +89,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="dana" android:host="pair" />
             </intent-filter>
+            <!-- The watch's "Open on phone": dana://thread (the shared thread) or dana://thread/<session id> -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="dana" android:host="thread" />
+            </intent-filter>
         </activity>
 
         <!-- Urgent phone notifications → full-screen alert (direct push) -->

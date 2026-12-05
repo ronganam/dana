@@ -111,10 +111,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** From the Debrief / notifications: open a chat with something attached, or a call; a `dana://pair` link pairs. */
+    /** From the Debrief / notifications: open a chat with something attached, or a call; a `dana://pair` link pairs; `dana://thread` opens the thread. */
     private fun handleDeepLink(intent: Intent?) {
         intent ?: return
         val vm = ViewModelProvider(this)[MainViewModel::class.java]
+        if (intent.action == Intent.ACTION_VIEW && intent.data?.scheme == "dana" && intent.data?.host == "thread") {
+            // From the watch ("Open on phone"): dana://thread[/<session id>], the shared thread by default.
+            vm.showConversation(intent.data?.pathSegments?.firstOrNull()?.takeIf { it.isNotBlank() } ?: "main")
+            vm.navigateTo("chat")
+            intent.data = null
+            return
+        }
         if (intent.action == Intent.ACTION_VIEW && intent.data?.scheme == "dana") {
             vm.pairingController.openLink(intent.dataString)
             // Handle once (not again after a configuration change).

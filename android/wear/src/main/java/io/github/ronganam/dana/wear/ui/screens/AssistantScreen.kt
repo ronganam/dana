@@ -49,9 +49,12 @@ import androidx.wear.compose.material.*
 import io.github.ronganam.dana.wear.ui.WearViewModel
 import io.github.ronganam.dana.wear.ui.components.WearMarkdownText
 import io.github.ronganam.dana.wear.perf.WearPerf
+import android.widget.Toast
 import io.github.ronganam.dana.wear.R
 import io.github.ronganam.dana.wear.cards.SnapshotStore
+import io.github.ronganam.dana.wear.data.PhoneHandoff
 import io.github.ronganam.dana.wear.data.WearPrefs
+import io.github.ronganam.dana.wear.speech.SpeakRule
 import androidx.compose.ui.res.stringResource
 
 @OptIn(ExperimentalWearFoundationApi::class)
@@ -143,9 +146,9 @@ fun AssistantScreen(
                 items(chatMessages, key = { it.id }) { msg ->
                     val isUser = msg.isUser
                     val isTool = msg.isToolCall
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
+                        horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
                     ) {
                         Box(
                             modifier = Modifier
@@ -196,6 +199,19 @@ fun AssistantScreen(
                                     style = MaterialTheme.typography.body2
                                 )
                             }
+                        }
+                        if (!isUser && !isTool && !msg.isStreaming && SpeakRule.isLong(msg.text)) {
+                            CompactChip(
+                                onClick = {
+                                    coroutineScope.launch {
+                                        val ok = PhoneHandoff.openThread(context)
+                                        Toast.makeText(context, if (ok) R.string.opened_on_phone else R.string.phone_not_reachable, Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                label = { Text(stringResource(R.string.open_on_phone), maxLines = 1) },
+                                colors = ChipDefaults.secondaryChipColors(),
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
                         }
                     }
                 }
