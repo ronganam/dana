@@ -1,0 +1,58 @@
+{
+  "entries": [
+    {
+      "id": "cccccccccccccccccccccccccccccccc",
+      "at": "2026-12-05T09:39:00+02:00",
+      "kind": "approval",
+      "title": "Bash: bin/test --changed",
+      "why": {
+        "kind": "agent",
+        "ref": "claude:s-1",
+        "label": "Claude Code · site"
+      },
+      "outcome": "approved",
+      "tool": "Bash",
+      "detail": "Bash: bin/test --changed\nIn /home/robin/projects/site",
+      "surface": "live",
+      "answered_at": "2026-12-05T09:40:00+02:00"
+    },
+    {
+      "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "at": "2026-12-05T09:35:00+02:00",
+      "kind": "approval",
+      "title": "Send a WhatsApp message to Gal",
+      "why": {
+        "kind": "chat",
+        "ref": "main",
+        "label": "Chat"
+      },
+      "outcome": "denied",
+      "tool": "send_whatsapp_message",
+      "detail": "Message: On my way",
+      "surface": "web",
+      "answered_at": "2026-12-05T09:36:00+02:00"
+    },
+    {
+      "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "at": "2026-12-05T09:30:00+02:00",
+      "kind": "action",
+      "title": "Add the reminder “Take the bins out”",
+      "why": {
+        "kind": "watch",
+        "ref": "w-7",
+        "label": "Bins on Thursday"
+      },
+      "outcome": "done",
+      "tool": "add_task",
+      "detail": "Due: 2026-12-05",
+      "result": "Added “Take the bins out” (ID: t-1).",
+      "undo": {
+        "id": "0123456789ab",
+        "label": "Added “Take the bins out”"
+      }
+    }
+  ],
+  "next": null,
+  "retention_days": 180,
+  "can_change_retention": true
+}

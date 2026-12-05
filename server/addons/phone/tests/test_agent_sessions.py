@@ -296,13 +296,20 @@ async def test_flow(client) -> None:
           and row["activity"] == "Thinking" and row["project"] == "homelab", (ids, row))
     check("codex: its own activity", act(ANN, "codex:c-9").context == "Codex · homelab")
     await hook(client, ANN, "claude", claude("UserPromptSubmit", prompt="Once more"))
-    check("a new prompt after done starts the activity again", act(ANN, "claude:s-1").title == "Once more")
+    summary = live.get(ANN, PHONE, agent_sessions.SUMMARY_KEY)
+    check("two sessions running: they roll up into one summary, neither keeps an activity of its own",
+          summary is not None and summary.activity.title == "2 running" and summary.activity.chip == "2"
+          and sorted(summary.activity.text.split(" · ")) == ["Once more: Thinking", "bump the tag: Thinking"]
+          and summary.activity.actions == (live.Action("stop", "Hide", kind="stop"),)
+          and act(ANN, "claude:s-1") is None and act(ANN, "codex:c-9") is None, summary)
     await hook(client, ANN, "claude", claude("StopFailure", error="rate_limit"))
     row = next(x for x in agent_sessions.snapshot(ANN) if x["id"] == "claude:s-1")
     f = final(ANN, "claude:s-1")
-    check("StopFailure: failed with the error, a bad final", row["status"] == "failed"
-          and row["summary"] == "rate_limit" and f is not None and f.tone == "bad"
+    check("StopFailure: failed with the error, a bad final (on its own, though it ran inside the summary)",
+          row["status"] == "failed" and row["summary"] == "rate_limit" and f is not None and f.tone == "bad"
           and f.title == "Failed · Once more", (row, f))
+    check("one session left running: the summary ends, it has its own activity again",
+          live.get(ANN, PHONE, agent_sessions.SUMMARY_KEY) is None and act(ANN, "codex:c-9") is not None)
     n = live_pings("tok-a")
     await agent_sessions.sync(ANN)
     await live.drain()
@@ -492,13 +499,16 @@ async def test_subagents(client) -> None:
     await hook(client, ANN, "claude", main_("SubagentStart", agent_id="a2", agent_type="Plan"), **t3)
     await hook(client, ANN, "claude", {"session_id": "k-3", "hook_event_name": "UserPromptSubmit", "prompt": "go"},
                **child)
-    ok = await live.stop(ANN, "phone:claude:p-1")
+    ok = agent_sessions.forget(ANN, agent_sessions._key("claude:p-1"))
+    await agent_sessions.sync(ANN)
     await live.drain()
     check("hide: the parent and its subagents go, others stay", ok
           and [x["id"] for x in agent_sessions.snapshot(ANN)] == ["claude:k-2"] and act(ANN, "claude:p-1") is None
           and act(ANN, "claude:k-2") is not None, agent_sessions.snapshot(ANN))
     await hook(client, ANN, "claude", main_("UserPromptSubmit", prompt="x"), **t3)
-    check("hidden, then a new event: shown again", act(ANN, "claude:p-1") is not None)
+    summary = live.get(ANN, PHONE, agent_sessions.SUMMARY_KEY)
+    check("hidden, then a new event: shown again (in the summary, next to the other running one)",
+          summary is not None and summary.activity.title == "2 running" and entry(ANN, "claude:p-1"), summary)
     await hook(client, ANN, "claude", main_("SubagentStart", agent_id="a3", agent_type="Plan"), **t3)
     await hook(client, ANN, "claude", main_("SessionEnd", reason="exit"), **t3)
     check("SessionEnd: Claude's own subagents go with the session",

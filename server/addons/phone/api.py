@@ -8,6 +8,8 @@ and direct push to the phone (docs/calls.md, docs/notifications.md).
 - ``POST /api/phone/register``, ``GET /api/phone/events``, ``GET /api/phone/devices``, ``POST /api/phone/test``
 - ``/api/phone/app-icons*``: the phone's app icons (``app_icons.py``)
 - ``POST /api/agent-sessions/hook``: coding-agent hook events, shown as live activities (``agent_sessions.py``)
+- ``POST /api/agent-sessions/permission``, ``GET`` / ``DELETE /api/agent-sessions/permission/{id}``: a
+  coding agent's permission request the hook waits on, answered from a live activity (``agent_permissions.py``)
 - ``POST /api/signals``: the phone's signals (addons/phone/signals.py; ``GET
   /api/signals``, the overview, is core's: core/signals_api.py)
 
@@ -30,8 +32,8 @@ from core.addons.store import NotConnected
 from addons.phone.access import phone_user
 from addons.phone.calls import api as calls_api
 from addons.phone.notifications import api as notifications_api
-from addons.phone import (agent_sessions, app_icons, config as phone_config, loops_api, push as phone_push,
-                          signals as phone_signals, suggestions as phone_suggestions)
+from addons.phone import (agent_permissions, agent_sessions, app_icons, config as phone_config, loops_api,
+                          push as phone_push, signals as phone_signals, suggestions as phone_suggestions)
 from addons.phone.calls import actions as suggestion_actions
 
 logger = logging.getLogger(__name__)
@@ -264,6 +266,58 @@ async def agent_session_hook_api(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "change": change})
 
 
+async def agent_permission_api(request: web.Request) -> web.Response:
+    """POST /api/agent-sessions/permission?agent=&host=&open_url=&thread=&parent_thread=&title=&wait=&remember=
+    — a PermissionRequest hook event the hook waits on (JSON, the agent's
+    ``tool_input`` whole): opened for ``wait`` seconds (default 120, at most
+    600) and shown on the session's live activity with its answers →
+    ``{"id", "wait"}``; 400 for anything but a PermissionRequest or too many open."""
+    user = phone_user(request)
+    try:
+        event = await request.json()
+    except Exception:
+        return web.json_response({"error": "Invalid JSON"}, status=400)
+    if not isinstance(event, dict):
+        return web.json_response({"error": "Expected a JSON object"}, status=400)
+    q = request.query
+    try:
+        wait = int(q.get("wait") or agent_permissions.WAIT_DEFAULT)
+        req = agent_sessions.ask(user, q.get("agent", ""), q.get("host", ""), event, wait, q.get("remember") == "1",
+                                 open_url=q.get("open_url", ""), thread=q.get("thread", ""),
+                                 parent_thread=q.get("parent_thread", ""), title=q.get("title", ""))
+    except ValueError as e:
+        return web.json_response({"error": str(e)}, status=400)
+    await agent_sessions.sync(user)
+    return web.json_response({"id": req.id, "wait": int(round(req.deadline - time.monotonic()))})
+
+
+async def agent_permission_wait_api(request: web.Request) -> web.Response:
+    """GET /api/agent-sessions/permission/{id}?wait=25 — waits up to ``wait``
+    seconds (at most 30) → ``{"decision": "allow" | "always" | "deny" | null,
+    "open": bool}``; 404 when the request is unknown, gone or another user's."""
+    user = phone_user(request)
+    try:
+        seconds = float(request.query.get("wait") or 25)
+    except ValueError:
+        return web.json_response({"error": "wait must be a number of seconds"}, status=400)
+    answer = await agent_permissions.wait(user, request.match_info["id"], max(0.0, seconds))
+    if answer is None:
+        return web.json_response({"error": "not_found"}, status=404)
+    if not answer["open"] and answer["decision"] is None:
+        await agent_sessions.sync(user)
+    return web.json_response(answer)
+
+
+async def agent_permission_cancel_api(request: web.Request) -> web.Response:
+    """DELETE /api/agent-sessions/permission/{id} — the hook stopped waiting (the
+    terminal asks now) → ``{"ok": true}``; 404 when unknown, closed or another user's."""
+    user = phone_user(request)
+    if not agent_permissions.cancel(user, request.match_info["id"]):
+        return web.json_response({"error": "not_found"}, status=404)
+    await agent_sessions.sync(user)
+    return web.json_response({"ok": True})
+
+
 def setup(app: web.Application) -> None:
     """Register the phone addon's routes: calls (``calls/api.py``), suggestions,
     push and app icons (``app_icons.py``), open loops (``loops_api.py``), then
@@ -283,4 +337,7 @@ def setup(app: web.Application) -> None:
     app.router.add_post("/api/suggestions/{id}/restore", restore_suggestion_api)
     app.router.add_post("/api/agent-sessions/hook", agent_session_hook_api)
     loops_api.setup(app)
+    app.router.add_post("/api/agent-sessions/permission", agent_permission_api)
+    app.router.add_get("/api/agent-sessions/permission/{id}", agent_permission_wait_api)
+    app.router.add_delete("/api/agent-sessions/permission/{id}", agent_permission_cancel_api)
     notifications_api.setup(app)

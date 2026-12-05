@@ -18,7 +18,7 @@
 
 // The shell's own screens (core/addons/hooks.py, CORE_SCREENS: no addon page may take one of these ids);
 // every other screen is an addon's page (app-panels.js).
-const CORE_SCREENS = ["now", "chat", "settings", "attention", "addons", "devices", "household", "usage", "debug", "review"];
+const CORE_SCREENS = ["now", "chat", "settings", "attention", "actions", "addons", "devices", "household", "usage", "debug", "review"];
 
 // Core pieces an addon page can host in an element of its own (api.piece(name, el), static/dana.js).
 const CORE_PIECES = {
@@ -429,6 +429,7 @@ function switchTab(tabId, arg = null) {
     if (tabId === "review") window.DanaReview?.show(); else window.DanaReview?.hide();
     if (tabId === "usage") window.DanaUsage?.show(); else window.DanaUsage?.hide();
     if (tabId === "attention") window.DanaAttention?.show(arg); else window.DanaAttention?.hide();
+    if (tabId === "actions") window.DanaActions?.show(); else window.DanaActions?.hide();
     if (tabId === "addons") window.DanaAddons?.show(); else window.DanaAddons?.hide();
     if (tabId === "devices") window.DanaDevices?.show(); else window.DanaDevices?.hide();
     if (tabId === "household") window.DanaHousehold?.show(); else window.DanaHousehold?.hide();
@@ -469,6 +470,7 @@ document.getElementById("rail-brand")?.addEventListener("click", () => switchTab
 document.getElementById("btn-open-debug-tab")?.addEventListener("click", () => switchTab("debug"));
 document.getElementById("btn-open-usage-tab")?.addEventListener("click", () => switchTab("usage"));
 document.getElementById("btn-open-attention-tab")?.addEventListener("click", () => switchTab("attention"));
+document.getElementById("btn-open-actions-tab")?.addEventListener("click", () => switchTab("actions"));
 document.getElementById("btn-open-addons-tab")?.addEventListener("click", () => switchTab("addons"));
 document.getElementById("btn-open-devices-tab")?.addEventListener("click", () => switchTab("devices"));
 document.getElementById("btn-open-household-tab")?.addEventListener("click", () => switchTab("household"));

@@ -28,7 +28,7 @@ import logging
 import re
 from typing import Any, Dict, List, Mapping, Optional, Set
 
-from core import approval_text, clock, live, notify, runs, session_runner
+from core import action_log, approval_text, clock, live, notify, runs, session_runner
 from core.addons import registry
 from core.session import create_new_session_db, get_pending, set_session_title
 from core.text import untrusted
@@ -313,7 +313,8 @@ async def run_all(user: User, watch: Dict[str, Any], actions: List[Dict[str, Any
     """Run a fire's actions in order; stores and returns their outcomes."""
     out: List[Dict[str, Any]] = []
     for i, action in enumerate(actions):
-        out.append(await run_one(user, watch, action, event, trigger_id, fire_id, i))
+        with action_log.because("watch", watch["id"], watch.get("title") or ""):  # "What Dana did" says which watch
+            out.append(await run_one(user, watch, action, event, trigger_id, fire_id, i))
         store.set_fire_actions(user, fire_id, out)
     return out
 

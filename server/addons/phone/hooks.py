@@ -15,7 +15,8 @@
   (``notifications/voice.py``), others' make WhatsApp suggestions;
 - the ``push`` channel of ``core.notify.send``: a message's ``kind`` and
   ``data`` as a push event to the user's phone (addons/phone/push.py);
-- ``live_action``: Hide on a coding-agent session's live activity forgets it
+- ``live_action``: Hide on a coding-agent session's live activity forgets it,
+  Allow / Allow for session / Deny answer its permission request
   (addons/phone/agent_sessions.py);
 - context chats for ``suggestion``, ``call`` and ``notification``, plus the
   ``call`` context block for tasks linked to a call;
@@ -171,9 +172,13 @@ async def push_channel(user: User, message: Message) -> bool:
 @addon.live_action
 async def live_action(user: User, current: live.Current, action: str, choice: str) -> live.HookResult:
     """The phone add-on's live activities are the coding-agent sessions: Hide
-    (live's ``stop``) forgets the session and its subagents."""
+    (live's ``stop``) forgets the session and its subagents (the summary's
+    forgets the sessions rolled up in it); a permission activity's
+    ``<answer>.<request id>`` answers that request (agent_sessions.answer)."""
     if action == "stop":
         agent_sessions.forget(user, current.key)
+    elif "." in action:
+        await agent_sessions.answer(user, current.key, action)
     return None
 
 

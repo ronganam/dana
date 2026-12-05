@@ -33,7 +33,7 @@ import inspect
 import logging
 from typing import Any, Dict, FrozenSet, Iterable, List, Mapping, Optional, Tuple
 
-from core import events, tool_usage
+from core import action_log, events, tool_usage
 from core.users import User
 from core.addons import state, store
 from core.addons.addon import Addon, Tool, all_tools, find_tool, get_addon, all_addons, version
@@ -235,7 +235,8 @@ async def execute(user: Optional[User], name: str, arguments: Mapping[str, Any])
     user's connection as ``conn``.
 
     When the addon says the connection is blocked (``Addon(blocked=)``)
-    the result is ``"Error: <reason>"`` and the function is not called.
+    the result is ``"Error: <reason>"`` and the function is not called. A
+    write tool run outside a chat turn is logged (:func:`core.action_log.logged`).
 
     Raises:
         RuntimeError: no user (a tool never runs without one).
@@ -256,9 +257,14 @@ async def execute(user: Optional[User], name: str, arguments: Mapping[str, Any])
     if reason:
         logger.info(f"Tool {name} not run for user {user.id}: the {tool.addon} connection is blocked")
         return f"Error: {reason}"
-    if inspect.iscoroutinefunction(tool.func):
-        return await tool.func(conn, **arguments)
-    return tool.func(conn, **arguments)
+    async def call() -> Any:
+        if inspect.iscoroutinefunction(tool.func):
+            return await tool.func(conn, **arguments)
+        return tool.func(conn, **arguments)
+
+    if tool.is_write:  # outside a chat turn it goes into "What Dana did" (core/action_log.py)
+        return await action_log.logged(user, name, arguments, call)
+    return await call()
 
 
 def prompt_section(user: Optional[User], name: str) -> str:
