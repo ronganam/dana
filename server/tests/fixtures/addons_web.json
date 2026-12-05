@@ -401,19 +401,19 @@
      "connect_url": null,
      "connected": true,
      "credentials": [],
-     "description": "The time, asking you to pick, web search, the weather at Home, Python in a sandbox, your dashboards",
+     "description": "The time, what's going on, asking you to pick, web search, the weather at Home, Python in a sandbox, your dashboards",
      "disconnect_warning": null,
      "everyone": true,
      "examples": [],
      "features": [
       "Get the current date, time, day of the week and timezone: the base for any date or time you compute.",
+      "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery). Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
       "Ask the user to pick one or more options from a list; their pick comes back to you as the answer.",
       "The weather now and today at the user's Home zone (condition, temperature, high / low, rain chance). Use this for any \"what's the weather\" — not web search.",
       "Search the web (DuckDuckGo) for public, general information: business hours, addresses, news, product specs. Never for the user's own data (memories, calendar, calls, contacts have their own tools).",
       "Share one of the user's own items with another person who uses Dana, change what they may do with it, or stop sharing it.",
       "Run Python 3 in a sandbox and get back what it prints. For calculations, parsing or reshaping data, many similar tool calls in a loop, and edge cases no tool covers. Prefer a dedicated tool when one fits.",
-      "Show the dashboard of the user's tablet or TV (its widgets in order, with their sizes and settings) and the widgets that can go on it, with the values each setting takes. Read it before set_dashboard.",
-      "Replace the dashboard of the user's tablet or TV with these widgets, in order (it shows the change within minutes). Call get_dashboard first and keep the widgets the user didn't ask to change."
+      "Show the dashboard of the user's tablet or TV (its widgets in order, with their sizes and settings) and the widgets that can go on it, with the values each setting takes. Read it before set_dashboard."
      ],
      "icon": "sparkles",
      "name": "essentials",
@@ -675,18 +675,34 @@
      "examples": [],
      "features": [
       "Remembers short facts about you and uses them in every answer",
-      "Learns them from your chats; see and edit them on the Memory page"
+      "Learns them from your chats and add-ons; facts from other people's words wait for your OK",
+      "Keeps your past conversations, summarised and searchable"
      ],
      "icon": "star",
      "name": "about",
      "needs": [],
      "options": false,
      "pages": [
-      "Memory"
+      "About you"
      ],
      "requires": null,
      "server_settings": [],
-     "settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": "",
+       "description": "How many days past conversations are kept (empty: forever)",
+       "help": "Leave empty to keep them; older conversations are deleted after this many days.",
+       "label": "Keep past conversations",
+       "name": "keep_conversations",
+       "placeholder": "forever, or days (e.g. 90)",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "",
+       "why_not": null
+      }
+     ],
      "setup": [],
      "source": "official",
      "state": "on",
@@ -694,9 +710,7 @@
      "touches": {
       "acts_outside": false,
       "hosts": [],
-      "reads": [
-       "phone"
-      ],
+      "reads": [],
       "stores_credentials": false
      },
      "version": "",
@@ -705,12 +719,12 @@
        "id": "memory",
        "nav": {
         "icon": "star",
-        "label": "Memory",
+        "label": "About you",
         "order": 60,
         "primary": false
        },
-       "panel": "/addons/about/web/memory.js",
-       "style": "/addons/about/web/memory.css"
+       "panel": "/addons/about/web/about.js",
+       "style": "/addons/about/web/about.css"
       }
      ],
      "webhooks": [],
@@ -731,7 +745,8 @@
      "examples": [],
      "features": [
       "A page per person: who they are, your calls and open things",
-      "A short brief before you call or meet them"
+      "A short brief before you call or meet them",
+      "Relations, names and notes proposed from your calls, for you to accept"
      ],
      "icon": "users",
      "name": "people",
@@ -755,7 +770,22 @@
      ],
      "requires": null,
      "server_settings": [],
-     "settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": "now",
+       "description": "Where Dana's proposals to fill people in from your calls show",
+       "help": "now (also one a day on the Now screen), page (only on each person's page and in the weekly review) or off",
+       "label": "Proposals from calls",
+       "name": "proposals",
+       "placeholder": "now",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "now",
+       "why_not": null
+      }
+     ],
      "setup": [],
      "source": "official",
      "state": "on",
@@ -932,6 +962,12 @@
        "style": "/addons/phone/web/inbox.css"
       },
       {
+       "id": "loops",
+       "nav": null,
+       "panel": "/addons/phone/web/loops.js",
+       "style": "/addons/phone/web/loops.css"
+      },
+      {
        "id": "calls",
        "nav": {
         "icon": "phone",
@@ -993,12 +1029,12 @@
      "examples": [
       "Turn off the living room lights",
       "Which lights are on?",
-      "Is the gate open?"
+      "Open Netflix on the TV"
      ],
      "features": [
       "Turn lights, the AC, gates and other devices on and off",
       "Knows which devices are in which room",
-      "Controls the TV"
+      "Opens apps, inputs and links on the TV and sets its volume"
      ],
      "icon": "house",
      "name": "homeassistant",
@@ -1038,8 +1074,8 @@
       {
        "can_change": true,
        "default": null,
-       "description": "Android TV media_player entity (the androidtv / ADB one) the TV tool controls by default",
-       "help": "Your Android TV's media player (the Android Debug Bridge one), if Dana should control it.",
+       "description": "The TV's media_player entity: the default of tv_open / tv_volume (any brand), and of control_android_tv when it is the Android TV's ADB one",
+       "help": "Your TV's media player, used when you don't name one. Its other Home Assistant players (the same device) are used too.",
        "label": "TV",
        "name": "tv_entity",
        "placeholder": "media_player.living_room_tv",
@@ -1645,7 +1681,9 @@
       "Spending, income and balances in chat and on the Money page",
       "Where your money went, what is left until payday and what you pay for",
       "Subscriptions, card bills, your balance ahead and \"can I afford it?\"",
-      "A few alerts worth acting on, and one way to save each month"
+      "A few alerts worth acting on (watches you can pause or change), and one way to save each month",
+      "Charges explained by what was said on a call, an email or a project's price",
+      "Tracked money over time (bank, investments, card bills; not net worth) and where it is heading"
      ],
      "icon": "wallet",
      "name": "money",
@@ -1663,22 +1701,7 @@
      ],
      "requires": null,
      "server_settings": [],
-     "settings": [
-      {
-       "can_change": true,
-       "default": "all",
-       "description": "Which money alerts reach your phone (or Telegram)",
-       "help": "all, off, or the ones to keep, comma separated: low_balance, unusual, salary, renewal, card_bill, move (this month's way to save)",
-       "label": "Money alerts",
-       "name": "alerts",
-       "placeholder": "all",
-       "rule": null,
-       "type": "text",
-       "url": null,
-       "value": "all",
-       "why_not": null
-      }
-     ],
+     "settings": [],
      "setup": [
       "On the Money page, import a statement file (CSV, OFX or QIF) your bank or card company lets you download, into an account of yours.",
       "Or install a provider addon for your banks from the catalog (an admin), turn it on, and add your logins on the Money page: they then sync by themselves."
@@ -2025,19 +2048,19 @@
      "connect_url": null,
      "connected": true,
      "credentials": [],
-     "description": "The time, asking you to pick, web search, the weather at Home, Python in a sandbox, your dashboards",
+     "description": "The time, what's going on, asking you to pick, web search, the weather at Home, Python in a sandbox, your dashboards",
      "disconnect_warning": null,
      "everyone": true,
      "examples": [],
      "features": [
       "Get the current date, time, day of the week and timezone: the base for any date or time you compute.",
+      "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery). Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
       "Ask the user to pick one or more options from a list; their pick comes back to you as the answer.",
       "The weather now and today at the user's Home zone (condition, temperature, high / low, rain chance). Use this for any \"what's the weather\" — not web search.",
       "Search the web (DuckDuckGo) for public, general information: business hours, addresses, news, product specs. Never for the user's own data (memories, calendar, calls, contacts have their own tools).",
       "Share one of the user's own items with another person who uses Dana, change what they may do with it, or stop sharing it.",
       "Run Python 3 in a sandbox and get back what it prints. For calculations, parsing or reshaping data, many similar tool calls in a loop, and edge cases no tool covers. Prefer a dedicated tool when one fits.",
-      "Show the dashboard of the user's tablet or TV (its widgets in order, with their sizes and settings) and the widgets that can go on it, with the values each setting takes. Read it before set_dashboard.",
-      "Replace the dashboard of the user's tablet or TV with these widgets, in order (it shows the change within minutes). Call get_dashboard first and keep the widgets the user didn't ask to change."
+      "Show the dashboard of the user's tablet or TV (its widgets in order, with their sizes and settings) and the widgets that can go on it, with the values each setting takes. Read it before set_dashboard."
      ],
      "icon": "sparkles",
      "name": "essentials",
@@ -2263,18 +2286,34 @@
      "examples": [],
      "features": [
       "Remembers short facts about you and uses them in every answer",
-      "Learns them from your chats; see and edit them on the Memory page"
+      "Learns them from your chats and add-ons; facts from other people's words wait for your OK",
+      "Keeps your past conversations, summarised and searchable"
      ],
      "icon": "star",
      "name": "about",
      "needs": [],
      "options": false,
      "pages": [
-      "Memory"
+      "About you"
      ],
      "requires": null,
      "server_settings": [],
-     "settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": "",
+       "description": "How many days past conversations are kept (empty: forever)",
+       "help": "Leave empty to keep them; older conversations are deleted after this many days.",
+       "label": "Keep past conversations",
+       "name": "keep_conversations",
+       "placeholder": "forever, or days (e.g. 90)",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "",
+       "why_not": null
+      }
+     ],
      "setup": [],
      "source": "official",
      "state": "available",
@@ -2282,9 +2321,7 @@
      "touches": {
       "acts_outside": false,
       "hosts": [],
-      "reads": [
-       "phone"
-      ],
+      "reads": [],
       "stores_credentials": false
      },
      "version": "",
@@ -2307,7 +2344,8 @@
      "examples": [],
      "features": [
       "A page per person: who they are, your calls and open things",
-      "A short brief before you call or meet them"
+      "A short brief before you call or meet them",
+      "Relations, names and notes proposed from your calls, for you to accept"
      ],
      "icon": "users",
      "name": "people",
@@ -2331,7 +2369,22 @@
      ],
      "requires": null,
      "server_settings": [],
-     "settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": "now",
+       "description": "Where Dana's proposals to fill people in from your calls show",
+       "help": "now (also one a day on the Now screen), page (only on each person's page and in the weekly review) or off",
+       "label": "Proposals from calls",
+       "name": "proposals",
+       "placeholder": "now",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "now",
+       "why_not": null
+      }
+     ],
      "setup": [],
      "source": "official",
      "state": "available",
@@ -2528,12 +2581,12 @@
      "examples": [
       "Turn off the living room lights",
       "Which lights are on?",
-      "Is the gate open?"
+      "Open Netflix on the TV"
      ],
      "features": [
       "Turn lights, the AC, gates and other devices on and off",
       "Knows which devices are in which room",
-      "Controls the TV"
+      "Opens apps, inputs and links on the TV and sets its volume"
      ],
      "icon": "house",
      "name": "homeassistant",
@@ -2573,8 +2626,8 @@
       {
        "can_change": true,
        "default": null,
-       "description": "Android TV media_player entity (the androidtv / ADB one) the TV tool controls by default",
-       "help": "Your Android TV's media player (the Android Debug Bridge one), if Dana should control it.",
+       "description": "The TV's media_player entity: the default of tv_open / tv_volume (any brand), and of control_android_tv when it is the Android TV's ADB one",
+       "help": "Your TV's media player, used when you don't name one. Its other Home Assistant players (the same device) are used too.",
        "label": "TV",
        "name": "tv_entity",
        "placeholder": "media_player.living_room_tv",
@@ -3192,7 +3245,9 @@
       "Spending, income and balances in chat and on the Money page",
       "Where your money went, what is left until payday and what you pay for",
       "Subscriptions, card bills, your balance ahead and \"can I afford it?\"",
-      "A few alerts worth acting on, and one way to save each month"
+      "A few alerts worth acting on (watches you can pause or change), and one way to save each month",
+      "Charges explained by what was said on a call, an email or a project's price",
+      "Tracked money over time (bank, investments, card bills; not net worth) and where it is heading"
      ],
      "icon": "wallet",
      "name": "money",
@@ -3210,22 +3265,7 @@
      ],
      "requires": null,
      "server_settings": [],
-     "settings": [
-      {
-       "can_change": true,
-       "default": "all",
-       "description": "Which money alerts reach your phone (or Telegram)",
-       "help": "all, off, or the ones to keep, comma separated: low_balance, unusual, salary, renewal, card_bill, move (this month's way to save)",
-       "label": "Money alerts",
-       "name": "alerts",
-       "placeholder": "all",
-       "rule": null,
-       "type": "text",
-       "url": null,
-       "value": "all",
-       "why_not": null
-      }
-     ],
+     "settings": [],
      "setup": [
       "On the Money page, import a statement file (CSV, OFX or QIF) your bank or card company lets you download, into an account of yours.",
       "Or install a provider addon for your banks from the catalog (an admin), turn it on, and add your logins on the Money page: they then sync by themselves."
@@ -3502,19 +3542,19 @@
      "connect_url": null,
      "connected": true,
      "credentials": [],
-     "description": "The time, asking you to pick, web search, the weather at Home, Python in a sandbox, your dashboards",
+     "description": "The time, what's going on, asking you to pick, web search, the weather at Home, Python in a sandbox, your dashboards",
      "disconnect_warning": null,
      "everyone": true,
      "examples": [],
      "features": [
       "Get the current date, time, day of the week and timezone: the base for any date or time you compute.",
+      "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery). Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
       "Ask the user to pick one or more options from a list; their pick comes back to you as the answer.",
       "The weather now and today at the user's Home zone (condition, temperature, high / low, rain chance). Use this for any \"what's the weather\" — not web search.",
       "Search the web (DuckDuckGo) for public, general information: business hours, addresses, news, product specs. Never for the user's own data (memories, calendar, calls, contacts have their own tools).",
       "Share one of the user's own items with another person who uses Dana, change what they may do with it, or stop sharing it.",
       "Run Python 3 in a sandbox and get back what it prints. For calculations, parsing or reshaping data, many similar tool calls in a loop, and edge cases no tool covers. Prefer a dedicated tool when one fits.",
-      "Show the dashboard of the user's tablet or TV (its widgets in order, with their sizes and settings) and the widgets that can go on it, with the values each setting takes. Read it before set_dashboard.",
-      "Replace the dashboard of the user's tablet or TV with these widgets, in order (it shows the change within minutes). Call get_dashboard first and keep the widgets the user didn't ask to change."
+      "Show the dashboard of the user's tablet or TV (its widgets in order, with their sizes and settings) and the widgets that can go on it, with the values each setting takes. Read it before set_dashboard."
      ],
      "icon": "sparkles",
      "name": "essentials",
@@ -3764,18 +3804,34 @@
      "examples": [],
      "features": [
       "Remembers short facts about you and uses them in every answer",
-      "Learns them from your chats; see and edit them on the Memory page"
+      "Learns them from your chats and add-ons; facts from other people's words wait for your OK",
+      "Keeps your past conversations, summarised and searchable"
      ],
      "icon": "star",
      "name": "about",
      "needs": [],
      "options": false,
      "pages": [
-      "Memory"
+      "About you"
      ],
      "requires": null,
      "server_settings": [],
-     "settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": "",
+       "description": "How many days past conversations are kept (empty: forever)",
+       "help": "Leave empty to keep them; older conversations are deleted after this many days.",
+       "label": "Keep past conversations",
+       "name": "keep_conversations",
+       "placeholder": "forever, or days (e.g. 90)",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "",
+       "why_not": null
+      }
+     ],
      "setup": [],
      "source": "official",
      "state": "available",
@@ -3783,9 +3839,7 @@
      "touches": {
       "acts_outside": false,
       "hosts": [],
-      "reads": [
-       "phone"
-      ],
+      "reads": [],
       "stores_credentials": false
      },
      "version": "",
@@ -3808,7 +3862,8 @@
      "examples": [],
      "features": [
       "A page per person: who they are, your calls and open things",
-      "A short brief before you call or meet them"
+      "A short brief before you call or meet them",
+      "Relations, names and notes proposed from your calls, for you to accept"
      ],
      "icon": "users",
      "name": "people",
@@ -3832,7 +3887,22 @@
      ],
      "requires": null,
      "server_settings": [],
-     "settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": "now",
+       "description": "Where Dana's proposals to fill people in from your calls show",
+       "help": "now (also one a day on the Now screen), page (only on each person's page and in the weekly review) or off",
+       "label": "Proposals from calls",
+       "name": "proposals",
+       "placeholder": "now",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "now",
+       "why_not": null
+      }
+     ],
      "setup": [],
      "source": "official",
      "state": "available",
@@ -4029,12 +4099,12 @@
      "examples": [
       "Turn off the living room lights",
       "Which lights are on?",
-      "Is the gate open?"
+      "Open Netflix on the TV"
      ],
      "features": [
       "Turn lights, the AC, gates and other devices on and off",
       "Knows which devices are in which room",
-      "Controls the TV"
+      "Opens apps, inputs and links on the TV and sets its volume"
      ],
      "icon": "house",
      "name": "homeassistant",
@@ -4074,8 +4144,8 @@
       {
        "can_change": true,
        "default": null,
-       "description": "Android TV media_player entity (the androidtv / ADB one) the TV tool controls by default",
-       "help": "Your Android TV's media player (the Android Debug Bridge one), if Dana should control it.",
+       "description": "The TV's media_player entity: the default of tv_open / tv_volume (any brand), and of control_android_tv when it is the Android TV's ADB one",
+       "help": "Your TV's media player, used when you don't name one. Its other Home Assistant players (the same device) are used too.",
        "label": "TV",
        "name": "tv_entity",
        "placeholder": "media_player.living_room_tv",
@@ -4682,7 +4752,9 @@
       "Spending, income and balances in chat and on the Money page",
       "Where your money went, what is left until payday and what you pay for",
       "Subscriptions, card bills, your balance ahead and \"can I afford it?\"",
-      "A few alerts worth acting on, and one way to save each month"
+      "A few alerts worth acting on (watches you can pause or change), and one way to save each month",
+      "Charges explained by what was said on a call, an email or a project's price",
+      "Tracked money over time (bank, investments, card bills; not net worth) and where it is heading"
      ],
      "icon": "wallet",
      "name": "money",
@@ -4700,22 +4772,7 @@
      ],
      "requires": null,
      "server_settings": [],
-     "settings": [
-      {
-       "can_change": true,
-       "default": "all",
-       "description": "Which money alerts reach your phone (or Telegram)",
-       "help": "all, off, or the ones to keep, comma separated: low_balance, unusual, salary, renewal, card_bill, move (this month's way to save)",
-       "label": "Money alerts",
-       "name": "alerts",
-       "placeholder": "all",
-       "rule": null,
-       "type": "text",
-       "url": null,
-       "value": "all",
-       "why_not": null
-      }
-     ],
+     "settings": [],
      "setup": [
       "On the Money page, import a statement file (CSV, OFX or QIF) your bank or card company lets you download, into an account of yours.",
       "Or install a provider addon for your banks from the catalog (an admin), turn it on, and add your logins on the Money page: they then sync by themselves."
@@ -4992,19 +5049,19 @@
      "connect_url": null,
      "connected": true,
      "credentials": [],
-     "description": "The time, asking you to pick, web search, the weather at Home, Python in a sandbox, your dashboards",
+     "description": "The time, what's going on, asking you to pick, web search, the weather at Home, Python in a sandbox, your dashboards",
      "disconnect_warning": null,
      "everyone": true,
      "examples": [],
      "features": [
       "Get the current date, time, day of the week and timezone: the base for any date or time you compute.",
+      "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery). Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
       "Ask the user to pick one or more options from a list; their pick comes back to you as the answer.",
       "The weather now and today at the user's Home zone (condition, temperature, high / low, rain chance). Use this for any \"what's the weather\" — not web search.",
       "Search the web (DuckDuckGo) for public, general information: business hours, addresses, news, product specs. Never for the user's own data (memories, calendar, calls, contacts have their own tools).",
       "Share one of the user's own items with another person who uses Dana, change what they may do with it, or stop sharing it.",
       "Run Python 3 in a sandbox and get back what it prints. For calculations, parsing or reshaping data, many similar tool calls in a loop, and edge cases no tool covers. Prefer a dedicated tool when one fits.",
-      "Show the dashboard of the user's tablet or TV (its widgets in order, with their sizes and settings) and the widgets that can go on it, with the values each setting takes. Read it before set_dashboard.",
-      "Replace the dashboard of the user's tablet or TV with these widgets, in order (it shows the change within minutes). Call get_dashboard first and keep the widgets the user didn't ask to change."
+      "Show the dashboard of the user's tablet or TV (its widgets in order, with their sizes and settings) and the widgets that can go on it, with the values each setting takes. Read it before set_dashboard."
      ],
      "icon": "sparkles",
      "name": "essentials",
@@ -5230,18 +5287,34 @@
      "examples": [],
      "features": [
       "Remembers short facts about you and uses them in every answer",
-      "Learns them from your chats; see and edit them on the Memory page"
+      "Learns them from your chats and add-ons; facts from other people's words wait for your OK",
+      "Keeps your past conversations, summarised and searchable"
      ],
      "icon": "star",
      "name": "about",
      "needs": [],
      "options": false,
      "pages": [
-      "Memory"
+      "About you"
      ],
      "requires": null,
      "server_settings": [],
-     "settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": "",
+       "description": "How many days past conversations are kept (empty: forever)",
+       "help": "Leave empty to keep them; older conversations are deleted after this many days.",
+       "label": "Keep past conversations",
+       "name": "keep_conversations",
+       "placeholder": "forever, or days (e.g. 90)",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "",
+       "why_not": null
+      }
+     ],
      "setup": [],
      "source": "official",
      "state": "available",
@@ -5249,9 +5322,7 @@
      "touches": {
       "acts_outside": false,
       "hosts": [],
-      "reads": [
-       "phone"
-      ],
+      "reads": [],
       "stores_credentials": false
      },
      "version": "",
@@ -5274,7 +5345,8 @@
      "examples": [],
      "features": [
       "A page per person: who they are, your calls and open things",
-      "A short brief before you call or meet them"
+      "A short brief before you call or meet them",
+      "Relations, names and notes proposed from your calls, for you to accept"
      ],
      "icon": "users",
      "name": "people",
@@ -5298,7 +5370,22 @@
      ],
      "requires": null,
      "server_settings": [],
-     "settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": "now",
+       "description": "Where Dana's proposals to fill people in from your calls show",
+       "help": "now (also one a day on the Now screen), page (only on each person's page and in the weekly review) or off",
+       "label": "Proposals from calls",
+       "name": "proposals",
+       "placeholder": "now",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "now",
+       "why_not": null
+      }
+     ],
      "setup": [],
      "source": "official",
      "state": "available",
@@ -5458,12 +5545,12 @@
      "examples": [
       "Turn off the living room lights",
       "Which lights are on?",
-      "Is the gate open?"
+      "Open Netflix on the TV"
      ],
      "features": [
       "Turn lights, the AC, gates and other devices on and off",
       "Knows which devices are in which room",
-      "Controls the TV"
+      "Opens apps, inputs and links on the TV and sets its volume"
      ],
      "icon": "house",
      "name": "homeassistant",
@@ -5503,8 +5590,8 @@
       {
        "can_change": true,
        "default": null,
-       "description": "Android TV media_player entity (the androidtv / ADB one) the TV tool controls by default",
-       "help": "Your Android TV's media player (the Android Debug Bridge one), if Dana should control it.",
+       "description": "The TV's media_player entity: the default of tv_open / tv_volume (any brand), and of control_android_tv when it is the Android TV's ADB one",
+       "help": "Your TV's media player, used when you don't name one. Its other Home Assistant players (the same device) are used too.",
        "label": "TV",
        "name": "tv_entity",
        "placeholder": "media_player.living_room_tv",
@@ -6109,7 +6196,9 @@
       "Spending, income and balances in chat and on the Money page",
       "Where your money went, what is left until payday and what you pay for",
       "Subscriptions, card bills, your balance ahead and \"can I afford it?\"",
-      "A few alerts worth acting on, and one way to save each month"
+      "A few alerts worth acting on (watches you can pause or change), and one way to save each month",
+      "Charges explained by what was said on a call, an email or a project's price",
+      "Tracked money over time (bank, investments, card bills; not net worth) and where it is heading"
      ],
      "icon": "wallet",
      "name": "money",
@@ -6127,22 +6216,7 @@
      ],
      "requires": null,
      "server_settings": [],
-     "settings": [
-      {
-       "can_change": true,
-       "default": "all",
-       "description": "Which money alerts reach your phone (or Telegram)",
-       "help": "all, off, or the ones to keep, comma separated: low_balance, unusual, salary, renewal, card_bill, move (this month's way to save)",
-       "label": "Money alerts",
-       "name": "alerts",
-       "placeholder": "all",
-       "rule": null,
-       "type": "text",
-       "url": null,
-       "value": "all",
-       "why_not": null
-      }
-     ],
+     "settings": [],
      "setup": [
       "On the Money page, import a statement file (CSV, OFX or QIF) your bank or card company lets you download, into an account of yours.",
       "Or install a provider addon for your banks from the catalog (an admin), turn it on, and add your logins on the Money page: they then sync by themselves."
@@ -6423,19 +6497,19 @@
      "connect_url": null,
      "connected": true,
      "credentials": [],
-     "description": "The time, asking you to pick, web search, the weather at Home, Python in a sandbox, your dashboards",
+     "description": "The time, what's going on, asking you to pick, web search, the weather at Home, Python in a sandbox, your dashboards",
      "disconnect_warning": null,
      "everyone": true,
      "examples": [],
      "features": [
       "Get the current date, time, day of the week and timezone: the base for any date or time you compute.",
+      "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery). Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
       "Ask the user to pick one or more options from a list; their pick comes back to you as the answer.",
       "The weather now and today at the user's Home zone (condition, temperature, high / low, rain chance). Use this for any \"what's the weather\" — not web search.",
       "Search the web (DuckDuckGo) for public, general information: business hours, addresses, news, product specs. Never for the user's own data (memories, calendar, calls, contacts have their own tools).",
       "Share one of the user's own items with another person who uses Dana, change what they may do with it, or stop sharing it.",
       "Run Python 3 in a sandbox and get back what it prints. For calculations, parsing or reshaping data, many similar tool calls in a loop, and edge cases no tool covers. Prefer a dedicated tool when one fits.",
-      "Show the dashboard of the user's tablet or TV (its widgets in order, with their sizes and settings) and the widgets that can go on it, with the values each setting takes. Read it before set_dashboard.",
-      "Replace the dashboard of the user's tablet or TV with these widgets, in order (it shows the change within minutes). Call get_dashboard first and keep the widgets the user didn't ask to change."
+      "Show the dashboard of the user's tablet or TV (its widgets in order, with their sizes and settings) and the widgets that can go on it, with the values each setting takes. Read it before set_dashboard."
      ],
      "icon": "sparkles",
      "name": "essentials",
@@ -6661,18 +6735,34 @@
      "examples": [],
      "features": [
       "Remembers short facts about you and uses them in every answer",
-      "Learns them from your chats; see and edit them on the Memory page"
+      "Learns them from your chats and add-ons; facts from other people's words wait for your OK",
+      "Keeps your past conversations, summarised and searchable"
      ],
      "icon": "star",
      "name": "about",
      "needs": [],
      "options": false,
      "pages": [
-      "Memory"
+      "About you"
      ],
      "requires": null,
      "server_settings": [],
-     "settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": "",
+       "description": "How many days past conversations are kept (empty: forever)",
+       "help": "Leave empty to keep them; older conversations are deleted after this many days.",
+       "label": "Keep past conversations",
+       "name": "keep_conversations",
+       "placeholder": "forever, or days (e.g. 90)",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "",
+       "why_not": null
+      }
+     ],
      "setup": [],
      "source": "official",
      "state": "available",
@@ -6680,9 +6770,7 @@
      "touches": {
       "acts_outside": false,
       "hosts": [],
-      "reads": [
-       "phone"
-      ],
+      "reads": [],
       "stores_credentials": false
      },
      "version": "",
@@ -6705,7 +6793,8 @@
      "examples": [],
      "features": [
       "A page per person: who they are, your calls and open things",
-      "A short brief before you call or meet them"
+      "A short brief before you call or meet them",
+      "Relations, names and notes proposed from your calls, for you to accept"
      ],
      "icon": "users",
      "name": "people",
@@ -6729,7 +6818,22 @@
      ],
      "requires": null,
      "server_settings": [],
-     "settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": "now",
+       "description": "Where Dana's proposals to fill people in from your calls show",
+       "help": "now (also one a day on the Now screen), page (only on each person's page and in the weekly review) or off",
+       "label": "Proposals from calls",
+       "name": "proposals",
+       "placeholder": "now",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "now",
+       "why_not": null
+      }
+     ],
      "setup": [],
      "source": "official",
      "state": "available",
@@ -6889,12 +6993,12 @@
      "examples": [
       "Turn off the living room lights",
       "Which lights are on?",
-      "Is the gate open?"
+      "Open Netflix on the TV"
      ],
      "features": [
       "Turn lights, the AC, gates and other devices on and off",
       "Knows which devices are in which room",
-      "Controls the TV"
+      "Opens apps, inputs and links on the TV and sets its volume"
      ],
      "icon": "house",
      "name": "homeassistant",
@@ -6934,8 +7038,8 @@
       {
        "can_change": true,
        "default": null,
-       "description": "Android TV media_player entity (the androidtv / ADB one) the TV tool controls by default",
-       "help": "Your Android TV's media player (the Android Debug Bridge one), if Dana should control it.",
+       "description": "The TV's media_player entity: the default of tv_open / tv_volume (any brand), and of control_android_tv when it is the Android TV's ADB one",
+       "help": "Your TV's media player, used when you don't name one. Its other Home Assistant players (the same device) are used too.",
        "label": "TV",
        "name": "tv_entity",
        "placeholder": "media_player.living_room_tv",
@@ -7540,7 +7644,9 @@
       "Spending, income and balances in chat and on the Money page",
       "Where your money went, what is left until payday and what you pay for",
       "Subscriptions, card bills, your balance ahead and \"can I afford it?\"",
-      "A few alerts worth acting on, and one way to save each month"
+      "A few alerts worth acting on (watches you can pause or change), and one way to save each month",
+      "Charges explained by what was said on a call, an email or a project's price",
+      "Tracked money over time (bank, investments, card bills; not net worth) and where it is heading"
      ],
      "icon": "wallet",
      "name": "money",
@@ -7558,22 +7664,7 @@
      ],
      "requires": null,
      "server_settings": [],
-     "settings": [
-      {
-       "can_change": true,
-       "default": "all",
-       "description": "Which money alerts reach your phone (or Telegram)",
-       "help": "all, off, or the ones to keep, comma separated: low_balance, unusual, salary, renewal, card_bill, move (this month's way to save)",
-       "label": "Money alerts",
-       "name": "alerts",
-       "placeholder": "all",
-       "rule": null,
-       "type": "text",
-       "url": null,
-       "value": "all",
-       "why_not": null
-      }
-     ],
+     "settings": [],
      "setup": [
       "On the Money page, import a statement file (CSV, OFX or QIF) your bank or card company lets you download, into an account of yours.",
       "Or install a provider addon for your banks from the catalog (an admin), turn it on, and add your logins on the Money page: they then sync by themselves."
@@ -7854,19 +7945,19 @@
      "connect_url": null,
      "connected": true,
      "credentials": [],
-     "description": "The time, asking you to pick, web search, the weather at Home, Python in a sandbox, your dashboards",
+     "description": "The time, what's going on, asking you to pick, web search, the weather at Home, Python in a sandbox, your dashboards",
      "disconnect_warning": null,
      "everyone": true,
      "examples": [],
      "features": [
       "Get the current date, time, day of the week and timezone: the base for any date or time you compute.",
+      "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery). Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
       "Ask the user to pick one or more options from a list; their pick comes back to you as the answer.",
       "The weather now and today at the user's Home zone (condition, temperature, high / low, rain chance). Use this for any \"what's the weather\" — not web search.",
       "Search the web (DuckDuckGo) for public, general information: business hours, addresses, news, product specs. Never for the user's own data (memories, calendar, calls, contacts have their own tools).",
       "Share one of the user's own items with another person who uses Dana, change what they may do with it, or stop sharing it.",
       "Run Python 3 in a sandbox and get back what it prints. For calculations, parsing or reshaping data, many similar tool calls in a loop, and edge cases no tool covers. Prefer a dedicated tool when one fits.",
-      "Show the dashboard of the user's tablet or TV (its widgets in order, with their sizes and settings) and the widgets that can go on it, with the values each setting takes. Read it before set_dashboard.",
-      "Replace the dashboard of the user's tablet or TV with these widgets, in order (it shows the change within minutes). Call get_dashboard first and keep the widgets the user didn't ask to change."
+      "Show the dashboard of the user's tablet or TV (its widgets in order, with their sizes and settings) and the widgets that can go on it, with the values each setting takes. Read it before set_dashboard."
      ],
      "icon": "sparkles",
      "name": "essentials",
@@ -8092,18 +8183,34 @@
      "examples": [],
      "features": [
       "Remembers short facts about you and uses them in every answer",
-      "Learns them from your chats; see and edit them on the Memory page"
+      "Learns them from your chats and add-ons; facts from other people's words wait for your OK",
+      "Keeps your past conversations, summarised and searchable"
      ],
      "icon": "star",
      "name": "about",
      "needs": [],
      "options": false,
      "pages": [
-      "Memory"
+      "About you"
      ],
      "requires": null,
      "server_settings": [],
-     "settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": "",
+       "description": "How many days past conversations are kept (empty: forever)",
+       "help": "Leave empty to keep them; older conversations are deleted after this many days.",
+       "label": "Keep past conversations",
+       "name": "keep_conversations",
+       "placeholder": "forever, or days (e.g. 90)",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "",
+       "why_not": null
+      }
+     ],
      "setup": [],
      "source": "official",
      "state": "available",
@@ -8111,9 +8218,7 @@
      "touches": {
       "acts_outside": false,
       "hosts": [],
-      "reads": [
-       "phone"
-      ],
+      "reads": [],
       "stores_credentials": false
      },
      "version": "",
@@ -8136,7 +8241,8 @@
      "examples": [],
      "features": [
       "A page per person: who they are, your calls and open things",
-      "A short brief before you call or meet them"
+      "A short brief before you call or meet them",
+      "Relations, names and notes proposed from your calls, for you to accept"
      ],
      "icon": "users",
      "name": "people",
@@ -8160,7 +8266,22 @@
      ],
      "requires": null,
      "server_settings": [],
-     "settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": "now",
+       "description": "Where Dana's proposals to fill people in from your calls show",
+       "help": "now (also one a day on the Now screen), page (only on each person's page and in the weekly review) or off",
+       "label": "Proposals from calls",
+       "name": "proposals",
+       "placeholder": "now",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "now",
+       "why_not": null
+      }
+     ],
      "setup": [],
      "source": "official",
      "state": "available",
@@ -8320,12 +8441,12 @@
      "examples": [
       "Turn off the living room lights",
       "Which lights are on?",
-      "Is the gate open?"
+      "Open Netflix on the TV"
      ],
      "features": [
       "Turn lights, the AC, gates and other devices on and off",
       "Knows which devices are in which room",
-      "Controls the TV"
+      "Opens apps, inputs and links on the TV and sets its volume"
      ],
      "icon": "house",
      "name": "homeassistant",
@@ -8365,8 +8486,8 @@
       {
        "can_change": true,
        "default": null,
-       "description": "Android TV media_player entity (the androidtv / ADB one) the TV tool controls by default",
-       "help": "Your Android TV's media player (the Android Debug Bridge one), if Dana should control it.",
+       "description": "The TV's media_player entity: the default of tv_open / tv_volume (any brand), and of control_android_tv when it is the Android TV's ADB one",
+       "help": "Your TV's media player, used when you don't name one. Its other Home Assistant players (the same device) are used too.",
        "label": "TV",
        "name": "tv_entity",
        "placeholder": "media_player.living_room_tv",
@@ -8959,7 +9080,9 @@
       "Spending, income and balances in chat and on the Money page",
       "Where your money went, what is left until payday and what you pay for",
       "Subscriptions, card bills, your balance ahead and \"can I afford it?\"",
-      "A few alerts worth acting on, and one way to save each month"
+      "A few alerts worth acting on (watches you can pause or change), and one way to save each month",
+      "Charges explained by what was said on a call, an email or a project's price",
+      "Tracked money over time (bank, investments, card bills; not net worth) and where it is heading"
      ],
      "icon": "wallet",
      "name": "money",
@@ -8977,22 +9100,7 @@
      ],
      "requires": null,
      "server_settings": [],
-     "settings": [
-      {
-       "can_change": true,
-       "default": "all",
-       "description": "Which money alerts reach your phone (or Telegram)",
-       "help": "all, off, or the ones to keep, comma separated: low_balance, unusual, salary, renewal, card_bill, move (this month's way to save)",
-       "label": "Money alerts",
-       "name": "alerts",
-       "placeholder": "all",
-       "rule": null,
-       "type": "text",
-       "url": null,
-       "value": "all",
-       "why_not": null
-      }
-     ],
+     "settings": [],
      "setup": [
       "On the Money page, import a statement file (CSV, OFX or QIF) your bank or card company lets you download, into an account of yours.",
       "Or install a provider addon for your banks from the catalog (an admin), turn it on, and add your logins on the Money page: they then sync by themselves."
