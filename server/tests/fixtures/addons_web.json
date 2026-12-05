@@ -1550,7 +1550,9 @@
       "Spending, income and balances in chat and on the Money page",
       "Where your money went, what is left until payday and what you pay for",
       "Subscriptions, card bills, your balance ahead and \"can I afford it?\"",
-      "A few alerts worth acting on, and one way to save each month"
+      "A few alerts worth acting on (watches you can pause or change), and one way to save each month",
+      "Charges explained by what was said on a call, an email or a project's price",
+      "Tracked money over time (bank, investments, card bills; not net worth) and where it is heading"
      ],
      "icon": "wallet",
      "name": "money",
@@ -1567,22 +1569,7 @@
       "Money"
      ],
      "requires": null,
-     "settings": [
-      {
-       "can_change": true,
-       "default": "all",
-       "description": "Which money alerts reach your phone (or Telegram)",
-       "help": "all, off, or the ones to keep, comma separated: low_balance, unusual, salary, renewal, card_bill, move (this month's way to save)",
-       "label": "Money alerts",
-       "name": "alerts",
-       "placeholder": "all",
-       "rule": null,
-       "type": "text",
-       "url": null,
-       "value": "all",
-       "why_not": null
-      }
-     ],
+     "settings": [],
      "setup": [
       "On the Money page, import a statement file (CSV, OFX or QIF) your bank or card company lets you download, into an account of yours.",
       "Or install a provider addon for your banks from the catalog (an admin), turn it on, and add your logins on the Money page: they then sync by themselves."
@@ -2954,7 +2941,9 @@
       "Spending, income and balances in chat and on the Money page",
       "Where your money went, what is left until payday and what you pay for",
       "Subscriptions, card bills, your balance ahead and \"can I afford it?\"",
-      "A few alerts worth acting on, and one way to save each month"
+      "A few alerts worth acting on (watches you can pause or change), and one way to save each month",
+      "Charges explained by what was said on a call, an email or a project's price",
+      "Tracked money over time (bank, investments, card bills; not net worth) and where it is heading"
      ],
      "icon": "wallet",
      "name": "money",
@@ -2971,22 +2960,7 @@
       "Money"
      ],
      "requires": null,
-     "settings": [
-      {
-       "can_change": true,
-       "default": "all",
-       "description": "Which money alerts reach your phone (or Telegram)",
-       "help": "all, off, or the ones to keep, comma separated: low_balance, unusual, salary, renewal, card_bill, move (this month's way to save)",
-       "label": "Money alerts",
-       "name": "alerts",
-       "placeholder": "all",
-       "rule": null,
-       "type": "text",
-       "url": null,
-       "value": "all",
-       "why_not": null
-      }
-     ],
+     "settings": [],
      "setup": [
       "On the Money page, import a statement file (CSV, OFX or QIF) your bank or card company lets you download, into an account of yours.",
       "Or install a provider addon for your banks from the catalog (an admin), turn it on, and add your logins on the Money page: they then sync by themselves."
@@ -4304,7 +4278,9 @@
       "Spending, income and balances in chat and on the Money page",
       "Where your money went, what is left until payday and what you pay for",
       "Subscriptions, card bills, your balance ahead and \"can I afford it?\"",
-      "A few alerts worth acting on, and one way to save each month"
+      "A few alerts worth acting on (watches you can pause or change), and one way to save each month",
+      "Charges explained by what was said on a call, an email or a project's price",
+      "Tracked money over time (bank, investments, card bills; not net worth) and where it is heading"
      ],
      "icon": "wallet",
      "name": "money",
@@ -4321,22 +4297,7 @@
       "Money"
      ],
      "requires": null,
-     "settings": [
-      {
-       "can_change": true,
-       "default": "all",
-       "description": "Which money alerts reach your phone (or Telegram)",
-       "help": "all, off, or the ones to keep, comma separated: low_balance, unusual, salary, renewal, card_bill, move (this month's way to save)",
-       "label": "Money alerts",
-       "name": "alerts",
-       "placeholder": "all",
-       "rule": null,
-       "type": "text",
-       "url": null,
-       "value": "all",
-       "why_not": null
-      }
-     ],
+     "settings": [],
      "setup": [
       "On the Money page, import a statement file (CSV, OFX or QIF) your bank or card company lets you download, into an account of yours.",
       "Or install a provider addon for your banks from the catalog (an admin), turn it on, and add your logins on the Money page: they then sync by themselves."
@@ -5641,7 +5602,9 @@
       "Spending, income and balances in chat and on the Money page",
       "Where your money went, what is left until payday and what you pay for",
       "Subscriptions, card bills, your balance ahead and \"can I afford it?\"",
-      "A few alerts worth acting on, and one way to save each month"
+      "A few alerts worth acting on (watches you can pause or change), and one way to save each month",
+      "Charges explained by what was said on a call, an email or a project's price",
+      "Tracked money over time (bank, investments, card bills; not net worth) and where it is heading"
      ],
      "icon": "wallet",
      "name": "money",
@@ -5658,22 +5621,7 @@
       "Money"
      ],
      "requires": null,
-     "settings": [
-      {
-       "can_change": true,
-       "default": "all",
-       "description": "Which money alerts reach your phone (or Telegram)",
-       "help": "all, off, or the ones to keep, comma separated: low_balance, unusual, salary, renewal, card_bill, move (this month's way to save)",
-       "label": "Money alerts",
-       "name": "alerts",
-       "placeholder": "all",
-       "rule": null,
-       "type": "text",
-       "url": null,
-       "value": "all",
-       "why_not": null
-      }
-     ],
+     "settings": [],
      "setup": [
       "On the Money page, import a statement file (CSV, OFX or QIF) your bank or card company lets you download, into an account of yours.",
       "Or install a provider addon for your banks from the catalog (an admin), turn it on, and add your logins on the Money page: they then sync by themselves."
@@ -6981,7 +6929,9 @@
       "Spending, income and balances in chat and on the Money page",
       "Where your money went, what is left until payday and what you pay for",
       "Subscriptions, card bills, your balance ahead and \"can I afford it?\"",
-      "A few alerts worth acting on, and one way to save each month"
+      "A few alerts worth acting on (watches you can pause or change), and one way to save each month",
+      "Charges explained by what was said on a call, an email or a project's price",
+      "Tracked money over time (bank, investments, card bills; not net worth) and where it is heading"
      ],
      "icon": "wallet",
      "name": "money",
@@ -6998,22 +6948,7 @@
       "Money"
      ],
      "requires": null,
-     "settings": [
-      {
-       "can_change": true,
-       "default": "all",
-       "description": "Which money alerts reach your phone (or Telegram)",
-       "help": "all, off, or the ones to keep, comma separated: low_balance, unusual, salary, renewal, card_bill, move (this month's way to save)",
-       "label": "Money alerts",
-       "name": "alerts",
-       "placeholder": "all",
-       "rule": null,
-       "type": "text",
-       "url": null,
-       "value": "all",
-       "why_not": null
-      }
-     ],
+     "settings": [],
      "setup": [
       "On the Money page, import a statement file (CSV, OFX or QIF) your bank or card company lets you download, into an account of yours.",
       "Or install a provider addon for your banks from the catalog (an admin), turn it on, and add your logins on the Money page: they then sync by themselves."
@@ -8309,7 +8244,9 @@
       "Spending, income and balances in chat and on the Money page",
       "Where your money went, what is left until payday and what you pay for",
       "Subscriptions, card bills, your balance ahead and \"can I afford it?\"",
-      "A few alerts worth acting on, and one way to save each month"
+      "A few alerts worth acting on (watches you can pause or change), and one way to save each month",
+      "Charges explained by what was said on a call, an email or a project's price",
+      "Tracked money over time (bank, investments, card bills; not net worth) and where it is heading"
      ],
      "icon": "wallet",
      "name": "money",
@@ -8326,22 +8263,7 @@
       "Money"
      ],
      "requires": null,
-     "settings": [
-      {
-       "can_change": true,
-       "default": "all",
-       "description": "Which money alerts reach your phone (or Telegram)",
-       "help": "all, off, or the ones to keep, comma separated: low_balance, unusual, salary, renewal, card_bill, move (this month's way to save)",
-       "label": "Money alerts",
-       "name": "alerts",
-       "placeholder": "all",
-       "rule": null,
-       "type": "text",
-       "url": null,
-       "value": "all",
-       "why_not": null
-      }
-     ],
+     "settings": [],
      "setup": [
       "On the Money page, import a statement file (CSV, OFX or QIF) your bank or card company lets you download, into an account of yours.",
       "Or install a provider addon for your banks from the catalog (an admin), turn it on, and add your logins on the Money page: they then sync by themselves."

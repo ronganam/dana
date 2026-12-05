@@ -1,14 +1,15 @@
 """The watches addon's background work and Now card: the 30-second time pass,
 the daily prune of old fires and trace rows, the interest hints at start-up, and "Done?" cards when evidence suggests a
-reminder's task got done by itself (closing it is always the user's call)."""
+reminder's task got done by itself (closing it is always the user's call); the ``watch_create`` provider, through
+which another add-on stores a watch it made from a spec (its default watches: money's alerts)."""
 
 import datetime as dt
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from core import cards, clock, live
 from core.addons import Card, NowContext
 from core.users import User
-from addons.watches import actions, engine, interest, store
+from addons.watches import actions, engine, interest, service, store
 from addons.watches import spec as S
 from addons.watches.addon import addon
 
@@ -31,6 +32,17 @@ async def hint_interest(user: User) -> int:
     """Tell the event sources which values the user's active watches can fire on (``interest.py``)."""
     interest.update(user)
     return 0
+
+
+@addon.provide("watch_create")
+async def provide_watch_create(user: User, spec: Dict[str, Any], request: str,
+                               status: str = store.ACTIVE) -> Optional[str]:
+    """Store a watch an add-on made from ``spec`` (validated like the page's editor; ``status`` active or
+    paused) for ``user``; returns its id. Raises ``service.Invalid`` when the spec is refused."""
+    row = await service.save_new(user, service.validate(user, spec), request)
+    if status == store.PAUSED:
+        row = service.set_status(user, row, store.PAUSED)
+    return row["id"]
 
 
 def _held_evidence(user: User) -> List[Dict[str, Any]]:

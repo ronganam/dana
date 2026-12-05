@@ -16,8 +16,8 @@ from typing import Any, Dict, List, Literal, Optional
 from core import clock
 from core.users import User
 from core.addons import Connection
-from addons.money import (categories, dashboard, insights, meals, periods, plan, portfolio, queries, rules, savings,
-                                schedule, store)
+from addons.money import (categories, dashboard, insights, meals, over_time, periods, plan, portfolio, queries, rules,
+                          savings, schedule, store)
 from addons.money.addon import addon
 from addons.money.periods import Period
 
@@ -193,7 +193,7 @@ def _payday_text(pay: Dict[str, Any]) -> str:
 
 @addon.tool(untrusted_result=True)
 async def money_overview(conn: Connection) -> str:
-    """The user's money right now: spent and earned this month (with the same point last month), what is left for everyday spending until payday, everyday spending against a typical month, the net so far, bank balances, each card's next bill and date, the lowest bank balance coming up (one-offs left out), fixed costs a month, the last sync and anything that needs attention."""
+    """The user's money right now: spent and earned this month (with the same point last month), what is left for everyday spending until payday, everyday spending against a typical month, the net so far, bank balances, each card's next bill and date, the lowest bank balance coming up (one-offs left out), fixed costs a month, what stands out this month (categories well above or below typical, price changes, yearly charges coming up, unusual charges), the last sync and anything that needs attention."""
     user = conn.user
     o = queries.overview(user)
     book = dashboard.load(user)
@@ -238,6 +238,10 @@ async def money_overview(conn: Connection) -> str:
                   if tiles["yearly_monthly"] else "")
         lines.append(f"- Fixed costs: {money_text(tiles['fixed_monthly'])} a month (subscriptions, standing orders, "
                      f"loan payments{spread}).")
+    found = await asyncio.to_thread(dashboard.month_insights, user, None, book)
+    if found["items"]:
+        lines.append("Stands out this month:")
+        lines += [f"  - {i['title']}: {i['detail']}" for i in found["items"]]
     if o["uncategorized"]:
         lines.append(f"- {o['uncategorized']} transactions this month have no category yet.")
     lines.append(f"- Last good sync: {_when(o['last_sync_at']) if o['last_sync_at'] else 'never'}.")
@@ -341,18 +345,8 @@ async def money_flow(conn: Connection, period: str = "last_month", start: Option
     return "\n".join(lines)
 
 
-@addon.tool(untrusted_result=True)
-async def can_i_afford(conn: Connection, amount: float, payments: int = 1, date: Optional[str] = None,
-                       on: Literal["card", "bank"] = "card") -> str:
-    """Whether a purchase fits: the bank balance forecast with and without it (once or in monthly payments), the lowest balance after it, and what is left until payday. Use it for "can I afford a 6,000 sofa in 12 payments?".
-
-    Args:
-        amount: The price in the user's currency (e.g. 6000).
-        payments: Monthly payments, 1 to 36 (1 = paid at once).
-        date: When it would be bought (YYYY-MM-DD); default today.
-        on: card (the main card's bills) or bank (straight from the bank account).
-    """
-    user = conn.user
+def _afford(user: User, amount: float, payments: int, date: Optional[str], on: str) -> str:
+    """Whether a purchase fits the bank balance forecast, in words."""
     try:
         when = datetime.date.fromisoformat(date) if date else None
         a = plan.afford(dashboard.load(user), dashboard.labelled_accounts(user), int(round(float(amount) * 100)),
@@ -375,12 +369,19 @@ async def can_i_afford(conn: Connection, amount: float, payments: int = 1, date:
 
 
 @addon.tool(untrusted_result=True)
-async def money_forecast(conn: Connection, days: int = 45) -> str:
-    """The user's bank balance ahead, day by day from today's balance: recurring income and standing orders on their days, each card bill on its day (what is on it already, installment plans, recurring and yearly charges, everyday spending at the usual rate) and yearly charges; the lowest point, and the one-offs it leaves out. Use it for "what's coming before my salary?", "will I go into overdraft?", "how much will I have in March?".
+async def money_forecast(conn: Connection, days: int = 45, purchase: Optional[float] = None, payments: int = 1,
+                         purchase_date: Optional[str] = None, on: Literal["card", "bank"] = "card") -> str:
+    """The user's bank balance ahead, day by day from today's balance: recurring income and standing orders on their days, each card bill on its day (what is on it already, installment plans, recurring and yearly charges, everyday spending at the usual rate) and yearly charges; the lowest point, and the one-offs it leaves out. Use it for "what's coming before my salary?", "will I go into overdraft?". With purchase: whether that purchase fits ("can I afford a 6,000 sofa in 12 payments?"): the lowest balance with and without it and what is left until payday. For everything the user has (investments too) on a date, use money_over_time.
 
     Args:
         days: How far ahead, 7 to 366 (45 by default).
+        purchase: A purchase to try, its price in the user's currency (e.g. 6000).
+        payments: The purchase's monthly payments, 1 to 36 (1 = paid at once).
+        purchase_date: When it would be bought (YYYY-MM-DD); default today.
+        on: The purchase on the card (the main card's bills) or straight from the bank.
     """
+    if purchase:
+        return _afford(conn.user, purchase, payments, purchase_date, on)
     days = max(7, min(int(days or 45), dashboard.FORECAST_MAX_DAYS))
     fc = dashboard.forecast(conn.user, max(days, 45))
     if fc is None:
@@ -413,19 +414,51 @@ async def money_forecast(conn: Connection, days: int = 45) -> str:
     return "\n".join(lines)
 
 
-@addon.tool(untrusted_result=True)
-async def money_insights(conn: Connection, month: Optional[str] = None) -> str:
-    """What stands out in the user's money for a month: everyday spending against a typical month, the net (saved or overspent), categories well above or below typical, price changes, yearly charges coming up, installment plans, one-offs and unusual charges. Every number comes from the data.
+def _point_text(p: Dict[str, Any]) -> str:
+    parts = [f"bank {money_text(p['bank'])}" if p["bank"] is not None else "bank unknown"]
+    if p["investments"] is not None:
+        parts.append(f"investments {money_text(p['investments'])}")
+    if p["card_bills"]:
+        parts.append(f"card bills not paid yet −{money_text(p['card_bills'])}")
+    total = money_text(p["total"]) if p["total"] is not None else "unknown"
+    rng = (f" (range {money_text(p['low'])} to {money_text(p['high'])})" if p.get("low") is not None else "")
+    return f"{total}{rng}: {', '.join(parts)}" + (" — some of it unknown that day" if p["partial"] else "")
+
+
+@addon.tool()
+async def money_over_time(conn: Connection, date: Optional[str] = None, months: int = 12) -> str:
+    """Everything Dana tracks of the user's money over time — the bank balance plus the investment accounts minus the card bills not paid yet ("tracked money", not net worth: only accounts Dana can see, plus own accounts the user added) — each month's end, today, and a projection ahead as a range. With date: the value on that day, past ("what did I have on 1 March?") or future ("how much will I have in total on 1 June?", up to a year ahead).
 
     Args:
-        month: YYYY-MM; this month when left out.
+        date: A day, YYYY-MM-DD (past or future); leave out for the monthly history and the projection.
+        months: How many months back, 1 to 36 (12 by default).
     """
-    if month and not (len(month) == 7 and month[4] == "-" and month.replace("-", "").isdigit()):
-        return "Error: month must look like YYYY-MM."
-    found = await asyncio.to_thread(dashboard.month_insights, conn.user, month or None)
-    if not found["items"]:
-        return f"Nothing stands out in {found['month']} yet."
-    return f"Money insights for {found['month']}:\n" + "\n".join(f"- {i['title']}: {i['detail']}" for i in found["items"])
+    try:
+        at = datetime.date.fromisoformat(date) if date else None
+    except ValueError:
+        return "Error: date must look like YYYY-MM-DD."
+    try:
+        data = await asyncio.to_thread(over_time.over_time, conn.user, months, at)
+    except over_time.Invalid as e:
+        return f"Error: {e}"
+    lines = ["Tracked money (bank + investments − card bills not paid yet; not net worth: only what Dana sees):",
+             f"- Today ({_day(data['now']['date'])}): {_point_text(data['now'])}."]
+    if data["at"]:
+        p = data["at"]
+        lines.insert(1, f"- {'Expected on' if p['kind'] == 'future' else 'On'} {_day(p['date'])}: {_point_text(p)}.")
+        if p["kind"] == "future":
+            lines.append("The projection assumes the usual income and spending, one-offs left out, and the "
+                         "investments at today's value (the range allows for their usual swings).")
+        return "\n".join(lines)
+    lines.append("Month ends:")
+    lines += [f"- {_day(p['date'])}: {_point_text(p)}" for p in data["series"][:-1]]
+    if data["projection"]:
+        lines.append("Ahead (expected, with a range):")
+        lines += [f"- {_day(p['date'])}: {_point_text(p)}" for p in data["projection"]]
+    if data["accounts"]["own"]:
+        lines.append("Own accounts the user added: " + "; ".join(
+            f"{a['label']} {money_text(a['value'])} (as of {_when(a['value_at'])})" for a in data["accounts"]["own"]) + ".")
+    return "\n".join(lines)
 
 
 def _pct(value: Optional[float]) -> str:

@@ -22,7 +22,7 @@ from typing import Any, Dict, FrozenSet, List, Optional, Sequence, Set, Tuple
 from core import clock
 from core.text import untrusted
 from core.users import User
-from addons.money import categories, ingest, insights, meals, periods, portfolio, providers, store
+from addons.money import categories, explain, ingest, insights, marks, meals, periods, portfolio, providers, store
 from addons.money.periods import Period
 
 GROUP_BY = ("group", "category", "merchant", "account", "month", "week", "day")
@@ -386,7 +386,10 @@ def transaction(user: User, txn_id: str) -> Dict[str, Any]:
     description, memo, both dates, installment, foreign amount, the bank's own
     category, ``notification_id``, ``source`` and the merchant's history
     (``same_merchant {count, total, first_date}``) and, for a card's monthly meal card line, the cycle it
-    paid for (``meal_cycle``: ``meals.card_line``; None otherwise). Never the stored ``raw`` JSON.
+    paid for (``meal_cycle``: ``meals.card_line``; None otherwise); why it stands out (``flag``: ``{reason,
+    why}`` or None: ``insights.flag_of``), where it may come from (``explanation``: ``{text, matches}`` or None:
+    ``explain.explain_row``) and the user's choice about it (``choice``: ``marks.for_transaction`` or None).
+    Never the stored ``raw`` JSON.
 
     Raises:
         NotFound: not one of the user's transactions.
@@ -416,7 +419,13 @@ def transaction(user: User, txn_id: str) -> Dict[str, Any]:
     return {**item, "source": r["source"], "notification_id": r.get("notification_id"),
             "installment": installment, "foreign": foreign, "bank_category": bank_category,
             "created_at": r["created_at"], "updated_at": r["updated_at"], "same_merchant": same,
-            "meal_cycle": meals.card_line(user, txn_id)}
+            "meal_cycle": meals.card_line(user, txn_id), "flag": _flag(user, r),
+            "explanation": explain.explain_row(user, r), "choice": marks.for_transaction(user, txn_id, r.get("merchant_key"))}
+
+
+def _flag(user: User, row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    f = insights.flag_of(user, row)
+    return {"reason": f["reason"], "why": f["why"]} if f else None
 
 
 def find_account(user: User, term: str) -> Dict[str, Any]:
@@ -667,6 +676,15 @@ def context_prompt(user: User, txn_id: str) -> Optional[str]:
              f"{store.money_text(abs(same['total']))} in total since {same['first_date'] or '-'}."]
     if t["note"]:
         lines.append(f"Note: {t['note']}")
+    if t["flag"]:
+        lines.append(f"It stands out: {t['flag']['why']}.")
+    if t["choice"]:
+        lines.append(f"The user said about it: {t['choice']['choice_label']} ({t['choice']['label']}).")
+    if t["explanation"]:
+        lines.append(untrusted("Dana's other add-ons: what names the same amount around that day (calls, emails, "
+                               "notifications, projects)",
+                               "\n".join(f"- {m['title']} ({m['at'][:10]}): {m['detail']}"
+                                         for m in t["explanation"]["matches"])))
     # Framed with a random nonce (new every turn), so text inside cannot close the frame.
     external = [f"Merchant: {t['merchant']}", f"Description: {t['description'] or '-'}"]
     if t["memo"]:

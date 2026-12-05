@@ -67,7 +67,7 @@ from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
 from core import actions_api, clock  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
 from core.addons import store as connections  # noqa: E402
-from addons.money import alerts, api as money_api, dashboard, ingest, insights, plan, queries, store, tools  # noqa: E402
+from addons.money import alerts, api as money_api, dashboard, event_types, ingest, insights, plan, queries, store, tools  # noqa: E402
 
 results: List[Tuple[str, bool]] = []
 
@@ -644,56 +644,64 @@ async def test_alerts() -> None:
           "events": [{"date": "2026-11-25", "kind": "fixed", "label": "פועלים-משכנתא", "amount": -450_000},
                      {"date": "2026-11-22", "kind": "card_bill", "label": "Card 8763", "account_id": CARD,
                       "amount": -2_000_000}]}
-    unusual = [{"transaction": {"id": "t1"}, "title": "₪1,500.00 at Shop", "why": "about 14× the usual ₪105.00 there"}]
+    unusual = [{"transaction": {"id": "t1", "amount": -150_000, "merchant": "Shop", "account_label": "Card 8763"},
+                "title": "₪1,500.00 at Shop", "why": "about 14× the usual ₪105.00 there", "reason": "large",
+                "typical": 10_500}]
     items = [{"group": "save", "status": "dismissed", "active": True, "saving": {"low": 1, "high": 2}, "title": "No",
               "key": "a", "steps": []},
              {"group": "save", "status": "open", "active": True, "saving": {"low": 10_000, "high": 30_000},
               "title": "Cut the phone bill", "key": "bill:phone", "steps": [{"text": "Call them"}]}]
-    got = {a.kind: a for a in alerts.candidates(BOOK, TODAY, forecast=fc, unusual=unusual, saving_items=items)}
-    check("alerts: low balance (with what is due that day), a big card bill, an unusual charge, this month's move",
-          set(got) == {"low_balance", "card_bill", "unusual", "move"}
+    found = alerts.candidates(BOOK, TODAY, forecast=fc, unusual=unusual, saving_items=items)
+    got = {a.kind: a for a in found}
+    check("alerts: low balance (with what is due that day), a big card bill, an unusual charge, this month's move, "
+          "Netflix's price change — each with its event and data",
+          set(got) == {"low_balance", "card_bill", "unusual", "move", "price"}
           and got["low_balance"].key == "low_balance:2026-11-25" and "פועלים-משכנתא" in got["low_balance"].text
-          and got["card_bill"].key == f"card_bill:{CARD}:2026-11-22" and got["unusual"].key == "unusual:t1"
-          and got["move"].key == "move:2026-11" and got["move"].data == {"saving": "bill:phone"}
-          and "Call them" in got["move"].text, {k: (a.key, a.text) for k, a in got.items()})
+          and got["low_balance"].event == "money.forecast.low"
+          and got["low_balance"].data == {"date": "2026-11-25", "days": 7, "balance": 1500.0, "floor": 2000.0,
+                                          "due": "פועלים-משכנתא", "due_amount": 4500.0}
+          and got["card_bill"].key == f"card_bill:{CARD}:2026-11-22" and got["card_bill"].event == "money.bill.due"
+          and got["card_bill"].data["bigger_than_usual"] == "yes" and got["card_bill"].data["kind"] == "card_bill"
+          and got["unusual"].key == "unusual:t1"
+          and got["unusual"].event_data() == {"transaction_id": "t1", "amount": -1500.0, "counterparty": "Shop",
+                                              "account": "Card 8763", "reason": "large",
+                                              "why": "about 14× the usual ₪105.00 there", "typical": 105.0,
+                                              "title": "₪1,500.00 at Shop",
+                                              "text": "About 14× the usual ₪105.00 there."}
+          and got["move"].key == "move:2026-11" and got["move"].data["saving"] == "bill:phone"
+          and got["move"].event == "money.saving.suggested" and "Call them" in got["move"].text
+          and got["price"].event == "money.price.changed" and got["price"].data["new_amount"] == 49.9
+          and got["price"].data["old_amount"] == 39.9,
+          {k: (a.key, a.text, a.data) for k, a in got.items()})
     late = alerts.candidates(dashboard.load(ROBIN, D(2026, 12, 4)), D(2026, 12, 4), forecast=None, unusual=[],
                              saving_items=[])
     soon = alerts.candidates(dashboard.load(ROBIN, D(2026, 12, 20)), D(2026, 12, 20), forecast=None, unusual=[],
                              saving_items=[])
     check("alerts: the salary two days late on 3 Dec+; the car insurance renewing within 14 days",
           [a.key for a in late if a.kind == "salary"] == ["salary:2026-12-01"]
-          and any(a.kind == "renewal" and a.key.endswith(":2026-12-28") for a in soon)
+          and next(a for a in late if a.kind == "salary").data["days_late"] == 3
+          and any(a.kind == "renewal" and a.key.endswith(":2026-12-28") and a.data["kind"] == "yearly" for a in soon)
           and not any(a.kind == "salary" for a in alerts.candidates(BOOK, TODAY, forecast=None, unusual=[],
                                                                      saving_items=[])),
           ([a.key for a in late], [a.key for a in soon]))
 
-    sent: List[Tuple[str, str]] = []
-
-    async def push(user, title, text, tag="", channel="messages"):
-        sent.append((title, tag))
-        return True
+    emitted: List[Tuple[str, str]] = []
     noon = NOW.replace(hour=12)
-    fake = [alerts.Alert(f"unusual:{n}", "unusual", f"T{n}", "x") for n in range(5)]
-    with patch.object(alerts.notify, "push_notify", push), patch.object(alerts, "candidates", lambda *a, **k: fake):
+    fake = [alerts.Notice(f"unusual:{n}", "unusual", f"T{n}", "x", {"transaction_id": str(n)}) for n in range(5)]
+    with patch.object(event_types.events, "emit", lambda name, user, **data: emitted.append((name, data["title"]))), \
+            patch.object(alerts, "candidates", lambda *a, **k: fake):
         first = (await alerts.tick(ROBIN, noon))
         second = (await alerts.tick(ROBIN, noon))
         night = (await alerts.tick(ROBIN, NOW.replace(hour=23)))
-        connections.update(ROBIN, "money", settings={"alerts": "move, renewal"})
-        kept = alerts.enabled(ROBIN)
-        filtered = (await alerts.tick(ROBIN, noon))
-        connections.update(ROBIN, "money", settings={"alerts": "off"})
-        off = (await alerts.tick(ROBIN, noon))
-        connections.update(ROBIN, "money", settings={"alerts": "all"})
     with store.db() as conn:
-        rows = conn.execute("SELECT key, delivered FROM money_alerts WHERE user_id = ? ORDER BY key", (ROBIN.id,)).fetchall()
-    check("alerts: at most 3 a run, then the rest; never twice; quiet at night; the setting keeps some or none",
+        rows = conn.execute("SELECT key, event FROM money_events WHERE user_id = ? ORDER BY key", (ROBIN.id,)).fetchall()
+    check("alerts: at most 3 events a run, then the rest; never twice; quiet at night; kept as their history",
           first == ["unusual:0", "unusual:1", "unusual:2"] and second == ["unusual:3", "unusual:4"] and night == []
-          and kept == {"move", "renewal"} and filtered == [] and off == [] and len(sent) == 5
-          and [(r["key"], r["delivered"]) for r in rows] == [(f"unusual:{n}", 1) for n in range(5)],
-          (first, second, night, kept, filtered, off))
-    with store.db() as conn:
-        conn.execute("INSERT INTO money_alerts (user_id, key, kind, sent_at, data) VALUES (?, ?, 'move', ?, ?)",
-                     (ROBIN.id, "move:2026-11", STAMP, json.dumps({"saving": "bill:phone"})))
+          and emitted == [("money.charge.unusual", f"T{n}") for n in range(5)]
+          and [(r["key"], r["event"]) for r in rows] == [(f"unusual:{n}", "money.charge.unusual") for n in range(5)]
+          and [d["transaction_id"] for _, d in event_types.MONEY_EVENTS[2].history(ROBIN, NOW - datetime.timedelta(days=1))]
+          == [str(n) for n in range(5)], (first, second, night, emitted))
+    event_types.emit_once(ROBIN, "move:2026-11", "money.saving.suggested", {"saving": "bill:phone", "title": "x"})
     check("alerts: this month's move is remembered for the Now card", alerts.month_move(ROBIN, TODAY) == "bill:phone"
           and alerts.month_move(ROBIN, D(2026, 12, 2)) is None)
 
@@ -730,12 +738,12 @@ async def test_plan_api(client: TestClient) -> None:
 async def test_plan_tools() -> None:
     conn = connections.get(ROBIN, "money")
     flow = await tools.money_flow(conn, "last_pay_cycle")
-    afford = await tools.can_i_afford(conn, 6000, 12)
+    afford = await tools.money_forecast(conn, purchase=6000, payments=12)
     bills = await tools.recurring_charges(conn, "insurance")
     over = await tools.money_overview(conn)
     summ = await tools.money_summary(conn, "this_pay_cycle")
     bob = await tools.money_flow(connections.get(BOB, "money"), "this_pay_cycle")
-    check("tools: money_flow, can_i_afford, recurring_charges(about=), the overview's payday line, pay cycles",
+    check("tools: money_flow, money_forecast(purchase=), recurring_charges(about=), the overview's payday line, pay cycles",
           flow.startswith("Last pay cycle (1–31 Oct 2026): income") and "Fixed" in flow
           and afford.startswith(("Fits", "Tight")) and "12 payments of ₪500.00" in afford
           and bills.startswith("Bills for 'insurance'") and "Left for everyday spending until payday" in over

@@ -814,5 +814,24 @@ check("import: what a mapping still lacks",
       && /amount column/.test(C.mappingProblem({ ...map0, amount: null })) && C.mappingProblem({ ...map0, amount: null, credit: 3 }) === ""
       && plain(C.IMPORT_ROLES).filter((r) => r.required).map((r) => r.key).join() === "date,description");
 
+// Tracked money, a flagged charge's words and its explanation (money_web.json: over_time*, transaction_explained).
+const ot = body("over_time"), otFuture = body("over_time_future");
+const ts = plain(C.trackedSeries(ot));
+check("tracked: the month ends as the history (today last), the projection from today with its range",
+      ts.history.length === ot.series.filter((p) => p.total !== null).length
+      && ts.history[ts.history.length - 1].date === ot.now.date
+      && ts.forecast.series[0].date === ot.now.date && ts.forecast.series.length === ot.projection.length + 1
+      && ts.forecast.series.every((p) => p.low <= p.balance && p.balance <= p.high), JSON.stringify(ts).slice(0, 300));
+const tg = C.balanceGeometry(ts, { width: 640, height: 200 });
+check("tracked: drawn with the balance chart's geometry", tg && tg.history.startsWith("M") && tg.forecast.startsWith("M") && tg.band);
+check("tracked: a point's parts in words",
+      C.trackedParts(otFuture.at).startsWith("Bank ") && C.trackedParts({ bank: null, investments: 100, card_bills: 0 }).startsWith("Bank unknown · Investments"));
+check("tracked: nothing to draw without totals", C.trackedSeries({ now: { date: "2026-11-18", total: null }, series: [], projection: [] }) === null);
+const ex = body("transaction_explained"), fl = body("transaction_flagged");
+check("flag and explanation: the reason in words, the evidence line",
+      /^(Bigger than usual|A first charge|Charged twice): /.test(C.flagText(fl.flag))
+      && C.evidenceText(ex.explanation.matches[0], "2026-11-18") === "the call with Gal · 14 Nov"
+      && plain(C.CHARGE_CHOICES).map((c) => c.value).join() === "expected,one_off,not_mine,quiet");
+
 console.log(`\n${pass}/${pass + failures.length} passed`);
 if (failures.length) process.exit(1);
