@@ -223,8 +223,13 @@ async def main():
         ended = await ended_for(call_id)
         check("phone.call.ended once, for its owner, with the call's data",
               len(ended) == 1 and ended[0][0] == OWNER.id
-              and ended[0][1] == {"call_id": call_id, "person": call["caller"], "direction": "incoming",
-                                  "duration_s": 95, "title": "תיאום טכנאי מזגנים", "summary": call["summary"]},
+              and {k: v for k, v in ended[0][1].items() if k != "action_items"}
+              == {"call_id": call_id, "person": call["caller"], "person_id": "", "direction": "incoming",
+                  "duration_s": 95, "title": "תיאום טכנאי מזגנים", "summary": call["summary"],
+                  "labels": ["home", "family"], "amounts": [250.0], "project_id": ""}
+              and ended[0][1]["action_items"][0] == {"text": "למצוא טכנאי מזגנים", "owner": "me",
+                                                      "kind": "task", "due_date": TOMORROW}
+              and {i["owner"] for i in ended[0][1]["action_items"]} == {"me", "them"},
               (ended, call["caller"]))
         check("transcribed once", calls_made["transcribe"] == 1)
         check("labels cleaned (known, deduped)", call["labels"] == ["home", "family"], call["labels"])

@@ -2,7 +2,9 @@
 and direct push to the phone (docs/calls.md, docs/notifications.md).
 
 - ``GET /api/suggestions``, ``POST /api/suggestions/bulk``, ``PUT /api/suggestions/{id}``,
-  ``POST /api/suggestions/{id}/accept``, ``POST /api/suggestions/{id}/dismiss``
+  ``POST /api/suggestions/{id}/accept``, ``POST /api/suggestions/{id}/dismiss``,
+  ``POST /api/suggestions/{id}/restore``
+- ``/api/loops*``: open loops (``loops_api.py``)
 - ``POST /api/phone/register``, ``GET /api/phone/events``, ``GET /api/phone/devices``, ``POST /api/phone/test``
 - ``/api/phone/app-icons*``: the phone's app icons (``app_icons.py``)
 - ``POST /api/agent-sessions/hook``: coding-agent hook events, shown as live activities (``agent_sessions.py``)
@@ -28,8 +30,8 @@ from core.addons.store import NotConnected
 from addons.phone.access import phone_user
 from addons.phone.calls import api as calls_api
 from addons.phone.notifications import api as notifications_api
-from addons.phone import (agent_sessions, app_icons, config as phone_config, push as phone_push, signals as phone_signals,
-                          suggestions as phone_suggestions)
+from addons.phone import (agent_sessions, app_icons, config as phone_config, loops_api, push as phone_push,
+                          signals as phone_signals, suggestions as phone_suggestions)
 from addons.phone.calls import actions as suggestion_actions
 
 logger = logging.getLogger(__name__)
@@ -107,6 +109,18 @@ async def dismiss_suggestion_api(request: web.Request) -> web.Response:
     if not suggestion_actions.dismiss_suggestion(user, sid):
         return web.json_response({"error": "Suggestion not found"}, status=404)
     return web.json_response({"status": "dismissed", "id": sid})
+
+
+async def restore_suggestion_api(request: web.Request) -> web.Response:
+    """POST /api/suggestions/{id}/restore — a dismissed (or expired) suggestion of the caller's back to pending."""
+    user = phone_user(request)
+    sid = request.match_info.get("id")
+    restored = suggestion_actions.restore_suggestion(user, sid)
+    if restored is None:
+        return web.json_response({"error": "Suggestion not found"}, status=404)
+    if not restored:
+        return web.json_response({"error": "Only a dismissed suggestion can be restored"}, status=409)
+    return web.json_response(phone_suggestions.get_suggestion(user, sid))
 
 
 async def phone_register_api(request: web.Request) -> web.Response:
@@ -252,7 +266,8 @@ async def agent_session_hook_api(request: web.Request) -> web.Response:
 
 def setup(app: web.Application) -> None:
     """Register the phone addon's routes: calls (``calls/api.py``), suggestions,
-    push and app icons (``app_icons.py``), then notifications (``notifications/api.py``)."""
+    push and app icons (``app_icons.py``), open loops (``loops_api.py``), then
+    notifications (``notifications/api.py``)."""
     calls_api.setup(app)
     app.router.add_get("/api/suggestions", get_suggestions_api)
     app.router.add_post("/api/suggestions/bulk", bulk_suggestions_api)
@@ -265,5 +280,7 @@ def setup(app: web.Application) -> None:
     app.router.add_put("/api/suggestions/{id}", update_suggestion_api)
     app.router.add_post("/api/suggestions/{id}/accept", accept_suggestion_api)
     app.router.add_post("/api/suggestions/{id}/dismiss", dismiss_suggestion_api)
+    app.router.add_post("/api/suggestions/{id}/restore", restore_suggestion_api)
     app.router.add_post("/api/agent-sessions/hook", agent_session_hook_api)
+    loops_api.setup(app)
     notifications_api.setup(app)
