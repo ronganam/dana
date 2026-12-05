@@ -119,7 +119,8 @@ def test_discovery():
               "update_saving"], [t.name for t in get_addon("money").tools])
     check("discovery: core tools", [t.name for t in get_addon("essentials").tools]
           == ["get_current_time", "whats_up", "request_user_selection", "get_weather", "web_search", "share_item", "run_code",
-              "get_dashboard", "set_dashboard"])
+              "get_dashboard", "set_dashboard",
+              registry.LOAD_TOOL])
     check("discovery: ops is admin only, core is everyone's",
           get_addon("ops").requires == "ops" and get_addon("essentials").everyone)
     for t in tools[:3] + tools[-3:]:
@@ -179,18 +180,20 @@ def test_per_user_lists():
     member_tools = names(registry.tool_schemas(MEMBER_USER))
     check("tools: the member gets the core tools only", member_tools
           == ["get_current_time", "whats_up", "request_user_selection", "get_weather", "web_search", "run_code",
-              "get_dashboard", "set_dashboard"], str(member_tools))
+              "get_dashboard", "set_dashboard",
+              registry.LOAD_TOOL], str(member_tools))
     admin_tools = names(registry.tool_schemas(ADMIN))
     have = store.connected_addons(ADMIN)
     expected = [t.name for k in all_addons() if k.name in have for t in k.tools if set(t.needs) <= set(have)]
     check("tools: the admin's list is the tools of their addons, in addon then definition order",
           # two users: core has share_item (the admin has tasks, an addon with shareable items) and shopping
           # has choose_shopping_list
-          admin_tools == expected and len(admin_tools) == 9 + 7 + 5 + 18 + 4 + 4 + 11 + 6, str(len(admin_tools)))
+          admin_tools == expected and len(admin_tools) == 10 + 7 + 5 + 17 + 4 + 4 + 11 + 6, str(len(admin_tools)))
     check("tools: no HA / WhatsApp / calendar tools without those addons",
           not {"call_ha_service", "send_whatsapp_message", "add_event"} & set(admin_tools))
-    check("tools: the order is deterministic (same list every time, realtime too)",
-          names(registry.tool_schemas(ADMIN)) == admin_tools and names(registry.realtime_tool_schemas(ADMIN)) == admin_tools)
+    check("tools: the order is deterministic (same list every time, realtime too, which has nothing to load)",
+          names(registry.tool_schemas(ADMIN)) == admin_tools
+          and names(registry.realtime_tool_schemas(ADMIN)) == [n for n in admin_tools if n != registry.LOAD_TOOL])
     check("tools: core cannot be connected or disconnected",
           raises(lambda: store.connect(MEMBER_USER, "essentials"), ValueError)
           and raises(lambda: store.disconnect(MEMBER_USER, "essentials"), ValueError))

@@ -50,7 +50,7 @@ LEVELS: Dict[str, AccessLevel] = {
     ADMIN: AccessLevel(ADMIN, ops=True, manage_users=True, see_everyone=True, manage_server=True,
                        chat_profiles=None),
     MEMBER: AccessLevel(MEMBER, ops=False, manage_users=False, see_everyone=False, manage_server=False,
-                        chat_profiles=("fast", "balanced")),
+                        chat_profiles=("auto", "fast", "balanced")),
 }
 
 

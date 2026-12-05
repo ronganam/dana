@@ -8,6 +8,13 @@ order the tools are defined in (so the tool block stays cacheable). The same
 check runs again at execution, whoever asks: a tool the user does not have is
 refused exactly like a tool that does not exist.
 
+A chat turn is not sent all of them (:func:`turn_tools`; docs/usage.md, "Where
+the tokens go"): it gets the tools of everyone's addons (``Addon(everyone=True)``,
+which holds :data:`LOAD_TOOL`), the user's favourite tools (core/tool_usage.py)
+and the tools of the addons the conversation loaded with :data:`LOAD_TOOL` or
+already called a tool of; :func:`loadable_addons` lists the rest for the
+system prompt. Mode ``all`` (core/tool_usage.py) sends every tool.
+
 Hooks (:func:`jobs`, :func:`services`, :func:`handlers`, :func:`event_types`, :func:`channels`,
 :func:`hooks`, :func:`hook_for`) come in the fixed addon order. Those asked
 for a user come only from the addons the user has *active*
@@ -24,9 +31,9 @@ key. The scheduler checks jobs and services itself.
 import asyncio
 import inspect
 import logging
-from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Tuple
+from typing import Any, Dict, FrozenSet, Iterable, List, Mapping, Optional, Tuple
 
-from core import events
+from core import events, tool_usage
 from core.users import User
 from core.addons import state, store
 from core.addons.addon import Addon, Tool, all_tools, find_tool, get_addon, all_addons, version
@@ -34,6 +41,10 @@ from core.addons.hooks import Channel, EventType, Handler, Hook, Job, Service
 from core.addons.schema import flatten_for_realtime
 
 logger = logging.getLogger(__name__)
+
+# The meta-tool (the essentials addon's) whose call adds the named addons' tools to the
+# rest of the conversation (:func:`turn_tools`, :func:`load_addons`).
+LOAD_TOOL = "use_tools"
 
 
 class ToolNotAvailable(ValueError):
@@ -84,7 +95,9 @@ def _available(user: User) -> Tuple[Tuple[Tool, ...], List[Dict[str, Any]], List
         offered = tuple(t for k in all_addons() if k.name in connected for t in k.tools
                         if set(t.needs) <= connected and t.name not in refused)
         schemas = [t.schema for t in offered]
-        realtime = [flatten_for_realtime(t.schema) for t in offered if get_addon(t.addon).realtime]
+        # Realtime voice gets every tool at the start of a call: nothing to load.
+        realtime = [flatten_for_realtime(t.schema) for t in offered
+                    if get_addon(t.addon).realtime and t.name != LOAD_TOOL]
         hit = _lists[key] = (offered, schemas, realtime)
     return hit
 
@@ -104,6 +117,99 @@ def realtime_tool_schemas(user: User) -> List[Dict[str, Any]]:
     without the tools of addons kept out of realtime voice
     (``Addon(realtime=False)``; do not modify the result)."""
     return _available(user)[2]
+
+
+def _always_on(user: User, offered: Tuple[Tool, ...]) -> List[Tool]:
+    """The tools every chat turn of ``user`` gets: everyone's addons' and the favourites."""
+    favourites = set(tool_usage.favourites(user))
+    return [t for t in offered if get_addon(t.addon).everyone or t.name in favourites]
+
+
+def turn_tools(user: User, loaded: Iterable[str] = ()) -> Tuple[List[Dict[str, Any]], int]:
+    """The tool list of one chat call for ``user`` and how many of its first
+    schemas are the stable part (the prompt-cache prefix): the always-on tools
+    (everyone's addons, :data:`LOAD_TOOL`, the favourites) in the usual order,
+    then the other tools of the ``loaded`` addons. :data:`LOAD_TOOL` is left
+    out when every tool is always on; mode ``all`` sends every tool but it."""
+    offered = tools_for(user)
+    if tool_usage.send_all():
+        everything = [t.schema for t in offered if t.name != LOAD_TOOL]
+        return everything, len(everything)
+    base = _always_on(user, offered)
+    names = {t.name for t in base}
+    wanted = set(loaded)
+    extra = [t for t in offered if t.addon in wanted and t.name not in names]
+    if all(t.name in names for t in offered):
+        base = [t for t in base if t.name != LOAD_TOOL]
+    return [t.schema for t in base] + [t.schema for t in extra], len(base)
+
+
+def loadable_addons(user: User) -> List[Tuple[Addon, List[str]]]:
+    """``user``'s addons whose tools a chat turn does not always get, in order,
+    each with the names of all its tools they have ([] in mode ``all``)."""
+    if tool_usage.send_all():
+        return []
+    offered = tools_for(user)
+    on = {t.name for t in _always_on(user, offered)}
+    found: Dict[str, List[str]] = {}
+    for t in offered:
+        found.setdefault(t.addon, []).append(t.name)
+    return [(get_addon(name), tools) for name, tools in found.items() if any(n not in on for n in tools)]
+
+
+def resolve_addons(user: User, names: Iterable[Any]) -> Tuple[List[str], List[str]]:
+    """(the addons of ``user`` that ``names`` mean, the names that mean none):
+    an addon's name or title (any case), or one of its tools' names."""
+    offered = tools_for(user)
+    by_tool = {t.name: t.addon for t in offered}
+    mine = {t.addon for t in offered}
+    titles = {get_addon(a).title.casefold(): a for a in mine}
+    found: List[str] = []
+    unknown: List[str] = []
+    for raw in names:
+        key = str(raw or "").strip()
+        addon = key if key in mine else by_tool.get(key) or titles.get(key.casefold()) or (
+            key.casefold() if key.casefold() in mine else None)
+        if addon is None:
+            unknown.append(key)
+        elif addon not in found:
+            found.append(addon)
+    return found, unknown
+
+
+def loaded_by(user: User, calls: Iterable[Tuple[str, Mapping[str, Any]]]) -> List[str]:
+    """The addons a conversation's tool ``calls`` (name, args) loaded for ``user``:
+    those named in :data:`LOAD_TOOL` calls and those of any called tool a turn
+    does not always get."""
+    on = {t.name for t in _always_on(user, tools_for(user))}
+    names: List[Any] = []
+    for name, args in calls:
+        if name == LOAD_TOOL:
+            asked = args.get("addons") if isinstance(args, Mapping) else None
+            names.extend(asked if isinstance(asked, list) else [asked] if isinstance(asked, str) else [])
+        elif name not in on:
+            names.append(name)
+    return resolve_addons(user, names)[0] if names else []
+
+
+def load_addons(user: User, names: Iterable[Any]) -> str:
+    """What :data:`LOAD_TOOL` answers: the tools now loaded for each addon
+    ``names`` means and what it could not find."""
+    found, unknown = resolve_addons(user, names)
+    offered = tools_for(user)
+    lines = [f"Loaded {a}: {', '.join(t.name for t in offered if t.addon == a)}. Call them now; "
+             "they stay loaded while you use them." for a in found]
+    if unknown:
+        choices = ", ".join(a.name for a, _ in loadable_addons(user)) or "none"
+        lines.append(f"No add-on called {', '.join(repr(u) for u in unknown)} (yours to load: {choices}).")
+    return "\n".join(lines) or "Name at least one add-on."
+
+
+def count_call(user: Optional[User], name: str) -> None:
+    """Count one call of tool ``name`` that ``user``'s model made (core/tool_usage.py),
+    when they have the tool (a made-up name never becomes a favourite)."""
+    if has_tool(user, name):
+        tool_usage.record(user, name)
 
 
 def has_tool(user: Optional[User], name: str) -> bool:

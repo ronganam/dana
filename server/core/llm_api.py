@@ -9,6 +9,10 @@ core/llm_provider.py). ``manage_server`` only: the key is the server's.
           ``key`` may be left out to keep the one stored for that provider (or
           the one set in env). 400 ``invalid`` {field, detail}; 422 ``check_failed``
           {detail}: the provider refused it (nothing stored).
+    GET /api/llm/tools → {mode, from_env}: which tools a chat call gets (core/tool_usage.py):
+                    ``auto`` (the always-on ones, the rest loaded as needed) or ``all``;
+                    ``from_env``: ``AGENT_TOOLS`` decides (the setting is then kept but unused)
+    PUT /api/llm/tools {mode} → the same; 400 ``invalid`` for another mode.
 
 The key is never in an answer or a log line: answers carry ``last4`` only, and
 a failed check is described by its kind (refused, unknown model, unreachable),
@@ -17,10 +21,11 @@ never by the provider's message, which may quote the key.
 
 import json
 import logging
+import os
 
 from aiohttp import web
 
-from core import llm, llm_provider
+from core import llm, llm_provider, tool_usage
 from core.addons import crypto
 from core.auth import request_user, requires
 
@@ -81,7 +86,34 @@ async def put_llm_api(request: web.Request) -> web.Response:
         return web.json_response({"error": "credentials_key", "detail": str(e)}, status=500)
 
 
+def _tools() -> dict:
+    return {"mode": tool_usage.mode(), "from_env": bool(os.getenv("AGENT_TOOLS", "").strip())}
+
+
+@requires("manage_server")
+async def get_llm_tools_api(request: web.Request) -> web.Response:
+    """GET /api/llm/tools"""
+    return web.json_response(_tools())
+
+
+@requires("manage_server")
+async def put_llm_tools_api(request: web.Request) -> web.Response:
+    """PUT /api/llm/tools"""
+    try:
+        body = await request.json()
+    except (json.JSONDecodeError, ValueError):
+        body = None
+    mode = body.get("mode") if isinstance(body, dict) else None
+    if mode not in tool_usage.MODES:
+        return web.json_response({"error": "invalid", "field": "mode", "detail": f"One of {', '.join(tool_usage.MODES)}."},
+                                 status=400)
+    tool_usage.set_mode(mode, by=request_user(request).id)
+    return web.json_response(_tools())
+
+
 def setup(app: web.Application) -> None:
     """Register the LLM provider routes."""
     app.router.add_get("/api/llm", get_llm_api)
     app.router.add_put("/api/llm", put_llm_api)
+    app.router.add_get("/api/llm/tools", get_llm_tools_api)
+    app.router.add_put("/api/llm/tools", put_llm_tools_api)

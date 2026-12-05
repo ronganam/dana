@@ -135,9 +135,11 @@ for name, text in (("system message", sm), ("realtime instructions", rt)):
     check(f"member: {name} has the tasks part", "TASKS" in text and "create a reminder" in text)
 check("member: the system message is the instructions + the time line (no About, no home map)",
       sm.startswith(instructions(BOB)) and "About Bob" not in sm and "HOME MAP" not in sm.upper())
-check("member: the tool list matches (core + tasks only)",
-      {t["function"]["name"] for t in captured[0]["tools"]} == {t["function"]["name"]
-                                                                for t in registry.tool_schemas(BOB)}
+check("member: the tool list matches (core always, tasks to load)",
+      [t["function"]["name"] for t in captured[0]["tools"]] == [t["function"]["name"]
+                                                                for t in registry.turn_tools(BOB)[0]]
+      and registry.LOAD_TOOL in {t["function"]["name"] for t in captured[0]["tools"]}
+      and "- tasks (Tasks)" in sm and "add_task" in sm.split("Add-ons you can load")[1]
       and not registry.has_tool(BOB, "call_ha_service") and registry.has_tool(BOB, "add_task"))
 
 # --- 3. Maya: a profile and every addon a member may have -------------------------------------------

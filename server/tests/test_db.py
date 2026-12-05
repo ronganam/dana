@@ -301,6 +301,7 @@ def test_convert_9_0():
           sorted(r[:-1] for r in fts_rows) == sorted(expected.get("entries_fts", [])), str(fts_rows[:2]))
     for table in ("entries_fts", "entries_fts_content", "entries_fts_data", "entries_fts_docsize"):
         expected[table] = after.get(table, [])
+    expected["tool_calls_daily"] = []  # core m0013: the fixture's messages hold no tool call
     changed = sorted(t for t in set(expected) | set(after) if expected.get(t) != after.get(t))
     check("9.0: every row kept with every value (FTS and sqlite_sequence included)", not changed, str(changed))
     check("9.0: the fixture's rows are there", after["users"] and after["tasks"] and after["phone_calls"])

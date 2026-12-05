@@ -189,7 +189,9 @@ async def test_streaming_agent_call():
           len(rows) == 1 and rows[0]["output_tokens"] > 0 and rows[0]["cost"], rows)
 
     src = open(os.path.join(str(testenv.SERVER), "core", "agent.py")).read()
-    check("the agent loop tags its stream as chat", '"litellm_metadata": usage.meta("chat")' in src)
+    check("the agent loop tags its stream as chat (chat_escalated after an Auto hand-over)",
+          '"litellm_metadata": usage.meta(purpose)' in src and 'purpose: str = "chat"' in src
+          and '"chat_escalated"' in src)
 
 
 async def test_decision_models():
