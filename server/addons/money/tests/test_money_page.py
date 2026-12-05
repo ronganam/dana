@@ -56,7 +56,9 @@ from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
 from core import actions_api, clock  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
 from core.addons import store as connections  # noqa: E402
-from addons.money import api as money_api, dashboard, ingest, insights, periods, queries, store  # noqa: E402
+from addons.money import api as money_api, dashboard, explain, ingest, insights, periods, queries, store  # noqa: E402
+from core.addons import registry  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
 
 WEB_FIXTURE = os.path.join(testenv.FIXTURES, "money_web.json")
 results: List[Tuple[str, bool]] = []
@@ -732,6 +734,53 @@ async def test_web_fixture(client: TestClient) -> None:
     await grab("transaction_foreign", "GET", f"/api/money/transactions/{T['course']}")
     await grab("transaction_installment", "GET", f"/api/money/transactions/{T['insurance']}")
     await grab("transaction_provisional", "GET", f"/api/money/transactions/{T['coffee']}")
+    flagged = captured["overview"]["body"]["unusual"][0]["transaction"]
+    await grab("transaction_flagged", "GET", f"/api/money/transactions/{flagged['id']}")
+    quote_day = datetime.date.fromisoformat(flagged["purchase_date"]) - datetime.timedelta(days=3)
+
+    def quote(user, amount, start, end):
+        return [{"source": "call", "title": "the call with Gal", "detail": f"Quoted {amount:,.0f} for the job",
+                 "at": f"{quote_day.isoformat()}T10:30:00+02:00", "ref": {"type": "call", "id": "call-1"}}]
+    original = registry.providers
+    with patch.object(registry, "providers", lambda key, user: [SimpleNamespace(addon="phone", func=quote)]
+                      if key == explain.PROVIDER else original(key, user)):
+        explained = await grab("transaction_explained", "GET", f"/api/money/transactions/{flagged['id']}")
+    check("detail: a flagged charge says why it stands out, and what may explain it (a quote on a call)",
+          captured["transaction_flagged"]["body"]["flag"]["reason"] in ("large", "first_time", "duplicate")
+          and captured["transaction_flagged"]["body"]["explanation"] is None
+          and explained["explanation"]["text"].startswith("Possibly matches the quote from the call with Gal on ")
+          and explained["explanation"]["matches"][0]["ref"] == {"type": "call", "id": "call-1"}, explained)
+    chosen = await grab("choice", "POST", f"/api/money/transactions/{flagged['id']}/choice", {"choice": "expected"})
+    listed = await grab("choices", "GET", "/api/money/choices")
+    await grab("transaction_chosen", "GET", f"/api/money/transactions/{flagged['id']}")
+    after = await grab("overview_after_choice", "GET", "/api/money/overview")
+    gone = await grab("choice_delete", "DELETE", f"/api/money/choices/{listed['choices'][0]['id']}")
+    bad, _ = await call(client, "POST", f"/api/money/transactions/{flagged['id']}/choice", ROBIN, {"choice": "meh"})
+    other, _ = await call(client, "POST", f"/api/money/transactions/{T['bob_rami']}/choice", ROBIN, {"choice": "expected"})
+    check("choices: answering a flagged charge lists it and unflags it; taking it back; a bad choice / another "
+          "user's charge → 400 / 404",
+          chosen["choice"]["choice"] == "expected" and chosen["undo_id"]
+          and [c["ref"] for c in listed["choices"]] == [flagged["id"]]
+          and captured["transaction_chosen"]["body"]["choice"]["choice"] == "expected"
+          and flagged["id"] not in [u["transaction"]["id"] for u in after["unusual"]]
+          and gone["removed"]["id"] == listed["choices"][0]["id"] and (bad, other) == (400, 404),
+          (chosen, listed, bad, other))
+    await grab("alerts", "GET", "/api/money/alerts")
+    over = await grab("over_time", "GET", "/api/money/over-time?months=6")
+    await grab("over_time_past", "GET", "/api/money/over-time?date=2026-10-15")
+    ahead = await grab("over_time_future", "GET", "/api/money/over-time?date=2027-02-01")
+    own = await grab("own_account", "POST", "/api/money/own-accounts", {"label": "Pension", "value": 25_000_000})
+    with_own = await grab("over_time_with_own", "GET", "/api/money/over-time?months=2")
+    await grab("own_account_update", "PATCH", f"/api/money/own-accounts/{own['account']['id']}", {"value": 26_000_000})
+    await grab("own_account_delete", "DELETE", f"/api/money/own-accounts/{own['account']['id']}")
+    far, _ = await call(client, "GET", "/api/money/over-time?date=2030-01-01", ROBIN)
+    check("over time: month ends up to today, a past day, a future day as a range, an own account counted",
+          len(over["series"]) == 6 and over["series"][-1] == over["now"] and over["label"] == "Tracked money"
+          and over["now"]["total"] == over["now"]["bank"] + (over["now"]["investments"] or 0) - over["now"]["card_bills"]
+          and ahead["at"]["kind"] == "future" and ahead["at"]["low"] <= ahead["at"]["total"] <= ahead["at"]["high"]
+          and with_own["now"]["investments"] == (over["now"]["investments"] or 0) + 25_000_000
+          and [a["label"] for a in with_own["accounts"]["own"]] == ["Pension"] and far == 400,
+          (over["now"], ahead["at"], with_own["now"], far))
     await grab("recurring", "GET", "/api/money/recurring")
     await grab("cashflow", "GET", "/api/money/cashflow?n=12")
     await grab("balance", "GET", "/api/money/balance?days=90")
@@ -762,7 +811,7 @@ async def test_web_fixture(client: TestClient) -> None:
     await grab("error_not_found", "GET", f"/api/money/transactions/{T['bob_rami']}")
     await grab("error_invalid", "GET", "/api/money/categories?period=someday")
     check("fixture: every captured call answered as expected",
-          [k for k, v in captured.items() if v["status"] != 200 and not k.startswith("error_")] == []
+          [k for k, v in captured.items() if v["status"] not in (200, 201) and not k.startswith("error_")] == []
           and [captured[k]["status"] for k in ("error_not_connected", "error_not_found", "error_invalid")]
           == [403, 404, 400])
     check("fixture: representative (provisional, unmatched, installment, foreign, refund, uncategorized, a price "

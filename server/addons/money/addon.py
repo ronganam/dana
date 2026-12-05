@@ -7,13 +7,14 @@ account the user fills by importing statement files (``imports.py``). After each
 ingest, provisional rows from phone notifications are merged first (they
 carry their category), then classification runs; new phone notifications
 reach ``signals.observe`` through the phone addon's observers; the month's
-insight cards get the savings card (``savings.insight_cards``). Its prompt: the
+insight cards get the savings card (``savings.insight_cards``). Money alerts are
+events with a default watch each (``alerts.py``; no setting). Its prompt: the
 parts below (every money question goes to the money tools, what "spent"
 means) and a section listing the user's accounts (:func:`accounts_section`).
 Tools: ``tools.py``."""
 
 from core.users import User
-from core.addons import Addon, Field, Fix, PromptPart, LlmJob, Page, Nav, Need, Touches
+from core.addons import Addon, Fix, PromptPart, LlmJob, Page, Nav, Need, Touches
 from addons.money import after_sync, classify, dashboard, savings, signals, sources, store
 from addons.money.config import ADDON
 from addons.money.event_types import MONEY_EVENTS
@@ -23,10 +24,12 @@ MONEY_GUIDE = (
     "  1. Answer every question about spending, income, balances, card bills, subscriptions or a charge with the "
     "money tools: money_summary (totals by period, category, merchant, account; it gives the comparison too), "
     "search_transactions (find charges), money_overview (balances, next card bills, what is left until payday, "
-    "everyday spending against a typical month, sync state), money_flow (where a period's money went: fixed, yearly, "
-    "everyday, one-offs, set aside, left over), money_forecast (the bank balance ahead and what is coming), "
-    "can_i_afford (a purchase, once or in payments, against the forecast), money_insights (what "
-    "stands out in a month), recurring_charges (what {user} pays for: subscriptions, standing orders, yearly charges; "
+    "everyday spending against a typical month, what stands out this month, sync state), money_flow (where a period's "
+    "money went: fixed, yearly, everyday, one-offs, set aside, left over), money_forecast (the bank balance ahead and "
+    "what is coming; purchase= for \"can I afford it?\", once or in payments), money_over_time (everything Dana tracks "
+    "— bank + investments − card bills not paid yet — each month, on a past date, or projected to a future date: "
+    "\"how much will I have in total in June?\", \"what did I have on 1 March?\"; it is not net worth), "
+    "recurring_charges (what {user} pays for: subscriptions, standing orders, yearly charges; "
     "about= for one kind of bill or provider), investment_portfolio "
     "(the investment accounts: value, holdings, profit, activity; Dana can only read them, never trade), meal_card (the "
     "meal card from work: budget left, pace, past cycles). Pass a period name (today, yesterday, this_week, last_week, this_month, last_month, "
@@ -63,14 +66,13 @@ addon = Addon(
     title="Money", icon="wallet",
     needs=(Need("addon", "phone", "Sign-in codes from your SMS, and charges from card notifications before the bank shows them", optional=True),),
     touches=Touches(stores_credentials=True, reads=("phone",)),
-    settings=(Field("alerts", "Which money alerts reach your phone (or Telegram)", "all", label="Money alerts",
-                    help="all, off, or the ones to keep, comma separated: low_balance, unusual, salary, renewal, "
-                         "card_bill, move (this month's way to save)", placeholder="all"),),
     description="Your bank and card spending, balances and ways to save",
     features=("Spending, income and balances in chat and on the Money page",
               "Where your money went, what is left until payday and what you pay for",
               "Subscriptions, card bills, your balance ahead and \"can I afford it?\"",
-              "A few alerts worth acting on, and one way to save each month"),
+              "A few alerts worth acting on (watches you can pause or change), and one way to save each month",
+              "Charges explained by what was said on a call, an email or a project's price",
+              "Tracked money over time (bank, investments, card bills; not net worth) and where it is heading"),
     setup=("On the Money page, import a statement file (CSV, OFX or QIF) your bank or card company lets you "
            "download, into an account of yours.",
            "Or install a provider addon for your banks from the catalog (an admin), turn it on, and add your logins "

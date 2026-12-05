@@ -905,3 +905,9 @@ button.mny-catchip:hover { color: var(--ink); border-color: var(--hairline-stron
   .mny-sv-offers td.blank { display: none; }
   .mny-sv-offers td.strong { white-space: normal; }
 }
+
+/* Plan: tracked money, your choices, the money alerts (watches); the detail's flag choices. */
+.mny-hold-link { color: inherit; text-decoration: none; align-items: center; }
+.mny-hold-link:hover { background: var(--canvas-soft); }
+.mny-holds .mny-hold .btn-secondary { flex-shrink: 0; }
+.mny-seg.mny-choice { flex-wrap: wrap; }

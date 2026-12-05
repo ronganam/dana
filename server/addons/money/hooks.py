@@ -3,10 +3,15 @@
 - at start: end what a previous process left mid-sync, then classify what is
   still missing;
 - every minute (after 15 s): start every due source of the user;
-- every 30 minutes (after 2 min): send the money alerts that are due (``alerts.tick``);
-- Now screen: unusual charges (``money:<id>``), ways to save (``money_save:<key>``; this month's move first),
-  and monthly target warnings/results (``money_target:<key>:<YYYY-MM>``);
-- weekly review: money spending & savings summary;
+- every 30 minutes (after 2 min): make the default money watches still missing and emit the money events
+  that are due (``alerts.tick``);
+- Now screen: unusual charges (``money:<id>``; answered with a choice: ``marks.choose``), ways to save
+  (``money_save:<key>``; this month's move first), and monthly target warnings/results
+  (``money_target:<key>:<YYYY-MM>``);
+- morning briefing: bills due today and unusual charges (``money``);
+- weekly review: money spending & savings summary, and the best open savings ideas as items (``saving``:
+  accept / dismiss / target);
+- global search: transactions by merchant, description, note or amount (``transaction``);
 - context chats for ``transaction`` and ``saving``;
 - self-check: ``money`` (each bank/card source syncs cleanly);
 - providers: ``money_week_lines``, ``telegram_reply``;
@@ -21,12 +26,12 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from core import cards, clock, now as now_screen, user_locale
-from core.addons import (BriefingContext, Card, Check, ContextRequest, Fix, NowContext, Section, WidgetContext, helpers,
-                         minutes, store)
+from core.addons import (BriefingContext, Card, Check, ContextRequest, Fix, Hit, NowContext, Section, WidgetContext,
+                         helpers, minutes, store)
 from core.db import get_db_connection
 from core.users import User
-from addons.money import (alerts, classify, config, dashboard as money_dashboard, insights, otp, providers, queries,
-                          savings, schedule, signals, store as money_store, sync)
+from addons.money import (alerts, classify, config, dashboard as money_dashboard, insights, marks, otp, periods,
+                          providers, queries, savings, schedule, signals, store as money_store, sync)
 from addons.money.addon import addon
 
 logger = logging.getLogger(__name__)
@@ -81,12 +86,24 @@ def unusual_cards(user: User, now: datetime.datetime, hidden: Dict[str, Any]) ->
         out.append(Card(
             id=f"money:{t['id']}", kind="money", source=f"Money · {t['account_label']}",
             title=u["title"], why=u["why"][:1].upper() + u["why"][1:],
-            primary=cards.action("open", "Ask Dana", client=True),
-            secondary=[cards.action("dismiss", "Dismiss")], schedulable=False,
+            primary=cards.action("choose", "It's expected"),
+            secondary=[cards.action("open", "Ask Dana", client=True)], schedulable=False,
             ref={"type": "transaction", "id": t["id"]},
-            blocks=[{"type": "facts", "label": "Charge", "items": facts}],
+            blocks=[{"type": "facts", "label": "Charge", "items": facts}, choice_block(t)],
         ))
     return out[:MAX_MONEY]
+
+
+def choice_block(t: Dict[str, Any]) -> Dict[str, Any]:
+    """The ``choices`` block of a flagged charge's card: what the user says about it (``marks.CHOICES``)."""
+    merchant = cards.clip(t["merchant"] or "this merchant", 30)
+    options = [("expected", "Expected", "It's expected", "Dana won't flag this charge again"),
+               ("one_off", "A one-off", "Mark one-off", "Left out of typical spending and the forecast"),
+               ("not_mine", "Not mine", "Not mine", "Kept in Your choices on the Money page to follow up"),
+               ("quiet", f"Don't flag {merchant}", "Don't flag again", f"Dana won't flag {merchant} again")]
+    return {"type": "choices", "label": "This charge is", "key": "choice",
+            "options": [{"label": label, "value": value, "selected": value == "expected", "action_label": action,
+                         "message": message} for value, label, action, message in options]}
 
 
 def savings_cards(user: User, now: datetime.datetime, hidden: Dict[str, Any]) -> List[Card]:
@@ -180,9 +197,15 @@ async def act_money(user: User, txn_id: str, action: str, args: Dict[str, Any],
                     now: datetime.datetime) -> Dict[str, Any]:
     if money_store.get_transaction(user, txn_id) is None:
         raise cards.ActError("Transaction not found", 404)
-    if action == "dismiss":
-        msg = "Dismissed"
-        return cards.result(msg, cards.hide_with_undo(user, f"money:{txn_id}", cards.FAR, msg, reason="dismiss"))
+    if action == "choose":
+        try:
+            done = await asyncio.to_thread(marks.choose, user, txn_id, str(args.get("choice") or "expected"))
+        except marks.Invalid as e:
+            raise cards.ActError(str(e))
+        c = done["choice"]
+        msg = (f"Dana won't flag {c['label']} again" if c["scope"] == "merchant"
+               else f"Marked {c['choice_label'].lower()}")
+        return cards.result(msg, done["undo_id"])
     if action in ("snooze", "schedule"):
         slot = str(args.get("slot") or "")
         until = now_screen.hide_until_for_slot(slot, now) if slot else cards.until_from(args, now)
@@ -239,9 +262,106 @@ def review_money(user: User, ctx: BriefingContext) -> Optional[Section]:
     except Exception as e:
         logger.warning(f"Review savings line for user {user.id} failed: {e}")
         week["savings"] = None
-    if not (week["spent"] or week["usual"] or week["new_recurring"] or week["price_changes"] or week["savings"]):
+    items = review_items(user, ctx.now.date())
+    if not (week["spent"] or week["usual"] or week["new_recurring"] or week["price_changes"] or week["savings"]
+            or items):
         return None
-    return Section({"money": week})
+    return Section({"money": week}, items=items)
+
+
+REVIEW_SAVINGS = 3
+
+
+def review_items(user: User, today: datetime.date) -> List[Dict[str, Any]]:
+    """The best open savings ideas (a way to save, or spending to watch with a suggested target) as weekly-review
+    items of type ``saving``."""
+    try:
+        items = savings.overview(user, today)["items"]
+    except Exception as e:
+        logger.warning(f"Review savings items for user {user.id} failed: {e}")
+        return []
+    sh = money_store.money_text
+    out = []
+    for i in items:
+        if not i["active"] or i["status"] != "open":
+            continue
+        s = i.get("saving")
+        if i["group"] == "save" and s:
+            facts = [f"saves {sh(s['low'])}–{sh(s['high'])} a year" if s["low"] != s["high"]
+                     else f"saves {sh(s['high'])} a year"]
+        elif i["group"] == "watch" and i.get("suggested_target"):
+            facts = [f"{sh(i['at_stake'])} a year at stake" if i.get("at_stake") else "spending to watch",
+                     f"a target of {sh(i['suggested_target'])} a month"]
+        else:
+            continue
+        if i.get("steps"):
+            facts.append(f"first step: {i['steps'][0]['text']}")
+        out.append({"ref": i["key"], "type": "saving", "title": i["title"], "why": "saving_idea", "facts": facts,
+                    "group": None})
+        if len(out) >= REVIEW_SAVINGS:
+            break
+    return out
+
+
+@addon.review_action("saving", ("accept", "dismiss", "target"), primary=False)
+async def apply_review_saving(user: User, item: Dict[str, Any], action: str, decision: Dict[str, Any],
+                              today: datetime.date) -> str:
+    """accept: on it (a way to save) or worth it (spending to watch); dismiss: not for the user; target: watch it
+    with the suggested monthly target."""
+    found = await asyncio.to_thread(savings.get_item, user, item["ref"], today)
+    if found is None:
+        raise LookupError("that saving is gone")
+    status = {"accept": "doing" if found["group"] == "save" else "accepted", "dismiss": "dismissed",
+              "target": "watching"}[action]
+    try:
+        await asyncio.to_thread(savings.update, user, item["ref"], status=status, today=today)
+    except savings.Invalid as e:
+        raise ValueError(str(e))
+    return {"doing": "on it", "accepted": "worth it", "dismissed": "dismissed", "watching": "watching with a target"}[status]
+
+
+# --- Briefing & search ----------------------------------------------------------------------
+
+@addon.briefing("money", default=None, rank=35)
+def briefing_money(user: User, ctx: BriefingContext) -> Optional[Section]:
+    """Bills due today (card bills, standing orders, yearly charges: the forecast's events) and the unusual
+    charges since yesterday: ``{due: [{label, kind, amount, estimated}], unusual: [{transaction_id, title,
+    why}]}`` (amounts positive, in minor units)."""
+    today = ctx.now.date()
+    try:
+        book = money_dashboard.load(user, today)
+        fc = money_dashboard.forecast(user, 7, book)
+        flagged = insights.unusual(user, today - datetime.timedelta(days=1))
+    except Exception as e:
+        logger.warning(f"Briefing money section for user {user.id} failed: {e}")
+        return None
+    due = [{"label": e["label"], "kind": e["kind"], "amount": -e["amount"], "estimated": e["estimated"]}
+           for e in (fc["events"] if fc else []) if e["date"] == today.isoformat() and e["amount"] < 0]
+    unusual = [{"transaction_id": u["transaction"]["id"], "title": u["title"], "why": u["why"]} for u in flagged]
+    if not due and not unusual:
+        return None
+    sh = money_store.money_text
+    points = [f"{d['label']} {'about ' if d['estimated'] else ''}{sh(d['amount'])} due today" for d in due[:3]]
+    points += [f"Unusual: {u['title']} ({u['why']})" for u in unusual[:2]]
+    return Section({"due": due, "unusual": unusual}, points=points)
+
+
+@addon.search
+def search_money(user: User, q: str, limit: int) -> List[Hit]:
+    """The user's transactions whose merchant, description, memo or note matches, or whose amount is ``q``."""
+    try:
+        found = queries.search(user, query=q, limit=limit)["transactions"]
+    except (ValueError, queries.NotFound):
+        return []
+    out = []
+    for t in found:
+        when = periods.short_date(datetime.date.fromisoformat(t["purchase_date"]))
+        text = f"{t['merchant']} {t.get('note') or ''}"
+        score = helpers.match_score(t["merchant"], q) if q.casefold() in text.casefold() else 0.5
+        out.append(Hit("transaction", t["id"], f"{money_store.money_text(abs(t['amount']))} · {t['merchant']}",
+                       " · ".join(x for x in (t["account_label"], when, t.get("note") or "") if x), score=score,
+                       extra={"amount": t["amount"], "purchase_date": t["purchase_date"]}))
+    return sorted(out, key=lambda h: -h.score)[:limit]
 
 
 @addon.provide("money_week_lines")

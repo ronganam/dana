@@ -133,3 +133,24 @@ def framed_here(text: object) -> bool:
     """``text`` holds a frame this process made with :func:`untrusted` (its nonce was issued here):
     raw text someone wrote that only looks like a frame does not count."""
     return isinstance(text, str) and any(m.group(1) in _issued for m in _UNTRUSTED_OPEN.finditer(text))
+
+
+def amount_pattern(amount: float) -> re.Pattern[str]:
+    """A pattern finding ``amount`` (a positive number in major units, e.g. 1200 or 89.9) written in text
+    the ways people write it: ``1200``, ``1,200``, ``1 200``, ``1.200``, ``1,200.00``, ``1200.5`` /
+    ``1,200.50`` — never as a part of a longer number (a date, a phone number, ``11200``)."""
+    cents = int(round(abs(float(amount)) * 100))
+    whole, frac = divmod(cents, 100)
+    digits = str(whole)
+    groups = [digits[max(0, i - 3):i] for i in range(len(digits), 0, -3)][::-1]
+    body = digits if len(groups) == 1 else f"(?:{digits}|{'[,.   ]'.join(groups)})"
+    if frac:
+        tail = f"[.,]{frac:02d}" if frac % 10 else f"[.,]{frac // 10}0?"
+    else:
+        tail = r"(?:[.,]00?)?"
+    return re.compile(rf"(?<![\d.,/:])(?<!\d-){body}{tail}(?!\d|[.,/:-]\d)")
+
+
+def mentions_amount(text: Optional[str], amount: float) -> bool:
+    """Whether ``text`` names ``amount`` (:func:`amount_pattern`)."""
+    return bool(text) and amount_pattern(amount).search(text) is not None

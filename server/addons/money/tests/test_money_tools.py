@@ -47,7 +47,7 @@ import moneyfakes  # noqa: E402  (the made-up provider: moneyfakes.py)
 from core import agent, clock, context_chats, now as now_mod, session_runner, undo, weekly_review  # noqa: E402
 from core.cards import ActError  # noqa: E402
 from core.addons import registry, store as connections  # noqa: E402
-from addons.money import ingest, queries, store, sync, tools as money_tools  # noqa: E402
+from addons.money import ingest, marks, queries, store, sync, tools as money_tools  # noqa: E402
 
 results: List[Tuple[str, bool]] = []
 
@@ -231,8 +231,20 @@ async def test_overview_and_recurring_tools() -> None:
                 "- Fixed costs: ₪71.80 a month (subscriptions, standing orders, loan payments).",
                 "- Last good sync: 21 Nov 17:00.",
                 "- Needs attention: Noa's Cal — Sample Card wants a new password: change it on Cal's site, then update it here."]
+    lines = text.splitlines()
+    out = lines.index("Stands out this month:") if "Stands out this month:" in lines else len(lines)
+    standing = lines[out + 1:out + 6]
     check("money_overview: net, everyday vs typical, balances, bills, the forecast, fixed costs, last sync, attention",
-          text.splitlines() == expected, text)
+          lines[:out] + lines[out + 1:][len([x for x in lines[out + 1:] if x.startswith("  - ")]):] == expected, text)
+    check("money_overview: what stands out this month (most useful first, numbers from the data)",
+          standing[:4] == ["  - Everyday spending on track for ₪4,482.50: A typical month is ₪1,475.00; ₪4,040.00 so far, "
+                           "day 21 of 30. One-offs and fixed costs left out.",
+                           "  - Lowest balance in the next 45 days: ₪3,127.72 on 10 Dec: Lower later: -₪4,548.74 on 10 May "
+                           "2027. Next: Sample Card 8763 about ₪1,872.28 on 10 Dec. One-offs left out.",
+                           "  - 1 way to save ₪120 a year: Start with: NETFLIX.COM went up ₪10 a month.",
+                           "  - Health 7.4× the usual: On track for ₪1,563.00; a typical month ₪210.00."]
+          and "  - NETFLIX.COM up to ₪49.90: Was ₪39.90 a month: ₪120.00 a year more." in lines
+          and "  - ₪200.00 at פז: Charged twice within 5 minutes." in lines, lines)
     rec = await run(ROBIN, "recurring_charges")
     check("recurring_charges: monthly total, a price change, next dates",
           rec.splitlines() == ["Recurring charges: ₪71.80 a month in total.",
@@ -254,24 +266,12 @@ async def test_forecast_and_insights_tools() -> None:
               "Coming up:",
               "- 10 Dec: Sample Card 8763 about -₪1,872.28 (already on it ₪1,000.00, everyday spending ahead ₪872.28)"], fc)
     check("money_forecast: Bob has no bank balance", (await run(BOB, "money_forecast")).startswith("No bank balance yet"))
-    ins = (await run(ROBIN, "money_insights")).splitlines()
-    check("money_insights: this month, most useful first, numbers from the data",
-          ins[:5] == ["Money insights for 2026-11:",
-                      "- Everyday spending on track for ₪4,482.50: A typical month is ₪1,475.00; ₪4,040.00 so far, "
-                      "day 21 of 30. One-offs and fixed costs left out.",
-                      "- Lowest balance in the next 45 days: ₪3,127.72 on 10 Dec: Lower later: -₪4,548.74 on 10 May "
-                      "2027. Next: Sample Card 8763 about ₪1,872.28 on 10 Dec. One-offs left out.",
-                      "- 1 way to save ₪120 a year: Start with: NETFLIX.COM went up ₪10 a month.",
-                      "- Health 7.4× the usual: On track for ₪1,563.00; a typical month ₪210.00."]
-          and "- NETFLIX.COM up to ₪49.90: Was ₪39.90 a month: ₪120.00 a year more." in ins
-          and "- ₪200.00 at פז: Charged twice within 5 minutes." in ins, ins)
-    past = (await run(ROBIN, "money_insights", month="2026-10")).splitlines()
-    check("money_insights: a past month — its own totals, no later price change, no forecast",
-          past[:2] == ["Money insights for 2026-10:",
-                       "- Everyday spending ₪2,750.00: ₪2,550.00 more than a typical month (₪200.00)."]
-          and not any("NETFLIX" in line or "balance" in line for line in past), past)
-    check("money_insights: a bad month is refused", await run(ROBIN, "money_insights", month="Oct") ==
-          "Error: month must look like YYYY-MM.")
+    afford = await run(ROBIN, "money_forecast", purchase=6000, payments=12)
+    check("money_forecast: purchase= says whether it fits (the lowest balance with and without it)",
+          afford.startswith(("Fits: ", "Tight: ", "Doesn't fit: ")) and "in 12 payments of ₪500.00" in afford
+          and "(without it " in afford, afford)
+    check("money_forecast: a bad purchase date is an error",
+          (await run(ROBIN, "money_forecast", purchase=100, purchase_date="soon")).startswith("Error:"))
 
 
 async def test_categorize_tool() -> None:
@@ -323,11 +323,15 @@ async def test_sync_tool() -> None:
 
 def test_flags_and_access() -> None:
     names = ["money_summary", "search_transactions", "money_overview", "recurring_charges", "categorize_transaction",
-             "sync_money", "money_forecast", "money_insights"]
-    check("flags: only categorize_transaction writes; none asks; every result that names merchants is untrusted",
+             "sync_money", "money_forecast", "money_over_time"]
+    check("flags: only categorize_transaction writes; none asks; every result that names merchants is untrusted "
+          "(money_over_time names only the user's own accounts)",
           [registry.is_write_tool(n) for n in names] == [False, False, False, False, True, False, False, False]
           and not any(registry.needs_confirmation(n, {}) for n in names)
-          and all(registry.returns_untrusted(n) for n in names), [registry.returns_untrusted(n) for n in names])
+          and [registry.returns_untrusted(n) for n in names] == [True] * 7 + [False],
+          [registry.returns_untrusted(n) for n in names])
+    check("tools: can_i_afford and money_insights are folded into money_forecast and money_overview",
+          not any(registry.has_tool(ROBIN, n) for n in ("can_i_afford", "money_insights")))
     check("access: Robin and Bob have the tools, also in realtime voice; Carl has none",
           all(registry.has_tool(ROBIN, n) and registry.in_realtime(ROBIN, n) and registry.has_tool(BOB, n) for n in names)
           and not any(registry.has_tool(CARL, n) for n in names)
@@ -368,24 +372,50 @@ async def test_now() -> None:
           and cards[1]["title"] == "₪1,500.00 at סופר פארם" and cards[1]["why"] == "About 14× the usual ₪105.00 there"
           and cards[0]["why"] == "Charged twice within 5 minutes" and cards[1]["source"] == "Money · Sample Card 8763"
           and cards[1]["ref"] == {"type": "transaction", "id": T["pharm"]}
-          and cards[1]["primary"] == {"action": "open", "label": "Ask Dana", "client": True}
-          and [a["action"] for a in cards[1]["secondary"]] == ["dismiss"]
-          and cards[1]["blocks"][0]["items"][:2] == ["Sample Card 8763 · 19 Nov", "Health"], cards)
+          and cards[1]["primary"] == {"action": "choose", "label": "It's expected"}
+          and cards[1]["secondary"] == [{"action": "open", "label": "Ask Dana", "client": True}]
+          and cards[1]["blocks"][0]["items"][:2] == ["Sample Card 8763 · 19 Nov", "Health"]
+          and cards[1]["blocks"][1]["type"] == "choices" and cards[1]["blocks"][1]["key"] == "choice"
+          and [o["value"] for o in cards[1]["blocks"][1]["options"]] == ["expected", "one_off", "not_mine", "quiet"],
+          cards)
     bob = [i for i in (await now_mod.build(BOB))["items"] if i["kind"] == "money"]
     carl = [i for i in (await now_mod.build(CARL))["items"] if i["kind"] == "money"]
     check("now: Bob gets only his (a first charge over ₪500); Carl none",
           [c["id"] for c in bob] == [f"money:{T['bob']}"] and carl == [], bob)
-    res = await now_mod.act(ROBIN, f"money:{T['pharm']}", "dismiss")
+    res = await now_mod.act(ROBIN, f"money:{T['pharm']}", "choose", {"choice": "one_off"})
     after = [i["id"] for i in (await now_mod.build(ROBIN))["items"] if i["id"].startswith("money:")]
-    check("now: dismiss sticks", res["ok"] and res["undo_id"] and after == [f"money:{T['fuel2']}"], (res, after))
+    chosen = marks.choices(ROBIN)
+    check("now: answering a flagged charge (a one-off) sticks: the card goes, the choice is listed, the row is a one-off",
+          res["ok"] and res["undo_id"] and after == [f"money:{T['fuel2']}"]
+          and [(c["scope"], c["ref"], c["choice"]) for c in chosen] == [("charge", T["pharm"], "one_off")]
+          and queries.transaction(ROBIN, T["pharm"])["choice"]["choice"] == "one_off"
+          and store.txn_rows(ROBIN, "t.id = ?", (T["pharm"],))[0]["one_off"] == 1 and marks.choices(BOB) == [],
+          (res, after, chosen))
     with users.acting_as(ROBIN):
         await undo.run(res["undo_id"])
     back = [i["id"] for i in (await now_mod.build(ROBIN))["items"] if i["id"].startswith("money:")]
-    check("now: its Undo brings the card back", f"money:{T['pharm']}" in back)
+    check("now: its Undo brings the card back, the choice and the one-off mark go",
+          f"money:{T['pharm']}" in back and marks.choices(ROBIN) == []
+          and store.txn_rows(ROBIN, "t.id = ?", (T["pharm"],))[0]["one_off"] is None)
+    quiet = await now_mod.act(ROBIN, f"money:{T['fuel2']}", "choose", {"choice": "quiet"})
+    after = [i["id"] for i in (await now_mod.build(ROBIN))["items"] if i["id"].startswith("money:")]
+    check("now: don't flag this merchant: none of its charges is flagged; it is listed by merchant",
+          quiet["ok"] and f"money:{T['fuel2']}" not in after
+          and [(c["scope"], c["label"]) for c in marks.choices(ROBIN)] == [("merchant", "פז")], (quiet, after))
+    removed = marks.remove(ROBIN, marks.choices(ROBIN)[0]["id"])
+    again = [i["id"] for i in (await now_mod.build(ROBIN))["items"] if i["id"].startswith("money:")]
+    check("now: taking the choice back flags it again", removed["removed"]["choice"] == "quiet"
+          and f"money:{T['fuel2']}" in again and marks.choices(ROBIN) == [], again)
+    try:
+        await now_mod.act(ROBIN, f"money:{T['pharm']}", "choose", {"choice": "maybe"})
+        bad = None
+    except ActError as e:
+        bad = e.status
+    check("now: an unknown choice is refused", bad == 400, bad)
     errors = []
     for who, item in ((BOB, f"money:{T['pharm']}"), (CARL, f"money:{T['pharm']}")):
         try:
-            await now_mod.act(who, item, "dismiss")
+            await now_mod.act(who, item, "choose", {"choice": "expected"})
         except ActError as e:
             errors.append(e.status)
         except connections.NotConnected:

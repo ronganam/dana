@@ -38,7 +38,7 @@ Source states: `new` → `syncing` → (`needs_code` → `syncing`) → `ok` | `
 
 ## Storage
 
-Migrations `addons/money/migrations/`: `m0001_baseline.py` (all `money_*` tables), `m0002_money_il.py` (connected the `money_il` provider for users who had its sources when it split off; a no-op once it ran) and `m0003_import_maps.py` (`money_import_maps`). All tables are per user (`user_id`, cascade on user delete); ids are uuid4 hex; times ISO UTC; amounts integer minor units (agorot for ILS), signed (money out is negative).
+Migrations `addons/money/migrations/`: `m0001_baseline.py` (all `money_*` tables), `m0002_money_il.py` (connected the `money_il` provider for users who had its sources when it split off; a no-op once it ran), `m0003_import_maps.py` (`money_import_maps`), `m0004_alerts.py` and `m0005_events_marks.py` (`money_events`, `money_marks`, `money_default_watches`; the old `money_alerts` keys moved into `money_events` and the old `alerts` setting into default-watch rows). All tables are per user (`user_id`, cascade on user delete); ids are uuid4 hex; times ISO UTC; amounts integer minor units (agorot for ILS), signed (money out is negative).
 
 - `money_sources` — logins (above), with sync bookkeeping: `failures`, `last_sync_at`, `last_ok_at`, `next_sync_at`, the signal-sync count of a local day, `last_manual_at`, and `device` (encrypted provider key).
 - `money_accounts` — a bank account, card, investment account or meal card, unique per `(user, company, number)`: a bank / investment account's number is shown masked to its last 3 digits, a card's / meal card's the last 4. `balance`, `next_charge` / `next_charge_date`, `billed_from_account_id`, `details` (JSON for investment/meal summaries), `hidden`.
@@ -49,6 +49,9 @@ Migrations `addons/money/migrations/`: `m0001_baseline.py` (all `money_*` tables
 - `money_savings`: one row per item Dana found, unique per `(user, key)` (status, `snooze_until`, `first_seen_at`, `answers`, `target`, `baseline`, `snapshot`, `done_at`).
 - `money_market_checks`: cached price checks per `(user_id, topic, params_key)` (used by price-check providers).
 - `money_import_maps`: the CSV column mapping last used per `(user, account)` (removed with the account).
+- `money_events`: each money event emitted once, per `(user, key)` (`event`, `at`, `data`): the events' history and what keeps one from going out twice ("Money events").
+- `money_marks`: the user's answers to flagged charges, unique per `(user, scope, ref)` (`scope` `charge` | `merchant`, `choice`, `label`; "Choices").
+- `money_default_watches`: one row per `(user, kind)` of the default money watches (`status` `active` | `paused`, the `watch_id` made for it).
 - Accounts filled only from statement files have company `manual` (`store.MANUAL`), no source and a name of the user's; their number is internal and never shown.
 
 ## Sync
@@ -273,7 +276,7 @@ One engine gives the page, Dana's tools, Now and the weekly review the same numb
 
 **Recurring** (`insights.recurring(user)` → `{items: [money out], income: [money in], monthly_total}`): rows of the last 800 days grouped by merchant key and direction; a series is recurring when every gap fits a cadence (one stray gap allowed from 3 gaps up) — weekly 6–8 days in ≥ 4 weeks, monthly 26–35 days in ≥ 3 months, every two months 50–80 days in ≥ 3 months (utilities, the municipality: a bimonthly bill wanders around its date), yearly 350–380 days in ≥ 2 years — its last charge is recent (17 / 45 / 90 / 400 days) and consecutive amounts stay within 5 % of each other, with at most one price change (flagged `price_change {from, to, since}`; a lone lower first charge is a part month — joined mid-cycle — not an old price); a bill whose amount follows usage or the household (categories utilities, insurance, phone & internet, subscriptions, health, housing, salary, benefits) needs only the cadence (`variable: true`, typical amount = the median of the last three of its latest run). A merchant whose rows come under two spellings (two keys, one display name) is tried again by display name; the item lists both in `merchant_keys`. The next date keeps the usual day of the month (the most common of the last six: a salary paid late once on the 2nd is still expected on the 1st). Card installments, card bills and own transfers are never recurring. Each item: merchant, category, cadence, typical `amount`, `monthly_cost` (`amount × insights.per_month(cadence)`: a bimonthly ₪600 bill is ₪300 a month), `count`, first / last / next date, account. `insights.cadence_text(cadence)` gives the words ("a month", "every 2 months", …) for tools and lines.
 
-**Yearly** (`insights.yearly(user)`, `detect_yearly(rows, today, fixed_keys)`): charges that come once a year — insurance renewals, the car licence and service, a yearly subscription, school fees, a tax. Money out in the categories insurance, car, subscriptions, education, taxes, ₪300–₪10,000 a renewal (an installment plan counts at its total: a ₪3,600 policy in 12 payments is one ₪3,600 renewal), not a merchant already in a monthly / bimonthly series. Rows within 45 days of each other are one renewal, and the next is expected 12 months after the last (a single renewal is enough); two renewals less than 300 days apart mean it is not yearly; it stops being expected 60 days after its next date passes. The user's marks win: `yearly = 1` makes any row a renewal, `yearly = 0` or `one_off = 1` keeps it out. Each: `{merchant, merchant_key, category, category_label, amount (the last renewal), payments, last_date, next_date, monthly_cost, marked, row_ids, account_id, account_kind}`. **Unusual** (`insights.unusual(user, since)`, newest first, one reason each): the same amount at the same merchant twice within 10 minutes (both with exact times, not a notification row beside a scraped one; never two payments of installment plans), ≥ 3× the median of ≥ 4 earlier charges of the merchant (and ≥ ₪200), or a first charge from a merchant over ₪500 — not in the first 60 days of the user's data (every merchant is new then). An installment plan is judged once, by its total; each with `title` ("₪1,500.00 at סופר פארם"), `why` ("about 14× the usual ₪105.00 there") and the transaction.
+**Yearly** (`insights.yearly(user)`, `detect_yearly(rows, today, fixed_keys)`): charges that come once a year — insurance renewals, the car licence and service, a yearly subscription, school fees, a tax. Money out in the categories insurance, car, subscriptions, education, taxes, ₪300–₪10,000 a renewal (an installment plan counts at its total: a ₪3,600 policy in 12 payments is one ₪3,600 renewal), not a merchant already in a monthly / bimonthly series. Rows within 45 days of each other are one renewal, and the next is expected 12 months after the last (a single renewal is enough); two renewals less than 300 days apart mean it is not yearly; it stops being expected 60 days after its next date passes. The user's marks win: `yearly = 1` makes any row a renewal, `yearly = 0` or `one_off = 1` keeps it out. Each: `{merchant, merchant_key, category, category_label, amount (the last renewal), payments, last_date, next_date, monthly_cost, marked, row_ids, account_id, account_kind}`. **Unusual** (`insights.unusual(user, since)`, newest first, one reason each): the same amount at the same merchant twice within 10 minutes (both with exact times, not a notification row beside a scraped one; never two payments of installment plans), ≥ 3× the median of ≥ 4 earlier charges of the merchant (and ≥ ₪200), or a first charge from a merchant over ₪500 — not in the first 60 days of the user's data (every merchant is new then). An installment plan is judged once, by its total; each with `title` ("₪1,500.00 at סופר פארם"), `why` ("about 14× the usual ₪105.00 there") and the transaction. `find_unusual` is the detector; `unusual` passes its result through `explain.screen`: a charge the user answered (or whose merchant they asked not to flag) or that something else in Dana explains is not flagged ("Explaining a charge", "Choices"). `flag_of(user, row)` is one row's raw flag (the detail's `flag`).
 
 Routes (`api.py`, its page section; every amount in agorot, dates ISO, `end` inclusive). `tests/fixtures/money_web.json` holds every payload of a synthetic two-user dataset (written by `WRITE_WEB_FIXTURE=1 bin/test test_money_page`):
 
@@ -289,12 +292,19 @@ Routes (`api.py`, its page section; every amount in agorot, dates ISO, `end` inc
 | `GET /api/money/categories?period=\|start=&end=` | `{period, total, count, compare, groups [{key, label, total, count, categories [{key, label, total, count}]}], taxonomy {groups [{key, label, label_he, income, categories [{key, label, label_he}]}], flows, spending_flows, income_flows}}` (default this month) |
 | `GET /api/money/months?n=12` | `{months [{month, label, total, count, groups {group: agorot}}], groups [{key, label}]}` |
 | `GET /api/money/transactions?period=\|start=&end=&q=&category=&account=&min=&max=&cursor=&limit=` | `{transactions [item], next_cursor}` — no period: all time; `limit` ≤ 200 (50) |
-| `GET /api/money/transactions/{id}` | the item + `memo`, `source`, `notification_id`, `installment {number, total, purchase_amount}`, `foreign {amount, currency}`, `bank_category`, `created_at`, `updated_at`, `same_merchant {count, total, first_date}`, `one_off`, `yearly` (the user's marks: true / false / null); never the stored `raw` |
+| `GET /api/money/transactions/{id}` | the item + `memo`, `source`, `notification_id`, `installment {number, total, purchase_amount}`, `foreign {amount, currency}`, `bank_category`, `created_at`, `updated_at`, `same_merchant {count, total, first_date}`, `one_off`, `yearly` (the user's marks: true / false / null), `flag {reason, why} | null` (what `insights.find_unusual` would flag it for), `explanation {text, matches [{source, title, detail, at, ref {type, id}}]} | null` ("Explaining a charge"), `choice` (the user's answer that applies: the charge's own, else its merchant's; a `choices` row, or null); never the stored `raw` |
 | `PATCH /api/money/transactions/{id} {category?, for_merchant?: true, note?, flow?, one_off?, yearly?}` | `{transaction, changed, undo_id}` — `rules.set_category` / `set_note` / `set_flow` / `set_mark` (`one_off` / `yearly`: true, false, or null = back to Dana's call); one undo id for everything the call changed; 400 `invalid` for an unknown category key or flow, or nothing to change |
 | `GET /api/money/recurring` | `insights.recurring` + `yearly [insights.yearly]`, `yearly_monthly` |
 | `GET /api/money/flow?period=\|start=&end=&by=kind\|account` | `plan.flow_chart` ("Plan" below; default this month, by kind; `period` takes the pay cycles too) |
 | `GET /api/money/bills?about=` | `plan.register`, each item with `saving {key, title, status} \| null` (`plan.link_savings`: the active savings item whose merchant scope covers it) |
 | `GET /api/money/afford?amount=<agorot>&payments=1&date=&on=card\|bank&label=` | `plan.afford` · 409 `no_balance` without a bank balance · 400 for an amount ≤ 0, payments outside 1–36, another `on` or a bad date |
+| `POST /api/money/transactions/{id}/choice {choice}` | `{choice, undo_id}` (`marks.choose`; `choice` `expected` \| `one_off` \| `not_mine` \| `quiet`) · 400 `invalid` · 404 |
+| `GET /api/money/choices` | `{choices [{id, scope, ref, choice, choice_label, label, created_at}]}`, newest first |
+| `DELETE /api/money/choices/{id}` | `{removed, undo_id}` · 404 |
+| `GET /api/money/alerts` | `{alerts [{kind, title, event, watch_id}]}`: the default money watches (`alerts.defaults`; `watch_id` null when none was made) |
+| `GET /api/money/over-time?months=12&date=` | `over_time.over_time` ("Money over time"; `months` ≤ 36) · 400 `invalid {field, message}` for a date beyond the forecast |
+| `POST /api/money/own-accounts {label, value}` | 201 `{account {id, label, value, value_at}}` · 400 `invalid` |
+| `PATCH /api/money/own-accounts/{id} {label?, value?}` · `DELETE /api/money/own-accounts/{id}` | `{account}` · `{ok: true}` · 404 for anything but the user's own account |
 | `GET /api/money/changes?since=<cursor>` | `{changed, cursor}`: a hash of the count and newest `updated_at` of the user's transactions, accounts and sources and of their pending code requests; the page polls it every 30 s while open and refetches when `changed` |
 
 A list item: `{id, account_id, account_kind, account_label, purchase_date, charge_date, occurred_at, amount, merchant, merchant_key, description, memo, category, category_label, group, group_label, category_source, flow (as the numbers use it), spending, kind (fixed \| yearly \| one_off \| everyday \| null: not spending), status, note, badges [{type: provisional | pending | unmatched} | {type: installment, number, total} | {type: foreign, amount, currency}]}`. Malformed periods, months, numbers and cursors answer 400 `{error: "invalid", field?, message}`.
@@ -305,7 +315,7 @@ Price checks come from the user's registered `PriceChecks` provider (`providers.
 
 ## Dashboards
 
-`dashboard.py` turns the rows into the numbers of the Money tab's four views, Dana's `money_overview` / `money_forecast` / `money_insights` and the insight cards. Every function reads one `Book` (`dashboard.load(user)`: the user's rows of the last 800 days with their effective flow, their recurring and yearly charges and each spending row's kind), built once per request; `build(rows, today)` is pure, for the tests and backtests.
+`dashboard.py` turns the rows into the numbers of the Money tab's four views, Dana's `money_overview` (its "Stands out this month" lines) / `money_forecast` and the insight cards. Every function reads one `Book` (`dashboard.load(user)`: the user's rows of the last 800 days with their effective flow, their recurring and yearly charges and each spending row's kind), built once per request; `build(rows, today)` is pure, for the tests and backtests.
 
 **Kinds** (`spend_kinds`): each spending row is one of
 
@@ -349,20 +359,67 @@ The usual everyday rate is the mean of the last 6 whole months without the busie
 
 **What I pay for** (`register(book, about=None)`): every recurring charge (at its typical amount) and yearly charge (at its last renewal) in sections — Home (rent and mortgage, utilities, home), Insurance, Phone & internet, Subscriptions (and entertainment), Car & transport, Health, Kids & education, Loans, fees & taxes, Other — each item `{key, merchant_keys, merchant, category, category_label, cadence, amount, payments, monthly, yearly, next_date, last_date, since, price_change, variable, account_label, account_kind}`; sections and items by their cost a year; `monthly`, `yearly`, `income_typical` and `income_share` (the monthly total over the typical income). `about` keeps a category or group (key or label, either language: "insurance", "ביטוח") or the merchants whose name contains it ("partner").
 
-## Alerts
+## Explaining a charge
 
-`alerts.py`, run by the `send_alerts` job every 30 minutes (`hooks.py`): a few pushes worth acting on, each sent once. Each alert's key is stored in `money_alerts` (migration `m0004_alerts`; deleted with the user's money data) before it goes out, so a key is never sent twice, and one that fails to deliver is not retried (alerts are timely or useless). Only between 08:00 and 21:30 local time, at most 3 a run. A push goes to the phone (`notify.push_notify`, channel `messages`, tag `money-<key>`); with no phone, the title and text go to Telegram.
+`explain.py`. Before a charge is flagged as unusual or new, and on a transaction's detail, Dana looks for its amount in what other add-ons hold, through the provider key `money_evidence` (`@addon.provide("money_evidence")`; every add-on of the user that answers is asked, a failing one is logged and skipped):
 
-| Kind | Fires when | Key |
+```
+f(user, amount: float, start: datetime, end: datetime) -> [{source, title, detail, at, ref {type, id}}]
+```
+
+`amount` is positive, in major units (1200.0); `start` / `end` are aware and span 30 days before the purchase day to 7 after. `source` is `call` | `entry` | `email` | `notification` | another add-on's word; `title` reads after "the quote from" / "the price in" / "matches" ("the call with Gal"); `detail` is the words that name the amount (≤ 200 characters); `ref` points at the item. `core.text.mentions_amount(text, amount)` finds an amount the ways people write it (1200, 1,200, 1 200, 1.200, 1200.50), never inside a date, a phone number or a longer number. Answering it today:
+
+- **phone**: a call whose key facts of kind `money` name the amount ("the call with <contact>"), and notifications whose title or text does — not the payment notifications money read as the payment itself (`money_signals.notification_id`);
+- **gmail**: the emails it announced (`gmail_received`: subject and snippet), "the email from <sender> (“subject”)";
+- **knowledge**: the user's visible entries updated from 120 days before the window to its end whose title or a field value (an option's price) names it, "“<entry>” in <project>".
+
+Only charges of at least ₪100 (`MIN_AGOROT`) are looked up (an installment plan whatever its payment): smaller amounts are named everywhere. An installment plan is looked up by its total and by its payment, a foreign charge also by its amount in its own currency. The matches come best first (a call's quote, then an entry, an email, a notification; then the closest in time), at most 5, one per item. `explain(user, txn_id)` → `{text: "Possibly matches the quote from the call with Gal on 10 Nov", matches}` or null; the detail and the `transaction` chat show it (the chat inside an `untrusted` frame: the words come from others).
+
+## Choices
+
+`marks.py`: what the user said about a flagged charge (the Now card's choices, the detail's buttons, `POST transactions/{id}/choice`), one row of `money_marks` each:
+
+| Choice | Means | Stored on |
 |---|---|---|
-| `low_balance` | The forecast's bank balance goes below ₪2,000 within 14 days; says what is due that day | `low_balance:<date>` |
-| `unusual` | An unusual or duplicate charge of the last 2 days (`insights.unusual`) | `unusual:<transaction id>` |
-| `salary` | The salary has not reached the bank 2 days after its usual day | `salary:<expected date>` |
-| `renewal` | A yearly charge (an insurance renewal, the car licence) within 14 days, with last year's amount | `renewal:<merchant key>:<date>` |
-| `card_bill` | A card bill in the next 5 days is ≥ 1.25× the median of the card's last 6 bills and ≥ ₪1,000 more | `card_bill:<account id>:<date>` |
-| `move` | Once a month, **this month's move**: the best open way to save (the first open, active savings item with a saving, in the Save view's order) and its first step | `move:<YYYY-MM>` (`data.saving` = the item key) |
+| `expected` | It was expected: not flagged again | the charge |
+| `one_off` | A one-off: not flagged again, and its `one_off` mark is set (typical spending and the forecast leave it out) | the charge |
+| `not_mine` | Not the user's: not flagged again; it stays listed, to follow up | the charge |
+| `quiet` | Don't flag this merchant: none of its charges is flagged | the merchant key |
 
-The addon's `alerts` setting (Addons page; default `all`): `all`, `off`, or the kinds to keep, comma separated. This month's move is also the first card in Now's ways to save (`money_save:<key>`, source "Money · This month's move") while the item is open.
+Every choice is listed under **Your choices** (the Plan view, `GET choices`) with its date and "Take back" (`DELETE choices/{id}`: a one-off's mark goes back to Dana's call); each change registers an Undo. A new choice for the same charge or merchant replaces the old one. The detectors read `marks.flags_off(user)` (answered charges, quiet merchants).
+
+## Money events
+
+`event_types.py` declares the money events (for watches: `../docs/addons.md`, "Events"; amounts in major units of the home currency, each with `title` and `text`, the words of the notice), and `alerts.py` finds them: the `send_alerts` job (`hooks.py`, every 30 minutes) runs `alerts.tick`, which emits at most 3 a run, only between 08:00 and 21:30 local time. `event_types.emit_once(user, key, event, data)` stores the key in `money_events` before the event goes out, so one is never emitted twice (a timely notice is not retried); the table is each event's history (`money_events` by event and time, for watch dry runs and the compiler's examples).
+
+| Event | Emitted when | Key | Fields |
+|---|---|---|---|
+| `money.forecast.low` | The forecast's bank balance goes below ₪2,000 (`dashboard.LOW_BALANCE_AGOROT`) within 14 days | `low_balance:<date>` | `date, days, balance, floor, due, due_amount` |
+| `money.charge.unusual` | A flagged charge of the last 2 days (`insights.unusual`: unexplained, unanswered) | `unusual:<transaction id>` | `transaction_id, amount, counterparty, account, reason (large \| first_time \| duplicate), why, typical` |
+| `money.income.late` | The salary has not reached the bank 2 days after its usual day | `salary:<expected date>` | `counterparty, amount, expected_date, days_late` |
+| `money.bill.due` | A card bill within 5 days (`bigger_than_usual` yes when ≥ 1.25× the median of the card's last 6 bills and ≥ ₪1,000 more), or a yearly charge within 14 days with last year's amount | `card_bill:<account id>:<date>` · `renewal:<merchant key>:<date>` | `kind (card_bill \| yearly), counterparty, amount, usual, bigger_than_usual, date, days, payments` |
+| `money.price.changed` | A recurring charge's price changed within the last 14 days | `price:<merchant key>:<since>` | `counterparty, old_amount, new_amount, change, change_pct, cadence, since` |
+| `money.saving.suggested` | Once a month, **this month's move**: the best open way to save (the first open, active savings item with a saving, in the Save view's order) and its first step | `move:<YYYY-MM>` | `saving (the item key), saving_low, saving_high, step` |
+
+**Default watches.** Money pushes nothing itself: what reaches the user is a watch on these events, so the user sees each one on the Watches page and can pause it, change its conditions or wording, or delete it. `alerts.ensure_defaults` (every tick, only when an add-on answers `watch_create`: the watches add-on) makes one watch per kind of `alerts.DEFAULTS` — the low balance (`days ≤ 14`), an unusual charge (`reason` in large / first_time / duplicate), a late salary, a yearly charge (`kind = yearly`), a bigger card bill (`kind = card_bill` and `bigger_than_usual = yes`), this month's move — each repeating, no cooldown, notifying `{text}` now (`docs/watches.md`), and records it in `money_default_watches`; a kind whose row is `paused` gets a paused watch. A watch the user deleted is never made again (its row keeps the id), and a price change has no default watch (the user can watch `money.price.changed`). `GET alerts` lists them (the Plan view's **Money alerts**, each linking to the Watches page). Without the watches add-on, money events are still recorded and offered to other add-ons, and nothing is pushed. This month's move is also the first card in Now's ways to save (`money_save:<key>`, source "Money · This month's move") while the item is open.
+
+## Money over time
+
+`over_time.py`. **Tracked money** = the bank balance + the investment accounts' value − the card bills not paid yet: what Dana can see, labelled "Tracked money", never net worth. Accounts Dana cannot read (a pension, savings elsewhere) are added by hand as **own accounts** (`POST own-accounts {label, value}`: an investment account of company `manual` whose value the user updates; each update is that day's value in `money_account_values`), so they count from then on.
+
+`over_time(user, months=12, at=None)` → `{label, about, currency, now, series, projection, at, accounts {bank, investment, card, own [{id, label, value, value_at}]}}`, each point `{date, bank, investments, card_bills, total, partial, low?, high?}` (minor units; `partial`: some part is not known that day, e.g. before an account's first stored value):
+
+- `series`: each month's end over `months` (≤ 36), the last point today. The bank balance rebuilt day by day (`dashboard.balance_history`), each investment account's last stored value on or before the day, and the card rows bought on or before the day and charged after it.
+- `projection`: the next 12 month ends, within the forecast (`dashboard.FORECAST_MAX_DAYS`, 366 days): the forecast's bank balance and range, the investments at today's value with a range widened by their monthly swings of the last year (× √months), minus the card bills charged in the month after the day.
+- `at`: one day's point (`kind` `past` | `future`); a day beyond the forecast is refused (`Invalid`, 400).
+
+The Plan view's **Tracked money** card draws it (the series, then the projection with its band), and `money_over_time(date?, months?)` says it in words.
+
+## Search, briefing and review
+
+- **Search** (`@addon.search`, `hooks.search_money`): the user's transactions whose merchant, description, memo or note match, or whose amount is the query (`queries.search`), as hits of kind `transaction` ("₪1,200.00 · Merchant", "account · date · note"); a hit opens the transaction.
+- **Briefing** (`@addon.briefing("money", rank=35)`, off by default): bills due today (the forecast's events) and the unusual charges since yesterday: `{due [{label, kind, amount, estimated}], unusual [{transaction_id, title, why}]}`; nothing when there is neither.
+- **Weekly review** (`@addon.review("money")`): the week's section (`queries.week`, `savings.week_line`) and up to 3 items of type `saving` — the best open ways to save and spending to watch with a suggested target — each answered from the review with `accept` (I'm on it; spending to watch: Worth it), `dismiss` (Not for me) or `target` (track the suggested target), through `savings.update`.
 
 ## Savings
 
@@ -448,8 +505,8 @@ Routes (`api.py`; keys are URL-encoded, since they hold `:` and Hebrew). Another
 Elsewhere:
 
 - **Chat:** "Ask Dana" on a savings card opens the `saving` context chat (`core/context_chats.py`, also an on-screen kind): the item's numbers, math, steps and script, its merchant text fenced as written by others.
-- **Now:** a way to save due within 14 days, or a bill increase found in the last 7 days (`money_save:<key>`), and a target at 80 % of this month's or last month's result (`money_target:<key>:<YYYY-MM>`) (docs/now.md); this month's move comes first ("Alerts" above).
-- **Push:** this month's move, once a month ("Alerts").
+- **Now:** a way to save due within 14 days, or a bill increase found in the last 7 days (`money_save:<key>`), and a target at 80 % of this month's or last month's result (`money_target:<key>:<YYYY-MM>`) (docs/now.md); this month's move comes first ("Money events" above).
+- **Push:** this month's move, once a month, through its default watch ("Money events").
 - **Weekly review:** one line in the Money section (`savings.week_line`).
 - **Overview insights:** the month in progress gets a `savings` card ("N ways to save ₪a–₪b a year", `link {view: "save"}`: it opens the Save view), which `addon.py` registers with `dashboard.on_insights`.
 
@@ -461,12 +518,11 @@ Elsewhere:
 |---|---|---|
 | `money_summary(period, start?, end?, category?, merchant?, account?, flow?, group_by?)` | read, `untrusted_result` | The total, a breakdown (by group by default; by category when the category is a group) and the comparisons: "Spent on Food this month (1–21 Nov 2026): ₪2,140.00 in 3 transactions. By category: Groceries ₪1,320.00, Restaurants & cafés ₪820.00. At this point last month (1–21 Oct 2026): ₪2,430.00. …" |
 | `search_transactions(query?, period?, start?, end?, category?, min_amount?, max_amount?, account?, cursor?)` | read, `untrusted_result` (descriptions and transfer memos are written by others) | Up to 30 rows, newest first, each with its id; when more match, the `cursor` of the older ones |
-| `money_overview()` | read, `untrusted_result` | Spent, income and the net this month (spent vs the same point last month), what is left until payday (`plan.left_until_payday`), everyday spending vs a typical month, balances, next card bills, the lowest balance in the next 45 days, fixed costs a month, the last good sync, what needs attention |
+| `money_overview()` | read, `untrusted_result` | Spent, income and the net this month (spent vs the same point last month), what is left until payday (`plan.left_until_payday`), everyday spending vs a typical month, balances, next card bills, the lowest balance in the next 45 days, fixed costs a month, the last good sync, what needs attention, and what stands out this month (`dashboard.month_insights`: "Stands out this month") |
 | `recurring_charges(about?)` | read, `untrusted_result` | Subscriptions and standing orders ("₪600.00 every 2 months (₪300.00 a month)") with price changes and next dates, charges that come once a year, regular income; with `about` (a category, group or provider), only those bills a month and a year each (`plan.register`): "what do I pay for insurance?" |
 | `money_flow(period="last_month", start?, end?)` | read, `untrusted_result` | Where a period's money went (`plan.flow_chart`): income by source, then fixed, yearly, everyday and one-offs each by group with their share of income, set aside, left over or taken from savings |
-| `can_i_afford(amount, payments=1, date?, on="card")` | read, `untrusted_result` | `plan.afford` in words: fits / tight / doesn't fit, the lowest balance after it (and without it), what is left until payday before → after |
-| `money_forecast(days=45)` | read, `untrusted_result` | The balance ahead (expected, range, lowest point), the everyday rate it assumes, what it leaves out, the events with each card bill's parts, installment plans |
-| `money_insights(month?)` | read, `untrusted_result` | The month's insight cards in words |
+| `money_forecast(days=45, purchase?, payments=1, purchase_date?, on="card")` | read, `untrusted_result` | The balance ahead (expected, range, lowest point), the everyday rate it assumes, what it leaves out, the events with each card bill's parts, installment plans; with `purchase` ("can I afford it?"), first `plan.afford` in words: fits / tight / doesn't fit, the lowest balance after it (and without it), what is left until payday before → after |
+| `money_over_time(date?, months=12)` | read | Tracked money (bank + investments − card bills not paid yet; not net worth): now and its parts, each month's end, the projection with its range, or the value on one past or future day; numbers only, so not `untrusted_result` |
 | `meal_card()` | read, `untrusted_result` (places are named by the businesses) | What is left of the meal card's budget and until when, the pace, what went on the user's own card this cycle, each past cycle (from the budget, on the card, when the card was billed), the places used most, the latest meals |
 | `investment_portfolio()` | read, `untrusted_result` | Each investment account's value, today's change, profit, cash and holdings (units, value, profit), and the latest activity; read-only (Dana never trades) |
 | `categorize_transaction(transaction_id, category, for_merchant=true)` | `is_write` (runs at once; `rules.set_category` registers the Undo), `untrusted_result` | A group name is refused with its categories |
@@ -476,7 +532,7 @@ Elsewhere:
 
 Prompt: the addon's parts (`tools`, `read_examples`, `undoable`, and a `guides` paragraph: money questions go to these tools with a period name, amounts in the user's currency, what "spent" means, ways to save go through `saving_opportunities` / `update_saving` with the tool's numbers) and its `prompt_section` (`kind.accounts_section`: the user's accounts and cards), which the chat system prompt carries with every other addon's section (`registry.prompt_sections`, fixed addon order). Elsewhere: Now's unusual-charge cards (`core/now.py::_money_items`) and savings cards (`_savings_items`), the weekly review's Money section (`core/weekly_review.py::money_week` → `queries.week`, with `savings.week_line`), and the `transaction` chat kind (`core/context_chats.py`, `SCREEN_KINDS`).
 
-Every tool's result is `untrusted_result`: merchant names and descriptions come from the merchants and the banks, so after one runs the turn's `acts_outside` tools ask first (docs/agent-actions.md). The `transaction` chat's prompt puts the merchant, the description and the memo (cut at 300 characters) inside a `core.text.untrusted` frame (a random nonce per turn); a turn in such a chat, or with a transaction or saving on screen, carries that frame and so runs with `untrusted_content` (`session_runner._untrusted_context`): its `acts_outside` tools ask too.
+Every tool's result but `money_over_time`'s is `untrusted_result`: merchant names and descriptions come from the merchants and the banks, so after one runs the turn's `acts_outside` tools ask first (docs/agent-actions.md). The `transaction` chat's prompt puts the merchant, the description and the memo (cut at 300 characters) inside a `core.text.untrusted` frame (a random nonce per turn); a turn in such a chat, or with a transaction or saving on screen, carries that frame and so runs with `untrusted_content` (`session_runner._untrusted_context`): its `acts_outside` tools ask too.
 
 ## Money tab
 
