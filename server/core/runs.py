@@ -67,7 +67,7 @@ import time
 import uuid
 from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional, Tuple
 
-from core import undo, users
+from core import action_log, undo, users
 from core.db import get_db_connection
 from core.users import User
 
@@ -216,7 +216,8 @@ class RunManager:
 
         token = _current_run.set(run)
         try:
-            with users.acting_as(user):
+            # A run is the user's chat turn unless its starter said why Dana works (a watch's run).
+            with users.acting_as(user), action_log.turn():
                 run.task = asyncio.create_task(body())
         finally:
             _current_run.reset(token)

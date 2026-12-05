@@ -16,7 +16,7 @@ from aiogram.types import BufferedInputFile, ReplyKeyboardMarkup, KeyboardButton
 from core.agent import AgentOrchestrator
 from core import llm
 from core.voice import summarize_text
-from core import debug_env, notify, session_runner, users
+from core import action_log, debug_env, notify, session_runner, users
 from core.text import escape_markdown, untrusted
 from core.session import (build_session_debug_payload, clear_history, get_pending, save_session_debug,
                           waiting_for_someone_else)
@@ -72,7 +72,7 @@ class AuthMiddleware:
     @staticmethod
     async def _as(user: User, handler, event, data):
         data["user"] = user
-        with users.acting_as(user):
+        with users.acting_as(user), action_log.turn():  # the user's own message or button
             return await handler(event, data)
 
 

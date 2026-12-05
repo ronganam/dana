@@ -132,6 +132,7 @@ Nothing: a server with no users and no `API_TOKEN` starts in **setup mode** and 
 | `THREAD_GAP_MINUTES` / `THREAD_KEEP_MESSAGES` | the shared thread (`session_id: "main"`): quiet gap after which the model's context starts fresh (20), messages kept for display (500) |
 | `SHORTCUTS` | `0` turns learned phrases off, both learning and use (default on) |
 | `UNDO_TTL_SECONDS` | how long an Undo stays usable, in memory (900) |
+| `ACTION_LOG_DAYS` | how many days "What Dana did" keeps its rows (7–3650); set, it fixes it and the app cannot change it (unset: Settings → What Dana did, default 180) |
 | `CALL_SUGGESTIONS_MAX_AGE_DAYS` | A call recording older than this (days, default 3) makes only suggestions still ahead (`docs/calls.md`, "Old recordings") |
 | `WHATSAPP_SUGGEST_QUIET_SECONDS` / `WHATSAPP_SUGGEST_MAX_HOLD_SECONDS` / `WHATSAPP_SUGGEST_HISTORY` | WhatsApp suggestions through WAHA (`docs/notifications.md`, "WhatsApp through WAHA"): how long a chat stays quiet before its new messages are read as one (60 s), the longest a burst waits in a chat that keeps going (300 s), how many earlier messages of the chat are read as context (12; 0 = none) |
 | `SUGGESTION_POPUP_NOTIFICATIONS` | `1` = suggestions that come from notifications also open the phone's suggestions pop-up (default 0: they wait quietly in Now) |
