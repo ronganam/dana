@@ -33,5 +33,25 @@ class DanaVoiceInteractionService : VoiceInteractionService() {
             val args = Bundle().apply { putBoolean(ARG_FROM_DANA, true) }
             return runCatching { service.showSession(args, 0) ; true }.getOrDefault(false)
         }
+
+        /** A photo for the next message, back from [SheetPhotoActivity] (a content URI as text). */
+        const val ARG_PHOTO = "photo"
+        /** The surface the sheet was opened as before it went away for the photo. */
+        const val ARG_SURFACE = "surface"
+
+        /**
+         * Bring the sheet back after [SheetPhotoActivity] (taken or picked
+         * [photo], null when the owner backed out), as the [surface] it was.
+         * Runs in the main process, where the service lives.
+         */
+        fun reopenWithPhoto(photo: String?, surface: String?): Boolean {
+            val service = instance ?: return false
+            val args = Bundle().apply {
+                putBoolean(ARG_FROM_DANA, true)
+                photo?.let { putString(ARG_PHOTO, it) }
+                surface?.let { putString(ARG_SURFACE, it) }
+            }
+            return runCatching { service.showSession(args, 0); true }.getOrDefault(false)
+        }
     }
 }

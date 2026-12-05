@@ -4,7 +4,9 @@ import android.content.Context
 import android.util.Log
 import io.github.ronganam.dana.ReminderReceiver
 import io.github.ronganam.dana.data.models.ActResult
+import io.github.ronganam.dana.data.models.HiddenCard
 import io.github.ronganam.dana.data.models.NowAction
+import io.github.ronganam.dana.data.models.NowHidden
 import io.github.ronganam.dana.data.models.NowItem
 import io.github.ronganam.dana.data.models.NowPayload
 import io.github.ronganam.dana.data.models.QuietEntry
@@ -71,6 +73,13 @@ class NowController(
     private val _hidden = MutableStateFlow<Set<String>>(emptySet())
     /** Rows (and quiet entries) acted on and hidden until the server agrees. */
     val hidden: StateFlow<Set<String>> = _hidden.asStateFlow()
+
+    private val _hiddenCards = MutableStateFlow<NowHidden?>(null)
+    /**
+     * What the owner took off Now (`GET /api/now/hidden`, with each refresh):
+     * listed at the end of Now, each with Bring back (null until loaded).
+     */
+    val hiddenCards: StateFlow<NowHidden?> = _hiddenCards.asStateFlow()
 
     private val _drafts = MutableStateFlow<Map<String, ItemDraft>>(emptyMap())
     /** The owner's choice / check picks per card (kept across fold/unfold). */
@@ -139,6 +148,14 @@ class NowController(
                         throw e
                     } catch (e: Exception) {
                         Log.w("Now", "Live load failed: $e")
+                    }
+                    // The hidden cards: their own call too (an older server answers 404: nothing listed).
+                    try {
+                        _hiddenCards.value = ctx.api.now.hidden()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w("Now", "Hidden load failed: $e")
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -236,6 +253,44 @@ class NowController(
                 ids.forEach(pending::restore)
                 publishHidden()
                 ctx.messages.post("Couldn't dismiss them: ${reason(e)}")
+            }
+            refresh()
+        }
+    }
+
+    /** "Bring back" a hidden card (or "Show all" on a kind seen fewer of: its `fewer:<kind>` row), with Undo. */
+    fun restoreHidden(card: HiddenCard) {
+        val before = _hiddenCards.value
+        _hiddenCards.value = before?.copy(items = before.items.filter { it.id != card.id })
+        ctx.scope.launch {
+            try {
+                announce(ctx.api.now.restoreHidden(card.id)) {}
+                onChanged(card.kind)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _hiddenCards.value = before
+                ctx.messages.post(reason(e))
+            }
+            refresh()
+        }
+    }
+
+    /**
+     * "Fewer like this" on [kind] ([on]): Now shows one card of that kind at a
+     * time; off again ("Show all") from the hidden list. With Undo.
+     */
+    fun fewer(kind: String, on: Boolean) {
+        val before = _hiddenCards.value
+        if (!on) _hiddenCards.value = before?.copy(fewer = before.fewer.filter { it.kind != kind })
+        ctx.scope.launch {
+            try {
+                announce(ctx.api.now.fewer(kind, on)) {}
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _hiddenCards.value = before
+                ctx.messages.post(reason(e))
             }
             refresh()
         }

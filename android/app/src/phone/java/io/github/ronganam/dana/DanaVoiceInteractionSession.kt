@@ -169,7 +169,8 @@ class DanaVoiceInteractionSession(context: Context) : VoiceInteractionSession(co
                                 updateOverlayTouchableRegion(minimized, region)
                             },
                             screenShare = screenShare,
-                            onOpenAssistSettings = { openAssistSettings() }
+                            onOpenAssistSettings = { openAssistSettings() },
+                            onPhoto = { camera -> openPhoto(camera) }
                         )
                     }
                 }
@@ -182,6 +183,14 @@ class DanaVoiceInteractionSession(context: Context) : VoiceInteractionSession(co
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
         startScreenCapture(args, showFlags)
+        // What this opening's messages say they were sent from: Dana's own widget / shortcut,
+        // the system assistant gesture, or the surface preserved across SheetPhotoActivity.
+        val fromDana = args?.getBoolean(DanaVoiceInteractionService.ARG_FROM_DANA, false) == true
+        val restoredSurface = args?.getString(DanaVoiceInteractionService.ARG_SURFACE)?.takeIf { it.isNotBlank() }
+        val photoUri = args?.getString(DanaVoiceInteractionService.ARG_PHOTO)?.let(android.net.Uri::parse)
+        mainViewModel.chatController.surface = restoredSurface
+            ?: if (fromDana) io.github.ronganam.dana.data.network.Surface.WIDGET else io.github.ronganam.dana.data.network.Surface.OVERLAY
+        if (photoUri != null) mainViewModel.chatController.setPendingImage(photoUri)
         // Pick up a theme change made in Settings since the session process last ran.
         io.github.ronganam.dana.ui.theme.ThemeSettings.load(context)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
@@ -217,17 +226,21 @@ class DanaVoiceInteractionSession(context: Context) : VoiceInteractionSession(co
         val isIdleTooLong = (now - lastActiveTime) > idleThresholdMs
         val hasMessages = mainViewModel.chatController.chatMessages.value.isNotEmpty()
 
-        if (isIdleTooLong || !hasMessages) {
+        val returningFromPhoto = restoredSurface != null
+        if (!returningFromPhoto && (isIdleTooLong || !hasMessages)) {
             mainViewModel.startNewSession(saveOld = true)
         }
         prefs.edit { putLong("last_active_timestamp", now) }
 
         // Brief delay before auto-starting voice recording to let session initialize
-        // and avoid picking up ambient noise during transition
+        // and avoid picking up ambient noise during transition. Skip when returning
+        // from taking/picking a photo so the owner can type or tap talk.
         delayedVoiceRecordingJob?.cancel()
-        delayedVoiceRecordingJob = CoroutineScope(Dispatchers.Main).launch {
-            kotlinx.coroutines.delay(400)
-            mainViewModel.chatController.startVoiceRecording()
+        if (!returningFromPhoto) {
+            delayedVoiceRecordingJob = CoroutineScope(Dispatchers.Main).launch {
+                kotlinx.coroutines.delay(400)
+                mainViewModel.chatController.startVoiceRecording()
+            }
         }
 
         // Speak replies as they finish. What is on screen when the sheet opens
@@ -394,6 +407,17 @@ class DanaVoiceInteractionSession(context: Context) : VoiceInteractionSession(co
             addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
             putExtra(EXTRA_OPEN_SCREEN, "chat")
         }
+        try {
+            startAssistantActivity(intent)
+        } catch (e: Exception) {
+            context.startActivity(intent)
+        }
+        hide()
+    }
+
+    /** Hide the sheet and launch [SheetPhotoActivity] (main process) to take or pick a photo, then come back. */
+    private fun openPhoto(camera: Boolean) {
+        val intent = SheetPhotoActivity.intent(context, camera, mainViewModel.chatController.surface)
         try {
             startAssistantActivity(intent)
         } catch (e: Exception) {

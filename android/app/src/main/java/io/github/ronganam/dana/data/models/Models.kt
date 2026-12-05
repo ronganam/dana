@@ -131,7 +131,18 @@ data class ChatMessage(
      * sheet: that app's name ("" = no screen; "Screen" when unnamed). The
      * screenshot itself is in [images].
      */
-    val screen: String = ""
+    val screen: String = "",
+    /** The thread's `seq` of a stored message (null for live bubbles and ordinary sessions). */
+    val seq: Int? = null,
+    /** How a user message was said: `spoken` or `typed` ("" when unknown). */
+    val input: String = "",
+    /** Where it was sent from (`app`, `overlay`, `call_card`, `widget`, `watch`, …; "" when unknown). */
+    val surface: String = "",
+    /**
+     * A spoken message the server judged not meant for Dana: nothing ran.
+     * Shown muted with "Run it anyway" (`POST /api/assistant/run_anyway` with [seq]).
+     */
+    val ignored: Boolean = false
 )
 
 /** One entry of the server's chat model catalog (`GET /api/assistant/models`). */
@@ -274,6 +285,12 @@ data class CallSuggestion(
     val location: String? get() = payload.text("location")?.takeIf { it.isNotBlank() }
     val evidence: String? get() = payload.text("evidence")?.takeIf { it.isNotBlank() }
     val alertText: String? get() = payload.text("text")?.takeIf { it.isNotBlank() }
+    /** Where Dana's proposed moment came from when it picked one: `due` (the due day) or `habit` (how the owner usually sets reminders). */
+    val moment: String? get() = payload.text("moment")?.takeIf { it == "due" || it == "habit" }
+    /** Another addon's kind (`entry_update`): the words of its one Apply button. */
+    val actionLabel: String? get() = payload.text("action_label")?.takeIf { it.isNotBlank() }
+    /** A kind Dana's own apps don't edit (not task / event / alert): Apply as proposed, or dismiss. */
+    val isAddonKind: Boolean get() = kind !in setOf("task", "event", "alert")
 }
 
 /** Full call detail (`GET /api/calls/{id}`): the call plus its suggestions and linked tasks. */

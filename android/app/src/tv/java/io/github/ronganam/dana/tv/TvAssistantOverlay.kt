@@ -36,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -148,11 +149,16 @@ fun TvAssistantOverlay(vm: MainViewModel, onListen: () -> Unit) {
             ) {
                 when {
                     said != null -> Directional(said.message) {
-                        Text("“${said.message}”", style = UserText, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "“${said.message}”", style = UserText, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = if (said.ignored) Modifier.alpha(io.github.ronganam.dana.ui.screens.chat.IGNORED_ALPHA) else Modifier
+                        )
                     }
                     recording -> Text("Say something, like “turn off the living room lights”.", style = UserText,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                // Heard, but it didn't sound meant for Dana (the TV itself, a conversation): nothing ran.
+                if (said != null && said.ignored) io.github.ronganam.dana.ui.screens.chat.IgnoredNote(onRunAnyway = { vm.chatController.runAnyway(said) })
                 if (reply != null) Directional(reply.message) {
                     MarkdownText(reply.message, color = MaterialTheme.colorScheme.onSurface, style = ReplyText)
                 }

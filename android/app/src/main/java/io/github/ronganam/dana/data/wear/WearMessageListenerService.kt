@@ -347,7 +347,13 @@ class WearMessageListenerService : WearableListenerService() {
                     WearPaths.SEND_MESSAGE -> {
                         val msg = WearSendMessage.decode(String(data)) ?: throw IllegalArgumentException("No message")
                         val responseJson = runAssistantStream(WearLiveForwarder(nodeId, WearPaths.response(WearPaths.SEND_MESSAGE))) { onEvent ->
-                            getApiService().chat.send(msg.message, THREAD, chatModel(), onEvent, device = DEVICE, input = msg.input, surface = SURFACE)
+                            getApiService().chat.send(
+                                msg.message, THREAD, chatModel(), onEvent, device = DEVICE,
+                                origin = io.github.ronganam.dana.data.network.MessageOrigin(
+                                    msg.input ?: io.github.ronganam.dana.data.network.MessageOrigin.SPOKEN,
+                                    SURFACE
+                                )
+                            )
                         }
                         sendReply(nodeId, WearPaths.response(WearPaths.SEND_MESSAGE), responseJson.encode().toByteArray())
                     }

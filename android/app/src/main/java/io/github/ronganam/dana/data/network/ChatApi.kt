@@ -35,6 +35,33 @@ data class SessionItem(
     val title: String = ""
 )
 
+/**
+ * How a message was said and where it was sent from (server
+ * `docs/agent-actions.md`, "Input and surface"): [input] `typed` | `spoken`
+ * (words transcribed on the phone are `spoken`), [surface] one of [Surface].
+ */
+data class MessageOrigin(val input: String = TYPED, val surface: String = Surface.APP) {
+    companion object {
+        const val TYPED = "typed"
+        const val SPOKEN = "spoken"
+    }
+}
+
+/** The server's surfaces this app sends from (`thread.SURFACES`). */
+object Surface {
+    /** The phone app's chat (the ask bar and the thread). */
+    const val APP = "app"
+    /** The long-press (power-button) assistant sheet. */
+    const val OVERLAY = "overlay"
+    /** The incoming-call card. */
+    const val CALL_CARD = "call_card"
+    /** The sheet opened from Dana's own "Ask Dana" widget or shortcut. */
+    const val WIDGET = "widget"
+    const val TABLET = "tablet"
+    const val TV = "tv"
+    const val WATCH = "watch"
+}
+
 /** The chat model catalog (`GET /api/assistant/models`). */
 data class ModelCatalog(val default: String, val models: List<ModelOption>)
 
@@ -106,6 +133,8 @@ data class RunEvent(
     val summary: String = "",
     /** The voice socket's error code (`session_busy`). */
     val code: OptString = null,
+    /** `ignored`: the stored message's `seq` (null in an ordinary session). */
+    val messageSeq: Int? = null,
     /** `approval_required`: the call in words for the card (absent from older servers). */
     val card: io.github.ronganam.dana.data.models.ApprovalWords? = null,
     @Transient val undos: List<UndoAction> = emptyList(),
@@ -191,8 +220,13 @@ private data class MessageBody(
     val screen: ScreenBody? = null,
     val deviceScreen: JsonObject? = null,
     val input: String? = null,
-    val surface: String? = null
+    val surface: String? = null,
+    /** Words sent again after the speech check passed on them (an ordinary session's "Run it anyway"). */
+    val confirmed: Boolean? = null
 )
+
+@Serializable
+private data class RunAnywayBody(val sessionId: String, val seq: Int, val model: String? = null)
 
 @Serializable
 private data class ScreenBody(val kind: String, val id: String)
@@ -231,12 +265,13 @@ class ChatApi(private val http: ApiClient) {
         device: String? = null,
         screen: ScreenRef? = null,
         deviceScreen: DeviceScreen? = null,
-        input: String? = null,
-        surface: String? = null
+        origin: MessageOrigin? = null,
+        confirmed: Boolean = false
     ) {
         val body = MessageBody(
             message, sessionId, model?.ifEmpty { null }, device?.ifEmpty { null },
-            screen?.let { ScreenBody(it.kind, it.id) }, deviceScreen?.toJson(), input, surface
+            screen?.let { ScreenBody(it.kind, it.id) }, deviceScreen?.toJson(),
+            origin?.input, origin?.surface, confirmed.takeIf { it }
         )
         follow(http.request("/api/assistant/message") { post(jsonBody(MessageBody.serializer(), body)) }, onEvent)
     }
@@ -251,7 +286,8 @@ class ChatApi(private val http: ApiClient) {
         onEvent: (RunEvent) -> Unit,
         device: String? = null,
         screen: ScreenRef? = null,
-        deviceScreen: DeviceScreen? = null
+        deviceScreen: DeviceScreen? = null,
+        origin: MessageOrigin? = null
     ) {
         val multipart = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
@@ -260,6 +296,10 @@ class ChatApi(private val http: ApiClient) {
         if (!device.isNullOrEmpty()) multipart.addFormDataPart("device", device)
         screen?.let { multipart.addFormDataPart("screen", ApiJson.encodeToString(ScreenBody.serializer(), ScreenBody(it.kind, it.id))) }
         deviceScreen?.let { multipart.addFormDataPart("device_screen", it.toJson().toString()) }
+        origin?.let {
+            multipart.addFormDataPart("input", it.input)
+            multipart.addFormDataPart("surface", it.surface)
+        }
         val query = "session_id=${enc(sessionId)}" + (if (!model.isNullOrEmpty()) "&model=${enc(model)}" else "")
         follow(http.request("/api/assistant/message_with_image?$query") { post(multipart.build()) }, onEvent)
     }
@@ -273,6 +313,20 @@ class ChatApi(private val http: ApiClient) {
         val query = "after=$afterSeq" + (if (!runId.isNullOrEmpty()) "&run_id=${enc(runId)}" else "")
         follow(http.request("/api/sessions/${enc(sessionId)}/stream?$query"), onEvent)
     }
+
+    /**
+     * "Run it anyway": the thread's ignored message [seq] (spoken words the
+     * speech check doubted) moves to the end and runs without the check
+     * (`POST /api/assistant/run_anyway`); 404 when there is no such ignored
+     * message, 409 while a run goes.
+     */
+    suspend fun runAnyway(sessionId: String, seq: Int, model: String?, onEvent: (RunEvent) -> Unit) =
+        follow(
+            http.request("/api/assistant/run_anyway") {
+                post(jsonBody(RunAnywayBody.serializer(), RunAnywayBody(sessionId, seq, model?.ifEmpty { null })))
+            },
+            onEvent
+        )
 
     /** Answer what the run is waiting for ([RunAction]) and follow the run on. */
     suspend fun act(action: RunAction, onEvent: (RunEvent) -> Unit) =

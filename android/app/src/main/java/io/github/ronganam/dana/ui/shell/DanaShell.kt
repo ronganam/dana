@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import io.github.ronganam.dana.ui.adaptive.rememberTabletopPosture
 import io.github.ronganam.dana.ui.components.MetaLabel
 import io.github.ronganam.dana.ui.components.ServerStatusBanner
 import io.github.ronganam.dana.ui.components.enterOnChange
@@ -103,6 +104,7 @@ fun DanaShell(viewModel: MainViewModel) {
             .background(MaterialTheme.colorScheme.background)
     ) {
         val layout = shellLayoutFor(maxWidth.value)
+        val tabletop = rememberTabletopPosture()
         CompositionLocalProvider(
             LocalShellLayout provides layout,
             LocalDayDrop provides dropState,
@@ -148,7 +150,10 @@ fun DanaShell(viewModel: MainViewModel) {
                 )
                 // Switching place: the new one fades in and slides 12dp from the side of travel.
                 val travel = remember { PlaceTravel(place) }.update(place, places)
-                Row(Modifier.weight(1f).fillMaxWidth()) {
+                if (tabletop.active) {
+                    // Inner screen half-open on a desk: thread + Going on on top, talk button + ask bar below.
+                    TabletopFrame(viewModel, tabletop, slots, Modifier.weight(1f).fillMaxWidth())
+                } else Row(Modifier.weight(1f).fillMaxWidth()) {
                 if (layout != ShellLayout.STACKED) {
                     // Beside a conversation pane the mic listens there; where the thread is a sheet, the conversation button opens it.
                     val paneShown = dest.conversation || (layout == ShellLayout.FULL && !dest.wide)
