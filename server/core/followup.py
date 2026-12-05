@@ -235,8 +235,10 @@ def _waiting_call(user: User, session_id: str) -> Tuple[Optional[str], str]:
     return pending.get("status"), str(pending.get("tool_call_id") or "")
 
 
-def reply(user: User, session_id: str, text: str, device: str = "", is_voice: bool = False) -> Run:
-    """Continue ``user``'s session with ``text`` as their message (a notification's or a car's reply).
+def reply(user: User, session_id: str, text: str, device: str = "", input: str = "", surface: str = "") -> Run:
+    """Continue ``user``'s session with ``text`` as their message (a notification's or a car's reply;
+    ``input`` / ``surface`` as for :func:`core.session_runner.start_agent_task`). A reply is said to Dana
+    on purpose, so a spoken one skips the speech check.
 
     Raises:
         ValueError: no text.
@@ -245,7 +247,8 @@ def reply(user: User, session_id: str, text: str, device: str = "", is_voice: bo
     text = (text or "").strip()
     if not text:
         raise ValueError("text is required")
-    return start_agent_task(user, session_id, text[:4000], is_voice=is_voice, device=device)
+    return start_agent_task(user, session_id, text[:4000], device=device, input=input, surface=surface,
+                            confirmed=True)
 
 
 def answer(user: User, session_id: str, action: str, call_id: str = "", selection: Optional[List[int]] = None,

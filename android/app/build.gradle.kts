@@ -225,6 +225,9 @@ dependencies {
     "phoneImplementation"("androidx.health.connect:connect-client:1.1.0")
     // Phone only: home-screen widgets (widgets/).
     "phoneImplementation"("androidx.glance:glance-appwidget:1.2.0")
+    // Phone only: Dana in the car (Android Auto templates, the car's microphone; car/, docs/car.md).
+    "phoneImplementation"("androidx.car.app:app:1.7.0")
+    "phoneImplementation"("androidx.car.app:app-projected:1.7.0")
     // Kiosk + TV: runs the openWakeWord models ("Hey Dana") on-device.
     "kioskImplementation"("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
     "tvImplementation"("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")

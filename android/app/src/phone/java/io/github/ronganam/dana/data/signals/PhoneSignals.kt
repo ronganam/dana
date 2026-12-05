@@ -46,8 +46,12 @@ object PhoneSignals {
         if (SignalSettings.places(app)) runPlaces(app, full = false, policy = ExistingWorkPolicy.KEEP)
     }
 
-    /** Runtime receivers for what the manifest can't declare (car mode); from the app and the notification listener. */
-    fun watch(context: Context) = CarSignals.watchCarMode(context.applicationContext)
+    /** Runtime receivers for what the manifest can't declare (car mode, Android Auto projection); from the app and the notification listener. */
+    fun watch(context: Context) {
+        val app = context.applicationContext
+        CarSignals.watchCarMode(app)
+        io.github.ronganam.dana.car.CarBrief.watch(app)
+    }
 
     /** An unlock in the wake window: read the sleep sessions now, the screen history a few minutes later. */
     fun afterUnlock(context: Context) {
