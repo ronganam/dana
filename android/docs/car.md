@@ -6,7 +6,7 @@ Phone flavor only (`src/phone/.../car/`, `src/phone/.../push/DanaConversation.kt
 
 When a run ends without an attached client stream, the server pushes `dana_reply` (`server/docs/live.md`, "Follow-up push"; wire contract `server/tests/fixtures/reply_push_web.json`). `PhoneEvents` dispatches it to `DanaConversation.show`, which maintains one `MessagingStyle` conversation per session (`ConversationModel`, persisted in `filesDir/conversations.json` by `ConversationStore`):
 
-- **Auto & watch ready**: `Person` for Dana (with the app icon), user as self, a long-lived conversation shortcut (`dana_conversation`), `CATEGORY_MESSAGE`, not local-only (so Wear OS and Android Auto bridge it).
+- **Auto & watch ready**: `Person` for Dana (with the app icon), user as self, a long-lived conversation shortcut (`dana_conversation`), `CATEGORY_MESSAGE`, `CarAppExtender` (so Android Auto projects the conversation without declaring `<uses name="notification" />`), not local-only (so Wear OS and Android Auto bridge it).
 - **Actions** (`ConversationReceiver`, non-exported, main process, `goAsync` with 9 s timeout):
   - **Reply**: `RemoteInput` with `SEMANTIC_ACTION_REPLY`, `showsUserInterface = false`, generated replies off — Android Auto reads Dana's message aloud and takes a spoken reply; the watch offers voice and keyboard. Posts `POST /api/followup/reply` with `input = "spoken"` and `surface = "car"` when Android Auto is projecting (`CarPresence`), else `input = "typed"` and `surface = "app"`. Dana's answer arrives as the next `dana_reply` push and appends to the same conversation.
   - **Mark as read** (invisible): `SEMANTIC_ACTION_MARK_AS_READ`, `showsUserInterface = false` — clears the stored conversation.
@@ -14,7 +14,7 @@ When a run ends without an attached client stream, the server pushes `dana_reply
 
 ## Android Auto app (`DanaCarService`)
 
-Declared in `src/phone/AndroidManifest.xml` under `androidx.car.app.category.IOT` with `minCarApiLevel = 1` and `res/xml/automotive_app_desc.xml` (`uses template`, `uses notification`). Uses `androidx.car.app:app` and `androidx.car.app:app-projected`. Lists are capped to `min(ConstraintManager limit, 6)` rows and single-line short text (`CarModels.kt`).
+Declared in `src/phone/AndroidManifest.xml` under `androidx.car.app.category.IOT` with `minCarApiLevel = 1` and `res/xml/automotive_app_desc.xml` (`uses template` only — adding `uses notification` causes Android Auto to open its built-in notification-only viewer instead of `DanaCarService`). Uses `androidx.car.app:app` and `androidx.car.app:app-projected`. Lists are capped to `min(ConstraintManager limit, 6)` rows and single-line short text (`CarModels.kt`), and template headers fall back from `Header` (Car API 7+) to `setTitle` / `setHeaderAction` / `ActionStrip` on older hosts.
 
 - **Home (`CarHomeScreen`)**: 5-tile `GridTemplate` — **Ask Dana**, **Home**, **Now** (count in the tile title only when > 0), **On the way**, **Live**.
 - **Ask Dana (`CarAskScreen`, `CarAskEngine`, `CarSpeaker`)**:
@@ -32,7 +32,7 @@ Declared in `src/phone/AndroidManifest.xml` under `androidx.car.app.category.IOT
 
 ## Enabling Dana in Android Auto (sideloaded builds)
 
-Dana is distributed outside Google Play (`docs/permissions.md`). Android Auto hides sideloaded template apps until **Unknown sources** is enabled on the phone:
+Dana is distributed outside Google Play (`docs/permissions.md`). Android Auto hides sideloaded template apps unless **Unknown sources** is enabled on the phone and the APK carries Play Store installer provenance (`bin/deploy-app.sh` passes `adb install -i com.android.vending -r`):
 
 1. Open phone **Settings → Connected devices → Connection preferences → Android Auto** (or **Settings → Apps → Android Auto → Configure in Android Auto**).
 2. Scroll to **Version**, tap it 10 times, and accept enabling developer settings.
@@ -40,7 +40,7 @@ Dana is distributed outside Google Play (`docs/permissions.md`). Android Auto hi
 
 ## Testing with the Desktop Head Unit (DHU)
 
-Debug builds use `HostValidator.ALLOW_ALL_HOSTS_VALIDATOR`; release builds trust `androidx.car.app.R.array.hosts_allowlist_sample`.
+Debug builds use `HostValidator.ALLOW_ALL_HOSTS_VALIDATOR`; release builds trust `androidx.car.app.R.array.hosts_allowlist_sample` plus the Android Auto 18+ V3 Gearhead signing certificate.
 
 1. Install **Android Auto Desktop Head Unit Emulator** (`extras;google;auto`) from the Android SDK Manager.
 2. In Android Auto Developer settings on the phone, open **⋮ → Start head unit server**.

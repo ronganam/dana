@@ -136,7 +136,7 @@ if [[ $INSTALL_PHONE -eq 1 ]]; then
   phone=(); [[ -n "${PHONE_SERIAL:-}" ]] && phone=(-s "$PHONE_SERIAL")
   if adb "${phone[@]}" get-state >/dev/null 2>&1; then
     echo "==> Installing phone APK via adb"
-    adb "${phone[@]}" install -r "$PHONE_APK"
+    adb "${phone[@]}" install -i com.android.vending -r "$PHONE_APK"
   else
     echo "==> No adb device connected — skipping phone install (use in-app update instead)"
   fi

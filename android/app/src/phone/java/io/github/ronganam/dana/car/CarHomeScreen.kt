@@ -52,8 +52,12 @@ class CarHomeScreen(carContext: CarContext) : Screen(carContext) {
             })
             .build()
 
-        return GridTemplate.Builder()
-            .setHeader(CarUi.header(carContext.getString(R.string.car_app_name), start = Action.APP_ICON))
+        return CarUi.applyHeader(
+            carContext,
+            GridTemplate.Builder(),
+            carContext.getString(R.string.car_app_name),
+            start = Action.APP_ICON,
+        )
             .setSingleList(grid)
             .build()
     }

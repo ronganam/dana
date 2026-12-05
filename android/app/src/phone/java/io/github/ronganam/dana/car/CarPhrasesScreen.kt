@@ -46,10 +46,9 @@ class CarPhrasesScreen(carContext: CarContext) : Screen(carContext) {
                     .build()
             )
         }.orEmpty()
-        val header = CarUi.header(carContext.getString(R.string.car_home), endActions = endActions)
-
+        val title = carContext.getString(R.string.car_home)
         if (loading) {
-            return ListTemplate.Builder().setHeader(header).setLoading(true).build()
+            return CarUi.applyHeader(carContext, ListTemplate.Builder(), title, endActions = endActions).setLoading(true).build()
         }
         error?.let { return CarUi.message(carContext, R.string.car_home, it) }
         if (phrases.isEmpty()) {
@@ -65,7 +64,7 @@ class CarPhrasesScreen(carContext: CarContext) : Screen(carContext) {
             if (phrase.does.isNotBlank()) row.addText(short(phrase.does))
             list.addItem(row.build())
         }
-        return ListTemplate.Builder().setHeader(header).setSingleList(list.build()).build()
+        return CarUi.applyHeader(carContext, ListTemplate.Builder(), title, endActions = endActions).setSingleList(list.build()).build()
     }
 
     private fun load() {

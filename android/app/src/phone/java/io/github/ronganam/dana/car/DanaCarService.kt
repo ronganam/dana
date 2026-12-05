@@ -12,8 +12,11 @@ import androidx.car.app.Screen
 import androidx.car.app.Session
 import androidx.car.app.constraints.ConstraintManager
 import androidx.car.app.model.Action
+import androidx.car.app.model.ActionStrip
 import androidx.car.app.model.CarIcon
+import androidx.car.app.model.GridTemplate
 import androidx.car.app.model.Header
+import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.MessageTemplate
 import androidx.car.app.model.Template
 import androidx.car.app.validation.HostValidator
@@ -40,6 +43,11 @@ class DanaCarService : CarAppService() {
         } else {
             HostValidator.Builder(applicationContext)
                 .addAllowedHosts(androidx.car.app.R.array.hosts_allowlist_sample)
+                // Android Auto 18+ V3 signing certificate (rotated after hosts_allowlist_sample in 1.7.0).
+                .addAllowedHost(
+                    "com.google.android.projection.gearhead",
+                    "1ca8dcc0bed3cbd872d2cb791200c0292ca9975768a82d676b8b424fb65b5295"
+                )
                 .build()
         }
 
@@ -83,9 +91,62 @@ internal object CarUi {
             endActions.forEach { addEndHeaderAction(it) }
         }.build()
 
+    @Suppress("DEPRECATION")
+    fun applyHeader(
+        carContext: CarContext,
+        builder: GridTemplate.Builder,
+        title: String,
+        start: Action = Action.BACK,
+        endActions: List<Action> = emptyList(),
+    ): GridTemplate.Builder =
+        if (carContext.carAppApiLevel >= CarAppApiLevels.LEVEL_7) {
+            builder.setHeader(header(title, start, endActions))
+        } else {
+            builder.setTitle(title).setHeaderAction(start).apply {
+                if (endActions.isNotEmpty()) {
+                    setActionStrip(ActionStrip.Builder().apply { endActions.forEach { addAction(it) } }.build())
+                }
+            }
+        }
+
+    @Suppress("DEPRECATION")
+    fun applyHeader(
+        carContext: CarContext,
+        builder: ListTemplate.Builder,
+        title: String,
+        start: Action = Action.BACK,
+        endActions: List<Action> = emptyList(),
+    ): ListTemplate.Builder =
+        if (carContext.carAppApiLevel >= CarAppApiLevels.LEVEL_7) {
+            builder.setHeader(header(title, start, endActions))
+        } else {
+            builder.setTitle(title).setHeaderAction(start).apply {
+                if (endActions.isNotEmpty()) {
+                    setActionStrip(ActionStrip.Builder().apply { endActions.forEach { addAction(it) } }.build())
+                }
+            }
+        }
+
+    @Suppress("DEPRECATION")
+    fun applyHeader(
+        carContext: CarContext,
+        builder: MessageTemplate.Builder,
+        title: String,
+        start: Action = Action.BACK,
+        endActions: List<Action> = emptyList(),
+    ): MessageTemplate.Builder =
+        if (carContext.carAppApiLevel >= CarAppApiLevels.LEVEL_7) {
+            builder.setHeader(header(title, start, endActions))
+        } else {
+            builder.setTitle(title).setHeaderAction(start).apply {
+                if (endActions.isNotEmpty()) {
+                    setActionStrip(ActionStrip.Builder().apply { endActions.forEach { addAction(it) } }.build())
+                }
+            }
+        }
+
     fun message(carContext: CarContext, @StringRes title: Int, body: String, actions: List<Action> = emptyList()): Template =
-        MessageTemplate.Builder(body.ifBlank { "…" })
-            .setHeader(header(carContext.getString(title)))
+        applyHeader(carContext, MessageTemplate.Builder(body.ifBlank { "…" }), carContext.getString(title))
             .apply { actions.take(2).forEach { addAction(it) } }
             .build()
 

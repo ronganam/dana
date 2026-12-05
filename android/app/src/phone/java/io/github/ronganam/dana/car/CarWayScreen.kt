@@ -38,8 +38,8 @@ class CarWayScreen(carContext: CarContext) : Screen(carContext) {
 
     override fun onGetTemplate(): Template {
         if (!ServerConfig.load(carContext).isConfigured) return CarUi.notPaired(carContext, R.string.car_on_the_way)
-        val header = CarUi.header(carContext.getString(R.string.car_on_the_way))
-        if (loading) return ListTemplate.Builder().setHeader(header).setLoading(true).build()
+        val title = carContext.getString(R.string.car_on_the_way)
+        if (loading) return CarUi.applyHeader(carContext, ListTemplate.Builder(), title).setLoading(true).build()
         if (items.isEmpty()) return CarUi.message(carContext, R.string.car_on_the_way, carContext.getString(R.string.car_way_empty))
 
         val zone = ZoneId.systemDefault()
@@ -73,7 +73,7 @@ class CarWayScreen(carContext: CarContext) : Screen(carContext) {
             }
             list.addItem(row.build())
         }
-        return ListTemplate.Builder().setHeader(header).setSingleList(list.build()).build()
+        return CarUi.applyHeader(carContext, ListTemplate.Builder(), title).setSingleList(list.build()).build()
     }
 
     private fun navigate(destination: String) {
