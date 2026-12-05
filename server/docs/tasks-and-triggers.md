@@ -23,6 +23,7 @@ The `tasks` addon (`addons/tasks/`) owns lists, tasks, links and the trigger eng
 | `links.py` | task links (`task_links`: task → `call` / `session` / `whatsapp` / `memory` / `project` / `notification` / `person` ref) |
 | `titles.py` | emoji and list picking for new tasks (model at `llm.complete`, purposes `task_emoji` / `task_group`) |
 | `triggers.py` | the trigger engine: `fire(user, type, action=, target=)`, the time checker, refire / flap / cooldown marks |
+| `moments.py` | `next_moment(user, now)`: the next natural moment for a reminder given no time (below) |
 | `tools.py` | the agent tools (below) |
 | `web/tasks.js`, `web/tasks-core.js`, `web/tasks.css` | the web page `tasks` (Reminders: filters, the list by group / priority / due date, the detail pane, the new-reminder and group modals; above them the core Today strip through `api.piece("today", el)`); the pure part is tested by `tests/test_web_tasks.mjs` |
 
@@ -31,10 +32,20 @@ The `tasks` addon (`addons/tasks/`) owns lists, tasks, links and the trigger eng
 `add_task`, `update_task`, `delete_task` (asks first), `list_tasks`, `get_zones`, `list_task_groups`, `add_task_group`, `remove_task_group` (asks first). Every write but the two that ask runs at once and registers an undo.
 
 - A task is named by its id (anywhere in the text) or its title (`service.find_task`): among open tasks, the title with or without its leading emoji (the user's own task wins a tie), else the one title containing the words. Several titles containing them answer with the candidates and their ids; nothing matching points at `list_tasks`.
-- `add_task` asks the model for the emoji and the list at the same time; a time trigger already past moves to the next day (also in `update_task`); a `call_id` that is not one of the user's calls is reported, not linked.
+- `add_task` asks the model for the emoji and the list at the same time; a time trigger already past moves to the next day (also in `update_task`); a `call_id` that is not one of the user's calls is reported, not linked. With no trigger and no due date it gets the next natural moment (below) and its result names it ("No time was given, so the reminder is when you get home…") so the model tells the user in a few words and one word changes it; `remind=false` keeps a plain to-do. The routing text says not to ask for a time.
 - `update_task` changes only the fields it is given (`''` removes one); triggers are merged, so removing the car trigger keeps the time. It writes only what differs, says which fields changed (or that nothing did), and completing a task emits `tasks.task.completed` like the app's Done.
 - `list_tasks` shows open tasks (newest first) or completed ones (latest first), optionally one list, at most `limit` (default 50, a line says when there are more); a description is cut at 200 characters with a visible mark.
 - Errors start with `Error:` and name the valid values (priorities, the user's lists, their zones).
+
+## No time given (`moments.py`)
+
+A reminder the user gave no time for gets the next natural moment from their own history, never a fixed default alone:
+
+1. Their location reported (a Home zone and a usable `location` signal, `core.signals.usable`) and their latest transition recent (≤ 14 h, `task_trigger_marks` `last_event_v2_location_<arrive|leave>_<zone>`): at a place that is not Home → `location leave` of it ("when you leave Work"); just left a place → `location arrive` Home ("when you get home"). Location reported, where they are unknown, and place reminders their habit (more of their own reminders use `location` than `time` or `wake`) → when they get home.
+2. Otherwise, at least 30 minutes before their evening → a time trigger today ("this evening at 18:20"): their last arrival home when it was between 16:00 and 21:30 (rounded down to 5 minutes), else 19:00.
+3. Later → `wake` when their phone reports waking ("when you wake up"), else a time trigger tomorrow half an hour after their usual wake-up (the median of their last 14 confirmed wakes, `wake_log`; 09:00 without one).
+
+The weekly review offers it too: a task snoozed ≥ `REVIEW_SNOOZE_MIN` (3) times is listed with the moment in its facts and three more actions besides the usual ones: `remind_at_moment` (its triggers become the moment computed when applied, `snooze_count` back to 0), `delete`, and `to_project` (it becomes a note in its own project, else in a new project named after it, through whichever addon provides `project_note`: the knowledge addon; then the task is deleted; without one the action fails and the task stays).
 
 ## Per user
 

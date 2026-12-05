@@ -11,6 +11,7 @@
 
   const LABELS = {
     complete: "Mark done", reschedule: "Reschedule", delete: "Delete", move_group: "Move to group", keep: "Keep as is",
+    remind_at_moment: "Remind me at a natural moment", to_project: "Make it a project note",
     accept: "Accept", dismiss: "Dismiss", reach_out: "Remind me to reach out", snooze: "Snooze until",
   };
   // The actions that take a date (snooze: until when; the rest: the new due date).

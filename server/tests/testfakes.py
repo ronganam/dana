@@ -34,6 +34,12 @@ class FakeHA:
         self.commands: List[Dict[str, Any]] = []  # every WebSocket command after auth, in order
         self.refuse_subscribe_entities = False  # an old Home Assistant without it
         self.down = False
+        # entity id -> its registry entry's extra fields (platform, device_id) for config/entity_registry/get
+        self.registry: Dict[str, Dict[str, Any]] = {}
+        # entity id -> the media_player/browse_media answer at its root; (entity id, content id) -> a deeper level
+        self.browse: Dict[Any, Dict[str, Any]] = {}
+        # "domain.service" -> f(body) -> the service response (return_response) or None; it may change self.states
+        self.on_service: Dict[str, Any] = {}
         app = web.Application()
         app.router.add_get("/api/websocket", self.ws)
         app.router.add_get("/api/states", self.all_states)
@@ -73,6 +79,10 @@ class FakeHA:
         body = await request.json()
         name = f"{request.match_info['domain']}.{request.match_info['service']}"
         self.service_calls.append((name, body))
+        handler = self.on_service.get(name)
+        answer = handler(body) if handler else None
+        if "return_response" in request.query:
+            return web.json_response({"changed_states": [], "service_response": answer or {}})
         return web.json_response([])
 
     async def config(self, request):
@@ -104,7 +114,14 @@ class FakeHA:
                     "exposed_entities": {eid: {"conversation": True} for eid in self.exposed}}})
             elif kind == "config/entity_registry/get":
                 await ws.send_json({"id": mid, "type": "result", "success": True, "result": {
-                    "name": self.exposed.get(data["entity_id"]), "aliases": []}})
+                    "name": self.exposed.get(data["entity_id"]), "aliases": [],
+                    **self.registry.get(data["entity_id"], {})}})
+            elif kind == "media_player/browse_media":
+                key = (data["entity_id"], data["media_content_id"]) if data.get("media_content_id") else data["entity_id"]
+                found = self.browse.get(key)
+                await ws.send_json({"id": mid, "type": "result", "success": True, "result": found} if found else
+                                   {"id": mid, "type": "result", "success": False,
+                                    "error": {"code": "not_supported", "message": "Browse not supported."}})
             elif kind == "get_states":
                 await ws.send_json({"id": mid, "type": "result", "success": True, "result": list(self.states.values())})
             elif kind == "subscribe_events" and data.get("event_type") == "state_changed":
@@ -193,6 +210,9 @@ class FakeWAHA:
         self.sent: List[Dict[str, Any]] = []
         self.forwarded: List[Dict[str, Any]] = []
         self.message_queries: List[Dict[str, List[str]]] = []
+        # A chat's longer history (any WAHA message dicts): when set, the messages endpoint pages it
+        # newest first and honours limit / offset / filter.timestamp.gte / lte like WAHA.
+        self.history: Optional[List[Dict[str, Any]]] = None
         self.down = False
         app = web.Application()
         r = app.router
@@ -278,6 +298,15 @@ class FakeWAHA:
         if refused:
             return refused
         self.message_queries.append({k: request.query.getall(k) for k in request.query})
+        if self.history is not None:
+            q = request.query
+            rows = sorted(self.history, key=lambda m: m["timestamp"], reverse=True)
+            if "filter.timestamp.gte" in q:
+                rows = [m for m in rows if m["timestamp"] >= int(q["filter.timestamp.gte"])]
+            if "filter.timestamp.lte" in q:
+                rows = [m for m in rows if m["timestamp"] <= int(q["filter.timestamp.lte"])]
+            offset, limit = int(q.get("offset", 0)), int(q.get("limit", 100))
+            return web.json_response(rows[offset:offset + limit])
         mid = lambda m: f"false_{self.contact_id}_{m}"  # noqa: E731
         return web.json_response([
             {"id": mid("m1"), "timestamp": 1792271419, "from": self.contact_id, "fromMe": False,

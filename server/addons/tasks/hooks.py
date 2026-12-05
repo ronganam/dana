@@ -15,7 +15,9 @@ docs/now.md; the hooks: docs/writing-an-addon.md):
   strip (at their hour, "At home", "On waking");
 - the morning briefing (due, overdue, high priority, today's reminders) and
   the weekly review (overdue / snoozed often / stale tasks, the week's
-  numbers; complete / reschedule / delete / move_group);
+  numbers; complete / reschedule / delete / move_group, and for a task
+  snoozed again and again: a natural moment (``moments.py``), drop it, or
+  make it a project's note through the ``project_note`` provider);
 - the dashboard's Reminders widget (``reminders``: due today, overdue, high
   priority, today's timed reminders, and the morning's briefing; drawn by
   ``web/widget.js``);
@@ -35,12 +37,12 @@ import re
 import time
 from typing import Any, Dict, List, Optional
 
-from core import briefing as briefings, cards, notify, now as now_screen, undo
+from core import briefing as briefings, cards, clock, notify, now as now_screen, undo
 from core.addons import BriefingContext, Card, Check, ContextRequest, DayItem, Hit, NowContext, Section, WidgetContext
-from core.addons import helpers, scheduler
+from core.addons import helpers, registry, scheduler
 from core.db import get_db_connection
 from core.users import User
-from addons.tasks import groups, links, service, triggers
+from addons.tasks import groups, links, moments, service, triggers
 from addons.tasks.addon import addon
 
 logger = logging.getLogger(__name__)
@@ -380,9 +382,13 @@ def _review(user: User, now: datetime.datetime) -> Section:
                 else None
             item(t, "overdue", [f"due {due}" + (f" ({days} days ago)" if days else ""),
                                 f"snoozed {t['snooze_count']}×" if t.get("snooze_count") else ""])
-    for t in tasks:
-        if (t.get("snooze_count") or 0) >= SNOOZE_MIN:
-            item(t, "snoozed_often", [f"snoozed {t['snooze_count']}×"])
+    snoozed = [t for t in tasks if (t.get("snooze_count") or 0) >= SNOOZE_MIN]
+    moment = moments.next_moment(user, now) if snoozed else None
+    for t in snoozed:
+        if moment is not None:
+            item(t, "snoozed_often", [f"snoozed {t['snooze_count']}×",
+                                      f"offer: remind_at_moment ({moment.words}), delete, or to_project "
+                                      "(a note in a project instead of a reminder)"])
     for t in sorted(tasks, key=lambda t: t["updated_at"] or ""):
         age = helpers.age_days(t["updated_at"], now)
         trig = cards.loads(t["triggers"], {})
@@ -424,7 +430,8 @@ def review_section(user: User, ctx: BriefingContext) -> Section:
     return _review(user, ctx.now)
 
 
-@addon.review_action("task", ("complete", "reschedule", "delete", "move_group", "keep"))
+@addon.review_action("task", ("complete", "reschedule", "delete", "move_group", "remind_at_moment", "to_project",
+                              "keep"))
 async def apply_review_item(user: User, item: Dict[str, Any], action: str, decision: Dict[str, Any],
                             today: datetime.date) -> str:
     ref = item["ref"]
@@ -447,9 +454,32 @@ async def apply_review_item(user: User, item: Dict[str, Any], action: str, decis
             raise ValueError(f"no group '{decision.get('group')}'")
         service.save_task(user, ref, {"group_id": g["id"]})
         return f"moved to {g['name']}"
+    elif action == "remind_at_moment":
+        moment = moments.next_moment(user, clock.now())
+        service.save_task(user, ref, {"triggers": json.dumps(moment.triggers), "snooze_count": 0})
+        return f"reminder {moment.words}"
+    elif action == "to_project":
+        return await to_project(user, ref)
     if action in ("complete", "delete"):
         await clear_on_phone(user, ref)
     return action
+
+
+async def to_project(user: User, task_id: str) -> str:
+    """Turn the task into a note of a project (its own project, else a new one named after it)
+    through whichever addon provides ``project_note`` (the knowledge addon), then delete it.
+
+    Raises:
+        ValueError: no addon of the user keeps project notes.
+    """
+    task = service.writable_task(user, task_id)
+    _, made = await registry.answer("project_note", user, title=task["title"], body=task.get("description") or "",
+                                    project_id=task.get("project_id"))
+    if not made:
+        raise ValueError("projects are not on for this user")
+    service.delete_task(user, task_id)
+    await clear_on_phone(user, task_id)
+    return f"now a note in the project {made['project']}"
 
 
 # --- Search -------------------------------------------------------------------------------

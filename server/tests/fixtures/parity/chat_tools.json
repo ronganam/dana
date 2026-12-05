@@ -196,7 +196,7 @@
     "type": "function",
     "function": {
       "name": "add_task",
-      "description": "Add a task to the user's task list; a time, place, car or wake-up trigger makes it a reminder.",
+      "description": "Add a task to the user's task list; a time, place, car or wake-up trigger makes it a reminder. With no trigger and no due date it gets the next natural moment from the user's habits (getting home, leaving a place, this evening, waking up), named in the result.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -312,6 +312,10 @@
               }
             ],
             "description": "The phone call it came from (from list_recent_calls / search_calls); the task is linked to it."
+          },
+          "remind": {
+            "type": "boolean",
+            "description": "False for a plain to-do with no reminder (only when the user says so)."
           }
         },
         "required": [
@@ -2394,22 +2398,141 @@
   {
     "type": "function",
     "function": {
+      "name": "get_media_players",
+      "description": "The TVs and media players now: state, app or source, volume, what is playing, and what each can do (its real sources and apps). Use it before guessing a source or app name, or to answer what is on.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "player": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only this player (entity id or name); default all."
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "tv_open",
+      "description": "Open something on a TV or media player in one step: an app ('Netflix', 'YouTube', a package id), a source or input ('HDMI 1', 'Live TV'), a link (a title's URL on a streaming service, a YouTube link, an app deep link), or a title to find. It turns the TV on, picks the right service from what the player supports (source, app, link, search) and says what is on after. For a title the player cannot search, look up its link online and pass the URL.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "what": {
+            "type": "string",
+            "description": "The app, source, link or title, as the user said it (names from the prompt's player list)."
+          },
+          "target_player": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The player's entity id or name; default the user's TV."
+          },
+          "app": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When `what` is a title to find inside an app, that app (e.g. what='Severance', app='Apple TV')."
+          }
+        },
+        "required": [
+          "what"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "tv_volume",
+      "description": "Set a TV's or player's volume at once: an exact level, a relative change (louder / quieter), or mute. Says the volume after.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "target_player": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The player's entity id or name; default the user's TV."
+          },
+          "level": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The volume, 0-100."
+          },
+          "change": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Up (+) or down (-) by this many points, e.g. +10 for \"louder\", -5 for \"a bit quieter\"; on a player that reports no level each point is one press of volume up / down (at most 30)."
+          },
+          "mute": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "True to mute, False to unmute."
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
       "name": "control_android_tv",
-      "description": "Control the Android / Google TV over ADB: launch an app, tune a channel, play or search YouTube / Netflix, press a remote key, or run an ADB shell command and get its output. Turns the TV on first. For volume, play and pause use call_ha_service (media_player).",
+      "description": "Android / Google TV over ADB: tune a channel, press a remote key, or run an ADB shell command and get its output. Turns the TV on first. Apps, sources and links: tv_open; volume: tv_volume.",
       "parameters": {
         "type": "object",
         "properties": {
           "action": {
             "enum": [
-              "launch_app",
               "watch_channel",
-              "play_youtube",
-              "play_netflix",
               "send_key",
               "run_command"
             ],
             "type": "string",
-            "description": "launch_app (app_id), watch_channel (channel; needs the user's tv_channel_command setting), play_youtube (video_id or query), play_netflix (title_id or query), send_key (command), run_command (command)."
+            "description": "watch_channel (channel; needs the user's tv_channel_command setting), send_key (command), run_command (command)."
           },
           "entity_id": {
             "anyOf": [
@@ -2420,18 +2543,7 @@
                 "type": "null"
               }
             ],
-            "description": "The TV's media_player entity; default the user's TV (tv_entity setting)."
-          },
-          "app_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Package to launch, e.g. 'com.netflix.ninja', 'com.google.android.youtube.tv'."
+            "description": "The TV's ADB media_player entity; default the user's TV (tv_entity setting)."
           },
           "channel": {
             "anyOf": [
@@ -2444,39 +2556,6 @@
             ],
             "description": "Channel number."
           },
-          "query": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "What to search for on YouTube or Netflix."
-          },
-          "video_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "YouTube video id or URL."
-          },
-          "title_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Netflix title id (numeric) or its URL."
-          },
           "command": {
             "anyOf": [
               {
@@ -2486,7 +2565,7 @@
                 "type": "null"
               }
             ],
-            "description": "A key for send_key ('HOME', 'BACK', 'UP', 'ENTER', 'VOLUME_UP'), or an ADB shell command for run_command ('dumpsys battery')."
+            "description": "A key for send_key ('HOME', 'BACK', 'UP', 'ENTER'), or an ADB shell command for run_command ('dumpsys battery')."
           }
         },
         "required": [
@@ -2535,7 +2614,7 @@
     "type": "function",
     "function": {
       "name": "read_chat_messages",
-      "description": "Read recent messages from a specific WhatsApp chat by contact/group name or chat ID. The chat_id can be a chat ID (with @c.us/@g.us suffix) or contact/group name (e.g. 'John', 'ענבל'). It supports bilingual matching (Hebrew <-> English translations/transliterations, e.g. 'ענבל' matches 'Inbal Cohen'), nicknames, and partial searches. When a name matches multiple contacts, the tool automatically prefers the most recently active one. If the name query is still ambiguous after recency filtering, it returns all candidates so you can ask the user to clarify. Voice messages are transcribed; photos and other files (PDFs, documents, videos) are listed by name and type: read_whatsapp_file reads one. Each message ends with its id (`id: ...`): pass it to read_whatsapp_file, forward_whatsapp_message, or to reply / edit / delete.",
+      "description": "Read messages from one WhatsApp chat by contact/group name or chat ID: the latest ones, those of a day or range (after / before), or those containing a word (query). Older messages: call again with `before` set to the oldest time shown. The chat_id can be a chat ID (with @c.us/@g.us suffix) or contact/group name (e.g. 'John', 'ענבל'). It supports bilingual matching (Hebrew <-> English translations/transliterations, e.g. 'ענבל' matches 'Inbal Cohen'), nicknames, and partial searches. When a name matches multiple contacts, the tool automatically prefers the most recently active one. If the name query is still ambiguous after recency filtering, it returns all candidates so you can ask the user to clarify. Voice messages are transcribed; photos and other files (PDFs, documents, videos) are listed by name and type: read_whatsapp_file reads one. Each message ends with its id (`id: ...`): pass it to read_whatsapp_file, forward_whatsapp_message, or to reply / edit / delete.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2545,7 +2624,40 @@
           },
           "limit": {
             "type": "integer",
-            "description": "The maximum number of messages to retrieve (default 10, at most 100)."
+            "description": "How many messages at most (default 20, at most 200): the newest of those that fit."
+          },
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only messages at or after this moment: 'YYYY-MM-DD' (from that day's start) or 'YYYY-MM-DD HH:MM'."
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only messages before this moment (a date means before that day starts): for one day pass after=that day and before=the next day."
+          },
+          "query": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only messages containing this text (in the text, a caption, a file name or a voice note already transcribed)."
           }
         },
         "required": [
@@ -2612,7 +2724,7 @@
     "type": "function",
     "function": {
       "name": "send_whatsapp_file",
-      "description": "Send a file (image, document, audio, video) at a public URL to a WhatsApp chat. Only for a file at a public http(s) URL. A file someone sent on WhatsApp has no public URL: pass it along with forward_whatsapp_message (the `id: ...` read_chat_messages shows). The chat_id can be: - An existing contact/group name from your WhatsApp — auto-resolved. - A properly formatted chat ID (e.g. '15550100301@c.us') — use for new/newly-validated numbers. WhatsApp chat IDs ALWAYS include a suffix: '@c.us' for individuals, '@g.us' for groups. Bare phone numbers are NOT valid chat IDs.",
+      "description": "Send a file to a WhatsApp chat: a file Dana holds (a call recording, a file on a project entry, an image sent in chat) or one at a public http(s) URL. The user approves it with the file's name and size shown. A file someone sent on WhatsApp: pass it along with forward_whatsapp_message instead (the `id: ...` read_chat_messages shows). The chat_id can be: - An existing contact/group name from your WhatsApp — auto-resolved. - A properly formatted chat ID (e.g. '15550100301@c.us') — use for new/newly-validated numbers. WhatsApp chat IDs ALWAYS include a suffix: '@c.us' for individuals, '@g.us' for groups. Bare phone numbers are NOT valid chat IDs.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2620,24 +2732,9 @@
             "type": "string",
             "description": "The WhatsApp chat ID (with @c.us/@g.us suffix), contact name, or group name."
           },
-          "file_url": {
+          "file": {
             "type": "string",
-            "description": "The public URL of the file to send."
-          },
-          "mimetype": {
-            "type": "string",
-            "description": "The MIME type of the file (e.g. 'image/jpeg', 'application/pdf', 'audio/mp3')."
-          },
-          "filename": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Optional name for the file as it will appear in the chat."
+            "description": "What to send: 'call:<call id>' (a call recording, from list_recent_calls / search_calls), 'file:<file id>' (a file on a project entry, from get_knowledge_item), 'image:<name>' or an /api/images/ link (an image sent in chat), or a public http(s) URL."
           },
           "caption": {
             "anyOf": [
@@ -2648,13 +2745,34 @@
                 "type": "null"
               }
             ],
-            "description": "Optional caption/text to send with the file."
+            "description": "Optional text sent with the file."
+          },
+          "filename": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name it shows in the chat; default the file's own name."
+          },
+          "mimetype": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The MIME type; default the file's own (guessed from the name for a URL)."
           }
         },
         "required": [
           "chat_id",
-          "file_url",
-          "mimetype"
+          "file"
         ]
       }
     }

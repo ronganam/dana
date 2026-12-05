@@ -2,18 +2,23 @@
 chats, contact search, reading (lines from :mod:`addons.whatsapp.messages`),
 sending, forwarding, editing and deleting messages, reading a received file
 (``read_whatsapp_file``: ``llm.read_file``) and keeping one on a project item
-(``save_whatsapp_file``, docs/knowledge.md "Files").
+(``save_whatsapp_file``, docs/knowledge.md "Files"), and sending a file Dana holds
+(``send_whatsapp_file``: any addon's ``file`` provider).
 ``get_latest_messages`` is in :mod:`addons.whatsapp.latest`."""
 
+import base64
+import inspect
 import logging
+import mimetypes
 import re
 from collections import OrderedDict
-from typing import Any, Dict, NamedTuple, Optional
+from pathlib import Path
+from typing import Any, Dict, NamedTuple, Optional, Tuple
 
 import httpx
 
 from core import clock, llm
-from core.addons import Approval, Connection
+from core.addons import Approval, Connection, registry
 from core.addons.hooks import clean
 from core.users import User
 from addons.whatsapp import client as waha, contacts as saved_contacts, messages as messages_fmt, resolve
@@ -67,10 +72,75 @@ def _describe_send(user: Optional[User], a: Dict[str, Any]) -> Approval:
                     "Send this WhatsApp message?", body_label="Message", body=a.get("text"))
 
 
+URL_RE = re.compile(r"^https?://\S+$", re.IGNORECASE)
+FILE_MAX_BYTES = 64 * 1024 * 1024  # what Dana sends to WhatsApp in one message at most
+
+
+class HeldFile(NamedTuple):
+    """A file Dana holds for the user (a ``file`` provider's answer), read."""
+    name: str
+    mime: str
+    data: bytes
+
+
+def _size(n: int) -> str:
+    return f"{n / 1024 / 1024:.1f} MB" if n >= 1024 * 1024 else f"{max(1, round(n / 1024))} KB"
+
+
+def _provided(found: Optional[Dict[str, Any]]) -> Optional[Tuple[str, str, int]]:
+    """(name, mime, size) of a ``file`` provider's answer (``{name, mime, path | data}``), None when unusable."""
+    if not isinstance(found, dict) or not found.get("name"):
+        return None
+    if found.get("data") is not None:
+        return str(found["name"]), str(found.get("mime") or "application/octet-stream"), len(found["data"])
+    path = Path(str(found.get("path") or ""))
+    if not path.is_file():
+        return None
+    return str(found["name"]), str(found.get("mime") or "application/octet-stream"), path.stat().st_size
+
+
+def held_file_facts(user: Optional[User], ref: str) -> Optional[Tuple[str, str, int]]:
+    """(name, mime, size) of the file ``ref`` names among ``user``'s, asking the plain-function
+    ``file`` providers (for the approval card: no async work there); None when none answers."""
+    if user is None or not ref:
+        return None
+    for hook in registry.providers("file", user):
+        if inspect.iscoroutinefunction(hook.func):
+            continue
+        try:
+            facts = _provided(hook.func(user, ref))
+        except Exception:
+            logger.warning(f"file provider of {hook.addon} failed", exc_info=True)
+            continue
+        if facts:
+            return facts
+    return None
+
+
+async def held_file(user: User, ref: str) -> "HeldFile | str":
+    """The file ``ref`` names among those Dana holds for ``user`` (any addon's ``file``
+    provider: call recordings, project files, chat images…), or an error to return."""
+    if not ref:
+        return "Error: say which file to send (file)."
+    _, found = await registry.answer("file", user, ref)
+    facts = _provided(found)
+    if facts is None:
+        return (f"Error: no file '{ref}' that Dana holds for you. Pass 'call:<call id>', 'file:<file id>' (from "
+                "get_knowledge_item), 'image:<name>', or a public http(s) URL.")
+    name, mime, size = facts
+    if size > FILE_MAX_BYTES:
+        return f"Error: '{name}' is {_size(size)}; WhatsApp files from Dana are at most {_size(FILE_MAX_BYTES)}."
+    data = found["data"] if found.get("data") is not None else Path(str(found["path"])).read_bytes()
+    return HeldFile(name, mime, bytes(data))
+
+
 def _describe_file(user: Optional[User], a: Dict[str, Any]) -> Approval:
+    ref = str(a.get("file") or "").strip()
+    facts = None if URL_RE.match(ref) else held_file_facts(user, ref)
+    shown = (a.get("filename") or facts[0]) + f" ({_size(facts[2])})" if facts else (a.get("filename") or ref)
     return Approval(f"Send a file on WhatsApp to {_whatsapp_who(user, a.get('chat_id'))}", "WhatsApp file", "💬",
                     "Send this file?", body_label="Caption", body=a.get("caption"),
-                    facts=[("File", a.get("filename") or a.get("file_url")), ("Type", a.get("mimetype"))])
+                    facts=[("File", shown), ("Type", a.get("mimetype") or (facts[1] if facts else None))])
 
 
 def _describe_forward(user: Optional[User], a: Dict[str, Any]) -> Approval:
@@ -285,9 +355,13 @@ async def search_whatsapp_contact_or_chat(conn: Connection, query: str) -> str:
     return res_str
 
 
+MAX_READ = 200  # messages one read_chat_messages call returns at most
+
+
 @addon.tool(untrusted_result=True)
-async def read_chat_messages(conn: Connection, chat_id: str, limit: int = 10) -> str:
-    """Read recent messages from a specific WhatsApp chat by contact/group name or chat ID.
+async def read_chat_messages(conn: Connection, chat_id: str, limit: int = 20, after: Optional[str] = None,
+                             before: Optional[str] = None, query: Optional[str] = None) -> str:
+    """Read messages from one WhatsApp chat by contact/group name or chat ID: the latest ones, those of a day or range (after / before), or those containing a word (query). Older messages: call again with `before` set to the oldest time shown.
 
     The chat_id can be a chat ID (with @c.us/@g.us suffix) or contact/group name (e.g. 'John', 'ענבל').
     It supports bilingual matching (Hebrew <-> English translations/transliterations, e.g. 'ענבל' matches 'Inbal Cohen'), nicknames, and partial searches.
@@ -299,43 +373,47 @@ async def read_chat_messages(conn: Connection, chat_id: str, limit: int = 10) ->
 
     Args:
         chat_id: The WhatsApp chat ID (with @c.us/@g.us suffix), contact name, or group name.
-        limit: The maximum number of messages to retrieve (default 10, at most 100).
+        limit: How many messages at most (default 20, at most 200): the newest of those that fit.
+        after: Only messages at or after this moment: 'YYYY-MM-DD' (from that day's start) or 'YYYY-MM-DD HH:MM'.
+        before: Only messages before this moment (a date means before that day starts): for one day pass after=that day and before=the next day.
+        query: Only messages containing this text (in the text, a caption, a file name or a voice note already transcribed).
     """
-    limit = max(1, min(limit, 100))
-    url, headers, session = waha.config(conn)
+    limit = max(1, min(limit, MAX_READ))
+    try:
+        after_ts, before_ts = messages_fmt.parse_moment(after), messages_fmt.parse_moment(before)
+    except ValueError as e:
+        return f"Error: {e}"
     try:
         resolved_id, resolved_name = await resolve.resolve_chat_id_and_name(conn, chat_id)
     except ValueError as ve:
         return str(ve)
-
-    endpoint = waha.api_url(conn, session, "chats", resolved_id, "messages")
-    params = messages_fmt.message_query(limit)
-
-    logger.info(f"Reading last {limit} messages for resolved chat {resolved_name} (ID: {resolved_id})")
-    async with httpx.AsyncClient() as client:
-        try:
-            r = await client.get(endpoint, headers=headers, params=params, timeout=20.0)
-            if r.status_code != 200:
-                logger.error(f"Failed to read messages for {resolved_id}: {r.status_code} - {r.text}")
-                return f"Error reading messages from WAHA: {r.text}"
-
-            messages = r.json()
-            if not messages:
-                return f"No messages found in chat '{resolved_name}' ({resolved_id})."
-
-            mapping = await waha.get_chat_id_to_name_map(conn)
-            result = f"Recent messages in chat **{resolved_name}** (ID: `{resolved_id}`) (showing {len(messages)}):\n"
-            try:
-                messages = sorted(messages, key=lambda m: m.get("timestamp", 0))
-            except Exception:
-                pass
-            for msg in messages:
-                result += await messages_fmt.format_message(conn, msg, mapping) + "\n"
-            return result
-        except Exception as e:
-            logger.error(f"Exception reading WAHA messages for {resolved_id}: {e}", exc_info=True)
-            err_msg = str(e).strip() or type(e).__name__
-            return f"Error connecting to WAHA API: {err_msg}"
+    query = (query or "").strip()
+    logger.info(f"Reading up to {limit} messages of chat {resolved_id}" + (" (search)" if query else ""))
+    try:
+        found = await messages_fmt.history(conn, resolved_id, limit=limit, after=after_ts, before=before_ts,
+                                           query=query)
+    except httpx.HTTPStatusError as e:
+        logger.error(f"Failed to read messages for {resolved_id}: {e.response.status_code} - {e.response.text}")
+        return f"Error reading messages from WAHA: {e.response.text}"
+    except Exception as e:
+        logger.error(f"Exception reading WAHA messages for {resolved_id}: {e}", exc_info=True)
+        return f"Error connecting to WAHA API: {str(e).strip() or type(e).__name__}"
+    span = (f" from {after}" if after else "") + (f" before {before}" if before else "")
+    what = (f" containing '{query}'" if query else "") + span
+    if not found.messages:
+        searched = f" (looked through the latest {found.scanned})" if query else ""
+        return f"No messages{what} in chat '{resolved_name}' ({resolved_id}){searched}."
+    mapping = await waha.get_chat_id_to_name_map(conn)
+    lines = [f"Messages{what} in chat **{resolved_name}** (ID: `{resolved_id}`) (showing {len(found.messages)}, "
+             "oldest first):"]
+    for msg in found.messages:
+        lines.append(await messages_fmt.format_message(conn, msg, mapping))
+    first = found.messages[0].get("timestamp")
+    if found.more and first:
+        oldest = clock.from_timestamp(first).strftime("%Y-%m-%d %H:%M:%S")
+        lines.append(f"[More{' matching' if query else ''} messages before these: call again with before='{oldest}'"
+                     + (f" (searched the latest {found.scanned} so far)" if query else "") + "]")
+    return "\n".join(lines) + "\n"
 
 
 @addon.tool(is_write=True, confirm=True, describe=_describe_send)
@@ -446,18 +524,12 @@ async def check_whatsapp_number(conn: Connection, phone: str) -> str:
 
 
 @addon.tool(is_write=True, confirm=True, describe=_describe_file)
-async def send_whatsapp_file(
-    conn: Connection,
-    chat_id: str,
-    file_url: str,
-    mimetype: str,
-    filename: Optional[str] = None,
-    caption: Optional[str] = None
-) -> str:
-    """Send a file (image, document, audio, video) at a public URL to a WhatsApp chat.
+async def send_whatsapp_file(conn: Connection, chat_id: str, file: str, caption: Optional[str] = None,
+                             filename: Optional[str] = None, mimetype: Optional[str] = None) -> str:
+    """Send a file to a WhatsApp chat: a file Dana holds (a call recording, a file on a project entry, an image sent in chat) or one at a public http(s) URL. The user approves it with the file's name and size shown.
 
-    Only for a file at a public http(s) URL. A file someone sent on WhatsApp has no public
-    URL: pass it along with forward_whatsapp_message (the `id: ...` read_chat_messages shows).
+    A file someone sent on WhatsApp: pass it along with forward_whatsapp_message instead
+    (the `id: ...` read_chat_messages shows).
 
     The chat_id can be:
       - An existing contact/group name from your WhatsApp — auto-resolved.
@@ -468,45 +540,47 @@ async def send_whatsapp_file(
 
     Args:
         chat_id: The WhatsApp chat ID (with @c.us/@g.us suffix), contact name, or group name.
-        file_url: The public URL of the file to send.
-        mimetype: The MIME type of the file (e.g. 'image/jpeg', 'application/pdf', 'audio/mp3').
-        filename: Optional name for the file as it will appear in the chat.
-        caption: Optional caption/text to send with the file.
+        file: What to send: 'call:<call id>' (a call recording, from list_recent_calls / search_calls), 'file:<file id>' (a file on a project entry, from get_knowledge_item), 'image:<name>' or an /api/images/ link (an image sent in chat), or a public http(s) URL.
+        caption: Optional text sent with the file.
+        filename: The name it shows in the chat; default the file's own name.
+        mimetype: The MIME type; default the file's own (guessed from the name for a URL).
     """
-    url, headers, session = waha.config(conn)
+    target = (file or "").strip()
+    held = None
+    if not URL_RE.match(target):
+        held = await held_file(conn.user, target)
+        if isinstance(held, str):
+            return held
     try:
         resolved_id, resolved_name = await resolve.resolve_chat_id_and_name(conn, chat_id)
     except ValueError as ve:
         return str(ve)
-
-    endpoint = waha.api_url(conn, "sendFile")
-
-    file_payload = {
-        "url": file_url,
-        "mimetype": mimetype
-    }
-    if filename:
-        file_payload["filename"] = filename
-
-    payload = {
-        "session": session,
-        "chatId": resolved_id,
-        "file": file_payload
-    }
+    _, headers, session = waha.config(conn)
+    if held is None:
+        name = filename or target.split("?")[0].rstrip("/").rsplit("/", 1)[-1] or "file"
+        file_payload: Dict[str, Any] = {"url": target,
+                                        "mimetype": mimetype or mimetypes.guess_type(name)[0] or "application/octet-stream",
+                                        "filename": name}
+    else:
+        name = filename or held.name
+        file_payload = {"data": base64.b64encode(held.data).decode(), "mimetype": mimetype or held.mime,
+                        "filename": name}
+    payload: Dict[str, Any] = {"session": session, "chatId": resolved_id, "file": file_payload}
     if caption:
         payload["caption"] = caption
 
     logger.info(f"Sending file to {resolved_name} (ID: {resolved_id}) via WAHA session {session}")
     async with httpx.AsyncClient() as client:
         try:
-            r = await client.post(endpoint, headers=headers, json=payload, timeout=20.0)
+            r = await client.post(waha.api_url(conn, "sendFile"), headers=headers, json=payload, timeout=120.0)
             if r.status_code not in (200, 201):
                 logger.error(f"Failed to send file via WAHA to {resolved_id}: {r.status_code} - {r.text}")
                 return f"Error sending file via WAHA: {r.text}"
-
             res_json = r.json()
             msg_id = res_json.get("key", {}).get("id") or res_json.get("id") or "Unknown ID"
-            return f"Successfully sent file to **{resolved_name}** (ID: `{resolved_id}`). Message ID: {msg_id}"
+            size = f", {_size(len(held.data))}" if held else ""
+            return (f"Successfully sent '{name}'{size} to **{resolved_name}** (ID: `{resolved_id}`). "
+                    f"Message ID: {msg_id}")
         except Exception as e:
             logger.error(f"Exception sending file via WAHA: {e}", exc_info=True)
             err_msg = str(e).strip() or type(e).__name__

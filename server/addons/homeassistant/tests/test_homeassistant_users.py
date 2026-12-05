@@ -14,9 +14,10 @@ sensor self-checks, the clock never asks it, ``/api/client-config`` gone) and
 its first migration drops the old sensor settings, the watcher's marks and
 its signal records from a stored connection, keeping the rest; ``/webhook``
 is gone while ``/webhook/waha`` takes only signed events (an internal Host
-header proves nothing); nothing reads the old env names; the TV tool takes
+header proves nothing); nothing reads the old env names; the ADB TV tool takes
 its TV and channel command from the user's settings (a non-numeric channel
-refused). No network beyond localhost.
+refused); media players and tv_open / tv_volume: test_ha_media_players. No
+network beyond localhost.
 """
 
 import asyncio
@@ -399,15 +400,16 @@ async def test_tv() -> None:
     out = await tool(BOB, "control_android_tv", action="rewind")
     check("tv: an unknown action → an error listing the actions, nothing asked of HA",
           out.startswith("Error: Unknown action") and "send_key" in out and not HA_B.requests, out)
-    out = await tool(BOB, "control_android_tv", action="play_youtube", query="it's a test; reboot")
+    out = await tool(BOB, "control_android_tv", action="send_key", command="HOME")
     sent = [d["command"] for name, d in HA_B.service_calls if name == "androidtv.adb_command"]
-    check("tv: a YouTube search query is one quoted shell word",
-          sent == ["am start -a android.intent.action.SEARCH -e query 'it'\"'\"'s a test; reboot' -n "
-                   "com.google.android.youtube.tv/com.google.android.apps.youtube.tv.activity.ShellActivity"]
-          and out.startswith("Done on 'media_player.den_tv_adb'"), (out, sent))
+    check("tv: send_key sends the key over ADB to the user's TV",
+          sent == ["HOME"] and out.startswith("Done on 'media_player.den_tv_adb'"), (out, sent))
     check("tv: the TV that is on is asked for its one state, never every state",
           "/api/states" not in [p for p, _ in HA_B.requests]
           and "/api/states/media_player.den_tv_adb" in [p for p, _ in HA_B.requests], HA_B.requests)
+    out = await tool(BOB, "control_android_tv", action="launch_app", command="x")
+    check("tv: apps and links are tv_open's, not an ADB action", out.startswith("Error: Unknown action")
+          and "tv_open" in out, out)
 
 
 async def main() -> None:

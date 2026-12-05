@@ -165,6 +165,14 @@ def _stored_path(file_id: str) -> Optional[Path]:
     return path if path is not None and path.parent == _dir().resolve() and path.is_file() else None
 
 
+def entry_of(file_id: str) -> Optional[str]:
+    """The entry a file is on (None: no such file); who may see it is :func:`file_row`'s check."""
+    with get_db_connection() as conn:
+        # scoped: only the entry id; file_row(user, entry_id, file_id) checks the user can see it
+        row = conn.execute("SELECT entry_id FROM entry_files WHERE id = ?", (file_id,)).fetchone()
+    return row["entry_id"] if row else None
+
+
 def file_row(user: Optional[User], entry_id: str, file_id: str) -> Optional[Dict[str, Any]]:
     """The file row when ``user`` can see the entry it is on."""
     if entries.entry_row(user, entry_id) is None:

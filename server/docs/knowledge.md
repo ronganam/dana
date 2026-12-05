@@ -167,6 +167,13 @@ project_icon, entry_title}]}` (what the money detail shows),
   linked to the transaction (role `receipt`); the Undo deletes the entry with
   its file and link.
 
+Other addons reach a project through two providers (`addons/knowledge/hooks.py`):
+`file` answers `file:<file id>` with a file on an entry the user can see
+(`send_whatsapp_file` sends it: docs/whatsapp.md), `project_note(title, body,
+project_id)` adds a note to that project when they can see it, else to a new
+project of theirs named `title` (the weekly review's `to_project`:
+docs/tasks-and-triggers.md, "No time given").
+
 ## The web panel
 
 Three levels (`data-level` on `#panel-projects`): the project list, a project
