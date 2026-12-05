@@ -114,6 +114,9 @@ fun PeopleScreen(viewModel: MainViewModel, onBack: (() -> Unit)? = null) {
             onCompleteTask = { id -> viewModel.tasksController.updateTaskStatus(id, "completed"); selectedId?.let { c.reload(it) } },
             onSave = c::save,
             onHide = c::hide,
+            onAcceptProposal = c::acceptProposal,
+            onDismissProposal = c::dismissProposal,
+            onRestoreProposal = c::restoreProposal,
         )
     }
 

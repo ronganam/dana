@@ -1,8 +1,11 @@
 package io.github.ronganam.dana.ui.viewmodels
 
 import io.github.ronganam.dana.data.network.PersonChanges
+import io.github.ronganam.dana.data.network.UndoOutcome
 import io.github.ronganam.dana.data.models.Person
 import io.github.ronganam.dana.data.models.PersonDetail
+import io.github.ronganam.dana.data.models.PersonProposal
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -115,6 +118,73 @@ class PeopleController(private val ctx: ControllerContext) {
             } finally {
                 _briefRefreshing.value = false
             }
+        }
+    }
+
+    /** Save a "From your calls" proposal as is, or with the user's [editedValue], with Undo. */
+    fun acceptProposal(proposal: PersonProposal, editedValue: String? = null) {
+        val personId = proposal.personId.ifBlank { _selectedId.value.orEmpty() }
+        ctx.scope.launch {
+            try {
+                val r = ctx.api.people.acceptProposal(proposal.id, editedValue)
+                val undoId = r.undoId
+                if (undoId != null) ctx.messages.postUndoable("Saved", onUndo = { undoProposal(undoId, personId) })
+                else ctx.messages.post("Saved")
+                if (personId.isNotBlank()) loadDetail(personId)
+                fetch()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ctx.messages.post("Couldn't save it: ${e.message ?: ctx.texts.reason(e)}")
+            }
+        }
+    }
+
+    /** Dismiss a proposal (it stays listed in the Dismissed fold with Restore), with Undo. */
+    fun dismissProposal(proposal: PersonProposal) {
+        val personId = proposal.personId.ifBlank { _selectedId.value.orEmpty() }
+        ctx.scope.launch {
+            try {
+                val r = ctx.api.people.dismissProposal(proposal.id)
+                val undoId = r.undoId
+                if (undoId != null) ctx.messages.postUndoable("Dismissed · listed below", onUndo = { undoProposal(undoId, personId) })
+                else ctx.messages.post("Dismissed · listed below")
+                if (personId.isNotBlank()) loadDetail(personId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ctx.messages.post("Couldn't dismiss it: ${e.message ?: ctx.texts.reason(e)}")
+            }
+        }
+    }
+
+    /** Put a dismissed proposal back to pending. */
+    fun restoreProposal(proposal: PersonProposal) {
+        val personId = proposal.personId.ifBlank { _selectedId.value.orEmpty() }
+        ctx.scope.launch {
+            try {
+                ctx.api.people.restoreProposal(proposal.id)
+                ctx.messages.post("Restored")
+                if (personId.isNotBlank()) loadDetail(personId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ctx.messages.post("Couldn't restore it: ${e.message ?: ctx.texts.reason(e)}")
+            }
+        }
+    }
+
+    private fun undoProposal(undoId: String, personId: String) {
+        ctx.scope.launch {
+            try {
+                if (ctx.api.now.undo(undoId) == UndoOutcome.TOO_LATE) ctx.messages.post("Too late to undo that")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ctx.messages.post("Couldn't undo: ${e.message ?: ctx.texts.reason(e)}")
+            }
+            if (personId.isNotBlank()) loadDetail(personId)
+            fetch()
         }
     }
 }

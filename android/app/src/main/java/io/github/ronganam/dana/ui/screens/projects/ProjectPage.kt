@@ -8,20 +8,31 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.ronganam.dana.data.projects.BudgetInfo
 import io.github.ronganam.dana.data.projects.Entry
+import io.github.ronganam.dana.data.projects.KeeperProposal
 import io.github.ronganam.dana.data.projects.ProjectItems
+import io.github.ronganam.dana.data.projects.ProjectKeeper
 import io.github.ronganam.dana.data.projects.ProjectsCore
 import io.github.ronganam.dana.data.projects.Section
+import io.github.ronganam.dana.ui.components.ActionPill
 import io.github.ronganam.dana.ui.components.InkButton
+import io.github.ronganam.dana.ui.components.MenuEntry
 import io.github.ronganam.dana.ui.components.MetaLabel
+import io.github.ronganam.dana.ui.components.OverflowMenu
 import io.github.ronganam.dana.ui.components.Rule
 import io.github.ronganam.dana.ui.viewmodels.ProjectsController
 import java.time.LocalDate
@@ -32,9 +43,17 @@ import java.time.LocalDate
  * sections on the left, budget / other items / tasks on the right.
  */
 @Composable
-internal fun ProjectPage(c: ProjectsController, items: ProjectItems, cover: Boolean) {
+internal fun ProjectPage(
+    c: ProjectsController,
+    items: ProjectItems,
+    cover: Boolean,
+    onOpenCall: (String) -> Unit = {},
+    onOpenPerson: (String) -> Unit = {}
+) {
     val p = items.project
     val lang = LocalProjectLang.current
+    val keeper by c.keeper.collectAsState()
+    val compiling by c.compiling.collectAsState()
     val decisions = items.sections.filter { it.isOptions }
     val notes = items.sections.filter { !it.isOptions }
     val loose = items.entries.filter { it.sectionId == null }
@@ -78,11 +97,15 @@ internal fun ProjectPage(c: ProjectsController, items: ProjectItems, cover: Bool
             }
             Spacer(Modifier.height(20.dp))
             if (two) Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                Column(Modifier.weight(1f)) { SectionsBlock(c, items, decisions, notes, decidedText, columns = if (w >= 1000.dp) 3 else 2) }
+                Column(Modifier.weight(1f)) {
+                    SectionsBlock(c, items, decisions, notes, decidedText, columns = if (w >= 1000.dp) 3 else 2)
+                    keeper?.takeIf { !it.isEmpty }?.let { FromCallsBlock(c, items, it, compiling, onOpenCall, onOpenPerson) }
+                }
                 Column(Modifier.width(300.dp)) { AsideBlock(c, items, budget, loose) }
             } else {
                 budget?.let { BudgetCard(it); Spacer(Modifier.height(20.dp)) }
                 SectionsBlock(c, items, decisions, notes, decidedText, columns = if (w >= 500.dp) 2 else 1)
+                keeper?.takeIf { !it.isEmpty }?.let { FromCallsBlock(c, items, it, compiling, onOpenCall, onOpenPerson) }
                 AsideBlock(c, items, null, loose)
             }
         }
@@ -166,6 +189,151 @@ private fun SectionCard(c: ProjectsController, s: Section, items: ProjectItems) 
         )
         if (meta.isNotEmpty()) Kicker(meta.joinToString(" · "), Modifier.padding(top = 10.dp))
     }
+}
+
+/**
+ * "From calls" (server docs/knowledge.md → "The project keeper"): paid line
+ * (budget / paid / remaining), pending proposals (Apply; Dismiss in ⋯), people,
+ * calls (5 then "All N calls"), and "Read the calls again".
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FromCallsBlock(
+    c: ProjectsController,
+    items: ProjectItems,
+    keeper: ProjectKeeper,
+    compiling: Boolean,
+    onOpenCall: (String) -> Unit,
+    onOpenPerson: (String) -> Unit
+) {
+    val canEdit = items.project.canEdit
+    var showAllCalls by rememberSaveable(items.project.id) { mutableStateOf(false) }
+
+    Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(t("From calls", "משיחות"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+        if (keeper.calls.isNotEmpty()) Kicker(keeper.calls.size.toString(), Modifier.padding(end = 10.dp))
+        if (canEdit && keeper.calls.isNotEmpty()) {
+            InkButton(
+                if (compiling) t("Reading…", "קורא…") else t("Read the calls again", "לקרוא שוב את השיחות"),
+                enabled = !compiling
+            ) { c.compileCalls() }
+        }
+    }
+
+    val kb = keeper.budget
+    if (kb != null && (keeper.payments.isNotEmpty() || kb.paid > 0.0)) {
+        val parts = buildList {
+            add("${t("Paid", "שולם")} ${MoneyFormat.major(kb.paid)}")
+            kb.budget?.let { add("${t("of", "מתוך")} ${MoneyFormat.major(it)}") }
+            kb.remaining?.let { add("${t("remaining", "נשאר")} ${MoneyFormat.major(it)}") }
+            if (kb.leftToPay > 0.0) add("${t("left to pay on chosen", "נותר לשלם על מה שנבחר")} ${MoneyFormat.major(kb.leftToPay)}")
+        }.joinToString(" · ")
+        Boxed(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+            Text(parts, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
+        }
+    }
+
+    if (keeper.proposals.isNotEmpty()) {
+        Rule()
+        keeper.proposals.forEach { prop ->
+            ProposalItemRow(prop, canEdit, onApply = { c.applyProposal(prop) }, onDismiss = { c.dismissProposal(prop) },
+                onOpenCall = prop.callId?.let { id -> { onOpenCall(id) } },
+                onOpenEntry = prop.entryId?.let { id -> { c.openEntry(id) } })
+        }
+        Spacer(Modifier.height(10.dp))
+    }
+
+    if (keeper.people.isNotEmpty()) {
+        FlowRow(
+            Modifier.fillMaxWidth().padding(bottom = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            keeper.people.take(12).forEach { person ->
+                val text = "${person.name} (${person.calls})"
+                Text(
+                    text,
+                    style = MaterialTheme.typography.bodySmall.byContent(),
+                    color = if (person.personId != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = if (person.personId != null) Modifier.clickable { onOpenPerson(person.personId) } else Modifier
+                )
+            }
+        }
+    }
+
+    if (keeper.calls.isNotEmpty()) {
+        Rule()
+        val shown = if (showAllCalls) keeper.calls.take(200) else keeper.calls.take(5)
+        shown.forEach { call ->
+            val heading = listOf(call.contact, call.title).filter { it.isNotBlank() }.joinToString(" · ")
+            val sub = listOfNotNull(
+                call.at?.take(10)?.takeIf { it.isNotBlank() },
+                call.amounts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+            ).joinToString(" · ")
+            Row(
+                Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpenCall(call.id) }.padding(vertical = 10.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                Text("📞", modifier = Modifier.width(26.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(heading, style = MaterialTheme.typography.bodyLarge.byContent(), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall.byContent(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (call.summary.isNotBlank()) Text(
+                        ProjectsCore.preview(call.summary, 110),
+                        style = MaterialTheme.typography.bodySmall.byContent(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+            }
+            Rule()
+        }
+        if (keeper.calls.size > 5 && !showAllCalls) {
+            InkButton(
+                t("All ${keeper.calls.size} calls", "כל ${keeper.calls.size} השיחות"),
+                modifier = Modifier.padding(top = 10.dp)
+            ) { showAllCalls = true }
+        }
+    }
+    Spacer(Modifier.height(16.dp))
+}
+
+@Composable
+private fun ProposalItemRow(
+    prop: KeeperProposal,
+    canEdit: Boolean,
+    onApply: () -> Unit,
+    onDismiss: () -> Unit,
+    onOpenCall: (() -> Unit)?,
+    onOpenEntry: (() -> Unit)?
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(if (prop.change == "new_option") "+" else "✎", color = MaterialTheme.colorScheme.primary, modifier = Modifier.width(24.dp))
+        Column(Modifier.weight(1f)) {
+            Text(prop.title, style = MaterialTheme.typography.bodyLarge.byContent(), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (prop.evidence.isNotBlank()) Text(
+                ProjectsCore.preview(prop.evidence, 110),
+                style = MaterialTheme.typography.bodySmall.byContent(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2, overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (canEdit) {
+            Spacer(Modifier.width(8.dp))
+            ActionPill(t("Apply", "החל"), onClick = onApply)
+            val more = buildList {
+                add(MenuEntry(t("Dismiss", "לא רלוונטי"), onDismiss))
+                onOpenEntry?.let { add(MenuEntry(t("Open option", "פתיחת האפשרות"), it)) }
+                onOpenCall?.let { add(MenuEntry(t("Open call", "פתיחת השיחה"), it)) }
+            }
+            OverflowMenu(more, label = t("More", "עוד"))
+        }
+    }
+    Rule()
 }
 
 @Composable

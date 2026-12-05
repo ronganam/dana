@@ -96,6 +96,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val moneyController = MoneyController(ctx, appContext)
     /** The Watching place: watches, their checks and runs, a new watch. */
     val watchingController = WatchingController(ctx)
+    /** Open loops (More → Open loops; route "loops"). */
+    val loopsController = LoopsController(ctx)
+    /** What Dana did (Settings → What Dana did; route "actions"). */
+    val actionLogController = ActionLogController(ctx)
     /** Settings → Signals: where each signal comes from, the wake window, the phone sources. */
     val signalsController = SignalsController(ctx, appContext)
     /** The addons the user has connected (`/api/me`), as they change: which places and More rows show. */
@@ -287,6 +291,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ServerStatusMonitor.configure(appContext, serverConfig.url)
         shoppingController.accountChanged()
         moneyController.forget()
+        loopsController.forget()
         projectsController.forget()
         syncToWear()
     }
@@ -411,6 +416,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         navigateTo("calls")
     }
     fun consumeFocusCall() { _focusCallId.value = null }
+
+    /** Open the Inbox app holding notification [notificationId] (from Money's explanation), or Inbox if gone. */
+    fun openNotification(notificationId: String) {
+        viewModelScope.launch {
+            val cached = notificationOverviewController.appItems.value.values.flatten().firstOrNull { it.id == notificationId }
+            val n = cached ?: ctx.load("OpenNotification") { apiService.notifications.get(notificationId) }
+            if (n != null && n.packageName.isNotBlank()) shellController.openNotifApp(n.packageName)
+            else navigateTo("inbox")
+        }
+    }
+
+    /** Open a project entry by [entryId] (from Money's explanation: title is often "“Entry” in Project"). */
+    fun openEntry(entryId: String, title: String = "") {
+        val projectTitle = title.substringAfter(" in ", "").takeIf { it.isNotBlank() }
+        projectsController.focus(null, projectTitle, entryId)
+        navigateTo("projects")
+    }
 
     /**
      * A search result was tapped: open it where it lives.

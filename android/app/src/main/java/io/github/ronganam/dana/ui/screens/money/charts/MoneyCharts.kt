@@ -536,9 +536,17 @@ fun CashflowChart(
 
 // ------------------------------------------------------------------ balance + forecast
 
-/** The bank balance: history solid, forecast dashed with its likely range, today, the low point; drag reads a day. */
+/** The bank balance (or Tracked money): history solid, forecast dashed with its likely range, today, the low point; drag reads a day. */
 @Composable
-fun BalanceChart(b: io.github.ronganam.dana.data.money.MoneyBalance, horizon: Int, height: Dp, narrow: Boolean) {
+fun BalanceChart(
+    b: io.github.ronganam.dana.data.money.MoneyBalance,
+    horizon: Int,
+    height: Dp,
+    narrow: Boolean,
+    description: String = "Bank balance: the past and the forecast",
+    valueLabel: String = "Balance",
+    extraTip: ((String) -> String?)? = null
+) {
     val ink = chartInk()
     val tm = rememberTextMeasurer()
     val style = axisStyle(ink)
@@ -549,11 +557,11 @@ fun BalanceChart(b: io.github.ronganam.dana.data.money.MoneyBalance, horizon: In
     val pt = sel.value?.let { geo?.points?.getOrNull(it) }
     ChartFrame(
         height = height,
-        description = "Bank balance: the past and the forecast",
+        description = description,
         selX = pt?.x?.toFloat(),
         onScrub = { x -> geo?.let { sel.value = it.indexAt(x.toDouble()) } },
         onTap = { x -> geo?.let { val n = it.indexAt(x.toDouble()); sel.value = if (sel.value == n) null else n } },
-        tip = pt?.let { balanceTip(it) }
+        tip = pt?.let { balanceTip(it, valueLabel, extraTip?.invoke(it.date)) }
     ) {
         val g = MoneyDashGeometry.balance(b, box(pad), historyDays = horizon, labelSpacing = with(density) { 56.dp.toPx().toDouble() }) ?: return@ChartFrame
         if (geo != g) geo = g
@@ -582,11 +590,12 @@ fun BalanceChart(b: io.github.ronganam.dana.data.money.MoneyBalance, horizon: In
     }
 }
 
-private fun balanceTip(p: MoneyDashGeometry.TimePoint): @Composable () -> Unit = {
+private fun balanceTip(p: MoneyDashGeometry.TimePoint, valueLabel: String = "Balance", extra: String? = null): @Composable () -> Unit = {
     TipTitle(io.github.ronganam.dana.data.money.MoneyDashText.longDate(p.date))
-    TipLine(null, (if (p.forecast) "Forecast " else "Balance ") +
+    TipLine(null, (if (p.forecast) "Forecast " else "$valueLabel ") +
         io.github.ronganam.dana.data.money.MoneyFormat.amount(p.value, cents = !p.forecast))
     if (p.forecast && p.low != null && p.high != null && p.low != p.high) TipLine(null, "${MoneyFormat.whole(p.low)} – ${MoneyFormat.whole(p.high)}", muted = true)
+    extra?.takeIf { it.isNotBlank() }?.let { TipLine(null, it, muted = true) }
 }
 
 /** Coming up's sparkline: the next 45 days of the forecast, scaled to itself, the 45-day low marked. */

@@ -51,7 +51,8 @@ fun ProjectsStage(viewModel: MainViewModel, cover: Boolean) {
                 val beside = !cover && maxWidth >= 760.dp
                 val paneW = if (maxWidth >= 1000.dp) 400.dp else 370.dp
                 val main: @Composable () -> Unit = {
-                    if (s != null) SectionPage(c, its, s, cover) else ProjectPage(c, its, cover)
+                    if (s != null) SectionPage(c, its, s, cover)
+                    else ProjectPage(c, its, cover, onOpenCall = viewModel::openCall, onOpenPerson = viewModel::openPerson)
                 }
                 when {
                     e == null -> main()

@@ -47,7 +47,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.ronganam.dana.data.models.AlertChoice
+import io.github.ronganam.dana.data.models.LoopCounts
+import io.github.ronganam.dana.data.models.NotificationChoices
 import io.github.ronganam.dana.data.models.NotificationsOverview
+import io.github.ronganam.dana.data.models.QuietConversation
 import io.github.ronganam.dana.data.models.OverviewApp
 import io.github.ronganam.dana.data.models.PhoneNotification
 import io.github.ronganam.dana.data.models.RuleSuggestion
@@ -61,6 +65,7 @@ import io.github.ronganam.dana.ui.components.Rule
 import io.github.ronganam.dana.ui.components.relativeAge
 import io.github.ronganam.dana.ui.screens.common.byScript
 import io.github.ronganam.dana.ui.viewmodels.AppRule
+import io.github.ronganam.dana.ui.viewmodels.OverviewMath
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -89,7 +94,13 @@ class NotificationsActions(
     val open: (PhoneNotification) -> Unit,
     val reply: (PhoneNotification, String) -> Unit,
     val press: (PhoneNotification, String) -> Unit,
-    val allowAccess: () -> Unit
+    val allowAccess: () -> Unit,
+    /** The "Your choices" page (what is kept quiet, the alert kinds, Dana's offers). */
+    val openChoices: () -> Unit = {},
+    /** Open loops (More → Open loops); null without them. */
+    val openLoops: (() -> Unit)? = null,
+    val letThrough: (QuietConversation) -> Unit = {},
+    val setAlertKind: (AlertChoice, String) -> Unit = { _, _ -> }
 )
 
 /**
@@ -109,7 +120,11 @@ fun NotificationsListPane(
     accessGranted: Boolean,
     quietOpen: Boolean,
     actions: NotificationsActions,
-    headerAsk: (@Composable () -> Unit)? = null
+    headerAsk: (@Composable () -> Unit)? = null,
+    /** Open loops' counts (a row under the noise box), null without them. */
+    loops: LoopCounts? = null,
+    /** "Your choices" is on the stage. */
+    choicesOpen: Boolean = false
 ) {
     val pull = rememberPullToRefreshState()
     var pullRefreshing by remember { mutableStateOf(false) }
@@ -136,8 +151,15 @@ fun NotificationsListPane(
                 Column(Modifier.padding(horizontal = GUTTER)) {
                     if (!accessGranted) AccessBox(actions.allowAccess)
                     if (overview != null) NoiseBox(overview, wide, actions.clearNoise)
-                    overview?.ruleSuggestions?.firstOrNull()?.let { s -> NoticedBox(s, actions.answer) }
+                    overview?.let { o -> OverviewMath.offers(o).firstOrNull() }?.let { s -> NoticedBox(s, actions.answer) }
                 }
+                if (loops != null && actions.openLoops != null) LinkRow(
+                    "Open loops",
+                    "${loops.waitingOnMe} waiting on you · ${loops.waitingOnThem} on others",
+                    warm = loops.waitingOnMe > 0,
+                    selected = false,
+                    onClick = actions.openLoops
+                )
             }
             when {
                 overview == null && failed -> item(key = "unreachable") {
@@ -178,6 +200,11 @@ fun NotificationsListPane(
                             AppRow(a, selected = wide && selected == a.packageName, onOpen = { actions.openApp(a) }, onClear = { actions.clearApp(a) })
                         }
                     }
+                    item(key = "choices") {
+                        val n = OverviewMath.choiceCount(overview)
+                        LinkRow("Your choices", if (n > 0) "$n kept quiet, alerts and offers" else "What you kept quiet and Dana's offers",
+                            warm = false, selected = wide && choicesOpen, onClick = actions.openChoices)
+                    }
                 }
             }
         }
@@ -215,6 +242,31 @@ private fun NoiseBox(o: NotificationsOverview, wide: Boolean, onClear: () -> Uni
             style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content)
         )
         if (noise > 0) InkButton("Clear the noise · $noise", emphasis = InkEmphasis.SOLID, modifier = Modifier.padding(top = 10.dp), onClick = onClear)
+    }
+}
+
+/** A row that opens another page (Open loops, Your choices): its name, one line, ›. */
+@Composable
+private fun LinkRow(title: String, line: String, warm: Boolean, selected: Boolean, onClick: () -> Unit) {
+    val accent = MaterialTheme.colorScheme.primary
+    Column(
+        Modifier.fillMaxWidth()
+            .then(
+                if (selected) Modifier.background(MaterialTheme.colorScheme.background).drawBehind {
+                    drawLine(accent, Offset(1.5.dp.toPx(), 0f), Offset(1.5.dp.toPx(), size.height), 3.dp.toPx())
+                } else Modifier
+            )
+            .clickable(onClick = onClick)
+    ) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = GUTTER, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp))
+                Text(line, style = MaterialTheme.typography.bodyMedium,
+                    color = if (warm) io.github.ronganam.dana.ui.theme.circuitColors.warm else MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Rule(Modifier.padding(horizontal = GUTTER))
     }
 }
 
@@ -396,6 +448,7 @@ private fun WaitingItem(n: PhoneNotification, quietApp: Boolean, actions: Notifi
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
         )
+        n.transcript?.let { Transcript(it, Modifier.padding(top = 8.dp)) }
         FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (replyButton != null) InkButton("Reply", emphasis = InkEmphasis.PRIMARY) { replying = !replying }
             appButtons.forEach { t -> InkButton(t) { actions.press(n, t) } }
@@ -435,6 +488,114 @@ private fun WaitingItem(n: PhoneNotification, quietApp: Boolean, actions: Notifi
             )
             InkButton("Send", emphasis = InkEmphasis.SOLID, enabled = text.isNotBlank(), modifier = Modifier.padding(top = 8.dp)) { send() }
         }
+    }
+    Rule()
+}
+
+/** A WhatsApp voice note's words under its row: a teal start rule, "Voice note", the transcript. */
+@Composable
+internal fun Transcript(text: String, modifier: Modifier = Modifier) {
+    val teal = hues.teal
+    Column(
+        modifier.fillMaxWidth().drawBehind {
+            drawLine(teal, Offset(1.dp.toPx(), 0f), Offset(1.dp.toPx(), size.height), 2.dp.toPx())
+        }.padding(start = 12.dp)
+    ) {
+        MetaLabel("Voice note", color = hues.text(teal))
+        Text(text, style = MaterialTheme.typography.bodyMedium.byScript(text), maxLines = 12, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth().padding(top = 2.dp))
+    }
+}
+
+/**
+ * Your choices (`GET /api/notifications/choices`): Dana's offers to keep an
+ * app or a conversation quiet (Keep quiet; "Don't suggest this" in ⋯), the
+ * kinds of alert Dana stopped (Alert again) or that alert again (⋯ Stop
+ * alerting), and everything kept quiet (Let through). Each change has Undo;
+ * nothing is hidden for good.
+ */
+@Composable
+fun ChoicesPage(choices: NotificationChoices?, onBack: (() -> Unit)?, actions: NotificationsActions) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(horizontal = if (onBack != null) GUTTER else 26.dp, vertical = 20.dp).widthIn(max = 720.dp)
+    ) {
+        if (onBack != null) Text(
+            "← Inbox",
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.clickable(onClick = onBack).padding(bottom = 10.dp, top = 2.dp)
+        )
+        MetaLabel("Inbox")
+        Text("Your choices", style = MaterialTheme.typography.displayMedium, modifier = Modifier.padding(top = 2.dp))
+        Text("What Dana keeps quiet for you, the alerts it stopped, and what it offers to quiet. Everything here can be changed back.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+        if (choices == null) Text("Loading…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(vertical = 16.dp))
+        else ChoicesBody(choices, actions)
+    }
+}
+
+@Composable
+private fun ChoicesBody(choices: NotificationChoices, actions: NotificationsActions) {
+    Column {
+        ChoiceSection("Dana offers", choices.offers.size)
+        if (choices.offers.isEmpty()) ChoiceEmpty("No offers right now. Dana offers to quiet an app or a busy conversation you never open.")
+        choices.offers.forEach { o ->
+            ChoiceRow(
+                title = if (o.sender.isNotEmpty()) "${o.sender} · ${o.app}" else o.app,
+                line = o.reason,
+                primary = "Keep quiet" to { actions.answer(o, true) },
+                more = listOf(io.github.ronganam.dana.ui.components.MenuEntry("Don't suggest this") { actions.answer(o, false) })
+            )
+        }
+        ChoiceSection("Alerts", choices.alerts.size)
+        if (choices.alerts.isEmpty()) ChoiceEmpty("Dana stops alerting for a kind of notification you keep ignoring, and says so here.")
+        choices.alerts.forEach { a ->
+            val stopped = a.state == "stopped"
+            ChoiceRow(
+                title = a.app,
+                line = a.message,
+                primary = if (stopped) "Alert again" to { actions.setAlertKind(a, "alerting") } else null,
+                more = if (stopped) emptyList() else listOf(io.github.ronganam.dana.ui.components.MenuEntry("Stop alerting for these") { actions.setAlertKind(a, "stopped") })
+            )
+        }
+        ChoiceSection("Kept quiet", choices.quiet.size)
+        if (choices.quiet.isEmpty()) ChoiceEmpty("Nothing is kept quiet. An app or a conversation you quiet never needs you and never interrupts.")
+        choices.quiet.forEach { q ->
+            ChoiceRow(
+                title = if (q.sender.isNotEmpty()) "${q.sender} · ${q.app}" else q.app,
+                line = (if (q.sender.isNotEmpty()) "This conversation" else "The whole app") + (q.since?.let { " · since ${relativeAge(it).ifBlank { it.take(10) }}" } ?: ""),
+                primary = "Let through" to { actions.letThrough(q) },
+                more = emptyList()
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChoiceSection(title: String, count: Int) {
+    Row(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 8.dp)) {
+        MetaLabel(title, modifier = Modifier.weight(1f))
+        MetaLabel(count.toString())
+    }
+    Rule()
+}
+
+@Composable
+private fun ChoiceEmpty(text: String) {
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 12.dp))
+}
+
+@Composable
+private fun ChoiceRow(title: String, line: String, primary: Pair<String, () -> Unit>?, more: List<io.github.ronganam.dana.ui.components.MenuEntry>) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold).byScript(title), modifier = Modifier.fillMaxWidth())
+            Text(line, style = MaterialTheme.typography.bodyMedium.byScript(line), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
+        }
+        if (primary != null) io.github.ronganam.dana.ui.components.ActionPill(primary.first, Modifier.padding(start = 8.dp), onClick = primary.second)
+        if (more.isNotEmpty()) io.github.ronganam.dana.ui.components.OverflowMenu(more)
     }
     Rule()
 }

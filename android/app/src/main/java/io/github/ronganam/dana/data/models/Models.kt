@@ -329,7 +329,9 @@ data class PhoneNotification(
     val escalated: Boolean,
     val suggestions: List<CallSuggestion>,
     /** Local ISO time it's snoozed until (null = not snoozed). */
-    val snoozedUntil: String? = null
+    val snoozedUntil: String? = null,
+    /** A WhatsApp voice note's transcript (shown under the row), null otherwise. */
+    val transcript: String? = null
 ) {
     val pendingSuggestions: List<CallSuggestion> get() = suggestions.filter { it.status == "pending" }
 }

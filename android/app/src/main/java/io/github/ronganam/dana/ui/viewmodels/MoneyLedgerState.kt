@@ -5,6 +5,7 @@ import io.github.ronganam.dana.data.money.MoneyFormat
 import io.github.ronganam.dana.data.money.CheckReply
 import io.github.ronganam.dana.data.money.MoneyApi
 import io.github.ronganam.dana.data.money.MoneyApiError
+import io.github.ronganam.dana.data.money.MoneyChoice
 import io.github.ronganam.dana.data.money.MoneyCompany
 import io.github.ronganam.dana.data.money.MoneyLedger
 import io.github.ronganam.dana.data.money.MoneySave
@@ -221,6 +222,60 @@ class MoneyLedgerState(val money: MoneyController) {
     fun saveNote(id: String) {
         val note = _noteDrafts.value[id] ?: return
         patchTxn(id, buildJsonObject { put("note", note) }, { MoneyLedger.undoText(it, null) }, after = { setNoteDraft(id, null) })
+    }
+
+    /** Answer a flagged charge (`expected` | `one_off` | `not_mine` | `quiet`), with Undo. */
+    fun setChoice(txnId: String, choice: String) {
+        val label = MoneyChoice.CHOICES.firstOrNull { it.first == choice }?.second ?: choice
+        write {
+            val a = api.post("/transactions/${MoneyApi.enc(txnId)}/choice", buildJsonObject { put("choice", choice) })
+            val parsed = MoneyChoice.parse(a.obj("choice"))
+            if (parsed != null) {
+                _detail.update { d ->
+                    if (d?.id == txnId && d.txn?.extras != null) d.copy(txn = d.txn.copy(extras = d.txn.extras.copy(choice = parsed)))
+                    else d
+                }
+            }
+            a to "Saved: $label"
+        }
+    }
+
+    /** Take back an earlier choice on a flagged charge or merchant, with Undo. */
+    fun removeChoice(choiceId: String) {
+        write {
+            val a = api.delete("/choices/${MoneyApi.enc(choiceId)}")
+            _detail.update { d ->
+                if (d?.txn?.extras?.choice?.id == choiceId) d.copy(txn = d.txn.copy(extras = d.txn.extras.copy(choice = null)))
+                else d
+            }
+            a to "Choice taken back"
+        }
+    }
+
+    /** Add a hand-tracked account (a pension, savings elsewhere); [valueAgorot] in minor units. */
+    fun addOwnAccount(label: String, valueAgorot: Long, onDone: () -> Unit = {}) {
+        val name = label.trim()
+        if (name.isEmpty()) return
+        write(finally = onDone) {
+            val a = api.post("/own-accounts", buildJsonObject { put("label", name); put("value", valueAgorot) })
+            a to "Added $name"
+        }
+    }
+
+    /** Update an own account's current value ([valueAgorot] in minor units). */
+    fun updateOwnAccount(id: String, valueAgorot: Long, onDone: () -> Unit = {}) {
+        write(finally = onDone) {
+            val a = api.patch("/own-accounts/${MoneyApi.enc(id)}", buildJsonObject { put("value", valueAgorot) })
+            a to "Updated"
+        }
+    }
+
+    /** Remove an own account from Tracked money. */
+    fun deleteOwnAccount(id: String) {
+        write {
+            val a = api.delete("/own-accounts/${MoneyApi.enc(id)}")
+            a to "Removed"
+        }
     }
 
     // ---------- Accounts ----------

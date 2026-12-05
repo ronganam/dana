@@ -96,3 +96,63 @@ data class ProjectItems(
     val entries: List<Entry>,
     val tasks: List<ProjectTask>
 )
+
+/**
+ * What a project gathered from outside knowledge (server docs/knowledge.md →
+ * "The project keeper"; `GET /api/projects/{id}/keeper`), for the viewer only.
+ */
+data class ProjectKeeper(
+    val calls: List<KeeperCall> = emptyList(),
+    val people: List<KeeperPerson> = emptyList(),
+    val budget: KeeperBudget? = null,
+    val proposals: List<KeeperProposal> = emptyList(),
+    val payments: List<KeeperPayment> = emptyList()
+) {
+    val isEmpty: Boolean get() = calls.isEmpty() && proposals.isEmpty() && payments.isEmpty()
+}
+
+/** One call tagged with the project: who ([contact]), its summary and money facts ([amounts]). */
+data class KeeperCall(
+    val id: String,
+    val at: String?,
+    val contact: String,
+    val personId: String?,
+    val title: String,
+    val summary: String,
+    val amounts: List<String>
+)
+
+data class KeeperPerson(val name: String, val personId: String?, val calls: Int, val lastCallAt: String?)
+
+/** In major units of [currency]: [paid] = linked spending, [remaining] = budget − paid, [leftToPay] = committed − paid. */
+data class KeeperBudget(
+    val budget: Double?,
+    val committed: Double,
+    val paid: Double,
+    val remaining: Double?,
+    val leftToPay: Double,
+    val currency: String?
+)
+
+data class KeeperPayment(val transactionId: String?, val merchant: String, val amount: Double, val date: String?)
+
+/**
+ * A proposed change from a call (an `entry_update` suggestion): [change]
+ * set_field | append_note | new_option; applied with `POST /api/suggestions/{id}/accept`.
+ */
+data class KeeperProposal(
+    val id: String,
+    val title: String,
+    val change: String,
+    val entryId: String?,
+    val entryTitle: String,
+    val sectionTitle: String,
+    val field: String?,
+    val evidence: String,
+    val callId: String?,
+    val description: String,
+    val actionLabel: String
+)
+
+/** `POST /api/projects/{id}/compile`: calls read, new proposals, and every pending one now. */
+data class KeeperCompiled(val calls: Int, val new: Int, val proposals: List<KeeperProposal>)

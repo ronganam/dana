@@ -1,7 +1,11 @@
 package io.github.ronganam.dana.ui.viewmodels
 
 import io.github.ronganam.dana.data.money.MoneyApi
+import io.github.ronganam.dana.data.money.MoneyLedger
+import io.github.ronganam.dana.data.money.TrackedMoney
+import io.github.ronganam.dana.data.money.TrackedPoint
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -9,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -50,17 +55,55 @@ class MoneyDashState(val money: MoneyController) {
     /** Spending's groups opened into their categories. */
     val expanded: StateFlow<Set<String>> = _expanded.asStateFlow()
 
+    /** Past / future value lookup on Tracked money (`GET /over-time?at=YYYY-MM-DD`). */
+    private val _trackedAt = MutableStateFlow<TrackedPoint?>(null)
+    val trackedAt: StateFlow<TrackedPoint?> = _trackedAt.asStateFlow()
+
+    private val _trackedAtError = MutableStateFlow<String?>(null)
+    val trackedAtError: StateFlow<String?> = _trackedAtError.asStateFlow()
+
+    private val _trackedAtLoading = MutableStateFlow(false)
+    val trackedAtLoading: StateFlow<Boolean> = _trackedAtLoading.asStateFlow()
+    private var trackedAtJob: Job? = null
+
     fun setHorizon(days: Int) { _horizon.value = days }
     fun setInvDays(days: Int) { _invDays.value = days }
     fun setEverything(on: Boolean) { _everything.value = on }
     fun toggleBill(key: String) = _openBills.update { if (key in it) it - key else it + key }
     fun toggleGroup(key: String) = _expanded.update { if (key in it) it - key else it + key }
 
+    fun loadTrackedAt(date: String) {
+        val d = date.trim()
+        if (d.isEmpty()) return
+        trackedAtJob?.cancel()
+        _trackedAtLoading.value = true
+        _trackedAtError.value = null
+        trackedAtJob = money.ctx.scope.launch {
+            try {
+                val o = money.api.get("/over-time", mapOf("months" to 12, "at" to d))
+                _trackedAt.value = TrackedMoney.parse(o).at
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                _trackedAt.value = null
+                _trackedAtError.value = MoneyLedger.errorText(e)
+            } finally {
+                _trackedAtLoading.value = false
+            }
+        }
+    }
+
+    fun clearTrackedAt() {
+        trackedAtJob?.cancel()
+        _trackedAt.value = null
+        _trackedAtError.value = null
+        _trackedAtLoading.value = false
+    }
+
     /** What each view loads, by name. */
     private fun needs(view: MoneyView, month: String, current: Boolean): List<String> = when (view) {
         MoneyView.OVERVIEW -> listOf("insights", "pace", "cashflow") + if (current) listOf("balance") else emptyList()
         MoneyView.SPENDING -> listOf("trends", "months", "merchants")
-        MoneyView.CASHFLOW -> listOf("cashflow", "balance", "recurring")
+        MoneyView.CASHFLOW -> listOf("cashflow", "balance", "recurring", "overtime", "choices", "alerts")
         MoneyView.INVESTMENTS -> listOf("portfolio")
         MoneyView.MEALS -> listOf("meals")
         else -> emptyList()
@@ -76,6 +119,9 @@ class MoneyDashState(val money: MoneyController) {
         "months" -> "/months" to mapOf("n" to 12, "end" to month)
         "merchants" -> "/merchants" to mapOf("period" to month, "limit" to 12)
         "recurring" -> "/recurring" to emptyMap()
+        "overtime" -> "/over-time" to mapOf("months" to 12)
+        "choices" -> "/choices" to emptyMap()
+        "alerts" -> "/alerts" to emptyMap()
         "portfolio" -> "/portfolio" to mapOf("days" to 365, "trades" to 50)
         "meals" -> "/meals" to mapOf("months" to 12)
         else -> error("unknown money payload $name")
@@ -117,6 +163,7 @@ class MoneyDashState(val money: MoneyController) {
         _data.value = emptyMap()
         _openBills.value = emptySet()
         _expanded.value = emptySet()
+        clearTrackedAt()
     }
 
     companion object {

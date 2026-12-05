@@ -40,12 +40,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.ronganam.dana.data.models.Person
 import io.github.ronganam.dana.data.models.PersonDetail
+import io.github.ronganam.dana.data.models.PersonProposal
 import io.github.ronganam.dana.ui.adaptive.asidePaneWidth
+import io.github.ronganam.dana.ui.components.ActionPill
+import io.github.ronganam.dana.ui.components.MenuEntry
 import io.github.ronganam.dana.ui.components.MetaLabel
+import io.github.ronganam.dana.ui.components.OverflowMenu
 import io.github.ronganam.dana.ui.components.Rule
+import io.github.ronganam.dana.ui.components.circuit.groupItemShape
 import io.github.ronganam.dana.ui.screens.common.auto
 import io.github.ronganam.dana.ui.theme.Space
 import io.github.ronganam.dana.ui.theme.Warning
+import io.github.ronganam.dana.ui.theme.circuitColors
 import androidx.core.net.toUri
 
 /** Max reading width so the page doesn't stretch on a tablet or the TV. */
@@ -60,11 +66,16 @@ fun PersonPage(
     onBack: (() -> Unit)?, onPin: (Person) -> Unit, onRefreshBrief: (String) -> Unit, onAsk: (String) -> Unit,
     onOpenCall: (String) -> Unit, onCall: (String) -> Unit, onCompleteTask: (String) -> Unit,
     onSave: (String, String, String, String, String, List<String>) -> Unit, onHide: (String) -> Unit,
+    onAcceptProposal: (PersonProposal, String?) -> Unit = { _, _ -> },
+    onDismissProposal: (PersonProposal) -> Unit = {},
+    onRestoreProposal: (PersonProposal) -> Unit = {},
 ) {
     val context = LocalContext.current
     var editing by remember { mutableStateOf(false) }
+    var editingProposal by remember { mutableStateOf<PersonProposal?>(null) }
     var menu by remember { mutableStateOf(false) }
     val p = detail?.person
+    var dismissedOpen by rememberSaveable(p?.id) { mutableStateOf(false) }
 
     val personActions: @Composable (Person) -> Unit = { person ->
         IconButton(onClick = { onPin(person) }) {
@@ -118,6 +129,16 @@ fun PersonPage(
                     LazyColumn(Modifier.weight(1f).fillMaxHeight(), contentPadding = PaddingValues(start = Space.xl, end = Space.xl, bottom = 32.dp)) {
                         head()
                         briefSection(detail, briefRefreshing) { onRefreshBrief(p.id) }
+                        proposalsSection(
+                            proposals = detail.proposals,
+                            dismissedOpen = dismissedOpen,
+                            onToggleDismissed = { dismissedOpen = !dismissedOpen },
+                            onSave = { onAcceptProposal(it, null) },
+                            onEdit = { editingProposal = it },
+                            onDismiss = onDismissProposal,
+                            onRestore = onRestoreProposal,
+                            onOpenCall = onOpenCall
+                        )
                         historySection(detail, onOpenCall)
                     }
                     LazyColumn(
@@ -136,6 +157,16 @@ fun PersonPage(
                 head()
                 item(key = "facts") { Facts(p, stacked = false) }
                 briefSection(detail, briefRefreshing) { onRefreshBrief(p.id) }
+                proposalsSection(
+                    proposals = detail.proposals,
+                    dismissedOpen = dismissedOpen,
+                    onToggleDismissed = { dismissedOpen = !dismissedOpen },
+                    onSave = { onAcceptProposal(it, null) },
+                    onEdit = { editingProposal = it },
+                    onDismiss = onDismissProposal,
+                    onRestore = onRestoreProposal,
+                    onOpenCall = onOpenCall
+                )
                 remindersSection(detail, onCompleteTask)
                 notes()
                 historySection(detail, onOpenCall)
@@ -146,6 +177,12 @@ fun PersonPage(
     if (editing && p != null) EditPersonDialog(p, onDismiss = { editing = false }) { name, rel, notes, bday, aliases ->
         editing = false
         onSave(p.id, name, rel, notes, bday, aliases)
+    }
+    editingProposal?.let { prop ->
+        EditProposalDialog(prop, onDismiss = { editingProposal = null }) { edited ->
+            editingProposal = null
+            onAcceptProposal(prop, edited)
+        }
     }
 }
 
@@ -252,6 +289,7 @@ private fun SectionTitle(title: String, trailing: @Composable RowScope.() -> Uni
 
 private fun LazyListScope.briefSection(detail: PersonDetail, refreshing: Boolean, onRefresh: () -> Unit) {
     val brief = detail.person.brief
+    val hasBrief = brief != null && (brief.points.isNotEmpty() || brief.open.isNotEmpty())
     item(key = "brief") {
         SectionTitle("What's going on") {
             val updated = brief?.updatedAt?.let(::shortWhen)
@@ -259,14 +297,30 @@ private fun LazyListScope.briefSection(detail: PersonDetail, refreshing: Boolean
             else if (!updated.isNullOrBlank()) MetaLabel("Updated $updated")
             IconButton(onClick = onRefresh, enabled = !refreshing, modifier = Modifier.size(36.dp)) {
                 if (refreshing) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                else Icon(Icons.Filled.Refresh, "Rewrite the summary", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                else Icon(Icons.Filled.Refresh, "Rewrite the summary", Modifier.size(18.dp),
+                    tint = if (detail.briefStale) Warning else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (brief == null || (brief.points.isEmpty() && brief.open.isEmpty())) {
-            Text("No summary yet. Dana writes one after calls or messages with them.",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    if (detail.briefStale) "Writing a summary…" else "No summary yet. Dana writes one after calls or messages with them.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                if (detail.briefStale && !refreshing) ActionPill("Write now", onClick = onRefresh)
+            }
         } else {
             brief.points.forEach { DirBullet(it, MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (detail.briefStale && !refreshing) Row(
+                Modifier.fillMaxWidth().padding(top = Space.sm),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("New activity since this summary.", style = MaterialTheme.typography.bodySmall, color = Warning, modifier = Modifier.weight(1f))
+                ActionPill("Refresh", onClick = onRefresh)
+            }
         }
     }
     if (brief != null && brief.open.isNotEmpty()) item(key = "open") {
@@ -279,6 +333,145 @@ private fun LazyListScope.briefSection(detail: PersonDetail, refreshing: Boolean
             brief.open.forEach { DirBullet(it, MaterialTheme.colorScheme.primary) }
         }
     }
+}
+
+private val PROPOSAL_FIELDS = mapOf(
+    "relation" to "Relation", "name" to "Name", "notes" to "Note", "birthday" to "Birthday", "email" to "Email"
+)
+
+internal fun proposalFieldLabel(field: String): String = PROPOSAL_FIELDS[field] ?: field.replaceFirstChar { it.uppercase() }
+
+/** "From your calls": pending proposals (Save, Edit / Dismiss in ⋯) and dismissed ones folded below with Restore. */
+private fun LazyListScope.proposalsSection(
+    proposals: List<PersonProposal>,
+    dismissedOpen: Boolean,
+    onToggleDismissed: () -> Unit,
+    onSave: (PersonProposal) -> Unit,
+    onEdit: (PersonProposal) -> Unit,
+    onDismiss: (PersonProposal) -> Unit,
+    onRestore: (PersonProposal) -> Unit,
+    onOpenCall: (String) -> Unit
+) {
+    val pending = proposals.filter { it.status == "pending" }
+    val dismissed = proposals.filter { it.status == "dismissed" }
+    if (pending.isEmpty() && dismissed.isEmpty()) return
+    item(key = "prop-head") {
+        SectionTitle("From your calls") {
+            if (pending.isNotEmpty()) MetaLabel(pending.size.toString())
+        }
+    }
+    if (pending.isEmpty()) item(key = "prop-none") {
+        Text("Nothing new to fill in.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    } else items(pending.size, key = { "pp_" + pending[it].id }) { i ->
+        val prop = pending[i]
+        ProposalRow(
+            proposal = prop,
+            index = i,
+            count = pending.size,
+            dimmed = false,
+            primaryLabel = "Save",
+            onPrimary = { onSave(prop) },
+            more = buildList {
+                add(MenuEntry("Edit and save") { onEdit(prop) })
+                add(MenuEntry("Dismiss") { onDismiss(prop) })
+                prop.sources.firstOrNull()?.let { callId -> add(MenuEntry("Open call") { onOpenCall(callId) }) }
+            }
+        )
+        if (i < pending.lastIndex) Spacer(Modifier.height(2.dp))
+    }
+    if (dismissed.isNotEmpty()) {
+        item(key = "prop-dismissed-fold") {
+            Row(
+                Modifier.fillMaxWidth().padding(top = Space.md).clickable(onClick = onToggleDismissed).padding(vertical = Space.xs),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Dismissed (${dismissed.size})", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                MetaLabel(if (dismissedOpen) "hide" else "show")
+            }
+        }
+        if (dismissedOpen) items(dismissed.size, key = { "pd_" + dismissed[it].id }) { i ->
+            val prop = dismissed[i]
+            ProposalRow(
+                proposal = prop,
+                index = i,
+                count = dismissed.size,
+                dimmed = true,
+                primaryLabel = "Restore",
+                onPrimary = { onRestore(prop) },
+                more = emptyList()
+            )
+            if (i < dismissed.lastIndex) Spacer(Modifier.height(2.dp))
+        }
+    }
+}
+
+@Composable
+private fun ProposalRow(
+    proposal: PersonProposal,
+    index: Int,
+    count: Int,
+    dimmed: Boolean,
+    primaryLabel: String,
+    onPrimary: () -> Unit,
+    more: List<MenuEntry>
+) {
+    val cc = circuitColors
+    val surface = MaterialTheme.colorScheme.surfaceContainerLow
+    Row(
+        Modifier.fillMaxWidth().clip(groupItemShape(index, count)).background(surface)
+            .padding(start = Space.lg, end = if (more.isEmpty()) Space.md else 4.dp, top = Space.md, bottom = Space.md),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            MetaLabel(proposalFieldLabel(proposal.field), color = if (dimmed) cc.mute else cc.accent)
+            DirText(
+                proposal.value,
+                MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(top = 2.dp),
+                color = if (dimmed) cc.inkSoft else cc.ink
+            )
+            if (proposal.reason.isNotBlank()) Text(
+                proposal.reason,
+                style = MaterialTheme.typography.bodySmall,
+                color = cc.mute,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+        }
+        Spacer(Modifier.width(Space.sm))
+        ActionPill(primaryLabel, onClick = onPrimary)
+        if (more.isNotEmpty()) OverflowMenu(more, label = "Proposal actions")
+    }
+}
+
+@Composable
+private fun EditProposalDialog(proposal: PersonProposal, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var value by rememberSaveable(proposal.id) { mutableStateOf(proposal.value) }
+    val label = proposalFieldLabel(proposal.field)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit $label") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                if (proposal.reason.isNotBlank()) Text(proposal.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = { value = it },
+                    label = { Text(label) },
+                    placeholder = {
+                        if (proposal.field == "birthday") Text("MM-DD or YYYY-MM-DD")
+                        else if (proposal.field == "email") Text("name@example.com")
+                    },
+                    singleLine = proposal.field != "notes",
+                    minLines = if (proposal.field == "notes") 2 else 1,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = value.isNotBlank(), onClick = { onSave(value.trim()) }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }
 
 private fun LazyListScope.remindersSection(detail: PersonDetail, onComplete: (String) -> Unit) {
