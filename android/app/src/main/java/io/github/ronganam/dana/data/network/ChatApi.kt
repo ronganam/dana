@@ -354,7 +354,7 @@ class ChatApi(private val http: ApiClient) {
             .map { SessionItem(it.sessionId, parseServerTimestamp(it.updatedAt) ?: 0L, it.snippet, it.status, it.title) }
 
     suspend fun session(sessionId: String): SessionState =
-        parseState(http.text(http.request("/api/sessions/$sessionId"), "Failed to fetch session detail", "{}"))
+        parseState(http.text(http.request("/api/sessions/${enc(sessionId)}"), "Failed to fetch session detail", "{}"))
 
     /**
      * A page of the shared thread (`GET /api/sessions/main`): the newest
@@ -376,7 +376,7 @@ class ChatApi(private val http: ApiClient) {
     suspend fun createSession(sessionId: String, title: String): Boolean =
         http.send(http.request("/api/sessions") { post(jsonBody(NewSession.serializer(), NewSession(sessionId, title))) })
 
-    suspend fun deleteSession(sessionId: String): Boolean = http.send(http.request("/api/sessions/$sessionId") { delete() })
+    suspend fun deleteSession(sessionId: String): Boolean = http.send(http.request("/api/sessions/${enc(sessionId)}") { delete() })
 
     /**
      * The voice socket's request: PCM goes up it, the run's events come down
@@ -384,9 +384,9 @@ class ChatApi(private val http: ApiClient) {
      */
     fun voiceRequest(serverUrl: String, apiToken: String, sessionId: String, model: String?, device: String?, surface: String? = null): Request {
         val m = model?.let { "&model=" + enc(it) }.orEmpty()
-        val d = device?.let { "&device=$it" }.orEmpty()
+        val d = device?.let { "&device=" + enc(it) }.orEmpty()
         val s = surface?.let { "&surface=" + enc(it) }.orEmpty()
-        val url = serverUrl.replaceFirst("http", "ws") + "/api/assistant/voice_stream?session_id=$sessionId$m$d$s"
+        val url = serverUrl.replaceFirst("http", "ws") + "/api/assistant/voice_stream?session_id=${enc(sessionId)}$m$d$s"
         return Request.Builder().url(url).bearerAuth(apiToken).build()
     }
 

@@ -1,12 +1,14 @@
 package io.github.ronganam.dana.push
 
+import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.util.Log
 import androidx.core.app.RemoteInput
-import androidx.core.net.toUri
 import io.github.ronganam.dana.R
 import io.github.ronganam.dana.car.CarPresence
 import io.github.ronganam.dana.data.network.ApiException
@@ -29,7 +31,9 @@ import java.io.IOException
  */
 class ConversationReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val sessionId = intent.getStringExtra(EXTRA_SESSION) ?: return
+        val sessionId = intent.data?.getQueryParameter("s")?.takeIf { it.isNotBlank() }
+            ?: intent.getStringExtra(EXTRA_SESSION)
+            ?: return
         val app = context.applicationContext
         when (intent.action) {
             ACTION_READ, ACTION_DISMISS -> DanaConversation.clear(app, sessionId)
@@ -38,7 +42,14 @@ class ConversationReceiver : BroadcastReceiver() {
                 if (text.isNullOrEmpty()) return
                 later { reply(app, sessionId, text) }
             }
-            ACTION_APPROVE -> later { answer(app, sessionId, approve = true) }
+            ACTION_APPROVE -> {
+                // On API < 31 setAuthenticationRequired(true) is a no-op; refuse while device is locked.
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                    val km = app.getSystemService(KeyguardManager::class.java)
+                    if (km?.isDeviceLocked == true) return
+                }
+                later { answer(app, sessionId, approve = true) }
+            }
             ACTION_DENY -> later { answer(app, sessionId, approve = false) }
         }
     }
@@ -103,9 +114,14 @@ class ConversationReceiver : BroadcastReceiver() {
 
         /** The broadcast for [action] on session [sessionId]'s conversation; [mutable] only for the RemoteInput's. */
         fun intent(context: Context, action: String, sessionId: String, mutable: Boolean): PendingIntent {
+            val uri = Uri.Builder()
+                .scheme("dana-conv")
+                .authority(action.substringAfterLast('.'))
+                .appendQueryParameter("s", sessionId)
+                .build()
             val intent = Intent(context, ConversationReceiver::class.java)
                 .setAction(action)
-                .setData("dana-conv://$sessionId/${action.substringAfterLast('.')}".toUri())
+                .setData(uri)
                 .putExtra(EXTRA_SESSION, sessionId)
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (mutable) PendingIntent.FLAG_MUTABLE else PendingIntent.FLAG_IMMUTABLE)
             return PendingIntent.getBroadcast(context, 0, intent, flags)

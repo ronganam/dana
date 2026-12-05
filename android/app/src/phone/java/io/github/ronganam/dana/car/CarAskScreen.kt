@@ -73,22 +73,28 @@ class CarAskScreen(carContext: CarContext) : Screen(carContext) {
             )
         )
 
-        is CarAskState.Approval -> MessageTemplate.Builder(short(s.detail.ifBlank { s.question }, 240))
-            .setHeader(CarUi.header(short(s.question, 40)))
-            .addAction(
-                Action.Builder()
-                    .setTitle(carContext.getString(R.string.car_approve))
-                    .setFlags(Action.FLAG_PRIMARY)
-                    .setOnClickListener { engine.answerApproval(approve = true, callId = s.callId) }
-                    .build()
-            )
-            .addAction(
+        is CarAskState.Approval -> {
+            val raw = s.detail.ifBlank { s.question }
+            val shown = if (s.checkable) raw else short(raw, CarLive.MAX_COMMAND)
+            val b = MessageTemplate.Builder(shown)
+                .setHeader(CarUi.header(short(s.question, 40)))
+            if (s.checkable) {
+                b.addAction(
+                    Action.Builder()
+                        .setTitle(carContext.getString(R.string.car_approve))
+                        .setFlags(Action.FLAG_PRIMARY)
+                        .setOnClickListener { engine.answerApproval(approve = true, callId = s.callId) }
+                        .build()
+                )
+            }
+            b.addAction(
                 Action.Builder()
                     .setTitle(carContext.getString(R.string.car_deny))
                     .setOnClickListener { engine.answerApproval(approve = false, callId = s.callId) }
                     .build()
             )
-            .build()
+            b.build()
+        }
 
         is CarAskState.Ignored -> {
             val body = listOf(carContext.getString(R.string.car_not_meant), s.heard)

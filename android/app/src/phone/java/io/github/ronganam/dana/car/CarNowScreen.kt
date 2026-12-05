@@ -81,15 +81,16 @@ class CarNowDetailScreen(carContext: CarContext, private val item: NowRow) : Scr
     private var acting = false
 
     override fun onGetTemplate(): Template {
-        val body = item.detail.ifBlank { item.title }
-        val builder = MessageTemplate.Builder(short(body, 240))
+        val body = item.fullDetail.ifBlank { item.title }
+        val shown = if (item.kind == "approval" && body.length <= CarLive.MAX_COMMAND) body else short(body, CarLive.MAX_COMMAND)
+        val builder = MessageTemplate.Builder(shown)
             .setHeader(CarUi.header(short(item.title, 40)))
         if (acting) return builder.setLoading(true).build()
         item.actions.take(2).forEachIndexed { idx, act ->
             val ab = Action.Builder()
                 .setTitle(short(act.label, 24))
                 .setOnClickListener { runAction(act) }
-            if (idx == 0) ab.setFlags(Action.FLAG_PRIMARY)
+            if (idx == 0 && act.action != "deny") ab.setFlags(Action.FLAG_PRIMARY)
             builder.addAction(ab.build())
         }
         return builder.build()
