@@ -2,6 +2,9 @@ package io.github.ronganam.dana.ui.viewmodels
 
 import android.content.Context
 import io.github.ronganam.dana.data.models.ActResult
+import io.github.ronganam.dana.data.models.AlertChoice
+import io.github.ronganam.dana.data.models.NotificationChoices
+import io.github.ronganam.dana.data.models.QuietConversation
 import io.github.ronganam.dana.data.models.NotificationsOverview
 import io.github.ronganam.dana.data.models.OverviewApp
 import io.github.ronganam.dana.data.models.PhoneNotification
@@ -66,6 +69,10 @@ class NotificationOverviewController(
     /** Notification access on this phone (without it nothing new arrives). */
     val accessGranted: StateFlow<Boolean> = _accessGranted.asStateFlow()
 
+    private val _choices = MutableStateFlow<NotificationChoices?>(null)
+    /** "Your choices" (`GET /api/notifications/choices`): kept quiet, the alert kinds, Dana's offers. */
+    val choices: StateFlow<NotificationChoices?> = _choices.asStateFlow()
+
     private var pollJob: Job? = null
     private var recheck: Job? = null
 
@@ -76,11 +83,12 @@ class NotificationOverviewController(
         _accessGranted.value = NotificationSettings.accessGranted(appContext)
     }
 
-    fun fetch() {
+    /** [open]: the user just opened the screen (the server rewrites summaries due under its shorter floor). */
+    fun fetch(open: Boolean = false) {
         ctx.scope.launch {
             _loading.value = true
             try {
-                val o = ctx.load("NotificationsOverview") { ctx.api.notifications.overview() }
+                val o = ctx.load("NotificationsOverview") { ctx.api.notifications.overview(open) }
                 if (o != null) {
                     _overview.value = o
                     _failed.value = false
@@ -93,10 +101,10 @@ class NotificationOverviewController(
     }
 
     /** Push what the phone has (sync), then fetch. */
-    fun syncAndFetch() {
+    fun syncAndFetch(open: Boolean = false) {
         refreshAccess()
         if (_accessGranted.value) NotificationSyncWorker.syncNow(appContext)
-        fetch()
+        fetch(open)
     }
 
     /** The server is rewriting summaries: look again a few seconds later, not at the next poll. */
@@ -120,11 +128,14 @@ class NotificationOverviewController(
         }
     }
 
+    /** While the Inbox is on screen: the first look says it was just opened (`?open=1`), then every 20 s. */
     fun startPolling() {
         if (pollJob?.isActive == true) return
         pollJob = ctx.scope.launch {
+            var first = true
             while (true) {
-                syncAndFetch()
+                syncAndFetch(open = first)
+                first = false
                 delay(20_000)
             }
         }
@@ -293,31 +304,91 @@ class NotificationOverviewController(
         }
     }
 
-    /** "Dana noticed": Keep it quiet (accept) or No (decline, not offered again for 60 days). */
+    /**
+     * "Dana noticed" (an app, or one conversation of it when [RuleSuggestion.sender]
+     * is set): Keep it quiet (accept) or No (decline, not offered again for 60 days).
+     */
     fun answer(s: RuleSuggestion, accept: Boolean) {
-        val before = _overview.value ?: return
-        _overview.value = before.copy(ruleSuggestions = before.ruleSuggestions.filterNot { it.packageName == s.packageName }).let {
-            if (accept) OverviewMath.withRule(it, s.packageName, AppRule.QUIET) else it
+        val before = _overview.value
+        val choicesBefore = _choices.value
+        if (before != null) _overview.value = OverviewMath.withoutOffer(before, s).let {
+            if (accept && s.sender.isEmpty()) OverviewMath.withRule(it, s.packageName, AppRule.QUIET) else it
         }
+        _choices.value = choicesBefore?.let { c -> c.copy(offers = c.offers.filterNot { it.packageName == s.packageName && it.sender == s.sender }) }
         ctx.scope.launch {
             try {
-                val r = ctx.api.notifications.answerRuleSuggestion(s.packageName, accept)
+                val r = ctx.api.notifications.answerRuleSuggestion(s.packageName, accept, s.sender)
                 val undoId = r.undoId
                 if (undoId != null) ctx.messages.postUndoable(r.message, onUndo = { undo(undoId) }) else ctx.messages.post(r.message)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _overview.value = before
+                if (before != null) _overview.value = before
+                _choices.value = choicesBefore
                 ctx.messages.post("Couldn't save that: ${e.message ?: ctx.texts.reason(e)}")
             }
             onChanged()
             fetch()
+            if (_choices.value != null) fetchChoices()
+        }
+    }
+
+    // --- Your choices -----------------------------------------------------------------------
+
+    fun fetchChoices() {
+        ctx.scope.launch { ctx.load("NotificationChoices") { ctx.api.notifications.choices() }?.let { _choices.value = it } }
+    }
+
+    /** "Let through": an app ([QuietConversation.sender] "") or a conversation kept quiet is up to Dana again. */
+    fun letThrough(q: QuietConversation) {
+        val before = _choices.value
+        _choices.value = before?.copy(quiet = before.quiet.filterNot { it.packageName == q.packageName && it.sender == q.sender })
+        choiceChange(before, "Couldn't change it") { ctx.api.notifications.changeRule(q.packageName, "none", q.sender) }
+    }
+
+    /** A kind of alert Dana stopped: "Alert again" (`alerting`), or stop it again (`stopped`). */
+    fun setAlertKind(a: AlertChoice, state: String) {
+        val before = _choices.value
+        _choices.value = before?.copy(alerts = before.alerts.map {
+            if (it.packageName == a.packageName && it.category == a.category) it.copy(state = state) else it
+        })
+        choiceChange(before, "Couldn't change the alerts") { ctx.api.notifications.setAlertKind(a.packageName, a.category, state) }
+    }
+
+    private fun choiceChange(before: NotificationChoices?, failure: String, call: suspend () -> ActResult) {
+        ctx.scope.launch {
+            try {
+                val r = call()
+                val undoId = r.undoId
+                if (undoId != null) ctx.messages.postUndoable(r.message, onUndo = { undo(undoId); fetchChoices() }) else ctx.messages.post(r.message)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _choices.value = before
+                ctx.messages.post("$failure: ${e.message ?: ctx.texts.reason(e)}")
+            }
+            onChanged()
+            fetch()
+            fetchChoices()
         }
     }
 }
 
 /** Optimistic arithmetic on an overview (pure, tested). */
 object OverviewMath {
+
+    /** The offers to show as "Dana noticed": apps first, then conversations. */
+    fun offers(o: NotificationsOverview): List<RuleSuggestion> = o.ruleSuggestions + o.conversationSuggestions
+
+    /** The overview without one offer (answered). */
+    fun withoutOffer(o: NotificationsOverview, s: RuleSuggestion): NotificationsOverview = o.copy(
+        ruleSuggestions = o.ruleSuggestions.filterNot { it.packageName == s.packageName && it.sender == s.sender },
+        conversationSuggestions = o.conversationSuggestions.filterNot { it.packageName == s.packageName && it.sender == s.sender }
+    )
+
+    /** How many choices "Your choices" holds: quiet apps and conversations, alert kinds, offers. */
+    fun choiceCount(o: NotificationsOverview): Int =
+        o.quietApps.size + o.quietConversations.size + o.alertChoices.size + offers(o).size
 
     private fun recount(o: NotificationsOverview, apps: List<OverviewApp>, quiet: List<OverviewApp>) = o.copy(
         apps = apps,

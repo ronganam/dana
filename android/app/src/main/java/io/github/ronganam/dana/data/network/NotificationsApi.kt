@@ -1,6 +1,12 @@
 package io.github.ronganam.dana.data.network
 
 import io.github.ronganam.dana.data.models.ActResult
+import io.github.ronganam.dana.data.models.AlertChoice
+import io.github.ronganam.dana.data.models.NotificationChoices
+import io.github.ronganam.dana.data.models.OverviewApp
+import io.github.ronganam.dana.data.models.OverviewCounts
+import io.github.ronganam.dana.data.models.QuietConversation
+import io.github.ronganam.dana.data.models.RuleSuggestion
 import io.github.ronganam.dana.data.models.InboxSummaries
 import io.github.ronganam.dana.data.models.InboxSummary
 import io.github.ronganam.dana.data.models.NotificationApp
@@ -94,7 +100,8 @@ internal data class PhoneNotificationWire(
     val bucket: String = "normal",
     val escalated: Boolean = false,
     val suggestions: JsonElement? = null,
-    val snoozedUntil: OptString = null
+    val snoozedUntil: OptString = null,
+    val transcript: OptString = null
 ) {
     fun toModel() = PhoneNotification(
         id = id, key = key, packageName = packageName, appName = appName ?: packageName, title = title, text = text,
@@ -102,7 +109,7 @@ internal data class PhoneNotificationWire(
         removedReason = removedReason, triageStatus = triageStatus, category = category,
         categoryEmoji = categoryEmoji.ifEmpty { "🔔" }, priority = priority.ifEmpty { "normal" },
         bucket = bucket.ifEmpty { "normal" }, escalated = escalated,
-        suggestions = CallsApi.suggestionsOf(suggestions), snoozedUntil = snoozedUntil
+        suggestions = CallsApi.suggestionsOf(suggestions), snoozedUntil = snoozedUntil, transcript = transcript
     )
 }
 
@@ -143,6 +150,95 @@ private data class AppsWire(val apps: LenientList<NotificationAppWire> = emptyLi
 
 @Serializable
 private data class DeviceKeys(val deviceKeys: JsonElement? = null, val updated: Int = 0)
+
+@Serializable
+internal data class OverviewAppWire(
+    @SerialName("package") val packageName: OptString = null,
+    val app: OptString = null,
+    val rule: OptString = null,
+    val ruleAction: OptString = null,
+    val count: Int = 0,
+    val needsYou: Int = 0,
+    val noise: Int = 0,
+    val summary: TextList = emptyList(),
+    val summarySource: OptString = null,
+    val latestAt: OptString = null
+) {
+    fun toModel(): OverviewApp? = packageName?.let { pkg ->
+        OverviewApp(pkg, app ?: pkg, rule ?: "normal", ruleAction, count, needsYou, noise, summary, summarySource, latestAt)
+    }
+}
+
+/** An offer to keep an app quiet (`rule_suggestions`, `cleared`) or a conversation (`conversation_suggestions`: `sender`, `count`). */
+@Serializable
+internal data class RuleSuggestionWire(
+    @SerialName("package") val packageName: OptString = null,
+    val app: OptString = null,
+    val action: OptString = null,
+    val cleared: Int? = null,
+    val count: Int? = null,
+    val opened: Int = 0,
+    val reason: OptString = null,
+    val sender: OptString = null,
+    val isGroup: Boolean = false
+) {
+    fun toModel(): RuleSuggestion? = packageName?.let { pkg ->
+        RuleSuggestion(pkg, app ?: pkg, action ?: "quiet", cleared ?: count ?: 0, opened, reason.orEmpty(), sender.orEmpty(), isGroup)
+    }
+}
+
+@Serializable
+internal data class QuietConversationWire(
+    @SerialName("package") val packageName: OptString = null,
+    val app: OptString = null,
+    val sender: OptString = null,
+    val since: OptString = null
+) {
+    fun toModel(): QuietConversation? = packageName?.let { QuietConversation(it, app ?: it, sender.orEmpty(), since) }
+}
+
+@Serializable
+internal data class AlertChoiceWire(
+    @SerialName("package") val packageName: OptString = null,
+    val app: OptString = null,
+    val category: OptString = null,
+    val state: OptString = null,
+    val ignored: Int = 0,
+    val changedAt: OptString = null,
+    val message: OptString = null
+) {
+    fun toModel(): AlertChoice? = packageName?.let { pkg ->
+        val app = app ?: pkg
+        AlertChoice(pkg, app, category ?: "other", state ?: "stopped", ignored, changedAt, message ?: app)
+    }
+}
+
+@Serializable
+internal data class OverviewWire(
+    val counts: OverviewCounts = OverviewCounts(),
+    val apps: LenientList<OverviewAppWire> = emptyList(),
+    val quietApps: LenientList<OverviewAppWire> = emptyList(),
+    val ruleSuggestions: LenientList<RuleSuggestionWire> = emptyList(),
+    val summariesRefreshing: Boolean = false,
+    val quietConversations: LenientList<QuietConversationWire> = emptyList(),
+    val conversationSuggestions: LenientList<RuleSuggestionWire> = emptyList(),
+    val alertChoices: LenientList<AlertChoiceWire> = emptyList()
+) {
+    fun toModel() = NotificationsOverview(
+        counts, apps.mapNotNull { it.toModel() }, quietApps.mapNotNull { it.toModel() }, ruleSuggestions.mapNotNull { it.toModel() },
+        summariesRefreshing, quietConversations.mapNotNull { it.toModel() }, conversationSuggestions.mapNotNull { it.toModel() },
+        alertChoices.mapNotNull { it.toModel() }
+    )
+}
+
+@Serializable
+private data class ChoicesWire(
+    val quiet: LenientList<QuietConversationWire> = emptyList(),
+    val alerts: LenientList<AlertChoiceWire> = emptyList(),
+    val offers: LenientList<RuleSuggestionWire> = emptyList()
+) {
+    fun toModel() = NotificationChoices(quiet.mapNotNull { it.toModel() }, alerts.mapNotNull { it.toModel() }, offers.mapNotNull { it.toModel() })
+}
 
 /** The notification Inbox, its rules and summaries (server docs/notifications.md). */
 class NotificationsApi(private val http: ApiClient) {
@@ -246,25 +342,53 @@ class NotificationsApi(private val http: ApiClient) {
     suspend fun setRule(packageName: String, action: String, sender: String = ""): Boolean =
         http.send(http.request("/api/notifications/rules") { post(jsonBody(ruleBody(packageName, action, sender))) })
 
-    /** Same rule change, answered with the server's wording and an undo id (restores the rule and the buckets it moved). */
-    suspend fun changeRule(packageName: String, action: String): ActResult =
-        actResult(http.post("/api/notifications/rules", ruleBody(packageName, action, ""), "Couldn't save the rule"))
+    /**
+     * Same rule change, answered with the server's wording and an undo id
+     * (restores the rule and the buckets it moved). [sender]: one conversation of the app.
+     */
+    suspend fun changeRule(packageName: String, action: String, sender: String = ""): ActResult =
+        actResult(http.post("/api/notifications/rules", ruleBody(packageName, action, sender), "Couldn't save the rule"))
 
     suspend fun deleteForApp(packageName: String): Boolean =
         http.send(http.request("/api/notifications?package=${enc(packageName)}") { delete() })
 
-    suspend fun overview(): NotificationsOverview =
-        http.decode(OverviewWire.serializer(), http.text(http.request("/api/notifications/overview"), "Failed to load notifications", "{}")).toModel()
+    /** [open]: the user just opened the screen (summaries due under the shorter floor are rewritten). */
+    suspend fun overview(open: Boolean = false): NotificationsOverview =
+        parseOverview(http.text(http.request("/api/notifications/overview" + if (open) "?open=1" else ""), "Failed to load notifications", "{}"))
 
-    /** "Dana noticed": accept (the app gets the mute rule) or decline (not offered again for 60 days). */
-    suspend fun answerRuleSuggestion(packageName: String, accept: Boolean): ActResult =
-        actResult(http.post("/api/notifications/rule-suggestions", buildJsonObject { put("package", packageName); put("accept", accept) }, "Couldn't save that"))
+    /** Everything the user chose about their notifications: kept quiet, alert kinds, Dana's offers. */
+    suspend fun choices(): NotificationChoices =
+        parseChoices(http.text(http.request("/api/notifications/choices"), "Couldn't load your choices", "{}"))
+
+    /**
+     * "Dana noticed": accept (the app, or its conversation [sender], gets the
+     * mute rule) or decline (not offered again for 60 days).
+     */
+    suspend fun answerRuleSuggestion(packageName: String, accept: Boolean, sender: String = ""): ActResult =
+        actResult(http.post("/api/notifications/rule-suggestions", buildJsonObject {
+            put("package", packageName); put("accept", accept); if (sender.isNotEmpty()) put("sender", sender)
+        }, "Couldn't save that"))
+
+    /** A kind of alert: [state] `alerting` (alert again; Dana won't stop it again) or `stopped`. */
+    suspend fun setAlertKind(packageName: String, category: String, state: String): ActResult =
+        actResult(http.post("/api/notifications/alert-kinds", buildJsonObject {
+            put("package", packageName); put("category", category); put("state", state)
+        }, "Couldn't change the alerts"))
 
     private fun ruleBody(packageName: String, action: String, sender: String) = buildJsonObject {
         put("package", packageName); put("sender", sender); put("action", action); put("apply", true)
     }
 
     companion object {
+        /** A `GET /api/notifications/overview` answer. */
+        fun parseOverview(text: String): NotificationsOverview = ApiJson.decodeFromString(OverviewWire.serializer(), text.ifBlank { "{}" }).toModel()
+
+        /** A `GET /api/notifications/choices` answer. */
+        fun parseChoices(text: String): NotificationChoices = ApiJson.decodeFromString(ChoicesWire.serializer(), text.ifBlank { "{}" }).toModel()
+
+        /** A notification row (`GET /api/notifications/{id}`, or one of a list). */
+        fun parseNotification(text: String): PhoneNotification = ApiJson.decodeFromString(PhoneNotificationWire.serializer(), text.ifBlank { "{}" }).toModel()
+
         /** `[{key, until_ms}]` → key to epoch millis. */
         fun snoozeKeys(element: JsonElement?): Map<String, Long> =
             (element as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { v ->

@@ -10,8 +10,10 @@ import androidx.core.content.FileProvider
 import io.github.ronganam.dana.data.projects.Column
 import io.github.ronganam.dana.data.projects.Entry
 import io.github.ronganam.dana.data.projects.EntryFile
+import io.github.ronganam.dana.data.projects.KeeperProposal
 import io.github.ronganam.dana.data.projects.Project
 import io.github.ronganam.dana.data.projects.ProjectItems
+import io.github.ronganam.dana.data.projects.ProjectKeeper
 import io.github.ronganam.dana.data.projects.ProjectsApi
 import io.github.ronganam.dana.data.projects.ProjectsApiError
 import io.github.ronganam.dana.data.projects.ProjectsCore
@@ -20,6 +22,7 @@ import io.github.ronganam.dana.data.projects.EntryChanges
 import io.github.ronganam.dana.data.projects.ProjectChanges
 import io.github.ronganam.dana.data.projects.SectionChanges
 import io.github.ronganam.dana.data.projects.Section
+import io.github.ronganam.dana.data.network.UndoOutcome
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -91,6 +94,14 @@ class ProjectsController(private val ctx: ControllerContext, private val appCont
     private val _itemsError = MutableStateFlow<String?>(null)
     val itemsError: StateFlow<String?> = _itemsError.asStateFlow()
 
+    private val _keeper = MutableStateFlow<ProjectKeeper?>(null)
+    /** GET /api/projects/{id}/keeper ("From calls"): calls, people, budget, payments, proposals. */
+    val keeper: StateFlow<ProjectKeeper?> = _keeper.asStateFlow()
+
+    private val _compiling = MutableStateFlow(false)
+    /** True while "Read the calls again" (`POST /api/projects/{id}/compile`) is running. */
+    val compiling: StateFlow<Boolean> = _compiling.asStateFlow()
+
     private val _sectionId = MutableStateFlow<String?>(null)
     val sectionId: StateFlow<String?> = _sectionId.asStateFlow()
 
@@ -124,6 +135,7 @@ class ProjectsController(private val ctx: ControllerContext, private val appCont
 
     private var pendingEntry: String? = null
     private var itemsJob: Job? = null
+    private var keeperJob: Job? = null
 
     // ── Derived ──
 
@@ -137,7 +149,10 @@ class ProjectsController(private val ctx: ControllerContext, private val appCont
     fun refresh() {
         ctx.scope.launch {
             loadList()
-            _projectId.value?.let { loadItems(it) }
+            _projectId.value?.let { id ->
+                loadItems(id)
+                reloadKeeper(id)
+            }
         }
     }
 
@@ -186,6 +201,15 @@ class ProjectsController(private val ctx: ControllerContext, private val appCont
         val id = _projectId.value ?: return
         itemsJob?.cancel()
         itemsJob = ctx.scope.launch { loadItems(id) }
+        reloadKeeper(id)
+    }
+
+    private fun reloadKeeper(id: String) {
+        keeperJob?.cancel()
+        keeperJob = ctx.scope.launch {
+            val k = ctx.load("ProjectKeeper") { api.keeper(id) }
+            if (_projectId.value == id && k != null) _keeper.value = k
+        }
     }
 
     private fun reloadListQuietly() { ctx.scope.launch { loadList() } }
@@ -205,6 +229,7 @@ class ProjectsController(private val ctx: ControllerContext, private val appCont
         _summaryDraft.value = null
         _items.value = null
         _itemsError.value = null
+        _keeper.value = null
         reloadItems()
     }
 
@@ -219,6 +244,7 @@ class ProjectsController(private val ctx: ControllerContext, private val appCont
         _projectId.value = null
         _auto.value = false
         _items.value = null
+        _keeper.value = null
         _sectionId.value = null
         _entryId.value = null
         _editing.value = null
@@ -611,6 +637,96 @@ class ProjectsController(private val ctx: ControllerContext, private val appCont
                 reloadItems()
                 reloadListQuietly()
             }
+        }
+    }
+
+    /** "Read the calls again": build proposals from every call of the open project (`POST /api/projects/{id}/compile`). */
+    fun compileCalls() {
+        val pid = _projectId.value ?: return
+        if (_compiling.value) return
+        _compiling.value = true
+        ctx.scope.launch {
+            try {
+                val r = api.compile(pid)
+                ctx.messages.post(
+                    if (r.new == 1) "1 new proposal"
+                    else if (r.new > 1) "${r.new} new proposals"
+                    else "No new proposals from ${r.calls} ${if (r.calls == 1) "call" else "calls"}"
+                )
+                if (_projectId.value == pid) {
+                    _keeper.value = _keeper.value?.copy(proposals = r.proposals)
+                    reloadKeeper(pid)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ProjectsApiError) {
+                ctx.messages.post(e.message)
+            } catch (e: Exception) {
+                Log.w(TAG, "compile", e)
+                ctx.messages.post("Couldn't read the calls: ${ctx.texts.reason(e)}")
+            } finally {
+                _compiling.value = false
+            }
+        }
+    }
+
+    /** Apply a "From calls" proposal (`POST /api/suggestions/{id}/accept`), with Undo. */
+    fun applyProposal(proposal: KeeperProposal) {
+        val pid = _projectId.value ?: return
+        val before = _keeper.value
+        _keeper.value = before?.copy(proposals = before.proposals.filterNot { it.id == proposal.id })
+        ctx.scope.launch {
+            try {
+                val r = ctx.api.calls.accept(proposal.id)
+                val msg = r.message?.takeIf { it.isNotBlank() } ?: "Updated"
+                val undoId = r.undoId
+                if (undoId != null) ctx.messages.postUndoable(msg, onUndo = { undoProposal(undoId, pid) })
+                else ctx.messages.post(msg)
+                reloadItems()
+                reloadListQuietly()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _keeper.value = before
+                ctx.messages.post("Couldn't apply it: ${e.message ?: ctx.texts.reason(e)}")
+            }
+        }
+    }
+
+    /** Dismiss a "From calls" proposal (`POST /api/suggestions/{id}/dismiss`). */
+    fun dismissProposal(proposal: KeeperProposal) {
+        val pid = _projectId.value ?: return
+        val before = _keeper.value
+        _keeper.value = before?.copy(proposals = before.proposals.filterNot { it.id == proposal.id })
+        ctx.scope.launch {
+            try {
+                if (ctx.api.calls.dismiss(proposal.id)) {
+                    ctx.messages.post("Dismissed")
+                    reloadKeeper(pid)
+                } else {
+                    _keeper.value = before
+                    ctx.messages.post("Couldn't dismiss it")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _keeper.value = before
+                ctx.messages.post("Couldn't dismiss it: ${e.message ?: ctx.texts.reason(e)}")
+            }
+        }
+    }
+
+    private fun undoProposal(undoId: String, pid: String) {
+        ctx.scope.launch {
+            try {
+                if (ctx.api.now.undo(undoId) == UndoOutcome.TOO_LATE) ctx.messages.post("Too late to undo that")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ctx.messages.post("Couldn't undo: ${e.message ?: ctx.texts.reason(e)}")
+            }
+            if (_projectId.value == pid) reloadItems()
+            reloadListQuietly()
         }
     }
 

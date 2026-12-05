@@ -37,7 +37,9 @@ data class AcceptResult(
     val taskId: OptString = null,
     val eventId: OptString = null,
     val message: OptString = null,
-    val error: OptString = null
+    val error: OptString = null,
+    /** An addon's kind (a project's `entry_update`) answers with its undo. */
+    val undoId: OptString = null
 )
 
 /**

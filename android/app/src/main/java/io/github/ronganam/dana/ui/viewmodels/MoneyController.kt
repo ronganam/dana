@@ -175,6 +175,12 @@ class MoneyController(val ctx: ControllerContext, appContext: Context) {
     /** Open Dana's thread about something on screen ("Ask Dana": kinds `transaction`, `saving`); set by the destination. */
     var ask: (ThreadContext) -> Unit = {}
 
+    /** Open Watches (or one watch by id, from Money alerts); set by the destination. */
+    var openWatch: (String?) -> Unit = {}
+
+    /** Open an item matched by a charge's explanation (`call`, `notification`, `entry`); set by the destination. */
+    var openEvidence: (type: String, id: String, title: String) -> Unit = { _, _, _ -> }
+
     val dash = MoneyDashState(this)
     val ledger = MoneyLedgerState(this)
 

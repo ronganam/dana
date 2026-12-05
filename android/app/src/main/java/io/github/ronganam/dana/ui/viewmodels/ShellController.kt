@@ -22,12 +22,15 @@ enum class Place(val label: String) {
 /**
  * What More can open. SHOPPING (the `shopping` addon), MONEY (`money`) and
  * PROJECTS (`knowledge`) take over the whole place with their own list and
- * stage, with a way back to More. SETTINGS opens from About you, SIGNALS from Settings, MEMORY only
+ * stage, with a way back to More. LOOPS (Open loops, `phone`) and ACTIONS
+ * (What Dana did) are rows of the list too; ACTIONS also opens from Settings.
+ * SETTINGS opens from About you, SIGNALS from Settings, MEMORY only
  * from the old Settings link (previous layout), REVIEW from its notification;
  * none of them are rows of the list.
  */
 enum class MoreItem(val label: String) {
-    SHOPPING("Shopping"), MONEY("Money"), PROJECTS("Projects"), CALLS("Calls"), PEOPLE("People"), ABOUT("About you"),
+    SHOPPING("Shopping"), MONEY("Money"), PROJECTS("Projects"), CALLS("Calls"), PEOPLE("People"), LOOPS("Open loops"),
+    ACTIONS("What Dana did"), ABOUT("About you"),
     SETTINGS("Settings"), SIGNALS("Signals"), MEMORY("Memory"), REVIEW("Weekly review");
 
     /** Items with their own list + stage, shown in place of More's list. */
@@ -90,6 +93,10 @@ class ShellController(
     private val _notifApp = MutableStateFlow<Pick?>(null)
     /** The app open in the Inbox (package name). */
     val notifApp: StateFlow<Pick?> = _notifApp.asStateFlow()
+
+    private val _notifChoicesOpen = MutableStateFlow(false)
+    /** Inbox: "Your choices" is open on the stage. */
+    val notifChoicesOpen: StateFlow<Boolean> = _notifChoicesOpen.asStateFlow()
 
     private val _quietOpen = MutableStateFlow(false)
     /** Now: the "quieter suggestions" fold is open. */
@@ -220,7 +227,19 @@ class ShellController(
     val momentSheet: StateFlow<String?> = _momentSheet.asStateFlow()
     fun openMoments(id: String?) { _momentSheet.value = id }
 
-    fun selectMore(item: MoreItem?) { _more.value = item }
+    fun selectMore(item: MoreItem?) {
+        actionsFromSettings = false
+        _more.value = item
+    }
+
+    /** What Dana did was opened from Settings: Back returns there (from More's row it returns to More). */
+    var actionsFromSettings: Boolean = false
+        private set
+
+    fun openActionsFromSettings() {
+        _more.value = MoreItem.ACTIONS
+        actionsFromSettings = true
+    }
 
     fun selectNow(id: String?, auto: Boolean = false) {
         _now.value = id?.let { Pick(it, auto) }
@@ -236,13 +255,21 @@ class ShellController(
     }
 
     fun selectNotifApp(packageName: String?, auto: Boolean = false) {
+        if (packageName != null) _notifChoicesOpen.value = false
         _notifApp.value = packageName?.let { Pick(it, auto) }
+    }
+
+    /** Open or close Inbox's "Your choices" stage. */
+    fun selectNotifChoices(open: Boolean) {
+        _notifChoicesOpen.value = open
+        if (open) _notifApp.value = null
     }
 
     /** Open [packageName] in the Inbox (from search, Now). */
     fun openNotifApp(packageName: String) {
         closeThread()
         _place.value = Place.INBOX
+        _notifChoicesOpen.value = false
         _notifApp.value = Pick(packageName)
     }
 
@@ -262,15 +289,19 @@ class ShellController(
         when (place) {
             Place.NOW -> _now.value = null
             Place.REMINDERS -> _reminder.value = null
-            Place.INBOX -> _notifApp.value = null
+            Place.INBOX -> {
+                _notifApp.value = null
+                _notifChoicesOpen.value = false
+            }
             // Phase 2 gives Watching its picks.
             Place.WATCHING -> Unit
             Place.MORE -> _more.value = when (_more.value) {
                 MoreItem.SETTINGS -> MoreItem.ABOUT
                 MoreItem.SIGNALS -> MoreItem.SETTINGS
                 MoreItem.MEMORY -> MoreItem.ABOUT
+                MoreItem.ACTIONS -> if (actionsFromSettings) MoreItem.SETTINGS else null
                 else -> null
-            }
+            }.also { actionsFromSettings = false }
         }
     }
 
@@ -278,7 +309,8 @@ class ShellController(
      * Routes used by deep links, notifications and older code
      * (`MainViewModel.navigateTo`): "chat", "now", "tasks", "inbox" /
      * "notifications", "watching" / "watches", "shopping", "money", "projects"
-     * (under More), "calls", "people", "memory", "about", "settings", "signals", "review".
+     * (under More), "calls", "people", "loops" (Open loops), "actions" (What Dana did),
+     * "memory", "about", "settings", "signals", "review".
      */
     fun openRoute(route: String) {
         when (route) {
@@ -291,6 +323,8 @@ class ShellController(
                 val item = when (route) {
                     "calls" -> MoreItem.CALLS
                     "people" -> MoreItem.PEOPLE
+                    "loops" -> MoreItem.LOOPS
+                    "actions" -> MoreItem.ACTIONS
                     "shopping" -> MoreItem.SHOPPING
                     "money" -> MoreItem.MONEY
                     "projects" -> MoreItem.PROJECTS

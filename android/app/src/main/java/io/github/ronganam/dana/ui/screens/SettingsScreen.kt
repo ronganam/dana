@@ -48,7 +48,7 @@ import io.github.ronganam.dana.R
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(viewModel: MainViewModel, onBack: (() -> Unit)? = null, onOpenSignals: (() -> Unit)? = null) {
+fun SettingsScreen(viewModel: MainViewModel, onBack: (() -> Unit)? = null, onOpenSignals: (() -> Unit)? = null, onOpenActions: (() -> Unit)? = null) {
     val context = LocalContext.current
     val prefs = ServerConfig.prefs(context)
 
@@ -162,6 +162,25 @@ fun SettingsScreen(viewModel: MainViewModel, onBack: (() -> Unit)? = null, onOpe
                             Text("Signals", style = MaterialTheme.typography.titleSmall)
                             Text(
                                 "Waking up, the car, arriving and leaving places: what this phone tells Dana, and the wake window.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text("→", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+
+            // --- What Dana did (its own page: the log of what Dana did on its own and every approval) ---
+            if (onOpenActions != null) {
+                Spacer(Modifier.height(8.dp))
+                SectionLabel("What Dana did", hue = hues.sky)
+                GlassCard(modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenActions)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("What Dana did", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Everything Dana did on its own and every approval you gave, with Undo while it still works.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

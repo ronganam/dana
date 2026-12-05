@@ -140,7 +140,13 @@ data class NotificationsOverview(
     val apps: List<OverviewApp>,
     val quietApps: List<OverviewApp>,
     val ruleSuggestions: List<RuleSuggestion>,
-    val summariesRefreshing: Boolean
+    val summariesRefreshing: Boolean,
+    /** Conversations kept quiet (a 1:1 sender or a group by its name). */
+    val quietConversations: List<QuietConversation> = emptyList(),
+    /** Busy conversations Dana offers to keep quiet ([RuleSuggestion.sender] set). */
+    val conversationSuggestions: List<RuleSuggestion> = emptyList(),
+    /** Kinds of alert Dana stopped (or the user turned back on). */
+    val alertChoices: List<AlertChoice> = emptyList()
 )
 
 @kotlinx.serialization.Serializable
@@ -165,13 +171,19 @@ data class OverviewApp(
     val latestAt: String?
 )
 
+/**
+ * Dana offers to keep an app ([sender] "") or one conversation of it quiet.
+ * [cleared]: how many the user cleared (an app) or got (a conversation) in 30 days.
+ */
 data class RuleSuggestion(
     val packageName: String,
     val app: String,
     val action: String,
     val cleared: Int,
     val opened: Int,
-    val reason: String
+    val reason: String,
+    val sender: String = "",
+    val isGroup: Boolean = false
 )
 
 // --- Search (`GET /api/search`) ---------------------------------------------------------
@@ -185,4 +197,31 @@ data class SearchResult(
     val subtitle: String,
     val packageName: String? = null,
     val projectId: String? = null
+)
+
+// --- Notification choices (`GET /api/notifications/choices`, the overview's lists) ------
+
+/** A conversation kept quiet: [sender] is a 1:1 sender or a group's name ("" = the whole app, in [NotificationChoices.quiet]). */
+data class QuietConversation(val packageName: String, val app: String, val sender: String, val since: String?)
+
+/**
+ * A kind of alert (app + the triage's [category]): [state] `stopped` (Dana
+ * stopped after [ignored] unopened alerts) or `alerting` (the user turned it
+ * back on). [message] is the server's sentence.
+ */
+data class AlertChoice(
+    val packageName: String,
+    val app: String,
+    val category: String,
+    val state: String,
+    val ignored: Int,
+    val changedAt: String?,
+    val message: String
+)
+
+/** The user's notification choices in one list: what is kept quiet, the alert kinds and Dana's offers. */
+data class NotificationChoices(
+    val quiet: List<QuietConversation> = emptyList(),
+    val alerts: List<AlertChoice> = emptyList(),
+    val offers: List<RuleSuggestion> = emptyList()
 )

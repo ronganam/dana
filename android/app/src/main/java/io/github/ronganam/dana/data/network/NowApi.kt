@@ -3,7 +3,6 @@ package io.github.ronganam.dana.data.network
 import io.github.ronganam.dana.data.models.ActResult
 import io.github.ronganam.dana.data.models.DaySlotInfo
 import io.github.ronganam.dana.data.models.DaySlotItem
-import io.github.ronganam.dana.data.models.NotificationsOverview
 import io.github.ronganam.dana.data.models.NowAction
 import io.github.ronganam.dana.data.models.NowBlock
 import io.github.ronganam.dana.data.models.NowItem
@@ -12,10 +11,7 @@ import io.github.ronganam.dana.data.models.NowNotificationButton
 import io.github.ronganam.dana.data.models.NowNotificationCounts
 import io.github.ronganam.dana.data.models.NowPayload
 import io.github.ronganam.dana.data.models.NowRef
-import io.github.ronganam.dana.data.models.OverviewApp
-import io.github.ronganam.dana.data.models.OverviewCounts
 import io.github.ronganam.dana.data.models.QuietEntry
-import io.github.ronganam.dana.data.models.RuleSuggestion
 import io.github.ronganam.dana.data.models.SearchResult
 import io.github.ronganam.dana.data.network.ApiClient.Companion.enc
 import kotlinx.serialization.SerialName
@@ -170,49 +166,6 @@ internal data class NowPayloadWire(
         now = now, lede = lede, items = items.mapNotNull { it.toModel() }, quiet = quiet.mapNotNull { it.toModel() },
         quietTotal = quietTotal ?: quiet.size, notifications = notifications,
         daySlots = day?.slots.orEmpty().mapNotNull { it.toModel() }, calendarOk = day?.calendar ?: true
-    )
-}
-
-@Serializable
-internal data class OverviewAppWire(
-    @SerialName("package") val packageName: OptString = null,
-    val app: OptString = null,
-    val rule: OptString = null,
-    val ruleAction: OptString = null,
-    val count: Int = 0,
-    val needsYou: Int = 0,
-    val noise: Int = 0,
-    val summary: TextList = emptyList(),
-    val summarySource: OptString = null,
-    val latestAt: OptString = null
-) {
-    fun toModel(): OverviewApp? = packageName?.let { pkg ->
-        OverviewApp(pkg, app ?: pkg, rule ?: "normal", ruleAction, count, needsYou, noise, summary, summarySource, latestAt)
-    }
-}
-
-@Serializable
-internal data class RuleSuggestionWire(
-    @SerialName("package") val packageName: OptString = null,
-    val app: OptString = null,
-    val action: OptString = null,
-    val cleared: Int = 0,
-    val opened: Int = 0,
-    val reason: OptString = null
-) {
-    fun toModel(): RuleSuggestion? = packageName?.let { pkg -> RuleSuggestion(pkg, app ?: pkg, action ?: "quiet", cleared, opened, reason.orEmpty()) }
-}
-
-@Serializable
-internal data class OverviewWire(
-    val counts: OverviewCounts = OverviewCounts(),
-    val apps: LenientList<OverviewAppWire> = emptyList(),
-    val quietApps: LenientList<OverviewAppWire> = emptyList(),
-    val ruleSuggestions: LenientList<RuleSuggestionWire> = emptyList(),
-    val summariesRefreshing: Boolean = false
-) {
-    fun toModel() = NotificationsOverview(
-        counts, apps.mapNotNull { it.toModel() }, quietApps.mapNotNull { it.toModel() }, ruleSuggestions.mapNotNull { it.toModel() }, summariesRefreshing
     )
 }
 
