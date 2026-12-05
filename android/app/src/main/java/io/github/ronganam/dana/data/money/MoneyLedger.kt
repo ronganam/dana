@@ -41,7 +41,13 @@ data class TxnExtras(
     /** The user's marks: true / false / null (Dana decides). */
     val oneOff: Boolean?,
     val yearly: Boolean?,
-    val mealCycle: TxnMealCycle?
+    val mealCycle: TxnMealCycle?,
+    /** Why Dana would flag it (null when it doesn't stand out). */
+    val flag: TxnFlag? = null,
+    /** What else in Dana it may be ("Possibly matches the quote from the call with Gal"). */
+    val explanation: TxnExplanation? = null,
+    /** The user's answer that applies (the charge's own, else its merchant's). */
+    val choice: MoneyChoice? = null
 )
 
 /** A list item (or the detail, with [extras]). */
@@ -116,7 +122,10 @@ data class Txn(
                 yearly = o.bool("yearly"),
                 mealCycle = o.obj("meal_cycle")?.let { mc ->
                     TxnMealCycle(mc.str("start"), mc.str("end"), mc.arr("meals").objects().map { it.str("place") ?: "—" })
-                }
+                },
+                flag = TxnFlag.parse(o.obj("flag")),
+                explanation = TxnExplanation.parse(o.obj("explanation")),
+                choice = MoneyChoice.parse(o.obj("choice"))
             )
         )
 

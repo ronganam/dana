@@ -36,6 +36,14 @@ internal fun CashflowView(d: Dash) {
     InAndOut(d)
     Spacer(Modifier.height(30.dp))
     DashSections(d.twoCols, listOf(0 to { BankBalance(d) }, 1 to { FixedCosts(d) }))
+    Spacer(Modifier.height(30.dp))
+    DashSections(d.twoCols, listOf(
+        0 to { TrackedMoneySection(d) },
+        1 to {
+            YourChoicesSection(d)
+            MoneyAlertsSection(d)
+        }
+    ))
 }
 
 @Composable

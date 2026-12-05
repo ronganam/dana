@@ -9,6 +9,7 @@ import io.github.ronganam.dana.data.models.OverviewApp
 import io.github.ronganam.dana.data.notifications.NotificationSettings
 import io.github.ronganam.dana.data.notifications.PhoneNotificationActions
 import io.github.ronganam.dana.ui.screens.notifications.AppDetail
+import io.github.ronganam.dana.ui.screens.notifications.ChoicesPage
 import io.github.ronganam.dana.ui.screens.notifications.NoAppPicked
 import io.github.ronganam.dana.ui.screens.notifications.NotificationsActions
 import io.github.ronganam.dana.ui.screens.notifications.NotificationsListPane
@@ -37,9 +38,17 @@ fun rememberNotificationsDestination(viewModel: MainViewModel): Destination {
     val failed by oc.failed.collectAsState()
     val access by oc.accessGranted.collectAsState()
     val appItems by oc.appItems.collectAsState()
+    val choices by oc.choices.collectAsState()
     val pick by shell.notifApp.collectAsState()
+    val choicesOpen by shell.notifChoicesOpen.collectAsState()
     val quietOpen by shell.quietAppsOpen.collectAsState()
+    val addons by viewModel.addons.collectAsState()
+    val loopCounts by viewModel.loopsController.counts.collectAsState()
     val wide = LocalShellLayout.current != ShellLayout.STACKED
+
+    LaunchedEffect(addons) {
+        if ("phone" in addons) viewModel.loopsController.fetch()
+    }
 
     // Fresh while on screen: sync + fetch on resume and every 20 s.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -62,8 +71,9 @@ fun rememberNotificationsDestination(viewModel: MainViewModel): Destination {
     if (live != null && live != lastSeen) lastSeen = live
     val shown = live ?: lastSeen?.takeIf { it.packageName == pick?.id }?.copy(count = 0, needsYou = 0, noise = 0)
 
-    // Unfolded: keep an app on the stage (the first one) unless the owner picked one.
-    LaunchedEffect(wide, overview, pick) {
+    // Unfolded: keep an app on the stage (the first one) unless the owner picked one or opened Your choices.
+    LaunchedEffect(wide, overview, pick, choicesOpen) {
+        if (choicesOpen) return@LaunchedEffect
         val o = overview ?: return@LaunchedEffect
         val cur = pick
         val first = o.apps.firstOrNull()?.packageName
@@ -75,10 +85,18 @@ fun rememberNotificationsDestination(viewModel: MainViewModel): Destination {
     LaunchedEffect(pick?.id, live?.count, live?.needsYou) {
         pick?.id?.let { oc.fetchApp(it) }
     }
+    LaunchedEffect(choicesOpen) {
+        if (choicesOpen) oc.fetchChoices()
+    }
 
-    val actions = remember(viewModel) {
+    val actions = remember(viewModel, addons) {
         NotificationsActions(
-            refresh = { oc.syncAndFetch(); shell.notifApp.value?.id?.let(oc::fetchApp) },
+            refresh = {
+                oc.syncAndFetch()
+                shell.notifApp.value?.id?.let(oc::fetchApp)
+                if (shell.notifChoicesOpen.value) oc.fetchChoices()
+                if ("phone" in addons) viewModel.loopsController.fetch()
+            },
             openApp = { a -> shell.selectNotifApp(a.packageName) },
             clearNoise = { oc.clearNoise() },
             clearApp = { a -> oc.clearApp(a) },
@@ -102,26 +120,35 @@ fun rememberNotificationsDestination(viewModel: MainViewModel): Destination {
                 val err = PhoneNotificationActions.press(context, n.key, title)
                 if (err == null) oc.syncAndFetch() else oc.notice(err)
             },
-            allowAccess = { NotificationSettings.openAccessSettings(context) }
+            allowAccess = { NotificationSettings.openAccessSettings(context) },
+            openChoices = { shell.selectNotifChoices(true) },
+            openLoops = if ("phone" in addons) ({ shell.openRoute("loops") }) else null,
+            letThrough = { q -> oc.letThrough(q) },
+            setAlertKind = { a, state -> oc.setAlertKind(a, state) }
         )
     }
 
     val userPicked = pick != null && pick?.auto == false
     return Destination(
         place = Place.INBOX,
-        picked = userPicked && shown != null,
-        onBack = { shell.selectNotifApp(null) },
+        picked = choicesOpen || (userPicked && shown != null),
+        onBack = { shell.clearPick(Place.INBOX) },
         list = {
             NotificationsListPane(
                 overview, pick?.id, wide, loading, failed, access, quietOpen, actions,
-                headerAsk = if (!wide) ({ HeaderAsk(viewModel, conversation = true) }) else null
+                headerAsk = if (!wide) ({ HeaderAsk(viewModel, conversation = true) }) else null,
+                loops = if ("phone" in addons) loopCounts else null,
+                choicesOpen = choicesOpen
             )
         },
         askSlot = false,
         stage = {
             val app = shown
-            if (app != null) AppDetail(app, appItems[app.packageName], onBack = if (wide) null else ({ shell.selectNotifApp(null) }), actions)
-            else NoAppPicked(allClear = overview?.apps?.isEmpty() == true)
+            when {
+                choicesOpen -> ChoicesPage(choices, onBack = if (wide) null else ({ shell.clearPick(Place.INBOX) }), actions)
+                app != null -> AppDetail(app, appItems[app.packageName], onBack = if (wide) null else ({ shell.selectNotifApp(null) }), actions)
+                else -> NoAppPicked(allClear = overview?.apps?.isEmpty() == true)
+            }
         }
     )
 }

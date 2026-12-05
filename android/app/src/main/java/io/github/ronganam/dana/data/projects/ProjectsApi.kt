@@ -6,7 +6,9 @@ import io.github.ronganam.dana.data.network.ApiService
 import io.github.ronganam.dana.data.network.HttpClients
 import io.github.ronganam.dana.data.network.HttpResult
 import io.github.ronganam.dana.data.network.Me
+import io.github.ronganam.dana.data.network.LenientList
 import io.github.ronganam.dana.data.network.OptString
+import io.github.ronganam.dana.data.network.TextList
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
@@ -37,6 +39,80 @@ private data class EntryAnswer(val entry: JsonObject? = null)
 
 @Serializable
 private data class FileAnswer(val file: JsonObject? = null)
+
+@Serializable
+private data class KeeperCallWire(
+    val id: String = "",
+    val at: OptString = null,
+    val contact: OptString = null,
+    val personId: OptString = null,
+    val title: OptString = null,
+    val summary: OptString = null,
+    val amounts: TextList = emptyList()
+) {
+    fun toModel() = KeeperCall(id, at, contact.orEmpty(), personId, title.orEmpty(), summary.orEmpty(), amounts)
+}
+
+@Serializable
+private data class KeeperPersonWire(val name: OptString = null, val personId: OptString = null, val calls: Int = 0, val lastCallAt: OptString = null) {
+    fun toModel(): KeeperPerson? = name?.let { KeeperPerson(it, personId, calls, lastCallAt) }
+}
+
+@Serializable
+private data class KeeperBudgetWire(
+    val budget: Double? = null,
+    val committed: Double = 0.0,
+    val paid: Double = 0.0,
+    val remaining: Double? = null,
+    val leftToPay: Double = 0.0,
+    val currency: OptString = null
+) {
+    fun toModel() = KeeperBudget(budget, committed, paid, remaining, leftToPay, currency)
+}
+
+@Serializable
+private data class KeeperPaymentWire(val transactionId: OptString = null, val merchant: OptString = null, val amount: Double = 0.0, val date: OptString = null) {
+    fun toModel() = KeeperPayment(transactionId, merchant.orEmpty(), amount, date)
+}
+
+@Serializable
+private data class KeeperProposalWire(
+    val id: String = "",
+    val title: OptString = null,
+    val change: String = "",
+    val entryId: OptString = null,
+    val entryTitle: OptString = null,
+    val sectionTitle: OptString = null,
+    val field: OptString = null,
+    val evidence: OptString = null,
+    val callId: OptString = null,
+    val description: OptString = null,
+    val actionLabel: OptString = null
+) {
+    fun toModel(): KeeperProposal? = id.takeIf { it.isNotBlank() }?.let {
+        KeeperProposal(
+            id, title ?: entryTitle.orEmpty(), change, entryId, entryTitle.orEmpty(), sectionTitle.orEmpty(), field,
+            evidence.orEmpty(), callId, description.orEmpty(), actionLabel ?: "Apply"
+        )
+    }
+}
+
+@Serializable
+private data class KeeperWire(
+    val calls: LenientList<KeeperCallWire> = emptyList(),
+    val people: LenientList<KeeperPersonWire> = emptyList(),
+    val budget: KeeperBudgetWire? = null,
+    val proposals: LenientList<KeeperProposalWire> = emptyList(),
+    val payments: LenientList<KeeperPaymentWire> = emptyList()
+) {
+    fun toModel() = ProjectKeeper(
+        calls.filter { it.id.isNotBlank() }.map { it.toModel() }, people.mapNotNull { it.toModel() }, budget?.toModel(),
+        proposals.mapNotNull { it.toModel() }, payments.map { it.toModel() }
+    )
+}
+
+@Serializable
+private data class CompiledWire(val calls: Int = 0, val new: Int = 0, val proposals: LenientList<KeeperProposalWire> = emptyList())
 
 /**
  * The `/api/projects*`, `/api/sections*`, `/api/entries*` routes (server
@@ -69,6 +145,15 @@ class ProjectsApi(private val context: Context, private val api: () -> ApiServic
     suspend fun deleteEntry(id: String) { raw("DELETE", "/api/entries/${enc(id)}") }
 
     suspend fun deleteFile(file: EntryFile) { raw("DELETE", file.url) }
+
+    /** "From calls": the viewer's calls, people, payments, budget and pending proposals of the project. */
+    suspend fun keeper(projectId: String): ProjectKeeper = keeperOf(raw("GET", "/api/projects/${enc(projectId)}/keeper"))
+
+    /** "Read the calls again": proposals from every call of the project (none made twice). */
+    suspend fun compile(projectId: String): KeeperCompiled {
+        val w = decode(CompiledWire.serializer(), raw("POST", "/api/projects/${enc(projectId)}/compile"))
+        return KeeperCompiled(w.calls, w.new, w.proposals.mapNotNull { it.toModel() })
+    }
 
     /**
      * `POST /api/entries/{id}/files`: multipart `file` (streamed from [open], [size] bytes or -1)
@@ -132,5 +217,10 @@ class ProjectsApi(private val context: Context, private val api: () -> ApiServic
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
-    companion object { const val ADDON = "knowledge" }
+    companion object {
+        const val ADDON = "knowledge"
+
+        /** A `GET /api/projects/{id}/keeper` answer (also the fixture's `keeper`). */
+        fun keeperOf(text: String): ProjectKeeper = ApiJson.decodeFromString(KeeperWire.serializer(), text.ifBlank { "{}" }).toModel()
+    }
 }

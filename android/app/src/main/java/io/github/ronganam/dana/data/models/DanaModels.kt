@@ -57,6 +57,28 @@ data class PersonTask(val id: String = "", val title: String = "", val dueDate: 
 data class PersonDetail(
     val person: Person, val timeline: List<PersonEvent>, val tasks: List<PersonTask>,
     val suggestions: List<PersonTask>, val briefStale: Boolean,
+    /** "From your calls": what Dana read in their calls, every status (pending, accepted, dismissed). */
+    val proposals: List<PersonProposal> = emptyList(),
+)
+
+/**
+ * Something Dana read in a person's calls and proposes to save on them
+ * (server docs/people.md → Proposals): [field] relation | name | notes |
+ * birthday | email, [value] as proposed, [acceptedValue] what was saved
+ * (the user's edit), [status] pending | accepted | dismissed, [sources] call ids.
+ */
+data class PersonProposal(
+    val id: String,
+    val personId: String,
+    val personName: String,
+    val field: String,
+    val value: String,
+    val acceptedValue: String?,
+    val reason: String,
+    val sources: List<String>,
+    val status: String,
+    val createdAt: String?,
+    val resolvedAt: String?,
 )
 
 /** The card's last call (`last_call`). */
