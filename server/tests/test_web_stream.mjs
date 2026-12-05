@@ -240,6 +240,24 @@ check("ctx: tracks run id and last seq",
         JSON.stringify(s.chatMessages));
 }
 
+// ── Ignored speech: the spoken message is marked with its stored seq, nothing else drawn ──
+{
+    const s = makeSandbox();
+    const c = s.newRunContext();
+    s.startThinking(c, "Thinking…");
+    feed(s, c, [
+        { type: "run_start", run_id: "r5", seq: 1 },
+        { type: "transcription", run_id: "r5", seq: 2, text: "and then she left the keys" },
+        { type: "ignored", run_id: "r5", seq: 3, text: "and then she left the keys", message_seq: 41, reason: "a conversation" },
+        { type: "run_end", run_id: "r5", seq: 4, status: "idle" },
+    ]);
+    const users = s.chatMessages.filter((m) => m.role === "user");
+    check("ignored: the transcript is kept, marked ignored with its thread seq; no reply, nothing thinking",
+        users.length === 1 && users[0].ignored === true && users[0].seq === 41 &&
+        s.chatMessages.every((m) => !m.isThinking) && s.chatMessages.length === 1,
+        JSON.stringify(s.chatMessages));
+}
+
 // ── Parser edge cases ────────────────────────────────────────────────────
 {
     const s = makeSandbox();

@@ -1300,6 +1300,33 @@ button.now-day-item:focus-visible { box-shadow: var(--focus-ring); }
   margin-top: 2px;
   text-align: right;
 }
+/* A spoken message Dana ignored as not meant for her: muted, with one action under it. */
+.chat-bubble.user.ignored {
+  background: transparent;
+  color: var(--mute);
+  border: 1px dashed var(--hairline-strong);
+}
+.chat-ignored-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--mute);
+  margin-top: 4px;
+}
+.chat-ignored-run {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: var(--accent, var(--ink));
+  text-decoration: underline;
+  cursor: pointer;
+}
+.chat-ignored-run:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 .chat-load-earlier {
   align-self: center;
   font-size: 12px;

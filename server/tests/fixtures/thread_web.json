@@ -1,0 +1,51 @@
+{
+  "ignored_event": {
+    "type": "ignored",
+    "text": "and the weather tomorrow in the north",
+    "message_seq": 5,
+    "reason": "sounds like a conversation",
+    "ts": 0
+  },
+  "state_messages": [
+    {
+      "id": "msg_user_1",
+      "sender": "You",
+      "message": "turn on the hall light",
+      "isUser": true,
+      "toolCall": null,
+      "images": [],
+      "ts": 0,
+      "device": "phone",
+      "seq": 1,
+      "input": "typed",
+      "surface": "app"
+    },
+    {
+      "id": "msg_user_3",
+      "sender": "You",
+      "message": "text Gal hi",
+      "isUser": true,
+      "toolCall": null,
+      "images": [],
+      "ts": 0,
+      "device": "",
+      "seq": 3,
+      "input": "typed",
+      "surface": "app"
+    },
+    {
+      "id": "msg_user_5",
+      "sender": "You",
+      "message": "and the weather tomorrow in the north",
+      "isUser": true,
+      "toolCall": null,
+      "images": [],
+      "ts": 0,
+      "device": "phone",
+      "seq": 5,
+      "input": "spoken",
+      "surface": "overlay",
+      "ignored": true
+    }
+  ]
+}

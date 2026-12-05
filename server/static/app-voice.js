@@ -148,7 +148,7 @@ async function sendVoiceBlob(blob) {
     const fd = new FormData();
     fd.append("audio", blob, "voice.webm");
     await runAssistantStream(
-        `/api/assistant/voice?${new URLSearchParams(Object.assign({ session_id: currentSessionId, device: "web" }, selectedLlm ? { model: selectedLlm } : {}))}`,
+        `/api/assistant/voice?${new URLSearchParams(Object.assign({ session_id: currentSessionId, device: "web", surface: "web" }, selectedLlm ? { model: selectedLlm } : {}))}`,
         { method: "POST", body: fd },
         ctx
     );

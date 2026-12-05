@@ -14,6 +14,18 @@
   {
     "type": "function",
     "function": {
+      "name": "whats_up",
+      "description": "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery). Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
       "name": "request_user_selection",
       "description": "Ask the user to pick one or more options from a list; their pick comes back to you as the answer.",
       "parameters": {

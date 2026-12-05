@@ -145,7 +145,7 @@ def dana(t, tools=()):
 
 def test_empty_and_store():
     check("empty table → prompt_section() is ''", about_prompt.section(OWNER) == "")
-    check("agent.about_section(OWNER) is '' when empty", agent.about_section(OWNER) == "")
+    check("no About block in the agent's system prompt when empty", "ABOUT ROBIN" not in agent.system_prompt(OWNER, ""))
 
     f, created = about_facts.add_fact(OWNER, "Gal is Robin's brother", "people", source_kind="told")
     check("add_fact creates", created and f["section"] == "people" and f["source"] == "you told Dana")
@@ -196,7 +196,7 @@ def test_prompt_section():
           "instead of asking or looking them up" in p and "Never mention" in p)
     check("populated: facts grouped under section labels",
           "People:\n- אמא calls most evenings" in p and "Home:\n- 'The gate' means the front gate" in p, p)
-    check("agent.about_section(OWNER) returns the cached block", agent.about_section(OWNER) == p)
+    check("the agent's system prompt carries the cached block", p.strip() in agent.system_prompt(OWNER, ""))
 
     f, _ = about_facts.add_fact(OWNER, "Pepper is the dog", "home")
     check("refreshed after add", "Pepper is the dog" in about_prompt.section(OWNER))
@@ -225,7 +225,7 @@ def test_prompt_section():
         conn.commit()
     try:
         about_facts.refresh_prompt(OWNER)
-        ok = isinstance(about_prompt.section(OWNER), str) and isinstance(agent.about_section(OWNER), str)
+        ok = isinstance(about_prompt.section(OWNER), str) and isinstance(agent.system_prompt(OWNER, ""), str)
         check("missing table: prompt_section() never raises", ok)
         about_prompt.clear()
         check("missing table + no cache → ''", about_prompt.section(OWNER) == "")

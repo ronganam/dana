@@ -159,7 +159,8 @@ def prompt_section(user: Optional[User], name: str) -> str:
     """Addon ``name``'s section of the agent's system prompt for ``user``
     (``Addon(prompt_section=)``): "" without a user, when the addon is
     unknown, has no section or is not connected for them, and when the
-    section fails (logged). The caller decides where each addon's section goes."""
+    section fails (logged). The agent takes every addon's at once through
+    :func:`prompt_sections`."""
     if user is None:
         return ""
     try:
@@ -174,6 +175,22 @@ def prompt_section(user: Optional[User], name: str) -> str:
         logger.exception(f"prompt section of {name} failed for user {user.id}; continuing without it")
         return ""
     return text if isinstance(text, str) else ""
+
+
+def prompt_sections(user: Optional[User]) -> List[str]:
+    """Every section of the agent's system prompt for ``user``: the
+    ``prompt_section`` of each addon active for them (official or installed),
+    in the fixed addon order so the prompt's prefix stays the same from turn to
+    turn (cacheable); each stripped, empty ones and failing ones (logged) left
+    out. Empty without a user."""
+    if user is None:
+        return []
+    out = []
+    for name in active_addons(user):
+        text = prompt_section(user, name).strip()
+        if text:
+            out.append(text)
+    return out
 
 
 def prompt_parts(user: Optional[User], slot: str) -> List[str]:

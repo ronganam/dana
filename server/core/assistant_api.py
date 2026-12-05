@@ -8,6 +8,14 @@ core/runs.py).
   ``POST /api/assistant/voice`` (multipart) → SSE
 - ``GET /api/assistant/voice_stream`` (WebSocket), ``GET /api/assistant/realtime`` (WebSocket, core/realtime.py)
 - ``POST /api/assistant/approve {session_id, action, selection?}`` → SSE (``cancel`` → JSON)
+- ``POST /api/assistant/run_anyway {session_id: "main", seq, model?}`` → SSE: a spoken message
+  Dana ignored as not meant for her (core/speech.py), answered after all
+
+Every message carries how it was said and where: ``input`` (``spoken`` | ``typed``; the voice
+routes are always ``spoken``) and ``surface`` (app, overlay, call_card, widget, watch, tv, tablet,
+web, desktop, raycast, telegram, car: core/thread.py ``SURFACES``), in the JSON body, the form or
+the query string; both are stored on the thread message and file the run's usage
+(docs/agent-actions.md, "Input and surface").
 - ``GET /api/images/{filename}`` — an image saved for the caller
 """
 
@@ -30,6 +38,7 @@ from core.session_runner import (
     cancel_agent_task,
     normalize_screen,
     start_agent_task,
+    start_ignored_message,
     start_resume_selection_task,
     start_resume_task,
 )
@@ -122,10 +131,13 @@ async def assistant_models_api(request: web.Request) -> web.Response:
 
 
 async def assistant_message_api(request: web.Request) -> web.StreamResponse:
-    """POST /api/assistant/message {session_id, message, model?, images?, device?, screen?, device_screen?} → SSE
+    """POST /api/assistant/message {session_id, message, model?, images?, device?, input?, surface?, confirmed?,
+    screen?, device_screen?} → SSE
 
-    ``session_id: "main"`` is the shared thread; ``device`` (phone|watch|tablet|tv|mac|desktop|web)
-    is stored with the message there; ``screen: {kind, id}`` is the item on screen
+    ``session_id: "main"`` is the shared thread; ``device`` (phone|watch|tablet|tv|mac|desktop|web),
+    ``input`` (spoken: transcribed on the device | typed) and ``surface`` are stored with the
+    message there; a spoken message is checked to be meant for Dana first, unless
+    ``confirmed: true`` (the user said to run it); ``screen: {kind, id}`` is the item on screen
     (this turn only); ``device_screen: {app, package, title, url, text}`` is the
     phone screen the user shared with this message (this turn only, untrusted).
     See docs/agent-actions.md.
@@ -147,7 +159,9 @@ async def assistant_message_api(request: web.Request) -> web.StreamResponse:
             run = start_agent_task(user, session_id, message, is_voice=False,
                                    images=images or None, model_id=model_id,
                                    device=data.get("device") or "", screen=_requested_screen(data),
-                                   device_screen=_requested_device_screen(data))
+                                   device_screen=_requested_device_screen(data),
+                                   input=str(data.get("input") or ""), surface=str(data.get("surface") or ""),
+                                   confirmed=data.get("confirmed") is True)
         except SessionBusyError as busy:
             return _busy_response(busy)
         return await relay_run(request, user, session_id, run)
@@ -157,7 +171,7 @@ async def assistant_message_api(request: web.Request) -> web.StreamResponse:
 
 
 async def assistant_voice_api(request: web.Request) -> web.StreamResponse:
-    """POST /api/assistant/voice?session_id=&model=&device=&screen_kind=&screen_id=&device_screen= (multipart) → SSE
+    """POST /api/assistant/voice?session_id=&model=&device=&surface=&screen_kind=&screen_id=&device_screen= (multipart) → SSE
 
     Multipart parts: ``audio`` (required), optional ``device_screen`` (JSON
     string, the shared phone screen; the query parameter of the same name
@@ -221,6 +235,7 @@ async def assistant_voice_api(request: web.Request) -> web.StreamResponse:
                 model_id=_requested_model_id(user, request.query.get("model")),
                 pre_events=[{"type": "transcription", "text": transcript}],
                 device=request.query.get("device") or "",
+                surface=request.query.get("surface") or "",
                 screen=_requested_screen(query=request.query),
                 device_screen=_requested_device_screen(form, query=request.query),
             )
@@ -233,7 +248,7 @@ async def assistant_voice_api(request: web.Request) -> web.StreamResponse:
 
 
 async def assistant_voice_stream_api(request: web.Request) -> web.StreamResponse:
-    """GET /api/assistant/voice_stream?session_id=&model=&device= (WebSocket)
+    """GET /api/assistant/voice_stream?session_id=&model=&device=&surface= (WebSocket)
 
     Client → server: binary 16-bit mono PCM frames, then a text
     ``{"event": "stop", "sample_rate": 16000, "screen"?: {kind, id},
@@ -258,6 +273,7 @@ async def assistant_voice_stream_api(request: web.Request) -> web.StreamResponse
     audio_buffer = bytearray()
     model_id = _requested_model_id(user, request.query.get("model"))
     device = request.query.get("device") or ""
+    surface = request.query.get("surface") or ""
     logger.info(f"WebSocket voice stream started for session {session_id}")
 
     async def send_state(transcription: Optional[str] = None):
@@ -319,7 +335,7 @@ async def assistant_voice_stream_api(request: web.Request) -> web.StreamResponse
                 run = start_agent_task(
                     user, session_id, transcript, is_voice=True, model_id=model_id,
                     pre_events=[{"type": "transcription", "text": transcript}],
-                    device=device,
+                    device=device, surface=surface,
                     # Per utterance: the stop frame may name what is on screen now.
                     screen=_requested_screen(data, query=request.query),
                     # Per utterance, stop frame only: the phone screen shared with it.
@@ -397,6 +413,35 @@ async def assistant_approve_api(request: web.Request) -> web.StreamResponse:
         return web.json_response({"error": str(e)}, status=500)
 
 
+async def assistant_run_anyway_api(request: web.Request) -> web.StreamResponse:
+    """POST /api/assistant/run_anyway {session_id: "main", seq, model?} → SSE
+
+    Answer the thread's spoken message ``seq`` that Dana ignored as not meant for her
+    (``ignored: true`` on it; the run's ``ignored`` event names it as ``message_seq``): it moves to the end
+    of the thread and runs like any message, without the speech check. 404 when the caller has no
+    such ignored message, 409 ``session_busy`` while a run is going.
+    """
+    request_user(request)
+    try:
+        data = await request.json()
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        return web.json_response({"error": "A JSON body {session_id, seq} is required"}, status=400)
+    session_id = data.get("session_id") or "main"
+    user = session_of(request, session_id)
+    seq = data.get("seq")
+    if user is None or not isinstance(seq, int) or isinstance(seq, bool):
+        return not_found()
+    try:
+        run = start_ignored_message(user, session_id, seq, _requested_model_id(user, data.get("model")))
+    except SessionBusyError as busy:
+        return _busy_response(busy)
+    if run is None:
+        return not_found()
+    return await relay_run(request, user, session_id, run)
+
+
 async def serve_image_api(request: web.Request) -> web.Response:
     """GET /api/images/{filename} — an image saved for the caller (else 404)."""
     path = get_image_path(request.match_info.get("filename", ""), request_user(request))
@@ -412,7 +457,8 @@ async def serve_image_api(request: web.Request) -> web.Response:
 async def assistant_message_with_image_api(request: web.Request) -> web.StreamResponse:
     """POST /api/assistant/message_with_image?session_id=&model=&device=&screen_kind=&screen_id= (multipart) → SSE
 
-    Form fields: ``message``, ``image`` (repeatable), optional ``screen`` (JSON ``{kind, id}``),
+    Form fields: ``message``, ``image`` (repeatable), optional ``device``, ``input``, ``surface``,
+    ``screen`` (JSON ``{kind, id}``),
     optional ``device_screen`` (JSON ``{app, package, title, url, text}``: the phone screen
     the user shared with this message; the screenshot goes in ``image``).
     """
@@ -432,7 +478,7 @@ async def assistant_message_with_image_api(request: web.Request) -> web.StreamRe
                 break
             if field.name == "message":
                 message = (await field.read()).decode().strip()
-            elif field.name in ("screen", "device"):
+            elif field.name in ("screen", "device", "input", "surface"):
                 form[field.name] = (await field.read()).decode().strip()
             elif field.name == "device_screen":
                 form[field.name] = await _read_text_part(field, DEVICE_SCREEN_FIELD_MAX_BYTES)
@@ -454,6 +500,8 @@ async def assistant_message_with_image_api(request: web.Request) -> web.StreamRe
             run = start_agent_task(user, session_id, message, is_voice=False, images=images or None,
                                    model_id=_requested_model_id(user, request.query.get("model")),
                                    device=form.get("device") or request.query.get("device") or "",
+                                   input=form.get("input") or request.query.get("input") or "",
+                                   surface=form.get("surface") or request.query.get("surface") or "",
                                    screen=_requested_screen(form, query=request.query),
                                    device_screen=_requested_device_screen(form))
         except SessionBusyError as busy:
@@ -473,4 +521,5 @@ def setup(app: web.Application) -> None:
     app.router.add_get("/api/assistant/voice_stream", assistant_voice_stream_api)
     app.router.add_get("/api/assistant/realtime", assistant_realtime_ws_api)
     app.router.add_post("/api/assistant/approve", assistant_approve_api)
+    app.router.add_post("/api/assistant/run_anyway", assistant_run_anyway_api)
     app.router.add_get("/api/images/{filename}", serve_image_api)

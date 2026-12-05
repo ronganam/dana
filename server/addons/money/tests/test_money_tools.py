@@ -352,7 +352,7 @@ def test_prompt() -> None:
           registry.prompt_section(ROBIN, "money") == "\n\n## Money accounts\n- Sample Bank ••••901 (bank account)\n"
                                                    "- Noa's card (card)\n- Sample Card 8763 (card)"
           and registry.prompt_section(BOB, "money") == "\n\n## Money accounts\n- Sample Card 1111 (card)"
-          and registry.prompt_section(CARL, "money") == "" and agent.money_section(CARL) == "")
+          and registry.prompt_section(CARL, "money") == "" and "Money accounts" not in agent.system_prompt(CARL, ""))
 
 
 # --- Now -----------------------------------------------------------------------------------------------

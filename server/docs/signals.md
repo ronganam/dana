@@ -106,6 +106,14 @@ The wake window (`core/wake_window.py`) is also in `GET /api/profile`, and set w
 {"start": "HH:MM", "end": "HH:MM"}}` (start before end, same day; else 400 `{"error": "invalid", "field":
 "wake_window"}`) or `null` (back to the learned one): `docs/people.md`, "Wake detection".
 
+**The day ends when the user sleeps.** After midnight, until the user's next real wake, it is still last
+evening's night (`core/wake_window.py` `still_up`): before their wake window starts, with no wake confirmed today
+(`wake_log`: unlock + screen, a sleep's end, the screen poll) and no sleep of at least `SLEPT_MIN_HOURS` (3) ending
+today (the phone's last `sleep` delivery). `core/clock.py` words it: `clock.late_night(user)`, `clock.tomorrow(user)`
+(today's date during such a night: the tasks addon resolves "tomorrow at 11" with it) and `clock.describe_now(user)`,
+whose line in the agent's and the realtime call's prompt then says "It is late night of <weekday>: the user has not
+slept yet, so "tonight" still means this night and "tomorrow" means <the date after waking>". Test: `test_late_night`.
+
 ## Weather from Open-Meteo
 
 The essentials addon (everyone has it) provides `weather` at rank 10: `GET https://api.open-meteo.com/v1/forecast`

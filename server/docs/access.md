@@ -234,8 +234,7 @@ registered.`), so a refusal never says whether someone else has it.
 | Approval resume (HTTP approve / deny, Telegram buttons, the rest of a suspended batch) | `core/session_runner.py` `resume_agent_background`, then `_run_loop` again | checked again at resume: an approve whose addon was disconnected since the card closes with the same refusal, the model finishes the turn, the pending state is gone |
 | Realtime voice | `core/realtime.py` `build_session_update_payload` (`registry.realtime_tool_schemas(user)`), the function-call branch; tools of an addon declared `realtime=False` (`gmail`) are left out the same way (`registry.in_realtime`) | not in the session's tools; a function call gets `{"error": "Tool 'x' is not registered.", "status": "failed"}` |
 | Learned phrases | `core/shortcuts.py` `learn` / `match`, `core/session_runner.py` `run_shortcut_background` | never learned; never matched, so the message goes to the model as if no phrase matched (whose different answer then clears the phrase, as any different outcome does) |
-| Chat: the system prompt's home map | `core/agent.py` `home_map_section(user)` → `registry.prompt_section(user, "homeassistant")` | no section (never another user's map) |
-| Chat: the system prompt's About section | `core/agent.py` `about_section(user)` → `registry.prompt_section(user, "about")` | no section (never another user's facts) |
+| Chat: the system prompt's addon sections (the home map, About facts, money accounts, an installed addon's) | `core/agent.py` `system_prompt(user, …)` → `registry.prompt_sections(user)` (each active addon's `prompt_section`) | no section (never another user's map, facts or accounts) |
 | Telegram `/memory` (command, buttons, typed input) | `core/telegram_bot.py` `handle_memory`, `handle_memory_callback`, `handle_message` | without `about`: "🧠 Memory isn't set up for you: the About you addon is not connected." |
 | Server code calling a tool function directly with `store.require(user, name)` (accepting a calendar suggestion over HTTP or Now, its undo) | `addons/phone/calls/actions.py` `accept_suggestion` (from `/api/suggestions/{id}/accept`, Now, the weekly review) | `store.NotConnected` → 403 `{"error": "not_connected", "addon": "<addon>"}` from one middleware (`core/auth.py` `addon_middleware`); handlers with a catch-all `except` re-raise it |
 | Endpoints about the whole server | `core/auth.py` `requires(capability)` | 403 `{"error": "forbidden", "needs": "<capability>"}` |
@@ -526,10 +525,11 @@ has a natural seam: `homeassistant/client.py` + `home_map.py`,
 - optional **prompt section**: `Addon(prompt_section=)`, a function of
   the `User` returning the addon's cached, per-turn part of the system prompt
   (never blocking; "" for nothing). The agent asks
-  `registry.prompt_section(user, name)` for the run's user, which answers ""
-  without a user, without the addon connected or when the section fails, and
-  places each addon's section itself (`homeassistant`: their home map, then
-  `about`: their facts, both before the date/time line).
+  `registry.prompt_sections(user)` for the run's user: the section of every
+  addon active for them, official or installed, in the fixed addon order
+  (stable from turn to turn, so the prefix stays cacheable), between the fixed
+  instructions and the date/time line; a section that fails is left out
+  (logged). `registry.prompt_section(user, name)` answers one addon's.
 - optional **check**: `Addon(check=)`, an async function of the
   `Connection` returning None when the service answers with these
   credentials, else a short reason without secrets ("Home Assistant refused
@@ -594,7 +594,7 @@ API (`core/addons/`):
 | `registry.tool_schemas(user)`, `registry.realtime_tool_schemas(user)`, `registry.tools_for(user)`, `registry.has_tool(user, name)` | |
 | `await registry.execute(user, name, args)` | the only way to run a tool by name |
 | `registry.needs_confirmation(name, args, untrusted=)`, `registry.is_write_tool(name)`, `registry.acts_outside(name)`, `registry.returns_untrusted(name)`, `registry.in_realtime(name)` | properties of the tool, the same for everyone (`returns_untrusted`: its result is text written by other people; `in_realtime`: its addon is offered in realtime voice) |
-| `registry.prompt_section(user, name)` → str | the addon's system-prompt section for the user ("" without the addon connected, without a section, or on failure) |
+| `registry.prompt_sections(user)` → list of str, `registry.prompt_section(user, name)` → str | every active addon's system-prompt section for the user, in the fixed addon order (what the agent sends), and one addon's ("" without the addon connected, without a section, or on failure) |
 | `registry.prompt_parts(user, slot)` → list of str | the parts of the user's connected addons for one slot of Dana's instructions |
 
 `Connection` = `user`, `addon`, `credentials` (decrypted), `settings` (defaults

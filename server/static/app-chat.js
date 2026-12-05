@@ -199,14 +199,15 @@ async function sendChatMessage() {
         const fd = new FormData();
         fd.append("message", text);
         fd.append("image", imageToSend);
-        const q = new URLSearchParams({ session_id: currentSessionId, device: "web" });
+        const q = new URLSearchParams({ session_id: currentSessionId, device: "web", input: "typed", surface: "web" });
         if (selectedLlm) q.set("model", selectedLlm);
         await runAssistantStream(`/api/assistant/message_with_image?${q}`, { method: "POST", body: fd }, ctx);
     } else {
         await runAssistantStream("/api/assistant/message", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ message: text, session_id: currentSessionId, device: "web", model: selectedLlm || undefined })
+            body: JSON.stringify({ message: text, session_id: currentSessionId, device: "web", input: "typed", surface: "web",
+                                   model: selectedLlm || undefined })
         }, ctx);
     }
 }
@@ -447,19 +448,63 @@ function renderChatMessage(msg) {
         bubble.dataset.msgId = msg.id;
         fillBubble(bubble, msg);
         row.appendChild(bubble);
-        if (msg.role === "user" && msg.device && msg.device !== "web" && currentSessionId === THREAD_ID) {
+        const fromDevice = msg.role === "user" && msg.device && msg.device !== "web" && currentSessionId === THREAD_ID;
+        if (fromDevice || (msg.role === "user" && msg.ignored)) {
             const wrap = document.createElement("div");
             wrap.style.cssText = "display:flex;flex-direction:column;align-items:flex-end;max-width:85%;";
             bubble.style.maxWidth = "100%";
             wrap.appendChild(bubble);
-            const tag = document.createElement("div");
-            tag.className = "chat-device-tag";
-            tag.textContent = "from " + msg.device;
-            wrap.appendChild(tag);
+            if (fromDevice) {
+                const tag = document.createElement("div");
+                tag.className = "chat-device-tag";
+                tag.textContent = "from " + msg.device;
+                wrap.appendChild(tag);
+            }
+            if (msg.ignored) wrap.appendChild(ignoredLine(msg));
             row.appendChild(wrap);
         }
         chatMessagesEl.appendChild(row);
     }
+}
+
+/** Under a spoken message Dana ignored as not meant for her: why, and its one action, "Run it anyway". */
+function ignoredLine(msg) {
+    const line = document.createElement("div");
+    line.className = "chat-ignored-line";
+    const why = document.createElement("span");
+    why.textContent = "Not run: it didn't sound meant for Dana";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "chat-ignored-run";
+    btn.textContent = "Run it anyway";
+    btn.disabled = !!assistantStreamAbort;
+    btn.addEventListener("click", () => runIgnoredMessage(msg));
+    line.append(why, btn);
+    return line;
+}
+
+/**
+ * "Run it anyway": the shared thread answers its stored message (it moves to the end); an ordinary chat
+ * sends the words again, confirmed, so the speech check is skipped.
+ */
+async function runIgnoredMessage(msg) {
+    if (assistantStreamAbort) return;
+    chatMessages = chatMessages.filter(m => m !== msg);
+    chatMessages.push({ id: "msg_" + Date.now(), role: "user", content: msg.content, input: "spoken",
+                        device: msg.device || "", timestamp: new Date().toISOString() });
+    const ctx = newRunContext();
+    startThinking(ctx, "Sending…");
+    flushRender();
+    const inThread = currentSessionId === THREAD_ID && typeof msg.seq === "number";
+    const body = inThread
+        ? { session_id: currentSessionId, seq: msg.seq, model: selectedLlm || undefined }
+        : { session_id: currentSessionId, message: msg.content, device: "web", input: "spoken", surface: "web",
+            confirmed: true, model: selectedLlm || undefined };
+    await runAssistantStream(inThread ? "/api/assistant/run_anyway" : "/api/assistant/message", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+    }, ctx);
 }
 
 /** True when the user is reading the latest messages (not scrolled up). */
@@ -478,7 +523,7 @@ function renderMarkdown(text) {
 /** (Re)build one chat bubble's contents from its message. */
 function fillBubble(bubble, msg) {
     const role = msg.role === "user" ? "user" : "assistant";
-    bubble.className = `chat-bubble ${role}${msg.streaming ? " streaming" : ""}${msg.isError ? " error" : ""}${msg.isNote ? " note" : ""}`;
+    bubble.className = `chat-bubble ${role}${msg.streaming ? " streaming" : ""}${msg.isError ? " error" : ""}${msg.isNote ? " note" : ""}${msg.ignored ? " ignored" : ""}`;
     const text = msg.content || msg.reasoning || "";
     if (isRtlText(text)) bubble.setAttribute("dir", "rtl");
     else bubble.removeAttribute("dir");
@@ -737,6 +782,10 @@ function mapServerMessages(msgs) {
             content: item.message || item.content || "",
             imageUrl: (item.images && item.images.length > 0) ? item.images[0] : null,
             device: item.device || "",
+            input: item.input || "",
+            surface: item.surface || "",
+            ignored: !!item.ignored,
+            seq: typeof item.seq === "number" ? item.seq : null,
             timestamp: item.timestamp || new Date().toISOString()
         };
     });

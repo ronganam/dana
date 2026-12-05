@@ -63,24 +63,18 @@ def for_model(tool_name: str, result: str) -> str:
     return untrusted(f"what the {tool_name} tool returned", result)
 
 
-def home_map_section(user: Optional[User]) -> str:
-    """``user``'s Home Assistant home map as a system-prompt section: the
-    ``homeassistant`` addon's prompt section ("" without a user, without the
-    addon connected or while nothing is cached yet). Never waits on HA."""
-    return registry.prompt_section(user, "homeassistant")
-
-
-def about_section(user: Optional[User]) -> str:
-    """What Dana knows about ``user``, as a system-prompt section: the ``about``
-    addon's prompt section ("" without a user, without the addon connected or
-    with no facts). Cached text; never blocks or raises."""
-    return registry.prompt_section(user, "about")
-
-
-def money_section(user: Optional[User]) -> str:
-    """``user``'s bank accounts and cards as a system-prompt section: the ``money``
-    addon's prompt section ("" without a user, without the addon or without accounts)."""
-    return registry.prompt_section(user, "money")
+def system_prompt(user: Optional[User], base: str, extra_context: Optional[str] = None) -> str:
+    """The system message a run for ``user`` sends: ``base`` (the fixed instructions), then every
+    addon's prompt section (``Addon(prompt_section=)``, official or installed:
+    :func:`core.addons.registry.prompt_sections`, in the fixed addon order), then the per-turn
+    date and time (:func:`core.clock.describe_now`, which knows a late night the user has not
+    slept yet) and this turn's ``extra_context``. Stable parts first, so the prefix stays
+    cacheable across turns."""
+    text = base + "".join(f"\n\n{section}" for section in registry.prompt_sections(user))
+    text += f"\n\nActive Context:\n- Current Date and Time: {clock.describe_now(user)}"
+    if extra_context:
+        text += f"\n\n{extra_context}"
+    return text
 
 
 def _listing(items: List[str], conjunction: str) -> str:
@@ -305,13 +299,7 @@ class AgentOrchestrator:
         user = users.current()
         base = self.instructions_for(user)
         if base:
-            # Stable parts first, the per-turn date/time last, so the prefix
-            # stays cacheable across turns.
-            sys_inst = base + home_map_section(user) + about_section(user) + money_section(user)
-            sys_inst += f"\n\nActive Context:\n- Current Date and Time: {clock.describe_now()}"
-            if extra_context:
-                sys_inst += f"\n\n{extra_context}"
-            messages.append({"role": "system", "content": sys_inst})
+            messages.append({"role": "system", "content": system_prompt(user, base, extra_context)})
 
         messages.extend(history)
 

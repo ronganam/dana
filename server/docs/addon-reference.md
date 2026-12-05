@@ -60,7 +60,7 @@ Another module of the addon imports the manifest as `from addons.<name>.addon im
 | `on_connect` | function | `None` | Called with the user right after the addon is connected for them (e.g. `tasks` gives them the default task lists); a failure is logged and does not undo the connection. |
 | `on_credentials_change` | function | `None` | Called with the user right after `update` changed the stored credentials (another address or account: `whatsapp` learns its account again); a failure is logged and does not undo the change. |
 | `on_change` | function | `None` | Called with the user right after any connect, update or disconnect of the addon for them (`money`: delete the user's money data once it is disconnected); a failure is logged. |
-| `prompt_section` | function | `None` | The addon's section of the agent's system prompt for a user (`about`: their facts), asked on every turn through `prompt_section` only while the user has the addon connected. It must be cheap (cached), never block and return "" for nothing. |
+| `prompt_section` | function | `None` | The addon's section of the agent's system prompt for a user (`about`: their facts), asked on every turn through `prompt_sections` only while the user has the addon connected, and placed in the fixed addon order before the date/time line. It must be cheap (cached), never block and return "" for nothing. |
 | `test` | function | `None` | An async function of a stored connection making one cheap request: None when the connection works, else a short reason (never a secret). `POST /api/addons/{name}/test`. |
 | `options` | function | `None` | An async function of a stored connection returning values a client can offer for its settings, read from the user's own service. `GET /api/addons/{name}/options`. |
 | `change_requires` | str or None | `None` | A capability the user who *makes* a change needs to connect, update or disconnect the addon, for themselves or anyone (`cameras`: `manage_users`, so an admin decides who sees which cameras). Existing connections keep working for their user. |
@@ -361,7 +361,7 @@ def welcome(user: User) -> None:
 
 ### `prompt_section=`
 
-The addon's section of the agent's system prompt for a user (`about`: their facts), asked on every turn through `prompt_section` only while the user has the addon connected. It must be cheap (cached), never block and return "" for nothing.
+The addon's section of the agent's system prompt for a user (`about`: their facts), asked on every turn through `prompt_sections` only while the user has the addon connected, and placed in the fixed addon order before the date/time line. It must be cheap (cached), never block and return "" for nothing.
 
 From [`examples/addons/showcase/addon.py`](https://github.com/ronganam/dana/blob/master/examples/addons/showcase/addon.py):
 
