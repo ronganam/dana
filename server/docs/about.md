@@ -27,7 +27,7 @@ Table `about_facts` (the addon's `migrations/m0001_baseline.py`):
 
 ## Prompt section
 
-The `about` addon declares `Addon(prompt_section=prompt.section)`; `core/agent.py::about_section(user)` asks `core.addons.registry.prompt_section(user, "about")` on every turn for the run's user ("" without a user, without `about` connected, or when the section fails). The block is placed after the home map and before the date/time line (the agent decides where each addon's section goes; Home Assistant's home map will use the same hook):
+The `about` addon declares `Addon(prompt_section=prompt.section)`; the agent's system prompt (`core/agent.py::system_prompt`) takes every active addon's section on every turn through `core.addons.registry.prompt_sections(user)` (none without `about` connected, or when the section fails), in the fixed addon order, before the date/time line:
 
 ```
 --- ABOUT ROBIN (what you know) ---

@@ -37,6 +37,12 @@ so a client can attach at any time, replay what it missed and keep following:
     selection_required {prompt, options, multiple}
     iterations_exceeded{iteration, max_iterations, summary}
     cancelled          {}
+    ignored            {text, message_seq, reason}    a spoken message not meant for Dana
+                                                      (core/speech.py): nothing ran; the
+                                                      thread keeps it marked ignored
+                                                      (message_seq; null in an ordinary
+                                                      session) for "Run it anyway"
+                                                      (POST /api/assistant/run_anyway)
     run_end            {status}                       always last; session state is final
 
 The log lives in memory and is kept for ``RUN_RETENTION_SECONDS`` after the run

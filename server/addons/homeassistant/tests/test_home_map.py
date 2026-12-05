@@ -243,7 +243,7 @@ async def system_message(agent: AgentOrchestrator, **kwargs) -> str:
 async def test_agent_prompt() -> None:
     agent = AgentOrchestrator(model="gemini/server-default")
     import core.agent as agent_mod
-    agent_mod.clock.describe_now = lambda: "Saturday, 14 November 2026, 10:00"
+    agent_mod.clock.describe_now = lambda user=None: "Saturday, 14 November 2026, 10:00"
     instructions = agent.instructions_for(users.first_admin())
     baseline = (instructions
                 + "\n\nActive Context:\n- Current Date and Time: Saturday, 14 November 2026, 10:00")

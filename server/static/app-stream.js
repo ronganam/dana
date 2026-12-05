@@ -387,6 +387,19 @@ function applyAssistantEvent(ctx, ev) {
             pushAssistantText("Stopped.", { isNote: true });
             break;
 
+        case "ignored": {
+            // Speech Dana judged not meant for her: nothing ran; the message stays, marked, with "Run it anyway".
+            endThinking(ctx);
+            const said = [...chatMessages].reverse().find(m => m.role === "user");
+            if (said) {
+                said.ignored = true;
+                said.seq = typeof ev.message_seq === "number" ? ev.message_seq : null;
+                said.input = "spoken";
+                if (!said.content && ev.text) said.content = ev.text;
+            }
+            break;
+        }
+
         case "run_end":
             ctx.done = true;
             endThinking(ctx);

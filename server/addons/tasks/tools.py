@@ -57,8 +57,10 @@ def _parse_relative_time(text: str) -> Optional[str]:
 
     m = re.match(r'tomorrow(?:\s+at\s+|\s+)(\d{1,2}):(\d{2})(?::(\d{2}))?$', t)
     if m:
-        tomorrow = now + datetime.timedelta(days=1)
-        dt = tomorrow.replace(hour=int(m.group(1)), minute=int(m.group(2)), second=int(m.group(3) or 0), microsecond=0)
+        # "Tomorrow" is the day after the user wakes: today's date in a night they have not slept yet.
+        day = clock.tomorrow(users.current(), now)
+        dt = now.replace(year=day.year, month=day.month, day=day.day, hour=int(m.group(1)), minute=int(m.group(2)),
+                         second=int(m.group(3) or 0), microsecond=0)
         return dt.strftime("%Y-%m-%d %H:%M")
 
     m = re.match(r'today(?:\s+at\s+|\s+)(\d{1,2}):(\d{2})(?::(\d{2}))?$', t)

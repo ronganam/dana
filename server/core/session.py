@@ -64,23 +64,24 @@ def get_history(user_id: str, session_id: str) -> List[Dict[str, Any]]:
 
 
 def append_history(user_id: str, session_id: str, entries: List[Dict[str, Any]], device: str = "",
-                   prune: bool = True) -> None:
+                   prune: bool = True, input: str = "", surface: str = "") -> List[int]:
     """Store a turn's new messages. The thread keeps them (and their device /
-    time) in its own table and prunes only what the model sees; an ordinary
-    session (created if missing) is pruned to the history limits
-    (:func:`core.history.prune_history`) unless ``prune`` is False."""
+    time, a user message's ``input`` / ``surface``) in its own table and prunes
+    only what the model sees, and returns their ``seq``; an ordinary session
+    (created if missing) is pruned to the history limits
+    (:func:`core.history.prune_history`) unless ``prune`` is False, and returns []."""
     entries = [e for e in (entries or []) if isinstance(e, dict)]
     if not entries:
-        return
+        return []
     if _is_thread(session_id):
-        thread.append(user_id, entries, device=device, thread_id=session_id)
-        return
+        return thread.append(user_id, entries, device=device, thread_id=session_id, input=input, surface=surface)
     history = get_history(user_id, session_id) + entries
     if prune:
         history = prune_history(history)
     with get_db_connection() as conn:
         _upsert(conn, user_id, session_id, "history", json.dumps(history, default=str))
         conn.commit()
+    return []
 
 
 def clear_history(user_id: str, session_id: str) -> None:
@@ -349,6 +350,8 @@ def format_session_history(history: List[Dict[str, Any]],
         # plus when and from which device they were sent.
         idx = entry.get("seq", pos)
         meta = {k: entry[k] for k in ("ts", "device") if k in entry}
+        # How a user message was said and where; ignored: speech Dana judged not meant for her.
+        said = {k: entry[k] for k in ("seq", *thread.DISPLAY_KEYS) if k in entry}
         
         if role == "user":
             text, image_urls = _extract_text_and_images(content)
@@ -360,6 +363,7 @@ def format_session_history(history: List[Dict[str, Any]],
                 "toolCall": None,
                 "images": image_urls,
                 **meta,
+                **said,
             })
         elif role == "assistant":
             # 1. Add the text message from the assistant if it has content
