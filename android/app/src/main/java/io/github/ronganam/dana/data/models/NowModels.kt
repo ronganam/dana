@@ -117,6 +117,33 @@ data class QuietEntry(
     val ref: NowRef?
 )
 
+/**
+ * `GET /api/now/hidden`: the cards the owner took off Now (snoozed,
+ * scheduled, dismissed, ignored) and the kinds they see fewer of, newest
+ * first; each can be brought back.
+ */
+data class NowHidden(val items: List<HiddenCard>, val fewer: List<FewerKind>) {
+    val isEmpty: Boolean get() = items.isEmpty() && fewer.isEmpty()
+}
+
+/**
+ * A hidden card as it was when it went: [reason] `snooze` | `schedule` |
+ * `dismiss` | `ignore`; [until] when it comes back by itself (local ISO;
+ * null = hidden for good).
+ */
+data class HiddenCard(
+    val id: String,
+    val kind: String,
+    val title: String,
+    val source: String,
+    val reason: String,
+    val until: String?,
+    val hiddenAt: String?
+)
+
+/** "Fewer like this" on a kind: Now shows one card of it at a time until turned off. */
+data class FewerKind(val kind: String, val label: String, val since: String?)
+
 /** One cell of the server's day strip (`day.slots`): an hour ("19"), "home" or "wake". */
 data class DaySlotInfo(val key: String, val label: String, val items: List<DaySlotItem>)
 

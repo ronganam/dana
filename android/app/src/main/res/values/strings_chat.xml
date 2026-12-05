@@ -38,6 +38,8 @@
     <string name="chat_screen">Screen</string>
     <string name="chat_sending">Sending…</string>
     <string name="chat_not_sent">Message not sent</string>
+    <string name="chat_not_run">Not run</string>
+    <string name="chat_run_anyway_busy">Dana is still answering. Run it when she\'s done.</string>
     <string name="chat_set_server_first">%1$s: set the server URL in Settings first</string>
     <string name="chat_couldnt_approve">Couldn\'t approve</string>
     <string name="chat_couldnt_deny">Couldn\'t deny</string>

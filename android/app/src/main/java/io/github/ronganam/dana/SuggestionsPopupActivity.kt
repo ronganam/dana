@@ -185,7 +185,11 @@ class SuggestionsPopupViewModel(app: Application) : AndroidViewModel(app) {
 
     fun accept(s: CallSuggestion, overrides: SuggestionEdits = SuggestionEdits.None) = withBusy(s.id) {
         val r = api.calls.accept(s.id, overrides)
-        _toast.value = if (r.kind == "event") "Added to your calendar" else "Reminder created"
+        _toast.value = when (r.kind) {
+            "event" -> "Added to your calendar"
+            "task" -> "Reminder created"
+            else -> "Done"
+        }
     }
 
     fun dismiss(s: CallSuggestion) = withBusy(s.id) { api.calls.dismiss(s.id) }

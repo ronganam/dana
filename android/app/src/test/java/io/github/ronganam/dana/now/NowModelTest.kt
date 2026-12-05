@@ -1,5 +1,6 @@
 package io.github.ronganam.dana.now
 
+import io.github.ronganam.dana.data.models.CallSuggestion
 import io.github.ronganam.dana.data.models.NowBlock
 import io.github.ronganam.dana.data.models.NotificationsOverview
 import io.github.ronganam.dana.data.models.OverviewApp
@@ -12,6 +13,10 @@ import io.github.ronganam.dana.data.network.NowApi
 import io.github.ronganam.dana.data.network.OverviewWire
 import io.github.ronganam.dana.data.network.SearchWire
 import io.github.ronganam.dana.data.network.text
+import io.github.ronganam.dana.ui.components.acceptLabel
+import io.github.ronganam.dana.ui.components.kindLabel
+import io.github.ronganam.dana.ui.components.metaLine
+import io.github.ronganam.dana.ui.components.momentNote
 import io.github.ronganam.dana.ui.screens.common.isolatedParts
 import io.github.ronganam.dana.ui.screens.notifications.summaryPoint
 import io.github.ronganam.dana.ui.screens.now.ItemDraft
@@ -29,6 +34,9 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -417,6 +425,128 @@ class NowModelTest {
         assertNull(NowModel.appNameOf("Call · Avi · 18:02"))
         assertNull(NowModel.appNameOf("Reminder · 18:30"))
         assertNull(NowModel.appNameOf(""))
+    }
+
+    @Test
+    fun hiddenFixtureParsesAndFormatsLines() {
+        val raw = javaClass.classLoader!!.getResource("now_hidden_web.json")!!.readText()
+        val hidden = NowApi.parseHidden(raw)
+        assertFalse(hidden.isEmpty)
+        assertEquals(3, hidden.items.size)
+        assertEquals(1, hidden.fewer.size)
+        assertEquals("Water plant 2 for Robin Levi", hidden.items[0].title)
+        assertEquals("dismiss", hidden.items[0].reason)
+        assertEquals("snooze", hidden.items[1].reason)
+        assertEquals("A card you hid", hidden.items[2].title)
+        assertEquals("Nh cards", hidden.fewer[0].label)
+
+        val now = LocalDateTime.of(2026, 12, 5, 19, 0)
+        assertEquals("Plants · Dismissed", NowModel.hiddenLine(hidden.items[0], now))
+        assertEquals("Plants · Until 21:00", NowModel.hiddenLine(hidden.items[1], now))
+        assertEquals("Check · Ignored", NowModel.hiddenLine(hidden.items[2], now))
+        assertEquals("One at a time since Sat 18:05", NowModel.fewerLine(hidden.fewer[0], LocalDateTime.of(2026, 12, 6, 10, 0)))
+    }
+
+    @Test
+    fun loopsNowCardFixtureParsesChecksAndActions() {
+        val root = ApiJson.parseToJsonElement(
+            javaClass.classLoader!!.getResource("loops_web.json")!!.readText()
+        ).jsonObject
+        val loopsItem = NowApi.parse("""{"items":[${root["now_card"]!!}]}""").items.single()
+
+        assertEquals("loops:open", loopsItem.id)
+        assertEquals("loops", loopsItem.kind)
+        assertTrue(NowModel.opensLoops(loopsItem))
+        assertTrue(NowModel.canFewer(loopsItem))
+        assertEquals(Hue.EMBER, NowModel.hueOf(loopsItem))
+        assertEquals(NowVisual.Glyph(NowGlyph.LOOPS), NowModel.visual(loopsItem))
+        assertEquals("Mark done", loopsItem.primary?.label)
+        assertEquals("Tomorrow", NowModel.snoozeAction(loopsItem)?.label)
+
+        // Default checked proposals: none in `me`, both in `them`.
+        val defaults = NowModel.argsFor(loopsItem, loopsItem.primary!!, null, isPrimary = true)
+        assertEquals(emptyList<Any>(), (defaults["me"] as JsonArray).values())
+        assertEquals(
+            listOf<Any>("26b760a9-dbb9-483c-8947-7763ca43f9b2", "4526ab30-1bd7-4f02-ad82-9da05ae6cd81"),
+            (defaults["them"] as JsonArray).values()
+        )
+
+        // Checking the `me` loop sends both lists.
+        val draft = ItemDraft(checks = mapOf("me" to setOf(0)))
+        val withMe = NowModel.argsFor(loopsItem, loopsItem.primary!!, draft, isPrimary = true)
+        assertEquals(listOf<Any>("d74d96d9-8322-4fab-ba93-9f3c53366dff"), (withMe["me"] as JsonArray).values())
+    }
+
+    @Test
+    fun approvalPersonProposalAndMoneyChooseCards() {
+        val approval = NowApi.parse(
+            """{"items":[{"id":"approval:main","kind":"approval","source":"Approval","title":"Send WhatsApp to Gal",
+               "primary":{"action":"open","label":"Review","client":true},
+               "secondary":[
+                 {"action":"approve","label":"Approve","args":{"call_id":"c42"}},
+                 {"action":"deny","label":"Deny","args":{"call_id":"c42"}}
+               ],"ref":{"type":"thread","id":"main"}}]}"""
+        ).items.single()
+        assertFalse(NowModel.canFewer(approval))
+        assertEquals("c42", NowModel.argsFor(approval, approval.secondary[0], null, isPrimary = false).text("call_id"))
+        assertEquals("c42", NowModel.argsFor(approval, approval.secondary[1], null, isPrimary = false).text("call_id"))
+
+        val personProposal = NowApi.parse(
+            """{"items":[{"id":"person_proposal:2026-12-05","kind":"person_proposal","source":"People · from your calls",
+               "title":"Gal Bob: relation is family","why":"3 of 4 calls are about family",
+               "primary":{"action":"accept","label":"Save","args":{"proposal_id":"p1"}},
+               "secondary":[
+                 {"action":"dismiss","label":"Not right","args":{"proposal_id":"p1"}},
+                 {"action":"later","label":"Not today"}
+               ],"ref":{"type":"person","id":"per1"}}]}"""
+        ).items.single()
+        assertEquals(Hue.PLUM, NowModel.hueOf(personProposal))
+        assertEquals(NowVisual.Glyph(NowGlyph.PERSON), NowModel.visual(personProposal))
+        assertEquals("Not right", NowModel.dismissAction(personProposal)?.label)
+        assertEquals("p1", NowModel.argsFor(personProposal, personProposal.primary!!, null, isPrimary = true).text("proposal_id"))
+
+        val charge = NowApi.parse(
+            """{"items":[{"id":"money:t1","kind":"money","source":"Money · Shared card","title":"₪900 at Acme",
+               "primary":{"action":"choose","label":"It's expected"},
+               "secondary":[{"action":"open","label":"Ask Dana","client":true}],
+               "ref":{"type":"transaction","id":"t1"},
+               "blocks":[{"type":"choices","label":"This charge is","key":"choice","options":[
+                 {"label":"Expected","value":"expected","selected":true,"action_label":"It's expected","message":"Won't flag again"},
+                 {"label":"A one-off","value":"one_off","selected":false,"action_label":"Mark one-off","message":"Left out of typical spending"},
+                 {"label":"Not mine","value":"not_mine","selected":false,"action_label":"Not mine","message":"Kept to follow up"},
+                 {"label":"Don't flag Acme","value":"quiet","selected":false,"action_label":"Don't flag again","message":"Won't flag Acme"}
+               ]}]}]}"""
+        ).items.single()
+        assertEquals("It's expected", NowModel.primaryLabel(charge, null))
+        assertEquals("expected", NowModel.argsFor(charge, charge.primary!!, null, isPrimary = true).text("choice"))
+        val oneOff = ItemDraft(choices = mapOf("choice" to 1))
+        assertEquals("Mark one-off", NowModel.primaryLabel(charge, oneOff))
+        assertEquals("one_off", NowModel.argsFor(charge, charge.primary!!, oneOff, isPrimary = true).text("choice"))
+        val quiet = ItemDraft(choices = mapOf("choice" to 3))
+        assertEquals("Don't flag again", NowModel.primaryLabel(charge, quiet))
+        assertEquals("quiet", NowModel.argsFor(charge, charge.primary!!, quiet, isPrimary = true).text("choice"))
+    }
+
+    @Test
+    fun entryUpdateAndMomentSuggestionsFromProjectKeeperFixture() {
+        val root = ApiJson.parseToJsonElement(
+            javaClass.classLoader!!.getResource("project_keeper_web.json")!!.readText()
+        ).jsonObject
+        val proposal = root["keeper"]!!.jsonObject["proposals"]!!.jsonArray[0].jsonObject
+        val entryUpdate = CallSuggestion(id = "s1", callId = "k-c3", kind = "entry_update", status = "pending", payload = proposal, source = null)
+        assertTrue(entryUpdate.isAddonKind)
+        assertEquals("Project", entryUpdate.kindLabel())
+        assertEquals("Update the project", entryUpdate.actionLabel)
+        assertEquals("Update the project", entryUpdate.acceptLabel("Create"))
+
+        val dueTask = CallSuggestion(id = "s2", callId = "c1", kind = "task", status = "pending", payload = obj("""{"title":"Pay bill","moment":"due"}"""), source = null)
+        assertEquals("due", dueTask.moment)
+        assertEquals("On the due day", dueTask.momentNote())
+        assertTrue("On the due day" in dueTask.metaLine())
+
+        val habitTask = CallSuggestion(id = "s3", callId = "c1", kind = "task", status = "pending", payload = obj("""{"title":"Call dentist","moment":"habit"}"""), source = null)
+        assertEquals("Your usual moment", habitTask.momentNote())
+        assertTrue("Your usual moment" in habitTask.metaLine())
     }
 }
 

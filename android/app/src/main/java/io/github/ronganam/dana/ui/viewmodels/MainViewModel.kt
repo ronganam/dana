@@ -119,6 +119,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         when (kind) {
             "notification" -> { notificationOverviewController.fetch(); notificationsController.fetch() }
             "reminder" -> tasksController.fetchTasks()
+            // Approve / Deny on Now resumed a waiting run: the thread follows it.
+            "approval" -> chatController.resyncIfIdle()
+            "person_proposal" -> peopleController.fetch()
             else -> {
                 tasksController.fetchTasks()
                 callsController.fetchSuggestions()

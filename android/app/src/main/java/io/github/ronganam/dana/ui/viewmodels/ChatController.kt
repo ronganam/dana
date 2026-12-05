@@ -17,6 +17,8 @@ import io.github.ronganam.dana.data.models.PendingExtension
 import io.github.ronganam.dana.data.models.SelectionRequest
 import io.github.ronganam.dana.data.network.ApiException
 import io.github.ronganam.dana.data.network.ChatApi
+import io.github.ronganam.dana.data.network.MessageOrigin
+import io.github.ronganam.dana.data.network.Surface
 import io.github.ronganam.dana.data.network.Reachability
 import io.github.ronganam.dana.data.network.RunAction
 import io.github.ronganam.dana.data.network.RunEvent
@@ -165,6 +167,20 @@ class ChatController(
     /** Undo buttons of the latest run (and the outcome of pressed ones). */
     val undos: StateFlow<List<UndoItem>> = undoRow.items
 
+    /**
+     * Where this controller's messages are sent from (`surface`, server
+     * `docs/agent-actions.md`): the app's chat, the tablet or the TV by
+     * flavor; the power-button sheet sets [Surface.OVERLAY] (or
+     * [Surface.WIDGET] when Dana's own widget opened it).
+     */
+    @Volatile var surface: String = when (device) {
+        "tv" -> Surface.TV
+        "tablet" -> Surface.TABLET
+        else -> Surface.APP
+    }
+
+    private fun origin(spoken: Boolean) = MessageOrigin(if (spoken) MessageOrigin.SPOKEN else MessageOrigin.TYPED, surface)
+
     /** What is on screen while the owner asks (set by the main screen; null elsewhere). */
     @Volatile var screenProvider: () -> ScreenRef? = { null }
 
@@ -220,11 +236,15 @@ class ChatController(
     }
 
     /** Append a message (user messages get this device's time + name, for the thread's separators). */
-    private fun appendAndGetId(sender: String, message: String, isUser: Boolean, images: List<String> = emptyList()): String {
+    private fun appendAndGetId(
+        sender: String, message: String, isUser: Boolean, images: List<String> = emptyList(), spoken: Boolean = false
+    ): String {
+        val o = origin(spoken)
         val msg = ChatMessage(
             sender = sender, message = message, isUser = isUser, images = images,
             timestamp = if (isUser) System.currentTimeMillis() else null,
-            device = if (isUser && threadMode) device else ""
+            device = if (isUser && threadMode) device else "",
+            input = if (isUser) o.input else "", surface = if (isUser) o.surface else ""
         )
         transcript.append(msg)
         return msg.id
@@ -589,22 +609,36 @@ class ChatController(
      * server is known to be unreachable. The caller should then keep the user's
      * text in the input box.
      */
-    fun sendChatMessage(message: String): Boolean {
+    fun sendChatMessage(message: String): Boolean = sendText(message, spoken = false, bubbleId = null)
+
+    /**
+     * Send [message] (typed, or [spoken] words recognised on the phone that
+     * settle the live bubble [bubbleId]): with the sheet's screen when it is
+     * included, else with the picked or taken photo when there is one.
+     */
+    private fun sendText(message: String, spoken: Boolean, bubbleId: String?): Boolean {
         if (!ensureCanReachServer(R.string.chat_not_sent)) return false
 
         val outgoing = screenAttachments?.take()
         if (outgoing != null) {
-            sendWithScreen(message, outgoing, bubbleId = null)
+            sendWithScreen(message, outgoing, bubbleId, spoken)
             return true
         }
         val imageUri = composer.takeImage()
         newTurn()
-        val bubbleId = appendAndGetId(ChatTranscript.YOU, message, true, listOfNotNull(imageUri?.toString()))
+        val dev = deviceParam()
+        val o = origin(spoken)
+        val shownId = transcript.settleUser(
+            bubbleId,
+            ChatMessage(
+                sender = ChatTranscript.YOU, message = message, isUser = true, images = listOfNotNull(imageUri?.toString()),
+                timestamp = System.currentTimeMillis(), device = dev.orEmpty(), input = o.input, surface = o.surface
+            )
+        )
 
         val id = sessionId
         val screen = currentScreen()
-        val dev = deviceParam()
-        runAssistantStream(texts.get(R.string.chat_sending), sent = SentMessage(message, bubbleId, imageUri)) { onEvent ->
+        runAssistantStream(texts.get(R.string.chat_sending), sent = SentMessage(message, shownId, imageUri)) { onEvent ->
             val imageBytes = imageUri?.let { uri ->
                 // Reading a multi-MB image must not block the main dispatcher.
                 withContext(Dispatchers.IO) {
@@ -617,20 +651,21 @@ class ChatController(
                         android.webkit.MimeTypeMap.getFileExtensionFromUrl(imageUri.toString()).lowercase()
                     )
                     ?: "image/jpeg"
-                ctx.api.chat.sendWithImage(message, id, chatModels.forRequest(), imageBytes, mimeType, onEvent, dev, screen)
+                ctx.api.chat.sendWithImage(message, id, chatModels.forRequest(), imageBytes, mimeType, onEvent, dev, screen, origin = o)
             } else {
-                ctx.api.chat.send(message, id, chatModels.forRequest(), onEvent, dev, screen)
+                ctx.api.chat.send(message, id, chatModels.forRequest(), onEvent, dev, screen, origin = o)
             }
         }
         return true
     }
 
     /** The user bubble of a message sent with a screen ([outgoing]): its screenshot and app name. */
-    private fun screenBubble(message: String, outgoing: OutgoingScreen?): ChatMessage = ChatMessage(
+    private fun screenBubble(message: String, outgoing: OutgoingScreen?, spoken: Boolean): ChatMessage = ChatMessage(
         sender = ChatTranscript.YOU, message = message, isUser = true,
         images = listOfNotNull(outgoing?.jpeg?.let { screenBubbleImage(it) }),
         screen = outgoing?.label.orEmpty().ifBlank { texts.get(R.string.chat_screen) },
-        timestamp = System.currentTimeMillis(), device = deviceParam().orEmpty()
+        timestamp = System.currentTimeMillis(), device = deviceParam().orEmpty(),
+        input = origin(spoken).input, surface = surface
     )
 
     /**
@@ -640,55 +675,67 @@ class ChatController(
      * alone on the JSON path. [bubbleId]: the live-transcript bubble to settle
      * instead of adding one. A picked image waits for the next message.
      */
-    private fun sendWithScreen(message: String, outgoing: OutgoingScreen, bubbleId: String?) {
+    private fun sendWithScreen(message: String, outgoing: OutgoingScreen, bubbleId: String?, spoken: Boolean) {
         newTurn()
         val dev = deviceParam()
-        val shownId = transcript.settleUser(bubbleId, screenBubble(message, outgoing))
+        val shownId = transcript.settleUser(bubbleId, screenBubble(message, outgoing, spoken))
 
         val id = sessionId
         val screen = currentScreen()
+        val o = origin(spoken)
         runAssistantStream(texts.get(R.string.chat_sending), sent = SentMessage(message, shownId, screen = outgoing)) { onEvent ->
             val jpeg = outgoing.jpeg
             if (jpeg != null) {
-                ctx.api.chat.sendWithImage(message, id, chatModels.forRequest(), jpeg, "image/jpeg", onEvent, dev, screen, outgoing.screen)
+                ctx.api.chat.sendWithImage(message, id, chatModels.forRequest(), jpeg, "image/jpeg", onEvent, dev, screen, outgoing.screen, o)
             } else {
-                ctx.api.chat.send(message, id, chatModels.forRequest(), onEvent, dev, screen, outgoing.screen)
+                ctx.api.chat.send(message, id, chatModels.forRequest(), onEvent, dev, screen, outgoing.screen, o)
             }
         }
     }
 
     /**
      * Words recognised on the phone: settle the live bubble [bubbleId] into
-     * the user's message and ask Dana (with the sheet's screen when it is
-     * included). False when the server is known to be unreachable.
+     * the user's message and ask Dana ([sendText]: with the sheet's screen or
+     * the photo waiting in the ask bar). False when the server is unreachable.
      */
-    private fun sendSpoken(text: String, bubbleId: String?): Boolean {
-        if (!ensureCanReachServer(R.string.chat_not_sent)) return false
-        val outgoing = screenAttachments?.take()
-        if (outgoing != null) {
-            sendWithScreen(text, outgoing, bubbleId)
-            return true
-        }
-        newTurn()
-        val dev = deviceParam()
-        val settled = ChatMessage(sender = ChatTranscript.YOU, message = text, isUser = true, timestamp = System.currentTimeMillis(), device = dev.orEmpty())
-        val settledId = transcript.settleUser(bubbleId, settled)
+    private fun sendSpoken(text: String, bubbleId: String?): Boolean = sendText(text, spoken = true, bubbleId = bubbleId)
 
-        val id = sessionId
-        val screen = currentScreen()
-        runAssistantStream(texts.get(R.string.chat_sending), sent = SentMessage(text, settledId)) { onEvent ->
-            ctx.api.chat.send(text, id, chatModels.forRequest(), onEvent, dev, screen)
+    /**
+     * "Run it anyway" on spoken words the server judged not meant for Dana
+     * ([ChatMessage.ignored]): in the thread the stored message moves to the
+     * end and runs without the check (`run_anyway` with its `seq`); in an
+     * ordinary session the words go again with `confirmed`. Refused while a
+     * run is going.
+     */
+    fun runAnyway(msg: ChatMessage) {
+        if (!msg.ignored) return
+        if (_isStreaming.value) {
+            ctx.say(R.string.chat_run_anyway_busy)
+            return
         }
-        return true
+        if (!ensureCanReachServer(R.string.chat_not_run)) return
+        newTurn()
+        // The server moves it to the end of the thread: show it there, no longer muted.
+        transcript.remove(msg.id)
+        val moved = msg.copy(id = UUID.randomUUID().toString(), ignored = false, timestamp = System.currentTimeMillis())
+        transcript.append(moved)
+        val id = sessionId
+        val seq = msg.seq
+        val dev = deviceParam()
+        val o = MessageOrigin(msg.input.ifEmpty { MessageOrigin.SPOKEN }, msg.surface.ifEmpty { surface })
+        runAssistantStream(texts.get(R.string.chat_sending)) { onEvent ->
+            if (seq != null && inThreadNow()) ctx.api.chat.runAnyway(id, seq, chatModels.forRequest(), onEvent)
+            else ctx.api.chat.send(msg.message, id, chatModels.forRequest(), onEvent, dev, origin = o, confirmed = true)
+        }
     }
 
     /** The server transcribed an utterance from the voice socket: the user's bubble (with the screen sent with it). */
     private fun showUtterance(text: String) {
         val sentScreen = voice.takeSentScreen()
         if (sentScreen != null) {
-            transcript.appendSoon(screenBubble(text, sentScreen))
+            transcript.appendSoon(screenBubble(text, sentScreen, spoken = true))
         } else {
-            appendMessage(ChatTranscript.YOU, text, true)
+            appendAndGetId(ChatTranscript.YOU, text, true, spoken = true)
         }
     }
 
@@ -805,7 +852,7 @@ class ChatController(
         override fun device(): String = deviceParam().orEmpty()
         override fun sendSpoken(text: String, bubbleId: String?): Boolean = this@ChatController.sendSpoken(text, bubbleId)
         override fun voiceRequest(): Request =
-            ctx.api.chat.voiceRequest(serverUrl(), apiToken(), sessionId, chatModels.forRequest(), deviceParam())
+            ctx.api.chat.voiceRequest(serverUrl(), apiToken(), sessionId, chatModels.forRequest(), deviceParam(), surface)
 
         override fun startVoiceRun(screen: OutgoingScreen?): String {
             beginRun()

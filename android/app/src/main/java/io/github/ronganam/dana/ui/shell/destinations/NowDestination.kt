@@ -44,7 +44,7 @@ import io.github.ronganam.dana.ui.viewmodels.ThreadContext
  * own snooze (both server actions, so both answer with Undo).
  *
  * Client actions are done here: `open` (approval → its thread, notification →
- * its app, review → the review screen, else the row opens), `reply` (the
+ * its app, review → the review screen, Open loops → the Loops screen, else the row opens), `reply` (the
  * reply box in the open row), "Ask Dana about this" (a context chat).
  */
 @Composable
@@ -60,6 +60,7 @@ fun rememberNowDestination(viewModel: MainViewModel): Destination {
     val failed by nc.failed.collectAsState()
     val updatedAt by nc.updatedAt.collectAsState()
     val liveList by nc.live.collectAsState()
+    val hiddenCards by nc.hiddenCards.collectAsState()
     val quietOpen by shell.quietOpen.collectAsState()
     val tasks by viewModel.tasksController.tasks.collectAsState()
     val now by rememberNow()
@@ -102,6 +103,8 @@ fun rememberNowDestination(viewModel: MainViewModel): Destination {
                 nc.notice("Couldn't open ${n.app ?: "it"}")
             }
             item.kind == "review" -> viewModel.openReview()
+            // "All loops": the Loops screen.
+            NowModel.opensLoops(item) -> shell.openRoute("loops")
             // An unusual charge: "Ask Dana" about that transaction.
             item.ref?.type == "transaction" -> askAbout(viewModel, item)
             else -> shell.selectNow(item.id)
@@ -122,7 +125,8 @@ fun rememberNowDestination(viewModel: MainViewModel): Destination {
             },
             choice = { item, key, i -> nc.pickChoice(item.id, key, i) },
             check = { item, key, i -> nc.toggleCheck(item, key, i) },
-            schedule = { item, slot -> schedule(viewModel, item, slot) }
+            schedule = { item, slot -> schedule(viewModel, item, slot) },
+            fewer = { item -> nc.fewer(item.kind, true) }
         )
     }
     val liveHandlers = remember(viewModel) {
@@ -145,7 +149,8 @@ fun rememberNowDestination(viewModel: MainViewModel): Destination {
         quietOpen = quietOpen,
         now = now,
         updatedAt = updatedAt,
-        done = done
+        done = done,
+        hidden = hiddenCards
     )
     val listActions = remember(viewModel) {
         NowListActions(
@@ -153,7 +158,9 @@ fun rememberNowDestination(viewModel: MainViewModel): Destination {
             toggleQuiet = { shell.toggleQuiet() },
             quietAct = { q -> q.primary?.let { nc.actQuiet(q, it) } },
             openDay = { e -> e.taskId?.let { shell.openReminder(it) } },
-            openDone = { d -> shell.openReminder(d.taskId) }
+            openDone = { d -> shell.openReminder(d.taskId) },
+            restoreHidden = { h -> nc.restoreHidden(h) },
+            showAllOf = { f -> nc.fewer(f.kind, false) }
         )
     }
 
@@ -202,7 +209,7 @@ private fun schedule(viewModel: MainViewModel, item: NowItem, slot: DaySlot) {
 }
 
 /** A live row tapped: its conversation (a watch's run), a screen of the app, or the web page it names. */
-private fun openLive(viewModel: MainViewModel, row: NowLiveRow) {
+internal fun openLive(viewModel: MainViewModel, row: NowLiveRow) {
     val shell = viewModel.shellController
     val ctx = viewModel.getApplication<android.app.Application>()
     when (val target = LiveActivities.openTarget(row.open, ServerConfig.load(ctx).url)) {

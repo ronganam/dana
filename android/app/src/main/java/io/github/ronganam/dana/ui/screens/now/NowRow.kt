@@ -86,7 +86,9 @@ class NowHandlers(
     val choice: (NowItem, key: String, index: Int) -> Unit,
     val check: (NowItem, key: String, index: Int) -> Unit,
     /** Kept for the server's slot actions (no drag target on the redesigned Now). */
-    val schedule: (NowItem, DaySlot) -> Unit
+    val schedule: (NowItem, DaySlot) -> Unit,
+    /** "Fewer like this": one card of this kind at a time (listed under Hidden, with Show all). */
+    val fewer: (NowItem) -> Unit = {}
 )
 
 /** What the live rows can do. */
@@ -257,7 +259,11 @@ private fun OpenCard(item: NowItem, draft: ItemDraft?, actions: RowActions, hand
             shown.forEach { a -> TextAction(a.label, textColor) { handlers.perform(item, a, false) } }
             Spacer(Modifier.weight(1f))
             OverflowMenu(
-                rest.map { a -> MenuEntry(a.label) { handlers.perform(item, a, false) } } + MenuEntry("Ask Dana about this") { handlers.ask(item) },
+                rest.map { a -> MenuEntry(a.label) { handlers.perform(item, a, false) } } +
+                    listOfNotNull(
+                        MenuEntry("Fewer like this") { handlers.fewer(item) }.takeIf { NowModel.canFewer(item) },
+                        MenuEntry("Ask Dana about this") { handlers.ask(item) }
+                    ),
                 divideBefore = rest.size
             )
         }
