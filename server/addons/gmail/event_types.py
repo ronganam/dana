@@ -244,6 +244,18 @@ def received_history(user: User, since: datetime.datetime) -> List[PastEvent]:
     return out
 
 
+def received_lookup(user: User, message_id: str) -> Optional[Dict[str, Any]]:
+    """The data ``user``'s announced email ``message_id`` was emitted with (None: not theirs, or pruned)."""
+    with get_db_connection() as conn:
+        row = conn.execute("SELECT data FROM gmail_received WHERE user_id = ? AND message_id = ?",
+                           (user.id, message_id)).fetchone()
+    try:
+        data = json.loads(row["data"]) if row else None
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
 GMAIL_EVENTS = (
     EventType(EVENT, "A new email arrived in the user's Gmail inbox (read from Gmail about every minute; "
                      "an email the user sent to their own address arrives too).",
@@ -259,5 +271,5 @@ GMAIL_EVENTS = (
                "labels": "Gmail label ids, comma-joined (INBOX, UNREAD, IMPORTANT, CATEGORY_PERSONAL, "
                          "CATEGORY_PROMOTIONS, CATEGORY_UPDATES, user label ids ...)",
                "amount": "the first amount in shekels in the subject or snippet (ILS, positive), else null"},
-              history=received_history),
+              history=received_history, lookup=received_lookup),
 )

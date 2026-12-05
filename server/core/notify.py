@@ -39,7 +39,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Dict, Iterable, List, Optional, Protocol
 
-from core import dashboard_events, webpush
+from core import dashboard_events, devices, webpush
 from core.db import get_db_connection
 from core.users import User
 from core.addons import registry
@@ -92,6 +92,12 @@ def register_telegram(channel: Optional[TelegramChannel]) -> None:
     """Make ``channel`` the Telegram sender (None removes it)."""
     global _telegram
     _telegram = channel
+
+
+def has_device_channel(user: User) -> bool:
+    """Whether a structured message (a card) can reach a device of ``user``'s: a registered phone a
+    channel delivers to (:func:`device_reaches`) or a browser subscribed to web push."""
+    return device_reaches(user) or webpush.has_subscription(user)
 
 
 async def notify(user: User, text: str, *, parse_mode: Optional[str] = None) -> bool:

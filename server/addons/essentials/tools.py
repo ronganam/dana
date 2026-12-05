@@ -2,15 +2,17 @@
 to pick between options, the weather at Home, web search, sharing an item with another user
 (offered only on a server with more than one user) and running Python in the sandbox
 (``run_code``: core/sandbox.py, docs/sandbox.md), reading or changing the dashboard of the
-user's tablet or TV (``get_dashboard`` / ``set_dashboard``: docs/dashboard.md), and what is going
-on for the user now (``whats_up``: the home screen's own picture, core/now.py and core/briefing.py)."""
+user's tablet or TV (``get_dashboard`` / ``set_dashboard``: docs/dashboard.md), what is going
+on for the user now (``whats_up``: the home screen's own picture, core/now.py and core/briefing.py),
+and where the user was (``where_was_i``, from their kept arrivals and departures: docs/signals.md, "History")."""
 
 import asyncio
+import datetime as dt
 import json
 import logging
 from typing import Any, Dict, List, Optional
 
-from core import briefing, clock, live, now, sandbox, undo, users
+from core import briefing, clock, live, now, sandbox, signal_history, undo, users
 from core.text import untrusted
 from core.users import User
 from core.addons import Approval, Connection, registry, sharing, store
@@ -359,6 +361,55 @@ async def set_dashboard(conn: Connection, widgets: List[Dict[str, Any]], device:
     undo.record(f"Changed the dashboard of {d.name}",
                 lambda: dashboard.save(d, conn.user, before.preset, restore), source="set_dashboard")
     return f"Saved: {d.name} now shows " + ", ".join(f"{w['widget']} ({w['size']})" for w in after.widgets) + "."
+
+
+def _places_known(user: User) -> bool:
+    """``where_was_i`` is offered once Dana keeps any arrival or departure of the user's (Dana's phone app)."""
+    return signal_history.known(user)
+
+
+def _hm(t: Any) -> str:
+    return t.strftime("%H:%M") if t is not None else "?"
+
+
+def _length(minutes: Optional[int]) -> str:
+    if minutes is None:
+        return ""
+    h, m = divmod(minutes, 60)
+    return f" ({h} h {m:02d} min)" if h else f" ({m} min)"
+
+
+@addon.tool(available=_places_known)
+def where_was_i(conn: Connection, days: int = 7, place: str = "") -> str:
+    """Where the user was, from their arrivals at and departures from their places (Dana's phone app): per day, each place with its arrival, departure and how long they stayed. Use for "which days was I at the office", "when did I get home yesterday", "how long was I at the gym this week".
+
+    Args:
+        days: How many days back, today included (1-90).
+        place: Only this place (its name, e.g. "Office"); empty for every place.
+    """
+    days = max(1, min(int(days or 7), int(signal_history.HISTORY_DAYS)))
+    now = clock.now()
+    start = (now - dt.timedelta(days=days - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    stays = signal_history.visits(conn.user, start, zone=place)
+    if not stays:
+        where = f" at {place}" if place else ""
+        return f"No arrivals or departures{where} kept since {start:%Y-%m-%d}."
+    by_day: Dict[str, List[str]] = {}
+    totals: Dict[str, List[int]] = {}
+    for v in stays:
+        day = (v.arrived or v.left or start).strftime("%Y-%m-%d %a")
+        minutes = v.minutes(now)
+        tail = " (still there)" if v.ongoing else ""
+        by_day.setdefault(day, []).append(f"{v.zone}: {_hm(v.arrived)}–{_hm(v.left) if not v.ongoing else 'now'}"
+                                          f"{_length(minutes)}{tail}")
+        if minutes is not None:
+            totals.setdefault(v.zone, []).append(minutes)
+    lines = [f"Stays since {start:%Y-%m-%d} (times {now.tzinfo}; ? = not seen):"]
+    lines += [f"- {day}: " + "; ".join(parts) for day, parts in by_day.items()]
+    for zone, mins in totals.items():
+        days_there = len({(v.arrived or v.left or start).date() for v in stays if v.zone == zone})
+        lines.append(f"{zone}: {days_there} day(s), {sum(mins) // 60} h {sum(mins) % 60:02d} min in all")
+    return "\n".join(lines)
 
 
 @addon.tool(shortcut_prep=True)

@@ -172,7 +172,8 @@ Docs/knowledge.md → Sections, decisions and files.
   voice note after its transcription): `{message_id, chat (the contact, or the
   group's name), chat_id (the chat's id: `…@c.us`, `…@g.us`
   or `…@lid`; what a reply passes as `chat_id`), sender (display name; "Me" for the
-  user's own), is_group, from_me, text (the body or a caption; empty for a
+  user's own), chat_kind (person | group | channel | broadcast, from the chat
+  id: `@g.us`, `@newsletter`, `@broadcast`, else a person), from_me, text (the body or a caption; empty for a
   voice note), reply_to (the quoted message's text, WAHA's `replyTo.body`;
   empty when it quotes none), transcript (an incoming 1:1 voice note's text;
   empty otherwise or without a transcription model), has_media, media_type

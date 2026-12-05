@@ -6,9 +6,10 @@ moment, who the user is and how a notify / their own chats reach them
 catalog (fields and a few common real values from the last two weeks) and
 their tools. The model answers with the spec as one JSON object (no forced
 tool use, no JSON mode: the reply's text is parsed). A reply with no spec or
-with validation errors is sent back once with what to fix; on the first try a
-semantic trigger whose cheap filters would pass more than the daily budget
-in the last 14 days is pushed back too (``spec.load_errors``). ``change``
+with validation errors is sent back with what to fix (up to 3 tries), and so
+is a semantic trigger whose cheap filters would pass more than the daily
+budget in the last 14 days of real events (``spec.load_errors``): a watch over
+the budget is never stored. ``change``
 compiles again from the old spec plus the change in plain words.
 """
 
@@ -24,7 +25,7 @@ from core.addons import registry
 from core.addons.hooks import EventType
 from core.text import untrusted
 from core.users import User
-from addons.watches import identity
+from addons.watches import engine, identity
 from addons.watches import spec as S
 
 logger = logging.getLogger(__name__)
@@ -54,6 +55,7 @@ How to build it:
 - "if not X by T" / "unless" = a time trigger at T with skip_if_fired naming X's trigger ("remind me when I get home, or at 19:00 if I'm not home by then" -> the 19:00 trigger has skip_if_fired ["home"]).
 - Put everything a field can check exactly into `where` (amount ranges, direction, app, sender, zone, action). "around X" = approx with tolerance_pct 10. Names: use contains with a distinctive part of the name as it appears in events (Hebrew names stay Hebrew).
 - A field with known_values in the catalog takes only one of those values (the text before " (" is the value; the rest says what it is): pick the one the user means, never invent one. If none fits, say so in `unsupported`.
+- A message "from someone", "a private message", "when someone writes to me" is a one-to-one chat: where the type has `chat_kind`, add chat_kind eq person (groups, channels and status updates are not private messages; a group only when the user says group).
 - Times of day ("tonight", "after midnight", "during work hours") go in `during`, never in the semantic question.
 - Use `semantic` only for meaning a field cannot check ("about dinner", "is a P1 or P2 alert", "contains an event invitation"). Keep where/keywords as a cheap prefilter before semantic whenever possible.
 - A semantic question is judged from that event's fields ONLY (exactly the catalog fields of its type, nothing else: no address book, no other events, not who the user is). Never ask about anything the event does not carry (who it was sent to when the type has no recipient field, whether an address is the user's): check it with `where` on a field that carries it (e.g. `from_email` eq one of the user's own addresses above), or leave it out and say so in `unsupported`. Ask a semantic question only about the meaning of the text the event carries.
@@ -222,7 +224,7 @@ async def compile_request(user: User, text: str, *, old: Optional[Mapping[str, A
     """
     now = now or clock.now()
     types = {e.name: e for e in registry.event_types(user)}
-    hist = S.history_events(types.values(), user, now - dt.timedelta(days=S.DRY_RUN_DAYS))
+    hist = engine.history(user)
     tools = [t.name for t in registry.tools_for(user)]
     known = S.known_values(types.values(), user)
     await identity.learn(user)
@@ -247,8 +249,7 @@ async def compile_request(user: User, text: str, *, old: Optional[Mapping[str, A
         load: Dict[str, Any] = {}
         if not errors:
             load = S.estimate_load(spec, hist)
-            if attempt == 0:
-                errors = S.load_errors(load, spec)
+            errors = S.load_errors(load, spec)
         if not errors:
             if old is not None and old.get("task_id"):
                 spec["task_id"] = old["task_id"]

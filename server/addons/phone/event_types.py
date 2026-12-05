@@ -54,13 +54,20 @@ def _priority(label: Any) -> Optional[int]:
     return PRIORITIES.index(label) if label in PRIORITIES else None
 
 
+def chat_kind(n: Mapping[str, Any]) -> str:
+    """group for a group chat's notification, person for one with a sender, "" when it is no chat's."""
+    if n.get("is_group"):
+        return "group"
+    return "person" if (n.get("sender") or "").strip() else ""
+
+
 def notification_data(n: Mapping[str, Any]) -> Dict[str, Any]:
     """``phone.notification.received``'s data of a notification row (or the
     values ingest inserts): category and priority only once triaged."""
     text = n.get("text") or ""
     return {"notification_id": n.get("id") or "", "app": n.get("app_name") or n.get("package") or "",
             "sender": n.get("sender") or "", "conversation": n.get("conversation") or "",
-            "is_group": bool(n.get("is_group")), "title": n.get("title") or "", "text": text,
+            "is_group": bool(n.get("is_group")), "chat_kind": chat_kind(n), "title": n.get("title") or "", "text": text,
             "category": n.get("category") or "", "priority": _priority(n.get("priority")),
             "amount": ils_amount(f"{n.get('title') or ''}\n{text}")}
 
@@ -133,6 +140,28 @@ def _history(user: User, since: datetime.datetime, email: bool) -> List[PastEven
     return out
 
 
+def _notification_row(user: User, notification_id: str, email: bool) -> Optional[sqlite3.Row]:
+    marks = ", ".join("?" * len(EMAIL_APPS))
+    where = f"package IN ({marks})" if email else f"package NOT IN ({marks})"
+    with get_db_connection() as conn:
+        return conn.execute(
+            f"SELECT id, package, app_name, title, text, sender, conversation, is_group, category, priority, posted_at "
+            f"FROM notifications WHERE user_id = ? AND id = ? AND {where}",
+            (user.id, notification_id, *EMAIL_APPS)).fetchone()
+
+
+def notification_lookup(user: User, notification_id: str) -> Optional[Dict[str, Any]]:
+    """The data of ``user``'s notification ``notification_id`` (None: not theirs, or an email app's)."""
+    row = _notification_row(user, notification_id, email=False)
+    return notification_data(dict(row)) if row else None
+
+
+def email_lookup(user: User, notification_id: str) -> Optional[Dict[str, Any]]:
+    """The data of ``user``'s email app notification ``notification_id`` (None: not theirs, or not an email's)."""
+    row = _notification_row(user, notification_id, email=True)
+    return email_data(dict(row)) if row else None
+
+
 def notification_history(user: User, since: datetime.datetime) -> List[PastEvent]:
     """``user``'s notifications (not email apps') since ``since``, oldest first."""
     return _history(user, since, email=False)
@@ -182,6 +211,13 @@ def announce_call(user: User, call_id: str) -> bool:
         return False
     events.emit("phone.call.ended", user, **call_data(user, dict(row)))
     return True
+
+
+def call_lookup(user: User, call_id: str) -> Optional[Dict[str, Any]]:
+    """The data of ``user``'s call ``call_id`` (None: not theirs)."""
+    with get_db_connection() as conn:
+        row = conn.execute("SELECT * FROM phone_calls WHERE id = ? AND user_id = ?", (call_id, user.id)).fetchone()
+    return call_data(dict(row)) if row else None
 
 
 def call_history(user: User, since: datetime.datetime) -> List[PastEvent]:
@@ -253,12 +289,13 @@ PHONE_EVENTS = (
                "sender": "who sent it, for chats (else empty)",
                "conversation": "the chat or group it is in (else empty)",
                "is_group": "true for a group chat",
+               "chat_kind": "person (a private chat) | group, empty for a notification that is no chat's",
                "title": "the notification's title",
                "text": "its text",
                "category": "the Inbox's category once sorted; empty when emitted (sorting runs after)",
                "priority": "0 (noise) to 4 (urgent) once sorted; null when emitted",
                "amount": "the first amount in shekels in the title or text (ILS, positive), else null"},
-              history=notification_history),
+              history=notification_history, lookup=notification_lookup),
     EventType("phone.email.received", "A new email, from the Gmail or Outlook app's notification on the phone "
                                          "(no recipients; the sender as the notification shows it): prefer "
                                          "gmail.email.received when the user has the gmail add-on.",
@@ -268,7 +305,7 @@ PHONE_EVENTS = (
                "subject": "the subject",
                "text": "the start of the body the notification shows (may be empty)",
                "amount": "the first amount in shekels in the subject or text (ILS, positive), else null"},
-              history=email_history),
+              history=email_history, lookup=email_lookup),
     EventType("phone.call.ended", "A recorded phone call was transcribed and analysed.",
               {"call_id": "the call's id",
                "person": "the other side (a name or number)",
@@ -282,7 +319,7 @@ PHONE_EVENTS = (
                                "due_date}]",
                "amounts": "amounts in shekels mentioned in the call (ILS, positive numbers), [] when none",
                "project_id": "the project the call belongs to, empty when none"},
-              history=call_history),
+              history=call_history, lookup=call_lookup),
     EventType("phone.call.missed", "A missed call on the user's phone (the dialer's or a chat app's missed-call "
                                    "notification).",
               {"notification_id": "the Inbox notification's id",

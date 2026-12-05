@@ -13,9 +13,9 @@ never ask where it came from.
 Code: `core/signals.py` (sources, ranking, delivery), `core/signals_api.py` (`GET /api/signals`),
 `core/wake.py` + `core/wake_window.py` (the wake flow and window, `docs/people.md`), `addons/phone/signals.py` (the
 phone's events and screen sessions; `POST /api/signals` in `addons/phone/api.py`), `addons/essentials/weather.py`
-(Open-Meteo). Tables: `signal_sources`, `wake_windows`
-(core migration `m0008_signals`), `phone_screen_sessions`, `phone_signal_keys` (phone migration `m0004_signals`).
-Tests: `bin/test test_signals`; the payload is captured in `tests/fixtures/signals_web.json` (`WRITE_WEB_FIXTURE=1
+(Open-Meteo), `core/signal_history.py` (the kept transitions: "History"). Tables: `signal_sources`, `wake_windows`
+(core migration `m0008_signals`), `signal_history` (core migration `m0016_signal_history`), `phone_screen_sessions`,
+`phone_signal_keys` (phone migration `m0004_signals`). Tests: `bin/test test_signals`, `bin/test test_signal_history`; the payload is captured in `tests/fixtures/signals_web.json` (`WRITE_WEB_FIXTURE=1
 bin/test test_signals`), which the Android contract test reads.
 
 ## Sources and ranking
@@ -30,7 +30,8 @@ only the sources of the addons active for them.
 | `weather` | `open_meteo` "Open-Meteo" (10, the essentials addon) | they have a Home zone (`docs/zones.md`) |
 
 Every delivery is recorded as the user's `signal_sources` row for that signal and source: when it happened and a short
-word ("unlock", "arrive Home", "enter (bluetooth)", "rainy"). Only the last one is kept: never a track. A source is
+word ("unlock", "arrive Home", "enter (bluetooth)", "rainy"). Only the last one is kept there; the counted place, car
+and sleep transitions themselves are the history (below). A source is
 **recent** when it delivered within `SIGNAL_ACTIVE_HOURS` (72 h). The **active** source of a signal is the
 highest-ranked recent one, else the highest-ranked one that is set up.
 
@@ -41,9 +42,10 @@ zone changes are only noted; when the phone has been quiet for 72 h, the next so
 signal. The trigger engine's own refire / flap marks (`docs/tasks-and-triggers.md`) drop the odd duplicate at the
 hand-over.
 
-An accepted `car` / `location` event is emitted as `core.signal.car` `{action: enter|leave, source, late}` /
-`core.signal.location` `{action: arrive|leave, zone: <zone name>, target: <the same>, source, late}`; the tasks addon fires the
-reminders. `late`: the event happened more than `SIGNAL_LATE_MINUTES` (30) before it arrived (the phone was offline);
+An accepted `car` / `location` event is emitted as `core.signal.car` `{action: enter|leave, source, late,
+drive_minutes}` / `core.signal.location` `{action: arrive|leave, zone: <zone name>, target: <the same>, source, late,
+stayed_minutes, away_minutes, usual_time, vs_usual_minutes}` (the facts from the history, below); the tasks addon fires
+the reminders. `late`: the event happened more than `SIGNAL_LATE_MINUTES` (30) before it arrived (the phone was offline);
 the transition is recorded for the refire logic, but no reminder goes out. `wake` and `sleep` are the wake flow's
 (`docs/people.md`, "Wake detection").
 
@@ -148,6 +150,27 @@ unit, high, low, rain_chance}`, the WMO code mapped to Home Assistant's conditio
 there is no weather. `OPEN_METEO_URL` points at another Open-Meteo server (it can run
 on your own). The briefing's `weather` section is the essentials addon's, from whichever provider answers.
 
+## History
+
+Every counted `location`, `car` and `sleep` transition is kept in `signal_history` (`core/signal_history.py`): the
+signal, the transition (`arrive` / `leave`, `enter` / `leave`, `asleep` / `awake`), the zone's name, the time, the
+source and `late`. Never coordinates. Kept `SIGNAL_HISTORY_DAYS` (90) days, forgotten on the next insert. One a lower
+source sent while the phone was active is not counted and not kept.
+
+- **Facts on the event** (`place_facts`, from the 29 days before it): a place's leave carries `stayed_minutes` (since
+  arriving there), an arrival `away_minutes` (since leaving it; none after more than 72 h: a missed transition), both
+  `usual_time` ("08:30": the median of each earlier day's first such transition at that zone, on the same kind of day,
+  work day or weekend, over 28 days, with at least 3 such days) and `vs_usual_minutes` (later +, earlier −; only on
+  the day's first). A car's leave carries `drive_minutes` (since getting in; none after 12 h). So a watch can say
+  "tell me if I get to the office more than 30 minutes later than usual" (`vs_usual_minutes gt 30`) or "when I leave
+  the gym after more than 90 minutes" (`stayed_minutes gt 90`).
+- **Dry runs**: `core.signal.location` and `core.signal.car` read their history from it (`location_history`,
+  `car_history`: each transition with the data it was emitted with), so a watch on them is tried on past days.
+- **`where_was_i(days, place)`** (the essentials add-on's tool, offered once anything is kept for the user): the stays
+  per day (`visits`: an arrival paired with the next departure from the same zone; "?" for one the history does not
+  show; "still there"), and per place the days and the time in all. "Which days was I at the office this month", "when
+  did I get home yesterday".
+
 ## Zones on the phone
 
 The phone registers a geofence per zone (`GET /api/zones`). When a user's zones change, `core/zones.py` emits
@@ -156,9 +179,10 @@ The phone registers a geofence per zone (`GET /api/zones`). When a user's zones 
 ## Battery and privacy
 
 - The server only learns transitions: "entered Home at 18:02", "got in the car at 08:10", the screen's on / off
-  times, when a night's sleep ended. Never coordinates, never a track; the phone decides arrive / leave on the device.
-- What is kept: the last delivery per source and signal, screen sessions for 3 days, event hashes for 48 h, a week of
-  first-unlock times while the wake window is learned.
+  times, when a night's sleep ended. Never coordinates, never a GPS track; the phone decides arrive / leave on the device.
+- What is kept: the last delivery per source and signal, the place / car / sleep transitions for 90 days (zone names
+  and times: "History"), screen sessions for 3 days, event hashes for 48 h, a week of first-unlock times while the
+  wake window is learned.
 - The phone batches events and sends them when it is online; nothing needs it to poll.
 
 ## The self-check

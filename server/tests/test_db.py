@@ -279,6 +279,12 @@ def test_convert_9_0():
         expected[table] = []
     expected["now_hidden"] = [r + ("None", "None", "None") for r in expected.get("now_hidden", [])]
     expected["action_log"] = []  # core m0015: nothing logged yet
+    # core m0016: no transitions kept, no review item snoozed, no evening edition set; each briefing the morning's;
+    # watches m0003: no offer made yet.
+    for table in ("signal_history", "review_snoozes", "briefing_settings", "watch_offers"):
+        expected[table] = []
+    expected["briefings"] = sorted(tuple(r[:2]) + ("'morning'",) + tuple(r[2:]) for r in expected.get("briefings", []))
+    after["briefings"] = sorted(after.get("briefings", []))
     for table in ("signal_sources", "wake_windows", "phone_screen_sessions", "phone_signal_keys",
                   "watches", "watch_fires",  # ... watches m0001: no watches yet
                   "calendar_starting",  # calendar m0001: nothing announced yet

@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from core import clock, undo
 from core.users import User
-from addons.watches import actions, compiler, engine, store
+from addons.watches import actions, compiler, engine, store, suggest
 from addons.watches import spec as S
 
 logger = logging.getLogger(__name__)
@@ -78,8 +78,9 @@ async def create_from_text(user: User, text: str) -> Tuple[Dict[str, Any], compi
     return row, compiled
 
 
-def validate(user: User, raw: Any) -> Dict[str, Any]:
-    """A spec given as is (the page's editor), validated for ``user``.
+def validate(user: User, raw: Any, budget: bool = True) -> Dict[str, Any]:
+    """A spec given as is (the page's editor), validated for ``user`` (a semantic trigger over the daily budget
+    on the last 14 days of real events is refused too, unless ``budget`` is False: a dry run).
 
     Raises:
         Invalid: what is wrong with it.
@@ -87,6 +88,10 @@ def validate(user: User, raw: Any) -> Dict[str, Any]:
     types = engine.catalog(user)
     sp, errors = S.validate(raw, clock.now(), types, compiler.available_tools(user),
                             S.known_values(types.values(), user))
+    if not errors and budget:
+        kinds = {t.get("event_type") for t in sp["triggers"] if t.get("kind") == "event" and t.get("semantic")}
+        if kinds:
+            errors = S.load_errors(S.estimate_load(sp, engine.history(user, only=kinds)), sp)
     if errors:
         raise Invalid(errors)
     return sp
@@ -112,6 +117,17 @@ async def change(user: User, row: Mapping[str, Any], words: str) -> Dict[str, An
     out = await set_spec(user, row, compiled.spec)
     store.update(user, row["id"], request=f"{row['request']}\n+ {words}".strip())
     return store.get(user, row["id"]) or out
+
+
+def visible(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The watches a list shows: not the proposals of "Watch this" the user has not turned on."""
+    return [r for r in rows if not suggest.hidden(r)]
+
+
+async def enable(user: User, row: Mapping[str, Any]) -> Dict[str, Any]:
+    """Turn a proposed watch on: its mark goes, a reminder gets its task, it becomes active."""
+    sp = {k: v for k, v in row["spec"].items() if k != suggest.MARK}
+    return await set_spec(user, {**row, "status": store.ACTIVE}, sp)
 
 
 def set_status(user: User, row: Mapping[str, Any], status: str) -> Dict[str, Any]:

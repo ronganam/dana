@@ -290,7 +290,12 @@ sync, one cheap query, scoped to the user. None: no history. `values`:
 text before ` (` is the value), e.g. the user's entity ids: shown to the
 model that writes watches, and a field listed there is a closed set (an
 `eq` / `in` condition naming another value is refused); sync, cheap
-(no network), scoped to the user. None: none known.
+(no network), scoped to the user. None: none known. `lookup`:
+`lookup(user, id)` gives the data of this user's one event with that id
+(the id field the event carries: a notification's, a call's, a
+transaction's), as emitted, or None when it is not theirs or gone ("Watch
+this" builds follow-up watches from it); sync, one query. None: events of
+this type cannot be looked up.
 
 | Field | Type | Default |
 |---|---|---|
@@ -299,6 +304,7 @@ model that writes watches, and a field listed there is a closed set (an
 | `fields` | dict of str → str | required |
 | `history` | function | `None` |
 | `values` | function | `None` |
+| `lookup` | function | `None` |
 
 ## Functions on the manifest
 
@@ -666,12 +672,15 @@ def briefing_section(user: User, ctx: BriefingContext) -> Optional[Section]:
     return Section(data={"thirsty": due}, points=[f"Water {', '.join(due)}"], counts={"thirsty_plants": len(due)})
 ```
 
-### `@addon.review(key)`
+### `@addon.review(key, *, title='', max_items=8)`
 
 `def f(user, ctx: BriefingContext) -> Section | None`: this addon's
 section of the weekly review (`key` unique across addons): its
-`items` are the decisions, acted on by its `@addon.review_action`,
-its `data` joins the review's facts.
+`items` are the decisions, acted on by its `@addon.review_action`
+(every item can also be snoozed, which core keeps), its `data` joins
+the review's facts. `title`: the section's heading (default: the key);
+`max_items`: at most this many of its items in one review, in the
+order given (the rest are counted as `more`).
 
 Example: under `@addon.review_action`.
 
@@ -1012,11 +1021,14 @@ not read).
 
 ### BriefingContext
 
-What `@addon.briefing` and `@addon.review` get besides the user: the moment.
+What `@addon.briefing` and `@addon.review` get besides the user: the moment the section speaks for
+and the briefing's `edition`: `morning` (`now` is the moment it is made), or `evening` (made the
+evening before: `now` is the next morning, so "today" is tomorrow).
 
 | Field | Type | Default |
 |---|---|---|
 | `now` | datetime | required |
+| `edition` | str | `'morning'` |
 
 ### Section
 
@@ -1637,7 +1649,7 @@ The manifest's plain values (functions left out) follow this JSON schema, genera
  "$defs": {
   "EventType": {
    "type": "object",
-   "description": "An event an addon (``Addon(events=)``) or core (``core.events.CORE_EVENTS``) emits, for the event catalog (``core.addons.registry.event_types``): its ``name``, what it means in one sentence (``about``), its data keys with a description each (units, allowed values) in ``fields``, and ``history``: ``history(user, since)`` gives this user's past events of this type since ``since`` (aware), oldest first, with the same data as emitted (dry runs); sync, one cheap query, scoped to the user. None: no history. ``values``: ``values(user)`` gives the known real values of some fields (``{field: [\"value\", \"value (what it is)\", ...]}``, most relevant first; the text before `` (`` is the value), e.g. the user's entity ids: shown to the model that writes watches, and a field listed there is a closed set (an ``eq`` / ``in`` condition naming another value is refused); sync, cheap (no network), scoped to the user. None: none known.",
+   "description": "An event an addon (``Addon(events=)``) or core (``core.events.CORE_EVENTS``) emits, for the event catalog (``core.addons.registry.event_types``): its ``name``, what it means in one sentence (``about``), its data keys with a description each (units, allowed values) in ``fields``, and ``history``: ``history(user, since)`` gives this user's past events of this type since ``since`` (aware), oldest first, with the same data as emitted (dry runs); sync, one cheap query, scoped to the user. None: no history. ``values``: ``values(user)`` gives the known real values of some fields (``{field: [\"value\", \"value (what it is)\", ...]}``, most relevant first; the text before `` (`` is the value), e.g. the user's entity ids: shown to the model that writes watches, and a field listed there is a closed set (an ``eq`` / ``in`` condition naming another value is refused); sync, cheap (no network), scoped to the user. None: none known. ``lookup``: ``lookup(user, id)`` gives the data of this user's one event with that id (the id field the event carries: a notification's, a call's, a transaction's), as emitted, or None when it is not theirs or gone (\"Watch this\" builds follow-up watches from it); sync, one query. None: events of this type cannot be looked up.",
    "properties": {
     "name": {
      "type": "string"

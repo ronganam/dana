@@ -161,6 +161,12 @@ def briefing_loops(user: User, ctx: BriefingContext) -> Section:
     return Section(data, points=points, counts={"loops": c["waiting_on_me"]})
 
 
+@addon.provide("open_loops")
+def open_loops_count(user: User) -> int:
+    """How many loops wait on ``user`` now (the evening briefing's count: core/briefing.py ``open_loops``)."""
+    return loops.counts(user)["waiting_on_me"]
+
+
 @addon.review("loops")
 def review_loops(user: User, ctx: BriefingContext) -> Section:
     items = []
