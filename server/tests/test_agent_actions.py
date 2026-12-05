@@ -963,7 +963,7 @@ async def test_device_screen_shortcuts(client):
     check("device_screen/shortcuts: three approved screen turns teach nothing", sc_row("unlock now") is None)
 
 
-def test_device_screen_not_learned_about():
+async def test_device_screen_not_learned_about():
     """The About learner reads stored chat history; the block is never in it."""
     from addons.about import learner as about_learner
     msg = ("what does this mean? I'm planning a trip to Eilat with my sister Noa next month "
@@ -975,7 +975,7 @@ def test_device_screen_not_learned_about():
         hist = [{"role": "user", "content": msg}, {"role": "assistant", "content": "It's a hotel deals page."}]
         conn.execute("UPDATE sessions SET history = ? WHERE session_id = 's_ds_cap'", (json.dumps(hist),))
         conn.commit()
-    items = about_learner.collect_items(OWNER, now=datetime.datetime.now(datetime.timezone.utc))["items"]
+    items = (await about_learner.collect_items(OWNER, now=datetime.datetime.now(datetime.timezone.utc)))["items"]
     texts = "\n".join(i["text"] for i in items)
     check("device_screen/about: the learner reads screen-turn chats (sanity)", "Eilat" in texts, texts[:300])
     check("device_screen/about: but never the shared screen", MARKER not in texts and BLOCK not in texts
@@ -998,7 +998,7 @@ async def main():
         await test_untrusted_context_turn(client)
         await test_device_screen_paths(client)
         await test_device_screen_shortcuts(client)
-        test_device_screen_not_learned_about()
+        await test_device_screen_not_learned_about()
     finally:
         await client.close()
 

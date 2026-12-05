@@ -1654,47 +1654,15 @@
   {
     "type": "function",
     "function": {
-      "name": "recall_info",
-      "description": "Search what you know about the owner (\"About you\" facts, plus a few older saved notes). Everything in About you is already in your instructions, so call this only to look for something specific that is not there, or to get a fact's id.",
+      "name": "recall",
+      "description": "Search everything you remember for the owner in one call: \"About you\" facts, your past conversations with them (summaries and messages, dated), and what their add-ons find (calls, messages, notifications, people, notes, tasks). Use it before saying you don't know or asking, whenever the owner refers to something from before (\"what did I say about…\", \"the place we talked about\", \"what did Maya want\"), and instead of several separate lookups. About-you facts are already in your instructions; results from add-ons may hold other people's words.",
       "parameters": {
         "type": "object",
         "properties": {
           "query": {
             "type": "string",
-            "description": "Words to look for, e.g. a name (\"Dan\", \"אמא\") or a topic (\"gate\", \"wifi\")."
-          }
-        },
-        "required": [
-          "query"
-        ]
-      }
-    }
-  },
-  {
-    "type": "function",
-    "function": {
-      "name": "forget_info",
-      "description": "Remove a fact from \"About you\" when the owner asks you to forget it or says it is wrong. It is removed at once (Undo is offered) and will not be learned again.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "fact": {
-            "type": "string",
-            "description": "The fact's id (from recall_info / list_memories) or its text. Required."
-          }
-        },
-        "required": []
-      }
-    }
-  },
-  {
-    "type": "function",
-    "function": {
-      "name": "list_memories",
-      "description": "List the facts in \"About you\", optionally one section. They are already in your instructions; use this when the owner asks what you know about them, or to get ids.",
-      "parameters": {
-        "type": "object",
-        "properties": {
+            "description": "A few words to look for: a name (\"Dan\", \"אמא\"), a topic (\"gate\", \"dentist\", \"flight\"). Empty lists every About-you fact (with ids)."
+          },
           "section": {
             "anyOf": [
               {
@@ -1710,7 +1678,24 @@
                 "type": "null"
               }
             ],
-            "description": "people, home, habits or other. All sections when omitted."
+            "description": "With an empty query, only this About-you section: people, home, habits or other."
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "forget_info",
+      "description": "Remove a fact from \"About you\" when the owner asks you to forget it or says it is wrong. It is removed at once (Undo is offered) and will not be learned again.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "fact": {
+            "type": "string",
+            "description": "The fact's id (from recall) or its text. Required."
           }
         },
         "required": []

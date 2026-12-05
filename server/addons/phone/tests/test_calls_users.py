@@ -72,7 +72,7 @@ from addons.tasks import api as tasks_api
 from core import clock, context_chats, now_api, search, undo, usage, user_rows
 from core.auth import setup_auth
 from core.db import get_db_connection
-from addons.about import learner
+from addons.phone import hooks as phone_hooks
 from addons.calendar import tools as calendar_tools
 from core.addons import registry, scheduler, store
 from core.addons.registry import ToolNotAvailable
@@ -357,10 +357,9 @@ async def test_upload_and_processing(client: TestClient) -> None:
 
     check("people: Bob's call is linked to Bob's person, the first admin's call (same number) is not",
           bc["person_id"] == IDS["bob_person"] and ac["person_id"] != IDS["bob_person"], (bc["person_id"], ac["person_id"]))
-    with get_db_connection() as conn:
-        bob_learned = [c["id"] for c in learner._calls_of(conn, BOB, "")]
-        admin_learned = [c["id"] for c in learner._calls_of(conn, ADMIN, "")]
-    check("learner: each user's pass reads only their own calls",
+    bob_learned = [c.id for c in phone_hooks.calls_to_learn(BOB, "")]
+    admin_learned = [c.id for c in phone_hooks.calls_to_learn(ADMIN, "")]
+    check("learner: each user's learn source gives only their own calls",
           bob_learned == [b["id"]] and b["id"] not in admin_learned and a["id"] in admin_learned
           and "c1" in admin_learned, (bob_learned, admin_learned))
 

@@ -1,7 +1,7 @@
 """The ``about`` addon (About you)."""
 
 from addons.about import facts, prompt
-from core.addons import Addon, PromptPart, LlmJob, Page, Nav, Touches
+from core.addons import Addon, Field, PromptPart, LlmJob, Page, Nav
 
 # ``{user}``: what the agent's instructions call the user (core/agent.py).
 MEMORY_GUIDE = (
@@ -14,21 +14,33 @@ MEMORY_GUIDE = (
 )
 CONTACTS_GUIDE = (
     "When asked to invite or message someone by name (like 'dan'), first search your persistent memories/contacts "
-    "using recall_info to find their details (like email or chat ID) before asking the user for them. "
+    "using recall to find their details (like email or chat ID) before asking the user for them. "
+)
+RECALL_GUIDE = (
+    "You remember past conversations with {user}: when they refer to something from before, or a question needs "
+    "what was said, decided or seen earlier (in chats, calls, messages, notes), call recall once with a few words "
+    "before answering that you don't know, instead of several separate lookups. "
 )
 
 # Connecting it builds the user's prompt block; the block is the addon's
 # section of their system prompt (core/agent.py asks for it every turn).
-addon = Addon(facts.ADDON, web=(Page("memory", panel="memory.js", style="memory.css", nav=Nav("Memory", icon="star", order=60)),), order=50, default_on=True, llm_jobs={"about_learner": LlmJob("fast", "About you learner", background=True)}, title="About you", icon="star",
-    touches=Touches(reads=("phone",)),
+addon = Addon(
+    facts.ADDON, title="About you", icon="star", order=50, default_on=True,
+    web=(Page("memory", panel="about.js", style="about.css", nav=Nav("About you", icon="star", order=60)),),
+    llm_jobs={"about_learner": LlmJob("fast", "About you learner", background=True),
+              "thread_summary": LlmJob("fast", "Conversation summaries", background=True)},
+    settings=(Field("keep_conversations", "How many days past conversations are kept (empty: forever)", "",
+                    required=False, label="Keep past conversations", placeholder="forever, or days (e.g. 90)"),),
     description="What Dana remembers about you",
-                    features=("Remembers short facts about you and uses them in every answer",
-                              "Learns them from your chats; see and edit them on the Memory page"),
-                    on_connect=facts.refresh_prompt, prompt_section=prompt.section,
-                    prompt_parts=(
-                        PromptPart("tools", "persistent memory", rank=70),
-                        PromptPart("read_examples", "recalling memories", rank=30),
-                        PromptPart("id_examples", "memory keys", rank=50),
-                        PromptPart("guides", MEMORY_GUIDE, rank=10),
-                        PromptPart("guides", CONTACTS_GUIDE, rank=30),
-                    ))
+    features=("Remembers short facts about you and uses them in every answer",
+              "Learns them from your chats and add-ons; facts from other people's words wait for your OK",
+              "Keeps your past conversations, summarised and searchable"),
+    on_connect=facts.refresh_prompt, prompt_section=prompt.section,
+    prompt_parts=(
+        PromptPart("tools", "persistent memory", rank=70),
+        PromptPart("read_examples", "recalling memories and past conversations", rank=30),
+        PromptPart("id_examples", "memory keys", rank=50),
+        PromptPart("guides", MEMORY_GUIDE, rank=10),
+        PromptPart("guides", RECALL_GUIDE, rank=20),
+        PromptPart("guides", CONTACTS_GUIDE, rank=30),
+    ))

@@ -119,7 +119,7 @@ private val NAMED = mapOf(
     "list_tasks" to "Read your reminders",
     "run_code" to "Ran a calculation",
     "remember_info" to "Remembered it",
-    "recall_info" to "Looked in what it remembers",
+    "recall" to "Looked in what it remembers",
     "money_summary" to "Read your money",
     "money_forecast" to "Read the forecast",
     "can_i_afford" to "Checked what you can afford",

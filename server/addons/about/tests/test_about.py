@@ -5,8 +5,9 @@ dropped first, the newest never), the prompt section (empty, populated, capped,
 refreshed after every change, never raises, missing table), migration of old
 memories (real ones only, idempotent, system rows untouched), the model's tools
 (immediate, no approval, undo, forgotten facts refused, old key/value/category
-arguments), the learner with the model mocked at the LiteLLM boundary (adds with
-sources, skips trivial conversations and low calls, respects "do not re-add" and
+arguments, one recall tool), the learner with the model mocked at the LiteLLM boundary (adds with
+sources, call facts as proposals unless certain and about the owner, skips trivial
+conversations and low calls, respects "do not re-add" and
 the sensitive filter, bookmark advances and only new messages are re-read,
 processing calls wait, batch cap, failure backs off, no key = no call), and the
 HTTP API including the old /api/memories endpoints.
@@ -89,7 +90,7 @@ def sql_ts(minutes_ago=0.0):
 
 # --- Fake model (LiteLLM boundary; core/llm.py runs for real) ---------------------
 
-seen = {"calls": [], "reply": None, "fail": False}
+seen = {"calls": [], "reply": None, "fail": False, "summaries": []}
 
 
 class ModelDown(Exception):
@@ -98,6 +99,10 @@ class ModelDown(Exception):
 
 async def fake_acompletion(**kwargs):
     props = set(kwargs["response_format"]["json_schema"]["schema"]["properties"])
+    if props == {"summary"}:  # a past conversation's summary (addons/about/archive.py)
+        seen["summaries"].append(kwargs["messages"][0]["content"])
+        return litellm.ModelResponse(choices=[{"message": {"role": "assistant",
+                                                           "content": json.dumps({"summary": "Talked about the trip"})}}])
     assert props == {"add", "update"}, props
     prompt = kwargs["messages"][0]["content"]
     seen["calls"].append(prompt)
@@ -335,17 +340,20 @@ async def test_tools():
     await undo.run(ids[0]["id"])
     check("undo of replace restores the old text", "Gal is Robin's cousin" in texts() and "Gal is Robin's brother" not in texts())
 
-    res = await registry.execute(OWNER, "recall_info", {"query": "Gal"})
-    check("recall_info finds facts with ids", "Gal is Robin's cousin" in res and "id " in res, res)
+    res = await registry.execute(OWNER, "recall", {"query": "Gal"})
+    check("recall finds facts with ids", "Gal is Robin's cousin" in res and "id " in res, res)
     with get_db_connection() as conn:
         conn.execute("INSERT OR REPLACE INTO memories (key, value, category) VALUES ('wifi_password', 'hunter22hunter', 'general')")
         conn.commit()
-    res = await registry.execute(OWNER, "recall_info", {"query": "wifi"})
-    check("recall_info still answers unmigrated old notes", "hunter22hunter" in res, res)
-    res = await registry.execute(OWNER, "list_memories", {})
-    check("list_memories lists by section", "People:" in res and "cousin" in res, res)
-    res = await registry.execute(OWNER, "list_memories", {"category": "all"})
-    check("list_memories accepts the old category argument", "People:" in res, res)
+    res = await registry.execute(OWNER, "recall", {"query": "wifi"})
+    check("recall still answers unmigrated old notes", "hunter22hunter" in res, res)
+    res = await registry.execute(OWNER, "recall", {})
+    check("recall with no query lists the facts by section", "People:" in res and "cousin" in res, res)
+    res = await registry.execute(OWNER, "recall", {"query": "", "category": "all"})
+    check("recall accepts the old category argument (Telegram /memory list)", "People:" in res, res)
+    names = {s["function"]["name"] for s in registry.tool_schemas(OWNER)}
+    check("one recall tool: recall_info and list_memories are gone", "recall" in names
+          and not names & {"recall_info", "list_memories"}, str(sorted(n for n in names if "recall" in n or "memor" in n)))
 
     with undo.collect() as ids:
         res = await registry.execute(OWNER, "forget_info", {"fact": "Gal is Robin's cousin"})
@@ -381,10 +389,14 @@ async def test_learner():
 
     def reply(prompt):
         return {"add": [
-            {"text": "Gal is Robin's brother, lives in Haifa", "section": "people", "from": "chat-1"},
-            {"text": "אמא usually calls in the evening after 8", "section": "people", "from": "call-2"},
-            {"text": "Robin's old office was in Herzliya", "section": "other", "from": "chat-1"},
-            {"text": "Robin's bank password is hunter2", "section": "other", "from": "chat-1"},
+            {"text": "Gal is Robin's brother, lives in Haifa", "section": "people", "from": "chat-1",
+             "confidence": "high", "about": "other"},
+            {"text": "אמא usually calls in the evening after 8", "section": "people", "from": "call-2",
+             "confidence": "medium", "about": "other"},
+            {"text": "Robin's old office was in Herzliya", "section": "other", "from": "chat-1",
+             "confidence": "high", "about": "owner"},
+            {"text": "Robin's bank password is hunter2", "section": "other", "from": "chat-1",
+             "confidence": "high", "about": "owner"},
         ], "update": []}
     seen["reply"] = reply
     out = await learner.run_pass(OWNER)
@@ -393,20 +405,34 @@ async def test_learner():
     check("learner: prompt has current facts, do-not-re-add and the items",
           "Do not re-add" in prompt and "The old office was in Herzliya" in prompt and "Gal is my brother" in prompt
           and "Mom said she'll call" in prompt, prompt[-800:])
+    check("learner: a call's words reach the model framed as other people's",
+          "a call with אמא (other people's words), written by other" in prompt and "### call-2 (call, other people)" in prompt,
+          prompt[-900:])
     check("learner: trivial home command, active chat, low and processing calls not sent",
           "open the gate" not in prompt and "mother's routine" not in prompt and "Automated balance" not in prompt
           and "### call-3" not in prompt)
     by_text = {f["text"]: f for f in about_facts.list_facts(OWNER)}
-    check("learner: adds durable facts", "Gal is Robin's brother, lives in Haifa" in by_text
-          and "אמא usually calls in the evening after 8" in by_text, str(list(by_text)))
+    proposed = {f["text"]: f for f in about_facts.list_facts(OWNER, "proposed")}
+    check("learner: adds durable facts from the owner's own chats", "Gal is Robin's brother, lives in Haifa" in by_text,
+          str(list(by_text)))
+    check("learner: a call's fact that is not certain and about the owner waits as a proposal",
+          "אמא usually calls in the evening after 8" in proposed and "אמא usually calls in the evening after 8" not in by_text
+          and "אמא usually calls" not in about_prompt.section(OWNER), str(list(proposed)))
     check("learner: sources recorded", by_text["Gal is Robin's brother, lives in Haifa"]["source"] == "a chat"
           and by_text["Gal is Robin's brother, lives in Haifa"]["source_ref"] == "web-1"
-          and by_text["אמא usually calls in the evening after 8"]["source"] == "a call with אמא"
-          and by_text["אמא usually calls in the evening after 8"]["source_ref"] == "call-1")
+          and proposed["אמא usually calls in the evening after 8"]["source"] == "a call with אמא"
+          and proposed["אמא usually calls in the evening after 8"]["source_ref"] == "call-1")
     check("learner: respects do-not-re-add (even reworded)", not any("Herzliya" in t for t in by_text))
-    check("learner: drops sensitive proposals", not any("password" in t for t in by_text))
-    check("learner: outcome reported", out and len(out["added"]) == 2, str(out))
+    check("learner: drops sensitive proposals", not any("password" in t for t in list(by_text) + list(proposed)))
+    check("learner: outcome reported", out and len(out["added"]) == 1 and len(out["proposed"]) == 1, str(out))
     check("learner: learned facts are in the prompt", "Gal is Robin's brother" in about_prompt.section(OWNER))
+    r = learner.apply_learned(OWNER, {"add": [
+        {"text": "Robin parks in spot 14 at the office", "section": "habits", "from": "call-1", "confidence": "high", "about": "owner"},
+        {"text": "Robin might like jazz", "section": "habits", "from": "chat-2", "confidence": "low", "about": "owner"},
+    ], "update": []}, [{"ref": "call-1", "kind": "call", "source_ref": "c9", "label": "a call with Noa", "text": "x", "by_others": True},
+                       {"ref": "chat-2", "kind": "chat", "source_ref": "web-9", "label": "a chat", "text": "y", "by_others": False}])
+    check("learner: a certain fact about the owner from a call is kept at once; a guess from a chat waits",
+          "Robin parks in spot 14 at the office" in texts() and "Robin might like jazz" in texts("proposed"), str(r))
 
     seen["calls"].clear()
     seen["reply"] = None
