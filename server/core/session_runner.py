@@ -18,11 +18,11 @@ import time
 import traceback
 import json
 import uuid
-from typing import Dict, Any, Optional, List
+from typing import Any, Callable, Dict, List, Optional
 from core.agent import UNTRUSTED_CONTEXT, AgentOrchestrator, limit_tool_output
 from core.runs import emit, runs, Run, SessionBusyError, add_undos, current_run
 from core import context_chats, device_screen as device_screen_mod
-from core import shortcuts, thread, undo, usage, user_profile, users
+from core import shortcuts, speech, thread, undo, usage, user_profile, users
 from core.images import image_url_to_data_uri
 from core.models import resolve_profile
 from core.session import (
@@ -160,10 +160,10 @@ def _extra_context(user: User, session_id: str, screen: Optional[Dict[str, str]]
 async def run_agent_background(user: User, session_id: str, user_text: str, is_voice: bool,
                                model_id: Optional[str] = None, device: str = "",
                                screen: Optional[Dict[str, str]] = None, has_images: bool = False,
-                               device_screen: Optional[Dict[str, Any]] = None):
+                               device_screen: Optional[Dict[str, Any]] = None, source: str = ""):
     try:
         set_session_status(user.id, session_id, "running")
-        usage.bind(device or "app")
+        usage.bind(source or device or "app")
 
         history = get_history(user.id, session_id)
 
@@ -220,7 +220,7 @@ def _learn_shortcut(user: User, user_text: str, result: Any) -> None:
 
 
 async def run_shortcut_background(user: User, session_id: str, user_text: str, is_voice: bool,
-                                  model_id: Optional[str], device: str, shortcut: Dict[str, Any]):
+                                  model_id: Optional[str], device: str, shortcut: Dict[str, Any], source: str = ""):
     """Answer a learned phrase without the model: run its tool, reply with the
     stored confirmation, and store the turn as a normal tool call. Falls back
     to the model (and deactivates the phrase) when the tool fails. A tool the
@@ -230,7 +230,8 @@ async def run_shortcut_background(user: User, session_id: str, user_text: str, i
     tool_name, tool_args = shortcut["tool"], dict(shortcut["args"])
     if not registry.has_tool(user, tool_name):
         logger.info(f"Shortcut '{shortcut['phrase']}': {tool_name} is not available to the user; asking the model")
-        return await run_agent_background(user, session_id, user_text, is_voice, model_id, device=device)
+        return await run_agent_background(user, session_id, user_text, is_voice, model_id, device=device,
+                                          source=source)
     try:
         set_session_status(user.id, session_id, "running")
         tc_id = "sc_" + uuid.uuid4().hex[:12]
@@ -254,7 +255,8 @@ async def run_shortcut_background(user: User, session_id: str, user_text: str, i
         if not ok:
             shortcuts.deactivate(shortcut["id"], f"tool failed: {result_str[:200]}")
             logger.info(f"Shortcut '{shortcut['phrase']}' failed; asking the model instead")
-            return await run_agent_background(user, session_id, user_text, is_voice, model_id, device=device)
+            return await run_agent_background(user, session_id, user_text, is_voice, model_id, device=device,
+                                          source=source)
 
         reply = shortcut["reply"]
         run = current_run()
@@ -566,6 +568,47 @@ def _model_info(user: User, model_id: Optional[str]) -> Optional[Dict[str, Any]]
     return resolve_profile(model_id, user.level).public()
 
 
+def usage_source(device: str, surface: str, input: str) -> str:
+    """What a chat run is filed under in Usage (``source``, docs/usage.md): the surface it came
+    from, else the device, else ``app``; ``/spoken`` added for voice (``overlay/spoken``)."""
+    base = surface or device or "app"
+    return f"{base}/spoken" if input == "spoken" else base
+
+
+def _previous_turn(user: User, session_id: str) -> Optional[Dict[str, str]]:
+    """The exchange just before a new message, for the speech check: none in the thread once
+    the quiet gap ran out (core/thread.py, the model would not see it either)."""
+    if thread.is_thread(session_id):
+        expires = thread.context_info(user.id, session_id)["context_expires_at"]
+        if expires is None or expires <= time.time():
+            return None
+    return speech.previous_turn(get_history(user.id, session_id))
+
+
+async def _speech_gated(user: User, session_id: str, user_text: str, user_entry: Dict[str, Any], device: str,
+                        input: str, surface: str, source: str, prepare: Callable[[], Callable[[], Any]]) -> Any:
+    """Answer a spoken message only when it is meant for Dana (core/speech.py). Otherwise
+    nothing runs and nothing changes: an open prompt stays open, the message is kept in the
+    thread marked ignored (an ordinary session does not keep it) and the run emits ``ignored``
+    ``{text, message_seq, reason}`` for clients to offer "Run it anyway"."""
+    usage.bind(source)
+    before = (get_session_state(user.id, session_id) or {}).get("status") or "idle"
+    set_session_status(user.id, session_id, "running")
+    verdict = await speech.check(user, user_text, _previous_turn(user, session_id))
+    if verdict.meant:
+        return await prepare()()
+    seq: Optional[int] = None
+    if thread.is_thread(session_id):
+        seqs = append_history(user.id, session_id, [user_entry], device, prune=False, input=input, surface=surface)
+        seq = seqs[0] if seqs else None
+        if seq is not None:
+            thread.mark_ignored(user.id, seq, session_id)
+    logger.info(f"Session {session_id}: spoken message not meant for Dana ({verdict.reason}); not run")
+    emit({"type": "ignored", "text": user_text, "message_seq": seq, "reason": verdict.reason})
+    set_session_status(user.id, session_id, before if before != "running" else "idle")
+    return None
+
+
 def start_agent_task(
     user: User,
     session_id: str,
@@ -577,11 +620,15 @@ def start_agent_task(
     device: str = "",
     screen: Optional[Dict[str, Any]] = None,
     device_screen: Optional[Dict[str, Any]] = None,
+    input: str = "",
+    surface: str = "",
+    confirmed: bool = False,
 ) -> Run:
     """Append the user's message to their session (created if missing) and
     start a run answering it, for ``user``.
 
     Args:
+        is_voice: The server transcribed it (same as ``input="spoken"``).
         device: Which device sent it (phone|watch|tablet|tv|mac|web); stored
             with the message in the shared thread.
         screen: ``{kind, id}`` of the item the user is looking at; added to
@@ -590,6 +637,16 @@ def start_agent_task(
             this message (core/device_screen.py). Added to this turn's system
             context only, never stored; untrusted, so this turn's
             ``acts_outside`` tools ask first.
+        input: ``spoken`` (voice, transcribed here or on the device) or ``typed``
+            (the default); stored on the thread message.
+        surface: Where it was sent from (core/thread.py ``SURFACES``: app, overlay,
+            call_card, widget, watch, tv, tablet, web, desktop, raycast, telegram,
+            car); stored on the thread message.
+        confirmed: The user said to run it ("Run it anyway"): no speech check.
+
+    A spoken message (not from Telegram, whose voice notes are sent on purpose)
+    is first checked to be meant for Dana (core/speech.py, :func:`_speech_gated`);
+    a doubtful one runs nothing and stays shown as ignored.
 
     A text message matching an active learned phrase (core/shortcuts.py) is
     answered without the model (never one with ``screen``, ``device_screen``
@@ -604,9 +661,11 @@ def start_agent_task(
 
     screen = normalize_screen(screen)
     device_screen = device_screen_mod.normalize(device_screen) if device_screen is not None else None
+    spoken = is_voice or thread.normalize_input(input) == "spoken"
+    input = "spoken" if spoken else "typed"
+    surface = thread.normalize_surface(surface)
+    source = usage_source(device, surface, input)
     create_new_session_db(user.id, session_id)
-    if thread.is_thread(session_id):
-        _drop_unanswered_prompt(user, session_id, device)
 
     if images:
         content = [{"type": "text", "text": user_text}]
@@ -615,27 +674,54 @@ def start_agent_task(
         user_entry = {"role": "user", "content": content}
     else:
         user_entry = {"role": "user", "content": user_text}
-    append_history(user.id, session_id, [user_entry], device, prune=False)
 
-    shortcut = None
-    if (not images and not screen and not device_screen and get_pending(user.id, session_id) is None
-            and not carries_untrusted(user_text) and not _untrusted_context(user, session_id, None)):
-        try:
-            shortcut = shortcuts.match(user, user_text)
-        except Exception:
-            logger.warning("Shortcut lookup failed", exc_info=True)
-
-    if shortcut:
-        body = lambda: run_shortcut_background(user, session_id, user_text, is_voice, model_id, device, shortcut)
-    else:
-        body = lambda: run_agent_background(user, session_id, user_text, is_voice, model_id,
+    def prepare() -> Callable[[], Any]:
+        """Store the message (an open prompt in the thread counts as declined) and pick what answers it."""
+        if thread.is_thread(session_id):
+            _drop_unanswered_prompt(user, session_id, device)
+        append_history(user.id, session_id, [user_entry], device, prune=False, input=input, surface=surface)
+        shortcut = None
+        if (not images and not screen and not device_screen and get_pending(user.id, session_id) is None
+                and not carries_untrusted(user_text) and not _untrusted_context(user, session_id, None)):
+            try:
+                shortcut = shortcuts.match(user, user_text)
+            except Exception:
+                logger.warning("Shortcut lookup failed", exc_info=True)
+        if shortcut:
+            return lambda: run_shortcut_background(user, session_id, user_text, spoken, model_id, device, shortcut,
+                                                   source=source)
+        return lambda: run_agent_background(user, session_id, user_text, spoken, model_id,
                                             device=device, screen=screen, has_images=bool(images),
-                                            device_screen=device_screen)
+                                            device_screen=device_screen, source=source)
+
+    if spoken and not confirmed and surface != "telegram" and not images:
+        body = lambda: _speech_gated(user, session_id, user_text, user_entry, device, input, surface, source, prepare)
+    else:
+        body = prepare()
     return runs.start(
         user, session_id, "message", body,
         model=_model_info(user, model_id),
         pre_events=pre_events or (),
     )
+
+
+def start_ignored_message(user: User, session_id: str, seq: int, model_id: Optional[str] = None) -> Optional[Run]:
+    """"Run it anyway": answer the thread message ``seq`` that Dana ignored as not meant for her.
+    It moves to the end of the thread (same words, input, surface and device) and runs without
+    the speech check. None when ``user`` has no such ignored message.
+
+    Raises :class:`core.runs.SessionBusyError` if the session is already running.
+    """
+    msg = thread.user_message(user.id, seq, session_id)
+    if msg is None or not msg.get("ignored"):
+        return None
+    busy = runs.active(user.id, session_id)
+    if busy is not None:
+        raise SessionBusyError(busy)
+    thread.delete_message(user.id, seq, session_id)
+    return start_agent_task(user, session_id, speech.text_of(msg.get("content")), model_id=model_id,
+                            device=msg.get("device") or "", input=msg.get("input") or "spoken",
+                            surface=msg.get("surface") or "", confirmed=True)
 
 
 def _pending_model_id(user: User, session_id: str) -> Optional[str]:

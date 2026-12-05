@@ -13,15 +13,23 @@ The week (money's "this week", the weekly review's week) starts on one day
 for the whole server too (:func:`week_start_day`): ``WEEK_START`` ("mon",
 "sun", …), else the day after the weekly review's day (``WEEKLY_REVIEW_AT``,
 default "sat 20:00": the review closes the week, so weeks start on Sunday).
+
+The user's day ends when they sleep, not at midnight (:func:`late_night`):
+after midnight, until they wake (core/wake_window.py ``still_up``: their wake
+window, the confirmed wake, the phone's sleep), it is still last evening's
+night, so "tomorrow" is the date after waking (:func:`tomorrow`) and "tonight"
+the current night; :func:`describe_now` says so in prompts.
 """
 
 import datetime
 import logging
 import os
 import zoneinfo
+from dataclasses import dataclass
 from typing import Optional
 
-from core import server_settings
+from core import server_settings, wake_window
+from core.users import User
 
 logger = logging.getLogger(__name__)
 
@@ -97,10 +105,47 @@ def from_timestamp(ts: float) -> datetime.datetime:
     return datetime.datetime.fromtimestamp(ts, get_timezone())
 
 
-def describe_now() -> str:
-    """Human-readable current local time for LLM prompts, including the zone."""
+@dataclass(frozen=True)
+class Night:
+    """A late night the user has not slept yet: ``evening`` is the day whose night it is,
+    ``tomorrow`` the day that starts when they wake (today's calendar date)."""
+    evening: datetime.date
+    tomorrow: datetime.date
+
+
+def late_night(user: Optional[User], at: Optional[datetime.datetime] = None) -> Optional[Night]:
+    """The night ``user`` is still in at ``at`` (default now) when they have not slept since
+    last evening (core/wake_window.py ``still_up``); None otherwise and without a user."""
+    if user is None:
+        return None
+    local = (at or now()).astimezone(get_timezone())
+    if not wake_window.still_up(user, local):
+        return None
+    return Night(local.date() - datetime.timedelta(days=1), local.date())
+
+
+def tomorrow(user: Optional[User], at: Optional[datetime.datetime] = None) -> datetime.date:
+    """The date "tomorrow" means for ``user`` at ``at`` (default now): the day after waking,
+    which during a late night they have not slept yet is today's calendar date."""
+    local = (at or now()).astimezone(get_timezone())
+    night = late_night(user, local)
+    return night.tomorrow if night else local.date() + datetime.timedelta(days=1)
+
+
+def _day(d: datetime.date) -> str:
+    return f"{d.strftime('%A, %B')} {d.day}"
+
+
+def describe_now(user: Optional[User] = None) -> str:
+    """Human-readable current local time for LLM prompts, including the zone; for ``user`` in a
+    late night they have not slept yet (:func:`late_night`), what "tonight" and "tomorrow" mean."""
     current = now()
-    return f"{current.strftime('%A, %B %d, %Y, %I:%M:%S %p')} ({current.tzinfo}, UTC{current.strftime('%z')[:3]}:{current.strftime('%z')[3:]})"
+    text = f"{current.strftime('%A, %B %d, %Y, %I:%M:%S %p')} ({current.tzinfo}, UTC{current.strftime('%z')[:3]}:{current.strftime('%z')[3:]})"
+    night = late_night(user, current)
+    if night:
+        text += (f". It is late night of {_day(night.evening)}: the user has not slept yet, so \"tonight\" still "
+                 f"means this night and \"tomorrow\" means {_day(night.tomorrow)} (the day after they wake)")
+    return text
 
 
 def weekday_of(spec: str) -> Optional[int]:
