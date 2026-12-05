@@ -184,3 +184,7 @@
   .ibx-check { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .ibx-status .dot { animation: none; } }
+
+/* Your choices: one row per choice, its one action on the right */
+.ibx-choice { cursor: default; }
+.ibx-choice-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }

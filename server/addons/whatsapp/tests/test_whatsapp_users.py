@@ -12,7 +12,7 @@ tools; saved contacts and the call pipeline's known people per user; a saved
 image is served only to its user; the account is learned at connect,
 by the startup loop (WAHA down → retried) and lazily; inbound events routed by
 ``me.id`` to the right user (transcript to that user's Telegram chat only,
-usage row theirs, phone push addressed to the routed user), an unknown
+usage row theirs, no direct phone push: the phone add-on puts it in the Inbox), an unknown
 account dropped, no ``me`` with one / several candidate connections; reading
 shows each message's id and files by name (only voice notes downloaded),
 read_whatsapp_file reads a file by id (untrusted; a made-up id refused), the
@@ -469,7 +469,8 @@ async def test_inbound() -> None:
             check("inbound: the admin's account → transcript to the admin's chat only (with ✨ Summarize)",
                   sent_chats(bot) == [1001] and "transcript for" in bot.bot.send_message.await_args.kwargs["text"]
                   and bot.bot.send_message.await_args.kwargs["reply_markup"] is not None, sent_chats(bot))
-            check("inbound: the admin's voice note also pushed to the phone (as today)", phone.await_count == 1)
+            check("inbound: no direct phone push from the whatsapp addon (the phone addon's Inbox carries it)",
+                  phone.await_count == 0)
             check("inbound: downloaded from the admin's WAHA with their key only",
                   {c[2] for c in WA_A.calls()} == {"key-a"} and not WA_B.calls())
             check("inbound: usage row carries the admin", usage_rows() == [(ADMIN.id, "whatsapp",
@@ -480,9 +481,6 @@ async def test_inbound() -> None:
             await post(voice_event("972500000002:7@s.whatsapp.net", "bob", "B1", WA_B.root))
             check("inbound: Bob's account (device-suffixed id) → his chat only", sent_chats(bot) == [2002],
                   sent_chats(bot))
-            check("inbound: each push addressed to its own user's phone (Bob's to Bob, who has no phone addon)",
-                  phone.await_count == 2 and phone.await_args_list[0].args[0].id == ADMIN.id
-                  and phone.await_args_list[1].args[0].id == BOB.id)
             check("inbound: Bob's from his WAHA only", {c[2] for c in WA_B.calls()} == {"key-b"} and not WA_A.calls())
             check("inbound: usage row carries Bob", usage_rows()[-1][0] == BOB.id, usage_rows())
 
@@ -585,6 +583,7 @@ def test_startup_report() -> None:
     check("startup: where each user's transcripts go is reported per connection",
           any(ADMIN.id in t and "chat 1001" in t for t in text)
           and any(BOB.id in t and "NOT" in t and r.levelno == logging.WARNING for t, r in zip(text, records))
+          and not any("Inbox" in t for t in text)
           and not any(CARL.id in t for t in text), text)
 
 

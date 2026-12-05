@@ -32,6 +32,7 @@ def to_api(row, suggestions_of: Optional[List[Dict[str, Any]]] = None) -> Dict[s
     return {
         "id": d["id"], "key": d.get("device_key"), "package": d["package"], "app_name": d.get("app_name"),
         "title": d.get("title"), "text": d.get("text"), "sub_text": d.get("sub_text"),
+        "transcript": d.get("transcript"),
         "sender": d.get("sender"), "conversation": d.get("conversation"), "is_group": bool(d.get("is_group")),
         "posted_at": d.get("posted_at"), "status": d.get("status"), "removed_reason": d.get("removed_reason"),
         "triage_status": d.get("triage_status"), "category": cat,

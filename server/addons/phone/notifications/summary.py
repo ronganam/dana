@@ -1,13 +1,21 @@
 """AI summaries of the Inbox: one per app, plus a short overall briefing.
 
-Covers the active (not snoozed) notifications. Each app's summary is cached
-in ``notification_summaries`` with a signature of the notifications it was
-written from; only apps whose notifications changed are rewritten, each in
-its own model call (it sees only that app, so nothing leaks between apps),
-then the briefing from those summaries. Reading never waits for the model:
-:func:`get_summaries` returns what is cached (``stale`` marks ones being
-rewritten) and starts a refresh in the background, at most every
-``NOTIFICATION_SUMMARY_MIN_SECONDS``. Clients poll the Inbox anyway.
+Covers the active (not snoozed) notifications the triage did not mark as
+noise (``bucket != 'dismiss'``: muted apps and conversations included). Each
+app's summary is cached in ``notification_summaries`` with the ids of the
+notifications it was written from (``covered``). A summary is rewritten only
+when new notifications arrived since (a notification that left changes
+nothing), and then at most every :data:`REWRITE_MINUTES` — :data:`OPEN_MINUTES`
+when the user just opened the Inbox (``opened``), at once when they asked
+(``force``) or when there is none yet. A rewrite is an **update** when most of
+what it covered is still there: the model gets the current points and only the
+new notifications; otherwise it is written again from the app's notifications.
+Each app gets its own model call (it sees only that app, so nothing leaks
+between apps), at low effort; the briefing is written from the app summaries
+when one of them changed or something new needs the user, at most every
+:data:`BRIEFING_MINUTES` (:data:`OPEN_MINUTES` on open). Reading never waits
+for the model: :func:`get_summaries` returns what is cached (``stale``: new
+notifications since) and starts a background rewrite when one is due.
 
 Apps with fewer than ``NOTIFICATION_SUMMARY_MIN_ITEMS`` notifications get no
 summary (the notification says it already).
@@ -20,37 +28,43 @@ their first language (core/user_locale.py); names and quotes stay as written.
 from __future__ import annotations
 
 import asyncio
-import hashlib
+import datetime
+import json
 import logging
 import os
 import re
 import time
 import sqlite3
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 
 from core import budget, clock, llm, user_locale, user_profile, users
 from core.db import get_db_connection
-from core.user_profile import Profile
 from core.text import untrusted
 from core.users import User
 
 logger = logging.getLogger(__name__)
 
 MIN_ITEMS = int(os.getenv("NOTIFICATION_SUMMARY_MIN_ITEMS", "2"))
-MIN_SECONDS = float(os.getenv("NOTIFICATION_SUMMARY_MIN_SECONDS", "45"))
+REWRITE_MINUTES = float(os.getenv("NOTIFICATION_SUMMARY_MINUTES", "30"))
+OPEN_MINUTES = float(os.getenv("NOTIFICATION_SUMMARY_OPEN_MINUTES", "10"))
+BRIEFING_MINUTES = float(os.getenv("NOTIFICATION_SUMMARY_BRIEFING_MINUTES", "60"))
 PER_APP = 40          # newest notifications per app sent to the model
 TEXT_CHARS = 400      # per notification
 OVERALL = "_overall"
-# Part of every signature: bump when the output format changes so cached
+EFFORT = "low"
+# Back-off after a failed rewrite.
+BACKOFF_SECONDS = 300
+# Part of every cached summary: bump when the output format changes so cached
 # summaries are rewritten (2 = bullet points; 3 = no "[needs <name>]" tag in
-# the prompt, which the model sometimes echoed; 4 = in the user's first language).
+# the prompt, which the model sometimes echoed; 4 = in the user's first language;
+# 5 = noise left out, updates from the new notifications).
 # The language is part of it too, so changing it rewrites the summaries.
-STYLE_VERSION = "4"
+STYLE_VERSION = "5"
 
-# Per user id: the refresh lock, the running refresh and when the last one started.
+# Per user id: the refresh lock, the running refresh and the back-off after a failure (monotonic time).
 _locks: Dict[str, asyncio.Lock] = {}
 _tasks: Dict[str, asyncio.Task] = {}
-_last_runs: Dict[str, float] = {}
+_backoff: Dict[str, float] = {}
 
 
 def _marker(me: str) -> "re.Pattern[str]":
@@ -66,26 +80,21 @@ def _now_utc() -> str:
 
 
 def active_by_app(conn: sqlite3.Connection, user: User) -> Dict[str, List[Dict[str, Any]]]:
-    """``user``'s active (not snoozed) notifications by app, newest first."""
+    """``user``'s active (not snoozed) notifications that are not noise, by app, newest first."""
     rows = conn.execute(
-        "SELECT id, package, app_name, title, text, sender, conversation, is_group, posted_at, bucket, "
-        "priority, content_hash FROM notifications WHERE user_id = ? AND status = 'active' "
-        "AND (snoozed_until IS NULL OR snoozed_until <= ?) ORDER BY posted_at DESC", (user.id, _now_utc())).fetchall()
+        "SELECT id, package, app_name, title, text, transcript, sender, conversation, is_group, posted_at, bucket, "
+        "priority, content_hash FROM notifications WHERE user_id = ? AND status = 'active' AND source = 'phone' "
+        "AND bucket != 'dismiss' AND (snoozed_until IS NULL OR snoozed_until <= ?) ORDER BY posted_at DESC",
+        (user.id, _now_utc())).fetchall()
     out: Dict[str, List[Dict[str, Any]]] = {}
     for r in rows:
         out.setdefault(r["package"], []).append(dict(r))
     return out
 
 
-def _signature(items: List[Dict[str, Any]], lang: str) -> str:
-    h = hashlib.sha1(f"{STYLE_VERSION}:{lang}".encode())
-    for n in sorted(items, key=lambda n: n["id"]):
-        h.update(f"{n['id']}:{n.get('content_hash') or ''}|".encode())
-    return h.hexdigest()[:16]
-
-
-def _overall_signature(apps: Dict[str, List[Dict[str, Any]]], lang: str) -> str:
-    return hashlib.sha1(STYLE_VERSION.encode() + "|".join(f"{p}:{_signature(l, lang)}" for p, l in sorted(apps.items())).encode()).hexdigest()[:16]
+def signature(lang: str) -> str:
+    """What a cached summary must have been written with to still count: the style and the language."""
+    return f"{STYLE_VERSION}:{lang}"
 
 
 def language(user: Optional[User]) -> str:
@@ -107,52 +116,89 @@ def points(summary: Optional[str], me: str = "") -> List[str]:
 
 
 def _cached(conn: sqlite3.Connection, user: User) -> Dict[str, Dict[str, Any]]:
-    return {r["scope"]: dict(r) for r in conn.execute("SELECT * FROM notification_summaries WHERE user_id = ?",
-                                                      (user.id,))}
+    out = {}
+    for r in conn.execute("SELECT * FROM notification_summaries WHERE user_id = ?", (user.id,)):
+        d = dict(r)
+        try:
+            d["covered"] = set(json.loads(d.get("covered") or "[]"))
+        except (TypeError, ValueError):
+            d["covered"] = set()
+        out[d["scope"]] = d
+    return out
 
 
-def _state(user: User) -> Dict[str, Any]:
-    """What is cached for ``user``, and which scopes no longer match their Inbox."""
+def _age_minutes(updated_at: Optional[str]) -> float:
+    try:
+        t = datetime.datetime.fromisoformat(str(updated_at)).replace(tzinfo=datetime.timezone.utc)
+    except (TypeError, ValueError):
+        return float("inf")
+    return (datetime.datetime.now(datetime.timezone.utc) - t).total_seconds() / 60
+
+
+def _due(c: Optional[Dict[str, Any]], valid: bool, changed: bool, every: float, opened: bool, force: bool) -> bool:
+    """Whether a cached summary is rewritten now: none (or an old style) yet, or
+    something changed and its wait is over (``every`` minutes; :data:`OPEN_MINUTES`
+    when ``opened``; none when ``force``)."""
+    if not c or not valid:
+        return True
+    if not changed:
+        return False
+    wait = 0.0 if force else min(every, OPEN_MINUTES) if opened else every
+    return _age_minutes(c.get("updated_at")) >= wait
+
+
+def _state(user: User, *, opened: bool = False, force: bool = False) -> Dict[str, Any]:
+    """What is cached for ``user``, which summaries have new notifications since,
+    and which are due for a rewrite (``_due``: scopes; ``_new``: per app, the ids
+    not covered yet)."""
     me = _me(user)
-    lang = language(user)
+    sig = signature(language(user))
     with get_db_connection() as conn:
         apps = active_by_app(conn, user)
         cache = _cached(conn, user)
-    stale: List[str] = []
+    due: List[str] = []
+    new: Dict[str, List[str]] = {}
     out_apps: Dict[str, Dict[str, Any]] = {}
     for pkg, items in apps.items():
         if len(items) < MIN_ITEMS:
             continue
         c = cache.get(pkg)
-        fresh = bool(c and c["signature"] == _signature(items, lang))
-        if not fresh:
-            stale.append(pkg)
+        valid = bool(c and c["signature"] == sig)
+        fresh = [n["id"] for n in items if not valid or n["id"] not in c["covered"]]
+        new[pkg] = fresh
+        if _due(c, valid, bool(fresh), REWRITE_MINUTES, opened, force):
+            due.append(pkg)
         pts = points(c["summary"] if c else None, me)
         out_apps[pkg] = {
             "package": pkg, "app_name": items[0].get("app_name") or pkg, "count": len(items),
             "summary": "\n".join(pts) if c else None, "points": pts,
-            "stale": not fresh, "updated_at": c["updated_at"] if c else None,
+            "stale": not valid or bool(fresh), "updated_at": c["updated_at"] if c else None,
         }
     total = sum(len(l) for l in apps.values())
     overall = None
     if total >= MIN_ITEMS:
         c = cache.get(OVERALL)
-        fresh = bool(c and c["signature"] == _overall_signature(apps, lang))
-        if not fresh:
-            stale.append(OVERALL)
+        valid = bool(c and c["signature"] == sig)
+        needs = {n["id"] for l in apps.values() for n in l if n.get("bucket") == "needs_you"}
+        changed = bool(c) and (bool(needs - c["covered"]) or any(
+            (cache.get(p) or {}).get("updated_at", "") > c["updated_at"] for p in out_apps) or bool(set(due) - {OVERALL}))
+        if _due(c, valid, changed, BRIEFING_MINUTES, opened, force):
+            due.append(OVERALL)
         pts = points(c["summary"] if c else None, me)
         overall = {"summary": "\n".join(pts) if c else None, "points": pts,
-                   "stale": not fresh, "count": total,
+                   "stale": not valid or changed, "count": total,
                    "updated_at": c["updated_at"] if c else None}
-    return {"overall": overall, "apps": out_apps, "_stale": stale, "_apps": apps}
+    return {"overall": overall, "apps": out_apps, "_due": due, "_new": new, "_apps": apps, "_cache": cache}
 
 
-def get_summaries(user: User, *, refresh: bool = True, force: bool = False) -> Dict[str, Any]:
-    """Cached summaries for ``user``'s Inbox; starts a background refresh (as them) when needed."""
-    st = _state(user)
+def get_summaries(user: User, *, refresh: bool = True, opened: bool = False, force: bool = False) -> Dict[str, Any]:
+    """Cached summaries for ``user``'s Inbox; starts a background rewrite (as
+    them) when one is due (``opened``: they just opened the Inbox; ``force``:
+    they asked for it)."""
+    st = _state(user, opened=opened, force=force)
     refreshing = False
-    if refresh and (st["_stale"] or force):
-        refreshing = _schedule(user, force=force)
+    if refresh and st["_due"]:
+        refreshing = _schedule(user, opened=opened, force=force)
     return {"overall": st["overall"], "apps": st["apps"], "refreshing": refreshing or _running(user),
             "model": llm.model("notifications")}
 
@@ -162,10 +208,10 @@ def _running(user: User) -> bool:
     return bool(task and not task.done())
 
 
-def _schedule(user: User, force: bool = False) -> bool:
+def _schedule(user: User, opened: bool = False, force: bool = False) -> bool:
     if _running(user):
         return True
-    if not force and time.monotonic() - _last_runs.get(user.id, 0.0) < MIN_SECONDS:
+    if not force and time.monotonic() < _backoff.get(user.id, 0.0):
         return False
     if not llm.configured("notifications") or budget.holds("notification_summary"):
         return False
@@ -174,7 +220,7 @@ def _schedule(user: User, force: bool = False) -> bool:
     except RuntimeError:
         return False
     with users.acting_as(user):  # the task (and its usage rows) runs as the user
-        _tasks[user.id] = loop.create_task(refresh_now(user, force=force))
+        _tasks[user.id] = loop.create_task(refresh_now(user, opened=opened, force=force))
     return True
 
 
@@ -187,6 +233,8 @@ def _line(n: Dict[str, Any]) -> str:
     if who and title and title not in (who, n.get("conversation")):
         head += f" — {title}"
     text = re.sub(r"\s+", " ", n.get("text") or "")[:TEXT_CHARS]
+    if (n.get("transcript") or "").strip():
+        text += " (voice note: " + re.sub(r"\s+", " ", n["transcript"])[:TEXT_CHARS] + ")"
     return f"  - [{when}] {head}: {text}"
 
 
@@ -238,6 +286,28 @@ Return `summary`: 1–3 points, most important first (fewer is better when there
 """
 
 
+def update_prompt(user: User, items: List[Dict[str, Any]], current: List[str]) -> str:
+    """The update of an app's summary: its current points and only the new notifications ``items``."""
+    who = user_profile.for_user(user)
+    name = items[0].get("app_name") or items[0].get("package")
+    more = f" (the newest {PER_APP} of {len(items)})" if len(items) > PER_APP else ""
+    now_points = "\n".join(f"- {p}" for p in current) or "(none)"
+    return f"""Update the summary of the notifications from the app "{name}" waiting on {who.name}'s phone, so {who.pronoun} can take them in at a glance.
+
+{who.about()}Now: {clock.describe_now()}
+
+The current points (written from the earlier notifications, still waiting):
+{untrusted(f"the current {name} summary", now_points)}
+
+New notifications since{more}:
+{untrusted(f"the new {name} notifications", _sections(items[:PER_APP], who.first_name))}
+
+Return `summary`: 1–3 points for everything now waiting, most important first: keep the current points that still hold, fold the new notifications in (a newer message in the same chat replaces the older point), fewer is better.
+{_lang_rule(language(user))}
+{_style(who.first_name)}
+"""
+
+
 def overall_prompt(user: User, apps: Dict[str, List[Dict[str, Any]]], summaries: Dict[str, str]) -> str:
     who = user_profile.for_user(user)
     me = who.first_name
@@ -268,7 +338,8 @@ def _schema(field: str) -> Dict[str, Any]:
 
 
 async def _summarize(prompt: str, field: str, me: str, ref: str = "") -> str:
-    raw = await llm.complete_json(prompt, _schema(field), job="notifications", purpose="notification_summary", ref=ref)
+    raw = await llm.complete_json(prompt, _schema(field), job="notifications", purpose="notification_summary", ref=ref,
+                                  effort=EFFORT)
     items = raw.get(field)
     if isinstance(items, list):
         items = [clean_point(str(p), me) for p in items]
@@ -278,65 +349,76 @@ async def _summarize(prompt: str, field: str, me: str, ref: str = "") -> str:
     return "\n".join(out)
 
 
-def _save(user: User, scope: str, signature: str, text: str, count: int) -> None:
+def _save(user: User, scope: str, sig: str, text: str, count: int, covered: Set[str]) -> None:
     with get_db_connection() as conn:
         conn.execute("INSERT OR REPLACE INTO notification_summaries (user_id, scope, signature, summary, count, "
-                     "updated_at) VALUES (?, ?, ?, ?, ?, ?)", (user.id, scope, signature, text, count, _now_utc()))
+                     "updated_at, covered) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                     (user.id, scope, sig, text, count, _now_utc(), json.dumps(sorted(covered))))
         conn.commit()
 
 
-async def refresh_now(user: User, force: bool = False) -> Dict[str, Any]:
-    """Rewrite ``user``'s summaries that no longer match their Inbox (all of them
-    with ``force``), as ``user``.
+async def refresh_now(user: User, *, opened: bool = False, force: bool = False) -> Dict[str, Any]:
+    """Rewrite ``user``'s summaries that are due (every one with new
+    notifications since, with ``force``), as ``user``.
 
-    Each changed app gets its own call (it sees only its own notifications, so
-    nothing leaks between apps), then the briefing is written from the app
-    summaries and the notifications that need them."""
+    Each app gets its own call (it sees only its own notifications, so nothing
+    leaks between apps): an update from its current points and the new
+    notifications while most of what it covered is still there, else written
+    again; then the briefing from the app summaries and what needs them."""
     with users.acting_as(user):
-        return await _refresh(user, force)
+        return await _refresh(user, opened, force)
 
 
-async def _refresh(user: User, force: bool) -> Dict[str, Any]:
+async def _refresh(user: User, opened: bool, force: bool) -> Dict[str, Any]:
     me = _me(user)
-    lang = language(user)
+    sig = signature(language(user))
     async with _locks.setdefault(user.id, asyncio.Lock()):
-        _last_runs[user.id] = time.monotonic()
-        st = _state(user)
-        apps = st["_apps"]
-        stale = set(st["_stale"]) | ((set(st["apps"]) | ({OVERALL} if st["overall"] else set())) if force else set())
-        changed = {p: apps[p] for p in st["apps"] if p in stale}
-        with_overall = bool(st["overall"]) and (OVERALL in stale or bool(changed))
+        st = _state(user, opened=opened, force=force)
+        apps, cache = st["_apps"], st["_cache"]
+        changed = {p: apps[p] for p in st["apps"] if p in st["_due"]}
+        with_overall = OVERALL in st["_due"]
         if not changed and not with_overall:
             return {"updated": 0}
         sem = asyncio.Semaphore(4)
         errors: List[str] = []
+        updates = 0
 
         async def one(pkg: str, items: List[Dict[str, Any]]) -> Optional[str]:
+            nonlocal updates
+            c = cache.get(pkg)
+            new_ids = set(st["_new"].get(pkg) or [])
+            kept = (c["covered"] & {n["id"] for n in items}) if c and c["signature"] == sig else set()
+            current = points(c["summary"], me) if c else []
+            incremental = bool(current) and bool(kept) and len(kept) * 2 >= len(c["covered"]) and bool(new_ids)
+            prompt = (update_prompt(user, [n for n in items if n["id"] in new_ids], current) if incremental
+                      else app_prompt(user, items))
             async with sem:
                 try:
-                    return await _summarize(app_prompt(user, items), "summary", me, f"app:{pkg}")
+                    text = await _summarize(prompt, "summary", me, f"app:{pkg}")
                 except Exception as e:
                     errors.append(f"{pkg}: {e}")
                     return None
+            updates += int(incremental)
+            return text
 
         texts = dict(zip(changed, await asyncio.gather(*(one(p, l) for p, l in changed.items()))))
         updated = 0
         for pkg, text in texts.items():
             if text:
-                _save(user, pkg, _signature(changed[pkg], lang), text, len(changed[pkg]))
+                _save(user, pkg, sig, text, len(changed[pkg]), {n["id"] for n in changed[pkg]})
                 updated += 1
         if with_overall:
             current = {p: a["summary"] for p, a in st["apps"].items() if a.get("summary")}
             current.update({p: t for p, t in texts.items() if t})
+            needs = {n["id"] for l in apps.values() for n in l if n.get("bucket") == "needs_you"}
             try:
-                _save(user, OVERALL, _overall_signature(apps, lang),
-                      await _summarize(overall_prompt(user, apps, current), "overall", me, "app:all"),
-                      sum(len(l) for l in apps.values()))
+                _save(user, OVERALL, sig, await _summarize(overall_prompt(user, apps, current), "overall", me, "app:all"),
+                      sum(len(l) for l in apps.values()), needs)
                 updated += 1
             except Exception as e:
                 errors.append(f"briefing: {e}")
         with get_db_connection() as conn:  # apps that left the Inbox
-            live = set(apps) | {OVERALL}
+            live = set(st["apps"]) | ({OVERALL} if st["overall"] else set())
             for (scope,) in conn.execute("SELECT scope FROM notification_summaries WHERE user_id = ?",
                                          (user.id,)).fetchall():
                 if scope not in live:
@@ -345,6 +427,7 @@ async def _refresh(user: User, force: bool) -> Dict[str, Any]:
             conn.commit()
         if errors:
             logger.warning(f"Notification summaries: {len(errors)} failed — {errors[0]}")
-            _last_runs[user.id] = time.monotonic() + 255  # back off ~5 min
-        logger.info(f"Notification summaries: rewrote {updated} ({', '.join(changed) or 'briefing'})")
-        return {"updated": updated, **({"errors": errors} if errors else {})}
+            _backoff[user.id] = time.monotonic() + BACKOFF_SECONDS
+        logger.info(f"Notification summaries: rewrote {updated} ({updates} updated from new notifications; "
+                    f"{', '.join(changed) or 'briefing'})")
+        return {"updated": updated, "incremental": updates, **({"errors": errors} if errors else {})}

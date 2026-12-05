@@ -65,14 +65,15 @@ def notification_parts(n: Dict[str, Any]) -> Dict[str, str]:
 
 
 def rule_subject(conn, n: Dict[str, Any]) -> Tuple[Optional[str], str]:
-    """The rule of the notification's user that applies (sender rule first, as
-    the triage reads it) and what it was set on: the sender's name or the app's."""
-    sender = n.get("sender") or ""
-    if sender:
+    """The rule of the notification's user that applies (the sender's, then the
+    group's, as the triage reads it) and what it was set on: that name or the app's."""
+    for who in (n.get("sender") or "", (n.get("conversation") or "") if n.get("is_group") else ""):
+        if not who:
+            continue
         r = conn.execute("SELECT action FROM notification_rules WHERE user_id = ? AND package = ? AND sender = ?",
-                         (n["user_id"], n["package"], sender)).fetchone()
+                         (n["user_id"], n["package"], who)).fetchone()
         if r:
-            return r["action"], sender
+            return r["action"], who
     r = conn.execute("SELECT action FROM notification_rules WHERE user_id = ? AND package = ? AND sender = ''",
                      (n["user_id"], n["package"])).fetchone()
     return (r["action"] if r else None), (n.get("app_name") or "this app")

@@ -1,11 +1,18 @@
-"""A user's per-app / per-sender rules (``mute`` / ``important`` / ``alert``)
-and how they treat each app (engagement), which feed the triage.
+"""A user's per-app / per-conversation rules (``mute`` / ``important`` /
+``alert``) and how they treat each app and conversation (engagement), which
+feed the triage.
+
+A rule's ``sender`` is a conversation: a person's name (their 1:1 chat, and
+what they write in groups) or a group's name (everything in that group);
+empty for the whole app. :func:`conversation` is the one a notification
+belongs to.
 
 Changing a rule and re-bucketing what it covers is :mod:`.buckets`.
 """
 from __future__ import annotations
 
 import datetime
+import os
 import sqlite3
 import uuid
 from typing import Any, Dict, List, Optional
@@ -43,12 +50,22 @@ def set_rule(user: User, package: str, action: str, sender: str = "") -> Dict[st
     return {"package": package, "sender": sender, "action": action}
 
 
-def rule_for(conn: sqlite3.Connection, user: User, package: str, sender: str) -> Optional[str]:
-    """The rule of ``user``'s that applies (a sender rule over the app's), or None."""
+def conversation(n: Dict[str, Any]) -> str:
+    """The conversation a notification belongs to: its group's name, else who wrote it ("" for neither)."""
+    if n.get("is_group") and (n.get("conversation") or "").strip():
+        return str(n["conversation"]).strip()
+    return str(n.get("sender") or "").strip()
+
+
+def rule_for(conn: sqlite3.Connection, user: User, package: str, sender: str,
+             group: str = "") -> Optional[str]:
+    """The rule of ``user``'s that applies: the sender's, else the group's
+    (``group``: the conversation's name when it is a group), else the app's; or None."""
     row = None
-    if sender:
-        row = conn.execute("SELECT action FROM notification_rules WHERE user_id = ? AND package = ? AND sender = ?",
-                           (user.id, package, sender)).fetchone()
+    for who in (sender, group):
+        if who and not row:
+            row = conn.execute("SELECT action FROM notification_rules WHERE user_id = ? AND package = ? AND sender = ?",
+                               (user.id, package, who)).fetchone()
     if not row:
         row = conn.execute("SELECT action FROM notification_rules WHERE user_id = ? AND package = ? AND sender = ''",
                            (user.id, package)).fetchone()
@@ -72,6 +89,35 @@ def engagement(conn: sqlite3.Connection, user: User, package: str, days: int = 3
 def is_low_engagement(stats: Dict[str, int]) -> bool:
     total = stats["opened"] + stats["swiped"]
     return total >= 10 and stats["swiped"] / total >= 0.9
+
+
+# A conversation worth offering to keep quiet: this many notifications in 30
+# days, opened from the notification at most this share of them, and the
+# triage putting at most this share in Needs you.
+CONVERSATION_MIN = int(os.getenv("NOTIFICATION_QUIET_CONVERSATION_MIN", "40"))
+CONVERSATION_MAX_OPENED = 0.02
+CONVERSATION_MAX_NEEDS_YOU = 0.05
+
+
+def conversations(conn: sqlite3.Connection, user: User, days: int = 30) -> List[Dict[str, Any]]:
+    """``user``'s conversations of the last ``days`` days, busiest first:
+    ``{package, app, sender, is_group, total, opened, needs_you}``."""
+    since = (clock.now() - datetime.timedelta(days=days)).isoformat(timespec="seconds")
+    rows = conn.execute(
+        "SELECT package, MAX(app_name) AS app, "
+        "CASE WHEN is_group = 1 AND COALESCE(conversation, '') != '' THEN conversation ELSE COALESCE(sender, '') END AS who, "
+        "MAX(is_group) AS is_group, COUNT(*) AS total, SUM(removed_reason = 'opened') AS opened, "
+        "SUM(bucket = 'needs_you') AS needs_you FROM notifications WHERE user_id = ? AND source = 'phone' "
+        "AND posted_at >= ? GROUP BY package, who ORDER BY total DESC", (user.id, since)).fetchall()
+    return [{"package": r["package"], "app": r["app"] or r["package"], "sender": r["who"],
+             "is_group": bool(r["is_group"]), "total": r["total"], "opened": r["opened"] or 0,
+             "needs_you": r["needs_you"] or 0} for r in rows if r["who"]]
+
+
+def is_quiet_conversation(c: Dict[str, Any]) -> bool:
+    """A busy conversation the user almost never opens and the triage rarely needs them for."""
+    return (c["total"] >= CONVERSATION_MIN and c["opened"] <= CONVERSATION_MAX_OPENED * c["total"]
+            and c["needs_you"] <= CONVERSATION_MAX_NEEDS_YOU * c["total"])
 
 
 def apps_summary(user: User, days: int = 30) -> List[Dict[str, Any]]:
