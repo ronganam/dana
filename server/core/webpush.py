@@ -34,10 +34,13 @@ import base64
 import datetime
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 import os
+import re
 import secrets
+import socket
 import struct
 import time
 import uuid
@@ -200,8 +203,40 @@ def _insecure_dev() -> bool:
     return os.getenv(INSECURE_DEV_ENV, "").strip() == "1"
 
 
+_INTERNAL_SUFFIXES = (".local", ".localhost", ".internal", ".lan", ".home", ".arpa", ".localdomain")
+_NUMERIC_LABEL = re.compile(r"^(0x[0-9a-f]+|[0-9]+)$")
+
+
+def _check_public_host(host: str, port: int, *, require_resolve: bool) -> None:
+    """Refuse private, loopback, link-local, non-canonical IP, or internal hostnames."""
+    h = host.lower().rstrip(".")
+    if not h or "." not in h or h == "localhost" or h.endswith(_INTERNAL_SUFFIXES):
+        raise Refused("The endpoint must be a public https host.")
+    try:
+        ip = ipaddress.ip_address(h)
+    except ValueError:
+        if all(_NUMERIC_LABEL.match(p) for p in h.split(".")):
+            raise Refused("The endpoint must be a public https host.")
+    else:
+        if not ip.is_global:
+            raise Refused("The endpoint must be a public https host.")
+        return
+    try:
+        infos = socket.getaddrinfo(h, port, type=socket.SOCK_STREAM)
+    except OSError:
+        if require_resolve:
+            raise Refused("The endpoint host could not be resolved.") from None
+        return
+    if not infos and require_resolve:
+        raise Refused("The endpoint host could not be resolved.")
+    for info in infos:
+        addr = info[4][0]
+        if not ipaddress.ip_address(addr).is_global:
+            raise Refused("The endpoint resolves to a non-public address.")
+
+
 def check_endpoint(endpoint: Any) -> str:
-    """The endpoint cleaned, if the server may POST to it (https, a host, no credentials, not too long).
+    """The endpoint cleaned, if the server may POST to it (https, a public host, no credentials, not too long).
 
     Raises:
         Refused: why.
@@ -211,13 +246,15 @@ def check_endpoint(endpoint: Any) -> str:
         raise Refused("The endpoint is missing or not a URL.")
     try:
         parts = urlsplit(endpoint)
-        parts.port
+        port = parts.port
     except ValueError:
         raise Refused("The endpoint is not a valid URL.") from None
     if parts.scheme != "https" and not (parts.scheme == "http" and _insecure_dev()):
         raise Refused("The endpoint must be an https URL.")
     if not parts.hostname or parts.username is not None or parts.password is not None:
         raise Refused("The endpoint has no host, or carries a user name or password.")
+    if not _insecure_dev():
+        _check_public_host(parts.hostname, port or 443, require_resolve=False)
     return endpoint
 
 
@@ -360,6 +397,16 @@ async def _post(session: aiohttp.ClientSession, sub: Dict[str, Any], body: bytes
         logger.warning(f"Web push: endpoint on {host} refused: {e}")
         return False
     parts = urlsplit(endpoint)
+    if not _insecure_dev():
+        try:
+            infos = await asyncio.get_running_loop().getaddrinfo(
+                parts.hostname or "", parts.port or 443, type=socket.SOCK_STREAM)
+            if not infos or any(not ipaddress.ip_address(info[4][0]).is_global for info in infos):
+                logger.warning(f"Web push: endpoint on {host} resolved to a non-public address")
+                return False
+        except OSError:
+            logger.warning(f"Web push: endpoint on {host} failed DNS lookup")
+            return False
     jwt = vapid_jwt(f"{parts.scheme}://{parts.netloc}", subject_for(sub.get("origin") or ""))
     headers = {"Authorization": f"vapid t={jwt}, k={public_key()}", "Content-Encoding": "aes128gcm",
                "Content-Type": "application/octet-stream", "TTL": str(ttl), "Urgency": urgency}

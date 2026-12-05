@@ -9,6 +9,7 @@ import datetime
 import ipaddress
 import json
 import re
+import socket
 import uuid
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
@@ -106,8 +107,11 @@ def every_server() -> List[Server]:
     return [_row(r) for r in rows]
 
 
+_NUMERIC_LABEL = re.compile(r"^(0x[0-9a-f]+|[0-9]+)$")
+
+
 def _slug(text: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")[:KEY_LENGTH].strip("_") or "server"
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:KEY_LENGTH].strip("-") or "server"
 
 
 def _free_key(name: str) -> str:
@@ -123,16 +127,26 @@ def _free_key(name: str) -> str:
     return f"{base}{n}"
 
 
-def _member_host_ok(url: str) -> bool:
+def _member_host_ok(url: str, *, require_resolve: bool = False) -> bool:
     """A member's URL: https to a public host name (no address of the server's own network)."""
-    host = (urlsplit(url).hostname or "").lower().rstrip(".")
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower().rstrip(".")
     if not host or "." not in host or host == "localhost" or host.endswith(_INTERNAL_SUFFIXES):
         return False
     try:
         ip = ipaddress.ip_address(host)
     except ValueError:
-        return True
-    return ip.is_global
+        if all(_NUMERIC_LABEL.match(p) for p in host.split(".")):
+            return False
+    else:
+        return ip.is_global
+    try:
+        infos = socket.getaddrinfo(host, parts.port or 443, type=socket.SOCK_STREAM)
+    except OSError:
+        return not require_resolve
+    if not infos:
+        return not require_resolve
+    return all(ipaddress.ip_address(info[4][0]).is_global for info in infos)
 
 
 def check_url(user: User, url: str) -> str:

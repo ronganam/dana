@@ -9,8 +9,11 @@ or refreshed, or when it broke (the call is tried once more on a new session).
 """
 
 import asyncio
+import ipaddress
 import logging
+import socket
 from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Tuple
+from urllib.parse import urlsplit
 
 import mcp_types
 from mcp import Client
@@ -18,7 +21,9 @@ from mcp.client.stdio import StdioServerParameters
 from mcp.client.streamable_http import streamable_http_client
 from mcp.shared._httpx_utils import create_mcp_http_client
 
-from addons.mcp.servers import HTTP, Server
+from core import users
+from core.addons import addresses, store
+from addons.mcp.servers import HTTP, Server, _member_host_ok
 
 logger = logging.getLogger(__name__)
 
@@ -73,11 +78,31 @@ def _reason(error: BaseException) -> str:
 _links: Dict[str, _Link] = {}
 
 
+async def _check_connect_url(server: Server) -> None:
+    """Re-verify non-admin HTTP URLs right before connecting (blocks DNS rebinding)."""
+    owner = users.get(server.user_id)
+    if owner is not None and owner.level.allows(store.ADMIN_CAPABILITY):
+        return
+    if addresses.origin(server.url) in store.allowed_origins("mcp", "url"):
+        return
+    parts = urlsplit(server.url)
+    host = (parts.hostname or "").lower().rstrip(".")
+    if not server.url.startswith("https://") or not _member_host_ok(server.url, require_resolve=False):
+        raise McpError("Only public https MCP servers are allowed.")
+    try:
+        infos = await asyncio.get_running_loop().getaddrinfo(host, parts.port or 443, type=socket.SOCK_STREAM)
+    except OSError:
+        raise McpError("MCP server host could not be resolved.") from None
+    if not infos or any(not ipaddress.ip_address(info[4][0]).is_global for info in infos):
+        raise McpError("MCP server resolves to a non-public address.")
+
+
 async def _run_link(link: _Link) -> None:
     """Hold ``link``'s session (HTTP: its own client with the stored headers)."""
     server = link.server
     try:
         if server.transport == HTTP:
+            await _check_connect_url(server)
             async with create_mcp_http_client(headers=dict(server.headers)) as http:
                 async with Client(streamable_http_client(server.url, http_client=http), client_info=CLIENT_INFO,
                                   read_timeout_seconds=CALL_TIMEOUT_SECONDS) as client:

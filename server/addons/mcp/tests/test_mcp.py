@@ -123,6 +123,9 @@ async def test_mcp_addon(client: TestClient, base: str, token: str) -> None:
     r = await client.post("/api/mcp/servers", headers=h(GAL_TOKEN), json={"name": "Local", "url": base + "/mcp"})
     check("Gal (member) may not add a server on the server's own network (400 url)",
           r.status == 400 and (await r.json())["field"] == "url")
+    r = await client.post("/api/mcp/servers", headers=h(GAL_TOKEN), json={"name": "ShortIP", "url": "https://127.1/mcp"})
+    check("Gal (member) may not bypass IP checks with non-canonical IPv4 (400 url)",
+          r.status == 400 and (await r.json())["field"] == "url")
     r = await client.post("/api/mcp/servers", headers=h(GAL_TOKEN), json={"name": "X", "command": ["true"]})
     check("Gal (member) may not run a command (400 command)", r.status == 400 and (await r.json())["field"] == "command")
 
@@ -143,6 +146,8 @@ async def test_mcp_addon(client: TestClient, base: str, token: str) -> None:
           and not any(s["function"]["name"] == add for s in registry.tool_schemas(GAL)))
     check("a read-only tool runs at once; one not read-only asks first",
           not registry.needs_confirmation(search, {}) and registry.needs_confirmation(add, {"title": "x"}))
+    check("external MCP tools always act outside (ask when turn is untrusted)",
+          registry.acts_outside(search) and registry.acts_outside(add))
     check("every MCP result is untrusted", registry.returns_untrusted(search) and registry.returns_untrusted(add))
     result = await registry.execute(ROBIN, names["list_tasks"], {})
     check("running an MCP tool goes to the server (Robin's task comes back)", "Repot the fern" in result, result)
