@@ -170,6 +170,26 @@ def use_up(token: str) -> None:
         conn.commit()
 
 
+def consume(token: str) -> bool:
+    """Atomically claim an unexpired, unused push action token. False when already used or expired."""
+    now = _utc()
+    with get_db_connection() as conn:
+        # scoped: the token itself names its user (it is the credential)
+        cur = conn.execute("UPDATE push_actions SET used_at = ? "
+                           "WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?",
+                           (now, _hash(token), now))
+        conn.commit()
+    return cur.rowcount == 1
+
+
+def unconsume(token: str) -> None:
+    """Release a just-claimed token when the session was busy so the user may retry."""
+    with get_db_connection() as conn:
+        # scoped: the token itself names its user (it is the credential)
+        conn.execute("UPDATE push_actions SET used_at = NULL WHERE token_hash = ?", (_hash(token),))
+        conn.commit()
+
+
 def payload(run: Run) -> Optional[Dict[str, Any]]:
     """The ``dana_reply`` data of ``run``'s outcome (see the module docstring), or None when there is nothing to say."""
     user, sid = run.user, run.session_id

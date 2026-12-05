@@ -125,6 +125,10 @@ def test_subscriptions() -> None:
     b = Browser()
     for bad, why in ((b.subscription("http://push.example.com/x"), "http"),
                      (b.subscription("https://user:pw@push.example.com/x"), "credentials"),
+                     (b.subscription("https://127.0.0.1/x"), "loopback"),
+                     (b.subscription("https://192.168.1.10/x"), "private IP"),
+                     (b.subscription("https://127.1/x"), "non-canonical IP"),
+                     (b.subscription("https://localhost/x"), "localhost"),
                      ({"endpoint": "https://push.example.com/x", "keys": {"p256dh": "AAAA", "auth": b.auth}}, "keys"),
                      ({"endpoint": "https://push.example.com/x"}, "no keys")):
         try:

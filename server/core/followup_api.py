@@ -40,20 +40,20 @@ async def _body(request: web.Request) -> Union[Dict[str, Any], web.Response]:
     return body
 
 
-def _who(request: web.Request, body: Dict[str, Any]) -> Union[Tuple[User, str, str, Optional[str]], web.Response]:
-    """(user, session id, call id, token) from the credentials, else from the push's token."""
+def _who(request: web.Request, body: Dict[str, Any]) -> Union[Tuple[User, str, str, Optional[str], Optional[Dict[str, Any]]], web.Response]:
+    """(user, session id, call id, token, token row) from the credentials, else from the push's token."""
     user = request.get("user")
     if user is not None:
         session_id = str(body.get("session_id") or "main")
         if owned_by_someone_else(user.id, session_id):
             return _error("not_found", "No such session.", 404)
-        return user, session_id, str(body.get("call_id") or ""), None
+        return user, session_id, str(body.get("call_id") or ""), None, None
     token = str(body.get("token") or "")
     row = followup.redeem(token)
     owner = users.get(row["user_id"]) if row else None
     if row is None or owner is None:
         return _error("unauthorized", "Sign in, or use a push that is less than a few hours old.", 401)
-    return owner, row["session_id"], row["call_id"], token
+    return owner, row["session_id"], row["call_id"], token, row
 
 
 def _started(session_id: str, run: Any) -> web.Response:
@@ -68,7 +68,9 @@ async def reply_api(request: web.Request) -> web.Response:
     who = _who(request, body)
     if isinstance(who, web.Response):
         return who
-    user, session_id, _, _ = who
+    user, session_id, _, token, row = who
+    if row is not None and row.get("used_at"):
+        return _error("gone", "That was already answered.", 409)
     surface = str(body.get("surface") or "")[:20]
     with users.acting_as(user):
         try:
@@ -78,6 +80,8 @@ async def reply_api(request: web.Request) -> web.Response:
             return _error("invalid", str(e), 400)
         except SessionBusyError:
             return _error("session_busy", "Dana is still working on the previous request.", 409)
+    if token is not None:
+        followup.use_up(token)
     logger.info(f"Follow-up reply in {session_id} of user {user.id}" + (f" from {surface}" if surface else ""))
     return _started(session_id, run)
 
@@ -90,11 +94,16 @@ async def answer_api(request: web.Request) -> web.Response:
     who = _who(request, body)
     if isinstance(who, web.Response):
         return who
-    user, session_id, call_id, token = who
+    user, session_id, call_id, token, row = who
     action = str(body.get("action") or "")
     selection = body.get("selection")
-    if token is not None and followup.redeem(token).get("used_at"):
-        return _error("gone", "That was already answered.", 409)
+    if row is not None:
+        kind = row.get("kind")
+        if not call_id or not ((kind == "approval" and action in ("approve", "deny"))
+                               or (kind == "selection" and action == "select")):
+            return _error("invalid", "This notification cannot answer that.", 400)
+        if row.get("used_at") or not followup.consume(token):
+            return _error("gone", "That was already answered.", 409)
     with users.acting_as(user):
         try:
             run = followup.answer(user, session_id, action, call_id,
@@ -103,11 +112,13 @@ async def answer_api(request: web.Request) -> web.Response:
         except followup.Gone as e:
             return _error("gone", str(e), 409)
         except ValueError as e:
+            if token is not None:
+                followup.unconsume(token)
             return _error("invalid", str(e), 400)
         except SessionBusyError:
+            if token is not None:
+                followup.unconsume(token)
             return _error("session_busy", "Dana is still working on the previous request.", 409)
-    if token is not None:
-        followup.use_up(token)
     return _started(session_id, run)
 
 

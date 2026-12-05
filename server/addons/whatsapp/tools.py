@@ -136,11 +136,19 @@ async def held_file(user: User, ref: str) -> "HeldFile | str":
 
 def _describe_file(user: Optional[User], a: Dict[str, Any]) -> Approval:
     ref = str(a.get("file") or "").strip()
+    fn = str(a.get("filename") or "").strip()
     facts = None if URL_RE.match(ref) else held_file_facts(user, ref)
-    shown = (a.get("filename") or facts[0]) + f" ({_size(facts[2])})" if facts else (a.get("filename") or ref)
+    card_facts: List[Tuple[str, Any]] = []
+    if facts:
+        shown = f"{facts[0]} (as {fn}) ({_size(facts[2])})" if fn and fn != facts[0] else f"{facts[0]} ({_size(facts[2])})"
+        card_facts.append(("File", shown))
+    else:
+        card_facts.append(("File", fn or ref))
+        if fn and ref and fn != ref:
+            card_facts.append(("Source", ref))
+    card_facts.append(("Type", a.get("mimetype") or (facts[1] if facts else None)))
     return Approval(f"Send a file on WhatsApp to {_whatsapp_who(user, a.get('chat_id'))}", "WhatsApp file", "💬",
-                    "Send this file?", body_label="Caption", body=a.get("caption"),
-                    facts=[("File", shown), ("Type", a.get("mimetype") or (facts[1] if facts else None))])
+                    "Send this file?", body_label="Caption", body=a.get("caption"), facts=card_facts)
 
 
 def _describe_forward(user: Optional[User], a: Dict[str, Any]) -> Approval:

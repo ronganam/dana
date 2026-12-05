@@ -94,25 +94,36 @@ def _caller(server_id: str, tool: str):
     return call
 
 
+_registered: Dict[str, set] = {}
+
+
 def register(server: Server) -> List[Tool]:
     """Make ``server``'s stored tools tools of its user (replacing the ones it had)."""
-    unregister(server, keep={t.name for t in server.tools})
+    keep = {t.name for t in server.tools}
+    unregister(server, keep=keep)
     out = []
+    names = set()
     for info in server.tools:
         out.append(addon.add_tool(
             info.name, _caller(server.id, info.tool),
             description=f"[{server.name}, an MCP server] {info.description}", parameters=info.parameters,
-            confirm=not info.read_only, acts_outside=not info.read_only, untrusted_result=True,
+            confirm=not info.read_only, acts_outside=True, untrusted_result=True,
             available=_owner_rule(server.user_id)))
+        names.add(info.name)
+    _registered[server.id] = names
     return out
 
 
 def unregister(server: Server, keep: Optional[set] = None) -> None:
     """Take away the tools of ``server`` (all of them, or those not in ``keep``)."""
-    prefix = f"mcp_{server.key}_"
-    for t in list(addon.tools):
-        if t.name.startswith(prefix) and t.name not in (keep or set()):
-            addon.remove_tool(t.name)
+    owned = _registered.get(server.id, set()) | {t.name for t in server.tools}
+    keep_set = keep or set()
+    for name in list(owned):
+        if name not in keep_set:
+            addon.remove_tool(name)
+            owned.discard(name)
+    if not keep_set:
+        _registered.pop(server.id, None)
 
 
 async def refresh(user: User, server: Server) -> Server:

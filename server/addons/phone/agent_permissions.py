@@ -58,6 +58,7 @@ class Request:
     deadline: float       # time.monotonic()
     deadline_at: datetime.datetime
     log_id: str = ""
+    has_hidden_content: bool = False
     decision: Optional[str] = None
     closed: bool = False
     closed_at: float = 0.0
@@ -70,7 +71,7 @@ class Request:
     @property
     def fits(self) -> bool:
         """What is asked fits the activity's text, so the user sees all of it."""
-        return len(self.asked) <= live.MAX_TEXT
+        return not self.has_hidden_content and len(self.asked) <= live.MAX_TEXT
 
 
 _requests: Dict[str, Request] = {}
@@ -142,10 +143,12 @@ def open_request(user: User, session: str, agent: str, agent_name: str, event: D
     what = asked(tool, args, cwd)
     if len(what) > ASKED_MAX:
         what = what[:ASKED_MAX - 1] + "…"
+    has_hidden = any(k in args for k in ("file_path", "notebook_path", "path")) and any(
+        isinstance(args.get(k), str) and args[k].strip() for k in ("content", "new_string", "new_source"))
     now = clock.now()
     req = Request(id=secrets.token_hex(12), owner=user, session=session, agent=agent, tool=tool, asked=what,
                   cwd=cwd, remember=bool(remember), created=now, deadline=time.monotonic() + wait,
-                  deadline_at=now + datetime.timedelta(seconds=wait))
+                  deadline_at=now + datetime.timedelta(seconds=wait), has_hidden_content=has_hidden)
     project = os.path.basename(cwd.rstrip("/"))
     try:
         req.log_id = action_log.approval_asked(
