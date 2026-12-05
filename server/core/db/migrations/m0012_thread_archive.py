@@ -11,7 +11,7 @@ Removing the user removes their rows (``ON DELETE CASCADE``)."""
 
 import sqlite3
 
-VERSION = 14
+VERSION = 12
 NAME = "thread_archive"
 
 STATEMENTS = [
