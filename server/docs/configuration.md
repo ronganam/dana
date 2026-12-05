@@ -114,7 +114,9 @@ Nothing: a server with no users and no `API_TOKEN` starts in **setup mode** and 
 | `NOTIFICATION_ESCALATE` / `NOTIFICATION_ESCALATIONS_PER_HOUR` | re-announce urgent notifications on the phone (default on, 6/h) |
 | `NOTIFICATION_ALERT_STYLE` | `screen` (default: full-screen alert on the phone, push event `alert`) or `notify` (a `⚡ Dana:` notification) |
 | `FCM_SERVICE_ACCOUNT_JSON` / `FCM_PROJECT_ID` | optional: direct push through Firebase, only for phones running an app you built with your own Firebase project (`addons/phone/push.py`), server-wide (each event still reaches only its user's devices): service-account key allowed only to send FCM messages. Unset = FCM registrations are refused; prebuilt apps push through UnifiedPush (the ntfy app), which needs no setting |
-| `NOTIFICATION_SUMMARY_MIN_ITEMS` / `NOTIFICATION_SUMMARY_MIN_SECONDS` | Inbox AI summaries: min notifications per app (2), min seconds between rewrites (45) |
+| `NOTIFICATION_SUMMARY_MIN_ITEMS` / `NOTIFICATION_SUMMARY_MINUTES` / `NOTIFICATION_SUMMARY_OPEN_MINUTES` / `NOTIFICATION_SUMMARY_BRIEFING_MINUTES` | Inbox AI summaries: min notifications per app (2); an app's summary is rewritten (only when new notifications came) at most every 30 min, every 10 while the user has the Inbox open, the briefing at most every 60 (`docs/notifications.md`) |
+| `NOTIFICATION_ALERT_STOP_AFTER` / `NOTIFICATION_URGENT_APPS` | alerts: ignored alerts of one kind (app + category), none seen, after which Dana stops alerting for it (5; reversible in Your choices); comma-separated packages worth waking the user for at night (default an on-call pager) |
+| `NOTIFICATION_QUIET_CONVERSATION_MIN` | notifications in 30 days before a never-opened conversation is offered to keep quiet (40) |
 | `ASSISTANT_DEFAULT_MODEL` | catalog id used when a chat request names no model (default: first entry, `fast`) |
 | `DEFAULT_COUNTRY_CODE` | calling code (e.g. `972`, `44`) that replaces the leading 0 of a local phone number in People, Contacts and the WhatsApp tools; server-wide, no default (unset: a number stays as typed) |
 | `CONTACTS_SYNC_MINUTES` | minutes between two syncs of every user's Google Contacts copy (60; `docs/contacts.md`) |
@@ -125,6 +127,8 @@ Nothing: a server with no users and no `API_TOKEN` starts in **setup mode** and 
 | `SIGNAL_ACTIVE_HOURS` / `SIGNAL_LATE_MINUTES` | signals: how long a source stays the active one after its last event (72), how late an event may arrive and still fire a reminder (30) |
 | `OPEN_METEO_URL` | the Open-Meteo forecast endpoint (default `https://api.open-meteo.com/v1/forecast`) |
 | `WAKE_FALLBACK_SECONDS` / `WAKE_FALLBACK_SESSIONS` / `WAKE_POLL_SECONDS` | wake fallback poll: screen-on in the last 30 min (360) across N stretches (3), poll interval (300) |
+| `WAKE_SLEEP_GAP_MINUTES` / `WAKE_EARLY_MINUTES` | wake: screen-off minutes that make a night's sleep before a wake (90); how long before the window the run of phone use may begin (60) |
+| `PRESENCE_LOOKING_MINUTES` / `PRESENCE_NIGHT_OFF_MINUTES` / `PRESENCE_NIGHT_FROM` | up and looking (`core.wake.presence`, `docs/signals.md`): device use this recent counts as looking (5); screen off this long at night counts as asleep (30); night starts at (23:00) |
 | `BRIEFING_FALLBACK_TIME` / `BRIEFING_TELEGRAM` | wake briefing (written in the user's first language): make-anyway time (10:00), also send to Telegram (0); the weather is Open-Meteo's for the user's Home zone (`docs/signals.md`) |
 | `MEETING_CARDS` / `MEETING_CARD_MINUTES` | push a person's card before a meeting with them (on, 10 min) |
 | `WEEKLY_REVIEW_AT` / `REVIEW_STALE_DAYS` / `REVIEW_SNOOZE_MIN` / `REVIEW_SUGGESTION_DAYS` / `REVIEW_MAX_ITEMS` / `REVIEW_TELEGRAM` | weekly review: when (`sat 20:00`), item thresholds (21 days, 3 snoozes, 7 days), max items (25), Telegram message (on) |

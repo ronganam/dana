@@ -1,0 +1,105 @@
+"""WhatsApp voice notes' transcripts in the Inbox (docs/notifications.md, "Voice notes").
+
+The ``whatsapp`` addon transcribes an incoming 1:1 voice note and announces
+the message (``whatsapp.message.received``) with its ``transcript``. Here the
+transcript goes in one place: on the phone's own WhatsApp notification of that
+voice note (``notifications.transcript``, shown with the row, read by the
+triage and the summaries, and the row triaged again with it), plus one phone
+notification carrying it (``notify``, tagged by the message so a redelivery
+replaces it; it waits while the user sleeps). The phone's notification often
+arrives a moment after the transcript: the transcript then waits
+:data:`PENDING_SECONDS` (in memory) and :func:`attach_pending` puts it on the
+row when the batch brings it.
+
+A row matches when it is a 1:1 notification of a WhatsApp app posted in the
+last :data:`MATCH_MINUTES` without a transcript, whose sender or title is the
+chat's name (the newest first); when no name matches and exactly one such
+row arrived, that one.
+"""
+from __future__ import annotations
+
+import datetime
+import logging
+import time
+from typing import Any, Dict, Iterable, List, Mapping, Optional
+
+from core import clock
+from core.db import get_db_connection
+from core.users import User
+from addons.phone import push
+from addons.phone.notifications import processing
+from addons.phone.notifications.whatsapp import PACKAGES
+
+logger = logging.getLogger(__name__)
+
+PENDING_SECONDS = 600
+MATCH_MINUTES = 10
+
+# user id → transcripts waiting for their notification row: {message_id, chat, transcript, at (monotonic)}
+_pending: Dict[str, List[Dict[str, Any]]] = {}
+
+
+def _candidates(conn, user: User, since: str) -> List[Dict[str, Any]]:
+    marks = ",".join("?" * len(PACKAGES))
+    return [dict(r) for r in conn.execute(
+        f"SELECT id, sender, title, triage_status FROM notifications WHERE user_id = ? AND package IN ({marks}) "
+        "AND source = 'phone' AND is_group = 0 AND transcript IS NULL AND posted_at >= ? ORDER BY posted_at DESC",
+        (user.id, *PACKAGES, since)).fetchall()]
+
+
+def attach(user: User, chat: str, transcript: str, only: Optional[Iterable[str]] = None) -> Optional[str]:
+    """Put ``transcript`` on ``user``'s WhatsApp notification from ``chat`` (one of
+    ``only`` when given); its id, or None when no row matches. A row already
+    triaged is triaged again with the transcript."""
+    since = (clock.now() - datetime.timedelta(minutes=MATCH_MINUTES)).isoformat(timespec="seconds")
+    with get_db_connection() as conn:
+        rows = _candidates(conn, user, since)
+        if only is not None:
+            keep = set(only)
+            rows = [r for r in rows if r["id"] in keep]
+        named = [r for r in rows if chat and chat in (r.get("sender"), r.get("title"))]
+        pick = named[0] if named else (rows[0] if len(rows) == 1 else None)
+        if pick is None:
+            return None
+        conn.execute("UPDATE notifications SET transcript = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? "
+                     "AND user_id = ?", (transcript[:4000], pick["id"], user.id))
+        conn.commit()
+    if pick.get("triage_status") != "pending":
+        processing.queue(user, [pick["id"]])
+    return pick["id"]
+
+
+async def on_message(user: User, data: Mapping[str, Any]) -> Optional[str]:
+    """The ``whatsapp.message.received`` handler for voice notes: the transcript
+    on its Inbox row (now or when the row arrives) and in one phone
+    notification. Returns the row's id when it was found now."""
+    transcript = str(data.get("transcript") or "").strip()
+    if not transcript or data.get("from_me") or data.get("is_group"):
+        return None
+    chat = str(data.get("chat") or data.get("sender") or "").strip()
+    message_id = str(data.get("message_id") or "")
+    nid = attach(user, chat, transcript)
+    if nid is None:
+        waiting = [p for p in _pending.get(user.id, []) if time.monotonic() - p["at"] < PENDING_SECONDS]
+        waiting.append({"message_id": message_id, "chat": chat, "transcript": transcript, "at": time.monotonic()})
+        _pending[user.id] = waiting
+    await push.notify(user, f"🎙️ {chat or 'WhatsApp voice'}", transcript, tag=f"wa_voice_{message_id}",
+                      channel="messages", wait_while_asleep=True)
+    return nid
+
+
+def attach_pending(user: User, new_ids: List[str]) -> int:
+    """Put waiting transcripts on ``user``'s just-ingested rows ``new_ids``. Returns how many."""
+    waiting = [p for p in _pending.get(user.id, []) if time.monotonic() - p["at"] < PENDING_SECONDS]
+    if not waiting or not new_ids:
+        _pending.pop(user.id, None) if not waiting else None
+        return 0
+    done = 0
+    left: List[Dict[str, Any]] = []
+    for p in waiting:
+        if attach(user, p["chat"], p["transcript"], only=new_ids):
+            done += 1
+        else:
+            left.append(p)
+    _pending[user.id] = left
+    return done

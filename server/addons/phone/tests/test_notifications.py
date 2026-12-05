@@ -246,6 +246,12 @@ def row(nid):
         return dict(conn.execute("SELECT * FROM notifications WHERE id = ?", (nid,)).fetchone())
 
 
+def row_by_key(key):
+    with get_db_connection() as conn:
+        return dict(conn.execute("SELECT * FROM notifications WHERE device_key = ? ORDER BY posted_at DESC",
+                                 (key,)).fetchone())
+
+
 async def main():
     # --- truth table (no network) ---
     d = triage.decide(answers_for("SALE"))
@@ -651,7 +657,6 @@ async def main():
         check("tool: dismiss is a write tool", registry.is_write_tool("dismiss_notifications"))
 
         # --- AI summaries (per app + briefing) ---
-        ns.MIN_SECONDS = 0
         await client.post("/api/notifications/batch", json={"posted": [
             note("s1", "Deploy is blocked, can you approve?", title="Dana", package="com.slack", app="Slack", sender="Dana"),
             note("s2", "Lunch at 1?", title="Gal", package="com.slack", app="Slack", sender="Gal"),
@@ -717,37 +722,64 @@ async def main():
               ns.language(german) == "de" and "short German, whatever language" in de_prompt
               and "short German" in de_brief and "English" not in de_prompt.split("Write the points")[1].split("\n")[0],
               de_prompt[-600:])
-        check("summaries: a language change rewrites the cached summaries",
-              ns._signature(hebrew_items, "de") != ns._signature(hebrew_items, "en")
-              and ns._overall_signature({"p": hebrew_items}, "de") != ns._overall_signature({"p": hebrew_items}, "en"))
+        check("summaries: a language change rewrites the cached summaries", ns.signature("de") != ns.signature("en"))
         check("summaries: unchanged inbox → no new call", len(seen["summary_prompts"]) == calls and not (await r.json())["refreshing"])
+        check("summaries: written at low effort", ns.EFFORT == "low")
         prev_wa = (sm["apps"].get("com.whatsapp") or {}).get("summary")
         await client.post("/api/notifications/batch", json={"posted": [
             note("s4", "Never mind, Robin approved", title="Dana", package="com.slack", app="Slack", sender="Dana")]})
         await settle()
-        await client.get("/api/notifications/summaries")
+        sm = await (await client.get("/api/notifications/summaries")).json()
+        check("summaries: a new notification marks the app stale but waits (no call within the debounce)",
+              sm["apps"]["com.slack"]["stale"] and not sm["refreshing"] and len(seen["summary_prompts"]) == calls,
+              sm["apps"]["com.slack"])
+        sm = await (await client.get("/api/notifications/summaries?open=1")).json()
+        check("summaries: opening the Inbox right after the last rewrite still waits (the open floor)",
+              not sm["refreshing"] and len(seen["summary_prompts"]) == calls)
+        await client.get("/api/notifications/summaries?refresh=1")
         await ns._tasks[OWNER.id]
         r = await client.get("/api/notifications/summaries")
         sm = await r.json()
         new = seen["summary_prompts"][calls:]
-        check("summaries: only the changed app is rewritten (+ briefing)",
+        check("summaries: asked for → only the changed app is rewritten (+ briefing)",
               [f for f, _ in new] == ["summary", "overall"] and 'from the app "Slack"' in new[0][1]
               and sm["apps"]["com.slack"]["count"] == 3 and sm["overall"]["points"][0] == "briefing v2"
+              and not sm["apps"]["com.slack"]["stale"]
               and (sm["apps"].get("com.whatsapp") or {}).get("summary") == prev_wa, [f for f, _ in new])
-        slack_before = sm["apps"]["com.slack"]["summary"]
-        seen["summary_fail"] = True
+        check("summaries: the rewrite is an update: the current points and only the new notification",
+              new[0][1].startswith("Update the summary") and "Gal asks about lunch" in new[0][1]
+              and "Never mind, Robin approved" in new[0][1] and "Lunch at 1?" not in new[0][1], new[0][1][-900:])
+        calls = len(seen["summary_prompts"])
         await client.post("/api/notifications/batch", json={"posted": [
             note("s5", "One more thing", title="Gal", package="com.slack", app="Slack", sender="Gal")]})
         await settle()
+        with get_db_connection() as conn:  # the last rewrite was over half an hour ago
+            conn.execute("UPDATE notification_summaries SET updated_at = '2026-01-01T00:00:00' WHERE scope = 'com.slack'")
+            conn.commit()
         await client.get("/api/notifications/summaries")
+        await ns._tasks[OWNER.id]
+        new = seen["summary_prompts"][calls:]
+        check("summaries: after the debounce a poll rewrites the app; the briefing waits its own hour",
+              [f for f, _ in new] == ["summary"], [f for f, _ in new])
+        calls = len(seen["summary_prompts"])
+        await client.post("/api/notifications/status", json={"ids": [row_by_key("s5")["id"]], "status": "dismissed"})
+        sm = await (await client.get("/api/notifications/summaries?refresh=1")).json()
+        check("summaries: a notification that left rewrites nothing", not sm["apps"]["com.slack"]["stale"]
+              and not sm["refreshing"] and len(seen["summary_prompts"]) == calls, sm["apps"]["com.slack"])
+        slack_before = sm["apps"]["com.slack"]["summary"]
+        seen["summary_fail"] = True
+        await client.post("/api/notifications/batch", json={"posted": [
+            note("s6", "One more thing, really", title="Gal", package="com.slack", app="Slack", sender="Gal")]})
+        await settle()
+        await client.get("/api/notifications/summaries?refresh=1")
         await ns._tasks[OWNER.id]
         r = await client.get("/api/notifications/summaries")
         sm = await r.json()
         check("summaries: model failure keeps the old text, marked stale, backs off",
               sm["apps"]["com.slack"]["stale"] and sm["apps"]["com.slack"]["summary"] == slack_before
-              and not sm["refreshing"], sm["apps"]["com.slack"])
+              and not sm["refreshing"] and ns._backoff.get(OWNER.id, 0) > 0, sm["apps"]["com.slack"])
         seen["summary_fail"] = False
-        ns._last_runs[OWNER.id] = 0
+        ns._backoff.pop(OWNER.id, None)
         out = await registry.execute(OWNER, "summarize_notifications", {})
         check("tool: summarize_notifications refreshes and lists apps", "Briefing" in str(out) and "Slack (4)" in str(out), out)
 

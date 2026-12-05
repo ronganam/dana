@@ -581,15 +581,15 @@ async def test_wake_poll() -> None:
     for start, end in ((1700, 1500), (900, 700), (300, 100)):
         phone_signals.store_screen(BOB, now_ms - start * 1000, now_ms - end * 1000)
     asked: List[str] = []
-    real = phone_signals.screen_seconds
+    real = phone_signals.screen_stretches
 
-    def screen_seconds(user, since_utc, until_utc):
+    def screen_stretches(user, since_utc, until_utc):
         asked.append(user.id)
         if user.id == ADMIN.id:
             raise RuntimeError("the first admin's screen sessions cannot be read")
         return real(user, since_utc, until_utc)
 
-    with patch.object(phone_signals, "screen_seconds", screen_seconds):
+    with patch.object(phone_signals, "screen_stretches", screen_stretches):
         out = await wake.poll_once()
     check("wake poll: Bob's wake fired although the first admin's read failed first",
           out.get(BOB.id) is True and out.get(ADMIN.id) is False and wake.done_today(BOB, today)

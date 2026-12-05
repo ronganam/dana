@@ -70,14 +70,14 @@ from addons.phone.notifications import api as notifications_api
 from core import briefing, checks, clock, notify as core_notify, now as now_mod, search, usage, user_profile, user_rows
 from core.auth import setup_auth
 from core.db import get_db_connection
-from core.addons import Connection, registry, store
+from core.addons import registry, store
 from core.addons.registry import ToolNotAvailable
 from addons.people import linking, store as people_store
 from addons.phone import config as phone_config, push
 from addons.phone.notifications import digest, escalation, processing, retention, shade, summary, triage
+from addons.phone.notifications import voice as notification_voice
 from addons.phone.notifications.values import ESCALATIONS_PER_HOUR
 from addons.tasks import groups as task_groups, titles as task_titles, triggers as task_triggers
-from addons.whatsapp import events as wa_events
 
 results: List[Tuple[str, bool]] = []
 
@@ -628,7 +628,6 @@ async def test_notifications(client: TestClient) -> None:
           r.status == 200 and declines == sorted([(ADMIN.id, "com.example.news"), (BOB.id, "com.example.news")]), declines)
 
     # Overview and summaries.
-    summary.MIN_SECONDS = 0
     await batch(client, BOB, [note("b-s1", "Deploy blocked", title="Dana", package="com.slack", app="Slack", sender="Dana"),
                               note("b-s2", "Lunch?", title="Gal", package="com.slack", app="Slack", sender="Gal")])
     await batch(client, ADMIN, [note("a-s1", "Admin roadmap", title="Noa", package="com.slack", app="Slack", sender="Noa"),
@@ -792,6 +791,9 @@ async def test_loops() -> None:
 
     # Summaries: a failing user doesn't stop the next one's.
     SEEN["summary_fail_for"] = ADMIN.id
+    with get_db_connection() as conn:  # written in an older style: every user's are due
+        conn.execute("UPDATE notification_summaries SET signature = 'old'")
+        conn.commit()
     try:
         results_by = await phone_config.for_each_user("summaries", lambda u: summary.refresh_now(u, force=True))
     finally:
@@ -832,12 +834,12 @@ async def test_callers() -> None:
         await task_triggers.trigger_reminder({"id": "t-r2", "title": "Carl's thing"}, "car", CARL)
     check("task reminder: nothing for a user without the addon", pings_since(n) == [] and events_of(CARL.id) == [])
     n = len(SEEN["pings"])
-    ok = await wa_events._notify_phone(Connection(user=BOB, addon="whatsapp"), "Gal", "hello there", "m1")
+    await notification_voice.on_message(BOB, {"message_id": "m1", "chat": "Gal", "transcript": "hello there"})
     got = pings_since(n)
-    check("WhatsApp transcript: pushed only to the connection's user's phone",
-          ok and [p["token"] for p in got] == ["tok-b"] and got[0]["event_user"] == BOB.id, got)
-    ok = await wa_events._notify_phone(Connection(user=CARL, addon="whatsapp"), "Gal", "hello", "m2")
-    check("WhatsApp transcript: nothing without the phone addon", not ok and events_of(CARL.id) == [])
+    check("WhatsApp transcript: pushed only to the message's user's phone",
+          [p["token"] for p in got] == ["tok-b"] and got[0]["event_user"] == BOB.id, got)
+    await notification_voice.on_message(CARL, {"message_id": "m2", "chat": "Gal", "transcript": "hello"})
+    check("WhatsApp transcript: nothing without the phone addon", events_of(CARL.id) == [])
     n = len(SEEN["pings"])
     b = {"date": clock.now().date().isoformat(), "headline": "Morning", "points": ["one"], "data": {}}
     with get_db_connection() as conn:

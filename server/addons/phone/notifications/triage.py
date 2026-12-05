@@ -186,7 +186,7 @@ class TriageError(RuntimeError):
 
 
 def note_state(n: Dict[str, Any]) -> Dict[str, Any]:
-    """The notification as a judge sees it: app, title, text, sender, conversation, time."""
+    """The notification as a judge sees it: app, title, text, sender, conversation, a voice note's transcript, time."""
     posted = n.get("posted_at") or ""
     note: Dict[str, Any] = {"app": n.get("app_name") or n.get("package")}
     for key, label in (("title", "title"), ("text", "text"), ("sub_text", "subtext"),
@@ -194,6 +194,8 @@ def note_state(n: Dict[str, Any]) -> Dict[str, Any]:
         v = (n.get(key) or "").strip()
         if v:
             note[label] = v[:2000]
+    if (n.get("transcript") or "").strip():
+        note["voice_note_transcript"] = n["transcript"].strip()[:2000]
     if n.get("is_group"):
         note["group_conversation"] = True
     if posted:

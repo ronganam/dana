@@ -22,6 +22,7 @@ from addons.phone.notifications import (
     actions as notification_actions,
     buckets as notification_buckets,
     digest as notification_digest,
+    escalation as notification_escalation,
     ingest as notification_ingest,
     overview as notification_overview,
     processing as notification_processing,
@@ -144,27 +145,59 @@ async def notifications_bucket_api(request: web.Request) -> web.Response:
     return web.json_response(result)
 
 
+def _flag(request: web.Request, name: str) -> bool:
+    return request.query.get(name, "") in ("1", "true", "yes")
+
+
 async def notifications_overview_api(request: web.Request) -> web.Response:
-    """GET /api/notifications/overview — the Notifications screen in one call
-    (counts, apps with rule + cached summary, quiet apps, rule suggestions)."""
+    """GET /api/notifications/overview[?open=1] — the Notifications screen in one call
+    (counts, apps with rule + cached summary, quiet apps and conversations, rule
+    and conversation suggestions, alert choices). ``open``: the user just opened it."""
     user = phone_user(request)
     # On the loop, so a stale summary starts its background rewrite (never waited for).
-    summaries = notification_summary.get_summaries(user, refresh=True)
+    summaries = notification_summary.get_summaries(user, opened=_flag(request, "open"))
     return web.json_response(await asyncio.to_thread(notification_overview.overview, user, summaries))
 
 
 async def notifications_rule_suggestion_api(request: web.Request) -> web.Response:
-    """POST /api/notifications/rule-suggestions {package, accept} → {ok, message, undo_id}
+    """POST /api/notifications/rule-suggestions {package, sender?, accept} → {ok, message, undo_id}
 
-    accept → the app is kept quiet (mute rule); decline → not suggested again for 60 days."""
+    accept → the app (or its conversation ``sender``) is kept quiet (mute rule);
+    decline → not suggested again for 60 days."""
     user = phone_user(request)
     try:
         data = await request.json()
     except Exception:
         return web.json_response({"error": "Invalid JSON"}, status=400)
+    data = data if isinstance(data, dict) else {}
     try:
-        return web.json_response(notification_overview.answer_rule_suggestion(
-            user, str((data or {}).get("package") or ""), bool((data or {}).get("accept"))))
+        return web.json_response(await asyncio.to_thread(
+            notification_overview.answer_rule_suggestion, user, str(data.get("package") or ""),
+            bool(data.get("accept")), str(data.get("sender") or "")))
+    except ValueError as e:
+        return web.json_response({"error": str(e)}, status=400)
+
+
+async def notifications_choices_api(request: web.Request) -> web.Response:
+    """GET /api/notifications/choices → {quiet, alerts, offers}: the caller's choices
+    about their notifications (each changeable) and what Dana offers."""
+    user = phone_user(request)
+    return web.json_response(await asyncio.to_thread(notification_overview.choices, user))
+
+
+async def notifications_alert_kind_api(request: web.Request) -> web.Response:
+    """POST /api/notifications/alert-kinds {package, category, state: alerting|stopped}
+    → {package, category, state, message, undo_id}: alert again for a kind Dana
+    stopped (its record starts over), or stop it."""
+    user = phone_user(request)
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"error": "Invalid JSON"}, status=400)
+    data = data if isinstance(data, dict) else {}
+    try:
+        return web.json_response(notification_escalation.set_kind(
+            user, str(data.get("package") or ""), str(data.get("category") or ""), str(data.get("state") or "")))
     except ValueError as e:
         return web.json_response({"error": str(e)}, status=400)
 
@@ -268,13 +301,15 @@ async def notification_request_result_api(request: web.Request) -> web.Response:
 
 
 async def notifications_summaries_api(request: web.Request) -> web.Response:
-    """GET /api/notifications/summaries[?refresh=1] — AI summary per app + the Inbox briefing.
+    """GET /api/notifications/summaries[?open=1|refresh=1] — AI summary per app + the Inbox briefing.
 
-    Returns what is cached right away (``stale`` = being rewritten, ``refreshing``
-    = a rewrite is running); ``refresh=1`` rewrites all of them."""
+    Returns what is cached right away (``stale`` = new notifications since it was
+    written, ``refreshing`` = a rewrite is running). ``open``: the user just
+    opened the Inbox (a shorter wait before rewriting); ``refresh``: they asked
+    for it (rewritten now where something new arrived)."""
     user = phone_user(request)
-    force = request.query.get("refresh", "") in ("1", "true", "yes")
-    return web.json_response(notification_summary.get_summaries(user, force=force))
+    return web.json_response(notification_summary.get_summaries(
+        user, opened=_flag(request, "open"), force=_flag(request, "refresh")))
 
 
 async def notifications_rule_api(request: web.Request) -> web.Response:
@@ -326,6 +361,8 @@ def setup(app: web.Application) -> None:
     app.router.add_get("/api/notifications/apps", notifications_apps_api)
     app.router.add_get("/api/notifications/overview", notifications_overview_api)
     app.router.add_post("/api/notifications/rule-suggestions", notifications_rule_suggestion_api)
+    app.router.add_get("/api/notifications/choices", notifications_choices_api)
+    app.router.add_post("/api/notifications/alert-kinds", notifications_alert_kind_api)
     app.router.add_get("/api/notifications/summaries", notifications_summaries_api)
     app.router.add_get("/api/notifications/requests/{rid}", notification_request_api)
     app.router.add_post("/api/notifications/requests/{rid}/result", notification_request_result_api)
