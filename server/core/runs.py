@@ -42,6 +42,13 @@ so a client can attach at any time, replay what it missed and keep following:
 The log lives in memory and is kept for ``RUN_RETENTION_SECONDS`` after the run
 ends, so a client that reconnects late still gets the tail.
 
+Every client stream following a run (the SSE relay, the voice WebSocket) holds
+:meth:`Run.attach` while it follows: a run that ends with one attached, or that a
+stream attaches to after it ended, is ``delivered``. ``follow_up`` (set by
+whoever starts it) says whether an undelivered run is pushed to the user when
+it ends (core/followup.py); a channel that answers by itself (Telegram) or
+shows the run otherwise (a watch's live activity) starts it with False.
+
 The closing ``state`` frame every stream ends with (built in core/sessions_api.py)
 carries ``undos`` — every still-valid undo entry of the session's latest run —
 and ``shortcut`` (bool), so a client can put one Undo button under the reply.
@@ -60,12 +67,13 @@ inside it know whose work it is.
 """
 
 import asyncio
+import contextlib
 import contextvars
 import json
 import logging
 import time
 import uuid
-from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, Iterable, Iterator, List, Optional, Tuple
 
 from core import undo, users
 from core.db import get_db_connection
@@ -99,7 +107,8 @@ class SessionBusyError(Exception):
 
 
 class Run:
-    def __init__(self, user: User, session_id: str, kind: str, model: Optional[Dict[str, Any]] = None):
+    def __init__(self, user: User, session_id: str, kind: str, model: Optional[Dict[str, Any]] = None,
+                 follow_up: bool = True):
         self.run_id = uuid.uuid4().hex[:16]
         self.user = user
         self.session_id = session_id
@@ -116,6 +125,10 @@ class Run:
         self.undos: List[Dict[str, str]] = []
         # True when a learned phrase answered without the model.
         self.shortcut = False
+        # Client streams following it now; whether one got its end; push it when nobody did.
+        self.attached = 0
+        self.delivered = False
+        self.follow_up = follow_up
 
     @property
     def last_seq(self) -> int:
@@ -133,6 +146,19 @@ class Run:
         stamped = {**event, "run_id": self.run_id, "seq": len(self.events) + 1, "ts": round(time.time(), 3)}
         self.events.append(stamped)
         self._wake()
+
+    @contextlib.contextmanager
+    def attach(self) -> Iterator["Run"]:
+        """Held by a client stream while it follows this run: attaching to a
+        finished run (a replay) delivers it at once, one attached when it ends
+        gets its end."""
+        self.attached += 1
+        if self.finished:
+            self.delivered = True
+        try:
+            yield self
+        finally:
+            self.attached -= 1
 
     def _wake(self) -> None:
         self._changed.set()
@@ -171,6 +197,12 @@ class RunManager:
     def __init__(self) -> None:
         self._active: Dict[_Key, Run] = {}
         self._recent: Dict[_Key, Run] = {}  # last finished run per session
+        self._finish_listeners: List[Callable[[Run], None]] = []
+
+    def add_finish_listener(self, fn: Callable[[Run], None]) -> None:
+        """Call ``fn(run)`` after every run ends (its status final, ``run_end`` emitted); once per function."""
+        if fn not in self._finish_listeners:
+            self._finish_listeners.append(fn)
 
     def active(self, user_id: str, session_id: str) -> Optional[Run]:
         run = self._active.get((user_id, session_id))
@@ -199,9 +231,11 @@ class RunManager:
         *,
         model: Optional[Dict[str, Any]] = None,
         pre_events: Iterable[Dict[str, Any]] = (),
+        follow_up: bool = True,
     ) -> Run:
         """Create a run for ``user`` and start ``body()`` as its task (with the
-        run and the user bound in its context).
+        run and the user bound in its context). ``follow_up``: push its end to
+        the user when no client stream got it (see the module docstring).
 
         Raises :class:`SessionBusyError` if the session already has a run.
         """
@@ -209,7 +243,7 @@ class RunManager:
         if existing is not None:
             raise SessionBusyError(existing)
 
-        run = Run(user, session_id, kind, model)
+        run = Run(user, session_id, kind, model, follow_up=follow_up)
         run.emit({"type": "run_start", "kind": kind, "session_id": session_id, "model": model})
         for event in pre_events:
             run.emit(event)
@@ -247,6 +281,8 @@ class RunManager:
 
         run.status = status
         run.emit({"type": "run_end", "status": status})
+        if run.attached:
+            run.delivered = True
         run.finished = True
         run._wake()
 
@@ -258,6 +294,11 @@ class RunManager:
             asyncio.get_running_loop().call_later(RUN_RETENTION_SECONDS, self._forget, run)
         except RuntimeError:
             pass
+        for fn in self._finish_listeners:
+            try:
+                fn(run)
+            except Exception:
+                logger.exception(f"A finish listener of run {run.run_id} failed")
 
     def _forget(self, run: Run) -> None:
         key = (run.user.id, run.session_id)

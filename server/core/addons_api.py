@@ -489,7 +489,8 @@ async def welcome_api(request: web.Request) -> web.Response:
     if not isinstance(body, dict) or not isinstance(body.get("dismissed"), bool):
         return _invalid(Invalid("dismissed", "The body must be {\"dismissed\": true} or {\"dismissed\": false}."))
     if body["dismissed"]:
-        now_hidden.hide(user, WELCOME_ID, cards.FAR, "dismissed")
+        now_hidden.hide(user, WELCOME_ID, cards.FAR, "dismissed", kind="welcome", title="Getting started with Dana",
+                        source="Addons")
     else:
         now_hidden.unhide(user, WELCOME_ID)
     return web.json_response(welcome_payload(user))

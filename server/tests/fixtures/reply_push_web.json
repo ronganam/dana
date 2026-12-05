@@ -1,0 +1,53 @@
+{
+  "answer": {
+    "run_id": "5f3c2a9e8b7d6c41",
+    "session_id": "main",
+    "session_title": "Dana",
+    "message_id": "msg_assistant_4",
+    "asked": "when does the pharmacy close?",
+    "open": "/chat/main",
+    "created_at": "2026-12-05T08:00:00+00:00",
+    "kind": "answer",
+    "title": "Dana",
+    "text": "The pharmacy closes at 20:00. Bring the card.",
+    "actions": [
+      "reply"
+    ],
+    "action_token": "tok_example",
+    "token_expires_at": "2026-12-05T20:00:00+00:00"
+  },
+  "approval": {
+    "run_id": "5f3c2a9e8b7d6c41",
+    "session_id": "main",
+    "session_title": "Dana",
+    "message_id": "msg_tool_8_call_1",
+    "asked": "tell Noa I'm on my way",
+    "open": "/chat/main",
+    "created_at": "2026-12-05T08:00:00+00:00",
+    "kind": "approval",
+    "title": "Go ahead?",
+    "text": "Zz fu send — Text: on my way",
+    "call_id": "call_1",
+    "card": {
+      "title": "Zz fu send",
+      "heading": "Action",
+      "emoji": "⚠️",
+      "body_label": "",
+      "body": "",
+      "facts": [
+        [
+          "Text",
+          "on my way"
+        ]
+      ],
+      "question": "Go ahead?"
+    },
+    "actions": [
+      "approve",
+      "deny",
+      "reply"
+    ],
+    "action_token": "tok_example",
+    "token_expires_at": "2026-12-05T20:00:00+00:00"
+  }
+}

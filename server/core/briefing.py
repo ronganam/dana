@@ -33,7 +33,7 @@ import re
 import time
 from typing import Any, Dict, FrozenSet, List, Optional
 
-from core import budget, clock, composers, llm, notify as notify_mod, signals, user_locale, user_profile, users
+from core import budget, clock, composers, llm, notify as notify_mod, signals, user_locale, user_profile, users, webpush
 from core.addons import BriefingContext, Section, registry, store
 from core.addons.addon import get_addon
 from core.db import get_db_connection
@@ -62,13 +62,19 @@ _sent_meeting_cards: Dict[str, str] = {}
 _meeting_backoff: Dict[str, float] = {}
 
 
+def pushable(user: User) -> bool:
+    """Whether a card can reach ``user`` (their registered phone or a subscribed browser; Telegram shows text only)."""
+    return notify_mod.device_reaches(user) or webpush.has_subscription(user)
+
+
 def available(user: Optional[User]) -> bool:
-    """Whether ``user`` gets a briefing: a delivery channel (phone), or a
+    """Whether ``user`` gets a briefing: something reaches them now
+    (:func:`pushable`: a registered phone or a subscribed browser), or a
     Telegram chat with at least one briefing section of an addon they turned
     on (what every user has, the weather, is not reason enough)."""
     if user is None:
         return False
-    if registry.channels(user):
+    if pushable(user):
         return True
     return user.telegram_chat_id is not None and any(not get_addon(h.addon).everyone
                                                      for h in registry.hooks("briefing", user))
@@ -388,15 +394,15 @@ async def fallback_loop(interval_seconds: int = 60) -> None:
 # ---------------------------------------------------------------------------
 
 def meetings_available(user: Optional[User]) -> bool:
-    """Whether meeting cards are checked for ``user`` (calendar + delivery channel)."""
-    return user is not None and registry.provider("events_between", user) is not None and bool(registry.channels(user))
+    """Whether meeting cards are checked for ``user`` (calendar + a phone or browser to show them: :func:`pushable`)."""
+    return user is not None and registry.provider("events_between", user) is not None and pushable(user)
 
 
 async def check_meetings(user: User, now: Optional[datetime.datetime] = None) -> int:
     """Push the card of anyone named in an upcoming event of ``user``'s calendar
     starting within MEETING_CARD_MINUTES."""
     ev_hook = registry.provider("events_between", user)
-    if ev_hook is None or not registry.channels(user):
+    if ev_hook is None or not pushable(user):
         return 0
     now = now or clock.now()
     evs = await ev_hook.func(user, now, now + datetime.timedelta(minutes=MEETING_CARD_MINUTES + 1)) or []

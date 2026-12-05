@@ -17,6 +17,8 @@
     <div class="dash-message" id="dash-message" hidden></div>
     <!-- Only inside the Dana Kiosk app (window.DanaKiosk); opens the native assistant sheet. -->
     <button id="ask-dana" class="ask-dana" title="Ask Dana" hidden><i data-lucide="mic"></i></button>
+    <!-- A glance: a reminder or a message for the room, over the grid (static/dashboard.js, GET /api/dashboard/events). -->
+    <div id="dash-glance" class="dash-glance" hidden></div>
     <div id="night-dim" aria-hidden="true"></div>
     <script src="/static/dana.js"></script>
     <script src="/static/dashboard.js"></script>

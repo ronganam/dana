@@ -316,6 +316,21 @@
      "title": "Now"
     },
     {
+     "addon": "essentials",
+     "description": "What is going on now (a train, a timer, Dana at work), with its buttons",
+     "icon": "activity",
+     "key": "live",
+     "refresh": 60,
+     "settings": [],
+     "sizes": [
+      "medium",
+      "small",
+      "large",
+      "wide"
+     ],
+     "title": "Live"
+    },
+    {
      "addon": "tasks",
      "description": "Due today and overdue, high priority, today's timed reminders; the briefing in the morning",
      "icon": "list-checks",

@@ -21,7 +21,9 @@ import os
 import time
 from typing import Any, Dict, List, Optional
 
-from core import approval_text, briefing, budget, cards, checks, clock, now_hidden, undo, users, wake, weekly_review, zones
+from core import (approval_text, briefing, budget, cards, checks, clock, followup, now_hidden, undo, users, wake,
+                  weekly_review, zones)
+from core.runs import SessionBusyError
 from core.addons import DayItem, NowContext, registry
 from core.addons.helpers import ago, fmt_date, parse_time, when_phrase
 from core.db import get_db_connection
@@ -202,7 +204,9 @@ def _approval_items(now: datetime.datetime, user_id: str) -> List[Dict[str, Any]
             "title": title,
             **({"why": f"You asked: “{cards.clip(p['user_text'], 100)}”"} if p.get("user_text") else {}),
             "primary": cards.action("open", label, client=True),
-            "secondary": [],
+            "secondary": [] if status == "awaiting_selection" else [
+                cards.action("approve", "Approve", {"call_id": str(p.get("tool_call_id") or "")}),
+                cards.action("deny", "Deny", {"call_id": str(p.get("tool_call_id") or "")})],
             "schedulable": False,
             "ref": {"type": "thread", "id": sid},
             "blocks": blocks,
@@ -451,6 +455,20 @@ def _lede(user: User, now: datetime.datetime, events: Optional[List[Dict[str, An
 
 # --- The whole screen ------------------------------------------------------------
 
+def fewer(items: List[Dict[str, Any]], kinds: set) -> List[Dict[str, Any]]:
+    """``items`` with one card at most of each kind the user sees fewer of (the first, in queue order)."""
+    seen: set = set()
+    out = []
+    for i in items:
+        k = i.get("kind")
+        if k in kinds and k not in now_hidden.ALWAYS:
+            if k in seen:
+                continue
+            seen.add(k)
+        out.append(i)
+    return out
+
+
 async def build(user: User) -> Dict[str, Any]:
     """The Now screen for ``user``: only their items, from the addons they have connected."""
     with users.acting_as(user):
@@ -466,8 +484,10 @@ async def build(user: User) -> Dict[str, Any]:
             items += _budget_items(user, now, hidden)
             items += _check_items(user, now, hidden)
             items += _review_items(user, hidden)
+            items = fewer(items, now_hidden.fewer_kinds(user, hidden))
             quiet_hook = registry.provider("now_quiet", user)
             quiet, quiet_total = quiet_hook.func(user, now, hidden) if quiet_hook is not None else ([], 0)
+            now_hidden.remember(user, items + list(quiet))
             counts_hook = registry.provider("notification_counts", user)
             counts = counts_hook.func(user) if counts_hook is not None else {"total": 0, "noise": 0, "needs_you": 0}
             return {
@@ -532,7 +552,49 @@ async def act(user: User, item_id: str, action: str, args: Optional[Dict[str, An
 
 
 async def _act_approval(user, ref, action, args, now):
-    raise cards.ActError("Approvals are answered in the conversation; open the thread.")
+    """Approve / Deny on the approval card (a room screen's Now widget, the phone's card): resumes the waiting
+    call ``args.call_id`` names; the outcome reaches the user like any answer (core/followup.py)."""
+    if action not in ("approve", "deny"):
+        raise cards.ActError("Pick in the conversation; open the thread.")
+    try:
+        run = followup.answer(user, ref, action, str(args.get("call_id") or ""), device=str(args.get("device") or ""))
+    except followup.Gone as e:
+        raise cards.ActError(str(e), 409)
+    except ValueError as e:
+        raise cards.ActError(str(e))
+    except SessionBusyError:
+        raise cards.ActError("Dana is still working on the previous request.", 409)
+    return cards.result("Approved · Dana is on it" if action == "approve" else "Denied", run_id=run.run_id)
+
+
+def restore_hidden(user: User, item_id: str) -> Dict[str, Any]:
+    """Bring ``user``'s hidden card back to Now (with Undo). Raises ActError 404 when it is not hidden."""
+    before = now_hidden.row(user, item_id)
+    if before is None or item_id.startswith(now_hidden.FEWER_PREFIX):
+        raise cards.ActError("That card is not hidden.", 404)
+    now_hidden.unhide(user, item_id)
+    title = before.get("title") or "the card"
+    undo_id = undo.record(f"Brought back {title}", lambda: now_hidden.restore(user, item_id, before),
+                          source="now.restore")
+    return cards.result("Back on Now", undo_id)
+
+
+def set_fewer(user: User, kind: str, on: bool) -> Dict[str, Any]:
+    """Show one ``kind`` card at a time on ``user``'s Now (``on``), or all of them again (with Undo)."""
+    kind = (kind or "").strip().lower()
+    if not kind or len(kind) > 40 or not kind.replace("_", "").isalnum():
+        raise cards.ActError("kind is required")
+    if kind in now_hidden.ALWAYS:
+        raise cards.ActError("Dana always shows what waits for your answer.")
+    rid = now_hidden.fewer_row(kind)
+    label = now_hidden.kind_label(kind).lower()
+    if on:
+        undo_id = cards.hide_with_undo(user, rid, cards.FAR, f"Fewer {label}", reason=now_hidden.FEWER)
+        return cards.result(f"Fewer {label} from now on", undo_id)
+    before = now_hidden.row(user, rid)
+    now_hidden.unhide(user, rid)
+    undo_id = undo.record(f"All {label} again", lambda: now_hidden.restore(user, rid, before), source="now.fewer")
+    return cards.result(f"All {label} again", undo_id)
 
 
 async def _act_check(user, key, action, args, now):

@@ -194,6 +194,25 @@ html[data-layout="narrow"] .dash-grid { --cols: 2; overflow-y: auto; grid-auto-r
 }
 html[data-night] #night-dim { opacity: var(--night-dim, 0.55); }
 
+/* --- A glance: a reminder or a message for the room, over the grid until OK (or 45 s) --- */
+.dash-glance { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.45); }
+.dash-glance[hidden] { display: none; }
+.dash-glance-card {
+    max-width: min(560px, 86vw); padding: 22px 24px; display: flex; flex-direction: column; gap: 10px;
+    background: var(--canvas-raised); border: 1px solid var(--hairline-strong); border-radius: var(--radius-card);
+}
+.dash-glance-title { font-family: var(--font-serif); font-size: 34px; line-height: 1.1; color: var(--ink); }
+.dash-glance-body { font-size: 16px; color: var(--body-strong); line-height: 1.4; white-space: pre-line; }
+.dash-glance-ok { align-self: flex-end; min-width: 72px; height: 38px; font-size: 14px; }
+.dash-glance-ok:focus { outline: 2px solid var(--ember); }
+
+/* --- Screensaver (?screensaver=1): black, dimmed widgets, the grid drifting slowly against burn-in --- */
+html[data-screensaver], html[data-screensaver] body { background: #000; }
+html[data-screensaver] .dash-grid { transition: left 20s linear, top 20s linear; opacity: 0.78; }
+html[data-screensaver] .dw { background: #0d0b0a; border-color: #1c1815; }
+html[data-screensaver] .ask-dana { display: none; }
+@media (prefers-reduced-motion: reduce) { html[data-screensaver] .dash-grid { transition: none; } }
+
 /* --- Ask Dana (the Dana Kiosk app only: window.DanaKiosk) --- */
 .ask-dana {
     position: fixed; right: 18px; bottom: 18px; z-index: 50;

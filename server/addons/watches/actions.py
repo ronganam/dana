@@ -221,7 +221,7 @@ async def answer(user: User, current: live.Current, action: str) -> Optional[str
         return "gone"
     try:
         run = session_runner.start_resume_task(user, session_id, "approve" if action == "approve" else "deny",
-                                               device="live")
+                                               device="live", follow_up=False)
     except runs.SessionBusyError:
         return "busy"
     task = asyncio.ensure_future(follow(user, run, current.activity.title))
@@ -242,7 +242,7 @@ def start_agent(user: User, watch: Dict[str, Any], instructions: str, autonomy: 
             continue
         _ensure_session(user, session_id, title)
         try:
-            run = session_runner.start_agent_task(user, session_id, text, device="watches")
+            run = session_runner.start_agent_task(user, session_id, text, device="watches", follow_up=False)
             break
         except runs.SessionBusyError:
             continue
