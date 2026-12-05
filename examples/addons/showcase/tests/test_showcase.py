@@ -24,7 +24,10 @@ from core import clock, db, events, live, users  # noqa: E402
 APPLIED = db.migrate()
 users.bootstrap()
 
+from litellm.types.utils import Delta, ModelResponseStream, StreamingChoices  # noqa: E402
+
 from core import weekly_review  # noqa: E402
+from core.agent import AgentOrchestrator  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
 from core.addons import (BriefingContext, ContextRequest, InvalidValue, NotConnected, NowContext,  # noqa: E402
@@ -49,6 +52,23 @@ ROBIN, GAL, MAYA = fakes.three_users("showcase", credentials={"api_key": "pk-tes
                                      gal_settings={"room": "balcony"}, gal_credentials={})
 LLM = fakes.FakeLLM(lambda messages, purpose: "Green leaves, quiet light;\nbasil grows through the night.").install()
 NOW = clock.now()
+
+
+async def sent_system_message(user: users.User) -> str:
+    """The system message the agent sends the model in a turn of ``user`` (the model faked: one short answer)."""
+    sent = []
+
+    async def acompletion(**kwargs):
+        sent.append(kwargs)
+
+        async def stream():
+            yield ModelResponseStream(model="fake", choices=[StreamingChoices(
+                index=0, delta=Delta(content="Watered."), finish_reason="stop")])
+        return stream()
+
+    with patch("litellm.acompletion", acompletion), users.acting_as(user):
+        await AgentOrchestrator(model="gemini/fake").run("which plants need water?", [])
+    return sent[0]["messages"][0]["content"]
 
 
 def hook(kind: str, user: users.User, key: str = ""):
@@ -116,6 +136,11 @@ async def tools_and_manifest() -> None:
     check("prompt section: the user's own plants; nothing for Maya",
           "Basil, Fern" in registry.prompt_section(ROBIN, "showcase")
           and "Fern" not in registry.prompt_section(GAL, "showcase") and registry.prompt_section(MAYA, "showcase") == "")
+    robin_prompt, maya_prompt = await sent_system_message(ROBIN), await sent_system_message(MAYA)
+    check("prompt section: in the system message the agent sends, before the date line; not in Maya's",
+          "The user's house plants: Basil, Fern." in robin_prompt
+          and robin_prompt.index("Basil, Fern") < robin_prompt.index("Current Date and Time")
+          and "house plants:" not in maya_prompt, robin_prompt[-400:])
     check("prompt parts: only for its users", any("showcase_" in p for p in registry.prompt_parts(ROBIN, "guides"))
           and not any("showcase_" in p for p in registry.prompt_parts(MAYA, "guides")))
     poem = await registry.execute(ROBIN, "showcase_poem", {"plant_id": fern["id"]})

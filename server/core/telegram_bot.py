@@ -479,7 +479,7 @@ class TelegramBot:
         # Start background agent task
         try:
             run = start_agent_task(user, session_id, user_text, is_voice=is_voice, images=images or None,
-                                   device="telegram")
+                                   device="telegram", surface="telegram")
             task = run.task
         except SessionBusyError:
             await message.answer("⏳ Still working on your previous request — please wait for it to finish.")

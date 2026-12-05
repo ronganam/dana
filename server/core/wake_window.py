@@ -9,6 +9,13 @@ The window is the one the user set (``PUT /api/profile {"wake_window":
 second-earliest of them to a while after the second-latest (rounded to half
 hours, at least :data:`MIN_HOURS` long), and stays. Setting ``null`` goes back
 to the learned one. Stored in ``wake_windows`` (one row per user).
+
+:func:`still_up` tells whether the user is still in last evening's night
+(the day ends when they sleep, not at midnight; core/clock.py words it for
+prompts): after midnight, before their window starts, with no wake confirmed
+today (``wake_log``, core/wake.py: unlock + screen, a sleep session's end or
+the screen poll) and no sleep of at least :data:`SLEPT_MIN_HOURS` ending today
+(the phone's last ``sleep`` signal, core/signals.py).
 """
 
 import datetime
@@ -28,6 +35,10 @@ BEFORE_MINUTES = 90
 AFTER_MINUTES = 150
 MIN_HOURS = 4
 HHMM = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+# A sleep this long, ending after midnight, ends the night (shorter: a nap).
+SLEPT_MIN_HOURS = 3
+# The detail core/wake.py records for a sleep session: its local start and end.
+_SLEEP_SPAN = re.compile(r"^(\d{2}):(\d{2})\D+(\d{2}):(\d{2})$")
 
 
 @dataclass(frozen=True)
@@ -149,3 +160,35 @@ def note_unlock(user: User, local: datetime.datetime) -> None:
                      "mornings = excluded.mornings, updated_at = excluded.updated_at",
                      (user.id, learned[0], learned[1], json.dumps(mornings, sort_keys=True), _now()))
         conn.commit()
+
+
+def _slept_today(conn: Any, user: User, local: datetime.datetime) -> bool:
+    """The phone's last sleep session of ``user`` ended today, before ``local``, after at least
+    :data:`SLEPT_MIN_HOURS` (its recorded ``HH:MM–HH:MM``; an unreadable one counts)."""
+    r = conn.execute("SELECT last_at, detail FROM signal_sources WHERE user_id = ? AND signal = 'sleep' "
+                     "ORDER BY last_at DESC LIMIT 1", (user.id,)).fetchone()
+    if r is None:
+        return False
+    try:
+        ended = datetime.datetime.fromisoformat(str(r["last_at"])).astimezone(local.tzinfo)
+    except ValueError:
+        return False
+    if ended.date() != local.date() or ended > local:
+        return False
+    m = _SLEEP_SPAN.match(str(r["detail"] or "").strip())
+    if not m:
+        return True
+    start, end = int(m[1]) * 60 + int(m[2]), int(m[3]) * 60 + int(m[4])
+    return (end - start) % (24 * 60) >= SLEPT_MIN_HOURS * 60
+
+
+def still_up(user: User, local: datetime.datetime) -> bool:
+    """``user`` has not slept since last evening at ``local`` (aware, their time): after
+    midnight and before their wake window starts, with no wake confirmed today and no sleep
+    session ending today (see the module docstring)."""
+    if local.hour * 60 + local.minute >= _minutes(get(user).start):
+        return False
+    with get_db_connection() as conn:
+        woke = conn.execute("SELECT 1 FROM wake_log WHERE user_id = ? AND date = ?",
+                            (user.id, local.date().isoformat())).fetchone()
+        return woke is None and not _slept_today(conn, user, local)

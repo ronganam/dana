@@ -7,10 +7,16 @@ from core.addons import Addon, PromptPart, Touches
 addon = Addon(
     "essentials", order=10, everyone=True, title="Essentials", icon="sparkles",
     touches=Touches(hosts=("DuckDuckGo and other public search engines", "api.open-meteo.com")),
-    description="The time, asking you to pick, web search, the weather at Home, Python in a sandbox, your dashboards",
+    description="The time, what's going on, asking you to pick, web search, the weather at Home, Python in a sandbox, "
+                "your dashboards",
     prompt_parts=(
         PromptPart("tools", "web search", rank=40),
         PromptPart("action_examples", "set a timer", rank=20),
         PromptPart("choice_examples", "which of several matching events/items to act on", rank=30),
+        PromptPart("guides", "WHAT'S GOING ON: for \"what's going on?\", \"what's up?\", \"what do I have today?\" "
+                             "or \"anything I should know?\", call `whats_up` once and answer from it: it is the "
+                             "home screen's own picture (what needs {user}, the rest of today, the briefing, "
+                             "approvals waiting, what is live). Call other tools only for a detail it lacks.",
+                   rank=5),
     ),
 )

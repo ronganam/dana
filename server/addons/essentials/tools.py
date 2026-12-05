@@ -1,15 +1,16 @@
 """Tools every user has (the ``essentials`` addon): the current time, asking the user
 to pick between options, the weather at Home, web search, sharing an item with another user
 (offered only on a server with more than one user) and running Python in the sandbox
-(``run_code``: core/sandbox.py, docs/sandbox.md), and reading or changing the dashboard of the
-user's tablet or TV (``get_dashboard`` / ``set_dashboard``: docs/dashboard.md)."""
+(``run_code``: core/sandbox.py, docs/sandbox.md), reading or changing the dashboard of the
+user's tablet or TV (``get_dashboard`` / ``set_dashboard``: docs/dashboard.md), and what is going
+on for the user now (``whats_up``: the home screen's own picture, core/now.py and core/briefing.py)."""
 
 import asyncio
 import json
 import logging
 from typing import Any, Dict, List, Optional
 
-from core import clock, sandbox, undo, users
+from core import briefing, clock, live, now, sandbox, undo, users
 from core.text import untrusted
 from core.users import User
 from core.addons import Approval, Connection, registry, sharing, store
@@ -27,6 +28,40 @@ def get_current_time(conn: Connection) -> str:
     """Get the current date, time, day of the week and timezone: the base for any date or time you compute."""
     now = clock.now()
     return f"The current time is {now.strftime('%Y-%m-%d %H:%M (%A)')}, timezone {now.tzinfo}."
+
+
+def _now_item(item: Dict[str, Any]) -> Dict[str, Any]:
+    """A Now card in a few fields for the model."""
+    return {k: item[k] for k in ("kind", "title", "source", "why") if item.get(k)}
+
+
+def _live_item(activity: live.Current) -> Dict[str, Any]:
+    """A running live activity in a few fields for the model."""
+    shown = live.to_json(activity)
+    return {k: shown[k] for k in ("source", "title", "text", "context", "chip") if shown.get(k)}
+
+
+@addon.tool(untrusted_result=True)
+async def whats_up(conn: Connection) -> str:
+    """What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery). Call it once for "what's going on?", "what's up?", "what do I have today?", "anything I should know?" and answer from it."""
+    user = conn.user
+    screen = await now.build(user)
+    items = screen.get("items") or []
+    day = [{"when": slot["label"], "items": [" ".join(str(x) for x in (i.get("time"), i.get("title")) if x)
+                                             for i in slot["items"]]}
+           for slot in (screen.get("day") or {}).get("slots") or [] if slot.get("items")]
+    today = briefing.get_today(user)
+    out: Dict[str, Any] = {
+        "now": screen.get("now"),
+        "headline": screen.get("lede") or "",
+        "needs_you": [_now_item(i) for i in items if i.get("kind") != "approval"],
+        "waiting_for_approval": [_now_item(i) for i in items if i.get("kind") == "approval"],
+        "today": day,
+        "briefing": {"headline": today.get("headline") or "", "points": today.get("points") or []} if today else None,
+        "live": [_live_item(a) for a in live.active(user)],
+        "notifications_needing_you": (screen.get("notifications") or {}).get("needs_you", 0),
+    }
+    return json.dumps(out, ensure_ascii=False, default=str)
 
 
 # The agent loop shows this tool as a single- or multi-select prompt on channels

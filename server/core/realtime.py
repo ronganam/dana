@@ -19,10 +19,10 @@ from typing import Any, Dict, List
 import aiohttp
 from aiohttp import web
 
-from core import clock, session_runner
+from core import session_runner
 from core.session import append_history, owned_by_someone_else
 from core import usage
-from core.agent import limit_tool_output
+from core.agent import limit_tool_output, system_prompt
 from core.auth import request_user
 from core.users import User
 from core.addons import registry
@@ -35,11 +35,10 @@ DEFAULT_REALTIME_MODEL = "gpt-realtime"
 
 
 def build_realtime_session_instructions(user: User) -> str:
-    """The instructions of a realtime voice call for ``user``: the agent's
-    instructions for them (core/agent.py), the date and time, voice guidelines."""
+    """The instructions of a realtime voice call for ``user``: the agent's system prompt for them
+    (core/agent.py ``system_prompt``: instructions, addon sections, the date and time), then voice
+    guidelines."""
     system_instruction = session_runner.agent().instructions_for(user)
-
-    current_time_str = clock.describe_now()
 
     voice_guidelines = (
         "\n\n--- Realtime Voice Guidelines ---\n"
@@ -51,12 +50,7 @@ def build_realtime_session_instructions(user: User) -> str:
         "because your response is synthesized directly into speech."
     )
 
-    return (
-        f"{system_instruction}\n\n"
-        f"Active Context:\n"
-        f"- Current Date and Time: {current_time_str}"
-        f"{voice_guidelines}"
-    )
+    return system_prompt(user, system_instruction) + voice_guidelines
 
 
 def build_session_update_payload(user: User, instructions: str, voice: str = "alloy") -> Dict[str, Any]:

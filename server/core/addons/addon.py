@@ -294,8 +294,9 @@ class Addon:
             money data once it is disconnected); a failure is logged.
         prompt_section: The addon's section of the agent's system prompt for
             a user (``about``: their facts), asked on every turn through
-            :func:`core.addons.registry.prompt_section` only while
-            the user has the addon connected. It must be cheap (cached), never
+            :func:`core.addons.registry.prompt_sections` only while
+            the user has the addon connected, and placed in the fixed addon
+            order before the date/time line. It must be cheap (cached), never
             block and return "" for nothing.
         test: An async function of a stored connection making one cheap
             request: None when the connection works, else a short reason
