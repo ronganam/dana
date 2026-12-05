@@ -13,7 +13,7 @@ watches: test_ha_state_events), no
 sensor self-checks, the clock never asks it, ``/api/client-config`` gone) and
 its first migration drops the old sensor settings, the watcher's marks and
 its signal records from a stored connection, keeping the rest; ``/webhook``
-is gone while ``/webhook/waha`` takes only signed events (an internal Host
+is gone while ``/webhook/whatsapp/waha`` takes only signed events (an internal Host
 header proves nothing); nothing reads the old env names; the TV tool takes
 its TV and channel command from the user's settings (a non-numeric channel
 refused). No network beyond localhost.
@@ -55,11 +55,12 @@ ensure_default_groups_for_everyone()
 
 from addons.cameras import api as cameras_api  # noqa: E402
 from addons.homeassistant import api as homeassistant_api  # noqa: E402
-from addons.whatsapp import api as whatsapp_api  # noqa: E402
+from addons.whatsapp import webhook as whatsapp_webhook  # noqa: E402
 from core import briefing, checks, clock, now as now_mod, signals, wake, zones as core_zones  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
-from core.addons import registry, scheduler, store  # noqa: E402
+from core.addons import registry, scheduler, store, webhooks  # noqa: E402
+from core.addons.hooks import signature  # noqa: E402
 from addons.homeassistant import home_map  # noqa: E402
 from testfakes import FakeHA  # noqa: E402
 
@@ -144,8 +145,8 @@ def test_import() -> None:
           all(f.default is None for f in store.get_addon("homeassistant").settings))
     routes = "".join(p.read_text(encoding="utf-8") for p in
                      list((root / "core").glob("*.py")) + list((root / "addons").rglob("api.py")))
-    check("/webhook route is gone (only /webhook/waha)", 'add_post("/webhook",' not in routes
-          and 'add_post("/webhook/waha"' in routes)
+    check("/webhook route is gone (inbound webhooks are the addons', under /webhook/<addon>/)",
+          'add_post("/webhook",' not in routes and 'add_post("/webhook/waha"' not in routes)
 
 
 # --- 2. Connections ------------------------------------------------------------------------------
@@ -295,7 +296,7 @@ def build_app() -> web.Application:
     r.add_get("/api/ha/states", homeassistant_api.ha_states_api)
     r.add_post("/api/ha/service", homeassistant_api.ha_call_service_api)
     r.add_get("/api/camera/{entity_id}/proxy", cameras_api.ha_camera_proxy_api)
-    r.add_post("/webhook/waha", whatsapp_api.handle_waha_webhook)
+    webhooks.setup(app)
     return app
 
 
@@ -366,15 +367,15 @@ async def test_http() -> None:
         r = await client.post("/webhook", headers=ADMIN_AUTH, json={"event": "zone_entered", "zone": "work"})
         check("/webhook with a token → 404 (no such route)", r.status == 404)
         event = json.dumps({"event": "message"}).encode()
-        signed = {"X-Webhook-Hmac": whatsapp_api.signature("ha-users-test-waha-secret", event),
+        signed = {"X-Webhook-Hmac": signature("ha-users-test-waha-secret", event, "sha512"),
                   "X-Webhook-Hmac-Algorithm": "sha512", "Content-Type": "application/json"}
-        with patch.object(whatsapp_api.whatsapp_events, "handle_webhook", AsyncMock()) as waha:
-            r = await client.post("/webhook/waha", headers=internal, data=event)
-            check("/webhook/waha from an internal host, unsigned → 403, not handled",
+        with patch.object(whatsapp_webhook.whatsapp_events, "handle_webhook", AsyncMock()) as waha:
+            r = await client.post("/webhook/whatsapp/waha", headers=internal, data=event)
+            check("/webhook/whatsapp/waha from an internal host, unsigned → 403, not handled",
                   r.status == 403 and waha.await_count == 0, r.status)
-            r = await client.post("/webhook/waha", headers=signed, data=event)
+            r = await client.post("/webhook/whatsapp/waha", headers=signed, data=event)
             await asyncio.sleep(0.05)
-        check("/webhook/waha signed with the secret → accepted", r.status == 200 and waha.await_count == 1)
+        check("/webhook/whatsapp/waha signed with the secret → accepted", r.status == 200 and waha.await_count == 1)
 
 
 async def test_tv() -> None:

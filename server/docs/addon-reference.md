@@ -47,6 +47,7 @@ Another module of the addon imports the manifest as `from addons.<name>.addon im
 | `touches` | Touches | `Touches()` | What it may touch beyond Dana's own data (`Touches`: hosts, acting for the user outside Dana, stored credentials, other addons' data). An addon with `credentials` must say it stores them. |
 | `credentials` | list of Field | `()` | Fields needed to connect, stored encrypted. |
 | `settings` | list of Field | `()` | Per-user choices, stored as plain JSON (defaults allowed). |
+| `server_settings` | list of Field | `()` | Values for the whole server (an OAuth client, a webhook's signing secret, a service key), declared like `settings` (`Field`; type `TEXT` or `ADDRESS`). An admin sets them on the Addons page; they are stored encrypted (`core.server_settings`), a `TEXT` one is write-only, and a field's `env` variable, when set, overrides the stored value. Read with `server_value`. |
 | `default_on` | bool | `False` | New users get it turned on (it must need no credentials): `connect_defaults`. |
 | `everyone` | bool | `False` | Every user has it, with no row and no way to turn it off (the `essentials` addon). |
 | `requires` | str or None | `None` | An `AccessLevel` capability the user's level must have to connect it (`"ops"`), or None. |
@@ -89,9 +90,7 @@ addon = Addon(
     setup=("Get a key at the plant service (any value works with the example's fake).",),
     examples=("Which plants need water today?", "Add a basil that needs water every 2 days"),
     disconnect_warning="Turning it off keeps your plants; turning it on again brings them back.",
-    needs=(Need("env", "SHOWCASE_API_URL", "Another address for the plant service (tests point it at a fake)",
-                optional=True),
-           Need("env", "SHOWCASE_WORKER_URL", "Where Dana reaches the worker (default http://127.0.0.1:8092)",
+    needs=(Need("env", "SHOWCASE_WORKER_URL", "Where Dana reaches the worker (default http://127.0.0.1:8092)",
                 optional=True),
            Need("account", "a plant service account", "Its key unlocks the care tips", optional=True),
            Need("addon", "tasks", "Watering can also become a task", optional=True)),
@@ -104,6 +103,11 @@ addon = Addon(
               Field("remind_hour", "The hour reminders appear", default=9, label="Reminder hour",
                     help="Between 6 and 22."),
               Field("paused", "Pause plant care", default=False, label="Paused", help="True pauses its tools.")),
+    # One value for the whole server, set by an admin on the Addons page (env SHOWCASE_API_URL overrides it).
+    server_settings=(Field("service_url", "Another address for the plant service", type=ADDRESS, required=False,
+                           env="SHOWCASE_API_URL", label="Plant service address",
+                           help="Leave empty for the public service; the tests point it at a fake.",
+                           placeholder="https://api.plants.example"),),
     prompt_parts=(PromptPart("tools", "your house plants"),
                   PromptPart("guides", "For house plants, use the showcase_ tools; add a plant before watering it.",
                              rank=90)),
@@ -181,6 +185,9 @@ token"), `url` (an `https://` page where it is found or made, shown as
 a link) and `placeholder` (an example value inside the empty input).
 `description` stays what the value is for.
 
+`env` (server settings only, `Addon(server_settings=)`): the
+environment variable that overrides the value an admin stored.
+
 | Field | Type | Default |
 |---|---|---|
 | `name` | str | required |
@@ -192,6 +199,7 @@ a link) and `placeholder` (an example value inside the empty input).
 | `help` | str | `''` |
 | `url` | str | `''` |
 | `placeholder` | str | `''` |
+| `env` | str | `''` |
 
 ### PromptPart
 
@@ -953,6 +961,46 @@ failure is logged. One per addon; only for users who have the addon active.
 
 Example: under `@addon.live_refresh`.
 
+### `@addon.webhook(path, *, verify)`
+
+`async def f(call: WebhookCall) -> dict | None`: an inbound
+webhook at `/webhook/<addon>/<path>` (core/addons/webhooks.py),
+reachable without a Dana token. `verify`: how the sender proves
+itself, one check or several that must all pass (`hmac_signature`,
+`shared_secret`, `url_token`); a per-connection `url_token`
+webhook answers at `/webhook/<addon>/<path>/<token>` and runs as
+that connection's user. `path`: lower-case words joined by `/`,
+`-` or `_`. A secret comes from `server_setting(name)` (declared
+in `server_settings=`) or `credential(name)` (the connection's,
+with `url_token` only). It returns a JSON-able dict (200), an aiohttp
+response, or None (`{"status": "accepted"}`); a failed check is 403.
+
+From [`examples/addons/showcase/hooks.py`](https://github.com/ronganam/dana/blob/master/examples/addons/showcase/hooks.py):
+
+```python
+@addon.webhook("watered", verify=url_token())
+async def pot_watered(call: WebhookCall) -> Dict[str, Any]:
+    """A smart pot posts ``{"plant": "<name>"}`` to its user's own URL (``/webhook/showcase/watered/<token>``,
+    on the Addons page) when it was watered: that plant of theirs counts as watered now."""
+    try:
+        name = str((call.json() or {}).get("plant") or "").strip().lower()
+    except (ValueError, AttributeError):
+        return {"status": "not JSON"}
+    plant = next((p for p in store.plants(call.user) if p["name"].lower() == name), None)
+    if plant is None:
+        return {"status": "no such plant"}
+    store.water(call.user, plant["id"], clock.now())
+    return {"status": "watered", "plant": plant["name"]}
+```
+
+### `@addon.telegram_button`
+
+`async def f(user, key, press: core.notify.ButtonPress)`: one of
+this addon's Telegram buttons (`core.notify.Button(label, addon, key)`,
+sent with `notify.telegram_send`) was pressed by `user`, who has the
+addon active; it runs as them. Check that `key` is theirs before
+acting, and answer the press (`press.answer`). One per addon.
+
 ## What hooks get and return
 
 From `core.addons` (`core/addons/hooks.py`); `to_json()` gives the payload clients read.
@@ -1120,6 +1168,44 @@ and the moment `now` (aware, the user's zone).
 | `size` | str | required |
 | `now` | datetime | required |
 
+### HmacSignature
+
+The header `header` carries the HMAC of the raw body with the secret
+(`prefix` + hex or base64 digest, e.g. GitHub's `sha256=…`).
+
+| Field | Type | Default |
+|---|---|---|
+| `header` | str | required |
+| `secret` | SecretRef | required |
+| `algorithm` | str | `'sha256'` |
+| `encoding` | str | `'hex'` |
+| `prefix` | str | `''` |
+
+### SharedSecret
+
+The header `header` carries the secret itself (compared in constant time).
+
+| Field | Type | Default |
+|---|---|---|
+| `header` | str | required |
+| `secret` | SecretRef | required |
+
+### UrlToken
+
+The URL ends in a random token Dana made for one user's connection (`url_for`).
+
+| Field | Type | Default |
+|---|---|---|
+
+### SecretRef
+
+Where a check's secret comes from: the addon's server setting or the connection's credential `name`.
+
+| Field | Type | Default |
+|---|---|---|
+| `kind` | str | required |
+| `name` | str | required |
+
 ## Live activities
 
 From `core.live` (`from core import live`; server/docs/live.md): `await live.start(user, addon, key, Activity(...))`, `live.update(...)`, `live.end(user, addon, key, Final(...))`, `live.get`, `live.active`. Dana validates them (`live.LiveError`), drops updates that change nothing, batches the pushes and expires them. Tones: `neutral`, `good`, `warn`, `bad`, `muted`. Icons: `train-front`, `tram-front`, `bus`, `car`, `bike`, `footprints`, `plane`, `ship`, `timer`, `clock`, `bot`, `terminal`, `package`, `truck`, `chef-hat`, `utensils`, `shopping-cart`, `dumbbell`, `sprout`, `droplets`, `flame`, `bell`, `map-pin`, `house`, `sparkles`, `zap`.
@@ -1275,7 +1361,7 @@ class ServiceError(RuntimeError):
 
 async def tip(conn: Connection, plant: str) -> str:
     """The service's care tip for ``plant``, asked with the user's key."""
-    base = os.getenv("SHOWCASE_API_URL", BASE_URL).rstrip("/")
+    base = (addon.server_value("service_url") or BASE_URL).rstrip("/")
     headers = {"Authorization": f"Bearer {conn.credentials.get('api_key') or ''}"}
     try:
         async with ClientSession(timeout=ClientTimeout(total=10)) as session, \
@@ -1461,6 +1547,13 @@ The manifest's plain values (functions left out) follow this JSON schema, genera
     "$ref": "#/$defs/Field"
    },
    "description": "Per-user choices, stored as plain JSON (defaults allowed)."
+  },
+  "server_settings": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/Field"
+   },
+   "description": "Values for the whole server (an OAuth client, a webhook's signing secret, a service key), declared like ``settings`` (:class:`Field`; type ``TEXT`` or ``ADDRESS``). An admin sets them on the Addons page; they are stored encrypted (``core.server_settings``), a ``TEXT`` one is write-only, and a field's ``env`` variable, when set, overrides the stored value. Read with :meth:`server_value`."
   },
   "default_on": {
    "type": "boolean",
@@ -1686,6 +1779,9 @@ The manifest's plain values (functions left out) follow this JSON schema, genera
      "type": "string"
     },
     "placeholder": {
+     "type": "string"
+    },
+    "env": {
      "type": "string"
     }
    },

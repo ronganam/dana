@@ -128,7 +128,7 @@ async def test_messages() -> None:
 
     with patch.object(wa_events.llm, "transcribe", AsyncMock(return_value="Pick up the cake at five")), \
             patch.object(wa_events, "_notify_phone", AsyncMock(return_value=True)), \
-            patch.object(wa_events.notify, "whatsapp_voice", AsyncMock(return_value=True)):
+            patch.object(wa_events.telegram, "send_voice", AsyncMock(return_value=True)):
         got = await deliver(body(A_ACCOUNT, "default", id=f"false_{NOA}_V2", **{"from": NOA}, hasMedia=True,
                                  media={"url": f"{WA_A.root}/api/files/voice.ogg", "mimetype": "audio/ogg; codecs=opus"},
                                  _data={"pushName": "Noa Example", "message": {"audioMessage": {"ptt": True}}}))

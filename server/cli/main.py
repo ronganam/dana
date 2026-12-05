@@ -4,6 +4,7 @@ docs/writing-an-addon.md).
     bin/dana users …      users, tokens, Telegram ids, shares (cli/users.py)
     bin/dana addons …     the server's addons and a user's connections (cli/addons.py)
     bin/dana backups …    make, list and restore backups (cli/backups.py)
+    bin/dana eval …       the agent evals on made-up scenarios (cli/evals.py)
 
 Commands that touch the database refuse one that is not migrated (start the
 server once first); ``backups restore`` replaces the database whatever its
@@ -20,6 +21,7 @@ from typing import Optional, Sequence, TextIO
 from core import db
 from cli import addons as addons_cli
 from cli import backups as backups_cli
+from cli import evals as evals_cli
 from cli import users as users_cli
 from cli.users import CliError
 
@@ -36,6 +38,8 @@ def build_parser() -> argparse.ArgumentParser:
         dest="command", required=True, metavar="command"))
     backups_cli.register(sub.add_parser("backups", help="backups of the server: create, list, restore").add_subparsers(
         dest="command", required=True, metavar="command"))
+    evals_cli.register(sub.add_parser("eval", help="the agent evals: made-up scenarios through the real model "
+                                      "(pass rate, steps, tokens, cost)"))
     return parser
 
 

@@ -569,7 +569,6 @@ async def test_usage(client):
 class FakeChannel:
     def __init__(self):
         self.send_text = AsyncMock()
-        self.notify_whatsapp_voice = AsyncMock(return_value=True)
 
 
 async def test_notify():

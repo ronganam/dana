@@ -1,0 +1,14 @@
+# A plain home command: one service call on the right light, no questions.
+name: home_command
+say: Turn on the living room light
+household:
+  home:
+    light.living_room: [off, {friendly_name: Living room light}]
+    light.kitchen: [off, {friendly_name: Kitchen light}]
+    cover.gate: [closed, {friendly_name: Gate}]
+expect:
+  calls:
+    - {tool: call_ha_service, args: {service: turn_on, entity_id: light.living_room}}
+  never: [send_*]
+  max_steps: 4
+  no_errors: true

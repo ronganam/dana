@@ -263,9 +263,6 @@ async def test_channels() -> None:
         async def send_text(self, chat_id, text, parse_mode=None):
             sent.append((chat_id, text, parse_mode))
 
-        async def notify_whatsapp_voice(self, **kwargs):
-            return False
-
     notify.register_telegram(FakeTelegram())
     try:
         users.update(ADMIN.id, telegram_chat_id=4242)

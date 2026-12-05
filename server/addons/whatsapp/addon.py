@@ -2,14 +2,14 @@
 
 from core.addons import ADDRESS, NAME, TELEGRAM_CHAT, Field, Addon, PromptPart, LlmJob, Need, Touches
 from addons.whatsapp import accounts, client
-from addons.whatsapp.config import ADDON, VOICE_CHAT
+from addons.whatsapp.config import ADDON, VOICE_CHAT, WEBHOOK_SECRET, WEBHOOK_SECRET_ENV
 from addons.whatsapp.event_types import WHATSAPP_EVENTS
 
 # No owner-specific defaults here: the address, key and session are set on the
 # Addons page or with bin/dana. The account (the session's own
 # WhatsApp id, routing inbound events) is learned from WAHA (accounts.py).
 addon = Addon(
-    ADDON, order=90, modules=('latest',), llm_jobs={"whatsapp_match": LlmJob("fast", "WhatsApp name matching"), "whatsapp_file": LlmJob("fast", "Reading WhatsApp files (PDFs, photos, audio)")},
+    ADDON, order=90, modules=('latest', 'webhook', 'telegram'), llm_jobs={"whatsapp_match": LlmJob("fast", "WhatsApp name matching"), "whatsapp_file": LlmJob("fast", "Reading WhatsApp files (PDFs, photos, audio)")},
     title="WhatsApp", icon="message-circle",
     credentials=(
         Field("url", "WAHA API base URL", type=ADDRESS, label="WAHA address",
@@ -27,9 +27,13 @@ addon = Addon(
               help="Optional: your Telegram user id, to get the voice notes you receive as text from Dana's bot.",
               placeholder="123456789"),
     ),
+    server_settings=(
+        Field(WEBHOOK_SECRET, "The key WAHA signs its webhooks with", env=WEBHOOK_SECRET_ENV,
+              label="WAHA webhook key",
+              help="The same value as WAHA's WHATSAPP_HOOK_HMAC_KEY; WAHA posts to /webhook/whatsapp/waha on this server."),
+    ),
     needs=(Need("hardware", "a WAHA server (a WhatsApp Web bridge) Dana's server can reach", "Dana reads and sends WhatsApp through it"),
            Need("account", "a WhatsApp account, linked to WAHA", "Your chats; WAHA signs in as a linked device"),
-           Need("env", "WAHA_WEBHOOK_SECRET", "Voice notes you receive turned into text (WAHA signs its webhooks with it)", optional=True),
            Need("account", "a transcription model: an OpenAI or Gemini key, or your own Whisper server", "Transcribes the voice notes you receive (Claude does not hear audio)", optional=True),
            Need("env", "TELEGRAM_BOT_TOKEN", "Sends the voice-note transcripts to your Telegram", optional=True)),
     touches=Touches(hosts=("your WAHA server",), acts_outside=True, stores_credentials=True, reads=("knowledge", "people")),

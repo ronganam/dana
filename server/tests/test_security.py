@@ -22,9 +22,9 @@ localhost (and name lookups that are refused).
    Retry: a member's link refused early when plainly internal, and downloaded
    restricted whenever the user who set it lacks ``manage_server`` — whoever
    presses Retry; editing other fields or undoing keeps who set the link.
-3. ``/webhook/waha``: only a body WAHA signed with ``WAHA_WEBHOOK_SECRET``
-   (HMAC-SHA512; the ``Host`` header counts for nothing) or a user with
-   ``manage_server``; media always fetched from the connection's own origin,
+3. ``/webhook/whatsapp/waha``: only a body WAHA signed with the webhook key
+   (``WAHA_WEBHOOK_SECRET``; HMAC-SHA512; neither the ``Host`` header nor a
+   Dana token counts); media always fetched from the connection's own origin,
    the API key never sent elsewhere.
 3b. A WhatsApp account belongs to one connection: a second connection whose
    WAHA reports it (a member's own WAHA, the admin's WAHA under another
@@ -104,7 +104,9 @@ from addons.homeassistant import api as homeassistant_api  # noqa: E402
 from addons.knowledge import api as knowledge_api  # noqa: E402
 from addons.phone import api as phone_api  # noqa: E402
 from addons.tasks import api as tasks_api  # noqa: E402
-from addons.whatsapp import api as whatsapp_api  # noqa: E402
+from addons.whatsapp import webhook as whatsapp_webhook  # noqa: E402
+from core.addons import webhooks  # noqa: E402
+from core.addons.hooks import signature  # noqa: E402
 import core.telegram_bot as tb  # noqa: E402
 from core import outbound, session, undo, undoable  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
@@ -161,7 +163,7 @@ def signed_by_waha(event: Dict[str, Any]) -> Dict[str, Any]:
     """Request arguments for a webhook body signed the way WAHA signs it (HMAC-SHA512 with the secret)."""
     raw = json.dumps(event).encode()
     return {"data": raw, "headers": {"Content-Type": "application/json", "X-Webhook-Hmac-Algorithm": "sha512",
-                                     "X-Webhook-Hmac": whatsapp_api.signature(WAHA_SECRET, raw)}}
+                                     "X-Webhook-Hmac": signature(WAHA_SECRET, raw, "sha512")}}
 
 
 async def tool(user, name: str, **args: Any) -> str:
@@ -199,7 +201,7 @@ def make_app() -> web.Application:
     r = app.router
     r.add_post("/api/sessions", sessions_api.create_session_api)
     r.add_get("/api/debug/sessions/{session_id}", debug_api.get_debug_session_detail_api)
-    r.add_post("/webhook/waha", whatsapp_api.handle_waha_webhook)
+    webhooks.setup(app)
     r.add_get("/api/frigate/events/{camera_name}", cameras_api.frigate_events_api)
     r.add_get("/api/frigate/event/{event_id}/clip.mp4", cameras_api.frigate_event_clip_api)
     r.add_get("/api/frigate/{camera_name}", cameras_api.frigate_camera_proxy_api)
@@ -570,41 +572,40 @@ async def test_waha(http: TestClient, waha: FakeWAHA, evil: Recorder) -> None:
     async def fake_handle(data):
         handled.append(data)
 
-    with patch.object(whatsapp_api.whatsapp_events, "handle_webhook", new=fake_handle):
-        r = await http.post("/webhook/waha", json=body, headers=h(BOB_TOKEN))
+    url = "/webhook/whatsapp/waha"
+    with patch.object(whatsapp_webhook.whatsapp_events, "handle_webhook", new=fake_handle):
+        r = await http.post(url, json=body, headers=h(BOB_TOKEN))
         await asyncio.sleep(0.05)
-        check("webhook: a member's POST /webhook/waha is 403 and nothing is processed", r.status == 403 and not handled,
+        check("webhook: a member's unsigned POST is 403 and nothing is processed", r.status == 403 and not handled,
               r.status)
-        r = await http.post("/webhook/waha", json=body, headers=h(ADMIN_TOKEN))
+        r = await http.post(url, json=body, headers=h(ADMIN_TOKEN))
         await asyncio.sleep(0.05)
-        check("webhook: a user with manage_server may post (testing)", r.status == 200 and len(handled) == 1, r.status)
+        check("webhook: an admin's token does not replace the signature (403)", r.status == 403 and not handled,
+              r.status)
         raw = json.dumps(body).encode()
         signed = {"Content-Type": "application/json", "X-Webhook-Hmac-Algorithm": "sha512",
-                  "X-Webhook-Hmac": whatsapp_api.signature(WAHA_SECRET, raw)}
-        r = await http.post("/webhook/waha", data=raw, headers={"Host": "dana.internal",
-                                                                 "Content-Type": "application/json"})
+                  "X-Webhook-Hmac": signature(WAHA_SECRET, raw, "sha512")}
+        r = await http.post(url, data=raw, headers={"Host": "dana.internal", "Content-Type": "application/json"})
         await asyncio.sleep(0.05)
         check("webhook: an unsigned POST is refused, whatever its Host (no trusted internal hosts)",
-              r.status == 403 and len(handled) == 1, r.status)
-        r = await http.post("/webhook/waha", data=raw, headers={**signed, "X-Webhook-Hmac": "0" * 128})
+              r.status == 403 and not handled, r.status)
+        r = await http.post(url, data=raw, headers={**signed, "X-Webhook-Hmac": "0" * 128})
         await asyncio.sleep(0.05)
-        check("webhook: a forged signature is refused", r.status == 403 and len(handled) == 1, r.status)
-        r = await http.post("/webhook/waha", data=raw + b" ", headers=signed)
+        check("webhook: a forged signature is refused", r.status == 403 and not handled, r.status)
+        r = await http.post(url, data=raw + b" ", headers=signed)
         await asyncio.sleep(0.05)
-        check("webhook: a signature of another body is refused", r.status == 403 and len(handled) == 1, r.status)
-        r = await http.post("/webhook/waha", data=raw, headers=signed)
+        check("webhook: a signature of another body is refused", r.status == 403 and not handled, r.status)
+        r = await http.post(url, data=raw, headers=signed)
         await asyncio.sleep(0.05)
         check("webhook: WAHA's valid signature (HMAC-SHA512 of the raw body) is accepted",
-              r.status == 200 and len(handled) == 2 and handled[-1] == body, r.status)
-        r = await http.post("/webhook/waha", data=raw, headers={**signed, **h(BOB_TOKEN)})
-        await asyncio.sleep(0.05)
-        check("webhook: a member's credentials are refused even with a valid signature",
-              r.status == 403 and len(handled) == 2, r.status)
+              r.status == 200 and len(handled) == 1 and handled[-1] == body, r.status)
+        r = await http.post("/webhook/waha", data=raw, headers=signed)
+        check("webhook: the old /webhook/waha path is gone (401: not inbound)", r.status == 401, r.status)
         with patch.dict(os.environ, {"WAHA_WEBHOOK_SECRET": ""}):
-            r = await http.post("/webhook/waha", data=raw, headers=signed)
+            r = await http.post(url, data=raw, headers=signed)
         await asyncio.sleep(0.05)
-        check("webhook: without WAHA_WEBHOOK_SECRET every unauthenticated webhook is refused",
-              r.status == 403 and len(handled) == 2, r.status)
+        check("webhook: without a webhook key every webhook is refused",
+              r.status == 403 and len(handled) == 1, r.status)
 
     # Own pass: a member cannot connect a WAHA session another user already uses on that WAHA.
     r = await http.put("/api/addons/whatsapp", json={"credentials": {"url": waha.url, "session": "default"}},
@@ -694,10 +695,10 @@ async def test_waha_accounts(http: TestClient, waha: FakeWAHA, bobs: FakeWAHA) -
 
     async def fake_process(conn, data):
         seen.append(conn.user.id)
-    with patch.object(whatsapp_api.whatsapp_events, "process_event", new=fake_process):
-        r = await http.post("/webhook/waha", **signed_by_waha(event))
+    with patch.object(whatsapp_webhook.whatsapp_events, "process_event", new=fake_process):
+        r = await http.post("/webhook/whatsapp/waha", **signed_by_waha(event))
         await asyncio.sleep(0.1)
-        r2 = await http.post("/webhook/waha", **signed_by_waha({**event, "me": None, "session": "bob"}))
+        r2 = await http.post("/webhook/whatsapp/waha", **signed_by_waha({**event, "me": None, "session": "bob"}))
         await asyncio.sleep(0.1)
     check("accounts: through the webhook, processed as the admin only (never also as Bob)",
           r.status == 200 and seen == [ADMIN.id], seen)

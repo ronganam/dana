@@ -153,6 +153,77 @@ addon = Addon(
 - A new user with no optional addon on sees a welcome suggesting the addons they can turn on (not `default_on` / `everyone` ones, nor ones that need a capability); yours is among them automatically.
 - `tests/test_addons.py` checks that every official addon has an icon and features and every field a label and help.
 
+### Server settings
+
+A value for the whole server (an OAuth client, a webhook's signing key, a service key) is a server setting, declared like a setting:
+
+```python
+addon = Addon("tides", server_settings=(
+    Field("signing_key", "The key the tide service signs its webhooks with", required=False,
+          env="TIDES_SIGNING_KEY", label="Signing key", help="On the tide service: Settings → Webhooks."),
+))
+key = addon.server_value("signing_key")      # env → the stored value → the field's default ("" when none)
+```
+
+Types `TEXT` (write-only: the page says only whether it is set) and `ADDRESS` (normalised, shown). An admin edits them on the Addons page ("Server settings", `PUT /api/addons/<name>/server-settings`); they are stored encrypted with the credentials key in `server_settings` (`addon.<name>.<field>`). The field's `env`, when set, wins over the stored value (the page says so), so a deployment can keep it in its secret store. Read it on every use (an admin may change it while Dana runs); never cache it in a module constant. `env=` is refused on credentials and per-user settings.
+
+### Webhooks
+
+A service that calls Dana posts to a webhook the addon declares, with how the sender proves itself:
+
+```python
+from core.addons import credential, hmac_signature, server_setting, url_token
+from core.addons.webhooks import WebhookCall
+
+@addon.webhook("events", verify=hmac_signature("X-Tides-Signature", server_setting("signing_key"), prefix="sha256="))
+async def events(call: WebhookCall) -> dict | None:       # POST /webhook/tides/events
+    data = call.json()                                     # the raw body is call.body; headers, query
+    ...                                                    # no user: find it from the payload
+    return {"status": "ok"}                                # a dict (200), an aiohttp response, or None
+
+@addon.webhook("pot", verify=url_token())                  # POST /webhook/tides/pot/<token>: one per connection
+async def pot(call: WebhookCall) -> None:                  # runs as call.user, whose token it was
+    ...
+```
+
+- **Checks** (`verify=`, one or a list that must all pass; a webhook without one is refused when the addon loads): `hmac_signature(header, secret, algorithm="sha256", encoding="hex", prefix="")` (the HMAC of the raw body; `sha1`/`sha256`/`sha512`, `hex`/`base64`), `shared_secret(header, secret)` (the header carries the secret), `url_token()` (the URL ends in a random token Dana made for one user's connection). A secret is `server_setting(name)` (declared in `server_settings=`) or `credential(name)` (the connection's own, only with `url_token()`: the connection must be known first).
+- **What Dana does**: the paths need no Dana token (the sender has none); the body is read up to 1 MB (else 413); every check runs before the handler, comparing in constant time (403 when one fails, the handler never runs); an unknown path, a disabled addon or a token that names no current connection is 404 alike. A per-connection token is stored only as a hash (with the user it names) plus the user's own copy encrypted; turning the addon off for a user drops their token, and `webhooks.connection_token(conn, rotate=True)` makes a new one.
+- **Where senders post**: the Addons page shows each connected user the address (with their token for a `url_token()` webhook; `webhooks.url_for(conn, path)` gives it in code). A handler that takes long starts a task and returns at once (`whatsapp/webhook.py`): senders retry slow answers.
+
+### Signing in with OAuth
+
+A service that signs users in with OAuth 2.0 (authorization code + PKCE) uses `core/addons/oauth.py` instead of its own routes:
+
+```python
+from core.addons import oauth
+
+oauth.register(oauth.Provider(
+    "tides", authorize_url="https://tides.example/oauth/authorize", token_url="https://tides.example/oauth/token",
+    client=lambda: (addon.server_value("client_id"), addon.server_value("client_secret")),  # server settings
+    addon="tides", scopes=("tides.read",)))
+addon = Addon("tides", connect_url=oauth.connect_path("tides"), connect_label="Sign in with Tides", ...)
+
+token = await oauth.access_token(conn, "tides")   # refreshed when it expired; Reconnect when refused
+```
+
+The Addons page's button opens `/api/oauth/<provider>/connect` (signed in), which sends the browser to the service with a one-time `state` bound to the user and a PKCE challenge; the service returns to `/api/oauth/<provider>/callback` (register that address, from `PUBLIC_URL` or the request, with the service), the code is exchanged and the grant stored encrypted in the connection's credentials (`oauth_token`), then the browser lands back on the Addons page with `?oauth=connected|denied|expired|failed&provider=<name>`. `on_grant=` stores the grant another way (the Google sign-in connects every Google addon from one consent: `addons/google_account/oauth.py`); `scopes=` can be a function of the user.
+
+### Telegram buttons
+
+A message with buttons goes through core.notify, and the press comes back to the addon:
+
+```python
+sent = await notify.telegram_send(chat_id, "<b>Tide alert</b>", parse_mode="HTML",
+                                  buttons=(notify.Button("Snooze", "tides", key),))
+
+@addon.telegram_button
+async def pressed(user: User, key: str, press: notify.ButtonPress) -> None:   # one per addon, as the user
+    if key not in mine(user): return await press.answer("This button has expired.", alert=True)
+    await press.answer(); await press.edit("<b>Snoozed</b>", parse_mode="HTML")
+```
+
+The button's data is `a:<addon>:<key>` (64 bytes at most, so `key` is short: an id into your own store). Only a user who has the addon active reaches the hook; check that `key` belongs to them.
+
 ### Tools
 
 `@addon.tool(...)` on `def f(conn, ...)` or `async def`. A write runs at once and registers an undo (`is_write=True`, `core/undo.py`); `confirm=True` asks the user first, and `describe=` gives the Approve card's words:
@@ -165,6 +236,8 @@ def describe_delete(user: User, a: dict) -> Approval:
 ```
 
 Other flags: `acts_outside`, `untrusted_result` (`agent-actions.md`), `needs`, `available`, `shortcut` / `shortcut_prep` / `shortcut_describe` (learned phrases); each is described in `Addon.tool`'s docstring. An unknown flag is a `TypeError`.
+
+Tools known only at run time (an MCP server's: `addons/mcp/`) are added with `addon.add_tool(name, func, description=, parameters=<JSON schema>, confirm=, acts_outside=, untrusted_result=, available=)` and taken away with `addon.remove_tool(name)`; tool names are global, so namespace them (`mcp_<server>_<tool>`) and limit who sees them with `available=`.
 
 What makes a tool work well for the model:
 

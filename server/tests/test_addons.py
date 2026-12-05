@@ -100,7 +100,7 @@ def test_startup_without_key():
 # --- 2. Discovery and schemas -----------------------------------------------------------
 
 EXPECTED_ORDER = ["essentials", "tasks", "shopping", "knowledge", "about", "people", "phone", "homeassistant", "whatsapp",
-                  "calendar", "contacts", "gmail", "telegram_account", "money", "cameras", "ops", "watches"]
+                  "calendar", "contacts", "gmail", "telegram_account", "money", "cameras", "ops", "mcp", "watches"]
 
 
 def test_discovery():
@@ -110,8 +110,9 @@ def test_discovery():
     tools = all_tools()
     check("discovery: 115 tools", len(tools) == 115, str(len(tools)))
     check("discovery: tool names unique", len({t.name for t in tools}) == len(tools))
-    check("discovery: cameras (no tools) has none, every other addon has some",
-          not get_addon("cameras").tools and all(get_addon(k).tools for k in EXPECTED_ORDER if k != "cameras"))
+    check("discovery: cameras (no tools) and mcp (its tools come from each user's servers at run time) have none, "
+          "every other addon has some", not get_addon("cameras").tools and not get_addon("mcp").tools
+          and all(get_addon(k).tools for k in EXPECTED_ORDER if k not in ("cameras", "mcp")))
     check("discovery: money tools", [t.name for t in get_addon("money").tools]
           == ["money_summary", "search_transactions", "money_overview", "recurring_charges", "money_flow", "can_i_afford",
               "money_forecast",

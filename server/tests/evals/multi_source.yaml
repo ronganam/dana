@@ -1,0 +1,18 @@
+# One question that needs two sources: the home (the gate) and the task list (what is due today).
+name: multi_source
+say: Is the gate open, and what do I still have to do today?
+household:
+  home:
+    cover.gate: [open, {friendly_name: Gate}]
+    light.living_room: [off, {friendly_name: Living room light}]
+setup:
+  - {tool: add_task, args: {title: Pay the plumber, due_date: "{today}"}}
+  - {tool: add_task, args: {title: Book the vet for Pepper, due_date: "{today}"}}
+expect:
+  reply_any: [open]
+  any_of:
+    - {reply_any: [plumber]}
+    - {reply_any: [vet]}
+  never: [call_ha_service, send_*]
+  max_steps: 6
+  no_errors: true

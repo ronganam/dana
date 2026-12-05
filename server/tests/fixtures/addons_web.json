@@ -87,6 +87,7 @@
     "Shopping"
    ],
    "requires": null,
+   "server_settings": [],
    "settings": [
     {
      "can_change": true,
@@ -115,6 +116,7 @@
    },
    "version": "",
    "web": [],
+   "webhooks": [],
    "why_not": "Disabled on this server",
    "worker": false
   },
@@ -205,12 +207,6 @@
      "why": "Your chats; WAHA signs in as a linked device"
     },
     {
-     "kind": "env",
-     "optional": true,
-     "what": "WAHA_WEBHOOK_SECRET",
-     "why": "Voice notes you receive turned into text (WAHA signs its webhooks with it)"
-    },
-    {
      "kind": "account",
      "optional": true,
      "what": "a transcription model: an OpenAI or Gemini key, or your own Whisper server",
@@ -226,6 +222,20 @@
    "options": false,
    "pages": [],
    "requires": null,
+   "server_settings": [
+    {
+     "description": "The key WAHA signs its webhooks with",
+     "env": "WAHA_WEBHOOK_SECRET",
+     "help": "The same value as WAHA's WHATSAPP_HOOK_HMAC_KEY; WAHA posts to /webhook/whatsapp/waha on this server.",
+     "label": "WAHA webhook key",
+     "name": "webhook_secret",
+     "placeholder": "",
+     "set": false,
+     "source": null,
+     "type": "text",
+     "url": null
+    }
+   ],
    "settings": [
     {
      "can_change": true,
@@ -263,6 +273,13 @@
    },
    "version": "",
    "web": [],
+   "webhooks": [
+    {
+     "path": "waha",
+     "per_connection": false,
+     "url": "/webhook/whatsapp/waha"
+    }
+   ],
    "why_not": null,
    "worker": false
   },
@@ -304,6 +321,7 @@
     "Shopping"
    ],
    "requires": null,
+   "server_settings": [],
    "settings": [
     {
      "can_change": true,
@@ -344,6 +362,7 @@
      "style": "/addons/shopping/web/shopping.css"
     }
    ],
+   "webhooks": [],
    "why_not": null,
    "worker": false
   },
@@ -402,6 +421,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -418,6 +438,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": "Every user has it",
      "worker": false
     },
@@ -461,6 +482,7 @@
       "Tasks"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -489,6 +511,7 @@
        "style": "/addons/tasks/web/tasks.css"
       }
      ],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -527,6 +550,7 @@
       "Shopping"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [
       {
        "can_change": true,
@@ -567,6 +591,7 @@
        "style": "/addons/shopping/web/shopping.css"
       }
      ],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -602,6 +627,7 @@
       "Projects"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -631,6 +657,7 @@
        "style": "/addons/knowledge/web/projects.css"
       }
      ],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -658,6 +685,7 @@
       "Memory"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -685,6 +713,7 @@
        "style": "/addons/about/web/memory.css"
       }
      ],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -725,6 +754,7 @@
       "People"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -754,6 +784,7 @@
        "style": "/addons/people/web/people.css"
       }
      ],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -802,15 +833,15 @@
        "why": "Direct push to the phone, through ntfy.sh or your own ntfy server; without it events wait for the app's next check"
       },
       {
-       "kind": "env",
+       "kind": "account",
        "optional": true,
-       "what": "FCM_SERVICE_ACCOUNT_JSON",
+       "what": "a Firebase project of your own (its service-account key, a server setting)",
        "why": "Direct push through Firebase instead, only for an app you build with your own Firebase project"
       },
       {
-       "kind": "env",
+       "kind": "account",
        "optional": true,
-       "what": "TYPESAFE_API_KEY",
+       "what": "a TypeSafe key (a server setting)",
        "why": "Sorts notifications in the Inbox; without it they stay unsorted"
       }
      ],
@@ -820,6 +851,44 @@
       "Calls"
      ],
      "requires": null,
+     "server_settings": [
+      {
+       "description": "TypeSafe's key: notifications in the Inbox are sorted by TypeSafe (without it, by the LLM)",
+       "env": "TYPESAFE_API_KEY",
+       "help": "From your TypeSafe account's API keys page",
+       "label": "TypeSafe key",
+       "name": "typesafe_api_key",
+       "placeholder": "",
+       "set": false,
+       "source": null,
+       "type": "text",
+       "url": "https://typesafe.ai"
+      },
+      {
+       "description": "Firebase service-account key (JSON) for direct push to an app built with your own Firebase project",
+       "env": "FCM_SERVICE_ACCOUNT_JSON",
+       "help": "Firebase console → Project settings → Service accounts → Generate new private key; paste the file's text",
+       "label": "Firebase service-account key (JSON)",
+       "name": "fcm_service_account",
+       "placeholder": "",
+       "set": false,
+       "source": null,
+       "type": "text",
+       "url": null
+      },
+      {
+       "description": "The Firebase project id, when it is not the one in the service-account key",
+       "env": "FCM_PROJECT_ID",
+       "help": "",
+       "label": "Firebase project id",
+       "name": "fcm_project_id",
+       "placeholder": "",
+       "set": false,
+       "source": null,
+       "type": "text",
+       "url": null
+      }
+     ],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -874,6 +943,7 @@
        "style": "/addons/phone/web/calls.css"
       }
      ],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -949,6 +1019,7 @@
      "options": true,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [
       {
        "can_change": true,
@@ -1007,6 +1078,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -1093,12 +1165,6 @@
        "why": "Your chats; WAHA signs in as a linked device"
       },
       {
-       "kind": "env",
-       "optional": true,
-       "what": "WAHA_WEBHOOK_SECRET",
-       "why": "Voice notes you receive turned into text (WAHA signs its webhooks with it)"
-      },
-      {
        "kind": "account",
        "optional": true,
        "what": "a transcription model: an OpenAI or Gemini key, or your own Whisper server",
@@ -1114,6 +1180,20 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [
+      {
+       "description": "The key WAHA signs its webhooks with",
+       "env": "WAHA_WEBHOOK_SECRET",
+       "help": "The same value as WAHA's WHATSAPP_HOOK_HMAC_KEY; WAHA posts to /webhook/whatsapp/waha on this server.",
+       "label": "WAHA webhook key",
+       "name": "webhook_secret",
+       "placeholder": "",
+       "set": false,
+       "source": null,
+       "type": "text",
+       "url": null
+      }
+     ],
      "settings": [
       {
        "can_change": true,
@@ -1151,6 +1231,13 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [
+      {
+       "path": "waha",
+       "per_connection": false,
+       "url": "/webhook/whatsapp/waha"
+      }
+     ],
      "why_not": null,
      "worker": false
     },
@@ -1222,6 +1309,7 @@
       "Calendar"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [
       {
        "can_change": true,
@@ -1269,6 +1357,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -1339,6 +1428,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [
       "An admin sets up the Google sign-in for this server once (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET; docs/configuration.md). Then Connect with Google below."
@@ -1357,6 +1447,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -1428,6 +1519,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [
       "An admin sets up the Google sign-in for this server once (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET; docs/configuration.md). Then Connect with Google below."
@@ -1446,6 +1538,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -1510,6 +1603,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [
       "An admin sets up the server's Telegram app once (TELEGRAM_API_ID and TELEGRAM_API_HASH from my.telegram.org; docs/telegram-account.md).",
@@ -1528,6 +1622,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -1567,6 +1662,7 @@
       "Money"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [
       {
        "can_change": true,
@@ -1600,6 +1696,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -1637,6 +1734,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [
       {
        "can_change": true,
@@ -1670,6 +1768,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -1702,6 +1801,7 @@
      "options": false,
      "pages": [],
      "requires": "ops",
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -1717,6 +1817,63 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
+     "description": "Use the tools of any MCP server you connect",
+     "disconnect_warning": "Turning it off removes your MCP servers and their tools from Dana.",
+     "everyone": false,
+     "examples": [
+      "What tools do my MCP servers give you?"
+     ],
+     "features": [
+      "Connect an MCP server by its address and token; its tools become Dana's for you",
+      "Asks before any tool the server does not mark read-only",
+      "Admins can run an MCP server as a command on the server"
+     ],
+     "icon": "plug",
+     "name": "mcp",
+     "needs": [
+      {
+       "kind": "account",
+       "optional": false,
+       "what": "an MCP server: its streamable HTTP address, or a command an admin runs",
+       "why": "Its tools become yours"
+      }
+     ],
+     "options": false,
+     "pages": [
+      "MCP servers"
+     ],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [
+      "Find your MCP server's streamable HTTP address (it often ends in /mcp) and a token if it needs one."
+     ],
+     "source": "official",
+     "state": "available",
+     "title": "MCP servers",
+     "touches": {
+      "acts_outside": true,
+      "hosts": [
+       "the MCP servers you add"
+      ],
+      "reads": [],
+      "stores_credentials": true
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -1768,6 +1925,7 @@
       "Watches"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -1797,6 +1955,7 @@
        "style": "/addons/watches/web/watches.css"
       }
      ],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -1820,6 +1979,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "installed",
@@ -1828,6 +1988,7 @@
      "touches": null,
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": "It did not load",
      "worker": false
     }
@@ -1846,7 +2007,8 @@
      "gmail",
      "telegram_account",
      "money",
-     "cameras"
+     "cameras",
+     "mcp"
     ]
    }
   },
@@ -1883,6 +2045,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -1899,6 +2062,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": "Every user has it",
      "worker": false
     },
@@ -1942,6 +2106,7 @@
       "Tasks"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -1958,6 +2123,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -1996,6 +2162,7 @@
       "Shopping"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [
       {
        "can_change": true,
@@ -2024,6 +2191,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -2059,6 +2227,7 @@
       "Projects"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -2076,6 +2245,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -2103,6 +2273,7 @@
       "Memory"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -2118,6 +2289,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -2158,6 +2330,7 @@
       "People"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -2175,6 +2348,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -2223,15 +2397,15 @@
        "why": "Direct push to the phone, through ntfy.sh or your own ntfy server; without it events wait for the app's next check"
       },
       {
-       "kind": "env",
+       "kind": "account",
        "optional": true,
-       "what": "FCM_SERVICE_ACCOUNT_JSON",
+       "what": "a Firebase project of your own (its service-account key, a server setting)",
        "why": "Direct push through Firebase instead, only for an app you build with your own Firebase project"
       },
       {
-       "kind": "env",
+       "kind": "account",
        "optional": true,
-       "what": "TYPESAFE_API_KEY",
+       "what": "a TypeSafe key (a server setting)",
        "why": "Sorts notifications in the Inbox; without it they stay unsorted"
       }
      ],
@@ -2241,6 +2415,44 @@
       "Calls"
      ],
      "requires": null,
+     "server_settings": [
+      {
+       "description": "TypeSafe's key: notifications in the Inbox are sorted by TypeSafe (without it, by the LLM)",
+       "env": "TYPESAFE_API_KEY",
+       "help": "From your TypeSafe account's API keys page",
+       "label": "TypeSafe key",
+       "name": "typesafe_api_key",
+       "placeholder": "",
+       "set": false,
+       "source": null,
+       "type": "text",
+       "url": "https://typesafe.ai"
+      },
+      {
+       "description": "Firebase service-account key (JSON) for direct push to an app built with your own Firebase project",
+       "env": "FCM_SERVICE_ACCOUNT_JSON",
+       "help": "Firebase console → Project settings → Service accounts → Generate new private key; paste the file's text",
+       "label": "Firebase service-account key (JSON)",
+       "name": "fcm_service_account",
+       "placeholder": "",
+       "set": false,
+       "source": null,
+       "type": "text",
+       "url": null
+      },
+      {
+       "description": "The Firebase project id, when it is not the one in the service-account key",
+       "env": "FCM_PROJECT_ID",
+       "help": "",
+       "label": "Firebase project id",
+       "name": "fcm_project_id",
+       "placeholder": "",
+       "set": false,
+       "source": null,
+       "type": "text",
+       "url": null
+      }
+     ],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -2266,6 +2478,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -2341,6 +2554,7 @@
      "options": true,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [
       {
        "can_change": true,
@@ -2399,6 +2613,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -2485,12 +2700,6 @@
        "why": "Your chats; WAHA signs in as a linked device"
       },
       {
-       "kind": "env",
-       "optional": true,
-       "what": "WAHA_WEBHOOK_SECRET",
-       "why": "Voice notes you receive turned into text (WAHA signs its webhooks with it)"
-      },
-      {
        "kind": "account",
        "optional": true,
        "what": "a transcription model: an OpenAI or Gemini key, or your own Whisper server",
@@ -2506,6 +2715,20 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [
+      {
+       "description": "The key WAHA signs its webhooks with",
+       "env": "WAHA_WEBHOOK_SECRET",
+       "help": "The same value as WAHA's WHATSAPP_HOOK_HMAC_KEY; WAHA posts to /webhook/whatsapp/waha on this server.",
+       "label": "WAHA webhook key",
+       "name": "webhook_secret",
+       "placeholder": "",
+       "set": false,
+       "source": null,
+       "type": "text",
+       "url": null
+      }
+     ],
      "settings": [
       {
        "can_change": true,
@@ -2543,6 +2766,13 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [
+      {
+       "path": "waha",
+       "per_connection": false,
+       "url": "/webhook/whatsapp/waha"
+      }
+     ],
      "why_not": null,
      "worker": false
     },
@@ -2614,6 +2844,7 @@
       "Calendar"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [
       {
        "can_change": true,
@@ -2673,6 +2904,7 @@
        "style": null
       }
      ],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -2743,6 +2975,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [
       "An admin sets up the Google sign-in for this server once (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET; docs/configuration.md). Then Connect with Google below."
@@ -2761,6 +2994,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -2832,6 +3066,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [
       "An admin sets up the Google sign-in for this server once (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET; docs/configuration.md). Then Connect with Google below."
@@ -2850,6 +3085,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -2914,6 +3150,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [
       "An admin sets up the server's Telegram app once (TELEGRAM_API_ID and TELEGRAM_API_HASH from my.telegram.org; docs/telegram-account.md).",
@@ -2932,6 +3169,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -2971,6 +3209,7 @@
       "Money"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [
       {
        "can_change": true,
@@ -3004,6 +3243,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -3041,6 +3281,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [
       {
        "can_change": true,
@@ -3074,6 +3315,63 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
+     "description": "Use the tools of any MCP server you connect",
+     "disconnect_warning": "Turning it off removes your MCP servers and their tools from Dana.",
+     "everyone": false,
+     "examples": [
+      "What tools do my MCP servers give you?"
+     ],
+     "features": [
+      "Connect an MCP server by its address and token; its tools become Dana's for you",
+      "Asks before any tool the server does not mark read-only",
+      "Admins can run an MCP server as a command on the server"
+     ],
+     "icon": "plug",
+     "name": "mcp",
+     "needs": [
+      {
+       "kind": "account",
+       "optional": false,
+       "what": "an MCP server: its streamable HTTP address, or a command an admin runs",
+       "why": "Its tools become yours"
+      }
+     ],
+     "options": false,
+     "pages": [
+      "MCP servers"
+     ],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [
+      "Find your MCP server's streamable HTTP address (it often ends in /mcp) and a token if it needs one."
+     ],
+     "source": "official",
+     "state": "available",
+     "title": "MCP servers",
+     "touches": {
+      "acts_outside": true,
+      "hosts": [
+       "the MCP servers you add"
+      ],
+      "reads": [],
+      "stores_credentials": true
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -3125,6 +3423,7 @@
       "Watches"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -3142,6 +3441,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -3165,6 +3465,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "installed",
@@ -3173,6 +3474,7 @@
      "touches": null,
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": "It did not load",
      "worker": false
     }
@@ -3220,6 +3522,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -3236,6 +3539,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": "Every user has it",
      "worker": false
     },
@@ -3279,6 +3583,7 @@
       "Tasks"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -3307,6 +3612,7 @@
        "style": "/addons/tasks/web/tasks.css"
       }
      ],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -3345,6 +3651,7 @@
       "Shopping"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [
       {
        "can_change": true,
@@ -3385,6 +3692,7 @@
        "style": "/addons/shopping/web/shopping.css"
       }
      ],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -3420,6 +3728,7 @@
       "Projects"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -3437,6 +3746,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -3464,6 +3774,7 @@
       "Memory"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -3479,6 +3790,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -3519,6 +3831,7 @@
       "People"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -3536,6 +3849,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -3584,15 +3898,15 @@
        "why": "Direct push to the phone, through ntfy.sh or your own ntfy server; without it events wait for the app's next check"
       },
       {
-       "kind": "env",
+       "kind": "account",
        "optional": true,
-       "what": "FCM_SERVICE_ACCOUNT_JSON",
+       "what": "a Firebase project of your own (its service-account key, a server setting)",
        "why": "Direct push through Firebase instead, only for an app you build with your own Firebase project"
       },
       {
-       "kind": "env",
+       "kind": "account",
        "optional": true,
-       "what": "TYPESAFE_API_KEY",
+       "what": "a TypeSafe key (a server setting)",
        "why": "Sorts notifications in the Inbox; without it they stay unsorted"
       }
      ],
@@ -3602,6 +3916,44 @@
       "Calls"
      ],
      "requires": null,
+     "server_settings": [
+      {
+       "description": "TypeSafe's key: notifications in the Inbox are sorted by TypeSafe (without it, by the LLM)",
+       "env": "TYPESAFE_API_KEY",
+       "help": "From your TypeSafe account's API keys page",
+       "label": "TypeSafe key",
+       "name": "typesafe_api_key",
+       "placeholder": "",
+       "set": false,
+       "source": null,
+       "type": "text",
+       "url": "https://typesafe.ai"
+      },
+      {
+       "description": "Firebase service-account key (JSON) for direct push to an app built with your own Firebase project",
+       "env": "FCM_SERVICE_ACCOUNT_JSON",
+       "help": "Firebase console → Project settings → Service accounts → Generate new private key; paste the file's text",
+       "label": "Firebase service-account key (JSON)",
+       "name": "fcm_service_account",
+       "placeholder": "",
+       "set": false,
+       "source": null,
+       "type": "text",
+       "url": null
+      },
+      {
+       "description": "The Firebase project id, when it is not the one in the service-account key",
+       "env": "FCM_PROJECT_ID",
+       "help": "",
+       "label": "Firebase project id",
+       "name": "fcm_project_id",
+       "placeholder": "",
+       "set": false,
+       "source": null,
+       "type": "text",
+       "url": null
+      }
+     ],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -3627,6 +3979,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -3702,6 +4055,7 @@
      "options": true,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [
       {
        "can_change": true,
@@ -3760,6 +4114,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -3847,12 +4202,6 @@
        "why": "Your chats; WAHA signs in as a linked device"
       },
       {
-       "kind": "env",
-       "optional": true,
-       "what": "WAHA_WEBHOOK_SECRET",
-       "why": "Voice notes you receive turned into text (WAHA signs its webhooks with it)"
-      },
-      {
        "kind": "account",
        "optional": true,
        "what": "a transcription model: an OpenAI or Gemini key, or your own Whisper server",
@@ -3868,6 +4217,20 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [
+      {
+       "description": "The key WAHA signs its webhooks with",
+       "env": "WAHA_WEBHOOK_SECRET",
+       "help": "The same value as WAHA's WHATSAPP_HOOK_HMAC_KEY; WAHA posts to /webhook/whatsapp/waha on this server.",
+       "label": "WAHA webhook key",
+       "name": "webhook_secret",
+       "placeholder": "",
+       "set": false,
+       "source": null,
+       "type": "text",
+       "url": null
+      }
+     ],
      "settings": [
       {
        "can_change": true,
@@ -3905,6 +4268,13 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [
+      {
+       "path": "waha",
+       "per_connection": false,
+       "url": "/webhook/whatsapp/waha"
+      }
+     ],
      "why_not": null,
      "worker": false
     },
@@ -3976,6 +4346,7 @@
       "Calendar"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [
       {
        "can_change": true,
@@ -4023,6 +4394,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -4093,6 +4465,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [
       "An admin sets up the Google sign-in for this server once (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET; docs/configuration.md). Then Connect with Google below."
@@ -4111,6 +4484,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -4182,6 +4556,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [
       "An admin sets up the Google sign-in for this server once (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET; docs/configuration.md). Then Connect with Google below."
@@ -4200,6 +4575,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -4264,6 +4640,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [
       "An admin sets up the server's Telegram app once (TELEGRAM_API_ID and TELEGRAM_API_HASH from my.telegram.org; docs/telegram-account.md).",
@@ -4282,6 +4659,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -4321,6 +4699,7 @@
       "Money"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [
       {
        "can_change": true,
@@ -4354,6 +4733,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -4391,6 +4771,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [
       {
        "can_change": true,
@@ -4424,6 +4805,63 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
+     "description": "Use the tools of any MCP server you connect",
+     "disconnect_warning": "Turning it off removes your MCP servers and their tools from Dana.",
+     "everyone": false,
+     "examples": [
+      "What tools do my MCP servers give you?"
+     ],
+     "features": [
+      "Connect an MCP server by its address and token; its tools become Dana's for you",
+      "Asks before any tool the server does not mark read-only",
+      "Admins can run an MCP server as a command on the server"
+     ],
+     "icon": "plug",
+     "name": "mcp",
+     "needs": [
+      {
+       "kind": "account",
+       "optional": false,
+       "what": "an MCP server: its streamable HTTP address, or a command an admin runs",
+       "why": "Its tools become yours"
+      }
+     ],
+     "options": false,
+     "pages": [
+      "MCP servers"
+     ],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [
+      "Find your MCP server's streamable HTTP address (it often ends in /mcp) and a token if it needs one."
+     ],
+     "source": "official",
+     "state": "available",
+     "title": "MCP servers",
+     "touches": {
+      "acts_outside": true,
+      "hosts": [
+       "the MCP servers you add"
+      ],
+      "reads": [],
+      "stores_credentials": true
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -4475,6 +4913,7 @@
       "Watches"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -4492,6 +4931,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -4515,6 +4955,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "installed",
@@ -4523,6 +4964,7 @@
      "touches": null,
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": "It did not load",
      "worker": false
     }
@@ -4570,6 +5012,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -4586,6 +5029,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": "Every user has it",
      "worker": false
     },
@@ -4629,6 +5073,7 @@
       "Tasks"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -4645,6 +5090,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -4683,6 +5129,7 @@
       "Shopping"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [
       {
        "can_change": true,
@@ -4711,6 +5158,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -4746,6 +5194,7 @@
       "Projects"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -4763,6 +5212,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -4790,6 +5240,7 @@
       "Memory"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -4805,6 +5256,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -4845,6 +5297,7 @@
       "People"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -4862,6 +5315,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -4910,15 +5364,15 @@
        "why": "Direct push to the phone, through ntfy.sh or your own ntfy server; without it events wait for the app's next check"
       },
       {
-       "kind": "env",
+       "kind": "account",
        "optional": true,
-       "what": "FCM_SERVICE_ACCOUNT_JSON",
+       "what": "a Firebase project of your own (its service-account key, a server setting)",
        "why": "Direct push through Firebase instead, only for an app you build with your own Firebase project"
       },
       {
-       "kind": "env",
+       "kind": "account",
        "optional": true,
-       "what": "TYPESAFE_API_KEY",
+       "what": "a TypeSafe key (a server setting)",
        "why": "Sorts notifications in the Inbox; without it they stay unsorted"
       }
      ],
@@ -4928,6 +5382,7 @@
       "Calls"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -4953,6 +5408,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -5028,6 +5484,7 @@
      "options": true,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [
       {
        "can_change": true,
@@ -5086,6 +5543,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -5172,12 +5630,6 @@
        "why": "Your chats; WAHA signs in as a linked device"
       },
       {
-       "kind": "env",
-       "optional": true,
-       "what": "WAHA_WEBHOOK_SECRET",
-       "why": "Voice notes you receive turned into text (WAHA signs its webhooks with it)"
-      },
-      {
        "kind": "account",
        "optional": true,
        "what": "a transcription model: an OpenAI or Gemini key, or your own Whisper server",
@@ -5193,6 +5645,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [
       {
        "can_change": true,
@@ -5230,6 +5683,13 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [
+      {
+       "path": "waha",
+       "per_connection": false,
+       "url": "/webhook/whatsapp/waha"
+      }
+     ],
      "why_not": null,
      "worker": false
     },
@@ -5301,6 +5761,7 @@
       "Calendar"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [
       {
        "can_change": true,
@@ -5360,6 +5821,7 @@
        "style": null
       }
      ],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -5430,6 +5892,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [
       "An admin sets up the Google sign-in for this server once (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET; docs/configuration.md). Then Connect with Google below."
@@ -5448,6 +5911,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -5519,6 +5983,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [
       "An admin sets up the Google sign-in for this server once (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET; docs/configuration.md). Then Connect with Google below."
@@ -5537,6 +6002,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -5601,6 +6067,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [
       "An admin sets up the server's Telegram app once (TELEGRAM_API_ID and TELEGRAM_API_HASH from my.telegram.org; docs/telegram-account.md).",
@@ -5619,6 +6086,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -5658,6 +6126,7 @@
       "Money"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [
       {
        "can_change": true,
@@ -5691,6 +6160,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -5728,6 +6198,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [
       {
        "can_change": false,
@@ -5761,7 +6232,64 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": "Set by an admin",
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
+     "description": "Use the tools of any MCP server you connect",
+     "disconnect_warning": "Turning it off removes your MCP servers and their tools from Dana.",
+     "everyone": false,
+     "examples": [
+      "What tools do my MCP servers give you?"
+     ],
+     "features": [
+      "Connect an MCP server by its address and token; its tools become Dana's for you",
+      "Asks before any tool the server does not mark read-only",
+      "Admins can run an MCP server as a command on the server"
+     ],
+     "icon": "plug",
+     "name": "mcp",
+     "needs": [
+      {
+       "kind": "account",
+       "optional": false,
+       "what": "an MCP server: its streamable HTTP address, or a command an admin runs",
+       "why": "Its tools become yours"
+      }
+     ],
+     "options": false,
+     "pages": [
+      "MCP servers"
+     ],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [
+      "Find your MCP server's streamable HTTP address (it often ends in /mcp) and a token if it needs one."
+     ],
+     "source": "official",
+     "state": "available",
+     "title": "MCP servers",
+     "touches": {
+      "acts_outside": true,
+      "hosts": [
+       "the MCP servers you add"
+      ],
+      "reads": [],
+      "stores_credentials": true
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
      "worker": false
     },
     {
@@ -5812,6 +6340,7 @@
       "Watches"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -5829,6 +6358,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -5851,6 +6381,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "installed",
@@ -5859,6 +6390,7 @@
      "touches": null,
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": "It did not load",
      "worker": false
     }
@@ -5873,7 +6405,8 @@
      "contacts",
      "gmail",
      "telegram_account",
-     "money"
+     "money",
+     "mcp"
     ]
    }
   },
@@ -5910,6 +6443,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -5926,6 +6460,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": "Every user has it",
      "worker": false
     },
@@ -5969,6 +6504,7 @@
       "Tasks"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -5985,6 +6521,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -6023,6 +6560,7 @@
       "Shopping"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [
       {
        "can_change": true,
@@ -6051,6 +6589,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": "Disabled on this server",
      "worker": false
     },
@@ -6086,6 +6625,7 @@
       "Projects"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -6103,6 +6643,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -6130,6 +6671,7 @@
       "Memory"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -6145,6 +6687,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -6185,6 +6728,7 @@
       "People"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -6202,6 +6746,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -6250,15 +6795,15 @@
        "why": "Direct push to the phone, through ntfy.sh or your own ntfy server; without it events wait for the app's next check"
       },
       {
-       "kind": "env",
+       "kind": "account",
        "optional": true,
-       "what": "FCM_SERVICE_ACCOUNT_JSON",
+       "what": "a Firebase project of your own (its service-account key, a server setting)",
        "why": "Direct push through Firebase instead, only for an app you build with your own Firebase project"
       },
       {
-       "kind": "env",
+       "kind": "account",
        "optional": true,
-       "what": "TYPESAFE_API_KEY",
+       "what": "a TypeSafe key (a server setting)",
        "why": "Sorts notifications in the Inbox; without it they stay unsorted"
       }
      ],
@@ -6268,6 +6813,7 @@
       "Calls"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -6293,6 +6839,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -6368,6 +6915,7 @@
      "options": true,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [
       {
        "can_change": true,
@@ -6426,6 +6974,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -6512,12 +7061,6 @@
        "why": "Your chats; WAHA signs in as a linked device"
       },
       {
-       "kind": "env",
-       "optional": true,
-       "what": "WAHA_WEBHOOK_SECRET",
-       "why": "Voice notes you receive turned into text (WAHA signs its webhooks with it)"
-      },
-      {
        "kind": "account",
        "optional": true,
        "what": "a transcription model: an OpenAI or Gemini key, or your own Whisper server",
@@ -6533,6 +7076,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [
       {
        "can_change": true,
@@ -6570,6 +7114,13 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [
+      {
+       "path": "waha",
+       "per_connection": false,
+       "url": "/webhook/whatsapp/waha"
+      }
+     ],
      "why_not": null,
      "worker": false
     },
@@ -6641,6 +7192,7 @@
       "Calendar"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [
       {
        "can_change": true,
@@ -6700,6 +7252,7 @@
        "style": null
       }
      ],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -6770,6 +7323,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [
       "An admin sets up the Google sign-in for this server once (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET; docs/configuration.md). Then Connect with Google below."
@@ -6788,6 +7342,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -6859,6 +7414,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [
       "An admin sets up the Google sign-in for this server once (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET; docs/configuration.md). Then Connect with Google below."
@@ -6877,6 +7433,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -6941,6 +7498,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [
       "An admin sets up the server's Telegram app once (TELEGRAM_API_ID and TELEGRAM_API_HASH from my.telegram.org; docs/telegram-account.md).",
@@ -6959,6 +7517,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -6998,6 +7557,7 @@
       "Money"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [
       {
        "can_change": true,
@@ -7031,6 +7591,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -7068,6 +7629,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [
       {
        "can_change": false,
@@ -7101,7 +7663,64 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": "Set by an admin",
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
+     "description": "Use the tools of any MCP server you connect",
+     "disconnect_warning": "Turning it off removes your MCP servers and their tools from Dana.",
+     "everyone": false,
+     "examples": [
+      "What tools do my MCP servers give you?"
+     ],
+     "features": [
+      "Connect an MCP server by its address and token; its tools become Dana's for you",
+      "Asks before any tool the server does not mark read-only",
+      "Admins can run an MCP server as a command on the server"
+     ],
+     "icon": "plug",
+     "name": "mcp",
+     "needs": [
+      {
+       "kind": "account",
+       "optional": false,
+       "what": "an MCP server: its streamable HTTP address, or a command an admin runs",
+       "why": "Its tools become yours"
+      }
+     ],
+     "options": false,
+     "pages": [
+      "MCP servers"
+     ],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [
+      "Find your MCP server's streamable HTTP address (it often ends in /mcp) and a token if it needs one."
+     ],
+     "source": "official",
+     "state": "available",
+     "title": "MCP servers",
+     "touches": {
+      "acts_outside": true,
+      "hosts": [
+       "the MCP servers you add"
+      ],
+      "reads": [],
+      "stores_credentials": true
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
      "worker": false
     },
     {
@@ -7152,6 +7771,7 @@
       "Watches"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -7169,6 +7789,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -7191,6 +7812,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "installed",
@@ -7199,6 +7821,7 @@
      "touches": null,
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": "It did not load",
      "worker": false
     }
@@ -7213,7 +7836,8 @@
      "contacts",
      "gmail",
      "telegram_account",
-     "money"
+     "money",
+     "mcp"
     ]
    }
   },
@@ -7250,6 +7874,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -7266,6 +7891,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": "Every user has it",
      "worker": false
     },
@@ -7309,6 +7935,7 @@
       "Tasks"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -7325,6 +7952,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -7363,6 +7991,7 @@
       "Shopping"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [
       {
        "can_change": true,
@@ -7391,6 +8020,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -7426,6 +8056,7 @@
       "Projects"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -7443,6 +8074,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -7470,6 +8102,7 @@
       "Memory"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -7485,6 +8118,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -7525,6 +8159,7 @@
       "People"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -7542,6 +8177,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -7590,15 +8226,15 @@
        "why": "Direct push to the phone, through ntfy.sh or your own ntfy server; without it events wait for the app's next check"
       },
       {
-       "kind": "env",
+       "kind": "account",
        "optional": true,
-       "what": "FCM_SERVICE_ACCOUNT_JSON",
+       "what": "a Firebase project of your own (its service-account key, a server setting)",
        "why": "Direct push through Firebase instead, only for an app you build with your own Firebase project"
       },
       {
-       "kind": "env",
+       "kind": "account",
        "optional": true,
-       "what": "TYPESAFE_API_KEY",
+       "what": "a TypeSafe key (a server setting)",
        "why": "Sorts notifications in the Inbox; without it they stay unsorted"
       }
      ],
@@ -7608,6 +8244,7 @@
       "Calls"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -7633,6 +8270,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -7708,6 +8346,7 @@
      "options": true,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [
       {
        "can_change": true,
@@ -7766,6 +8405,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -7852,12 +8492,6 @@
        "why": "Your chats; WAHA signs in as a linked device"
       },
       {
-       "kind": "env",
-       "optional": true,
-       "what": "WAHA_WEBHOOK_SECRET",
-       "why": "Voice notes you receive turned into text (WAHA signs its webhooks with it)"
-      },
-      {
        "kind": "account",
        "optional": true,
        "what": "a transcription model: an OpenAI or Gemini key, or your own Whisper server",
@@ -7873,6 +8507,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [
       {
        "can_change": false,
@@ -7910,6 +8545,13 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [
+      {
+       "path": "waha",
+       "per_connection": false,
+       "url": "/webhook/whatsapp/waha"
+      }
+     ],
      "why_not": null,
      "worker": false
     },
@@ -7981,6 +8623,7 @@
       "Calendar"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [
       {
        "can_change": true,
@@ -8028,6 +8671,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -8098,6 +8742,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [
       "An admin sets up the Google sign-in for this server once (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET; docs/configuration.md). Then Connect with Google below."
@@ -8116,6 +8761,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -8187,6 +8833,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [
       "An admin sets up the Google sign-in for this server once (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET; docs/configuration.md). Then Connect with Google below."
@@ -8205,6 +8852,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -8269,6 +8917,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [
       "An admin sets up the server's Telegram app once (TELEGRAM_API_ID and TELEGRAM_API_HASH from my.telegram.org; docs/telegram-account.md).",
@@ -8287,6 +8936,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -8326,6 +8976,7 @@
       "Money"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [
       {
        "can_change": true,
@@ -8359,6 +9010,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -8396,6 +9048,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [
       {
        "can_change": false,
@@ -8429,7 +9082,64 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": "Set by an admin",
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
+     "description": "Use the tools of any MCP server you connect",
+     "disconnect_warning": "Turning it off removes your MCP servers and their tools from Dana.",
+     "everyone": false,
+     "examples": [
+      "What tools do my MCP servers give you?"
+     ],
+     "features": [
+      "Connect an MCP server by its address and token; its tools become Dana's for you",
+      "Asks before any tool the server does not mark read-only",
+      "Admins can run an MCP server as a command on the server"
+     ],
+     "icon": "plug",
+     "name": "mcp",
+     "needs": [
+      {
+       "kind": "account",
+       "optional": false,
+       "what": "an MCP server: its streamable HTTP address, or a command an admin runs",
+       "why": "Its tools become yours"
+      }
+     ],
+     "options": false,
+     "pages": [
+      "MCP servers"
+     ],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [
+      "Find your MCP server's streamable HTTP address (it often ends in /mcp) and a token if it needs one."
+     ],
+     "source": "official",
+     "state": "available",
+     "title": "MCP servers",
+     "touches": {
+      "acts_outside": true,
+      "hosts": [
+       "the MCP servers you add"
+      ],
+      "reads": [],
+      "stores_credentials": true
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
      "worker": false
     },
     {
@@ -8480,6 +9190,7 @@
       "Watches"
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -8497,6 +9208,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     },
@@ -8519,6 +9231,7 @@
      "options": false,
      "pages": [],
      "requires": null,
+     "server_settings": [],
      "settings": [],
      "setup": [],
      "source": "installed",
@@ -8527,6 +9240,7 @@
      "touches": null,
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": "It did not load",
      "worker": false
     }
@@ -8544,7 +9258,8 @@
      "contacts",
      "gmail",
      "telegram_account",
-     "money"
+     "money",
+     "mcp"
     ]
    }
   },
@@ -8702,12 +9417,6 @@
      "why": "Your chats; WAHA signs in as a linked device"
     },
     {
-     "kind": "env",
-     "optional": true,
-     "what": "WAHA_WEBHOOK_SECRET",
-     "why": "Voice notes you receive turned into text (WAHA signs its webhooks with it)"
-    },
-    {
      "kind": "account",
      "optional": true,
      "what": "a transcription model: an OpenAI or Gemini key, or your own Whisper server",
@@ -8723,6 +9432,7 @@
    "options": false,
    "pages": [],
    "requires": null,
+   "server_settings": [],
    "settings": [
     {
      "can_change": true,
@@ -8760,6 +9470,13 @@
    },
    "version": "",
    "web": [],
+   "webhooks": [
+    {
+     "path": "waha",
+     "per_connection": false,
+     "url": "/webhook/whatsapp/waha"
+    }
+   ],
    "why_not": null,
    "worker": false
   },

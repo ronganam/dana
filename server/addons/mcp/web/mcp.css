@@ -1,0 +1,12 @@
+/* The MCP servers page (panel.js): the shell's tokens only (static/styles.css). */
+.mcp-body { padding: 16px; display: grid; gap: 20px; max-width: 760px; }
+.mcp-add, .mcp-tokens { display: grid; gap: 10px; }
+.mcp-add h3, .mcp-tokens h3 { margin: 0; font-size: 1rem; color: var(--ink); }
+.mcp-field { display: grid; gap: 4px; color: var(--body); font-size: 0.9rem; }
+.mcp-field em { color: var(--mute); font-style: normal; }
+.mcp-note, .mcp-empty { margin: 0; color: var(--mute); font-size: 0.85rem; }
+.mcp-error { color: var(--ember-text); }
+.mcp-token, .mcp-note code { font-family: var(--font-mono); background: var(--well); border-radius: 6px; padding: 2px 6px;
+  overflow-wrap: anywhere; }
+.mcp-token { display: block; padding: 8px 10px; user-select: all; }
+.mcp-add .btn-primary, .mcp-tokens .btn-secondary { justify-self: start; }

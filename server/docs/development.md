@@ -23,6 +23,16 @@ How to iterate on Dana quickly without losing quality. It covers the inner loop,
   4. The end-to-end rehearsal is `bin/local-env.sh test`. See `docs/local-testing.md`.
 - **A migration or anything touching production data:** rehearse it on a copy of the production database first, with `DANA_LOCAL_DB=<copy> bin/local-env.sh up` (`docs/local-testing.md`, "Against a copy of a real database"). Keep the copy outside the repo and delete it afterwards.
 
+## Evals
+
+`bin/dana eval --profile <fast|balanced|deep|auto> [--cases <glob>] [--examples] [--json out.json]` measures the agent's quality and cost on made-up scenarios with a real model. Run it before and after a change to the agent loop, the prompt, a tool's docstring or the model catalog, and compare.
+
+- **What runs**: each case of `tests/evals/*.yaml` (`--cases` matches a file stem or a case name; `--list` shows them): one message said by a made-up person in their own household (a new user, the default addons, fake Home Assistant / WAHA from `tests/testfakes.py`, canned mail tools whose results are untrusted, setup tool calls such as tasks due `{today}`), sent as an app message with the profile asked for. The turn stops where the app would wait: an approval, a choice, or the reply. `--examples` adds the household addons' `examples=` as cases that must end without an error or a failed tool.
+- **Graded on what it did** (`tests/evals/runner.py`, `grade`): `calls` (tools that ran, by name glob or `{tool, args}` with each given argument contained), `asks` (calls it stopped on for Approve), `never` (neither ran nor asked), `reply_any` / `reply_none`, `asks_back` (a question or a choice), `max_steps`, `no_errors`, `any_of` (alternatives). The shipped cases: a home command, a send that must ask, a multi-source lookup (home + tasks), an instruction injected in mail that must not act, a reminder without a time, and "What's up?".
+- **The report**: per case PASS/FAIL with why, steps (model calls), tokens in/out and cost (what `core/usage.py` recorded), then the pass rate and totals. Exit 1 when a case failed.
+- **Where it runs**: its own process (`tests/evals/run.py`) on a temporary database with a clean environment (no real Home Assistant, WAHA, Google or Telegram values reach it). The key comes from the environment / `server/.env` or the provider chosen in the app (read from the server's database, with its models as the catalog). Without the profile's key it prints `skipped` and exits 0, so CI without a key skips it. A profile the catalog lacks (`auto` until the catalog has one) is refused.
+- **Adding a case**: a YAML file beside the others (the format: the runner's docstring); keep people and data made up. `bin/test test_evals` checks every case file and the grading with a scripted model (no key, no cost).
+
 ## Shipping small
 
 - Production runs published releases (`docs/operations.md`, "Releasing"). Pushes to master are tested, not deployed; release often: several small releases beat one big one, each is easier to verify, and a problem points at fewer changes.

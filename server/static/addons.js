@@ -49,13 +49,16 @@
 (() => {
   "use strict";
 
-  // What came back from the Google sign-in (/?google=<result>#addons).
-  const GOOGLE_NOTICES = {
-    connected: { tone: "ok", text: "Google is connected." },
-    denied: { tone: "bad", text: "Google was not connected: the sign-in was cancelled or no access was granted." },
-    expired: { tone: "bad", text: "The Google sign-in took too long or was started elsewhere. Try again." },
-    failed: { tone: "bad", text: "Google could not be connected. Try again; the server log says why." },
-  };
+  /** After an OAuth sign-in (core/addons/oauth.py) the server sends the browser back with ?oauth=<result>&provider=<name>. */
+  function oauthNotice(result, provider) {
+    const who = provider ? provider.charAt(0).toUpperCase() + provider.slice(1).replace(/_/g, " ") : "The account";
+    return ({
+      connected: { tone: "ok", text: `${who} is connected.` },
+      denied: { tone: "bad", text: `${who} was not connected: the sign-in was cancelled or no access was granted.` },
+      expired: { tone: "bad", text: `The ${who} sign-in took too long or was started elsewhere. Try again.` },
+      failed: { tone: "bad", text: `${who} could not be connected. Try again; the server log says why.` },
+    })[result] || null;
+  }
   const SOURCES = { official: "Official", installed: "Installed", upload: "Uploaded" };
   const FULL_ACCESS = "An addon runs inside Dana with the server's full access: it can read and change every user's data and reach your network. Install only addons whose code you trust.";
   const FULL_COMMIT = /^[0-9a-f]{40}$/i;
@@ -582,6 +585,34 @@
       `<button class="itg-example" data-ask="${esc(e)}" dir="auto">“${esc(e)}”</button>`).join("")}</div></section>`;
   }
 
+  /** Admins: the addon's server-wide settings (an env variable that is set wins; a secret is never shown). */
+  function renderServerSettings(item, busy) {
+    const list = item.server_settings || [];
+    if (!list.length) return "";
+    const rows = list.map((f) => {
+      const id = `itg-ss-${item.name}-${f.name}`;
+      const now = f.source === "env" ? `Set by ${f.env} on the server (it wins over this)` : f.source === "stored" ? "Set" : f.source === "default" ? "Default in use" : "Not set";
+      const help = f.help ? `<span class="itg-fhelp" dir="auto">${esc(f.help)}</span>` : "";
+      const value = f.type === "address" ? ` value="${esc(f.value || "")}"` : "";
+      return `<label class="itg-field" for="${id}"><span class="itg-flabel">${esc(f.label)}</span>${help}
+        <input class="settings-input" id="${id}" ${f.type === "address" ? 'type="url" inputmode="url"' : 'type="password" autocomplete="new-password"'} spellcheck="false" dir="ltr"
+          data-server-setting="${esc(f.name)}" data-addon="${esc(item.name)}" placeholder="${esc(f.set && f.type !== "address" ? "•••••• (type to replace)" : f.placeholder || "")}"${value}>
+        <span class="itg-muted">${esc(now)}</span></label>`;
+    }).join("");
+    return `<section class="itg-section itg-admin" data-server-settings><h4><i data-lucide="server-cog"></i>Server settings</h4>
+      <p class="itg-muted">For everyone on this server.</p><div class="itg-fields">${rows}</div>
+      <div class="itg-actions"><button class="btn-primary" data-act="server-save"${busy ? " disabled" : ""}>${busy === "server-saving" ? "Saving…" : "Save server settings"}</button></div></section>`;
+  }
+
+  /** Where the addon's senders post (a per-connection address carries your own token: keep it private). */
+  function renderWebhooks(item) {
+    const list = (item.webhooks || []).filter((w) => w.url);
+    if (!list.length || !item.connected) return "";
+    return `<section class="itg-section"><h4>Webhook address</h4>${list.map((w) =>
+      `<code class="itg-webhook" dir="ltr">${esc((globalThis.location ? location.origin : "") + w.url)}</code>`).join("")}
+      <p class="itg-muted">${list.some((w) => w.per_connection) ? "This address is yours alone: anyone who has it can post to it." : "The service posts its events here."}</p></section>`;
+  }
+
   function renderServerActions(item, canManage, busy) {
     const acts = serverActions(item, canManage);
     if (!acts.length) return "";
@@ -637,7 +668,9 @@
       ${renderNeeds(item, items)}
       ${renderSteps(item, ui)}
       ${settings}
+      ${renderWebhooks(item)}
       ${renderExamples(item)}
+      ${renderServerSettings(item, busy)}
       ${renderServerActions(item, canManage, busy)}
     </div>`;
   }
@@ -734,6 +767,7 @@
               canManage: false, restartNeeded: false, restarting: false, welcome: null,
               catalog: null, catalogError: "", catalogUi: {}, gitForm: {}, gitBusy: false, gitStatus: null, promptCopied: false };
   const drafts = {};  // addon -> {values, remove}: what was typed since the form was drawn (memory only)
+  const serverDrafts = {};  // addon -> {server setting: typed value} (admins; memory only)
   let seq = 0;
 
   async function request(method, url, body) {
@@ -878,6 +912,27 @@
     const e = errorText(r.status, r.body);
     if (e.field && fieldsOf(item).some((f) => f.name === e.field)) { ui.errors = { [e.field]: e.message }; ui.status = { tone: "bad", text: "Not saved: see the field above." }; }
     else ui.status = { tone: "bad", text: `Not saved. ${e.message}` };
+    patch(addon);
+  }
+
+  /** Save what an admin typed in the server settings (an emptied address is removed). */
+  async function saveServer(addon) {
+    const ui = uiOf(addon);
+    const values = serverDrafts[addon] || {};
+    if (!Object.keys(values).length) { ui.status = { tone: "", text: "Nothing changed." }; patch(addon); return; }
+    ui.busy = "server-saving"; ui.status = null;
+    patch(addon);
+    const r = await request("PUT", `/api/addons/${encodeURIComponent(addon)}/server-settings`,
+      { values: Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v.trim() || null])) });
+    ui.busy = "";
+    if (r.status === 200) {
+      S.items = S.items.map((i) => (i.name === addon ? r.body : i));
+      delete serverDrafts[addon];
+      ui.status = { tone: "ok", text: "Server settings saved." };
+      render();
+      return;
+    }
+    ui.status = { tone: "bad", text: `Not saved. ${errorText(r.status, r.body).message}` };
     patch(addon);
   }
 
@@ -1120,6 +1175,7 @@
           (view?.querySelector("input[type=password]") || view?.querySelector("input.settings-input"))?.focus();
         }
         else if (n.dataset.act === "save") save(addon);
+        else if (n.dataset.act === "server-save") saveServer(addon);
         else if (n.dataset.act === "test") test(addon);
         else if (n.dataset.act === "disconnect") askDisconnect(addon);
         else if (["disable", "enable", "remove"].includes(n.dataset.act)) askServer(n.dataset.act, addon);
@@ -1128,6 +1184,10 @@
     root.addEventListener("input", (ev) => {
       const t = ev.target;
       if (t.dataset && t.dataset.gitField) { S.gitForm[t.dataset.gitField] = t.value; return; }
+      if (t.dataset && t.dataset.serverSetting && t.dataset.addon) {
+        (serverDrafts[t.dataset.addon] = serverDrafts[t.dataset.addon] || {})[t.dataset.serverSetting] = t.value;
+        return;
+      }
       if (t.dataset && t.dataset.name && t.dataset.addon) {
         const d = (drafts[t.dataset.addon] = drafts[t.dataset.addon] || { values: {}, remove: [] });
         d.values[t.dataset.name] = t.value;
@@ -1196,9 +1256,10 @@
     show() {
       if (!wired && $("panel-addons")) { wire(); wired = true; }
       S.visible = true;
-      const result = new URLSearchParams(location.search).get("google");
+      const query = new URLSearchParams(location.search);
+      const result = query.get("oauth");
       if (result) {
-        S.notice = GOOGLE_NOTICES[result] || null;
+        S.notice = oauthNotice(result, query.get("provider") || "");
         history.replaceState(null, "", location.pathname + location.hash);
       }
       load();

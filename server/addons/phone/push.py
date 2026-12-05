@@ -15,7 +15,7 @@ Each registration names its **transport**:
 
 - ``fcm``: a Firebase Cloud Messaging token, pinged with a high-priority data
   message (only for an app built with your own Firebase project; refused
-  unless ``FCM_SERVICE_ACCOUNT_JSON`` is set);
+  unless a Firebase key is set);
 - ``unifiedpush``: a UnifiedPush endpoint the phone's distributor app (ntfy)
   gave the app; pinged with a plain POST of the same ``{"seq", "type"}`` JSON.
   The endpoint must be https (http only with ``DANA_INSECURE_DEV=1``), may not
@@ -47,9 +47,10 @@ Event types (``data`` fields) — handled by the app's ``PhoneEvents``:
 - ``zones_changed``: changed_at (the user's zones changed: the app reads
   ``GET /api/zones`` again and registers its geofences; replaces earlier ones)
 
-Config (FCM, the server's sender identity, env): ``FCM_SERVICE_ACCOUNT_JSON``
-(service-account key, allowed only to send messages) and ``FCM_PROJECT_ID``
-(defaults to the key's project). UnifiedPush needs no config. Every send marks the user's ``push`` mark
+Config (FCM, the server's sender identity): the phone addon's server settings
+``fcm_service_account`` (service-account key, allowed only to send messages;
+env ``FCM_SERVICE_ACCOUNT_JSON``) and ``fcm_project_id`` (defaults to the key's
+project; env ``FCM_PROJECT_ID``), set by an admin on the Addons page. UnifiedPush needs no config. Every send marks the user's ``push`` mark
 (``push:<user id>``) for the self-check.
 """
 
@@ -58,7 +59,7 @@ import datetime
 import json
 import logging
 import os
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from urllib.parse import urlsplit
 
@@ -100,7 +101,7 @@ MAX_ENDPOINT = 2048
 UNIFIEDPUSH_TIMEOUT = aiohttp.ClientTimeout(total=8, sock_connect=5)
 RETRY_DELAY = 1.5
 
-_creds = None
+_creds: Optional[Tuple[str, Any]] = None  # (the key it was made from, its credentials)
 _creds_lock = asyncio.Lock()
 
 
@@ -108,17 +109,22 @@ def _utc(dt: Optional[datetime.datetime] = None) -> str:
     return (dt or datetime.datetime.now(datetime.timezone.utc)).isoformat(timespec="seconds")
 
 
+def _service_account() -> str:
+    """The Firebase service-account key's JSON (the phone addon's server setting, env ``FCM_SERVICE_ACCOUNT_JSON``)."""
+    return store.get_addon(ADDON).server_value("fcm_service_account").strip()
+
+
 def configured() -> bool:
-    """FCM is set up on the server (``FCM_SERVICE_ACCOUNT_JSON``)."""
-    return bool(os.getenv("FCM_SERVICE_ACCOUNT_JSON", "").strip())
+    """FCM is set up on the server (a Firebase service-account key)."""
+    return bool(_service_account())
 
 
 def _project_id() -> str:
-    pid = os.getenv("FCM_PROJECT_ID", "").strip()
+    pid = store.get_addon(ADDON).server_value("fcm_project_id").strip()
     if pid:
         return pid
     try:
-        return json.loads(os.getenv("FCM_SERVICE_ACCOUNT_JSON", "{}")).get("project_id", "")
+        return json.loads(_service_account() or "{}").get("project_id", "")
     except ValueError:
         return ""
 
@@ -128,15 +134,17 @@ async def _access_token() -> Optional[str]:
     global _creds
     if not configured():
         return None
+    key = _service_account()
     async with _creds_lock:
-        if _creds is None:
+        if _creds is None or _creds[0] != key:  # an admin changed the key: new credentials
             from google.oauth2 import service_account
-            _creds = service_account.Credentials.from_service_account_info(
-                json.loads(os.environ["FCM_SERVICE_ACCOUNT_JSON"]), scopes=[FCM_SCOPE])
-        if not _creds.valid:
+            _creds = (key, service_account.Credentials.from_service_account_info(
+                json.loads(key), scopes=[FCM_SCOPE]))
+        creds = _creds[1]
+        if not creds.valid:
             from google.auth.transport.requests import Request
-            await asyncio.to_thread(_creds.refresh, Request())
-        return _creds.token
+            await asyncio.to_thread(creds.refresh, Request())
+        return creds.token
 
 
 # --- Devices -----------------------------------------------------------------
@@ -224,7 +232,7 @@ def register(user: User, device: Device, transport: str, address: str, app_versi
         if not address:
             raise Refused("invalid", "token is required")
         if not configured():
-            raise Refused("fcm_not_configured", "This server has no Firebase key (FCM_SERVICE_ACCOUNT_JSON), so it "
+            raise Refused("fcm_not_configured", "This server has no Firebase key (the phone addon's server settings), so it "
                           "cannot push through FCM. Use UnifiedPush (the ntfy app) instead.")
     else:
         address = check_endpoint(address)

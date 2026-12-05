@@ -6,14 +6,12 @@
 
 import datetime
 import logging
-import os
 from typing import Optional
 
 from core.addons import store
 from core.users import User
 from addons.whatsapp import accounts, config
 from addons.whatsapp.addon import addon
-from addons.whatsapp.api import SECRET_ENV
 
 logger = logging.getLogger(__name__)
 
@@ -34,10 +32,10 @@ def report_voice_chat(user: User) -> None:
 @addon.job(at_start=True)
 async def log_voice_chat(user: User) -> None:
     report_voice_chat(user)
-    if not os.getenv(SECRET_ENV, "").strip():
-        logger.error(f"User {user.id} has WhatsApp, but {SECRET_ENV} is not set: every WAHA webhook is refused, so "
-                     f"incoming messages and voice notes are not received. Set it to WAHA's WHATSAPP_HOOK_HMAC_KEY "
-                     f"(docs/whatsapp.md)")
+    if not addon.server_value(config.WEBHOOK_SECRET):
+        logger.error(f"User {user.id} has WhatsApp, but the server has no WAHA webhook key (Addons → WhatsApp, or "
+                     f"{config.WEBHOOK_SECRET_ENV}): every WAHA webhook is refused, so incoming messages and voice "
+                     f"notes are not received. Set it to WAHA's WHATSAPP_HOOK_HMAC_KEY (docs/whatsapp.md)")
 
 
 @addon.job(every=datetime.timedelta(seconds=accounts.REFRESH_SECONDS))
