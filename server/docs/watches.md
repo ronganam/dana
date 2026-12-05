@@ -41,7 +41,7 @@ Stored as JSON in `watches.spec`:
 
 `{type, text, urgency, tool, args_json, instructions, autonomy}`; each fire stores `[{type, status: done|held|failed|skipped, detail, run_id, session_id}]` (`run_id` / `session_id`: the agent run an action started).
 
-- `notify`: `core.notify.send`; a reminder as kind `reminder` (like the tasks addon's, full screen on the phone), anything else as kind `notify` (`urgency` now → the messages channel).
+- `notify`: `core.notify.send`; a reminder as kind `reminder` (like the tasks addon's, full screen on the phone), anything else as kind `notify` (`urgency` now → the messages channel). `{field}` in the text is filled from the triggering event's data (`actions.fill`: "{text}" sends the event's own words, as the default money watches do); an unknown field stays as written.
 - `create_task` / `complete_task`: `registry.execute(user, "add_task" / "update_task")`, so the tasks addon stays its own.
 - `tool`: run directly only when the tool neither asks nor acts outside Dana and the action says `act_and_tell`; otherwise as an agent run, so the normal Approve card appears.
 - `agent`: `core.session_runner.start_agent_task` for the user in the watch's own session `watch-<id>` (never the shared thread; `watch-<id>-2`, `-3` while it is busy), created with the title `👀 <watch title>` so `GET /api/sessions` lists it; the live activity's `open` is `/chat/<session id>` (the web app opens that session). The message starts with the identity block (below), with the triggering event framed as untrusted — so that turn asks before every tool that acts outside Dana, even with `act_and_tell` (the taint rule wins). `ask_first` without an event frames the saved request the same way. While it runs it is a **live activity** (`core/live.py`, key `run:<session id>:<run id>`: the phone's Live Update, the web Now strip, the Omarchy bar) showing its current step ("Using search_calendar"); it ends with "Done" and the reply, or "It did not work". When the run ends waiting for an approval, the fire's action is `held`, the activity turns into what Dana wants to do with **Approve / Deny** (`@addon.live_action` → `actions.answer` resumes that session's run, which gets its own activity) (on the phone: buttons on the Live Update, with its alert); the approval also stays in the chat and on Now as before.
@@ -68,6 +68,8 @@ The compiler prompt also says: a `semantic` question is judged from the event's 
 ## Tools
 
 `create_watch(request)`, `list_watches(include_closed)`, `update_watch(watch_id, change)`, `pause_watch`, `resume_watch`, `delete_watch` — every write with Undo; results say what was understood (each trigger in words) and what cannot be done (`unsupported`).
+
+Another add-on makes a watch from a spec it built through the provider key `watch_create` (`hooks.provide_watch_create(user, spec, request, status="active" | "paused")` → the watch id, or None when the spec is refused): validated and saved like a compiled one, so the user sees, pauses, edits and deletes it on the Watches page. The money add-on's default watches are made this way (`docs/money.md`, "Money events").
 
 ## API
 

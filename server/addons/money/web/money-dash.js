@@ -15,7 +15,10 @@
  *                  purchases, the Everyday bars), months?n=12 (the Everything bars), merchants?period=YYYY-MM,
  *                  cashflow?n=12&end= (month by month, in and out)
  *   Plan           bills (what you pay for), afford (on demand: the form's answer, kept by money.js),
- *                  balance?days=90|180|365 (bank balance, installment plans), recurring (regular income); not tied to the month
+ *                  balance?days=90|180|365 (bank balance, installment plans), recurring (regular income),
+ *                  overtime (tracked money: bank + investments − card bills, month by month and ahead), choices
+ *                  (what the user said about flagged charges, each with Take back: data-choice-remove), alerts
+ *                  (the default money watches, each opening the Watches page); not tied to the month
  *   Save           savings (the tiles, ways to save and spending to watch in sections, each card's
  *                  evidence, math, questions, price check offers, subscription lines, steps, script,
  *                  target progress, outcome and the actions of its status); not tied to the month
@@ -581,8 +584,73 @@
             <section class="mny-card mny-bal o3" id="mny-bal" aria-label="Bank balance">${balHtml()}</section>
             <section class="mny-card mny-plans o4" id="mny-plans" aria-label="Installment plans and income">${plansHtml()}</section>
           </div>
+        </div>
+        <div class="mny-cols plan">
+          <div class="mny-col"><section class="mny-card mny-tracked o5" id="mny-tracked" aria-label="Tracked money">${trackedHtml()}</section></div>
+          <div class="mny-col">
+            <section class="mny-card mny-choices o6" id="mny-choices" aria-label="Your choices">${choicesHtml()}</section>
+            <section class="mny-card mny-alerts o7" id="mny-alerts" aria-label="Money alerts">${alertsHtml()}</section>
+          </div>
         </div>`;
       drawBal();
+      drawTracked();
+    }
+
+    function trackedHtml() {
+      const head = `<div class="mny-card-head"><span>Tracked money</span></div>`;
+      const d = got("overtime"), err = failed("overtime");
+      if (!d) return head + (err ? `<div class="mny-empty">${esc(err)}</div>` : `<div class="mny-chart-skel dn-shimmer"></div>`);
+      if (!C.trackedSeries(d)) return `${head}<div class="mny-empty">Add a bank account or an investment account to follow everything you have over time.</div>`;
+      const last = d.projection.length ? d.projection[d.projection.length - 1] : null;
+      return head + `<div class="mny-bal-now">${d.now.total != null ? whole(d.now.total) : "—"} now${last && last.total != null
+          ? ` · about ${whole(last.total)} on ${esc(C.shortDate(last.date, today()))}` : ""}</div>
+        <div class="mny-muted">${esc(C.trackedParts(d.now))}</div>
+        <div class="mny-chart-wrap" id="mny-tracked-wrap"></div>
+        <div class="mny-legend wrap"><span><i class="mny-key bal"></i>Tracked</span>${last ? `<span><i class="mny-key bal fc"></i>Ahead</span><span><i class="mny-key band bal"></i>Likely range</span>` : ""}</div>
+        <div class="mny-chart-note">${esc(d.about)}${d.accounts.own.length ? ` Your own accounts: ${d.accounts.own.map((a) => `${esc(a.label)} ${whole(a.value)}`).join(", ")}.` : ""}</div>`;
+    }
+
+    function drawTracked() {
+      const wrap = $("mny-tracked-wrap");
+      const d = got("overtime");
+      const ts = d && C.trackedSeries(d);
+      if (!wrap || !ts) return;
+      const narrow = (wrap.clientWidth || 600) < 480;
+      const g = C.balanceGeometry(ts, { width: width(wrap), height: narrow ? 180 : 200, left: narrow ? 46 : 56 });
+      if (!g) { wrap.innerHTML = ""; return; }
+      const xl = g.xLabels.filter((l) => l.show).map((l) => `<text class="mny-axis" x="${l.x}" y="${g.H - 6}" text-anchor="middle">${esc(l.text)}</text>`).join("");
+      wrap.innerHTML = `<svg viewBox="0 0 ${g.W} ${g.H}" height="${g.H}" role="img" aria-label="Tracked money: month by month and ahead">
+          ${gridY(g, g.ticks)}${xl}
+          ${g.band ? `<path class="mny-bal-band" d="${g.band}"/>` : ""}
+          <line class="mny-today" x1="${g.today.x}" x2="${g.today.x}" y1="${g.T}" y2="${g.H - g.B}"/>
+          ${g.history ? `<path class="mny-bal-line" d="${g.history}"/>` : ""}
+          ${g.forecast ? `<path class="mny-bal-line fc" d="${g.forecast}"/>` : ""}
+          ${crossHtml(g)}
+        </svg><div class="mny-tip hidden"></div>`;
+      const byDate = new Map([...d.series, ...d.projection].map((p) => [p.date, p]));
+      hoverPoints(wrap, g, (p) => `${balanceTip({ ...p })}<span class="mny-muted">${esc(C.trackedParts(byDate.get(p.date)))}</span>`);
+    }
+
+    function choicesHtml() {
+      const head = `<div class="mny-card-head"><span>Your choices</span></div>`;
+      const c = got("choices");
+      if (!c) return head + rowsSkel(2);
+      if (!c.choices.length) return `${head}<div class="mny-empty">When Dana flags a charge, tell it what it was: your answers stay here, and you can take them back.</div>`;
+      return head + `<div class="mny-holds">${c.choices.map((x) => `<div class="mny-hold">
+          <span class="mny-hold-main"><bdi dir="auto" class="mny-hold-name">${esc(x.label)}</bdi>
+            <span class="mny-hold-meta">${esc(x.choice_label)}${x.scope === "merchant" ? " · every charge from them" : ""}</span></span>
+          <button class="btn-secondary" data-choice-remove="${esc(x.id)}">Take back</button></div>`).join("")}</div>`;
+    }
+
+    function alertsHtml() {
+      const head = `<div class="mny-card-head"><span>Money alerts</span><a class="mny-link" href="#watches">Watches</a></div>`;
+      const a = got("alerts");
+      if (!a) return head + rowsSkel(3);
+      const made = a.alerts.filter((x) => x.watch_id);
+      if (!made.length) return `${head}<div class="mny-empty">Money alerts are watches: turn on Watches to get them.</div>`;
+      return head + `<div class="mny-holds">${made.map((x) => `<a class="mny-hold mny-hold-link" href="#watches" data-watch="${esc(x.watch_id)}">
+          <span class="mny-hold-main"><span class="mny-hold-name">${esc(x.title.replace(/^Money: /, ""))}</span></span>${icon("chevron-right")}</a>`).join("")}</div>
+        <div class="mny-chart-note">Each is a watch: pause it or change what it waits for on the Watches page.</div>`;
     }
 
     function billsHtml() {
@@ -1165,7 +1233,7 @@
     function redraw() {
       if (S.tab === "overview") { drawPace(); drawUpSpark(); }
       else if (S.tab === "spending") { drawFlow(); drawMonths(); drawCf(); }
-      else if (S.tab === "plan") drawBal();
+      else if (S.tab === "plan") { drawBal(); drawTracked(); }
       else if (S.tab === "investments") drawInv();
       icons();
     }

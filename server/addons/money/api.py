@@ -18,6 +18,10 @@ requests (docs/money.md, "API").
 - Investments (portfolio.py): ``GET /api/money/portfolio?days=&trades=``; meal cards (meals.py): ``GET /api/money/meals?months=``
 - Savings (savings.py): ``GET /api/money/savings``, ``GET|PATCH /api/money/savings/{key}``,
   ``POST /api/money/savings/{key}/check`` (keys contain ":"; clients URL-encode them)
+- Choices on flagged charges (marks.py): ``POST /api/money/transactions/{id}/choice``, ``GET /api/money/choices``,
+  ``DELETE /api/money/choices/{id}``; the default money watches (alerts.py): ``GET /api/money/alerts``
+- Tracked money (over_time.py): ``GET /api/money/over-time?months=&date=``, own accounts:
+  ``POST /api/money/own-accounts``, ``PATCH|DELETE /api/money/own-accounts/{id}``
 - Statement files (imports.py): ``GET /api/money/import/accounts``, ``POST /api/money/import/preview`` and
   ``POST /api/money/import`` (multipart ``file``, ``account`` or ``new_label`` + ``new_kind``, ``mapping`` JSON)
   → 400 ``bad_file`` / ``bad_mapping`` with a ``message``, 413 ``too_large``
@@ -40,8 +44,8 @@ from core import undo, users
 from core.auth import request_user
 from core.users import User
 from core.addons import crypto, store as connections
-from addons.money import (categories, config, dashboard, imports, insights, meals, otp, periods, plan, portfolio, providers,
-                          queries, rules, savings, schedule, signals, sources, store)
+from addons.money import (alerts, categories, config, dashboard, imports, insights, marks, meals, otp, over_time, periods,
+                          plan, portfolio, providers, queries, rules, savings, schedule, signals, sources, store)
 
 logger = logging.getLogger(__name__)
 
@@ -570,6 +574,92 @@ async def patch_saving(request: web.Request) -> web.Response:
     return web.json_response(result)
 
 
+async def post_choice(request: web.Request) -> web.Response:
+    """POST /api/money/transactions/{id}/choice ``{choice: expected | one_off | not_mine | quiet}`` →
+    ``{choice, undo_id}``; 400 ``invalid`` ``{message}``."""
+    user = _money_user(request)
+    body = await _body(request)
+    try:
+        result = await asyncio.to_thread(marks.choose, user, request.match_info["id"], str(body.get("choice") or ""))
+    except LookupError:
+        return _error(404, "not_found")
+    except marks.Invalid as e:
+        return _error(400, "invalid", field="choice", message=str(e))
+    return web.json_response(result)
+
+
+async def get_choices(request: web.Request) -> web.Response:
+    """GET /api/money/choices → ``{choices: [marks.choices]}`` (newest first)."""
+    return web.json_response({"choices": marks.choices(_money_user(request))})
+
+
+async def delete_choice(request: web.Request) -> web.Response:
+    """DELETE /api/money/choices/{id} → ``{removed, undo_id}``."""
+    user = _money_user(request)
+    try:
+        return web.json_response(await asyncio.to_thread(marks.remove, user, request.match_info["id"]))
+    except LookupError:
+        return _error(404, "not_found")
+
+
+async def get_alerts(request: web.Request) -> web.Response:
+    """GET /api/money/alerts → ``{alerts: [{kind, title, event, watch_id}]}``: the default money watches
+    (``watch_id`` null until made, e.g. without the watches add-on)."""
+    return web.json_response({"alerts": alerts.defaults(_money_user(request))})
+
+
+async def get_over_time(request: web.Request) -> web.Response:
+    """GET /api/money/over-time?months=&date= → ``over_time.over_time``; 400 ``invalid`` ``{field, message}``."""
+    user = _money_user(request)
+    q = request.query
+    try:
+        months = int(q.get("months") or 12)
+        at = datetime.date.fromisoformat(q["date"]) if q.get("date") else None
+    except ValueError:
+        return _error(400, "invalid", field="date" if q.get("date") else "months",
+                      message="months is a number, date YYYY-MM-DD")
+    try:
+        return web.json_response(await asyncio.to_thread(over_time.over_time, user, months, at))
+    except over_time.Invalid as e:
+        return _error(400, "invalid", field=e.field, message=str(e))
+
+
+async def post_own_account(request: web.Request) -> web.Response:
+    """POST /api/money/own-accounts ``{label, value}`` (minor units) → 201 ``{account: {id, label, value,
+    value_at}}``: an account Dana cannot read, counted in tracked money."""
+    user = _money_user(request)
+    body = await _body(request)
+    try:
+        account = over_time.add_account(user, body.get("label"), body.get("value"))
+    except over_time.Invalid as e:
+        return _error(400, "invalid", field=e.field, message=str(e))
+    return web.json_response({"account": account}, status=201)
+
+
+async def patch_own_account(request: web.Request) -> web.Response:
+    """PATCH /api/money/own-accounts/{id} ``{label?, value?}`` → ``{account}`` (a value is today's)."""
+    user = _money_user(request)
+    body = await _body(request)
+    try:
+        account = over_time.update_account(user, request.match_info["id"], label=body.get("label"),
+                                           value=body.get("value"))
+    except LookupError:
+        return _error(404, "not_found")
+    except over_time.Invalid as e:
+        return _error(400, "invalid", field=e.field, message=str(e))
+    return web.json_response({"account": account})
+
+
+async def delete_own_account(request: web.Request) -> web.Response:
+    """DELETE /api/money/own-accounts/{id} → ``{ok: true}`` (with its values)."""
+    user = _money_user(request)
+    try:
+        over_time.remove_account(user, request.match_info["id"])
+    except LookupError:
+        return _error(404, "not_found")
+    return web.json_response({"ok": True})
+
+
 async def post_saving_check(request: web.Request) -> web.Response:
     """POST /api/money/savings/{key}/check → 202 ``{state: "checking"}`` (the user's price checks); 400
     ``needs_answer`` ``{question}`` | 400 ``no_check`` | 409 ``running`` | 429 ``too_soon`` ``{retry_after}`` |
@@ -699,6 +789,14 @@ def setup(app: web.Application) -> None:
     app.router.add_get("/api/money/transactions", get_transactions)
     app.router.add_get("/api/money/transactions/{id}", get_transaction)
     app.router.add_patch("/api/money/transactions/{id}", patch_transaction)
+    app.router.add_post("/api/money/transactions/{id}/choice", post_choice)
+    app.router.add_get("/api/money/choices", get_choices)
+    app.router.add_delete("/api/money/choices/{id}", delete_choice)
+    app.router.add_get("/api/money/alerts", get_alerts)
+    app.router.add_get("/api/money/over-time", get_over_time)
+    app.router.add_post("/api/money/own-accounts", post_own_account)
+    app.router.add_patch("/api/money/own-accounts/{id}", patch_own_account)
+    app.router.add_delete("/api/money/own-accounts/{id}", delete_own_account)
     app.router.add_get("/api/money/recurring", get_recurring)
     app.router.add_get("/api/money/cashflow", get_cashflow)
     app.router.add_get("/api/money/balance", get_balance)

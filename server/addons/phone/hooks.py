@@ -13,6 +13,8 @@
 - context chats for ``suggestion``, ``call`` and ``notification``, plus the
   ``call`` context block for tasks linked to a call;
 - global search over the user's calls and active notifications;
+- ``money_evidence``: a call's money key facts and notifications naming a
+  charge's amount (docs/money.md, "Explaining a charge");
 - self-checks: ``push``, ``notification_sync``, ``triage``, ``calls``;
 - signals (docs/signals.md): the ``phone`` source (rank 10, before Home
   Assistant) of ``wake``, ``screen``, ``car``, ``location`` and ``sleep``,
@@ -32,6 +34,7 @@ from core import cards, clock, devices, live, users
 from core.addons import BriefingContext, Check, ContextRequest, Fix, Hit, Section, helpers, hours, minutes
 from core.db import get_db_connection
 from core.notify import Message
+from core.text import mentions_amount
 from core.users import User
 from addons.phone import agent_sessions, now_cards as _now_cards, push, signals as phone_signals, suggestions as phone_suggestions  # noqa: F401
 from addons.phone.addon import addon
@@ -312,6 +315,48 @@ def search_phone(user: User, q: str, limit: int) -> List[Hit]:
         out += _search_notifications(user, q, limit)
     except Exception:
         pass
+    return out
+
+
+@addon.provide("money_evidence")
+def money_evidence(user: User, amount: float, start: datetime.datetime, end: datetime.datetime) -> List[Dict[str, Any]]:
+    """The calls between ``start`` and ``end`` with a money key fact naming ``amount``, and the notifications
+    posted then whose title or text names it."""
+    tz = clock.get_timezone()
+    lo, hi = start.astimezone(tz), end.astimezone(tz)
+    tail = f"%{str(int(amount))[-3:]}%"  # every way of writing the amount ends with its last digits
+    out: List[Dict[str, Any]] = []
+    with get_db_connection() as conn:
+        calls = conn.execute("SELECT id, caller, receiver, call_timestamp, analysis FROM phone_calls WHERE user_id = ? "
+                             "AND call_timestamp >= ? AND call_timestamp < ? AND analysis LIKE ?",
+                             (user.id, lo.strftime("%Y-%m-%dT%H:%M:%S"), hi.strftime("%Y-%m-%dT%H:%M:%S"),
+                              tail)).fetchall()
+        notes = conn.execute("SELECT id, app_name, package, sender, title, text, posted_at FROM notifications "
+                             "WHERE user_id = ? AND posted_at >= ? AND posted_at < ? "
+                             "AND (COALESCE(title, '') || ' ' || COALESCE(text, '')) LIKE ?",
+                             (user.id, (lo - datetime.timedelta(days=1)).date().isoformat(),
+                              (hi + datetime.timedelta(days=1)).date().isoformat(), tail)).fetchall()
+    for c in calls:
+        facts = (cards.loads(c["analysis"], {}) or {}).get("key_facts") or []
+        fact = next((f for f in facts if isinstance(f, dict) and f.get("kind") == "money"
+                     and mentions_amount(str(f.get("text") or ""), amount)), None)
+        if fact is None:
+            continue
+        contact = c["receiver"] if c["caller"] == "Me" else c["caller"]
+        try:
+            at = datetime.datetime.fromisoformat(c["call_timestamp"])
+        except ValueError:
+            continue
+        out.append({"source": "call", "title": f"the call with {contact or 'someone'}", "detail": fact["text"],
+                    "at": (at if at.tzinfo else at.replace(tzinfo=tz)).isoformat(), "ref": {"type": "call", "id": c["id"]}})
+    for n in notes:
+        at = helpers.parse_time(n["posted_at"])
+        text = f"{n['title'] or ''} {n['text'] or ''}".strip()
+        if at is None or not lo <= at < hi or not mentions_amount(text, amount):
+            continue
+        who = n["sender"] or n["app_name"] or n["package"]
+        out.append({"source": "notification", "title": f"the notification from {who}", "detail": text,
+                    "at": at.isoformat(), "ref": {"type": "notification", "id": n["id"]}})
     return out
 
 

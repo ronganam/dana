@@ -15,7 +15,8 @@
   first charge from a merchant over 500 (not in the first
   :data:`WARMUP_DAYS` of history, when every merchant is new), or the same
   amount at the same merchant twice within 10 minutes (an installment plan's
-  payments are not duplicates).
+  payments are not duplicates). A charge the user answered (``marks``) or that the same amount said
+  elsewhere explains (``explain``) is not flagged.
 
 The detection is pure (:func:`detect_recurring`, :func:`detect_yearly`,
 :func:`find_unusual`) over rows of ``store.TXN_SELECT``; the entry points only
@@ -31,7 +32,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from core import clock
 from core.users import User
-from addons.money import categories, periods, store
+from addons.money import categories, explain, periods, store
 
 # How far back recurring detection looks (two yearly charges and some).
 HISTORY_DAYS = 800
@@ -394,9 +395,29 @@ def find_unusual(candidates: Iterable[Dict[str, Any]], history: Iterable[Dict[st
     return out
 
 
+def _first_date(user: User) -> Optional[datetime.date]:
+    with store.db() as conn:
+        first = conn.execute("SELECT MIN(purchase_date) AS d FROM money_transactions WHERE user_id = ? "
+                             "AND status != 'unmatched'", (user.id,)).fetchone()["d"]
+    return datetime.date.fromisoformat(first) if first else None
+
+
+def flag_of(user: User, row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Why one of the user's rows (of ``store.TXN_SELECT``) stands out (``{reason, why, …}`` as
+    :func:`find_unusual` gives it), whatever the user answered or explains it; None when it does not."""
+    key = row.get("merchant_key")
+    if not key or row["amount"] >= 0 or row.get("eff_flow") not in categories.SPENDING_FLOWS:
+        return None
+    history = store.txn_rows(user, "t.merchant_key = ? AND t.amount < 0 AND t.status != 'unmatched'", (key,),
+                             order="t.purchase_date, t.id")
+    found = find_unusual([row], history, _first_date(user))
+    return next((f for f in found if f["transaction"]["id"] == row["id"]), None)
+
+
 def unusual(user: User, since: Any) -> List[Dict[str, Any]]:
     """The user's unusual charges with a purchase date from ``since`` (a date or
-    ``YYYY-MM-DD``) on, newest first (see :func:`find_unusual`)."""
+    ``YYYY-MM-DD``) on, newest first (see :func:`find_unusual`), leaving out those the user answered and
+    those another add-on explains (``explain.screen``)."""
     start = since.isoformat() if isinstance(since, datetime.date) else str(since)[:10]
     spending = ",".join(f"'{f}'" for f in sorted(categories.SPENDING_FLOWS))
     candidates = store.txn_rows(user, f"t.purchase_date >= ? AND t.amount < 0 AND t.status != 'unmatched' "
@@ -407,7 +428,4 @@ def unusual(user: User, since: Any) -> List[Dict[str, Any]]:
     marks = ",".join("?" * len(keys))
     history = store.txn_rows(user, f"t.merchant_key IN ({marks}) AND t.amount < 0 AND t.status != 'unmatched'",
                              keys, order="t.purchase_date, t.id")
-    with store.db() as conn:
-        first = conn.execute("SELECT MIN(purchase_date) AS d FROM money_transactions WHERE user_id = ? "
-                             "AND status != 'unmatched'", (user.id,)).fetchone()["d"]
-    return find_unusual(candidates, history, datetime.date.fromisoformat(first) if first else None)
+    return explain.screen(user, find_unusual(candidates, history, _first_date(user)))
