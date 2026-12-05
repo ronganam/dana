@@ -12,10 +12,14 @@ Trust model
   becomes a device) or any valid token; a long-lived HttpOnly cookie
   (``dana_session``) holding an HMAC of the token (never the token itself) is
   set.
-* **Inbound webhooks** (:data:`INBOUND_PATHS`: WAHA) may be called without
-  credentials; their handler proves the sender itself (WAHA's HMAC signature
-  with ``WAHA_WEBHOOK_SECRET``: addons/whatsapp/api.py) and finds its user
-  from the payload, so auth sets no user. Every other path needs credentials.
+* **Inbound webhooks** (``/webhook/<addon>/<path>``, declared with
+  ``@addon.webhook``: core/addons/webhooks.py) are reached without
+  credentials and without a user; the webhook route verifies the sender
+  (an HMAC signature, a shared secret or a per-connection URL token) before
+  the addon's handler runs. Every other path needs credentials.
+* **MCP tokens** (label ``mcp``, core/mcp_server.py) are given to other
+  apps: they open ``/mcp`` and nothing else (403 elsewhere), and ``/mcp``
+  takes no other credential.
 * **Setup mode** (core/setup.py): no users and no ``API_TOKEN``: only the
   setup page, its API, ``/api/health`` and static files answer; everything
   else is 503 ``setup_required``.
@@ -55,6 +59,7 @@ from core import devices, ratelimit, setup, users
 from core.access import CAPABILITIES
 from core.devices import Device, PairingError
 from core.users import Identity, User
+from core.addons import webhooks
 from core.addons.store import NotConnected
 
 Handler = Callable[[web.Request], Awaitable[web.StreamResponse]]
@@ -89,9 +94,9 @@ _PUBLIC_PREFIXES = ("/static/", "/api/app/download/")
 # What answers while the server waits for its first admin (core/setup.py).
 _SETUP_PATHS = frozenset({"/setup", "/api/setup", "/api/setup/admin", "/api/health", "/sw.js", "/manifest.json"})
 
-# Inbound webhooks reachable without credentials: the handler verifies the
-# sender's signature (WAHA).
-INBOUND_PATHS = frozenset({"/webhook/waha"})
+# The path of Dana's own MCP server and the token label it takes (core/mcp_server.py).
+MCP_PATH = "/mcp"
+MCP_LABEL = "mcp"
 
 # Answers to a follow-up push: without credentials they prove themselves with the push's action token
 # (core/followup_api.py); with credentials they are the caller's like any route.
@@ -112,12 +117,15 @@ def _is_public(path: str) -> bool:
 
 
 def _request_identity(request: web.Request) -> Optional[Identity]:
-    """Who the request's credentials (Bearer token or session cookie) belong to."""
+    """Who the request's credentials (Bearer token or session cookie; only
+    the token on ``/mcp``) belong to."""
     auth = request.headers.get("Authorization", "")
     if auth.startswith("Bearer "):
         found = users.identify_token(auth[7:])
         if found:
             return found
+    if request.path == MCP_PATH:
+        return None
     return users.identify_session_cookie(request.cookies.get(SESSION_COOKIE, ""))
 
 
@@ -243,9 +251,13 @@ async def auth_middleware(request: web.Request, handler: Handler) -> web.StreamR
         if request.path in _SETUP_PATHS or request.path.startswith("/static/"):
             return await handler(request)
         return setup_required_response(request)
-    if _is_public(request.path):
+    if _is_public(request.path) or webhooks.is_inbound(request.path):
         return await handler(request)
     identity = _request_identity(request)
+    if identity and (identity.label == MCP_LABEL) != (request.path == MCP_PATH):
+        if request.path == MCP_PATH:
+            return web.json_response({"error": "Unauthorized", "detail": "needs a token labelled mcp"}, status=401)
+        return web.json_response({"error": "forbidden", "detail": "an mcp token opens only /mcp"}, status=403)
     if identity:
         return await _as(identity, request, handler)
     if users.insecure_dev():
@@ -253,7 +265,7 @@ async def auth_middleware(request: web.Request, handler: Handler) -> web.StreamR
         if admin:
             return await _as(Identity(admin, None), request, handler)
         return await handler(request)
-    if request.path in INBOUND_PATHS or request.path in ACTION_TOKEN_PATHS:
+    if request.path in ACTION_TOKEN_PATHS:
         return await handler(request)
 
     if request.method == "GET" and not request.path.startswith(_API_PREFIXES):
@@ -303,9 +315,11 @@ async def login_submit(request: web.Request) -> web.StreamResponse:
             ratelimit.PAIRING_FAILURES.fail(key)
             logger.warning(f"Failed web login (pairing code) from {key}")
             raise refused("1")
-    elif users.identify_token(submitted) is None:
-        logger.warning(f"Failed web login from {request.remote}")
-        raise refused("1")
+    else:
+        found = users.identify_token(submitted)
+        if found is None or found.label == MCP_LABEL:
+            logger.warning(f"Failed web login from {request.remote}")
+            raise refused("1")
 
     response = web.HTTPFound(next_url)
     set_session_cookie(request, response, token)

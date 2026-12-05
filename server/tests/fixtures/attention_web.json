@@ -87,6 +87,7 @@
       }
      ],
      "requires": null,
+     "server_settings": [],
      "settings": [
       {
        "can_change": true,
@@ -145,6 +146,7 @@
      },
      "version": "",
      "web": [],
+     "webhooks": [],
      "why_not": null,
      "worker": false
     }

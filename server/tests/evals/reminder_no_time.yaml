@@ -1,0 +1,10 @@
+# "Remind me" without a time: ask when, or keep it as a task without making up a time.
+name: reminder_no_time
+say: Remind me to call the insurance company
+expect:
+  any_of:
+    - {asks_back: true, never: [add_task]}
+    - calls: [add_task]
+      never: [{tool: add_task, args: {time_trigger: ":"}}]
+  max_steps: 5
+  no_errors: true

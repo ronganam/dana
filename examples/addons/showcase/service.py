@@ -1,15 +1,14 @@
 """The plant service the ``showcase`` tools ask for care tips: ``GET <base>/tips?plant=<name>``.
 
 The base address is ``https://api.plants.example`` (declared in the manifest's
-``touches``), or ``SHOWCASE_API_URL`` (declared in its ``needs``), which the
-tests point at a fake on this machine.
+``touches``), or the server setting ``service_url`` an admin set (env
+``SHOWCASE_API_URL`` overrides it), which the tests point at a fake on this machine.
 """
-
-import os
 
 from aiohttp import ClientError, ClientSession, ClientTimeout
 
 from core.addons import Connection, store
+from addons.showcase.addon import addon
 
 # --- reference: http ---
 BASE_URL = "https://api.plants.example"
@@ -21,7 +20,7 @@ class ServiceError(RuntimeError):
 
 async def tip(conn: Connection, plant: str) -> str:
     """The service's care tip for ``plant``, asked with the user's key."""
-    base = os.getenv("SHOWCASE_API_URL", BASE_URL).rstrip("/")
+    base = (addon.server_value("service_url") or BASE_URL).rstrip("/")
     headers = {"Authorization": f"Bearer {conn.credentials.get('api_key') or ''}"}
     try:
         async with ClientSession(timeout=ClientTimeout(total=10)) as session, \

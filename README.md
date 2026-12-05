@@ -87,9 +87,9 @@ Each feature is an addon you turn on per user. Before you turn one on, this says
 | Projects | Projects, decisions and saved notes, links and files | — | a transcription model: an OpenAI or Gemini key, or your own Whisper server | Any |
 | About you | What Dana remembers about you | — | — | Any |
 | People | The people you talk to and a brief on each | — | the Google Contacts addon; the Phone addon | Any |
-| Phone | The Android phone: notifications Inbox, calls and suggestions, push | Dana for Android on your phone, with notification access | a phone or recorder app that saves call recordings to a folder; a transcription model: an OpenAI or Gemini key, or your own Whisper server; the ntfy app on your phone (UnifiedPush); `FCM_SERVICE_ACCOUNT_JSON`; `TYPESAFE_API_KEY` | Any |
+| Phone | The Android phone: notifications Inbox, calls and suggestions, push | Dana for Android on your phone, with notification access | a phone or recorder app that saves call recordings to a folder; a transcription model: an OpenAI or Gemini key, or your own Whisper server; the ntfy app on your phone (UnifiedPush); a Firebase project of your own (its service-account key, a server setting); a TypeSafe key (a server setting) | Any |
 | Home Assistant | Lights, devices and the TV, and which room each one is in | a Home Assistant server Dana's server can reach; a Home Assistant long-lived access token | — | Any |
-| WhatsApp | Read and send WhatsApp messages, voice notes as text | a WAHA server (a WhatsApp Web bridge) Dana's server can reach; a WhatsApp account, linked to WAHA | `WAHA_WEBHOOK_SECRET`; a transcription model: an OpenAI or Gemini key, or your own Whisper server; `TELEGRAM_BOT_TOKEN` | Any |
+| WhatsApp | Read and send WhatsApp messages, voice notes as text | a WAHA server (a WhatsApp Web bridge) Dana's server can reach; a WhatsApp account, linked to WAHA | a transcription model: an OpenAI or Gemini key, or your own Whisper server; `TELEGRAM_BOT_TOKEN` | Any |
 | Google Calendar | Your events in chat, on the Now screen and in the briefing | `GOOGLE_CLIENT_ID`; `GOOGLE_CLIENT_SECRET`; a Google account | `PUBLIC_URL` | Any |
 | Google Contacts | Names, numbers and birthdays of the people you know | `GOOGLE_CLIENT_ID`; `GOOGLE_CLIENT_SECRET`; a Google account | `PUBLIC_URL` | Any |
 | Gmail | Search, read and write your mail in chat | `GOOGLE_CLIENT_ID`; `GOOGLE_CLIENT_SECRET`; a Google account | `PUBLIC_URL` | Any |
@@ -97,6 +97,7 @@ Each feature is an addon you turn on per user. Before you turn one on, this says
 | Money | Your bank and card spending, balances and ways to save | — | the Phone addon | Any |
 | Cameras | Your Frigate cameras on the dashboard | a Frigate server with your cameras | the Home Assistant addon | Any |
 | Ops | Read-only kubectl and Python run on the server (asks first; not a sandbox) | Dana running in Kubernetes, with a service account allowed to read | — | Any |
+| MCP servers | Use the tools of any MCP server you connect | an MCP server: its streamable HTTP address, or a command an admin runs | — | Any |
 | Watches | Dana watches for what you ask and acts when it happens | — | the Tasks addon; the Phone addon; the Money addon | Any |
 <!-- addons-table:end -->
 

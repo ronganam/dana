@@ -17,6 +17,7 @@ from core.auth import SESSION_COOKIE, setup_auth
 
 db.migrate()
 users.bootstrap()
+import addons  # noqa: E402,F401  (the official addons: their declared webhooks are inbound)
 
 failures = 0
 
@@ -37,7 +38,8 @@ async def main() -> None:
     for path in ("/", "/dashboard", "/api/tasks", "/api/health", "/api/app/version", "/webhook", "/media/x.mp4"):
         app.router.add_get(path, ok)
     app.router.add_post("/webhook", ok)
-    app.router.add_post("/webhook/waha", ok)
+    app.router.add_post("/webhook/whatsapp/waha", ok)
+    app.router.add_post("/webhook/whatsapp/other", ok)
 
     async with TestClient(TestServer(app)) as client:
         r = await client.get("/api/tasks")
@@ -67,8 +69,13 @@ async def main() -> None:
         r = await client.post("/webhook", headers={"Host": "dana.dana"})
         check("an in-cluster Service host on /webhook (the old HA path, not inbound any more) -> 401", r.status == 401)
 
-        r = await client.post("/webhook/waha", headers={"Host": "dana.dana.svc.cluster.local:80"})
-        check("/webhook/waha without credentials reaches its handler, which checks WAHA's signature", r.status == 200)
+        r = await client.post("/webhook/whatsapp/waha", headers={"Host": "dana.dana.svc.cluster.local:80"})
+        check("a declared webhook (/webhook/whatsapp/waha) without credentials reaches its route, which verifies "
+              "the sender", r.status == 200)
+        r = await client.post("/webhook/whatsapp/other")
+        check("an undeclared /webhook/ path without credentials -> 401", r.status == 401)
+        r = await client.post("/webhook/waha")
+        check("the old /webhook/waha is not inbound any more -> 401", r.status == 401)
 
         r = await client.post("/webhook", headers={"Host": "dana.example.com"})
         check("webhook via public host without token -> 401", r.status == 401)

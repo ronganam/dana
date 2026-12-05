@@ -172,11 +172,11 @@ class Client:
         return await self.req("DELETE", path, token, **kw)
 
     async def waha(self, event: Any, signed: bool = True, headers: Optional[Dict[str, str]] = None) -> Resp:
-        """POST ``event`` to /webhook/waha as WAHA does: no token, signed with WAHA_WEBHOOK_SECRET (or not)."""
+        """POST ``event`` to /webhook/whatsapp/waha as WAHA does: no token, signed with WAHA_WEBHOOK_SECRET (or not)."""
         raw, h = waha_signed(event)
         if not signed:
             h = {"Content-Type": "application/json"}
-        return await self.req("POST", "/webhook/waha", None, data=raw, headers={**h, **(headers or {})})
+        return await self.req("POST", "/webhook/whatsapp/waha", None, data=raw, headers={**h, **(headers or {})})
 
     async def ctrl(self, method: str, path: str, body: Any = None) -> Any:
         async with self.s.request(method, CTRL + path, json=body) as r:
@@ -1195,7 +1195,7 @@ async def waha_inbound(c: Client, maya: Dict[str, str]) -> None:
     r = await c.waha(voice_event(ADMIN_ACCOUNT, "default", "E2EVY"), signed=False, headers=internal)
     check("waha: the same event unsigned, even with the in-cluster Host → 403", r.status == 403, r)
     raw, h = waha_signed(voice_event(ADMIN_ACCOUNT, "default", "E2EVY"))
-    r = await c.req("POST", "/webhook/waha", None, data=raw.replace(b"E2EVY", b"E2EVZ"), headers=h)
+    r = await c.req("POST", "/webhook/whatsapp/waha", None, data=raw.replace(b"E2EVY", b"E2EVZ"), headers=h)
     check("waha: a body changed after signing → 403", r.status == 403, r)
     await asyncio.sleep(2)
     check("waha: … neither reached anyone", not await voice_pushes(c, ADMIN_TOKEN, "E2EVY")
@@ -1348,7 +1348,7 @@ async def security(c: Client, maya: Dict[str, str]) -> None:
     check("whatsapp: a member can't take the admin's WAHA session (400)", r.status == 400
           and (r.body or {}).get("field") == "session", r)
 
-    r = await c.post("/webhook/waha", voice_event(ADMIN_ACCOUNT, "default", "E2EVF"), token=tok)
+    r = await c.post("/webhook/whatsapp/waha", voice_event(ADMIN_ACCOUNT, "default", "E2EVF"), token=tok)
     check("waha: a member's token on the webhook → 403", r.status == 403, r)
     check("waha: … nothing for the admin", not await voice_pushes(c, ADMIN_TOKEN, "E2EVF"))
     before = len((await c.ctrl("GET", "/frigate/log"))["requests"])

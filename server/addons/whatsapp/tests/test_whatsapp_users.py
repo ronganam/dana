@@ -33,7 +33,6 @@ import os
 import pathlib
 import re
 import sys
-from collections import OrderedDict
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Tuple
 from unittest.mock import AsyncMock, patch
@@ -64,7 +63,9 @@ testenv.connect_admin("whatsapp", credentials={"url": "http://admin-waha.invalid
                       settings={"voice_telegram_chat_id": 1001})
 
 from core import assistant_api  # noqa: E402
-from addons.whatsapp import api as whatsapp_api  # noqa: E402
+from addons.whatsapp import telegram as wa_telegram  # noqa: E402
+from core.addons import webhooks  # noqa: E402
+from core.addons.hooks import signature  # noqa: E402
 import core.telegram_bot as tb  # noqa: E402
 from core import images, notify, usage  # noqa: E402
 from addons.phone.calls import context as call_context  # noqa: E402
@@ -131,7 +132,7 @@ SECRET = os.environ["WAHA_WEBHOOK_SECRET"]
 
 def signed(body: bytes) -> Dict[str, str]:
     """WAHA's headers for ``body`` signed with the shared secret."""
-    return {"X-Webhook-Hmac": whatsapp_api.signature(SECRET, body), "X-Webhook-Hmac-Algorithm": "sha512",
+    return {"X-Webhook-Hmac": signature(SECRET, body, "sha512"), "X-Webhook-Hmac-Algorithm": "sha512",
             "Content-Type": "application/json"}
 
 
@@ -154,8 +155,7 @@ def test_import() -> None:
           all(f.default is None for f in store.get_addon("whatsapp").credentials + store.get_addon("whatsapp").settings)
           and not re.search(r"https?://waha\.", "".join(p.read_text(encoding="utf-8")
                                                for p in (root / "addons" / "whatsapp").glob("*.py"))))
-    source = (root / "addons" / "whatsapp" / "api.py").read_text(encoding="utf-8")
-    handler = source[source.index("async def handle_waha_webhook"):source.index("def setup(")]
+    handler = (root / "addons" / "whatsapp" / "webhook.py").read_text(encoding="utf-8")
     check("webhook handler: no interim owner, routed by the package",
           "owner_of_unscoped_data" not in handler and "whatsapp_events.handle_webhook(data)" in handler)
 
@@ -429,7 +429,6 @@ def voice_event(me: Optional[str], session: str, mid: str, media_root: str) -> D
 def make_bot() -> tb.TelegramBot:
     bot = tb.TelegramBot.__new__(tb.TelegramBot)
     bot.bot = AsyncMock()
-    bot.wa_voice_transcripts = OrderedDict()
     return bot
 
 
@@ -450,7 +449,7 @@ async def test_inbound() -> None:
     phone = AsyncMock(return_value=True)
     app = web.Application()
     setup_auth(app)
-    app.router.add_post("/webhook/waha", whatsapp_api.handle_waha_webhook)
+    webhooks.setup(app)
     try:
         async with TestClient(TestServer(app)) as http:
             phone_patch = patch.object(events.notify, "push_notify", phone)
@@ -458,7 +457,7 @@ async def test_inbound() -> None:
             async def post(body) -> int:
                 n = len(bot.bot.send_message.await_args_list)
                 raw = json.dumps(body).encode()
-                r = await http.post("/webhook/waha", headers=signed(raw), data=raw)
+                r = await http.post("/webhook/whatsapp/waha", headers=signed(raw), data=raw)
                 assert r.status == 200
                 await until(lambda: len(bot.bot.send_message.await_args_list) > n, timeout=1.5)
                 await asyncio.sleep(0.05)
@@ -519,20 +518,24 @@ async def test_inbound() -> None:
                   sent_chats(bot) == [2002] and store.require(BOB, "whatsapp").account == B_ACCOUNT, sent_chats(bot))
 
             # ✨ Summarize: only the transcript's user.
-            key = next(k for k, e in bot.wa_voice_transcripts.items() if e["user_id"] == ADMIN.id)
+            key = next(k for k, e in wa_telegram._transcripts.items() if e["user_id"] == ADMIN.id)
+            sent_data = [c.kwargs["reply_markup"].inline_keyboard[0][0].callback_data
+                         for c in bot.bot.send_message.await_args_list if c.kwargs.get("reply_markup")]
+            check("summarize: the button is the whatsapp addon's (a:whatsapp:<key>, at most 64 bytes)",
+                  all(d.startswith("a:whatsapp:") and len(d.encode()) <= 64 for d in sent_data) and sent_data)
 
             def callback():
-                return SimpleNamespace(data=f"wa_sum:{key}", answer=AsyncMock(),
+                return SimpleNamespace(data=f"a:whatsapp:{key}", answer=AsyncMock(),
                                        message=SimpleNamespace(chat=SimpleNamespace(id=1001), edit_text=AsyncMock()))
             summarize = AsyncMock(return_value="short")
-            with patch.object(tb, "summarize_text", summarize):
+            with patch.object(wa_telegram, "summarize_text", summarize):
                 cb = callback()
-                await bot.handle_whatsapp_summary_callback(cb, BOB)
+                await bot.handle_addon_button(cb, BOB)
                 check("summarize: refused for another user (alert, nothing summarized, message untouched)",
                       summarize.await_count == 0 and cb.answer.await_args.kwargs.get("show_alert") is True
                       and not cb.message.edit_text.await_count)
                 cb = callback()
-                await bot.handle_whatsapp_summary_callback(cb, ADMIN)
+                await bot.handle_addon_button(cb, ADMIN)
                 check("summarize: works for the transcript's user", summarize.await_count == 1
                       and "✨ Summary" in cb.message.edit_text.await_args.args[0])
 

@@ -9,6 +9,8 @@
 - :mod:`.scheduler` — running jobs and services.
 - :mod:`.store` — connect / update / disconnect / get a user's addon; :class:`Connection`.
 - :mod:`.registry` — a user's tool schemas, execute a tool for a user, approval flags.
+- :mod:`.webhooks` — inbound webhooks (``@addon.webhook``): verification, per-connection URL tokens, dispatch.
+- :mod:`.oauth` — sign-in at a service for a connection (authorization code + PKCE, refresh, encrypted tokens).
 - :mod:`.crypto` — Fernet encryption with ``CREDENTIALS_KEY``.
 - :mod:`.addresses` — validate / normalise a service address, build request URLs that cannot leave it.
 - :mod:`.data` — :class:`UserTable`, user-scoped SQLite CRUD helpers for addon tables.
@@ -20,10 +22,11 @@ from core.addons.addon import (ADDRESS, NAME, TELEGRAM_CHAT, TEXT, Field, Addon,
 from core.addons.data import UserTable
 from core.addons.hooks import (Approval, BriefingContext, Card, Check, ContextRequest, DayItem, DemoContext, EventType,
                                Fix, Hit, LearnItem, LlmJob, Nav, Need, NowContext, Page, Section, Touches, WidgetContext, Worker,
-                               hours, minutes)
+                               credential, hmac_signature, hours, minutes, server_setting, shared_secret, url_token)
 from core.addons.store import Connection, Forbidden, NotConnected
 
 __all__ = ["ADDRESS", "Approval", "BriefingContext", "Card", "Check", "Connection", "ContextRequest", "DayItem", "DemoContext",
            "EventType", "Field", "Fix", "Forbidden", "Addon", "Hit", "InvalidValue", "LearnItem", "LlmJob", "NAME", "Nav", "Need", "NotConnected",
            "NowContext", "Page", "PromptPart", "Section", "TELEGRAM_CHAT", "TEXT", "Tool", "Touches", "UserTable",
-           "WidgetContext", "Worker", "hours", "minutes"]
+           "WidgetContext", "Worker", "credential", "hmac_signature", "hours", "minutes", "server_setting",
+           "shared_secret", "url_token"]
