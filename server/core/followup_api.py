@@ -1,8 +1,9 @@
 """Answering a follow-up push (core/followup.py; docs/live.md, "Follow-up push").
 
 - ``POST /api/followup/reply {token? | session_id?, text, device?, input?, surface?}`` → ``{ok, session_id, run_id}``:
-  the text continues the session as the user's message (``input: "voice"`` marks it spoken; ``surface``
-  says where it was typed or said: ``notification``, ``car``, ``watch``, ``web``; logged)
+  the text continues the session as the user's message (``input``: ``spoken`` | ``typed``; ``surface``: where it
+  was typed or said, core/thread.py ``SURFACES``: ``app``, ``car``, ``watch``, ``web``…; both stored on the message,
+  and ``car`` gives the turn the driving context, core/session_runner.py ``DRIVING``)
 - ``POST /api/followup/answer {token? | session_id + call_id, action, selection?}`` → ``{ok, session_id, run_id}``:
   ``approve`` / ``deny`` the waiting call, or ``select`` options (indices)
 
@@ -73,7 +74,7 @@ async def reply_api(request: web.Request) -> web.Response:
     with users.acting_as(user):
         try:
             run = followup.reply(user, session_id, str(body.get("text") or ""), device=str(body.get("device") or ""),
-                                 is_voice=body.get("input") == "voice")
+                                 input=str(body.get("input") or ""), surface=surface)
         except ValueError as e:
             return _error("invalid", str(e), 400)
         except SessionBusyError:

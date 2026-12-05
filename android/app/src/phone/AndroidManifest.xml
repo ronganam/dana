@@ -176,6 +176,29 @@
             android:name=".push.LiveActivityReceiver"
             android:exported="false" />
 
+        <!-- The "Dana" conversation notification's actions: Reply, Approve, Deny, Mark as read (push/DanaConversation.kt) -->
+        <receiver
+            android:name=".push.ConversationReceiver"
+            android:exported="false" />
+
+        <!-- Android Auto: the "Dana" conversation notification and the car app (car/, docs/car.md). -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+        <meta-data
+            android:name="androidx.car.app.minCarApiLevel"
+            android:value="1" />
+
+        <service
+            android:name=".car.DanaCarService"
+            android:exported="true"
+            android:label="@string/car_app_name">
+            <intent-filter>
+                <action android:name="androidx.car.app.CarAppService" />
+                <category android:name="androidx.car.app.category.IOT" />
+            </intent-filter>
+        </service>
+
         <!-- "Retry" on a failed call-recording upload notification -->
         <receiver
             android:name=".data.sync.CallUploadReceiver"

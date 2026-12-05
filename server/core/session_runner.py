@@ -144,13 +144,19 @@ def _untrusted_context(user: User, session_id: str, screen: Optional[Dict[str, s
         or carries_untrusted(screen_context_prompt(user, screen) or "")
 
 
+# This turn's context when the message came from the car (surface ``car``: Android Auto).
+DRIVING = ("The user is driving: answer in one or two short spoken sentences, no lists, no links; "
+           "ask before anything that needs reading.")
+
+
 def _extra_context(user: User, session_id: str, screen: Optional[Dict[str, str]],
-                   device_screen: Optional[Dict[str, Any]] = None) -> Optional[str]:
+                   device_screen: Optional[Dict[str, Any]] = None, surface: str = "") -> Optional[str]:
     """This turn's extra system context: the chat's own context, the item on
-    screen in Dana's app (``screen``) and the phone screen the user shared
-    (``device_screen``, untrusted). The last two are never stored."""
+    screen in Dana's app (``screen``), the phone screen the user shared
+    (``device_screen``, untrusted) and :data:`DRIVING` for a message from the car.
+    The last three are never stored."""
     parts = [context_chats.session_context_prompt(user, session_id), screen_context_prompt(user, screen),
-             device_screen_mod.prompt_block(user, device_screen)]
+             device_screen_mod.prompt_block(user, device_screen), DRIVING if surface == "car" else None]
     joined = "\n\n".join(p for p in parts if p)
     return joined or None
 
@@ -160,7 +166,8 @@ def _extra_context(user: User, session_id: str, screen: Optional[Dict[str, str]]
 async def run_agent_background(user: User, session_id: str, user_text: str, is_voice: bool,
                                model_id: Optional[str] = None, device: str = "",
                                screen: Optional[Dict[str, str]] = None, has_images: bool = False,
-                               device_screen: Optional[Dict[str, Any]] = None, source: str = ""):
+                               device_screen: Optional[Dict[str, Any]] = None, source: str = "",
+                               surface: str = ""):
     try:
         set_session_status(user.id, session_id, "running")
         usage.bind(source or device or "app")
@@ -179,7 +186,7 @@ async def run_agent_background(user: User, session_id: str, user_text: str, is_v
         history_for_llm = _convert_image_urls_in_history(history[:-1])
 
         # Run agent loop
-        extra_context = _extra_context(user, session_id, screen, device_screen)
+        extra_context = _extra_context(user, session_id, screen, device_screen, surface)
         # The shared phone screen, a context others wrote or a message quoting others (a forwarded
         # one) is untrusted from the turn's first step: its acts_outside tools ask first (the flag
         # rides on the run's suspended state, not globally).
@@ -220,7 +227,8 @@ def _learn_shortcut(user: User, user_text: str, result: Any) -> None:
 
 
 async def run_shortcut_background(user: User, session_id: str, user_text: str, is_voice: bool,
-                                  model_id: Optional[str], device: str, shortcut: Dict[str, Any], source: str = ""):
+                                  model_id: Optional[str], device: str, shortcut: Dict[str, Any], source: str = "",
+                                  surface: str = ""):
     """Answer a learned phrase without the model: run its tool, reply with the
     stored confirmation, and store the turn as a normal tool call. Falls back
     to the model (and deactivates the phrase) when the tool fails. A tool the
@@ -231,7 +239,7 @@ async def run_shortcut_background(user: User, session_id: str, user_text: str, i
     if not registry.has_tool(user, tool_name):
         logger.info(f"Shortcut '{shortcut['phrase']}': {tool_name} is not available to the user; asking the model")
         return await run_agent_background(user, session_id, user_text, is_voice, model_id, device=device,
-                                          source=source)
+                                          source=source, surface=surface)
     try:
         set_session_status(user.id, session_id, "running")
         tc_id = "sc_" + uuid.uuid4().hex[:12]
@@ -258,7 +266,7 @@ async def run_shortcut_background(user: User, session_id: str, user_text: str, i
             shortcuts.deactivate(shortcut["id"], f"tool failed: {result_str[:200]}")
             logger.info(f"Shortcut '{shortcut['phrase']}' failed; asking the model instead")
             return await run_agent_background(user, session_id, user_text, is_voice, model_id, device=device,
-                                          source=source)
+                                          source=source, surface=surface)
 
         reply = shortcut["reply"]
         run = current_run()
@@ -708,10 +716,10 @@ def start_agent_task(
                 logger.warning("Shortcut lookup failed", exc_info=True)
         if shortcut:
             return lambda: run_shortcut_background(user, session_id, user_text, spoken, model_id, device, shortcut,
-                                                   source=source)
+                                                   source=source, surface=surface)
         return lambda: run_agent_background(user, session_id, user_text, spoken, model_id,
                                             device=device, screen=screen, has_images=bool(images),
-                                            device_screen=device_screen, source=source)
+                                            device_screen=device_screen, source=source, surface=surface)
 
     if spoken and not confirmed and surface != "telegram" and not images:
         body = lambda: _speech_gated(user, session_id, user_text, user_entry, device, input, surface, source, prepare)
