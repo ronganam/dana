@@ -11,8 +11,10 @@ restart: undo is a short-lived safety net, not a history.
 
 Collecting ids: wrap a piece of work in ``with undo.collect() as ids:`` and
 every :func:`record` call made inside it (same task, or tasks started inside
-it) appends ``{"id", "label"}`` to ``ids``. The agent loop uses this to attach
-the undo ids of a tool call to its ``tool_end`` event.
+it) appends ``{"id", "label"}`` to ``ids``, and to the lists of the blocks
+around it. The agent loop uses this to attach the undo ids of a tool call to
+its ``tool_end`` event; "What Dana did" (core/action_log.py) to keep them with
+the action that registered them.
 
 Every entry belongs to the user whose work recorded it (the current user,
 :func:`core.users.current`: the run's, the request's, the Telegram sender's).
@@ -25,7 +27,7 @@ import logging
 import os
 import time
 import uuid
-from typing import Any, Callable, Dict, Iterator, List, Optional
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 from core import users
 
@@ -35,8 +37,9 @@ UNDO_TTL_SECONDS = int(os.getenv("UNDO_TTL_SECONDS", "900"))
 MAX_ENTRIES = 500
 
 _entries: Dict[str, Dict[str, Any]] = {}
-_collector: contextvars.ContextVar[Optional[List[Dict[str, str]]]] = contextvars.ContextVar(
-    "undo_collector", default=None
+# The lists of the collect() blocks the current work runs in, outermost first.
+_collector: contextvars.ContextVar[Tuple[List[Dict[str, str]], ...]] = contextvars.ContextVar(
+    "undo_collector", default=()
 )
 
 
@@ -67,17 +70,17 @@ def record(label: str, undo: Callable[[], Any], *, source: str = "") -> str:
     uid = uuid.uuid4().hex[:12]
     _entries[uid] = {"label": label, "undo": undo, "at": time.monotonic(), "source": source,
                      "user_id": users.current_id()}
-    collected = _collector.get()
-    if collected is not None:
+    for collected in _collector.get():
         collected.append({"id": uid, "label": label})
     return uid
 
 
 @contextlib.contextmanager
 def collect() -> Iterator[List[Dict[str, str]]]:
-    """Collect the ``{"id", "label"}`` of every undo recorded inside the block."""
+    """Collect the ``{"id", "label"}`` of every undo recorded inside the block
+    (an outer block collects them too)."""
     ids: List[Dict[str, str]] = []
-    token = _collector.set(ids)
+    token = _collector.set((*_collector.get(), ids))
     try:
         yield ids
     finally:

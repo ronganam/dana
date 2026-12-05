@@ -6,6 +6,10 @@ Loaded by core/server.py through ``setup(app)``.
     DELETE /api/shortcuts/{id}   forget one of the caller's → {ok: true} | 404
     POST   /api/undo/{id}        reverse one of the caller's changes (core/undo.py) → {ok, label} | 404
                                  | 409 {ok: false, error} when it is refused (changed since, no longer allowed)
+    GET    /api/actions/log      "What Dana did" (core/action_log.py): the caller's log, newest first
+                                 ?kind=action|approval&why=<why kind>&outcome=&q=&before=<cursor>&limit=
+                                 → {entries, next, retention_days, can_change_retention} | 400 {error}
+    PUT    /api/actions/log/settings {retention_days} (manage_server) → {retention_days} | 400 {error}
 
 The thread (``session_id: "main"``) uses the ordinary assistant and session
 routes.
@@ -14,8 +18,8 @@ import logging
 
 from aiohttp import web
 
-from core import shortcuts, undo
-from core.auth import request_user
+from core import action_log, shortcuts, undo
+from core.auth import request_user, requires
 from core.undoable import UndoConflict
 from core.addons.store import NotConnected
 
@@ -62,7 +66,40 @@ async def undo_api(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "label": label})
 
 
+async def action_log_api(request: web.Request) -> web.Response:
+    """GET /api/actions/log → {entries: [...], next: cursor | null, retention_days, can_change_retention}"""
+    user = request_user(request)
+    q = request.query
+    try:
+        rows, cursor = action_log.entries(user, kind=q.get("kind") or None, why=q.get("why") or None,
+                                          outcome=q.get("outcome") or None, query=q.get("q", ""),
+                                          before=q.get("before", ""), limit=int(q.get("limit") or 50))
+    except ValueError as e:
+        return web.json_response({"error": str(e)}, status=400)
+    return web.json_response({"entries": rows, "next": cursor, "retention_days": action_log.retention_days(),
+                              "can_change_retention": user.level.allows("manage_server")
+                              and not action_log.retention_fixed()})
+
+
+@requires("manage_server")
+async def action_log_settings_api(request: web.Request) -> web.Response:
+    """PUT /api/actions/log/settings {retention_days} → {retention_days} (server-wide)"""
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"error": "Invalid JSON"}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"error": "Expected a JSON object"}, status=400)
+    try:
+        days = action_log.set_retention_days(data.get("retention_days"), by=request_user(request).id)
+    except ValueError as e:
+        return web.json_response({"error": str(e)}, status=400)
+    return web.json_response({"retention_days": days})
+
+
 def setup(app: web.Application) -> None:
     app.router.add_get("/api/shortcuts", list_shortcuts_api)
     app.router.add_delete("/api/shortcuts/{id}", delete_shortcut_api)
     app.router.add_post("/api/undo/{id}", undo_api)
+    app.router.add_get("/api/actions/log", action_log_api)
+    app.router.add_put("/api/actions/log/settings", action_log_settings_api)

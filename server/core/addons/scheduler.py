@@ -38,7 +38,7 @@ import logging
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
-from core import budget, clock, users
+from core import action_log, budget, clock, users
 from core.db import get_db_connection
 from core.users import User
 from core.addons import registry, state, store
@@ -143,7 +143,7 @@ async def run_once(job: Job) -> Dict[str, Any]:
 
     async def one(user: User) -> Tuple[str, bool, Any]:
         try:
-            with users.acting_as(user):
+            with users.acting_as(user), action_log.because("job", job.key, job.key):
                 return user.id, True, await asyncio.wait_for(job.func(user), timeout=job.timeout)
         except asyncio.TimeoutError:
             logger.error(f"Job {job.key} took longer than {job.timeout:.0f}s for user {user.id}; cancelled")

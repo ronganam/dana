@@ -48,7 +48,7 @@ import logging
 import threading
 from typing import Any, Awaitable, Callable, Dict, FrozenSet, Iterable, List, Optional, Set, Tuple
 
-from core import clock, users
+from core import action_log, clock, users
 from core.db import get_db_connection
 from core.users import User
 from core.addons import registry
@@ -76,7 +76,7 @@ _interest_listeners: List[Callable[[str, str], None]] = []
 async def _run(call: _Call, user: User, name: str, data: Dict[str, Any]) -> None:
     who, fn = call
     try:
-        with users.acting_as(user):
+        with users.acting_as(user), action_log.because("event", name, name):
             await fn(user, data)
     except Exception:
         logger.exception(f"Event {name}: {who} failed for user {user.id}")

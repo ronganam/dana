@@ -22,7 +22,7 @@ from typing import Any, Callable, Dict, List, Optional
 from core.agent import UNTRUSTED_CONTEXT, AgentOrchestrator, limit_tool_output
 from core.runs import emit, runs, Run, SessionBusyError, add_undos, current_run
 from core import context_chats, device_screen as device_screen_mod
-from core import shortcuts, speech, thread, undo, usage, user_profile, users
+from core import action_log, shortcuts, speech, thread, undo, usage, user_profile, users
 from core.images import image_url_to_data_uri
 from core.models import resolve_profile
 from core.session import (
@@ -242,7 +242,8 @@ async def run_shortcut_background(user: User, session_id: str, user_text: str, i
         with undo.collect() as undos:
             try:
                 registry.count_call(user, tool_name)
-                result_str = str(await registry.execute(user, tool_name, tool_args))
+                with action_log.because("shortcut", shortcut.get("id") or "", shortcut["phrase"]):
+                    result_str = str(await registry.execute(user, tool_name, tool_args))
                 ok = not shortcuts.looks_failed(result_str)
             except asyncio.CancelledError:
                 raise
@@ -301,6 +302,7 @@ async def resume_agent_background(user: User, session_id: str, action: str, devi
         tool_name = pending["tool_name"]
         tool_call_id = pending["tool_call_id"]
         device = device or pending.get("device") or ""
+        answer = "approved" if action == "approve" else "denied"
         usage.bind(device or "app")
 
         # Execute tool or simulate refusal
@@ -310,7 +312,8 @@ async def resume_agent_background(user: User, session_id: str, action: str, devi
                 logger.info(f"User approved action: '{tool_name}' with args: {pending['tool_args']}")
                 try:
                     registry.count_call(user, tool_name)
-                    tool_result = await registry.execute(user, tool_name, pending["tool_args"])
+                    with action_log.answering():
+                        tool_result = await registry.execute(user, tool_name, pending["tool_args"])
                     tool_result_str = str(tool_result)
                     ok = True
                 except registry.ToolNotAvailable as e:
@@ -329,6 +332,9 @@ async def resume_agent_background(user: User, session_id: str, action: str, devi
                 tool_result_str = "Error: User denied/cancelled this action. Do not attempt this action again."
                 ok = False
         add_undos(undos)
+        action_log.approval_answered(user, pending.get("log_id"), answer,
+                                     result=tool_result_str if action == "approve" else "",
+                                     undos=[u["id"] for u in undos], surface=device or "app")
 
         # The pre-approval stream already emitted `tool_start` for this id and
         # suspended, so close the card the user is still looking at.
@@ -415,6 +421,12 @@ async def handle_agent_result(user: User, session_id: str, result, is_voice: boo
         }
         if result.get("approval_reason"):
             payload["approval_reason"] = result["approval_reason"]
+        if status == "pending_approval" and result.get("tool_name"):
+            try:  # "What Dana did" lists every approval (core/action_log.py)
+                payload["log_id"] = action_log.approval_asked(user, result["tool_name"], result.get("tool_args") or {},
+                                                              action_log.chat_why(session_id))
+            except Exception:
+                logger.exception(f"Action log: could not record the approval in session {session_id}")
         if status == "iterations_exceeded":
             payload["max_iterations"] = result.get("max_iterations")
         if status == "awaiting_selection":
@@ -536,6 +548,7 @@ def _drop_unanswered_prompt(user: User, session_id: str, device: str) -> None:
     pending = pop_pending(user.id, session_id)
     if pending is None:
         return
+    action_log.approval_answered(user, pending.get("log_id"), "no_answer", surface=device or "app")
     if pending.get("status") in ("pending_approval", "tool_call", "awaiting_selection"):
         entries = []
         for tc in pending.get("pending_tool_calls") or []:

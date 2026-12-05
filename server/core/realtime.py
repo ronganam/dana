@@ -19,7 +19,7 @@ from typing import Any, Dict, List
 import aiohttp
 from aiohttp import web
 
-from core import session_runner
+from core import action_log, clock, session_runner
 from core.session import append_history, owned_by_someone_else
 from core import usage
 from core.agent import limit_tool_output, system_prompt
@@ -281,7 +281,8 @@ async def assistant_realtime_ws_api(request: web.Request) -> web.WebSocketRespon
                                             if not registry.in_realtime(user, tool_name):
                                                 raise registry.ToolNotAvailable(tool_name)  # not offered in a voice call
                                             registry.count_call(user, tool_name)
-                                            result = await registry.execute(user, tool_name, parsed_args)
+                                            with action_log.turn():  # the user's own voice turn
+                                                result = await registry.execute(user, tool_name, parsed_args)
                                             output_str = limit_tool_output(json.dumps(result) if not isinstance(result, str) else result)
                                             status = "completed"
                                         except registry.ToolNotAvailable as e:

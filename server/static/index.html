@@ -24,6 +24,7 @@
     <link rel="stylesheet" href="/static/review.css">
     <link rel="stylesheet" href="/static/usage.css">
     <link rel="stylesheet" href="/static/attention.css">
+    <link rel="stylesheet" href="/static/actions.css">
     <link rel="stylesheet" href="/static/addons.css">
     <link rel="stylesheet" href="/static/devices.css">
     <link rel="stylesheet" href="/static/household.css">
@@ -56,6 +57,7 @@
     <script src="/static/review.js" defer></script>
     <script src="/static/usage.js" defer></script>
     <script src="/static/attention.js" defer></script>
+    <script src="/static/actions.js" defer></script>
     <script src="/static/addons.js" defer></script>
     <script src="/static/profile.js" defer></script>
     <script src="/static/devices.js" defer></script>
@@ -308,6 +310,10 @@
                                     <i data-lucide="life-buoy"></i>
                                     <span>Needs attention</span>
                                 </button>
+                                <button class="settings-link-tile" id="btn-open-actions-tab">
+                                    <i data-lucide="history"></i>
+                                    <span>What Dana did</span>
+                                </button>
                                 <button class="settings-link-tile" id="btn-open-devices-tab">
                                     <i data-lucide="smartphone"></i>
                                     <span>Devices</span>
@@ -389,6 +395,31 @@
                     </div>
                 </div>
                 <div class="ibx-modal hidden" id="hh-modal"></div>
+            </section>
+
+            <!-- ════ WHAT DANA DID (static/actions.js) — opened from Settings or /#actions ════ -->
+            <section class="screen-panel" id="panel-actions">
+                <header class="top-bar">
+                    <button class="icon-btn" id="act-back" title="Back to settings" aria-label="Back to settings"><i data-lucide="arrow-left"></i></button>
+                    <div class="ibx-titles" style="flex:1;margin-left:8px;">
+                        <span class="top-bar-title">What Dana did</span>
+                        <span class="ibx-kicker" id="act-kicker"></span>
+                    </div>
+                    <div class="top-bar-actions">
+                        <button class="icon-btn" id="act-refresh" title="Refresh" aria-label="Refresh"><i data-lucide="refresh-cw"></i></button>
+                        <button class="dn-overflow hidden" id="act-keep" aria-haspopup="menu" aria-expanded="false" aria-label="How long to keep it" title="How long to keep it"><i data-lucide="more-horizontal"></i></button>
+                    </div>
+                </header>
+                <div class="dev-scroll">
+                    <div class="dev-inner">
+                        <p class="dev-intro">Everything Dana did on its own (watches, reminders' triggers, live activity buttons, learned phrases) and every time it asked for your OK, with why and what came of it.</p>
+                        <div class="act-toolbar">
+                            <div class="ibx-views" id="act-views" role="group" aria-label="Show"></div>
+                            <label class="ibx-search"><i data-lucide="search"></i><input type="search" id="act-search" placeholder="Search" autocomplete="off" aria-label="Search what Dana did"></label>
+                        </div>
+                        <div id="act-list"></div>
+                    </div>
+                </div>
             </section>
 
             <!-- ════ NEEDS ATTENTION (static/attention.js) — opened from Settings, the nav, a check's Now card or /#attention ════ -->

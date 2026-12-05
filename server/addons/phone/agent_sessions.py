@@ -49,11 +49,13 @@ import datetime
 import hashlib
 import logging
 import os
-from typing import Any, Dict, List, Optional, Tuple
+import time
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from core import live
 from core.db import get_db_connection
 from core.users import User
+from addons.phone import agent_permissions
 from addons.phone.addon import addon
 
 logger = logging.getLogger(__name__)
@@ -80,6 +82,12 @@ _PATH_VERBS = {"Edit": "Editing", "MultiEdit": "Editing", "Write": "Writing", "N
 # Per user: one sync at a time, and the sync that runs when a finished subagent's grace ends.
 _locks: Dict[str, asyncio.Lock] = {}
 _grace: Dict[str, asyncio.Task] = {}
+# The syncs due when a permission request passes its deadline.
+_timers: Set[asyncio.Task] = set()
+# The activity the running sessions roll up into while two or more sessions are live,
+# and per user the sessions it held at the last sync (one finishing there still leaves its final).
+SUMMARY_KEY = "agents"
+_rolled: Dict[str, Set[str]] = {}
 LIVE = ("running", "waiting")
 _FIELDS = ("id", "agent", "host", "project", "title", "status", "activity", "summary", "steps_done", "steps_total",
            "tools", "rev", "started_at", "updated_at", "open_url")
@@ -159,6 +167,16 @@ def _ident(value: Any, limit: int = 300) -> str:
     return value if len(value) <= limit and value.isprintable() and " " not in value else ""
 
 
+def session_of(agent: str, event: Dict[str, Any]) -> str:
+    """The row id a hook event belongs to: ``<agent>:<session id>``, a Claude
+    Code subagent's ``…/<agent id>`` (empty when the event names no session)."""
+    session_id = str(event.get("session_id") or "").strip()[:100]
+    if not session_id:
+        return ""
+    agent_id = _ident(event.get("agent_id"), 100)
+    return f"{agent}:{session_id}/{agent_id}" if agent_id else f"{agent}:{session_id}"
+
+
 def record(user: User, agent: str, host: str, event: Dict[str, Any], open_url: str = "", thread: str = "",
            parent_thread: str = "", title: str = "") -> Optional[str]:
     """Apply one hook event to the session's row. ``open_url``: where tapping
@@ -186,6 +204,8 @@ def record(user: User, agent: str, host: str, event: Dict[str, Any], open_url: s
     now = _utc()
     tool = str(event.get("tool_name") or "")
     args = event.get("tool_input") if isinstance(event.get("tool_input"), dict) else {}
+    # Any later event of the session means it moved on: an open permission request is moot.
+    cleared = agent_permissions.clear_session(user, [sid]) if name != "PermissionRequest" else []
 
     with get_db_connection() as conn:
         row = _get(conn, user, sid)
@@ -227,7 +247,7 @@ def record(user: User, agent: str, host: str, event: Dict[str, Any], open_url: s
             change = {"status": "failed" if failed else "done", "summary": _line(text, SUMMARY_MAX),
                       "activity": "Failed" if failed else "Done"}
         if not change:
-            return None
+            return "activity" if cleared else None
         if row is None:
             if change.get("status") not in ("running", "waiting", "done", "failed"):
                 return None
@@ -270,7 +290,7 @@ def record(user: User, agent: str, host: str, event: Dict[str, Any], open_url: s
     if status_changed:
         return "status"
     after = {k: row[k] for k in before}
-    return "activity" if after != before else None
+    return "activity" if after != before or cleared else None
 
 
 def _bump(conn, user: User, parent: str) -> None:
@@ -393,6 +413,48 @@ def _progress(entry: Dict[str, Any], waiting: bool) -> Optional[live.Progress]:
     return None if waiting else live.Progress(indeterminate=True)
 
 
+def _ids(entry: Dict[str, Any]) -> List[str]:
+    """The row ids of a listed group: the session and its subagents."""
+    return [entry["id"], *(s["id"] for s in entry["subagents"])]
+
+
+def _cut_left(text: str, limit: int) -> str:
+    return text if len(text) <= limit else "…" + text[-(limit - 1):]
+
+
+def permission_activity(entry: Dict[str, Any], req: agent_permissions.Request) -> live.Activity:
+    """A session waiting on a permission request: exactly what is asked, where,
+    and the answers it takes, each bound to the request's id (``allow.<id>``,
+    ``always.<id>``, ``deny.<id>``). A request too long to show in full offers
+    only Deny (answer it at the computer to see all of it)."""
+    labels = {"allow": "Allow", "always": "Allow for session", "deny": "Deny"}
+    answers = agent_permissions.allowed(req)
+    text = req.asked if req.fits else req.asked[:live.MAX_TEXT - 40].rstrip() + "… (cut: allow it at the computer)"
+    where = " · ".join(p for p in (AGENT_NAMES[req.agent], entry["host"]) if p)
+    context = _cut_left(f"{where} · {req.cwd}" if req.cwd else where, live.MAX_CONTEXT)
+    return live.Activity(
+        title=_line(f"Needs you · {_title(entry)}", live.MAX_TITLE), text=text, context=context, icon="bot",
+        tone="warn", chip="Allow?", countdown=live.Countdown(req.deadline_at, "Time to answer"),
+        actions=tuple(live.Action(f"{a}.{req.id}", labels[a]) for a in answers), open=entry["open_url"],
+        alert=f"permission:{req.id}", ends_at=req.deadline_at + datetime.timedelta(seconds=30))
+
+
+def summary_activity(entries: List[Dict[str, Any]], waiting: int) -> live.Activity:
+    """The one activity the running sessions roll up into while two or more sessions are live:
+    "6 running · 1 needs you", each one's title and what it does now, a segment per session."""
+    count = f"{len(entries)} running" + (f" · {waiting} need{'s' if waiting == 1 else ''} you" if waiting else "")
+    text = " · ".join(f"{_title(e)}: {e['activity']}" if e["activity"] else _title(e) for e in entries)
+    heard = max(_when(r["updated_at"]) for e in entries for r in [e, *e["subagents"]]).replace(second=0, microsecond=0)
+    return live.Activity(
+        title=_line(count, live.MAX_TITLE), text=_line(text, live.MAX_TEXT), context="Coding agents", icon="bot",
+        tone="warn" if waiting else "neutral", since=min(_when(e["started_at"]) for e in entries),
+        chip=str(len(entries)) if len(str(len(entries))) <= live.MAX_CHIP else "",
+        progress=live.Progress(segments=tuple(live.Seg(1, "neutral") for _ in entries[:MAX_SEGMENTS]),
+                               indeterminate=True),
+        actions=(live.Action("stop", "Hide", kind="stop"),),
+        ends_at=heard + datetime.timedelta(seconds=STALE_AFTER))
+
+
 def activity_of(entry: Dict[str, Any]) -> live.Activity:
     """The live activity of a listed running / waiting session (an entry of :func:`snapshot`)."""
     waiting = entry["status"] == "waiting"
@@ -428,45 +490,157 @@ def final_of(entry: Dict[str, Any]) -> live.Final:
                       tone="bad" if failed else "good", open=entry["open_url"])
 
 
+def _forget_row(conn, user: User, row: Any) -> List[str]:
+    """Delete a session row with its subagents; returns the deleted row ids."""
+    sid = row["id"]
+    ids = [r["id"] for r in conn.execute("SELECT id FROM agent_sessions WHERE user_id = ? AND (id = ? OR id LIKE ?)",
+                                         (user.id, sid, sid + "/%")).fetchall()]
+    conn.execute("DELETE FROM agent_sessions WHERE user_id = ? AND (id = ? OR id LIKE ?)", (user.id, sid, sid + "/%"))
+    if row["thread"] and not row["parent"]:
+        t3 = f"t3:{row['thread']}"
+        ids += [r["id"] for r in conn.execute("SELECT id FROM agent_sessions WHERE user_id = ? AND parent = ?",
+                                              (user.id, t3)).fetchall()]
+        conn.execute("DELETE FROM agent_sessions WHERE user_id = ? AND parent = ?", (user.id, t3))
+    return ids
+
+
 def forget(user: User, key: str) -> bool:
     """Forget the user's session whose live activity is ``key``, with its
-    subagents (the phone's Hide). False: no such session of theirs."""
+    subagents (the phone's Hide); :data:`SUMMARY_KEY` forgets every session
+    rolled up in it. An open permission request of a forgotten session closes
+    without an answer (the agent asks in its terminal). False: no such session
+    of theirs."""
+    rolled = {e["id"] for e in snapshot(user) if e["status"] == "running"} if key == SUMMARY_KEY else set()
     with get_db_connection() as conn:
         rows = conn.execute("SELECT id, thread, parent FROM agent_sessions WHERE user_id = ?", (user.id,)).fetchall()
-        row = next((r for r in rows if _key(r["id"]) == key), None)
-        if row is None:
+        hit = [r for r in rows if (r["id"] in rolled if key == SUMMARY_KEY else _key(r["id"]) == key)]
+        if not hit:
             return False
-        sid = row["id"]
-        conn.execute("DELETE FROM agent_sessions WHERE user_id = ? AND (id = ? OR id LIKE ?)",
-                     (user.id, sid, sid + "/%"))
-        if row["thread"] and not row["parent"]:
-            conn.execute("DELETE FROM agent_sessions WHERE user_id = ? AND parent = ?", (user.id, f"t3:{row['thread']}"))
+        gone: List[str] = []
+        for row in hit:
+            gone += _forget_row(conn, user, row)
         conn.commit()
+    agent_permissions.clear_session(user, gone)
     return True
 
 
 async def sync(user: User) -> None:
-    """Make the user's live activities match :func:`snapshot`: each running /
-    waiting session is started or updated, one that finished is ended with its
-    final (only while its activity runs, so once), and the phone add-on's
-    activities of sessions no longer listed end without one. Live batches the
+    """Make the user's live activities match :func:`snapshot`. With one live
+    (running / waiting) session it has its own activity, as each waiting one
+    always does (a permission request shows what is asked and its answers:
+    :func:`permission_activity`); with two or more, the running ones roll up
+    into one summary (:data:`SUMMARY_KEY`, :func:`summary_activity`). A
+    session's own activity is started or updated, one that finished is ended
+    with its final (only while its activity runs, so once; one that finished
+    inside the summary shows its final on its own), and the phone add-on's
+    activities no longer wanted end without one. Live batches the
     pushes (a start, an end and each new wait go at once)."""
     async with _locks.setdefault(user.id, asyncio.Lock()):
+        entries = snapshot(user)
+        live_entries = [e for e in entries if e["status"] in LIVE]
+        rollup = len(live_entries) >= 2
+        rolled = [e for e in live_entries if rollup and e["status"] == "running"]
         keys = set()
-        for entry in snapshot(user):
-            key = _key(entry["id"])
+
+        async def show(key: str, activity: live.Activity) -> None:
             keys.add(key)
-            running = live.get(user, addon, key) is not None
+            if live.get(user, addon, key) is not None:
+                await live.update(user, addon, key, activity)
+            else:
+                await live.start(user, addon, key, activity)
+
+        was_rolled = _rolled.get(user.id, set())
+        _rolled[user.id] = {e["id"] for e in rolled}
+        for entry in entries:
+            key = _key(entry["id"])
+            if entry["id"] in _rolled[user.id]:
+                continue
             if entry["status"] in LIVE:
-                if running:
-                    await live.update(user, addon, key, activity_of(entry))
-                else:
-                    await live.start(user, addon, key, activity_of(entry))
-            elif running:
+                req = agent_permissions.pending(user, _ids(entry)) if entry["status"] == "waiting" else None
+                await show(key, permission_activity(entry, req) if req else activity_of(entry))
+                continue
+            keys.add(key)
+            if live.get(user, addon, key) is not None:
                 await live.end(user, addon, key, final_of(entry))
+            elif entry["id"] in was_rolled:  # it finished inside the summary: its final shows on its own
+                final = final_of(entry)
+                await live.start(user, addon, key, live.Activity(title=final.title, icon="bot"))
+                await live.end(user, addon, key, final)
+        if rolled:
+            await show(SUMMARY_KEY, summary_activity(rolled, len(live_entries) - len(rolled)))
         for c in live.active(user):
             if c.addon == addon.name and c.key not in keys:
                 await live.end(user, addon, c.key)
+
+
+def ask(user: User, agent: str, host: str, event: Dict[str, Any], wait: int, remember: bool, **where: str
+        ) -> agent_permissions.Request:
+    """A PermissionRequest the hook waits on: recorded like any hook event
+    (:func:`record`; ``where``: its ``open_url``, ``thread``, ``parent_thread``,
+    ``title``), then opened as a request the phone can answer for ``wait``
+    seconds (``remember``: the agent takes "allow for this session"). A sync
+    runs when it is past its deadline.
+
+    Raises:
+        ValueError: an invalid event, or too many open requests.
+    """
+    if str(event.get("hook_event_name") or "") != "PermissionRequest":
+        raise ValueError("only a PermissionRequest event waits for an answer")
+    record(user, agent, host, event, **where)
+    req = agent_permissions.open_request(user, session_of(agent, event), agent, AGENT_NAMES[agent], event, wait,
+                                         remember and agent == "claude")
+    _later(user, max(1.0, req.deadline - time.monotonic()) + 1)
+    return req
+
+
+async def answer(user: User, key: str, action: str) -> bool:
+    """A button of a permission activity (``<answer>.<request id>``): the
+    first answer to that request goes to the waiting hook, the session shows
+    as running again and the activities follow. False: not such a button,
+    or the request is closed (answered, given up, past its deadline) or another user's."""
+    decision, _, rid = action.partition(".")
+    req = agent_permissions.get(user, rid)
+    if req is None or _key(req.session) != key and _key(_top_of(user, req.session)) != key:
+        return False
+    if not agent_permissions.decide(user, rid, decision):
+        return False
+    words = {"allow": "Allowed", "always": "Allowed for this session", "deny": "Denied"}[decision]
+    with get_db_connection() as conn:
+        conn.execute("UPDATE agent_sessions SET status = 'running', activity = ?, rev = rev + 1, updated_at = ? "
+                     "WHERE user_id = ? AND id = ?", (_line(f"{words}: {req.asked}"), _utc(), user.id, req.session))
+        conn.commit()
+    await sync(user)
+    return True
+
+
+def _top_of(user: User, sid: str) -> str:
+    """The id of the listed group ``sid`` shows in (its own when it is a top-level session)."""
+    for entry in snapshot(user):
+        if sid in _ids(entry):
+            return entry["id"]
+    return sid
+
+
+def _later(user: User, delay: float) -> None:
+    """Close what is past its deadline and sync, ``delay`` seconds from now."""
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    task = loop.create_task(_expire_later(user, delay))
+    _timers.add(task)
+    task.add_done_callback(_timers.discard)
+
+
+async def _expire_later(user: User, delay: float) -> None:
+    try:
+        await asyncio.sleep(delay)
+        agent_permissions.expire()
+        await sync(user)
+    except asyncio.CancelledError:
+        pass
+    except Exception:
+        logger.exception(f"Agent sessions: sync for user {user.id} failed")
 
 
 async def _sync_later(user: User, delay: float) -> None:
