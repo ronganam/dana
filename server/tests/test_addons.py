@@ -108,7 +108,7 @@ def test_discovery():
           str([k.name for k in all_addons()]))
     check("discovery: the loader's order is the order", list(loader.loaded()) == EXPECTED_ORDER)
     tools = all_tools()
-    check("discovery: 120 tools", len(tools) == 120, str(len(tools)))
+    check("discovery: 121 tools", len(tools) == 121, str(len(tools)))
     check("discovery: tool names unique", len({t.name for t in tools}) == len(tools))
     check("discovery: cameras (no tools) has none, every other addon has some",
           not get_addon("cameras").tools and all(get_addon(k).tools for k in EXPECTED_ORDER if k != "cameras"))
@@ -118,7 +118,7 @@ def test_discovery():
               "sync_money", "saving_opportunities", "update_saving"], [t.name for t in get_addon("money").tools])
     check("discovery: core tools", [t.name for t in get_addon("essentials").tools]
           == ["get_current_time", "whats_up", "request_user_selection", "get_weather", "web_search", "share_item", "run_code",
-              "get_dashboard", "set_dashboard",
+              "get_dashboard", "set_dashboard", "where_was_i",
               registry.LOAD_TOOL])
     check("discovery: ops is admin only, core is everyone's",
           get_addon("ops").requires == "ops" and get_addon("essentials").everyone)
@@ -183,7 +183,8 @@ def test_per_user_lists():
               registry.LOAD_TOOL], str(member_tools))
     admin_tools = names(registry.tool_schemas(ADMIN))
     have = store.connected_addons(ADMIN)
-    expected = [t.name for k in all_addons() if k.name in have for t in k.tools if set(t.needs) <= set(have)]
+    expected = [t.name for k in all_addons() if k.name in have for t in k.tools if set(t.needs) <= set(have)
+                and (t.available is None or t.available(ADMIN))]
     check("tools: the admin's list is the tools of their addons, in addon then definition order",
           # two users: core has share_item (the admin has tasks, an addon with shareable items) and shopping
           # has choose_shopping_list
