@@ -18,9 +18,10 @@
   ];
   const LABELS = {
     complete: "Mark done", reschedule: "Reschedule", delete: "Delete", move_group: "Move to group", keep: "Keep as is",
+    remind_at_moment: "Remind me at a natural moment", to_project: "Make it a project note",
     accept: "Accept", dismiss: "Dismiss", reach_out: "Remind me to reach out",
   };
-  const ACTIONS = { task: ["reschedule", "complete", "move_group", "delete", "keep"], suggestion: ["accept", "dismiss", "keep"], person: ["reach_out", "keep"] };
+  const ACTIONS = { task: ["reschedule", "remind_at_moment", "complete", "move_group", "to_project", "delete", "keep"], suggestion: ["accept", "dismiss", "keep"], person: ["reach_out", "keep"] };
 
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const icons = () => { try { window.lucide?.createIcons(); } catch (_) { /* ignore */ } };

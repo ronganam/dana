@@ -15,7 +15,7 @@ from core import clock, events, undoable, users, zones
 from core.addons import Connection, sharing
 from core.db import get_db_connection
 from core.users import User
-from addons.tasks import approvals, groups, service
+from addons.tasks import approvals, groups, moments as task_moments, service
 from addons.tasks import titles as task_titles
 from addons.tasks.addon import addon
 
@@ -154,9 +154,10 @@ async def add_task(
     car_trigger: Optional[Literal["enter", "leave"]] = None,
     wake_trigger: Optional[bool] = None,
     description: Optional[str] = None,
-    call_id: Optional[str] = None
+    call_id: Optional[str] = None,
+    remind: bool = True
 ) -> str:
-    """Add a task to the user's task list; a time, place, car or wake-up trigger makes it a reminder.
+    """Add a task to the user's task list; a time, place, car or wake-up trigger makes it a reminder. With no trigger and no due date it gets the next natural moment from the user's habits (getting home, leaving a place, this evening, waking up), named in the result.
 
     Args:
         title: What to do, e.g. 'Buy a gift for Maya'.
@@ -170,6 +171,7 @@ async def add_task(
         wake_trigger: True to remind when the user wakes up.
         description: Details.
         call_id: The phone call it came from (from list_recent_calls / search_calls); the task is linked to it.
+        remind: False for a plain to-do with no reminder (only when the user says so).
     """
     user = conn.user
     if not (title or "").strip():
@@ -188,6 +190,10 @@ async def add_task(
             triggers["car"] = car_trigger
         if wake_trigger:
             triggers["wake"] = True
+        moment = None
+        if not triggers and not due_date and remind:
+            moment = task_moments.next_moment(user, clock.now())
+            triggers = dict(moment.triggers)
         # The emoji and the group are one small model call each: ask both at once.
         title_sanitized, group_id = await asyncio.gather(task_titles.sanitize_task_title(title),
                                                          task_titles.resolve_task_group(user, group, title))
@@ -220,8 +226,10 @@ async def add_task(
                                     guard=lambda: service.check_still_writable(user, task_id))
     g = groups.get_group(user, group_id)
     when = _trigger_words(json.dumps(triggers))
+    picked = (f" No time was given, so the reminder is {moment.words} (from their habits): tell them, one word "
+              "changes it (update_task).") if moment else ""
     return (f"Added task '{title_sanitized}' (ID: {task_id}) to {g['name'] if g else 'General'}"
-            + (f", {', '.join(when)}" if when else "") + call_note + ".")
+            + (f", {', '.join(when)}" if when else "") + call_note + "." + picked)
 
 
 @addon.tool(is_write=True, describe=approvals.update_task)
