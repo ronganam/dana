@@ -50,7 +50,20 @@ fun rememberMoneyDestination(viewModel: MainViewModel): Destination {
     val detail by money.detail.collectAsState()
     val stacked = LocalShellLayout.current == ShellLayout.STACKED
 
-    SideEffect { money.ask = { shell.openThread(it) } }
+    SideEffect {
+        money.ask = { shell.openThread(it) }
+        money.openWatch = { watchId ->
+            viewModel.watchingController.open(watchId)
+            shell.openRoute("watches")
+        }
+        money.openEvidence = { type, id, title ->
+            when (type) {
+                "call" -> viewModel.openCall(id)
+                "notification" -> viewModel.openNotification(id)
+                "entry" -> viewModel.openEntry(id, title)
+            }
+        }
+    }
     // Follow the server while Money is on screen.
     LaunchedEffect(money) { money.live() }
     // An open item is what Dana sees with the next message.

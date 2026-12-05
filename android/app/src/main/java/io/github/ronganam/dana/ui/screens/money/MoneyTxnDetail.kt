@@ -15,6 +15,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.ronganam.dana.data.money.MoneyChoice
 import io.github.ronganam.dana.data.money.MoneyLedger
 import io.github.ronganam.dana.data.money.Txn
 import io.github.ronganam.dana.ui.components.InkButton
@@ -22,6 +23,7 @@ import io.github.ronganam.dana.ui.components.InkChoice
 import io.github.ronganam.dana.ui.components.InkEmphasis
 import io.github.ronganam.dana.ui.components.MetaLabel
 import io.github.ronganam.dana.ui.components.Rule
+import io.github.ronganam.dana.ui.theme.circuitColors
 import io.github.ronganam.dana.ui.viewmodels.MoneyController
 import io.github.ronganam.dana.ui.viewmodels.MoneyView
 import io.github.ronganam.dana.ui.viewmodels.ThreadContext
@@ -84,6 +86,7 @@ private fun TxnBody(money: MoneyController, t: Txn, full: Boolean, error: String
         val badges = MoneyLedger.badges(t, company)
         if (badges.isNotEmpty()) BadgeRow(badges, Modifier.padding(top = 10.dp))
         if (explain.isNotEmpty()) Muted(explain, Modifier.padding(top = 10.dp))
+        if (full) ExplanationAndFlag(money, t)
 
         Kicker("Category")
         if (flow != null) {
@@ -108,6 +111,76 @@ private fun TxnBody(money: MoneyController, t: Txn, full: Boolean, error: String
             InkButton("Ask Dana about this →", emphasis = InkEmphasis.PRIMARY) { money.ask(ThreadContext("transaction", t.id, t.title)) }
         }
         error?.let { Muted(it, Modifier.padding(top = 10.dp)) }
+    }
+}
+
+/** Where a charge may come from (calls, notifications, project entries), why it stands out, and the user's choice. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ExplanationAndFlag(money: MoneyController, t: Txn) {
+    val x = t.extras ?: return
+    val ex = x.explanation
+    val flag = x.flag
+    val choice = x.choice
+    if (ex != null) {
+        Kicker("Where it may come from")
+        Text(
+            ex.text,
+            style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        if (ex.matches.isNotEmpty()) Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ex.matches.forEach { m ->
+                val refType = m.refType
+                val refId = m.refId
+                Column(Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            m.line(),
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium, textDirection = TextDirection.Content),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (refType != null && refType in setOf("call", "notification", "entry") && !refId.isNullOrBlank()) {
+                            TextLink("Open →") { money.openEvidence(refType, refId, m.title) }
+                        }
+                    }
+                    if (m.detail.isNotBlank()) Text(
+                        m.detail,
+                        style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        }
+    }
+    if (flag != null || choice != null) {
+        Kicker("Flagged")
+        if (flag != null) {
+            val active = ex == null && choice == null
+            Text(
+                flag.text + if (ex != null) " — explained, so Dana doesn't flag it" else "",
+                style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
+                color = if (active) circuitColors.warm else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
+        }
+        if (choice != null) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "You said: ${choice.choiceLabel}" + if (choice.scope == "merchant") " (every charge from them)" else "",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f)
+                )
+                InkButton("Take back") { money.ledger.removeChoice(choice.id) }
+            }
+        } else {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                MoneyChoice.CHOICES.forEach { (value, label) ->
+                    InkChoice(label, selected = false) { money.ledger.setChoice(t.id, value) }
+                }
+            }
+        }
     }
 }
 

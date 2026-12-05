@@ -120,15 +120,25 @@ private fun MoreList(viewModel: MainViewModel, selected: MoreItem?) {
     val people by viewModel.peopleController.people.collectAsState()
     val addons by viewModel.addons.collectAsState()
     val shoppingScreen by viewModel.shoppingController.screen.collectAsState()
+    val loopCounts by viewModel.loopsController.counts.collectAsState()
     val toBuy = shoppingScreen?.takeIf { it.isActive }?.counts?.toBuy ?: 0
     val wide = LocalShellLayout.current != ShellLayout.STACKED
-    LaunchedEffect(Unit) { viewModel.peopleController.fetch() }
+    LaunchedEffect(Unit) {
+        viewModel.peopleController.fetch()
+        if ("phone" in addons) viewModel.loopsController.fetch()
+    }
     val rows = listOfNotNull(
         Triple(MoreItem.SHOPPING, if (toBuy > 0) "$toBuy to buy" else "the list", setOf(MoreItem.SHOPPING)).takeIf { "shopping" in addons },
         Triple(MoreItem.MONEY, "spending · accounts · savings", setOf(MoreItem.MONEY)).takeIf { "money" in addons },
         Triple(MoreItem.PROJECTS, "plans · decisions · files", setOf(MoreItem.PROJECTS)).takeIf { "knowledge" in addons },
         Triple(MoreItem.CALLS, calls.size.takeIf { it > 0 }?.toString().orEmpty(), setOf(MoreItem.CALLS)),
         Triple(MoreItem.PEOPLE, people.size.takeIf { it > 0 }?.toString().orEmpty(), setOf(MoreItem.PEOPLE)),
+        Triple(
+            MoreItem.LOOPS,
+            "${loopCounts.waitingOnMe} waiting on you · ${loopCounts.waitingOnThem} on others",
+            setOf(MoreItem.LOOPS)
+        ).takeIf { "phone" in addons },
+        Triple(MoreItem.ACTIONS, "on its own · approvals · undo", setOf(MoreItem.ACTIONS)),
         Triple(MoreItem.ABOUT, "what Dana knows · settings", setOf(MoreItem.ABOUT, MoreItem.SETTINGS, MoreItem.SIGNALS, MoreItem.MEMORY))
     )
     val accent = MaterialTheme.colorScheme.primary
@@ -209,6 +219,8 @@ private fun MoreItem.hue(): Color? {
         MoreItem.SHOPPING -> h.amber
         MoreItem.MONEY, MoreItem.CALLS -> h.sage
         MoreItem.PROJECTS -> h.sky
+        MoreItem.LOOPS -> h.teal
+        MoreItem.ACTIONS -> h.sky
         MoreItem.PEOPLE, MoreItem.ABOUT, MoreItem.MEMORY -> h.plum
         MoreItem.REVIEW -> h.sky
         MoreItem.SETTINGS, MoreItem.SIGNALS -> null
@@ -265,7 +277,7 @@ private fun MoreItemStage(viewModel: MainViewModel, item: MoreItem, stacked: Boo
     Column(Modifier.fillMaxSize()) {
         // Screens with their own back arrow (People, About you, Settings, Signals, Review) get it; the others get "← More" on the cover.
         val ownBack = item == MoreItem.PEOPLE || item == MoreItem.ABOUT || item == MoreItem.SETTINGS || item == MoreItem.SIGNALS ||
-            item == MoreItem.REVIEW
+            item == MoreItem.REVIEW || item == MoreItem.LOOPS || item == MoreItem.ACTIONS
         if (item == MoreItem.MEMORY) BackLink("← About you", back)
         else if (stacked && !ownBack) BackLink("← More", back)
         PaneWindow(Modifier.weight(1f)) {
@@ -277,7 +289,12 @@ private fun MoreItemStage(viewModel: MainViewModel, item: MoreItem, stacked: Boo
                 MoreItem.MEMORY -> MemoryScreen(viewModel)
                 MoreItem.ABOUT -> AboutScreen(viewModel, onBack = if (stacked) back else null, onOpenSettings = { shell.selectMore(MoreItem.SETTINGS) })
                 // Reached from About you, so Back always returns there.
-                MoreItem.SETTINGS -> SettingsScreen(viewModel, onBack = back, onOpenSignals = { shell.selectMore(MoreItem.SIGNALS) })
+                MoreItem.SETTINGS -> SettingsScreen(
+                    viewModel, onBack = back, onOpenSignals = { shell.selectMore(MoreItem.SIGNALS) },
+                    onOpenActions = { shell.openActionsFromSettings() }
+                )
+                MoreItem.LOOPS -> io.github.ronganam.dana.ui.screens.loops.LoopsScreen(viewModel, onBack = if (stacked) back else null)
+                MoreItem.ACTIONS -> io.github.ronganam.dana.ui.screens.actions.ActionLogScreen(viewModel, onBack = if (stacked || shell.actionsFromSettings) back else null)
                 // Reached from Settings, so Back returns there.
                 MoreItem.SIGNALS -> io.github.ronganam.dana.ui.screens.signals.SignalsScreen(viewModel, onBack = back)
                 MoreItem.REVIEW -> ReviewScreen(viewModel, onBack = back)
