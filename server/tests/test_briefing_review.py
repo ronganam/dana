@@ -46,6 +46,7 @@ from addons import bootstrap as addons_bootstrap  # noqa: E402
 addons_bootstrap.bootstrap()
 
 from core import briefing, briefing_api, clock, devices, notify, weekly_review  # noqa: E402
+from addons.phone import push as phone_push  # noqa: E402
 from core.addons import store  # noqa: E402
 from core.addons.hooks import Section  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
@@ -69,7 +70,7 @@ for _u in (ROBIN, GAL):
 for _u in (ROBIN, GAL, MAYA):
     store.connect(_u, "tasks")
 ensure_default_groups_for_everyone()
-devices.create(ROBIN, "phone", "Robin's phone")
+phone_push.register(ROBIN, devices.create(ROBIN, "phone", "Robin's phone")[1], "unifiedpush", "https://ntfy.example.com/up-robin")
 devices.create(GAL, "browser", "Gal's laptop")
 TOKENS = {u.id: users.issue_token(u.id, "test")[0] for u in (ROBIN, GAL, MAYA)}
 
@@ -127,7 +128,7 @@ def add_overdue(user: Any, title: str, days: int = 3) -> str:
 # --- 1. Who gets one ----------------------------------------------------------------------------
 
 def test_reachable() -> None:
-    check("a paired phone is a device channel; a browser alone is not; no phone add-on is not",
+    check("a phone registered for push is a device channel; a browser not subscribed to web push is not; no phone add-on is not",
           notify.has_device_channel(ROBIN) and not notify.has_device_channel(GAL)
           and not notify.has_device_channel(MAYA))
     check("briefings are composed on their own for Robin only", briefing.reachable(ROBIN)
