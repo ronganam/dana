@@ -601,6 +601,65 @@ async def test_shortcuts(client):
     check("shortcuts: DELETE removes, then 404", r.status == 200 and r2.status == 404 and sc_row("פתחי את השער") is None)
 
 
+# --- 5b. The car: driving context, Home buttons (learned phrases run directly) --------------
+
+from pathlib import Path
+
+CAR_FIXTURE = Path(__file__).parent / "fixtures" / "car_home_web.json"
+
+
+async def test_car(client):
+    fake.load(answer("It closes at eight."))
+    await send(client, "s_car", "when does the pharmacy close", input="spoken", surface="car", confirmed=True)
+    check("car: a message from the car gets the driving context", session_runner.DRIVING in system_text(fake.calls[-1]))
+    fake.load(answer("Eight."))
+    await send(client, "s_car", "and tomorrow", surface="app")
+    check("car: other surfaces don't", session_runner.DRIVING not in system_text(fake.calls[-1]))
+
+    garage = {"domain": "cover", "service": "open_cover", "entity_id": "cover.garage"}
+    for i in range(3):
+        fake.load(*gate_turn(f"car{i}", args=garage, reply="Garage opening."))
+        await send(client, "s_car2", "open the garage", device="phone")
+    check("car: phrase learned (setup)", (sc_row("open the garage") or {}).get("active") == 1)
+    home = await (await client.get("/api/car/home")).json()
+    item = next((p for p in home["phrases"] if p["phrase"] == "open the garage"), None)
+    check("car: GET /api/car/home lists the active phrase with what it does",
+          item is not None and "cover.garage" in item["does"] and item["reply"] == "Garage opening.", json.dumps(home))
+
+    n_calls, n_ha = len(fake.calls), len(HA_CALLS)
+    undo_runs = []
+
+    async def with_undo(conn, domain, service, entity_id, service_data=None):
+        undo.record("Close the garage", lambda: undo_runs.append(entity_id))
+        return await fake_call_ha_service(conn, domain, service, entity_id, service_data)
+    find_tool("call_ha_service").func = with_undo
+    try:
+        r = await client.post(f"/api/shortcuts/{item['id']}/run")
+        ran = await r.json()
+    finally:
+        find_tool("call_ha_service").func = fake_call_ha_service
+    check("car: POST /api/shortcuts/{id}/run runs the stored call without the model",
+          r.status == 200 and ran["ok"] and ran["reply"] == "Garage opening." and len(fake.calls) == n_calls
+          and HA_CALLS[-1]["entity_id"] == "cover.garage" and len(HA_CALLS) == n_ha + 1, ran)
+    check("car: and returns its undo", [u["label"] for u in ran["undos"]] == ["Close the garage"], ran)
+    undone = await client.post(f"/api/undo/{ran['undos'][0]['id']}")
+    check("car: the undo works", undone.status == 200 and undo_runs == ["cover.garage"])
+    check("car: counted as a use", sc_row("open the garage")["uses"] == 1)
+    r = await client.post("/api/shortcuts/nope/run")
+    check("car: an unknown phrase → 404", r.status == 404 and (await r.json())["ok"] is False)
+
+    def stable(d):
+        return {**d, "id": "a1b2c3d4e5f6"} if "phrase" in d else d
+    shapes = {"home": {"phrases": [stable(item)]},
+              "run": {**ran, "undos": [{"id": "u_example", "label": "Close the garage"}]}}
+    if os.environ.get("WRITE_WEB_FIXTURE"):
+        CAR_FIXTURE.write_text(json.dumps(shapes, ensure_ascii=False, indent=2) + "\n")
+    stored = json.loads(CAR_FIXTURE.read_text())
+    check("car: fixture fields are the code's (WRITE_WEB_FIXTURE=1 rewrites it)",
+          sorted(stored["home"]["phrases"][0]) == sorted(item) and sorted(stored["run"]) == sorted(ran),
+          json.dumps(stored))
+
+
 # --- 6. The shared phone screen (device_screen) -------------------------------------------
 
 from core import device_screen as dscreen
@@ -993,6 +1052,7 @@ async def main():
         await test_thread(client)
         await test_screen(client)
         await test_shortcuts(client)
+        await test_car(client)
         test_device_screen_unit()
         await test_device_screen_turn(client)
         await test_untrusted_context_turn(client)

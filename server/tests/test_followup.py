@@ -25,7 +25,7 @@ from litellm.types.utils import (ChatCompletionDeltaToolCall, Delta, Function,  
 from core import db, users  # noqa: E402
 db.migrate()
 users.bootstrap()
-from core import assistant_api, followup, followup_api, notify, now, session_runner, sessions_api  # noqa: E402
+from core import assistant_api, followup, followup_api, notify, now, session_runner, sessions_api, thread  # noqa: E402
 from core.addons import store  # noqa: E402
 from core.agent import AgentOrchestrator  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
@@ -261,7 +261,7 @@ async def test_reply(c: TestClient, answer: Dict[str, Any]) -> None:
     SENT.clear()
     fake.load([text_chunk("Noted.")])
     r = await c.post("/api/followup/reply", json={"token": answer["action_token"], "text": "and on Friday?",
-                                                  "input": "voice", "surface": "car", "device": "phone"})
+                                                  "input": "spoken", "surface": "car", "device": "phone"})
     body = await r.json()
     check("reply with the token: continues Robin's thread", r.status == 200 and body["session_id"] == "main", body)
     await settle(ROBIN, "main")
@@ -270,6 +270,9 @@ async def test_reply(c: TestClient, answer: Dict[str, Any]) -> None:
     check("reply: the text is Robin's message in the thread, Dana's answer pushed",
           any(m.get("role") == "user" and m.get("content") == "and on Friday?" for m in hist)
           and [d["kind"] for d in sent_for(ROBIN)] == ["answer"], (hist[-3:], sent_for(ROBIN)))
+    said = next((m for m in thread.display_page(ROBIN.id)["entries"] if m.get("content") == "and on Friday?"), {})
+    check("reply: stored as spoken from the car (no speech check: a reply is meant for Dana)",
+          said.get("input") == "spoken" and said.get("surface") == "car", said)
     r = await c.post("/api/followup/reply", json={"token": "nope", "text": "x"})
     check("reply: a made-up token → 401", r.status == 401)
     r = await c.post("/api/followup/reply", json={"token": answer["action_token"], "text": "again"})

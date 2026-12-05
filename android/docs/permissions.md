@@ -14,9 +14,9 @@ P = phone, K = kiosk, T = TV, W = watch.
 |---|---|---|
 | `INTERNET` | P K T W | The server's REST / SSE / WebSocket APIs (`ApiService`, `HttpClients`). The watch declares it but reaches the server only through the phone (Data Layer). |
 | `ACCESS_NETWORK_STATE` | P K T (*library*: WorkManager) | WorkManager's network constraints; `ServerStatusMonitor` re-probes the server on network changes (VPN up / down). |
-| `RECORD_AUDIO` | P K T W | Push-to-talk and realtime voice (`MicHub`, `RealtimeCallEngine`), the system assistant session (phone), "Hey Dana" (kiosk, TV), the watch's push-to-talk (streamed to the phone). |
+| `RECORD_AUDIO` | P K T W | Push-to-talk and realtime voice (`MicHub`, `RealtimeCallEngine`), the system assistant session (phone), Android Auto Ask Dana (`CarAudioRecord` / `DeviceSpeech`, phone), "Hey Dana" (kiosk, TV), the watch's push-to-talk (streamed to the phone). |
 | `MODIFY_AUDIO_SETTINGS` | P K T | Realtime voice calls route audio (speaker / communication device: `RealtimeCallController`). |
-| `POST_NOTIFICATIONS` | P K T W | Reminders, suggestions, urgent alerts, call results, the foreground-service notifications; on the watch, reminder alarms, cards, and the local-only Ongoing Activity for live activities. Asked at first launch on Android 13+. |
+| `POST_NOTIFICATIONS` | P K T W | Reminders, suggestions, urgent alerts, call results, the "Dana" conversation notification and car brief (`DanaConversation`, `CarBrief`), the foreground-service notifications; on the watch, reminder alarms, cards, and the local-only Ongoing Activity for live activities. Asked at first launch on Android 13+. |
 | `FOREGROUND_SERVICE` | P K T | Every foreground service below. |
 | `FOREGROUND_SERVICE_DATA_SYNC` | P | WorkManager's `SystemForegroundService` (`dataSync`) for long uploads (call recordings). |
 | `FOREGROUND_SERVICE_MICROPHONE` | K T | `WakeWordService` ("Hey Dana", `src/wake`). |
@@ -41,7 +41,7 @@ P = phone, K = kiosk, T = TV, W = watch.
 
 TV features: `leanback`, `touchscreen` and `microphone` are declared not required, so the TV build installs on TVs without a mic remote.
 
-Package visibility: `<queries>` on the phone names Health Connect's app (`com.google.android.apps.healthdata`) so the app can tell on Android 9–13 whether it is installed and up to date; on the watch it declares `RECOGNIZE_SPEECH` (Shopping voice add) and `TTS_SERVICE` (reading short replies aloud).
+Package visibility: `<queries>` on the phone names Health Connect's app (`com.google.android.apps.healthdata`) so the app can tell on Android 9–13 whether it is installed and up to date; Android Auto (`DanaCarService`, `IOT` category, `res/xml/automotive_app_desc.xml` declaring `template` and `notification`) adds no extra permissions beyond `RECORD_AUDIO` and `POST_NOTIFICATIONS` (the `androidx.car.app` library merges its own host `<queries>`). On the watch `<queries>` declares `RECOGNIZE_SPEECH` (Shopping voice add) and `TTS_SERVICE` (reading short replies aloud).
 
 ## Special access (granted in system settings, not a runtime prompt)
 

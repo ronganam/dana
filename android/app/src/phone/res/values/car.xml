@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The "Dana" conversation notification (push/DanaConversation.kt) and Dana in the car (car/). -->
+<resources>
+    <string name="channel_conversation">Dana\'s answers</string>
+    <string name="channel_conversation_description">Answers and questions from Dana you weren\'t watching for: reply by voice in the car or on the watch</string>
+    <string name="conversation_you">You</string>
+    <string name="conversation_reply">Reply</string>
+    <string name="conversation_reply_hint">Reply to Dana</string>
+    <string name="conversation_approve">Approve</string>
+    <string name="conversation_deny">Deny</string>
+    <string name="conversation_mark_read">Mark as read</string>
+    <string name="conversation_approved">Approved</string>
+    <string name="conversation_denied">Denied</string>
+    <string name="conversation_busy">I\'m still working on the last one. Try again in a moment.</string>
+    <string name="conversation_gone">That was already answered.</string>
+    <string name="conversation_failed">I couldn\'t get that: %1$s</string>
+    <string name="conversation_offline">the server can\'t be reached</string>
+    <string name="conversation_shortcut">Dana</string>
+
+    <string name="car_app_name">Dana</string>
+    <string name="car_ask">Ask Dana</string>
+    <string name="car_home">Home</string>
+    <string name="car_now">Now</string>
+    <string name="car_now_count">Now (%1$d)</string>
+    <string name="car_on_the_way">On the way</string>
+    <string name="car_live">Live</string>
+    <string name="car_listening">Listening…</string>
+    <string name="car_thinking">Thinking…</string>
+    <string name="car_done_speaking">Done</string>
+    <string name="car_ask_again">Ask again</string>
+    <string name="car_reply">Reply</string>
+    <string name="car_approve">Approve</string>
+    <string name="car_deny">Deny</string>
+    <string name="car_allow">Allow</string>
+    <string name="car_undo">Undo</string>
+    <string name="car_undone">Undone</string>
+    <string name="car_done">Done</string>
+    <string name="car_nothing_heard">I didn\'t catch that.</string>
+    <string name="car_not_meant">That didn\'t sound meant for me.</string>
+    <string name="car_run_anyway">Ask anyway</string>
+    <string name="car_failed">Couldn\'t reach Dana: %1$s</string>
+    <string name="car_busy">Dana is still working on the last request.</string>
+    <string name="car_not_paired">Pair Dana on the phone first.</string>
+    <string name="car_phone_mic">Using the phone\'s microphone: this car can\'t lend its own to apps.</string>
+    <string name="car_mic_permission">Allow the microphone for Dana on the phone, then try again.</string>
+    <string name="car_no_phrases">Nothing learned yet. Say the same home command to Dana a few times and it shows up here.</string>
+    <string name="car_now_empty">Nothing needs you.</string>
+    <string name="car_way_empty">Nothing for this drive.</string>
+    <string name="car_live_empty">Nothing live right now.</string>
+    <string name="car_command">Allow this?</string>
+    <string name="car_command_too_long">Too long to check here: deny it, or answer at the computer.</string>
+    <string name="car_way_reminder">Reminder for the car</string>
+    <string name="car_way_place">Reminder at a place</string>
+    <string name="car_way_next">Next</string>
+    <string name="car_way_call_back">Call back</string>
+    <string name="car_way_waiting">waiting on you</string>
+    <string name="car_live_ends">%1$s in %2$s</string>
+    <plurals name="car_brief_approvals">
+        <item quantity="one">%d approval waits for you.</item>
+        <item quantity="other">%d approvals wait for you.</item>
+    </plurals>
+    <string name="car_brief_car">For the car: %1$s.</string>
+    <string name="car_brief_event">%1$s at %2$s.</string>
+    <string name="car_brief_loops">%1$s waits for you.</string>
+</resources>

@@ -1,0 +1,158 @@
+package io.github.ronganam.dana.push
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.Person
+import androidx.core.app.RemoteInput
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
+import androidx.core.net.toUri
+import io.github.ronganam.dana.EXTRA_OPEN_SCREEN
+import io.github.ronganam.dana.EXTRA_OPEN_SESSION
+import io.github.ronganam.dana.MainActivity
+import io.github.ronganam.dana.R
+import io.github.ronganam.dana.data.network.FollowupApi
+import kotlinx.serialization.json.JsonObject
+
+/**
+ * The "Dana" conversation notification: Dana's answers nobody was watching for (the follow-up
+ * push `dana_reply`, server docs/live.md), the car brief ([io.github.ronganam.dana.car.CarBrief])
+ * and the user's replies, one notification per session with its recent lines
+ * ([ConversationModel], kept by [ConversationStore]).
+ *
+ * Built for Android Auto and the watch: a MessagingStyle conversation with Dana as a [Person]
+ * (the app icon) and the user as self, a long-lived conversation shortcut, a Reply action with
+ * a [RemoteInput] (semantic REPLY, no UI: Auto reads the message aloud and takes the answer by
+ * voice; the watch offers voice and keyboard), an invisible Mark as read (semantic MARK_AS_READ),
+ * and for an approval Approve (unlock first, no semantic action) / Deny. Not local-only, so it is
+ * bridged to the watch. The actions go to [ConversationReceiver].
+ */
+object DanaConversation {
+    private const val TAG = "DanaConversation"
+    const val CHANNEL = "dana_conversation"
+    private const val NOTIFICATION_TAG = "dana_conv:"
+    private const val SHORTCUT_ID = "dana_conversation"
+
+    /** The `dana_reply` push: append Dana's line to the session's conversation and alert. */
+    @Suppress("RedundantSuspendModifier")
+    suspend fun show(context: Context, data: JsonObject) {
+        val reply = FollowupApi.parseReply(data) ?: return
+        val now = System.currentTimeMillis()
+        var changed = false
+        val conv = ConversationStore.update(context, reply.sessionId) { old ->
+            ConversationModel.onReply(old, reply, now)?.also { changed = true } ?: old
+        } ?: return
+        if (changed) post(context, conv, alert = true)
+    }
+
+    /** A line from Dana made on the phone ([alert]: the car brief alerts, a failed send doesn't). */
+    fun showLocal(context: Context, sessionId: String, text: String, alert: Boolean) {
+        val conv = ConversationStore.update(context, sessionId) { ConversationModel.onLocal(it, sessionId, text, System.currentTimeMillis()) }
+        if (conv != null) post(context, conv, alert)
+    }
+
+    /** Change the session's conversation and repost it silently (a reply, an answer). */
+    internal fun update(context: Context, sessionId: String, change: (Conversation?) -> Conversation?): Conversation? {
+        val conv = ConversationStore.update(context, sessionId, change) ?: return null
+        post(context, conv, alert = false)
+        return conv
+    }
+
+    /** Mark as read, or swiped away: the conversation starts over with the next push. */
+    internal fun clear(context: Context, sessionId: String) {
+        ConversationStore.update(context, sessionId) { null }
+        NotificationManagerCompat.from(context).cancel(NOTIFICATION_TAG + sessionId, 1)
+    }
+
+    private fun post(context: Context, conv: Conversation, alert: Boolean) {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, context.getString(R.string.channel_conversation), NotificationManager.IMPORTANCE_HIGH)
+            .apply { description = context.getString(R.string.channel_conversation_description) })
+        val dana = danaPerson(context)
+        val me = Person.Builder().setName(context.getString(R.string.conversation_you)).build()
+        val style = NotificationCompat.MessagingStyle(me).setGroupConversation(false)
+        for (m in conv.messages) style.addMessage(m.text, m.at, if (m.fromUser) null else dana)
+        pushShortcut(context, dana)
+
+        val builder = NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
+            .setStyle(style)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setShortcutId(SHORTCUT_ID)
+            .addPerson(dana)
+            .setContentIntent(open(context, conv.sessionId))
+            .setDeleteIntent(ConversationReceiver.intent(context, ConversationReceiver.ACTION_DISMISS, conv.sessionId, mutable = false))
+            .setOnlyAlertOnce(!alert)
+            .setSilent(!alert)
+            .setAutoCancel(false)
+        for (a in ConversationModel.actions(conv)) {
+            val action = action(context, conv.sessionId, a)
+            if (a.visible) builder.addAction(action) else builder.addInvisibleAction(action)
+        }
+        try {
+            nm.notify(NOTIFICATION_TAG + conv.sessionId, 1, builder.build())
+        } catch (e: SecurityException) {
+            Log.w(TAG, "No notification permission", e)
+        }
+    }
+
+    private fun action(context: Context, sessionId: String, a: ConvAction): NotificationCompat.Action {
+        val (label, icon, receiverAction) = when (a.kind) {
+            ConvActionKind.REPLY -> Triple(R.string.conversation_reply, android.R.drawable.ic_menu_send, ConversationReceiver.ACTION_REPLY)
+            ConvActionKind.MARK_READ -> Triple(R.string.conversation_mark_read, android.R.drawable.ic_menu_close_clear_cancel, ConversationReceiver.ACTION_READ)
+            ConvActionKind.APPROVE -> Triple(R.string.conversation_approve, android.R.drawable.ic_menu_save, ConversationReceiver.ACTION_APPROVE)
+            ConvActionKind.DENY -> Triple(R.string.conversation_deny, android.R.drawable.ic_menu_close_clear_cancel, ConversationReceiver.ACTION_DENY)
+        }
+        // A RemoteInput's result is written into the intent: only that one may be mutable.
+        val pi = ConversationReceiver.intent(context, receiverAction, sessionId, mutable = a.remoteInputKey != null)
+        val b = NotificationCompat.Action.Builder(icon, context.getString(label), pi)
+            .setSemanticAction(a.semantic)
+            .setShowsUserInterface(a.showsUserInterface)
+            .setAuthenticationRequired(a.requiresAuth)
+        a.remoteInputKey?.let { key ->
+            b.addRemoteInput(RemoteInput.Builder(key).setLabel(context.getString(R.string.conversation_reply_hint)).build())
+            b.setAllowGeneratedReplies(false)
+        }
+        return b.build()
+    }
+
+    private fun danaPerson(context: Context): Person = Person.Builder()
+        .setName(context.getString(R.string.conversation_shortcut))
+        .setKey("dana")
+        .setBot(true)
+        .setImportant(true)
+        .setIcon(IconCompat.createWithResource(context, R.mipmap.ic_launcher))
+        .build()
+
+    /** The long-lived "Dana" conversation shortcut the notification is tied to (Android 11+ conversations, Auto). */
+    private fun pushShortcut(context: Context, dana: Person) {
+        try {
+            val intent = Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra(EXTRA_OPEN_SCREEN, "chat")
+            ShortcutManagerCompat.pushDynamicShortcut(context, ShortcutInfoCompat.Builder(context, SHORTCUT_ID)
+                .setShortLabel(context.getString(R.string.conversation_shortcut))
+                .setIcon(IconCompat.createWithResource(context, R.mipmap.ic_launcher))
+                .setIntent(intent)
+                .setLongLived(true)
+                .setPerson(dana)
+                .build())
+        } catch (e: Exception) {
+            Log.w(TAG, "Couldn't publish the conversation shortcut", e)
+        }
+    }
+
+    /** Tapping it opens the conversation in the app (the shared thread for `main`). */
+    private fun open(context: Context, sessionId: String): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            .setData("dana-conv://$sessionId/open".toUri())
+        if (sessionId == "main") intent.putExtra(EXTRA_OPEN_SCREEN, "chat") else intent.putExtra(EXTRA_OPEN_SESSION, sessionId)
+        return PendingIntent.getActivity(context, sessionId.hashCode(), intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    }
+}
