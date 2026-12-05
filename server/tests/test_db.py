@@ -279,6 +279,11 @@ def test_convert_9_0():
                   "knowledge_links",  # knowledge m0003: nothing linked yet
                   "phone_loops"):  # phone m0006: no open loops yet
         expected[table] = []
+    # core m0012: the thread archive starts empty (its FTS tables keep only their config and empty-index rows).
+    for table in [t for t in after if t.startswith(("thread_archive", "thread_conversations"))]:
+        if not table.endswith(("_config", "_data")):
+            check(f"9.0: {table} starts empty", not after.get(table), str(after.get(table))[:200])
+        expected[table] = after.get(table, [])
     # phone m0005: every existing notification is the phone's (source 'phone', the last column).
     notif_rows = after.get("notifications", [])
     check("9.0: every notification kept, its source the phone",
