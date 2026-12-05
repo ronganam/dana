@@ -47,6 +47,13 @@ Event types (``data`` fields) — handled by the app's ``PhoneEvents``:
 - ``zones_changed``: changed_at (the user's zones changed: the app reads
   ``GET /api/zones`` again and registers its geofences; replaces earlier ones)
 
+Waiting for the user: ``send(..., wait_while_asleep=True)`` (a non-urgent
+push: a voice note's transcript, the digest) is kept in ``phone_held_pushes``
+instead while the user sleeps (``core.wake.presence``: a long screen-off
+stretch at night) and sent by :func:`release_held` (every 30 seconds) once
+they are up and looking (``core.wake.awake_and_looking``), unless it expired
+by then (its type's ``TTL``, from when it was held).
+
 Config (FCM, the server's sender identity, env): ``FCM_SERVICE_ACCOUNT_JSON``
 (service-account key, allowed only to send messages) and ``FCM_PROJECT_ID``
 (defaults to the key's project). UnifiedPush needs no config. Every send marks the user's ``push`` mark
@@ -65,7 +72,7 @@ from urllib.parse import urlsplit
 import aiohttp
 import httpx
 
-from core import users
+from core import users, wake
 from core.db import get_db_connection
 from core.devices import Device
 from core.users import INSECURE_DEV_ENV, User
@@ -412,17 +419,24 @@ async def _ping_unifiedpush(session: aiohttp.ClientSession, endpoint: str, seq: 
     return False
 
 
-async def send(user: User, type_: str, data: Dict[str, Any], replace: bool = False) -> bool:
+async def send(user: User, type_: str, data: Dict[str, Any], replace: bool = False,
+               wait_while_asleep: bool = False) -> bool:
     """Queue an event for ``user``'s phone and wake their devices (only
     theirs). True when at least one device's ping was accepted (by FCM or the
     UnifiedPush endpoint; the event stays fetchable either way until it
     expires). Without the ``phone`` addon nothing is stored and False is
     returned. ``replace``: the event carries the whole state of its type, so
     the user's earlier events of the type are deleted (a phone catching up
-    gets only the newest)."""
+    gets only the newest). ``wait_while_asleep``: a non-urgent event is held
+    while the user sleeps and sent when they are up (:func:`release_held`);
+    True when held."""
     if not store.is_connected(user, ADDON):
         logger.debug(f"Phone push: {type_} not sent, user {user.id} has no phone addon")
         return False
+    if wait_while_asleep and (await wake.presence(user)).asleep:
+        _hold(user, type_, data)
+        logger.info(f"Phone push: {type_} held for user {user.id} until they are up")
+        return True
     seq = _store(user, type_, {k: v for k, v in data.items() if v is not None}, replace=replace)
     with get_db_connection() as conn:
         rows = [(r["transport"], r["address"]) for r in conn.execute(
@@ -461,7 +475,47 @@ async def send(user: User, type_: str, data: Dict[str, Any], replace: bool = Fal
     return ok
 
 
-async def notify(user: User, title: str, text: str, tag: str = "", channel: str = "messages") -> bool:
+async def notify(user: User, title: str, text: str, tag: str = "", channel: str = "messages",
+                 wait_while_asleep: bool = False) -> bool:
     """A plain notification on ``user``'s phone (posted by the app)."""
     return await send(user, "notify", {"title": title[:200], "text": text[:4000], "tag": tag[:120] or None,
-                                       "channel": channel})
+                                       "channel": channel}, wait_while_asleep=wait_while_asleep)
+
+
+def _hold(user: User, type_: str, data: Dict[str, Any]) -> None:
+    now = datetime.datetime.now(datetime.timezone.utc)
+    expires = now + datetime.timedelta(seconds=TTL.get(type_, DEFAULT_TTL))
+    with get_db_connection() as conn:
+        conn.execute("INSERT INTO phone_held_pushes (user_id, type, data, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
+                     (user.id, type_, json.dumps({k: v for k, v in data.items() if v is not None}, ensure_ascii=False),
+                      _utc(now), _utc(expires)))
+        conn.commit()
+
+
+def held(user: User) -> List[Dict[str, Any]]:
+    """``user``'s pushes waiting for them to be up, oldest first (``{id, type, data, created_at}``)."""
+    with get_db_connection() as conn:
+        return [{"id": r["id"], "type": r["type"], "data": json.loads(r["data"]), "created_at": r["created_at"]}
+                for r in conn.execute("SELECT * FROM phone_held_pushes WHERE user_id = ? AND expires_at > ? "
+                                      "ORDER BY id", (user.id, _utc())).fetchall()]
+
+
+async def release_held(user: User) -> int:
+    """Send ``user``'s held pushes once they are up and looking (expired ones are
+    dropped). Returns how many were sent."""
+    with get_db_connection() as conn:
+        conn.execute("DELETE FROM phone_held_pushes WHERE user_id = ? AND expires_at <= ?", (user.id, _utc()))
+        conn.commit()
+    waiting = held(user)
+    if not waiting or not await wake.awake_and_looking(user):
+        return 0
+    sent = 0
+    for h in waiting:
+        with get_db_connection() as conn:
+            gone = conn.execute("DELETE FROM phone_held_pushes WHERE id = ? AND user_id = ?",
+                                (h["id"], user.id)).rowcount
+            conn.commit()
+        if gone:  # claimed here: another release can't send it twice
+            sent += int(await send(user, h["type"], h["data"]))
+    logger.info(f"Phone push: released {len(waiting)} held push(es) for user {user.id} ({sent} delivered)")
+    return len(waiting)

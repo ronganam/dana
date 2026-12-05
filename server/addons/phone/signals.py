@@ -10,7 +10,8 @@ accepted without effect. Each event's effect:
 - ``unlock`` → the wake flow (``core.wake.unlock``);
 - ``screen`` → a screen session (``phone_screen_sessions``, kept
   :data:`SCREEN_KEEP_DAYS` days), read back by the ``screen_sessions``
-  provider (hooks.py) when the wake flow confirms a wake;
+  provider (hooks.py) when the wake flow confirms a wake and when Dana asks
+  whether the user is looking (``core.wake.presence``);
 - ``car`` → the ``car`` signal (``core.signals.deliver``);
 - ``zone`` → the ``location`` signal with the name of that zone of the user's;
 - ``sleep`` → ``core.wake.sleep_ended`` (a sleep ending in the wake window
@@ -163,11 +164,12 @@ def store_screen(user: User, start_ms: int, end_ms: int) -> None:
         conn.commit()
 
 
-def screen_seconds(user: User, since_utc: datetime.datetime,
-                   until_utc: datetime.datetime) -> Optional[List[float]]:
-    """Seconds of each of ``user``'s phone screen sessions inside [since,
-    until]; None when the phone has sent none for ``signals.ACTIVE_HOURS``
-    (then it is not a source of screen sessions and the next one is asked)."""
+def screen_stretches(user: User, since_utc: datetime.datetime,
+                     until_utc: datetime.datetime) -> Optional[List[Tuple[datetime.datetime, datetime.datetime]]]:
+    """Each of ``user``'s phone screen sessions inside [since, until] as (start,
+    end) in UTC, clipped to it, oldest first; None when the phone has sent none
+    for ``signals.ACTIVE_HOURS`` (then it is not a source of screen sessions
+    and the next one is asked)."""
     since_ms, until_ms = int(since_utc.timestamp() * 1000), int(until_utc.timestamp() * 1000)
     recent_ms = int((datetime.datetime.now(datetime.timezone.utc)
                      - datetime.timedelta(hours=signals.ACTIVE_HOURS)).timestamp() * 1000)
@@ -179,7 +181,7 @@ def screen_seconds(user: User, since_utc: datetime.datetime,
         rows = conn.execute("SELECT start_ms, end_ms FROM phone_screen_sessions WHERE user_id = ? "
                             "AND start_ms < ? AND end_ms > ? ORDER BY start_ms",
                             (user.id, until_ms, since_ms)).fetchall()
-    return [(min(r["end_ms"], until_ms) - max(r["start_ms"], since_ms)) / 1000 for r in rows]
+    return [(_utc(max(r["start_ms"], since_ms)), _utc(min(r["end_ms"], until_ms))) for r in rows]
 
 
 def missing(user: User) -> str:

@@ -7,7 +7,9 @@ together with removals from the shade (``{key, reason}``); everything is
 stored for the user whose token sent it. The same content on two people's
 phones is two rows, one each. Each new row is emitted as
 ``phone.notification.received`` (``phone.email.received`` from an email app;
-addons/phone/event_types.py).
+addons/phone/event_types.py); a WhatsApp voice note's transcript that came
+first is put on its row (:mod:`.voice`). A notification the user opened or
+swiped away is a sign they are looking at the phone (``core.wake.note_active``).
 """
 from __future__ import annotations
 
@@ -16,14 +18,17 @@ import json
 import logging
 import re
 import sqlite3
+import datetime
 import uuid
 from typing import Any, Dict, Iterable, List, Optional
 
-from core import clock
+from core import clock, wake
 from core.db import get_db_connection
 from core.text import redact_otp as redact
 from core.users import User
 from addons.phone import event_types
+from addons.phone.notifications import voice
+from addons.phone.notifications.whatsapp import PACKAGES as WHATSAPP_PACKAGES
 from addons.phone.notifications.values import ESCALATION_PREFIX, MAX_BATCH, posted_iso, s
 
 logger = logging.getLogger(__name__)
@@ -134,6 +139,7 @@ def ingest(user: User, posted: Iterable[Dict[str, Any]], removed: Iterable[Dict[
         cleared = _apply_removals(conn, user, removed or [])
         conn.commit()
     event_types.announce_notifications(user, new_rows)
+    voice.attach_pending(user, [r["id"] for r in new_rows if r["package"] in WHATSAPP_PACKAGES and not r["is_group"]])
     return {"accepted": len(new_ids), "duplicates": duplicates, "dropped": dropped,
             "removed": cleared, "ids": new_ids}
 
@@ -154,6 +160,8 @@ def _apply_removals(conn: sqlite3.Connection, user: User, removed: Iterable[Dict
         if reason == "other" and r.get("code") is not None:
             logger.info("Notification removed with unmapped Android reason %s", s(r.get("code"), 10))
         when = posted_iso(r.get("at")) if r.get("at") else clock.now().isoformat(timespec="seconds")
+        if reason in ("opened", "swiped"):
+            wake.note_active(user, datetime.datetime.fromisoformat(when).astimezone(datetime.timezone.utc))
         if reason in ("opened", "swiped", "dana"):
             cur = conn.execute(
                 "UPDATE notifications SET status = 'dismissed', removed_reason = ?, removed_at = ?, "

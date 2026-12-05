@@ -13,7 +13,7 @@ from __future__ import annotations
 import datetime
 from typing import Any, Dict, Iterable, List, Optional
 
-from core import clock
+from core import clock, wake
 from core.db import get_db_connection
 from core.users import User
 from addons.phone.notifications.values import STATUSES, clean_ids, local_iso, to_utc_iso, utc_now_iso
@@ -146,6 +146,7 @@ def mark_seen(user: User, ids: List[str]) -> int:
     ids = clean_ids(ids, 200)
     if not ids:
         return 0
+    wake.note_active(user)
     marks = ",".join("?" * len(ids))
     with get_db_connection() as conn:
         cur = conn.execute(f"UPDATE notifications SET seen_at = COALESCE(seen_at, ?), updated_at = CURRENT_TIMESTAMP "

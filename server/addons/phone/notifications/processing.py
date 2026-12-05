@@ -158,7 +158,8 @@ async def _process(user: User, ids: Sequence[str]) -> Dict[str, Dict[str, Any]]:
             n = row(conn, user, nid)
             if not n:
                 continue
-            n["_rule"] = rules.rule_for(conn, user, n["package"], n.get("sender") or "")
+            n["_rule"] = rules.rule_for(conn, user, n["package"], n.get("sender") or "",
+                                        n.get("conversation") if n.get("is_group") else "")
             n["_low"] = rules.is_low_engagement(rules.engagement(conn, user, n["package"]))
             todo.append(n)
 

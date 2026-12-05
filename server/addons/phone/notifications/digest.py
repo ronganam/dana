@@ -1,6 +1,6 @@
 """The notifications digest: at ``NOTIFICATION_DIGEST_TIMES`` (once per slot
 per day) to each user with ``phone``, on Telegram (core/notify.py) and their
-phone (``notify`` event, ``digest`` channel), only when something needs them,
+phone (``notify`` event, ``digest`` channel; it waits while they sleep), only when something needs them,
 a suggestion waits, or ≥ 5 are suggested to dismiss.
 
 When each user's slots last fired, and until when their last digest covered,
@@ -87,7 +87,8 @@ async def send_digest(user: User, since_iso: str) -> bool:
     if not d or (d["needs_you"] == 0 and d["pending_suggestions"] == 0 and d["suggested_dismiss"] < 5):
         return False
     await notify(user, "🔔 Notifications digest\n\n" + d["text"])
-    await push.notify(user, "🔔 Notifications digest", d["text"], tag="dana_digest", channel="digest")
+    await push.notify(user, "🔔 Notifications digest", d["text"], tag="dana_digest", channel="digest",
+                      wait_while_asleep=True)
     return True
 
 

@@ -10,11 +10,13 @@ user. Every new message (redeliveries deduped per connection) is announced
 as ``whatsapp.message.received`` (:mod:`addons.whatsapp.event_types`: watches,
 and the phone addon's suggestions from WhatsApp). Beyond that we only act on
 **voice messages**: incoming 1:1 audio notes are
-downloaded from the user's WAHA, transcribed (``core/llm.transcribe``, usage
-theirs) and delivered to the phone (:func:`_notify_phone`) and to the
-Telegram chat of the user's ``voice_telegram_chat_id`` setting, where the
-transcript carries a "✨ Summarize" button handled by core/telegram_bot.py,
-before the message is announced, so its event carries the transcript.
+downloaded from the user's WAHA and transcribed (``core/llm.transcribe``,
+usage theirs) before the message is announced, so its event carries the
+transcript: the phone addon puts it on the voice note's Inbox row and in one
+phone notification (addons/phone/notifications/voice.py). Telegram gets it
+only when the user chose a chat for it (the ``voice_telegram_chat_id``
+setting), where the transcript carries a "✨ Summarize" button handled by
+core/telegram_bot.py.
 """
 
 import logging
@@ -118,24 +120,10 @@ async def _resolve_media_url(conn: Connection, payload: Dict[str, Any]) -> Optio
     return None
 
 
-async def _notify_phone(conn: Connection, sender: str, transcript: str, message_id: str) -> bool:
-    """The phone delivery seam: push the transcript to the connection's user's
-    phone app (direct push, addons/phone/push.py); nothing without the
-    ``phone`` addon."""
-    # Tag so a redelivery replaces the notification instead of stacking.
-    ok = await notify.push_notify(conn.user, f"🎙️ WhatsApp voice — {sender}",
-                                  transcript.strip() or "(no speech detected)",
-                                  tag=f"wa_voice_{message_id}", channel="messages")
-    if ok:
-        logger.info(f"Sent WhatsApp voice notification for message {message_id} from '{sender}'")
-    else:
-        logger.error(f"WhatsApp voice notification for message {message_id} wasn't delivered now (queued, or no phone)")
-    return ok
-
-
 async def _voice_note(conn: Connection, payload: Dict[str, Any], message_id: str, mapping: Dict[str, str]) -> str:
-    """An incoming 1:1 voice note: download → transcribe → phone + Telegram. Returns
-    the transcript ("" for anything else, or when it could not be transcribed)."""
+    """An incoming 1:1 voice note: download → transcribe (→ Telegram when the user
+    chose a chat for it). Returns the transcript ("" for anything else, or when
+    it could not be transcribed); the announced event carries it to the phone."""
     if payload.get("fromMe"):
         logger.debug(f"Ignoring outgoing WhatsApp message {message_id}")
         return ""
@@ -173,10 +161,10 @@ async def _voice_note(conn: Connection, payload: Dict[str, Any], message_id: str
     logger.info(f"Transcribed WhatsApp voice message {message_id}: {transcript[:100]!r}")
     messages.remember_transcript(conn, message_id, transcript)
 
-    sender = get_message_sender_name(payload, mapping) or "Unknown"
-
-    await _notify_phone(conn, sender, transcript, message_id)
-    await notify.whatsapp_voice(conn.user, voice_chat_id(conn), sender, transcript, message_id)
+    chat_id = voice_chat_id(conn)
+    if chat_id is not None:
+        sender = get_message_sender_name(payload, mapping) or "Unknown"
+        await notify.whatsapp_voice(conn.user, chat_id, sender, transcript, message_id)
     return transcript
 
 
@@ -196,8 +184,9 @@ async def process_event(conn: Connection, data: Dict[str, Any]) -> None:
     """Handle one WAHA event for ``conn`` (whose WhatsApp it is), as its user.
 
     Every new message is announced (``whatsapp.message.received``); an
-    incoming 1:1 voice message is first downloaded, transcribed and sent to
-    the phone and Telegram, and its event carries the transcript. Never
+    incoming 1:1 voice message is first downloaded and transcribed (and sent
+    to Telegram when the user chose a chat for it), and its event carries the
+    transcript. Never
     raises; errors are logged so the webhook always stays healthy.
     """
     with users.acting_as(conn.user):
