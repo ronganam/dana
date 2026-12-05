@@ -13,7 +13,7 @@ from core.text import escape_markdown
 from core.users import User
 from core.addons import Approval, Connection, sharing
 from core.addons.hooks import clean
-from addons.knowledge import entries, files, projects, sections
+from addons.knowledge import entries, files, keep, keeper, links, projects, sections
 from addons.knowledge.entries import ENTRY_COLUMNS
 from addons.knowledge.addon import addon
 from addons.knowledge.projects import PROJECT_COLUMNS
@@ -858,3 +858,158 @@ def record_file_added(user: User, entry_id: str, saved: dict) -> None:
         files.delete_file(user, entry_id, saved["id"])
 
     undoable.safe_record(f"Saved file “{saved['name']}”", _undo, "save_file")
+
+
+# --- The project keeper and keeping things (keeper.py, keep.py, links.py) ---
+
+def _money(value: Any, currency: str) -> str:
+    return f"{as_number(value) or 0:,} {currency}".strip()
+
+
+@addon.tool(untrusted_result=True)
+async def get_project_overview(conn: Connection, project: str) -> str:
+    """What a project gathered: its calls (date, who, summary), the people in them, amounts quoted in
+    those calls, options chosen / rejected with prices, linked tasks and payments, and budget vs paid
+    vs remaining. Use it for "how much did we pay / are we on budget / who did we talk to about X".
+
+    Args:
+        project: The project's ID or title.
+    """
+    try:
+        pid = _project_id(conn.user, project)
+        o = keeper.overview(conn.user, pid)
+        p = projects.get_project(conn.user, pid)
+        if o is None or p is None:
+            return f"Error: no project '{project}'."
+        cur = p.get("currency") or ""
+        b = o["budget"]
+        out = [f"{p.get('icon') or '📁'} {p['title']} (`{pid}`)",
+               "Budget: " + (_money(b["budget"], cur) if b["budget"] else "not set")
+               + f"; committed (chosen options) {_money(b['committed'], cur)}; paid {_money(b['paid'], cur)}"
+               + (f"; remaining {_money(b['remaining'], cur)}" if b["remaining"] is not None else "")
+               + f"; left to pay on chosen options {_money(b['left_to_pay'], cur)}."]
+        if o["decisions"]:
+            out.append("Decisions:")
+            out += [f"- {d['section_title']}: {d['title']} — {d['decision']}"
+                    + (f", {_money(d['price'], cur)}" if d["price"] else "") for d in o["decisions"]]
+        if o["payments"]:
+            out.append("Payments linked:")
+            out += [f"- {x['date']} {x['merchant']}: {_money(x['amount'], cur)} (`{x['transaction_id']}`)"
+                    for x in o["payments"]]
+        if o["people"]:
+            out.append("People in its calls: " + ", ".join(f"{x['name']} ({x['calls']})" for x in o["people"][:15]))
+        if o["amounts"]:
+            out.append("Amounts quoted in calls:")
+            out += [f"- {str(a['at'])[:10]} {a['contact']}: {a['text']}" for a in o["amounts"][:20]]
+        if o["calls"]:
+            out.append(f"Calls ({len(o['calls'])}, newest first):")
+            out += [f"- {str(c['at'])[:10]} [{c['id']}] {c['contact']}: {c['title']} — {c['summary'][:200]}"
+                    for c in o["calls"][:15]]
+        if o["tasks"]:
+            out.append("Tasks: " + "; ".join(f"{t['title']} ({t['status']})" for t in o["tasks"][:15]))
+        if o["proposals"]:
+            out.append(f"Proposals waiting ({len(o['proposals'])}):")
+            out += keeper.proposal_lines(o["proposals"][:10])
+        return "\n".join(out)
+    except LookupError as e:
+        return _error(e)
+
+
+@addon.tool(is_write=True, untrusted_result=True)
+async def update_project_from_calls(conn: Connection, project: str) -> str:
+    """Compile a project from its calls in one step: every call tagged with the project is read
+    (no model) and each change it implies to the project's options — a new option for a caller who
+    is none of them, a phone number or a price an option lacks or quotes differently, what was
+    agreed — becomes a proposal the user accepts or dismisses (with Undo) on the project page or
+    the Now screen. Use this for "find my calls about X and add what's missing"; do not go call by
+    call. A proposal made before is not made again.
+
+    Args:
+        project: The project's ID or title.
+    """
+    try:
+        pid = _project_id(conn.user, project)
+        res = keeper.compile_from_calls(conn.user, pid)
+    except (LookupError, projects.ReadOnly) as e:
+        return _error(e)
+    head = (f"Read {res['calls']} call(s) of the project: {res['new']} new proposal(s); "
+            f"{len(res['proposals'])} waiting in all.")
+    if not res["proposals"]:
+        return head + " Nothing to change."
+    return "\n".join([head, *keeper.proposal_lines(res["proposals"][:25]),
+                      "They wait for the user on the project page (Proposals from calls); accept one only when "
+                      "the user asks, with accept_call_suggestion."])
+
+
+@addon.tool(is_write=True, needs=("money",))
+async def link_transaction_to_project(conn: Connection, transaction_id: str, project: str) -> str:
+    """Count a money transaction as a payment toward a project (its budget's "paid").
+
+    Args:
+        transaction_id: The transaction's ID (from the money tools).
+        project: The project's ID or title.
+    """
+    try:
+        pid = _project_id(conn.user, project)
+        res = links.link(conn.user, "transaction", transaction_id, project_id=pid, role="payment")
+    except (LookupError, ValueError, projects.ReadOnly) as e:
+        return _error(e)
+    title = projects.title_of(pid) or project
+    return f"Already linked to “{title}”." if res["already"] else f"Linked the payment to “{title}”."
+
+
+@addon.tool(is_write=True)
+async def keep_chat_images(conn: Connection, project: Optional[str] = None, item_id: Optional[str] = None,
+                           section: Optional[str] = None, title: str = "", note: str = "", count: int = 1) -> str:
+    """Keep the photo(s) the user just sent in this chat in a project: on an existing entry
+    (`item_id`) or as a new note in `project` (in `section` when given). Use it when the user sends a
+    photo of a quote, a venue, a receipt… and says to keep or save it.
+
+    Args:
+        project: The project's ID or title (for a new note).
+        item_id: An existing entry to attach the photo(s) to instead.
+        section: Optional section (title or ID) of the project for the new note.
+        title: The new note's short title.
+        note: A line about the photo.
+        count: How many of the newest photos to keep (default 1, at most 10).
+    """
+    urls = keep.chat_images(conn.user, max(1, min(count, 10)))
+    if not urls:
+        return "Error: no photo from the user in this conversation."
+    try:
+        pid = _project_id(conn.user, project) if clean_str(project) and not item_id else None
+        sid = _section_id(conn.user, pid, section) if pid and section else None
+        target, kept = item_id, 0
+        for url in reversed(urls):  # oldest first, on one entry
+            res = await keep.keep_image(conn.user, url, project_id=pid, entry_id=target, section_id=sid or None,
+                                        title=title, note=note)
+            target, kept = res["entry_id"], kept + 1
+    except (LookupError, ValueError, projects.ReadOnly, files.TooLarge, entries.WrongSection) as e:
+        return _error(e)
+    entry = entries.get_entry(conn.user, target) or {}
+    return f"Kept {kept} photo(s) on “{escape_markdown(entry.get('title') or 'Photo')}” (`{target}`)."
+
+
+@addon.tool(is_write=True, needs=("money",))
+async def keep_receipt(conn: Connection, transaction_id: str, project: Optional[str] = None,
+                       warranty_until: Optional[str] = None, note: str = "", photo_from_chat: bool = False) -> str:
+    """Keep a receipt / warranty for a purchase: an entry with the amount, date, merchant and warranty
+    date, linked to the transaction, in `project` (else the user's "Receipts" project).
+
+    Args:
+        transaction_id: The purchase's transaction ID (from the money tools).
+        project: Optional project (ID or title) to keep it in.
+        warranty_until: Optional YYYY-MM-DD the warranty lasts until.
+        note: Optional details (model, serial, where it was bought).
+        photo_from_chat: Attach the photo the user just sent in this chat (the receipt).
+    """
+    try:
+        pid = _project_id(conn.user, project) if clean_str(project) else None
+        photo = keep.chat_images(conn.user, 1) if photo_from_chat else []
+        if photo_from_chat and not photo:
+            return "Error: no photo from the user in this conversation."
+        res = await keep.keep_receipt(conn.user, transaction_id, project_id=pid, warranty_until=warranty_until or "",
+                                      note=note, image_url=photo[0] if photo else None)
+    except (LookupError, ValueError, projects.ReadOnly, files.TooLarge) as e:
+        return _error(e)
+    return f"Kept the receipt as `{res['entry_id']}`" + (" with the photo." if res["file"] else ".")

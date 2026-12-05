@@ -17,7 +17,7 @@ from typing import Any, Dict, Optional, Tuple
 from core.db import get_db_connection
 from core.users import User
 from addons.calendar import config as calendar_config, tools as calendar_tools
-from core.addons import store
+from core.addons import registry, store
 from addons.phone import suggestions as phone_suggestions
 from addons.phone.calls.analysis import valid_date
 from addons.phone.calls.values import loads, text
@@ -129,6 +129,17 @@ async def accept_suggestion(user: User, suggestion_id: str,
         m = re.search(r"ID: (\S+?)\.?$", str(result))
         _resolve(s["id"], "accepted", f"event:{m.group(1) if m else ''}")
         return {"status": "accepted", "id": s["id"], "kind": "event", "message": result}
+
+    if s["kind"] != "task":
+        # A kind another addon proposes (``entry_update``): ``@addon.provide("suggestion_kind:<kind>")``
+        # makes the change and answers {message, result_ref, undo_id}.
+        hook = registry.provider(f"suggestion_kind:{s['kind']}", user)
+        if hook is None:
+            raise ValueError(f"None of your add-ons can act on a {s['kind']} suggestion")
+        res = await hook.func(user, payload)
+        _resolve(s["id"], "accepted", res.get("result_ref"), payload=payload)
+        return {"status": "accepted", "id": s["id"], "kind": s["kind"], "message": res.get("message") or "",
+                "result_ref": res.get("result_ref"), "undo_id": res.get("undo_id")}
 
     if s.get("source_type") == "notification":
         task_id = await create_task_record(user, payload, link=("notification", s["source_id"]))

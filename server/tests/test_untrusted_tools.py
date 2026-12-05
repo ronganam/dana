@@ -96,6 +96,7 @@ ALLOWED = {
     "create_project": "the user's project", "update_project": "the user's project",
     "create_section": "the user's section", "update_section": "the user's section",
     "list_projects": "project titles the user chose",
+    "keep_chat_images": "the user's own entry and file", "keep_receipt": "the user's own receipt entry",
     "get_weather": "the weather service's numbers",
     "get_dashboard": "the user's own layout and entity names", "set_dashboard": "a confirmation",
     "send_telegram_message": "a send; asks first",

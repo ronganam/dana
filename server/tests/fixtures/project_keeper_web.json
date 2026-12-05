@@ -1,0 +1,181 @@
+{
+ "keeper": {
+  "amounts": [
+   {
+    "at": "2026-12-05T11:02:59+00:00",
+    "call_id": "k-c2",
+    "contact": "Lake House",
+    "text": "about 38k ₪ all in",
+    "value": 38000
+   },
+   {
+    "at": "2026-12-05T11:02:59+00:00",
+    "call_id": "k-c2",
+    "contact": "Lake House",
+    "text": "200 guests",
+    "value": null
+   },
+   {
+    "at": "2026-12-05T11:02:59+00:00",
+    "call_id": "k-c1",
+    "contact": "Old Mill",
+    "text": "Price is 45,000 ₪ for 200 guests",
+    "value": 45000
+   }
+  ],
+  "budget": {
+   "budget": 100000.0,
+   "committed": 50000.0,
+   "currency": "USD",
+   "left_to_pay": 35000.0,
+   "paid": 15000.0,
+   "remaining": 85000.0
+  },
+  "calls": [
+   {
+    "amounts": [],
+    "at": "2026-12-05T11:02:59+00:00",
+    "contact": "0501234567",
+    "id": "k-c3",
+    "person_id": null,
+    "summary": "- Confirmed the date",
+    "title": "Call k-c3"
+   },
+   {
+    "amounts": [
+     "about 38k ₪ all in",
+     "200 guests"
+    ],
+    "at": "2026-12-05T11:02:59+00:00",
+    "contact": "Lake House",
+    "id": "k-c2",
+    "person_id": null,
+    "summary": "- They have Saturday free",
+    "title": "Call k-c2"
+   },
+   {
+    "amounts": [
+     "Price is 45,000 ₪ for 200 guests"
+    ],
+    "at": "2026-12-05T11:02:59+00:00",
+    "contact": "Old Mill",
+    "id": "k-c1",
+    "person_id": null,
+    "summary": "- Agreed on a tasting on Friday",
+    "title": "Call k-c1"
+   }
+  ],
+  "decisions": [
+   {
+    "decision": "chosen",
+    "entry_id": "ff5e1dcf-12ec-4ba1-960c-236eb2c10c8a",
+    "price": 50000,
+    "section_id": "85989bc4-b1c0-442f-8e92-984e224535ec",
+    "section_title": "Venues",
+    "title": "Garden Hall"
+   },
+   {
+    "decision": "rejected",
+    "entry_id": "bd953f04-099c-4617-b993-5aa0598048ac",
+    "price": 60000,
+    "section_id": "85989bc4-b1c0-442f-8e92-984e224535ec",
+    "section_title": "Venues",
+    "title": "Sea View"
+   }
+  ],
+  "payments": [
+   {
+    "amount": 15000.0,
+    "date": "2026-12-05",
+    "entry_id": null,
+    "link_id": "40df5767fc474e6e91f37ff3c999f38d",
+    "merchant": "Garden Hall",
+    "role": "payment",
+    "transaction_id": "f94896e473b24462adc2029e8e29ce3c"
+   }
+  ],
+  "people": [
+   {
+    "calls": 1,
+    "last_call_at": "2026-12-05T11:02:59+00:00",
+    "name": "0501234567",
+    "person_id": null
+   },
+   {
+    "calls": 1,
+    "last_call_at": "2026-12-05T11:02:59+00:00",
+    "name": "Lake House",
+    "person_id": null
+   },
+   {
+    "calls": 1,
+    "last_call_at": "2026-12-05T11:02:59+00:00",
+    "name": "Old Mill",
+    "person_id": null
+   }
+  ],
+  "proposals": [
+   {
+    "action_label": "Update the project",
+    "call_id": "k-c3",
+    "change": "append_note",
+    "confidence": 0.3,
+    "created_at": "2026-12-05 11:03:00",
+    "description": "From the call with 0501234567 (2026-12-05)",
+    "entry_id": "ff5e1dcf-12ec-4ba1-960c-236eb2c10c8a",
+    "entry_title": "Garden Hall",
+    "evidence": "- Confirmed the date",
+    "id": "7d5eaa57-073c-4936-99cb-038b71560f69",
+    "project_id": "24727625-9cdb-4ada-96c6-7a4398435f46",
+    "project_title": "Wedding",
+    "section_id": "85989bc4-b1c0-442f-8e92-984e224535ec",
+    "section_title": "Venues",
+    "text": "**2026-12-05 · Call k-c3**\n- Confirmed the date",
+    "title": "Garden Hall: note what was agreed"
+   },
+   {
+    "action_label": "Update the project",
+    "call_id": "k-c1",
+    "change": "set_field",
+    "confidence": 0.3,
+    "created_at": "2026-12-05 11:03:00",
+    "description": "From the call with Old Mill (2026-12-05)",
+    "entry_id": "aae95081-f0bc-4e2e-a446-0b4f8e8466a3",
+    "entry_title": "Old Mill",
+    "evidence": "Price is 45,000 ₪ for 200 guests",
+    "field": "Price",
+    "id": "c94f6d11-310c-4875-8bd5-4400a2b67f13",
+    "old": null,
+    "project_id": "24727625-9cdb-4ada-96c6-7a4398435f46",
+    "project_title": "Wedding",
+    "section_id": "85989bc4-b1c0-442f-8e92-984e224535ec",
+    "section_title": "Venues",
+    "title": "Old Mill: Price 45,000",
+    "type": "money",
+    "value": 45000
+   },
+   {
+    "action_label": "Update the project",
+    "call_id": "k-c1",
+    "change": "set_field",
+    "confidence": 0.3,
+    "created_at": "2026-12-05 11:03:00",
+    "description": "From the call with Old Mill (2026-12-05)",
+    "entry_id": "aae95081-f0bc-4e2e-a446-0b4f8e8466a3",
+    "entry_title": "Old Mill",
+    "evidence": "0529990000",
+    "field": "Phone",
+    "id": "1b7fe189-c887-4126-8124-cd9e5cc583f7",
+    "old": null,
+    "project_id": "24727625-9cdb-4ada-96c6-7a4398435f46",
+    "project_title": "Wedding",
+    "section_id": "85989bc4-b1c0-442f-8e92-984e224535ec",
+    "section_title": "Venues",
+    "title": "Old Mill: add the phone number",
+    "type": "phone",
+    "value": "0529990000"
+   }
+  ],
+  "tasks": []
+ }
+}
