@@ -22,8 +22,10 @@ addon = Addon(
         Field(BATTERY_SENSOR, "Phone battery level sensor (a dashboard's Batteries widget when it names none)",
               label="Phone's battery sensor", help="From the Home Assistant phone app; shown on dashboards.",
               placeholder="sensor.pixel_battery_level"),
-        Field(TV, "Android TV media_player entity (the androidtv / ADB one) the TV tool controls by default",
-              label="TV", help="Your Android TV's media player (the Android Debug Bridge one), if Dana should control it.",
+        Field(TV, "The TV's media_player entity: the default of tv_open / tv_volume (any brand), and of "
+              "control_android_tv when it is the Android TV's ADB one", label="TV",
+              help="Your TV's media player, used when you don't name one. Its other Home Assistant players "
+                   "(the same device) are used too.",
               placeholder="media_player.living_room_tv"),
         Field(TV_CHANNEL, "ADB command that tunes the TV to a channel, with {channel} in it (e.g. your TV "
               "provider app's deep link); unset: no channel changes", label="TV channel command",
@@ -35,8 +37,8 @@ addon = Addon(
     description="Lights, devices and the TV, and which room each one is in",
     features=("Turn lights, the AC, gates and other devices on and off",
               "Knows which devices are in which room",
-              "Controls the TV"),
-    examples=("Turn off the living room lights", "Which lights are on?", "Is the gate open?"),
+              "Opens apps, inputs and links on the TV and sets its volume"),
+    examples=("Turn off the living room lights", "Which lights are on?", "Open Netflix on the TV"),
     prompt_section=home_map.prompt_section,
     events=HOMEASSISTANT_EVENTS,
     on_change=states.poke,

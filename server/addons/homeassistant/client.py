@@ -268,6 +268,31 @@ async def fetch_registry(conn: Connection) -> Tuple[Set[str], Dict[str, Dict[str
     return exposed_ids, registry_map
 
 
+async def ws_commands(conn: Connection, commands: List[Dict[str, Any]],
+                      timeout: float = REGISTRY_TIMEOUT) -> List[Optional[Dict[str, Any]]]:
+    """Send ``commands`` (each a WebSocket command without ``id``) in one batch
+    on one connection and return each one's ``result`` in the same order (None
+    for a command Home Assistant refused).
+
+    Raises:
+        TimeoutError: Home Assistant did not answer within ``timeout``.
+        PermissionError: it refused the token.
+    """
+    if not commands:
+        return []
+    async with asyncio.timeout(timeout), websockets.connect(ws_uri(conn)) as ws:
+        await authenticate(ws, conn)
+        for msg_id, command in enumerate(commands, start=1):
+            await ws.send(json.dumps({**command, "id": msg_id}))
+        out: Dict[int, Optional[Dict[str, Any]]] = {}
+        while len(out) < len(commands):
+            resp = json.loads(await ws.recv())
+            if resp.get("type") != "result" or not isinstance(resp.get("id"), int):
+                continue
+            out[resp["id"]] = resp.get("result") if resp.get("success") else None
+    return [out.get(i) for i in range(1, len(commands) + 1)]
+
+
 # ---------------------------------------------------------------------------
 # Connection check (Addon(check=): POST /api/addons/homeassistant/test)
 # ---------------------------------------------------------------------------

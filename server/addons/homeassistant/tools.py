@@ -5,7 +5,10 @@ Tools exposed to the agent:
 1. get_ha_exposed_entities  — the voice-exposed entities with names, aliases and live
                               state in one call (optionally only those matching a word).
 2. call_ha_service          — controls a device by calling any HA service.
-3. control_android_tv       — the Android TV over ADB (apps, channels, YouTube, Netflix, keys).
+3. get_media_players        — the TVs / media players now, with their real sources and apps.
+4. tv_open                  — an app, source, link or title on a player in one call (:mod:`.players`).
+5. tv_volume                — a level, a relative change or mute in one call.
+6. control_android_tv       — the Android TV over ADB (channels, remote keys, shell commands).
 
 The agent's system prompt also carries a cached "home map" of the exposed
 entities (ids, names, aliases, no state; see home_map.get_home_map), so most commands
@@ -15,15 +18,13 @@ go straight to call_ha_service.
 import asyncio
 import logging
 import re
-import shlex
-import urllib.parse
 from typing import Any, Dict, List, Literal, Optional, Tuple, get_args
 
 from core.addons import Approval, Connection
 from core.addons.hooks import clean
 from core.text import untrusted
 from core.users import User
-from addons.homeassistant import client as ha_api, home_map
+from addons.homeassistant import client as ha_api, home_map, players as ha_players
 from addons.homeassistant.addon import addon
 from addons.homeassistant.config import TV, TV_CHANNEL, setting
 
@@ -255,32 +256,250 @@ async def call_ha_service(
 
 
 # ---------------------------------------------------------------------------
-# Tool 3 — control_android_tv
+# Tool 3 — get_media_players: what each player is doing and can do
+# ---------------------------------------------------------------------------
+
+@addon.tool(shortcut_prep=True)
+async def get_media_players(conn: Connection, player: Optional[str] = None) -> str:
+    """The TVs and media players now: state, app or source, volume, what is playing, and what each can do (its real sources and apps). Use it before guessing a source or app name, or to answer what is on.
+
+    Args:
+        player: Only this player (entity id or name); default all.
+    """
+    try:
+        found = await ha_players.load(conn)
+    except Exception as e:
+        return f"Error: Could not read the media players: {str(e).strip() or type(e).__name__}"
+    if player:
+        chosen = ha_players.pick(found, player, None)
+        if isinstance(chosen, str):
+            return chosen
+        found = ha_players.siblings(found, chosen)
+    if not found:
+        return "No media players in Home Assistant."
+    lines = []
+    for p in found:
+        head = f"{p.entity_id} | {p.name}" + (f" ({p.platform})" if p.platform else "")
+        lines.append(f"{head}: {ha_players.describe_now(p)}"
+                     + (" | playing: " + untrusted("a media player's title", p.title) if p.title else ""))
+        if not p.available:
+            continue
+        same = [s.entity_id for s in ha_players.siblings(found, p)[1:]]
+        if same:
+            lines.append("  same device as " + ", ".join(same))
+        if p.abilities():
+            lines.append("  can: " + ", ".join(p.abilities()))
+        if p.can(ha_players.SELECT_SOURCE) and p.sources:
+            lines.append("  sources: " + ", ".join(p.sources))
+        if p.apps:
+            lines.append("  apps: " + ", ".join(a.title for a in p.apps))
+    text = "\n".join(lines)
+    return text if len(text) <= MAX_LIST_CHARS else text[:MAX_LIST_CHARS] + "\n[cut: pass player to narrow]"
+
+
+# ---------------------------------------------------------------------------
+# Tool 4 — tv_open: an app, a source, a link or a title on a TV / player
+# ---------------------------------------------------------------------------
+
+# How long tv_open waits for a TV to turn on, and for what it opened to show.
+WAKE_SECONDS = 20.0
+READBACK_SECONDS = 8.0
+POLL_SECONDS = 1.0
+
+
+async def _players_for(conn: Connection, target: Optional[str]) -> "Tuple[List[ha_players.Player], str]":
+    """(the chosen player first, then its device's other players; or [] and the error)."""
+    try:
+        found = await ha_players.load(conn)
+    except Exception as e:
+        return [], f"Error: Could not read the media players: {str(e).strip() or type(e).__name__}"
+    chosen = ha_players.pick(found, target, setting(conn, TV))
+    if isinstance(chosen, str):
+        return [], chosen
+    return ha_players.siblings(found, chosen), ""
+
+
+async def _turn_on(conn: Connection, group: List[ha_players.Player]) -> List[ha_players.Player]:
+    """The group read again after turning it on, when it is off and one of them can (else as it was)."""
+    if not all(p.off for p in group):
+        return group
+    starter = next((p for p in group if p.can(ha_players.TURN_ON)), None)
+    if starter is None:
+        return group
+    await call_ha_service(conn, "media_player", "turn_on", starter.entity_id)
+    deadline = asyncio.get_running_loop().time() + WAKE_SECONDS
+    while asyncio.get_running_loop().time() < deadline:
+        await asyncio.sleep(POLL_SECONDS)
+        group = await ha_players.reload(conn, group)
+        if any(not p.off and p.available for p in group):
+            break
+    return group
+
+
+async def _read_back(conn: Connection, group: List[ha_players.Player], acted: ha_players.Player) -> str:
+    """What the group shows once something changed (at most READBACK_SECONDS), in words."""
+    before = {p.entity_id: p.now() for p in group}
+    deadline = asyncio.get_running_loop().time() + READBACK_SECONDS
+    fresh = group
+    while asyncio.get_running_loop().time() < deadline:
+        await asyncio.sleep(POLL_SECONDS)
+        fresh = await ha_players.reload(conn, group)
+        if any(p.now() != before[p.entity_id] for p in fresh):
+            break
+    changed = [p for p in fresh if p.now() != before[p.entity_id]]
+    shown = next((p for p in changed if p.entity_id == acted.entity_id), None) or (changed[0] if changed else None)
+    if shown is None:
+        now = next(p for p in fresh if p.entity_id == acted.entity_id)
+        return f"Nothing changed on the TV yet (it shows: {ha_players.describe_now(now)})."
+    return f"Now: {shown.name} — {ha_players.describe_now(shown)}."
+
+
+async def _search_and_play(conn: Connection, plan: ha_players.Plan) -> str:
+    """media_player.search_media for the plan's title, then play_media of the first playable result."""
+    try:
+        r = await ha_api.post(conn, ha_api.service_path("media_player", "search_media"), timeout=30.0,
+                              json_body={"entity_id": plan.player.entity_id, "search_query": plan.search},
+                              flag="return_response")
+        answer = (r.json().get("service_response") or {}).get(plan.player.entity_id) or {}
+    except Exception as e:
+        return f"Error: searching failed: {str(e).strip() or type(e).__name__}"
+    hit = next((x for x in answer.get("result") or [] if x.get("can_play") and x.get("media_content_id")), None)
+    if hit is None:
+        return f"Error: {plan.player.name} found nothing playable for “{plan.search}”."
+    plan.did = f"played “{hit.get('title') or plan.search}”"
+    return await call_ha_service(conn, "media_player", "play_media", plan.player.entity_id,
+                                 {"media_content_id": hit["media_content_id"],
+                                  "media_content_type": hit.get("media_content_type") or "video"})
+
+
+def _shortcut_open(user: Optional[User], args: Dict[str, Any]) -> str:
+    return f"TV: open {args.get('what') or ''}".strip() + (f" in {args['app']}" if args.get("app") else "")
+
+
+def _describe_open(user: Optional[User], a: Dict[str, Any]) -> Approval:
+    return Approval(f"TV: open “{clean(a.get('what') or '', 80)}”" + (f" in {clean(a['app'], 40)}" if a.get("app") else ""),
+                    "TV", "📺", "Go ahead?", facts=[("Player", a.get("target_player"))])
+
+
+@addon.tool(acts_outside=True, describe=_describe_open, shortcut=True, shortcut_describe=_shortcut_open)
+async def tv_open(conn: Connection, what: str, target_player: Optional[str] = None, app: Optional[str] = None) -> str:
+    """Open something on a TV or media player in one step: an app ('Netflix', 'YouTube', a package id), a source or input ('HDMI 1', 'Live TV'), a link (a title's URL on a streaming service, a YouTube link, an app deep link), or a title to find. It turns the TV on, picks the right service from what the player supports (source, app, link, search) and says what is on after. For a title the player cannot search, look up its link online and pass the URL.
+
+    Args:
+        what: The app, source, link or title, as the user said it (names from the prompt's player list).
+        target_player: The player's entity id or name; default the user's TV.
+        app: When `what` is a title to find inside an app, that app (e.g. what='Severance', app='Apple TV').
+    """
+    group, error = await _players_for(conn, target_player)
+    if error:
+        return error
+    try:
+        group = await _turn_on(conn, group)
+    except Exception as e:
+        logger.warning(f"Turning on {group[0].entity_id} failed: {e}", exc_info=True)
+    plan = ha_players.plan_open(group, what, app)
+    note = ""
+    if isinstance(plan, str) and app:
+        opened = ha_players.plan_open(group, app)  # cannot search inside it: open the app at least
+        if isinstance(opened, ha_players.Plan):
+            plan, note = opened, f" It cannot search inside {app} from here: find “{what}” there, or pass its link."
+    if isinstance(plan, str):
+        return plan
+    if plan.search:
+        res = await _search_and_play(conn, plan)
+    else:
+        res = await call_ha_service(conn, plan.domain, plan.service, plan.player.entity_id, plan.data)
+    if res.startswith("Error"):
+        return res
+    return f"Done on {plan.player.entity_id}: {plan.did}. " + await _read_back(conn, group, plan.player) + note
+
+
+# ---------------------------------------------------------------------------
+# Tool 5 — tv_volume: a level, a change, mute, in one call
+# ---------------------------------------------------------------------------
+
+MAX_STEPS = 30
+
+
+def _shortcut_volume(user: Optional[User], args: Dict[str, Any]) -> str:
+    if args.get("mute") is not None:
+        return "TV: mute" if args["mute"] else "TV: unmute"
+    if args.get("level") is not None:
+        return f"TV: volume {args['level']}%"
+    return f"TV: volume {int(args.get('change') or 0):+d}"
+
+
+def _describe_volume(user: Optional[User], a: Dict[str, Any]) -> Approval:
+    return Approval(_shortcut_volume(user, a), "TV", "📺", "Go ahead?", facts=[("Player", a.get("target_player"))])
+
+
+@addon.tool(acts_outside=True, describe=_describe_volume, shortcut=True, shortcut_describe=_shortcut_volume)
+async def tv_volume(conn: Connection, target_player: Optional[str] = None, level: Optional[int] = None,
+                    change: Optional[int] = None, mute: Optional[bool] = None) -> str:
+    """Set a TV's or player's volume at once: an exact level, a relative change (louder / quieter), or mute. Says the volume after.
+
+    Args:
+        target_player: The player's entity id or name; default the user's TV.
+        level: The volume, 0-100.
+        change: Up (+) or down (-) by this many points, e.g. +10 for "louder", -5 for "a bit quieter"; on a player that reports no level each point is one press of volume up / down (at most 30).
+        mute: True to mute, False to unmute.
+    """
+    if level is None and change is None and mute is None:
+        return "Error: pass level, change or mute."
+    group, error = await _players_for(conn, target_player)
+    if error:
+        return error
+    did = []
+    if mute is not None:
+        p = next((x for x in group if x.can(ha_players.VOLUME_MUTE)), None)
+        if p is None:
+            return f"Error: {group[0].name} cannot be muted from Home Assistant."
+        res = await call_ha_service(conn, "media_player", "volume_mute", p.entity_id, {"is_volume_muted": bool(mute)})
+        if res.startswith("Error"):
+            return res
+        did.append("muted" if mute else "unmuted")
+    if level is not None or change:
+        settable = next((x for x in group if x.can(ha_players.VOLUME_SET) and (x.volume is not None or level is not None)),
+                        None)
+        stepper = next((x for x in group if x.can(ha_players.VOLUME_STEP)), None)
+        if settable is not None:
+            target = level if level is not None else round((settable.volume or 0) * 100) + int(change or 0)
+            target = max(0, min(100, int(target)))
+            res = await call_ha_service(conn, "media_player", "volume_set", settable.entity_id,
+                                        {"volume_level": round(target / 100, 2)})
+            if res.startswith("Error"):
+                return res
+            did.append(f"volume set to {target}%")
+        elif stepper is not None and change:
+            presses = min(abs(int(change)), MAX_STEPS)
+            service = "volume_up" if change > 0 else "volume_down"
+            for _ in range(presses):
+                res = await call_ha_service(conn, "media_player", service, stepper.entity_id)
+                if res.startswith("Error"):
+                    return res
+            did.append(f"volume {'up' if change > 0 else 'down'} {presses} step{'s' if presses != 1 else ''}")
+        else:
+            return (f"Error: {group[0].name} cannot " + ("set an exact level" if level is not None else "change volume")
+                    + " from Home Assistant" + (" (try change, it steps the volume)" if stepper and level is not None
+                                                else "") + ".")
+    fresh = await ha_players.reload(conn, group)
+    shown = next((p for p in fresh if p.volume is not None), fresh[0])
+    return f"Done: {', '.join(did)} on {shown.entity_id}. Now: {ha_players.describe_now(shown)}."
+
+
+# ---------------------------------------------------------------------------
+# Tool 6 — control_android_tv: ADB (channels, remote keys, shell commands)
 # ---------------------------------------------------------------------------
 
 NOT_READY = ("off", "standby", "unavailable", "unknown")
-TvAction = Literal["launch_app", "watch_channel", "play_youtube", "play_netflix", "send_key", "run_command"]
+TvAction = Literal["watch_channel", "send_key", "run_command"]
 TV_ACTIONS = get_args(TvAction)
-YOUTUBE_ACTIVITY = "com.google.android.youtube.tv/com.google.android.apps.youtube.tv.activity.ShellActivity"
 
 
 def _tv_entities(entity_id: str) -> Tuple[str, str]:
     """(the ADB media_player, the base name) of a TV entity (``media_player.x`` or ``media_player.x_adb``)."""
     base = entity_id.split(".")[-1].removesuffix("_adb")
     return f"media_player.{base}_adb", base
-
-
-async def _is_app_active(conn: Connection, app_id: str, entity_id: str) -> bool:
-    """Whether ``app_id`` is the app in front on the TV (any of its media_player / remote entities says so)."""
-    _, base = _tv_entities(entity_id)
-    names = (f"media_player.{base}_adb", f"media_player.{base}", f"remote.{base}", f"remote.{base}_adb")
-    want = app_id.strip().lower()
-    for s in await asyncio.gather(*(ha_api.fetch_state(conn, n) for n in names)):
-        attrs = (s or {}).get("attributes") or {}
-        if any(str(attrs.get(k) or "").strip().lower() == want
-               for k in ("app_id", "app_name", "source", "current_activity")):
-            return True
-    return False
 
 
 async def _wake_tv(conn: Connection, entity_id: str, timeout: float = 30.0) -> None:
@@ -300,47 +519,19 @@ async def _wake_tv(conn: Connection, entity_id: str, timeout: float = 30.0) -> N
     logger.warning(f"[HA] the TV's ADB entity {adb} was not ready after {timeout:.0f}s")
 
 
-def _tv_command(action: str, channel_command: Optional[str], channel: Optional[str], app_id: Optional[str],
-                query: Optional[str], video_id: Optional[str], title_id: Optional[str],
+def _tv_command(action: str, channel_command: Optional[str], channel: Optional[str],
                 command: Optional[str]) -> Tuple[Optional[str], str]:
     """(the ADB command, what it does) for an action, or (None, an error) when an argument is missing or wrong."""
     if action == "watch_channel":
         if not channel_command:
             return None, ("Error: no channel command is set up (the Home Assistant addon's TV channel command "
-                          "setting); use launch_app or send_key instead.")
+                          "setting); use tv_open or send_key instead.")
         if not channel or not re.fullmatch(r"\d{1,5}", str(channel).strip()):
             return None, "Error: 'channel' must be a channel number for action 'watch_channel'."
         return channel_command.replace("{channel}", str(channel).strip()), f"tuned to channel {str(channel).strip()}"
-    if action == "play_youtube":
-        if video_id:
-            match = re.search(r"(?:v=|/|^)([A-Za-z0-9_-]{11})(?:[?&#]|$)", video_id.strip())
-            if not match:
-                return None, "Error: 'video_id' must be an 11-character YouTube video id or a YouTube URL."
-            return (f'am start -a android.intent.action.VIEW -d "https://www.youtube.com/watch?v={match.group(1)}" '
-                    f"-n {YOUTUBE_ACTIVITY}"), f"started YouTube video {match.group(1)}"
-        if query:
-            return (f"am start -a android.intent.action.SEARCH -e query {shlex.quote(query)} -n {YOUTUBE_ACTIVITY}",
-                    f"searched YouTube for '{query}'")
-        return None, "Error: Either 'video_id' or 'query' is required for action 'play_youtube'."
-    if action == "play_netflix":
-        if title_id:
-            tid = str(title_id).rstrip("/").split("/")[-1]
-            if not tid.isdigit():
-                return None, "Error: 'title_id' must be a numeric Netflix title id (or its URL)."
-            return (f"am start -n com.netflix.ninja/.MainActivity -a android.intent.action.VIEW "
-                    f"-d netflix://title/{tid} -f 0x10000020"), f"started Netflix title {tid}"
-        if query:
-            target = shlex.quote(f"netflix://search?q={urllib.parse.quote(query)}")
-            return (f"am start -a android.intent.action.VIEW -d {target} -n com.netflix.ninja/.MainActivity",
-                    f"searched Netflix for '{query}'")
-        return None, "Error: Either 'title_id' or 'query' is required for action 'play_netflix'."
-    if action in ("send_key", "run_command"):
-        if not command:
-            return None, f"Error: 'command' is required for action '{action}'."
-        return command, f"sent key {command}" if action == "send_key" else "ran the command"
-    if not app_id:
-        return None, "Error: 'app_id' is required for action 'launch_app'."
-    return "", ""
+    if not command:
+        return None, f"Error: 'command' is required for action '{action}'."
+    return command, f"sent key {command}" if action == "send_key" else "ran the command"
 
 
 def _shortcut_tv_allowed(args: Dict[str, Any]) -> bool:
@@ -349,14 +540,12 @@ def _shortcut_tv_allowed(args: Dict[str, Any]) -> bool:
 
 def _shortcut_tv_describe(user: Optional[User], args: Dict[str, Any]) -> str:
     action = str(args.get("action") or "").replace("_", " ")
-    detail = next((str(args[k]) for k in ("app_id", "channel", "query", "video_id", "title_id", "command")
-                   if args.get(k)), "")
+    detail = next((str(args[k]) for k in ("channel", "command") if args.get(k)), "")
     return f"TV: {action} {detail}".strip()
 
 
 def _describe_tv(user: Optional[User], a: Dict[str, Any]) -> Approval:
-    detail = a.get("app_id") or a.get("channel") or a.get("query") or a.get("video_id") \
-        or a.get("title_id") or a.get("command") or ""
+    detail = a.get("channel") or a.get("command") or ""
     return Approval(f"TV: {str(a.get('action') or 'command').replace('_', ' ')}"
                     + (f" “{clean(detail, 80)}”" if detail else ""), "TV", "📺", "Go ahead?",
                     facts=[("Device", a.get("entity_id"))])
@@ -368,51 +557,31 @@ async def control_android_tv(
     conn: Connection,
     action: TvAction,
     entity_id: Optional[str] = None,
-    app_id: Optional[str] = None,
     channel: Optional[str] = None,
-    query: Optional[str] = None,
-    video_id: Optional[str] = None,
-    title_id: Optional[str] = None,
     command: Optional[str] = None,
 ) -> str:
-    """Control the Android / Google TV over ADB: launch an app, tune a channel, play or search YouTube / Netflix, press a remote key, or run an ADB shell command and get its output. Turns the TV on first. For volume, play and pause use call_ha_service (media_player).
+    """Android / Google TV over ADB: tune a channel, press a remote key, or run an ADB shell command and get its output. Turns the TV on first. Apps, sources and links: tv_open; volume: tv_volume.
 
     Args:
-        action: launch_app (app_id), watch_channel (channel; needs the user's tv_channel_command setting), play_youtube (video_id or query), play_netflix (title_id or query), send_key (command), run_command (command).
-        entity_id: The TV's media_player entity; default the user's TV (tv_entity setting).
-        app_id: Package to launch, e.g. 'com.netflix.ninja', 'com.google.android.youtube.tv'.
+        action: watch_channel (channel; needs the user's tv_channel_command setting), send_key (command), run_command (command).
+        entity_id: The TV's ADB media_player entity; default the user's TV (tv_entity setting).
         channel: Channel number.
-        query: What to search for on YouTube or Netflix.
-        video_id: YouTube video id or URL.
-        title_id: Netflix title id (numeric) or its URL.
-        command: A key for send_key ('HOME', 'BACK', 'UP', 'ENTER', 'VOLUME_UP'), or an ADB shell command for run_command ('dumpsys battery').
+        command: A key for send_key ('HOME', 'BACK', 'UP', 'ENTER'), or an ADB shell command for run_command ('dumpsys battery').
     """
     action = (action or "").strip().lower()
     if action not in TV_ACTIONS:
-        return f"Error: Unknown action '{action}'. Use one of: {', '.join(TV_ACTIONS)}."
+        return f"Error: Unknown action '{action}'. Use one of: {', '.join(TV_ACTIONS)} (apps and links: tv_open)."
     entity_id = entity_id or setting(conn, TV)
     if not entity_id:
         return ("Error: no TV given and none set up: pass entity_id (a media_player entity) or set "
                 "the TV entity in the Home Assistant addon's settings.")
-    adb_cmd, did = _tv_command(action, setting(conn, TV_CHANNEL), channel, app_id, query, video_id, title_id, command)
+    adb_cmd, did = _tv_command(action, setting(conn, TV_CHANNEL), channel, command)
     if adb_cmd is None:
         return did
     try:
         await _wake_tv(conn, entity_id)
     except Exception as e:
         logger.warning(f"Error waking the TV: {e}", exc_info=True)
-
-    if action == "launch_app":
-        if await _is_app_active(conn, app_id, entity_id):
-            return f"App '{app_id}' is already active on '{entity_id}'."
-        res = await call_ha_service(conn, "media_player", "select_source", entity_id, {"source": app_id})
-        if res.startswith("Error"):
-            return res
-        for _ in range(8):  # up to ~12 s for the app to come to the front
-            await asyncio.sleep(1.5)
-            if await _is_app_active(conn, app_id, entity_id):
-                return f"Launched '{app_id}' on '{entity_id}' (it is in front now)."
-        return f"Sent the launch of '{app_id}' to '{entity_id}' (not seen in front yet)."
 
     res = await call_ha_service(conn, "androidtv", "adb_command", entity_id, {"command": adb_cmd})
     if res.startswith("Error"):

@@ -13,7 +13,7 @@ DEFAULT_HOST = "http://homeassistant.local:8123"
 
 # Setting names (docs/access.md, "Addons").
 BATTERY_SENSOR = "phone_battery_sensor"  # phone battery sensor: the Batteries widget's default
-TV = "tv_entity"                         # Android TV media_player: control_android_tv's default
+TV = "tv_entity"                         # the TV's media_player: tv_open / tv_volume / control_android_tv's default
 TV_CHANNEL = "tv_channel_command"        # ADB command with {channel}: control_android_tv's watch_channel
 
 

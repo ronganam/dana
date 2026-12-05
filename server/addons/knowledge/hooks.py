@@ -1,17 +1,18 @@
 """The knowledge addon's composer hooks (docs/knowledge.md): global search over projects and
 entries; the project keeper's proposals from a call (``call_suggestions``) and accepting them
-(``suggestion_kind:entry_update``), both read by the phone addon's suggestions; and the
+(``suggestion_kind:entry_update``), both read by the phone addon's suggestions; the
 ``money_evidence`` provider (an entry's field naming a charge's amount, such as an option's price:
-docs/money.md, "Explaining a charge")."""
+docs/money.md, "Explaining a charge"); the files on entries other addons send
+(``@addon.provide("file")``) and notes other addons add to a project (``@addon.provide("project_note")``)."""
 
 import datetime
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from core.addons import Hit, helpers
 from core.db import get_db_connection
 from core.text import mentions_amount
 from core.users import User
-from addons.knowledge import entries, keeper, projects, values
+from addons.knowledge import entries, files, keeper, projects, values
 from addons.knowledge.addon import addon
 
 # An option's price is quoted well before it is paid: entries changed this long before the window count.
@@ -66,3 +67,28 @@ def money_evidence(user: User, amount: float, start: datetime.datetime, end: dat
         out.append({"source": "entry", "title": f"“{r['title']}”{where_}", "detail": detail,
                     "at": str(r["updated_at"] or "").replace(" ", "T"), "ref": {"type": "entry", "id": r["id"]}})
     return out
+
+
+@addon.provide("file")
+def entry_file(user: User, ref: str) -> Optional[Dict[str, Any]]:
+    """The file ``file:<file id>`` (or a bare file id) on an entry ``user`` can see, as
+    ``{name, mime, path}``; None for anything else."""
+    file_id = ref.strip().removeprefix("file:").strip()
+    entry_id = files.entry_of(file_id) if file_id else None
+    row = files.file_row(user, entry_id, file_id) if entry_id else None
+    path = files.file_path(user, entry_id, file_id) if row else None
+    if row is None or path is None:
+        return None
+    return {"name": row["name"], "mime": row["mime"], "path": str(path)}
+
+
+@addon.provide("project_note")
+async def project_note(user: User, title: str, body: str = "", project_id: Optional[str] = None) -> Dict[str, Any]:
+    """A note ``title`` (``body``) in the project ``project_id`` when ``user`` can see it, else in a new
+    project of theirs named ``title`` (the tasks addon's weekly review turns a task into one).
+    Returns ``{project_id, project, entry_id}``."""
+    project = projects.get_project(user, project_id) if project_id else None
+    if project is None:
+        project = projects.get_project(user, projects.create_project(user, title))
+    entry_id = await entries.create_entry(user, project["id"], kind="note", title=title, body=body)
+    return {"project_id": project["id"], "project": project["title"], "entry_id": entry_id}

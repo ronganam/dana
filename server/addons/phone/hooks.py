@@ -30,7 +30,8 @@
   Assistant) of ``wake``, ``screen``, ``car``, ``location`` and ``sleep``,
   and the ``screen_sessions`` provider (addons/phone/signals.py);
 - ``core.zones.changed``: the ``zones_changed`` event to the user's phone,
-  when one is registered for push (it registers its geofences again).
+  when one is registered for push (it registers its geofences again);
+- the ``file`` provider: a call recording (``call:<id>``) for a send-file tool.
 """
 
 import asyncio
@@ -50,7 +51,7 @@ from addons.phone import (agent_sessions, loops, loops_hooks as _loops_hooks, no
                           push, signals as phone_signals, suggestions as phone_suggestions)
 from addons.phone.addon import addon
 from addons.phone.calls import (actions as suggestion_actions, chat as phone_chat,
-                                processing as calls_processing, retention as calls_retention)
+                                processing as calls_processing, retention as calls_retention, store as calls_store)
 from addons.phone.config import TOKEN_FETCH, mark_key
 from addons.phone.notifications import (digest, escalation, format as notif_format, judges,
                                         processing as notification_processing, retention as notification_retention,
@@ -589,3 +590,20 @@ def check_calls(user: User, now: datetime.datetime) -> Check:
                      title=f"No call recording uploaded for {helpers.span(quiet)}",
                      why="The phone may have stopped uploading recordings.")
     return Check(True, f"last upload {_ago_or_never(last, now)}", last)
+
+
+# --- Files other addons send (send_whatsapp_file: docs/whatsapp.md) ------------------------
+
+@addon.provide("file")
+def call_recording(user: User, ref: str) -> Optional[Dict[str, Any]]:
+    """``user``'s call recording ``call:<id>`` (or a bare call id) as ``{name, mime, path}``; None
+    for anything else, someone else's call or a recording no longer kept."""
+    call_id = ref.strip().removeprefix("call:").strip()
+    row = calls_store.get_row(user, call_id) if call_id else None
+    if row is None or not calls_store.audio_available(row):
+        return None
+    ext = os.path.splitext(row["filename"])[1] or ".m4a"
+    stamp = str(row["call_timestamp"] or "")[:16].replace("T", " ").replace(":", ".")
+    who = str(row["caller"] if row["direction"] != "outgoing" else row["receiver"] or "").strip()
+    name = " ".join(x for x in ("Call", who, stamp) if x and x not in ("Unknown", "Me")) + ext
+    return {"name": name, "mime": str(row["mime_type"] or "audio/mp4"), "path": calls_store.audio_path(row)}

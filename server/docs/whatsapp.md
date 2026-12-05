@@ -19,7 +19,7 @@ old env names.
 | `contacts.py` | the user's saved contacts (table `whatsapp_contacts`): `resolve_rows` / `search_rows` (nicknames whose value is a chat id), `preferred(user, name)` (category `preferred`), `known_people(user)` (contact rows for the call-analysis prompt; empty without the addon) |
 | `accounts.py` | the account of each connection (one connection per account), the routing of inbound events (below), `blocked(conn)` |
 | `events.py` | inbound events: `handle_webhook(data)` → `process_event(conn, data)` |
-| `messages.py` | one message as a line of a read tool's result (below), the messages query, `recent(conn, chat_id, limit)` (a chat's last messages as plain rows, nothing downloaded: the phone addon's suggestion context) |
+| `messages.py` | one message as a line of a read tool's result (below), the messages query, `history(conn, chat_id, limit=, after=, before=, query=)` (paged reading, below), `recent(conn, chat_id, limit)` (a chat's last messages as plain rows, nothing downloaded: the phone addon's suggestion context) |
 | `tools.py`, `latest.py` | the tools (`get_latest_messages` in `latest.py`, registered last so the order is unchanged) |
 
 Everything a tool, an event or a cache touches comes from the user's
@@ -40,7 +40,23 @@ described, and a caption is kept after it: a voice note transcribed, any
 other file as `[File: <name> (<mimetype>)]` (`Image` / `Video` / `Audio` for
 those). WAHA is asked to download only `audio/` (`downloadMediaMimetypes`);
 other files come with their name and type and no download, and
-`read_whatsapp_file` reads one when it matters. The read tools (and
+`read_whatsapp_file` reads one when it matters.
+
+`read_chat_messages(chat_id, limit=20, after?, before?, query?)` returns at
+most 200 messages (the newest that fit, shown oldest first). `after` /
+`before` are `YYYY-MM-DD` (a day's start) or `YYYY-MM-DD HH:MM` in the
+server's zone, `after` inclusive and `before` exclusive (one day: after=it,
+before=the next). `messages.history` asks WAHA for pages of 100 newest first
+(`limit`, `offset`, `sortBy=timestamp`, `sortOrder=desc`,
+`filter.timestamp.gte` / `lte`) and applies the range again itself, for an
+engine that ignores the filters; it stops at a short page or once a page
+goes past `after`. WAHA has no text search, so `query` pages through at
+most 2,000 messages of the range without downloading media and keeps those
+whose text, caption, file name or already-known voice-note transcript
+contains it (any case). When older messages remain, the result ends with
+`call again with before='<oldest time shown>'`, which reads the next older
+page without overlap. A date that is not one is refused before WAHA is
+asked. The read tools (and
 `find_last_chats`, which shows last messages, and `read_whatsapp_file` /
 `save_whatsapp_file`, which carry the file's text and name) are
 `untrusted_result`: their text is written by other people, so the model
@@ -56,7 +72,22 @@ text), so nothing passes through Dana and no URL is needed. An id without
 `_` and `@` is refused before any request (by every tool taking a message id); WAHA's 422 (not in its store) is
 reported as "no message with id". The approval card shows the recipient,
 `what` (the model's few words) and the source chat read from the id (not for
-a `@lid` chat). `send_whatsapp_file` stays for files at a public URL.
+a `@lid` chat).
+
+**Sending a file Dana holds.** `send_whatsapp_file(chat_id, file, caption?,
+filename?, mimetype?)` (`confirm`) sends a file Dana keeps for the user by
+reference, or a public http(s) URL as a URL (its type guessed from the
+name). A reference is answered by any addon's `@addon.provide("file")`
+(`f(user, ref) -> {name, mime, path | data} | None`, None for refs it does
+not know or files the user cannot see): the phone addon answers
+`call:<call id>` (a call recording still kept), the knowledge addon
+`file:<file id>` (a file on an entry they can see), essentials
+`image:<name>` or an `/api/images/` link (an image sent in chat,
+`core/images.py`); an installed addon can answer its own. The bytes go to
+WAHA's `/api/sendFile` as base64 `file.data` with the name and type (at most
+64 MB). The approval card names the file and its size (read from the plain
+providers, nothing is downloaded for it); another user's file answers like
+a missing one.
 
 **Reading a file.** `read_whatsapp_file(chat_id, message_id)` downloads that
 message's media through WAHA (`downloadMedia=true`) and returns its text
