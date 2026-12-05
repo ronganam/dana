@@ -44,7 +44,7 @@ data class RowActions(
 )
 
 /** The icon of a row's leading tile when it is not an app's own (see [NowModel.visual]). */
-enum class NowGlyph { APPROVAL, ALERT, CALL, EVENT, REMINDER, CHECK, REVIEW, NOTIFICATION, SUGGESTION, MONEY }
+enum class NowGlyph { APPROVAL, ALERT, CALL, EVENT, REMINDER, CHECK, REVIEW, NOTIFICATION, SUGGESTION, MONEY, PERSON, LOOPS }
 
 /**
  * What a row's leading tile shows: an app's real icon ([App]; [pkg] is null
@@ -109,6 +109,8 @@ object NowModel {
             "review" -> NowVisual.Glyph(NowGlyph.REVIEW)
             "notification" -> NowVisual.Glyph(NowGlyph.NOTIFICATION)
             "money" -> NowVisual.Glyph(NowGlyph.MONEY)
+            "person_proposal" -> NowVisual.Glyph(NowGlyph.PERSON)
+            "loops" -> NowVisual.Glyph(NowGlyph.LOOPS)
             else -> when {
                 ref?.type == "call" -> NowVisual.Glyph(NowGlyph.CALL)
                 ref?.type == "notification" ->
@@ -135,7 +137,7 @@ object NowModel {
         return parts[0].takeIf { it.isNotEmpty() && it.lowercase() !in NON_APP_SOURCES }
     }
 
-    private val NON_APP_SOURCES = setOf("call", "reminder", "check", "review", "approval", "dana", "money")
+    private val NON_APP_SOURCES = setOf("call", "reminder", "check", "review", "approval", "dana", "money", "people", "open loops")
 
     /** The secondary that removes the card (dismiss / skip / ignore); an alert's "Got it" primary counts too. */
     fun dismissAction(item: NowItem): NowAction? =
@@ -168,6 +170,8 @@ object NowModel {
         "suggestion" -> if (refType == "call") Hue.SAGE else Hue.PLUM
         "reminder" -> Hue.AMBER
         "money" -> if (refType == "transaction") Hue.ROSE else Hue.SAGE
+        "person_proposal" -> Hue.PLUM
+        "loops" -> Hue.EMBER
         "check" -> Hue.ROSE
         "review" -> Hue.SKY
         else -> Hue.SKY
@@ -262,6 +266,52 @@ object NowModel {
         val rest = visible.filterIndexed { j, _ -> j != i }
         return rest.getOrNull(i) ?: rest.lastOrNull()
     }
+
+    /** "Fewer like this" is offered on every kind but an approval (the server refuses that one). */
+    fun canFewer(item: NowItem): Boolean = item.kind != "approval"
+
+    /** The Loops section's client `open` ("All loops") leads to the Loops screen. */
+    fun opensLoops(item: NowItem): Boolean = item.kind == "loops" || item.ref?.type == "loops"
+
+    /**
+     * A hidden card's muted line: its source and why it is away — "Until
+     * 21:00" (today), "Until Sat 09:00", "Dismissed", "Ignored", or "Hidden"
+     * (for good). [now] is the phone's local time.
+     */
+    fun hiddenLine(card: io.github.ronganam.dana.data.models.HiddenCard, now: java.time.LocalDateTime): String {
+        val until = card.until?.let(::localTime)
+        val why = when {
+            until != null && until.isAfter(now) -> "Until " + whenPhrase(until, now)
+            card.reason == "dismiss" -> "Dismissed"
+            card.reason == "ignore" -> "Ignored"
+            card.reason == "fewer" -> "Fewer like this"
+            else -> "Hidden"
+        }
+        return metaLine(card.source, why)
+    }
+
+    /** A kind seen fewer of: "One at a time since Fri 18:05" (or just "One at a time"). */
+    fun fewerLine(kind: io.github.ronganam.dana.data.models.FewerKind, now: java.time.LocalDateTime): String {
+        val since = kind.since?.let(::localTime) ?: return "One at a time"
+        return "One at a time since " + whenPhrase(since, now)
+    }
+
+    /** "21:00" today, "Tomorrow 09:00", else "Sat 09:00" within a week, else "12 Dec". */
+    private fun whenPhrase(t: java.time.LocalDateTime, now: java.time.LocalDateTime): String {
+        val hm = t.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+        val days = java.time.temporal.ChronoUnit.DAYS.between(now.toLocalDate(), t.toLocalDate())
+        return when {
+            days == 0L -> hm
+            days == 1L -> "tomorrow $hm"
+            days in -6L..6L -> t.format(java.time.format.DateTimeFormatter.ofPattern("EEE", java.util.Locale.ENGLISH)) + " " + hm
+            else -> t.format(java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.ENGLISH))
+        }
+    }
+
+    /** A server time (local ISO, with or without its offset) as a wall-clock time. */
+    private fun localTime(iso: String): java.time.LocalDateTime? =
+        runCatching { java.time.OffsetDateTime.parse(iso).toLocalDateTime() }.getOrNull()
+            ?: runCatching { java.time.LocalDateTime.parse(iso) }.getOrNull()
 
     /** A notification item's reply button (the first that takes text), from what the server knows. */
     fun replyButton(item: NowItem): String? = item.notification?.actions?.firstOrNull { it.reply }?.title

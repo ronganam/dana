@@ -69,7 +69,7 @@ import coil.compose.AsyncImage
 
 /**
  * The conversation's docked ask bar (it comes with the open thread, and sits
- * under the conversation pane unfolded): "+" (an image) in a tonal field,
+ * under the conversation pane unfolded): "+" (Take a photo / Choose a photo) in a tonal field,
  * then the talk button. Empty, the button is "Hold to talk" (hold and let go
  * to send what you said; a tap listens until you stop, or Dana hears the end);
  * with text it sends; while Dana answers it stops her. Beside the narrow
@@ -94,6 +94,7 @@ fun AskBar(viewModel: MainViewModel, modifier: Modifier = Modifier) {
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) viewModel.chatController.setPendingImage(uri)
     }
+    val takePhoto = io.github.ronganam.dana.ui.components.rememberTakePhoto { viewModel.chatController.setPendingImage(it) }
 
     fun send() {
         val text = draft.text.trim()
@@ -156,12 +157,11 @@ fun AskBar(viewModel: MainViewModel, modifier: Modifier = Modifier) {
                             .padding(start = 4.dp, end = 16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(
-                            onClick = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                            modifier = Modifier.size(48.dp)
-                        ) {
-                            Icon(Icons.Filled.Add, contentDescription = "Attach an image", tint = c.inkSoft)
-                        }
+                        io.github.ronganam.dana.ui.components.PhotoButton(
+                            onTakePhoto = takePhoto,
+                            onChoosePhoto = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                            tint = c.inkSoft
+                        )
                         Box(Modifier.weight(1f).padding(vertical = 14.dp), contentAlignment = Alignment.CenterStart) {
                             if (draft.text.isEmpty()) {
                                 if (listening) Row(verticalAlignment = Alignment.CenterVertically) {
@@ -268,7 +268,7 @@ private fun TalkButton(
 }
 
 /** How long a press must last to count as a hold (let go = stop listening). */
-private const val HOLD_MS = 500L
+internal const val HOLD_MS = 500L
 
 /**
  * Push-to-talk, the ask bar's and the header's: ends a call or a recording

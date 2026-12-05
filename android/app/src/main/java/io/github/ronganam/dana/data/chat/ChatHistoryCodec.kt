@@ -62,7 +62,13 @@ object ChatHistoryCodec {
         val screen: JsonElement? = null,
         /** What the power-button sheet sent with the message (server). */
         @SerialName("device_screen") val deviceScreen: JsonObject? = null,
-        val toolCall: StoredToolCall? = null
+        val toolCall: StoredToolCall? = null,
+        /** The thread's own number for a stored message (`run_anyway` names it). */
+        val seq: Int? = null,
+        val input: OptString = null,
+        val surface: OptString = null,
+        /** Spoken words the server judged not meant for Dana (no run). */
+        val ignored: Boolean = false
     ) {
         fun toModel(): ChatMessage {
             val at = ts?.let { (it * 1000).toLong() }?.takeIf { it > 0 }
@@ -93,7 +99,11 @@ object ChatHistoryCodec {
                 timestamp = at,
                 device = device.orEmpty(),
                 shortcut = shortcut,
-                screen = screenLabel()
+                screen = screenLabel(),
+                seq = seq,
+                input = input.orEmpty(),
+                surface = surface.orEmpty(),
+                ignored = ignored
             )
         }
 
@@ -118,6 +128,10 @@ object ChatHistoryCodec {
         device = msg.device.ifEmpty { null },
         shortcut = msg.shortcut,
         screen = msg.screen.takeIf { it.isNotEmpty() }?.let(::JsonPrimitive),
+        seq = msg.seq,
+        input = msg.input.ifEmpty { null },
+        surface = msg.surface.ifEmpty { null },
+        ignored = msg.ignored,
         toolCall = msg.toolCall?.let { tc ->
             StoredToolCall(
                 tc.toolName, tc.toolSummary, tc.parameters, tc.response, tc.timestamp, tc.requiresApproval,
