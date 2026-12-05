@@ -564,15 +564,17 @@ check("investments: percentages, units and unit prices",
       && C.quantityText(120) === "120" && C.quantityText(15.5) === "15.5" && C.quantityText(1234.25) === "1,234.25" && C.quantityText(null) === ""
       && C.unitPrice(250, "ILS") === "₪250.00" && C.unitPrice(150, "USD") === "$150.00" && C.unitPrice(0.5, "ILS") === "₪0.50"
       && C.unitPrice(0.12345, "NIS") === "₪0.1235" && C.unitPrice(12.5, "CHF") === "CHF\u00a012.50" && C.unitPrice(null, "ILS") === "");
+const PDAY = pf.history[pf.history.length - 1].date;
+const PFROM = C.shortDate(pf.history[0].date, PDAY);
 const vg = C.valueGeometry(pf.history, { width: 600, height: 220 });
 check("investments: the value chart — one point a day, ticks around the range (not from zero), the change since the first day",
       vg && vg.points.length === pf.history.length && vg.points[0].x === vg.L && vg.points[vg.points.length - 1].x === vg.W - vg.R
       && vg.lo > 0 && vg.lo <= Math.min(...pf.history.map((h) => h.value)) && vg.hi >= Math.max(...pf.history.map((h) => h.value))
       && vg.points.every((p) => p.y >= vg.T && p.y <= vg.H - vg.B) && vg.line.startsWith("M") && vg.area.endsWith("Z")
       && vg.change.value === pf.history[pf.history.length - 1].value - pf.history[0].value
-      && C.valueChangeText(vg, "2026-11-18") === "Up ₪2,000 (+5.33%) since 9 Oct", JSON.stringify(vg && vg.change));
+      && C.valueChangeText(vg, PDAY) === `Up ₪2,000 (+5.33%) since ${PFROM}`, JSON.stringify(vg && vg.change));
 check("investments: the range keeps the last days only; one point draws no area; nothing → null",
-      C.valueGeometry(pf.history, { days: 7 }).points.every((p) => p.date >= "2026-11-11")
+      C.valueGeometry(pf.history, { days: 7 }).points.every((p) => p.date >= pf.history[Math.max(0, pf.history.length - 8)].date)
       && C.valueGeometry([{ date: "2026-11-18", value: 100 }]).area === "" && C.valueChangeText(C.valueGeometry([{ date: "2026-11-18", value: 100 }]), "2026-11-18") === ""
       && C.valueGeometry([]) === null && C.valueGeometry(null) === null
       && C.valueChangeText(C.valueGeometry([{ date: "2026-11-01", value: 500 }, { date: "2026-11-18", value: 400 }]), "2026-11-18") === `Down ₪1 (${C.MINUS}20%) since 1 Nov`);
@@ -580,7 +582,7 @@ const fg = C.valueGeometry(pf.history, { width: 600, flows: pf.flows });
 check("investments: money put in is marked on the line and left out of the change",
       pf.flows.length === 1 && fg.marks.length === 1 && fg.marks[0].date === pf.flows[0].date && fg.marks[0].flow === pf.flows[0].amount
       && fg.change.moved === pf.flows[0].amount
-      && C.valueChangeText(fg, "2026-11-18") === "Down ₪18,000 since 9 Oct, besides ₪20,000 put in", C.valueChangeText(fg, "2026-11-18"));
+      && C.valueChangeText(fg, PDAY) === `Down ₪18,000 since ${PFROM}, besides ₪20,000 put in`, C.valueChangeText(fg, PDAY));
 check("investments: a flow on a day without a value lands on the next one; outside the range or on its first day it is not counted",
       (() => {
         const h = [{ date: "2026-11-01", value: 1000 }, { date: "2026-11-03", value: 1600 }, { date: "2026-11-04", value: 1500 }];
