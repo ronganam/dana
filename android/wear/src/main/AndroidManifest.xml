@@ -12,10 +12,13 @@
 
     <uses-feature android:name="android.hardware.type.watch" />
 
-    <!-- The Shopping screen's Add asks the watch's speech input (only shown when there is one). -->
+    <!-- The Shopping screen's Add asks the watch's speech input; ReplySpeaker binds the system TTS engine. -->
     <queries>
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
     </queries>
 
@@ -269,6 +272,14 @@
             android:taskAffinity="io.github.ronganam.dana.suggestion_action"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <!-- Live activities and Waiting on you (launched from the Ongoing Activity, Waiting tile, complication and side menu) -->
+        <activity
+            android:name=".live.LiveActivity"
+            android:exported="true"
+            android:label="@string/label_waiting"
+            android:taskAffinity="io.github.ronganam.dana.live"
+            android:theme="@android:style/Theme.DeviceDefault" />
+
         <service
             android:name=".tiles.TodayTileService"
             android:exported="true"
@@ -315,6 +326,18 @@
             android:name=".complications.ShoppingComplicationService"
             android:exported="true"
             android:label="@string/label_shopping_list"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data android:name="android.support.wearable.complications.SUPPORTED_TYPES" android:value="SHORT_TEXT" />
+            <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="0" />
+        </service>
+
+        <service
+            android:name=".complications.WaitingComplicationService"
+            android:exported="true"
+            android:label="@string/label_waiting"
             android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
             <intent-filter>
                 <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />

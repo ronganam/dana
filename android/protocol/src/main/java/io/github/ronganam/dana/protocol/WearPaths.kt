@@ -36,6 +36,10 @@ object WearPaths {
     const val SUGGESTION_ACTION = "/suggestion_action"
     /** Tick / untick / add on the shopping list (JSON: action, id | text, list_id, ref). */
     const val SHOPPING_ACTION = "/shopping_action"
+    /** Answer a live activity or an approval from the watch ([WatchAnswer]; answered with [WatchAnswerReply]). */
+    const val WAITING_ACTION = "/waiting_action"
+    /** Ask the phone for what is live and waiting now (no payload): it answers with a fresh [SNAPSHOT]. */
+    const val GET_WAITING = "/get_waiting"
     /** A pairing code of kind `watch` for the watch to redeem itself ([WearPairRequest]; answered with [WearPairOffer]). */
     const val PAIR_WATCH = "/pair_watch"
 

@@ -11,9 +11,13 @@ import kotlinx.serialization.builtins.ListSerializer
  * folds it into these small frames (data-layer messages cap at 4 KB).
  */
 
-/** [WearPaths.SEND_MESSAGE]: a typed message. */
+/** [WearPaths.SEND_MESSAGE]: a message as text; [input] `typed` or `spoken` (dictated on the watch). */
 @Serializable
-data class WearSendMessage(@SerialName("session_id") val sessionId: String = "", val message: String) {
+data class WearSendMessage(
+    @SerialName("session_id") val sessionId: String = "",
+    val message: String,
+    val input: String = "typed",
+) {
     fun encode(): String = WearJson.encodeToString(serializer(), this)
 
     companion object {
