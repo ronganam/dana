@@ -24,7 +24,8 @@ Two views of the same messages:
 * **display** (:func:`display_page`): pages of up to a few hundred messages
   with ``seq`` / ``ts`` / ``device``, newest last, paged backwards with
   ``before=<seq>``. The oldest rows beyond ``THREAD_KEEP_MESSAGES`` (default
-  500) are deleted.
+  500) move to the user's archive (core/thread_archive.py: conversations,
+  summaries, search); :func:`delete_history` deletes both.
 """
 import json
 import logging
@@ -32,6 +33,7 @@ import os
 import time
 from typing import Any, Dict, List, Optional, Sequence
 
+from core import thread_archive
 from core.db import get_db_connection
 from core.history import prune_history
 
@@ -69,8 +71,8 @@ def clean(message: Dict[str, Any]) -> Dict[str, Any]:
 
 def append(user_id: str, entries: Sequence[Dict[str, Any]], device: str = "", ts: Optional[float] = None,
            thread_id: str = THREAD_ID) -> None:
-    """Store messages at the end of the user's thread and drop the oldest
-    beyond ``THREAD_KEEP_MESSAGES``."""
+    """Store messages at the end of the user's thread and move the oldest
+    beyond ``THREAD_KEEP_MESSAGES`` to its archive (core/thread_archive.py)."""
     entries = [e for e in (entries or []) if isinstance(e, dict)]
     if not entries:
         return
@@ -81,10 +83,11 @@ def append(user_id: str, entries: Sequence[Dict[str, Any]], device: str = "", ts
             conn.execute(
                 "INSERT INTO thread_messages (user_id, thread_id, ts, device, message) VALUES (?, ?, ?, ?, ?)",
                 (user_id, thread_id, when, dev, json.dumps(clean(entry), ensure_ascii=False, default=str)))
-        conn.execute(
-            "DELETE FROM thread_messages WHERE user_id = ? AND thread_id = ? AND seq <= ("
-            " SELECT seq FROM thread_messages WHERE user_id = ? AND thread_id = ? ORDER BY seq DESC LIMIT 1 OFFSET ?)",
-            (user_id, thread_id, user_id, thread_id, THREAD_KEEP_MESSAGES))
+        cut = conn.execute(
+            "SELECT seq FROM thread_messages WHERE user_id = ? AND thread_id = ? ORDER BY seq DESC LIMIT 1 OFFSET ?",
+            (user_id, thread_id, THREAD_KEEP_MESSAGES)).fetchone()
+        if cut is not None:
+            thread_archive.move(conn, user_id, thread_id, cut["seq"])
         conn.execute("UPDATE sessions SET updated_at = CURRENT_TIMESTAMP WHERE user_id = ? AND session_id = ?",
                      (user_id, thread_id))
         conn.commit()
@@ -170,6 +173,20 @@ def clear(user_id: str, thread_id: str = THREAD_ID) -> int:
                      " WHERE user_id = ? AND session_id = ?", (mark, user_id, thread_id))
         conn.commit()
     return mark
+
+
+def delete_history(user_id: str, thread_id: str = THREAD_ID) -> int:
+    """Delete every message of the user's thread and every archived
+    conversation (the user asked to delete their conversation history).
+    Returns how many messages were deleted from the thread."""
+    with get_db_connection() as conn:
+        n = conn.execute("DELETE FROM thread_messages WHERE user_id = ? AND thread_id = ?",
+                         (user_id, thread_id)).rowcount
+        thread_archive.delete_all(conn, user_id)
+        conn.execute("UPDATE sessions SET cleared_seq = 0, updated_at = CURRENT_TIMESTAMP"
+                     " WHERE user_id = ? AND session_id = ?", (user_id, thread_id))
+        conn.commit()
+    return n
 
 
 def display_page(user_id: str, thread_id: str = THREAD_ID, before: Optional[int] = None,

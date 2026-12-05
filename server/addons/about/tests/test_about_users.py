@@ -31,6 +31,7 @@ import json
 import os
 import sqlite3
 import sys
+import time
 from types import SimpleNamespace
 from typing import Any, Dict, List, Tuple
 from unittest.mock import AsyncMock, patch
@@ -73,7 +74,7 @@ from addons import bootstrap as addons_bootstrap
 addons_bootstrap.bootstrap()
 
 import core.telegram_bot as tb
-from core import actions_api, usage
+from core import actions_api, thread, usage
 from core.agent import AgentOrchestrator
 from core.auth import setup_auth
 from core.db import get_db_connection
@@ -145,7 +146,7 @@ def auth(user) -> Dict[str, str]:
 # --- 2. Tools --------------------------------------------------------------------------------------
 
 def test_tools() -> None:
-    about_tools = {"remember_info", "recall_info", "forget_info", "list_memories"}
+    about_tools = {"remember_info", "recall", "forget_info"}
     carl_tools = {t.name for t in registry.tools_for(CARL)}
     check("tools: not offered without about", not (about_tools & carl_tools), str(carl_tools & about_tools))
     try:
@@ -163,14 +164,14 @@ def test_tools() -> None:
     check("tools: Bob's and Eve's facts never reach the first admin",
           texts(ADMIN) == ["Sam is a friend from the hiking club", "Favorite color: blue"], str(texts(ADMIN)))
 
-    res = tool(BOB, "list_memories", {})
-    check("tools: list_memories lists only Bob's own", "Gal is Bob" in res and "Sam" not in res, res)
-    res = tool(ADMIN, "list_memories", {})
+    res = tool(BOB, "recall", {})
+    check("tools: recall with no query lists only Bob's own", "Gal is Bob" in res and "Sam" not in res, res)
+    res = tool(ADMIN, "recall", {})
     check("tools: the first admin's list has none of Bob's", "Sam is a friend" in res and "Gal" not in res, res)
-    res = tool(BOB, "recall_info", {"query": "Sam hiking"})
-    check("tools: recall_info never finds another user's fact", res.startswith("Nothing in About you"), res)
-    res = tool(ADMIN, "recall_info", {"query": "Gal"})
-    check("tools: ... in both directions", res.startswith("Nothing in About you"), res)
+    res = tool(BOB, "recall", {"query": "Sam hiking"})
+    check("tools: recall never finds another user's fact", res.startswith("Nothing in Bob's memory"), res)
+    res = tool(ADMIN, "recall", {"query": "Gal"})
+    check("tools: ... in both directions", res.startswith("Nothing in"), res)
 
     res = tool(BOB, "forget_info", {"fact": "f1"})
     check("tools: another user's fact id is no match", res.startswith("No fact matches")
@@ -188,9 +189,9 @@ def test_tools() -> None:
     with get_db_connection() as conn:
         conn.execute("INSERT OR REPLACE INTO memories (key, value, category) VALUES ('wifi_password', 'hunter22hunter', 'general')")
         conn.commit()
-    res = tool(ADMIN, "recall_info", {"query": "wifi"})
+    res = tool(ADMIN, "recall", {"query": "wifi"})
     check("tools: the owner of the old memories still gets them as older notes", "hunter22hunter" in res, res)
-    res = tool(BOB, "recall_info", {"query": "wifi"})
+    res = tool(BOB, "recall", {"query": "wifi"})
     check("tools: nobody else sees the old memories", "hunter22hunter" not in res, res)
     res = tool(BOB, "forget_info", {"key": "wifi_password"})
     with get_db_connection() as conn:
@@ -453,7 +454,11 @@ def sql_ts(minutes_ago: float) -> str:
 
 
 def add_session(user, sid: str, text: str, minutes_ago: float = 60) -> None:
+    """A finished chat of ``user``: in the shared thread for ``main``, else an ordinary session."""
     hist = [{"role": "user", "content": text}, {"role": "assistant", "content": "Noted."}]
+    if sid == "main":
+        thread.append(user.id, hist, device="web", ts=time.time() - 60 * minutes_ago)
+        return
     with get_db_connection() as conn:
         conn.execute("INSERT OR REPLACE INTO sessions (user_id, session_id, history, status, title, debug_info, updated_at) "
                      "VALUES (?, ?, ?, 'idle', '', '{}', ?)", (user.id, sid, json.dumps(hist), sql_ts(minutes_ago)))
@@ -476,6 +481,7 @@ def learner_rows() -> List[Dict[str, Any]]:
 async def test_learner() -> None:
     with get_db_connection() as conn:
         conn.execute("DELETE FROM sessions")
+        conn.execute("DELETE FROM thread_messages")
         conn.execute("DELETE FROM phone_calls")
         conn.execute("DELETE FROM usage_events")
         conn.commit()
@@ -522,7 +528,7 @@ async def test_learner() -> None:
           "Pepper is Bob's dog" in prompts[BOB.id] and "Sam is a friend" not in prompts[BOB.id]
           and "Gal is Bob's brother" in prompts[BOB.id].split("## Do not re-add")[1]
           and "Mazda" not in prompts[BOB.id].split("## New conversations")[0])
-    check("learner: the first admin's prompt has their chat and the calls (the interim owner of calls)",
+    check("learner: the first admin's prompt has their thread and their calls (the phone add-on's learn source)",
           "Dalia" in prompts[ADMIN.id] and "Mom said she calls" in prompts[ADMIN.id] and "Noa" not in prompts[ADMIN.id])
     check("learner: Carl's chat is never read", not any("Avi" in p for p in prompts.values()))
     learned = {u.name: texts(u) for u in (ADMIN, BOB, EVE)}
@@ -542,11 +548,15 @@ async def test_learner() -> None:
     with get_db_connection() as conn:
         bms = {r["user_id"]: json.loads(r["value"]) for r in conn.execute(
             "SELECT user_id, value FROM about_state WHERE key = 'learner'")}
+    with get_db_connection() as conn:
+        last_seq = {r["user_id"]: r["m"] for r in conn.execute(
+            "SELECT user_id, MAX(seq) AS m FROM thread_messages GROUP BY user_id")}
     check("learner: separate bookmarks, none saved for the failed pass",
-          set(bms) == set(order) - {first} and all(list(b["sessions"]) for b in bms.values()), str(bms)[:300])
-    check("learner: each bookmark names only that user's sessions",
-          (BOB.id not in bms or set(bms[BOB.id]["sessions"]) == {"main"})
-          and (EVE.id not in bms or set(bms[EVE.id]["sessions"]) == {"web-1"}))
+          set(bms) == set(order) - {first}, str(bms)[:300])
+    check("learner: each bookmark names only that user's thread and sessions",
+          (BOB.id not in bms or (bms[BOB.id]["thread"]["after_seq"] == last_seq[BOB.id] and not bms[BOB.id]["sessions"]))
+          and (EVE.id not in bms or (set(bms[EVE.id]["sessions"]) == {"web-1"} and bms[EVE.id]["thread"]["after_seq"] == 0))
+          and (ADMIN.id not in bms or set(bms[ADMIN.id]["sources"]) == {"phone"}), str(bms)[:400])
 
     base = learner.next_delay_seconds(users.get(second))
     check("learner: back-off per user", learner.next_delay_seconds(fail_user) == 2 * base)

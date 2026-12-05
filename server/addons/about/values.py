@@ -34,8 +34,8 @@ MAX_CHARS = env_int("ABOUT_MAX_CHARS", 4000)   # all active facts of a user toge
 MAX_FACTS = env_int("ABOUT_MAX_FACTS", 80)
 KEEP_INACTIVE = 300                       # forgotten / dropped rows kept per user for "do not re-add"
 
-# Where a fact came from. Learned kinds are dropped first by the cap and are the
-# only ones the learner may rewrite.
+# Where a fact came from. Learned kinds (:func:`is_learned`) are dropped first by
+# the cap and are the only ones the learner may rewrite.
 SOURCE_LABELS = {
     "chat": "a chat",
     "call": "a call",
@@ -44,7 +44,15 @@ SOURCE_LABELS = {
     "edited": "you edited this",
     "imported": "your old Memory list",
 }
-LEARNED_KINDS = ("chat", "call")
+# The kinds the user (or Dana, told by them) wrote; every other kind was learned
+# (``chat``, or the ``kind`` of an add-on's learn source: ``call``, …).
+OWN_KINDS = ("told", "owner", "edited", "imported")
+# Statuses: ``active`` (in the prompt), ``proposed`` (learned from other people's
+# words, waiting for the user's OK), ``dismissed`` (a proposal the user turned
+# down), ``forgotten`` (removed by the user), ``dropped`` (pushed out by the cap).
+# Dismissed and forgotten facts are "do not re-add".
+REMOVED_STATUSES = ("forgotten", "dismissed")
+MAX_PROPOSED = 30                         # proposals waiting per user; the learner proposes no more past it
 DUP_RATIO = 0.80        # same fact: characters this close ...
 DUP_WORDS = 0.75        # ... and this share of content words
 FORGOTTEN_WORDS = 0.70  # share of content words that makes it a removed fact again
@@ -176,6 +184,11 @@ def section_for_category(category: Optional[str], text: str = "") -> str:
     if c in ("preference", "preferences", "habit", "routine", "routines"):
         return "habits"
     return guess_section(text) if text else "other"
+
+
+def is_learned(kind: str) -> bool:
+    """A fact of this source kind was learned (from a chat or an add-on's items), not written by the user."""
+    return kind not in OWN_KINDS
 
 
 def _source_label(kind: str, label: Optional[str]) -> str:

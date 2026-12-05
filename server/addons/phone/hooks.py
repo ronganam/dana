@@ -13,6 +13,8 @@
 - context chats for ``suggestion``, ``call`` and ``notification``, plus the
   ``call`` context block for tasks linked to a call;
 - global search over the user's calls and active notifications;
+- the About-you learner's ``learn_source``: the user's processed calls (title
+  and summary; docs/about.md, "Learner");
 - self-checks: ``push``, ``notification_sync``, ``triage``, ``calls``;
 - signals (docs/signals.md): the ``phone`` source (rank 10, before Home
   Assistant) of ``wake``, ``screen``, ``car``, ``location`` and ``sleep``,
@@ -29,7 +31,7 @@ import os
 from typing import Any, Dict, List, Optional
 
 from core import cards, clock, devices, live, users
-from core.addons import BriefingContext, Check, ContextRequest, Fix, Hit, Section, helpers, hours, minutes
+from core.addons import BriefingContext, Check, ContextRequest, Fix, Hit, LearnItem, Section, helpers, hours, minutes
 from core.db import get_db_connection
 from core.notify import Message
 from core.users import User
@@ -312,6 +314,29 @@ def search_phone(user: User, q: str, limit: int) -> List[Hit]:
         out += _search_notifications(user, q, limit)
     except Exception:
         pass
+    return out
+
+
+@addon.provide("learn_source", label="Calls")
+def calls_to_learn(user: User, after: str) -> List[LearnItem]:
+    """The user's calls since ``after`` for the About-you learner: a ready
+    call's title and summary (a low-importance, failed or summary-less one
+    has nothing to read); one still processing holds the learner back."""
+    with get_db_connection() as conn:
+        rows = conn.execute(
+            "SELECT id, title, caller, receiver, direction, summary, importance, call_timestamp, created_at, status "
+            "FROM phone_calls WHERE user_id = ? AND created_at > ? AND status IN ('ready', 'processing', 'failed') "
+            "ORDER BY created_at ASC LIMIT 50", (user.id, after or "")).fetchall()
+    out: List[LearnItem] = []
+    for r in rows:
+        who = r["caller"] if (r["caller"] or "Me") != "Me" else r["receiver"]
+        summary = " ".join(str(r["summary"] or "").split())
+        text = ""
+        if r["status"] == "ready" and summary and (r["importance"] or "") != "low":
+            text = (f"Phone call with {who or 'unknown'} ({r['direction'] or 'call'}, {str(r['call_timestamp'] or '')[:10]}). "
+                    f"Title: {' '.join(str(r['title'] or '').split())}. Summary: {summary}")
+        out.append(LearnItem(id=r["id"], at=r["created_at"], text=text, label=f"a call with {who}" if who else "a call",
+                             kind="call", by_others=True, ready=r["status"] != "processing"))
     return out
 
 

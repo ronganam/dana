@@ -484,6 +484,36 @@ class Hit:
         return {"kind": self.kind, "id": self.id, "title": self.title, "subtitle": self.subtitle, **self.extra}
 
 
+# --- Learning about the user -----------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class LearnItem:
+    """Something an add-on gives the About-you learner to read: a finished
+    piece of the user's day it keeps (a call's summary, a note). Offered by
+    ``@addon.provide("learn_source")``: ``def f(user, after: str) -> list[LearnItem]``,
+    the user's items whose ``at`` is later than ``after`` ("" the first time),
+    oldest first (docs/about.md, "Learner").
+
+    ``id``: unique within the add-on. ``at``: a sortable UTC time (ISO 8601 or
+    SQLite's ``YYYY-MM-DD HH:MM:SS``), the learner's bookmark. ``text``: what
+    to read (at most 2 500 characters are used); "" when there is nothing to
+    learn from it (skipped, never sent). ``label``: where a fact came from,
+    shown as "learned from <label>" ("a call with Maya"). ``kind``: a short
+    word for the kind of item (``call``, ``note``). ``by_others``: the text
+    carries other people's words (it reaches the model framed, and facts from
+    it wait for the user's OK in About you unless they are certain and about
+    the user). ``ready=False``: still being processed; the learner waits for
+    it and reads nothing after it."""
+    id: str
+    at: str
+    text: str
+    label: str
+    kind: str = "item"
+    by_others: bool = True
+    ready: bool = True
+
+
 # --- Self-checks ----------------------------------------------------------------------
 
 

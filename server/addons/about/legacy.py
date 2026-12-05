@@ -11,7 +11,7 @@ had real memories). For that user only:
 - real memories (not ``system`` rows, not app state, not credential-looking)
   are copied into their facts once per key (:func:`migrate_legacy`); the old
   rows stay where they are;
-- the rest stays answerable by ``recall_info`` as "older notes"
+- the rest stays answerable by ``recall`` as "older notes"
   (:func:`unmigrated_rows`), and the Telegram ``/memory`` picker,
   ``forget_info`` and ``DELETE /api/memories/{key}`` can delete an old key.
 
@@ -71,7 +71,7 @@ def migrate_legacy() -> int:
 
     Skipped (they stay only in ``memories``): ``system`` rows (trigger state),
     app state (``selected_calendars``), and credential-looking rows (password,
-    token, …), which stay reachable through ``recall_info``. Idempotent: a key
+    token, …), which stay reachable through ``recall``. Idempotent: a key
     already copied — even if the owner since removed the fact — is not copied
     again. Returns how many facts were created (0 when nobody owns the old
     memories)."""
@@ -111,7 +111,7 @@ def migrate_legacy() -> int:
 
 def unmigrated_rows(user: User, query: Optional[str] = None) -> List[Dict[str, Any]]:
     """Old memories that were not turned into facts (credentials), minus trigger
-    state — still answerable by ``recall_info`` for their owner (empty for
+    state — still answerable by ``recall`` for their owner (empty for
     anyone else)."""
     if not owns_memories(user):
         return []
