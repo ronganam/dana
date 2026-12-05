@@ -12,6 +12,7 @@ and :func:`build_state_payload` are shared with core/assistant_api.py.
 """
 
 import asyncio
+import contextlib
 import logging
 import time
 import uuid
@@ -170,24 +171,8 @@ async def relay_run(
     await response.prepare(request)
 
     try:
-        if run is not None:
-            seq = max(0, after_seq)
-            deadline = time.monotonic() + SSE_MAX_STREAM_SECONDS
-            while True:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    logger.warning("SSE stream for %s hit the %ss cap", session_id, SSE_MAX_STREAM_SECONDS)
-                    break
-                events = await run.wait_for_events(seq, min(SSE_HEARTBEAT_SECONDS, remaining))
-                if not events:
-                    if run.finished:
-                        break
-                    # Keepalive comment — clients ignore it, intermediaries don't time out.
-                    await response.write(b": heartbeat\n\n")
-                    continue
-                for event in events:
-                    await response.write(sse_frame(event))
-                seq = events[-1]["seq"]
+        with run.attach() if run is not None else contextlib.nullcontext():
+            await _follow(response, session_id, run, after_seq)
 
         # Must happen before write_eof() — the connection closes after it.
         await response.write(sse_frame({
@@ -205,6 +190,29 @@ async def relay_run(
             pass
 
     return response
+
+
+async def _follow(response: web.StreamResponse, session_id: str, run: Optional[Run], after_seq: int) -> None:
+    """Write ``run``'s events after ``after_seq`` to the SSE ``response`` until its ``run_end``."""
+    if run is None:
+        return
+    seq = max(0, after_seq)
+    deadline = time.monotonic() + SSE_MAX_STREAM_SECONDS
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            logger.warning("SSE stream for %s hit the %ss cap", session_id, SSE_MAX_STREAM_SECONDS)
+            break
+        events = await run.wait_for_events(seq, min(SSE_HEARTBEAT_SECONDS, remaining))
+        if not events:
+            if run.finished:
+                break
+            # Keepalive comment — clients ignore it, intermediaries don't time out.
+            await response.write(b": heartbeat\n\n")
+            continue
+        for event in events:
+            await response.write(sse_frame(event))
+        seq = events[-1]["seq"]
 
 
 def not_found() -> web.Response:

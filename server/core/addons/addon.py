@@ -618,13 +618,18 @@ class Addon:
             return func
         return decorator
 
-    def channel(self, name: str) -> Callable[[F], F]:
+    def channel(self, name: str, *, reaches: Optional[Callable[..., bool]] = None) -> Callable[[F], F]:
         """``async def f(user, message) -> bool``: a delivery channel of
         :func:`core.notify.send` for users who have this addon; True when it
-        delivered the message (core/notify.py)."""
+        delivered the message (core/notify.py). ``reaches``: ``def r(user) ->
+        bool`` (plain, quick) saying whether it can reach the user right now
+        (a phone registered); without it, whenever the addon is theirs.
+        ``notify.has_channel`` and the web push routing read it."""
         def decorator(func: F) -> F:
             _require_async(self.name, "channel", func)
-            self.channels.append(Channel(self.name, name, func))
+            if reaches is not None and inspect.iscoroutinefunction(reaches):
+                raise TypeError(f"{self.name}: @addon.channel({name!r}, reaches=) takes a plain function")
+            self.channels.append(Channel(self.name, name, func, reaches))
             return func
         return decorator
 

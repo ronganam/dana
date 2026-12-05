@@ -348,15 +348,16 @@ async def assistant_voice_stream_api(request: web.Request) -> web.StreamResponse
                 continue
 
             seq = 0
-            while not ws.closed:
-                events = await run.wait_for_events(seq, SSE_HEARTBEAT_SECONDS)
-                if not events:
-                    if run.finished:
-                        break
-                    continue
-                for event in events:
-                    await ws.send_json(event, dumps=lambda o: json.dumps(o, ensure_ascii=False, default=str))
-                seq = events[-1]["seq"]
+            with run.attach():
+                while not ws.closed:
+                    events = await run.wait_for_events(seq, SSE_HEARTBEAT_SECONDS)
+                    if not events:
+                        if run.finished:
+                            break
+                        continue
+                    for event in events:
+                        await ws.send_json(event, dumps=lambda o: json.dumps(o, ensure_ascii=False, default=str))
+                    seq = events[-1]["seq"]
             if not ws.closed:
                 await send_state(transcript)
 

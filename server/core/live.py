@@ -19,7 +19,8 @@ event (:func:`to_json` of each, newest-updated first) through
 channel delivers it, so only users who have the phone addon get it. At most
 one push per user every :data:`LIVE_PUSH_INTERVAL` seconds; a start, an end,
 a new non-empty ``alert`` or a selection change go at once, and a trailing
-push carries the latest of the rest.
+push carries the latest of the rest. Each push also tells the user's open
+dashboards (core/dashboard_events.py ``live``) so a Live widget reads again.
 
 An ended activity keeps its row: with a final, listed (ended) for
 :data:`FINAL_KEEP`; without one (or once its final went or was dismissed)
@@ -46,7 +47,7 @@ import sqlite3
 from dataclasses import dataclass, replace
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
-from core import clock, notify, users
+from core import clock, dashboard_events, notify, users
 from core.addons import registry
 from core.addons.addon import Addon, get_addon
 from core.db import get_db_connection
@@ -807,6 +808,7 @@ async def _push(user: User) -> None:
     lock = _locks.setdefault(user.id, asyncio.Lock())
     async with lock:  # one at a time per user: each carries the state at its turn
         try:
+            dashboard_events.publish(user, "live", {"count": len(active(user))})
             await notify.send(user, notify.Message(kind="live", data=payload(user), replace=True))
         except Exception:
             logger.exception(f"Live push for user {user.id} failed")

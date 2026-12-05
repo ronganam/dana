@@ -8,7 +8,8 @@
  * Undo), "Can wait", the notifications line, All clear (centred). Refreshed when it
  * opens, when the window comes back, and every minute while it is on screen (never in the background);
  * a refresh keeps the cards on screen as they are and only new ones rise in. The Live strip on top is
- * static/app-live.js. Keyboard: j / k (or the
+ * static/app-live.js. "Hidden" at the end lists the cards hidden from Now and the kinds turned down with
+ * "Fewer like this" (GET /api/now/hidden, read when it opens), each with the way back. Keyboard: j / k (or the
  * arrows on a card) between cards, Enter = its primary action (else its menu), e = details, m = the menu.
  * The pure part is DanaNow (static/app-now-core.js). server/docs/web-design.md, "Now".
  */
@@ -33,6 +34,8 @@ const nowState = {
     iconsShown: new Set(), // app packages whose icon loaded (redrawn cards show it at once)
     iconsMissing: new Set(), // app packages with no icon on the server (not asked again until a reload)
     quietOpen: false,
+    hiddenOpen: false,
+    hidden: null,          // GET /api/now/hidden while "Hidden" is open
     drawn: false,          // the first data is on screen (rows rise in only then)
     loading: null,
     timer: null,
@@ -143,7 +146,15 @@ function nowFrame() {
             </div>
             <div class="now-quiet-list" id="now-quiet-list" hidden></div>
         </section>
-        <button type="button" class="now-notifs" id="now-notifs" hidden><span class="now-notifs-dot" aria-hidden="true"></span><span id="now-notifs-text"></span><i data-lucide="chevron-right" aria-hidden="true"></i></button>`;
+        <button type="button" class="now-notifs" id="now-notifs" hidden><span class="now-notifs-dot" aria-hidden="true"></span><span id="now-notifs-text"></span><i data-lucide="chevron-right" aria-hidden="true"></i></button>
+        <section class="now-quiet now-hidden" id="now-hidden">
+            <div class="now-quiet-head">
+                <button type="button" class="now-quiet-toggle" id="now-hidden-toggle" aria-expanded="false" aria-controls="now-hidden-list">
+                    <i data-lucide="chevron-right" aria-hidden="true"></i><span>Hidden</span><span class="now-quiet-n" id="now-hidden-n"></span>
+                </button>
+            </div>
+            <div class="now-quiet-list" id="now-hidden-list" hidden></div>
+        </section>`;
     return root;
 }
 
@@ -275,6 +286,10 @@ function cardMenu(item, holder, anchor) {
     for (const [a, which] of acts) {
         if (!C.canDo(a)) items.push({ label: `${a.label || "Reply"} on phone`, hint: "Phone only", icon: "smartphone", disabled: true });
         else items.push({ label: a.label || a.action, onSelect: () => nowAct(id, which) });
+    }
+    if (item.kind && item.kind !== "approval") {
+        if (items.length) items.push(null);
+        items.push({ label: "Fewer like this", icon: "minus-circle", onSelect: () => nowFewer(item.kind, true) });
     }
     if (Array.isArray(item.blocks) && item.blocks.length && holder) {
         if (items.length) items.push(null);
@@ -512,6 +527,62 @@ async function nowDismissAllQuiet() {
     refreshNow();
 }
 
+// ── Hidden: cards hidden from Now and kinds turned down, each with the way back ──
+
+async function loadHidden() {
+    const r = await nowRequest("GET", "/api/now/hidden");
+    nowState.hidden = r.status === 200 && r.body ? r.body : { items: [], fewer: [], failed: true };
+    drawHidden();
+}
+
+/** "Hidden for good", "Until 18:00" (today), "Until 2026-12-06 08:00". */
+function hiddenWhen(h) {
+    if (!h.until) return "Hidden for good";
+    const day = h.until.slice(0, 10), time = h.until.slice(11, 16);
+    return `Until ${day === String(nowState.data?.now || "").slice(0, 10) ? time : `${day} ${time}`}`;
+}
+
+function drawHidden() {
+    const list = nowEl("now-hidden-list");
+    if (!list) return;
+    const toggle = nowEl("now-hidden-toggle");
+    toggle.setAttribute("aria-expanded", String(nowState.hiddenOpen));
+    nowEl("now-hidden").classList.toggle("open", nowState.hiddenOpen);
+    list.hidden = !nowState.hiddenOpen;
+    const h = nowState.hidden;
+    const n = h ? (h.items || []).length + (h.fewer || []).length : 0;
+    nowEl("now-hidden-n").textContent = h && n ? `· ${n}` : "";
+    if (!nowState.hiddenOpen) return;
+    if (!h) { list.innerHTML = `<p class="now-muted">Loading…</p>`; return; }
+    if (h.failed) { list.innerHTML = `<p class="now-muted">Couldn't read what is hidden.</p>`; return; }
+    if (!n) { list.innerHTML = `<p class="now-muted">Nothing is hidden.</p>`; return; }
+    list.innerHTML = (h.fewer || []).map(f =>
+        `<div class="now-qrow" data-fewer="${escapeHtml(f.kind)}" style="--hue: var(--${C.hueOf({ kind: f.kind })})"><span class="now-dot" aria-hidden="true"></span>`
+            + `<div class="now-qtext"><span class="now-qtitle">Fewer ${escapeHtml(f.label.toLowerCase())}</span>`
+            + `<span class="now-qsrc">One at a time on Now</span></div>`
+            + `<div class="now-acts"><button type="button" class="dn-pill small" data-fewer-off>Show all</button></div></div>`).join("")
+        + (h.items || []).map(i =>
+        `<div class="now-qrow" data-hidden="${escapeHtml(i.id)}" style="--hue: var(--${C.hueOf(i)})"><span class="now-dot" aria-hidden="true"></span>`
+            + `<div class="now-qtext"><span class="now-qtitle"${nowRtl(i.title)}>${escapeHtml(i.title)}</span>`
+            + `<span class="now-qsrc">${nowSource(i.source)} · ${escapeHtml(hiddenWhen(i))}</span></div>`
+            + `<div class="now-acts"><button type="button" class="dn-pill small" data-restore>Bring back</button></div></div>`).join("");
+}
+
+async function nowRestore(id) {
+    const r = await nowRequest("POST", "/api/now/hidden/restore", { id });
+    nowToast((r.body && (r.body.message || r.body.error)) || (r.status === 200 ? "Back on Now" : "Couldn't bring it back"),
+             r.body && r.body.undo_id || null);
+    loadHidden();
+    refreshNow();
+}
+
+async function nowFewer(kind, on) {
+    const r = await nowRequest("POST", "/api/now/fewer", { kind, on });
+    nowToast((r.body && (r.body.message || r.body.error)) || "Couldn't change that", r.body && r.body.undo_id || null);
+    if (nowState.hiddenOpen) loadHidden(); else nowState.hidden = null;
+    refreshNow();
+}
+
 // ── Can wait, the notifications line ───────────────────────────────────
 
 function paintQuietCount() {
@@ -577,6 +648,16 @@ function openRowMenu(holder, anchor) {
         if (day) { openScreen(day.dataset.dayPage, day.dataset.dayArg || null); return; }
         if (t.closest("#now-quiet-toggle")) { nowState.quietOpen = !nowState.quietOpen; drawQuiet(); refreshIcons(); return; }
         if (t.closest("#now-quiet-all")) { nowDismissAllQuiet(); return; }
+        if (t.closest("#now-hidden-toggle")) {
+            nowState.hiddenOpen = !nowState.hiddenOpen;
+            drawHidden();
+            if (nowState.hiddenOpen) loadHidden();
+            return;
+        }
+        const restore = t.closest("[data-restore]");
+        if (restore) { restore.disabled = true; nowRestore(restore.closest("[data-hidden]").dataset.hidden); return; }
+        const fewerOff = t.closest("[data-fewer-off]");
+        if (fewerOff) { fewerOff.disabled = true; nowFewer(fewerOff.closest("[data-fewer]").dataset.fewer, false); return; }
         const notifs = t.closest("#now-notifs");
         if (notifs && notifs.dataset.page) openScreen(notifs.dataset.page);
     });

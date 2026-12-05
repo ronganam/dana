@@ -274,6 +274,10 @@ def test_convert_9_0():
     expected["dashboards"] = []
     expected["connection_reconnects"] = []
     expected["live_activities"] = []
+    # core m0014: no browser subscriptions, delivery choices or push actions yet; a hidden card's snapshot unknown.
+    for table in ("webpush_subscriptions", "notify_prefs", "push_actions"):
+        expected[table] = []
+    expected["now_hidden"] = [r + ("None", "None", "None") for r in expected.get("now_hidden", [])]
     for table in ("signal_sources", "wake_windows", "phone_screen_sessions", "phone_signal_keys",
                   "watches", "watch_fires",  # ... watches m0001: no watches yet
                   "calendar_starting",  # calendar m0001: nothing announced yet

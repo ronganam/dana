@@ -1,0 +1,38 @@
+{
+  "items": [
+    {
+      "id": "nh:2",
+      "kind": "nh",
+      "title": "Water plant 2 for Robin Levi",
+      "source": "Plants",
+      "reason": "dismiss",
+      "until": null,
+      "hidden_at": "2026-12-05T18:00:00+02:00"
+    },
+    {
+      "id": "nh:3",
+      "kind": "nh",
+      "title": "Water plant 3 for Robin Levi",
+      "source": "Plants",
+      "reason": "snooze",
+      "until": "2026-12-05T21:00:00+02:00",
+      "hidden_at": "2026-12-05T18:00:00+02:00"
+    },
+    {
+      "id": "check:backups",
+      "kind": "check",
+      "title": "A card you hid",
+      "source": "Check",
+      "reason": "ignore",
+      "until": null,
+      "hidden_at": "2026-12-05T18:00:00+02:00"
+    }
+  ],
+  "fewer": [
+    {
+      "kind": "nh",
+      "label": "Nh cards",
+      "since": "2026-12-05T18:05:00+02:00"
+    }
+  ]
+}

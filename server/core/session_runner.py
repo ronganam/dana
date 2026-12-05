@@ -626,6 +626,7 @@ def start_agent_task(
     input: str = "",
     surface: str = "",
     confirmed: bool = False,
+    follow_up: bool = True,
 ) -> Run:
     """Append the user's message to their session (created if missing) and
     start a run answering it, for ``user``.
@@ -646,6 +647,8 @@ def start_agent_task(
             call_card, widget, watch, tv, tablet, web, desktop, raycast, telegram,
             car); stored on the thread message.
         confirmed: The user said to run it ("Run it anyway"): no speech check.
+        follow_up: Push the answer to the user when no client stream got it
+            (core/followup.py); False for a channel that answers by itself.
 
     A spoken message (not from Telegram, whose voice notes are sent on purpose)
     is first checked to be meant for Dana (core/speech.py, :func:`_speech_gated`);
@@ -705,6 +708,7 @@ def start_agent_task(
         user, session_id, "message", body,
         model=_model_info(user, model_id),
         pre_events=pre_events or (),
+        follow_up=follow_up,
     )
 
 
@@ -737,22 +741,26 @@ def cancel_agent_task(user: User, session_id: str) -> bool:
     return runs.cancel(user.id, session_id)
 
 
-def start_resume_task(user: User, session_id: str, action: str, device: str = "") -> Run:
-    """Start a run resuming the user's session after approve/deny/extend/decline."""
+def start_resume_task(user: User, session_id: str, action: str, device: str = "", follow_up: bool = True) -> Run:
+    """Start a run resuming the user's session after approve/deny/extend/decline
+    (``follow_up``: as for :func:`start_agent_task`)."""
     if action in ("extend_iterations", "decline_iterations"):
         body = lambda: resume_iterations_background(user, session_id, action, device=device)
     else:
         body = lambda: resume_agent_background(user, session_id, action, device=device)
-    return runs.start(user, session_id, action, body, model=_model_info(user, _pending_model_id(user, session_id)))
+    return runs.start(user, session_id, action, body, model=_model_info(user, _pending_model_id(user, session_id)),
+                      follow_up=follow_up)
 
 
-def start_resume_selection_task(user: User, session_id: str, selection: List[int], device: str = "") -> Run:
+def start_resume_selection_task(user: User, session_id: str, selection: List[int], device: str = "",
+                                follow_up: bool = True) -> Run:
     """Start a run resuming the user's session after they answered a
     ``request_user_selection`` prompt (empty selection = cancelled)."""
     return runs.start(
         user, session_id, "select",
         lambda: resume_selection_background(user, session_id, selection, device=device),
         model=_model_info(user, _pending_model_id(user, session_id)),
+        follow_up=follow_up,
     )
 
 async def resume_selection_background(user: User, session_id: str, selection: List[int], device: str = ""):

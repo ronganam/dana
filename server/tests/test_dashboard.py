@@ -8,7 +8,9 @@ anyone else 404 like a missing id; data only for the device or its owner, an adm
 gets the layout with the data withheld); each widget's data is its owner's (tasks, shopping, Home Assistant, the
 calendar, money, Now, the clock's weather) and a widget of an addon the owner lacks answers not_connected (not
 offered in the catalog, 403 on a refresh); choosing a preset and saving edits (order, size, settings), the
-refusals, a device token cannot save; removing the device removes its dashboard; the page; the web fixture
+refusals, a device token cannot save; removing the device removes its dashboard; the page; room screens (the events
+stream: the owner's glances and live changes only, 403 private for an admin managing another user's device; the Now
+widget's row actions; the Live widget); the web fixture
 (WRITE_WEB_FIXTURE=1 rewrites tests/fixtures/dashboard_web.json). Temp DB, in-process fakes, no network.
 """
 
@@ -31,7 +33,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
 import addons  # noqa: F401  (loads the addons)
-from core import clock, dashboard, dashboard_api, db, devices, users, zones
+from core import clock, dashboard, dashboard_api, dashboard_events, db, devices, live, notify, users, zones
 from core.addons import Addon, Field, WidgetContext, registry, store
 from core.addons.addon import forget, key_clash
 from core.auth import setup_auth
@@ -39,6 +41,7 @@ from core.db import get_db_connection
 from addons import bootstrap as addons_bootstrap
 from addons.calendar import events as calendar_events
 from addons.essentials import weather as open_meteo
+from addons.essentials.hooks import room_actions
 from addons.shopping import items as shopping_items, lists as shopping_lists
 from addons.shopping.names import ItemInput
 from addons.tasks import service as tasks_service
@@ -123,8 +126,8 @@ def fake_events(conn, time_min, time_max, limit=50):
 def test_hook() -> None:
     keys = {h.key: h.addon for h in registry.hooks("widget", None)}
     check("hook: the official widgets, each from its addon",
-          keys == {"clock": "essentials", "now": "essentials", "reminders": "tasks", "shopping": "shopping",
-                   "ha_climate": "homeassistant", "ha_lights": "homeassistant", "ha_entities": "homeassistant",
+          keys == {"clock": "essentials", "now": "essentials", "live": "essentials", "reminders": "tasks",
+                   "shopping": "shopping", "ha_climate": "homeassistant", "ha_lights": "homeassistant", "ha_entities": "homeassistant",
                    "ha_batteries": "homeassistant", "calendar": "calendar", "money": "money", "cameras": "cameras"},
           keys)
     probe = Addon("dash_probe", title="Probe")
@@ -437,6 +440,56 @@ def write_fixture(captured: Dict[str, Any]) -> None:
           "(regenerate with WRITE_WEB_FIXTURE=1)", not drift, drift)
 
 
+async def next_event(resp: Any, timeout: float = 5.0) -> Tuple[str, Any]:
+    """The next ``event:`` / ``data:`` pair of a Server-Sent Events response (comments skipped)."""
+    etype = ""
+    while True:
+        line = (await asyncio.wait_for(resp.content.readline(), timeout)).decode().rstrip("\n")
+        if line.startswith("event: "):
+            etype = line[len("event: "):]
+        elif line.startswith("data: ") and etype:
+            return etype, json.loads(line[len("data: "):])
+
+
+async def test_room_screens(client: TestClient) -> None:
+    rt, gt = DEV["robin_tablet"].id, DEV["gal_tablet"].id
+    r = await client.get("/api/dashboard/events", headers=auth("robin_tablet"))
+    first = (await asyncio.wait_for(r.content.readline(), 5)).decode()
+    check("events: the tablet's own stream opens", r.status == 200 and r.headers["Content-Type"].startswith(
+        "text/event-stream") and first.startswith(": open") and dashboard_events.listening(ROBIN) == 1, first)
+    await notify.send(GAL, notify.Message(kind="reminder", data={"task_id": "g1", "task_title": "Feed the cat"}))
+    await notify.send(ROBIN, notify.Message(kind="reminder", data={"task_id": "r1", "task_title": "Call the plumber"}))
+    etype, data = await next_event(r)
+    check("events: Robin's reminder glances on his tablet (not Gal's)",
+          etype == "glance" and data["body"] == "Call the plumber" and data["kind"] == "reminder", (etype, data))
+    await live._push(ROBIN)
+    etype, data = await next_event(r)
+    check("events: a live change tells his screens to read the Live widget again", etype == "live"
+          and data == {"count": 0}, (etype, data))
+    r.close()
+    for _ in range(50):
+        if dashboard_events.listening(ROBIN) == 0:
+            break
+        await asyncio.sleep(0.05)
+    check("events: a closed screen stops listening", dashboard_events.listening(ROBIN) == 0)
+    s, body = await get(client, f"/api/dashboard/events?device={gt}", "robin")
+    check("events: an admin managing Gal's tablet gets no glances of hers (403 private)",
+          s == 403 and body["error"] == "private", (s, body))
+    s, body = await get(client, f"/api/dashboard/events?device={rt}", "gal_tablet")
+    check("events: another user's tablet: 404", s == 404, (s, body))
+
+    item = {"primary": {"action": "open", "label": "Review", "client": True},
+            "secondary": [{"action": "approve", "label": "Approve", "args": {"call_id": "c1"}},
+                          {"action": "deny", "label": "Deny", "args": {"call_id": "c1"}}]}
+    check("Now widget: a card's actions a room screen can take (not the client ones), with their args",
+          room_actions(item) == [{"action": "approve", "label": "Approve", "args": {"call_id": "c1"}},
+                                 {"action": "deny", "label": "Deny", "args": {"call_id": "c1"}}]
+          and room_actions({"primary": {"action": "done", "label": "Done"}})[0]["args"] == {})
+    s, tvd = await get(client, f"/api/dashboard?device={DEV['robin_tv'].id}", "robin")
+    rows = by_widget(tvd, "now")["data"]["items"]
+    check("Now widget: every row carries its actions", all(isinstance(i.get("actions"), list) for i in rows), rows)
+
+
 async def main() -> None:
     await HA.start()
     store.connect(ROBIN, "homeassistant", credentials={"host": HA.url, "token": "tok-robin"},
@@ -450,6 +503,7 @@ async def main() -> None:
         await test_read(client, captured)
         await test_page(client)
         await test_tools()
+        await test_room_screens(client)
         await test_write(client, captured)
     write_fixture(captured)
     await HA.server.close()

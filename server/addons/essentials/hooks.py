@@ -6,13 +6,13 @@
 - the morning briefing's ``weather`` section, from whichever weather
   provider answers first (``core.briefing.weather``);
 - the dashboard widgets every user has (docs/dashboard.md): the clock with
-  the weather, and Now (what needs the user and the household), drawn by
-  ``web/widgets.js``.
+  the weather, Now (what needs the user, each row with its actions) and Live
+  (the user's live activities with their buttons), drawn by ``web/widgets.js``.
 """
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
-from core import briefing, now as now_screen, zones
+from core import briefing, live, now as now_screen, zones
 from core.addons import BriefingContext, Section, WidgetContext
 from core.users import User
 from addons.essentials import weather
@@ -64,4 +64,20 @@ async def now_widget(user: User, ctx: WidgetContext) -> Dict[str, Any]:
     limit = NOW_ITEMS.get(ctx.size, 5)
     return {"lede": screen.get("lede"), "total": len(items),
             "items": [{"id": i.get("id"), "kind": i.get("kind"), "title": i.get("title"), "source": i.get("source"),
-                       "why": i.get("why") or ""} for i in items[:limit]]}
+                       "why": i.get("why") or "", "actions": room_actions(i)} for i in items[:limit]]}
+
+
+def room_actions(item: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The actions a room screen can take on a Now card: its primary and secondary ones the server carries out
+    (``client`` ones need the phone or the web app), at most four."""
+    acts = [item.get("primary"), *(item.get("secondary") or [])]
+    return [{"action": a["action"], "label": a.get("label") or a["action"], "args": a.get("args") or {}}
+            for a in acts if isinstance(a, dict) and a.get("action") and not a.get("client")][:4]
+
+
+@addon.widget("live", title="Live", script="widgets.js", icon="activity", refresh=60,
+              sizes=("medium", "small", "large", "wide"),
+              description="What is going on now (a train, a timer, Dana at work), with its buttons")
+async def live_widget(user: User, ctx: WidgetContext) -> Dict[str, Any]:
+    """The user's live activities, the wire JSON of ``GET /api/live`` (docs/live.md)."""
+    return live.payload(user)

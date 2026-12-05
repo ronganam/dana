@@ -1,0 +1,332 @@
+"""Follow-up push (core/followup.py, core/followup_api.py): a run nobody followed ends with one ``dana_reply`` (answer, approval, error), none when a client stream got it, when a client reattached in time, or for a run started with follow_up=False; the action token answers an approval without credentials once, a stale call is refused, a reply continues the session; Now's approval card approves; per user; the payload fixture (tests/fixtures/reply_push_web.json).
+
+Run: bin/test test_followup  (WRITE_WEB_FIXTURE=1 rewrites the fixture)
+
+The real session runner and ReAct loop; only the LLM is faked (scripted LiteLLM chunks, as in
+test_run_stream). Robin and Gal have the phone addon (their pushes are stored as phone events),
+Maya does not.
+"""
+
+import asyncio
+import json
+import os
+import time
+from typing import Any, Dict, List, Tuple
+
+import testenv  # first: clean env, temp DB removed at exit, no .env (see testenv.py)
+testenv.isolate("followup_test")
+
+import litellm  # noqa: E402
+from aiohttp import web  # noqa: E402
+from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
+from litellm.types.utils import (ChatCompletionDeltaToolCall, Delta, Function,  # noqa: E402
+                                 ModelResponseStream, StreamingChoices)
+
+from core import db, users  # noqa: E402
+db.migrate()
+users.bootstrap()
+from core import assistant_api, followup, followup_api, notify, now, session_runner, sessions_api  # noqa: E402
+from core.addons import store  # noqa: E402
+from core.agent import AgentOrchestrator  # noqa: E402
+from core.auth import setup_auth  # noqa: E402
+from core.db import get_db_connection  # noqa: E402
+from core.runs import runs  # noqa: E402
+from core.session import get_history, get_pending  # noqa: E402
+from addons.essentials.addon import addon as essentials_addon  # noqa: E402
+
+results: List[Tuple[str, bool]] = []
+FIXTURE = testenv.FIXTURES / "reply_push_web.json"
+
+
+def check(name: str, cond: Any, detail: Any = "") -> None:
+    results.append((name, bool(cond)))
+    print(f"[{'PASS' if cond else 'FAIL'}] {name}" + (f" — {detail}" if detail and not cond else ""))
+
+
+ROBIN = users.first_admin()
+GAL = users.create("Gal")
+MAYA = users.create("Maya")
+for u in (ROBIN, GAL):
+    store.connect(u, "phone")
+AUTH = {u.id: {"Authorization": f"Bearer {users.issue_token(u.id, 'test')[0]}"} for u in (ROBIN, GAL, MAYA)}
+followup.GRACE = 0.05
+followup.install()
+
+SENT: List[Tuple[str, Dict[str, Any], Dict[str, bool]]] = []
+_real_send = notify.send
+
+
+async def _recording_send(user: users.User, message: notify.Message) -> Dict[str, bool]:
+    out = await _real_send(user, message)
+    if message.kind == followup.KIND:
+        SENT.append((user.id, message.data, out))
+    return out
+
+
+notify.send = _recording_send
+
+
+@essentials_addon.tool(name="zz_fu_send", is_write=True, confirm=True)
+async def zz_fu_send(conn, text: str) -> str:
+    """Send a message to someone (asks first).
+
+    Args:
+        text: What to send.
+    """
+    return f"sent {text}"
+
+
+# --- Fake LLM (as in test_run_stream) -------------------------------------------
+
+def text_chunk(text: str, finish: str = "stop") -> ModelResponseStream:
+    return ModelResponseStream(model="fake", choices=[StreamingChoices(index=0, delta=Delta(content=text),
+                                                                       finish_reason=finish)])
+
+
+def tool_chunk(call_id: str, name: str, args: Dict[str, Any]) -> ModelResponseStream:
+    return ModelResponseStream(model="fake", choices=[StreamingChoices(index=0, delta=Delta(content=None, tool_calls=[
+        ChatCompletionDeltaToolCall(id=call_id, index=0, type="function",
+                                    function=Function(name=name, arguments=json.dumps(args)))]),
+        finish_reason="tool_calls")])
+
+
+class FakeLLM:
+    def __init__(self) -> None:
+        self.scripts: List[List[Any]] = []
+
+    def load(self, *scripts: List[Any]) -> None:
+        self.scripts = list(scripts)
+
+    async def acompletion(self, **kwargs: Any) -> Any:
+        script = self.scripts.pop(0) if self.scripts else [text_chunk("…")]
+
+        async def gen():
+            for item in script:
+                if isinstance(item, Exception):
+                    raise item
+                yield item
+        return gen()
+
+
+fake = FakeLLM()
+litellm.acompletion = fake.acompletion
+session_runner.set_agent(AgentOrchestrator(model="gemini/server-default"))
+
+
+def build_app() -> web.Application:
+    app = web.Application()
+    setup_auth(app)
+    app.router.add_post("/api/assistant/message", assistant_api.assistant_message_api)
+    app.router.add_get("/api/sessions/{session_id}/stream", sessions_api.session_stream_api)
+    followup_api.setup(app)
+    return app
+
+
+async def settle(user: users.User, session_id: str, timeout: float = 20.0) -> None:
+    """Wait for the session's run to end and the follow-up grace to pass."""
+    end = time.monotonic() + timeout
+    while runs.is_running(user.id, session_id) and time.monotonic() < end:
+        await asyncio.sleep(0.02)
+    await asyncio.sleep(followup.GRACE + 0.15)
+
+
+async def pushed(user: users.User, n: int = 1, timeout: float = 10.0) -> None:
+    """Wait until ``user`` got ``n`` follow-up pushes (or the timeout)."""
+    end = time.monotonic() + timeout
+    while len(sent_for(user)) < n and time.monotonic() < end:
+        await asyncio.sleep(0.02)
+
+
+def sent_for(user: users.User) -> List[Dict[str, Any]]:
+    return [d for uid, d, _ in SENT if uid == user.id]
+
+
+def phone_replies(user: users.User) -> List[Dict[str, Any]]:
+    with get_db_connection() as conn:
+        rows = conn.execute("SELECT data FROM phone_events WHERE user_id = ? AND type = 'dana_reply' ORDER BY seq",
+                            (user.id,)).fetchall()
+    return [json.loads(r["data"]) for r in rows]
+
+
+async def read_sse(response: Any) -> List[Dict[str, Any]]:
+    frames, buffer = [], ""
+    while True:
+        chunk = await response.content.readany()
+        if not chunk:
+            return frames
+        buffer += chunk.decode()
+        while "\n\n" in buffer:
+            block, buffer = buffer.split("\n\n", 1)
+            data = [ln[5:].strip() for ln in block.splitlines() if ln.startswith("data:")]
+            if data:
+                frames.append(json.loads("".join(data)))
+
+
+# --- Tests ----------------------------------------------------------------------
+
+async def test_followed_runs_send_nothing(c: TestClient) -> None:
+    SENT.clear()
+    fake.load([text_chunk("Hello from the stream.")])
+    r = await c.post("/api/assistant/message", headers=AUTH[ROBIN.id], json={"session_id": "main", "message": "hi"})
+    frames = await read_sse(r)
+    await settle(ROBIN, "main")
+    check("a run a client stream followed to its end: no push",
+          any(f.get("type") == "final" for f in frames) and sent_for(ROBIN) == [], sent_for(ROBIN))
+
+    fake.load([text_chunk("Answered on Telegram.")])
+    session_runner.start_agent_task(ROBIN, "tg_1", "hi", device="telegram", follow_up=False)
+    await settle(ROBIN, "tg_1")
+    check("follow_up=False (Telegram answers itself): no push", sent_for(ROBIN) == [])
+
+
+async def test_unattended_answer(c: TestClient) -> Dict[str, Any]:
+    SENT.clear()
+    fake.load([text_chunk("The **pharmacy** closes at  20:00.\n\nBring the card.")])
+    run = session_runner.start_agent_task(ROBIN, "main", "when does the pharmacy close?", device="phone")
+    await settle(ROBIN, "main")
+    await pushed(ROBIN)
+    got = sent_for(ROBIN)
+    data = got[0] if got else {}
+    check("an unattended answer: one dana_reply, kind answer, the short text without Markdown",
+          len(got) == 1 and data["kind"] == "answer" and data["text"] == "The pharmacy closes at 20:00. Bring the card."
+          and data["run_id"] == run.run_id and data["session_id"] == "main" and data["actions"] == ["reply"], got)
+    check("dana_reply: what was asked, the thread message id, where it opens, a token",
+          data.get("asked") == "when does the pharmacy close?" and str(data.get("message_id")).startswith("msg_assistant_")
+          and data.get("open") == "/chat/main" and len(data.get("action_token") or "") > 20, data)
+    check("dana_reply: stored for Robin's phone (the push channel)", phone_replies(ROBIN)[-1]["run_id"] == run.run_id)
+    with get_db_connection() as conn:
+        row = conn.execute("SELECT token_hash FROM push_actions WHERE run_id = ?", (run.run_id,)).fetchone()
+    check("the token is stored only as its hash", row is not None and data["action_token"] not in row["token_hash"])
+
+    SENT.clear()
+    fake.load([text_chunk("Done in the background.")])
+    run = session_runner.start_agent_task(ROBIN, "s_reattach", "go")
+    while not run.finished:
+        await asyncio.sleep(0.01)
+    r = await c.get(f"/api/sessions/s_reattach/stream?run_id={run.run_id}", headers=AUTH[ROBIN.id])
+    await read_sse(r)
+    await settle(ROBIN, "s_reattach")
+    check("a client reattaching within the grace gets it: no push", sent_for(ROBIN) == [] and run.delivered)
+
+    SENT.clear()
+    fake.load([RuntimeError("model down")] * 3)
+    session_runner.start_agent_task(MAYA, "main", "hello?")
+    await settle(MAYA, "main")
+    await pushed(MAYA)
+    got = sent_for(MAYA)
+    check("Maya (no phone, no browser): the reply is built, no channel delivers it",
+          len(got) == 1 and got[0]["kind"] in ("error", "answer") and not any(SENT[-1][2].values()), got)
+    return data
+
+
+async def test_approval(c: TestClient) -> Dict[str, Any]:
+    SENT.clear()
+    fake.load([tool_chunk("call_1", "zz_fu_send", {"text": "on my way"})], [text_chunk("Sent it.")])
+    session_runner.start_agent_task(ROBIN, "main", "tell Noa I'm on my way")
+    await settle(ROBIN, "main")
+    await pushed(ROBIN)
+    got = sent_for(ROBIN)
+    data = got[0] if got else {}
+    check("waiting for an OK: dana_reply kind approval with the card, the call and Approve / Deny",
+          len(got) == 1 and data["kind"] == "approval" and data["call_id"] == "call_1"
+          and data["actions"] == ["approve", "deny", "reply"] and data["card"]["question"] == data["title"]
+          and "on my way" in data["text"], data)
+
+    r = await c.post("/api/followup/answer", json={"action": "approve"})
+    check("answer: no credentials, no token → 401", r.status == 401)
+    r = await c.post("/api/followup/answer", headers=AUTH[GAL.id], json={"action": "approve", "session_id": "main"})
+    check("answer: Gal's own thread waits for nothing → 409 gone (Robin's call untouched)",
+          r.status == 409 and (await r.json())["error"] == "gone" and get_pending(ROBIN.id, "main") is not None)
+    r = await c.post("/api/followup/answer", headers=AUTH[ROBIN.id],
+                     json={"action": "approve", "session_id": "main", "call_id": "call_old"})
+    check("answer: a call that no longer waits → 409 gone", r.status == 409)
+
+    SENT.clear()
+    r = await c.post("/api/followup/answer", json={"token": data["action_token"], "action": "approve"})
+    body = await r.json()
+    check("answer with the push's token, no credentials: approved, a run started",
+          r.status == 200 and body["ok"] and body["session_id"] == "main" and body["run_id"], body)
+    await settle(ROBIN, "main")
+    await pushed(ROBIN)
+    hist = get_history(ROBIN.id, "main")
+    check("the approved call ran and Dana answered; that answer pushed too",
+          any(m.get("role") == "tool" and "sent on my way" in str(m.get("content")) for m in hist)
+          and [d["kind"] for d in sent_for(ROBIN)] == ["answer"], (hist[-4:], sent_for(ROBIN)))
+    r = await c.post("/api/followup/answer", json={"token": data["action_token"], "action": "deny"})
+    check("the same token again → 409 gone (used up)", r.status == 409 and (await r.json())["error"] == "gone")
+    return data
+
+
+async def test_reply(c: TestClient, answer: Dict[str, Any]) -> None:
+    SENT.clear()
+    fake.load([text_chunk("Noted.")])
+    r = await c.post("/api/followup/reply", json={"token": answer["action_token"], "text": "and on Friday?",
+                                                  "input": "voice", "surface": "car", "device": "phone"})
+    body = await r.json()
+    check("reply with the token: continues Robin's thread", r.status == 200 and body["session_id"] == "main", body)
+    await settle(ROBIN, "main")
+    await pushed(ROBIN)
+    hist = get_history(ROBIN.id, "main")
+    check("reply: the text is Robin's message in the thread, Dana's answer pushed",
+          any(m.get("role") == "user" and m.get("content") == "and on Friday?" for m in hist)
+          and [d["kind"] for d in sent_for(ROBIN)] == ["answer"], (hist[-3:], sent_for(ROBIN)))
+    r = await c.post("/api/followup/reply", json={"token": "nope", "text": "x"})
+    check("reply: a made-up token → 401", r.status == 401)
+    r = await c.post("/api/followup/reply", headers=AUTH[GAL.id], json={"session_id": "main", "text": " "})
+    check("reply: no text → 400", r.status == 400)
+    session_runner.start_agent_task(ROBIN, "s_robin", "hi", follow_up=False)
+    await settle(ROBIN, "s_robin")
+    r = await c.post("/api/followup/reply", headers=AUTH[GAL.id], json={"session_id": "s_robin", "text": "hi"})
+    check("reply: Gal naming Robin's session → 404", r.status == 404)
+
+
+async def test_now_card_approves() -> None:
+    fake.load([tool_chunk("call_2", "zz_fu_send", {"text": "late"})], [text_chunk("Sent.")])
+    session_runner.start_agent_task(GAL, "main", "tell them I'm late")
+    await settle(GAL, "main")
+    screen = await now.build(GAL)
+    card = next((i for i in screen["items"] if i["kind"] == "approval"), {})
+    acts = [a["action"] for a in card.get("secondary") or []]
+    check("Now: the approval card offers Approve / Deny with its call", acts == ["approve", "deny"]
+          and card["secondary"][0]["args"] == {"call_id": "call_2"}, card)
+    try:
+        await now.act(GAL, card["id"], "approve", {"call_id": "call_other"})
+        stale = False
+    except Exception as e:
+        stale = getattr(e, "status", 0) == 409
+    check("Now: approving another call → 409", stale)
+    res = await now.act(GAL, card["id"], "deny", {"call_id": "call_2"})
+    await settle(GAL, "main")
+    check("Now: Deny resumes the call as denied", res["ok"] and res["message"] == "Denied"
+          and get_pending(GAL.id, "main") is None)
+
+
+def test_fixture(answer: Dict[str, Any], approval: Dict[str, Any]) -> None:
+    def stable(d: Dict[str, Any]) -> Dict[str, Any]:
+        out = dict(d)
+        out.update(run_id="5f3c2a9e8b7d6c41", action_token="tok_example", token_expires_at="2026-12-05T20:00:00+00:00",
+                   created_at="2026-12-05T08:00:00+00:00")
+        return out
+    shapes = {"answer": stable(answer), "approval": stable(approval)}
+    if os.environ.get("WRITE_WEB_FIXTURE"):
+        FIXTURE.write_text(json.dumps(shapes, ensure_ascii=False, indent=2) + "\n")
+    stored = json.loads(FIXTURE.read_text())
+    check("fixture: each kind's fields are the code's (WRITE_WEB_FIXTURE=1 rewrites it)",
+          {k: sorted(v) for k, v in stored.items()} == {k: sorted(v) for k, v in shapes.items()},
+          {k: sorted(set(v) ^ set(stored.get(k, {}))) for k, v in shapes.items()})
+
+
+async def main() -> None:
+    async with TestClient(TestServer(build_app())) as c:
+        await test_followed_runs_send_nothing(c)
+        answer = await test_unattended_answer(c)
+        approval = await test_approval(c)
+        await test_reply(c, answer)
+        await test_now_card_approves()
+        test_fixture(answer, approval)
+
+
+asyncio.run(main())
+failed = [n for n, ok in results if not ok]
+print(f"\n{len(results) - len(failed)}/{len(results)} passed")
+raise SystemExit(1 if failed else 0)

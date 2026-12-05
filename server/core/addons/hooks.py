@@ -323,10 +323,13 @@ class Handler:
 
 @dataclass(frozen=True)
 class Channel:
-    """``@addon.channel(name)``: ``func(user, message) -> bool`` delivering a :func:`core.notify.send`."""
+    """``@addon.channel(name, reaches=)``: ``func(user, message) -> bool`` delivering a :func:`core.notify.send`;
+    ``reaches(user) -> bool`` (sync, optional) says whether it can reach the user now (None: whenever the addon
+    is theirs)."""
     addon: str
     name: str
     func: Callable[..., Any]
+    reaches: Optional[Callable[..., bool]] = None
 
 
 @dataclass(frozen=True)

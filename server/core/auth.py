@@ -93,6 +93,10 @@ _SETUP_PATHS = frozenset({"/setup", "/api/setup", "/api/setup/admin", "/api/heal
 # sender's signature (WAHA).
 INBOUND_PATHS = frozenset({"/webhook/waha"})
 
+# Answers to a follow-up push: without credentials they prove themselves with the push's action token
+# (core/followup_api.py); with credentials they are the caller's like any route.
+ACTION_TOKEN_PATHS = frozenset({"/api/followup/reply", "/api/followup/answer"})
+
 # Paths answered with 401 rather than a redirect to the login page.
 _API_PREFIXES = ("/api/", "/webhook", "/media/")
 
@@ -249,7 +253,7 @@ async def auth_middleware(request: web.Request, handler: Handler) -> web.StreamR
         if admin:
             return await _as(Identity(admin, None), request, handler)
         return await handler(request)
-    if request.path in INBOUND_PATHS:
+    if request.path in INBOUND_PATHS or request.path in ACTION_TOKEN_PATHS:
         return await handler(request)
 
     if request.method == "GET" and not request.path.startswith(_API_PREFIXES):
