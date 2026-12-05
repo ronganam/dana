@@ -252,8 +252,8 @@ async def test_models(client):
     res = await client.get("/api/assistant/models")
     body = await res.json()
     ids = [m["id"] for m in body["models"]]
-    check("models: catalog lists fast/balanced/deep", ids == ["fast", "balanced", "deep"], str(ids))
-    check("models: fast is the default", body["default"] == "fast")
+    check("models: catalog lists auto/fast/balanced/deep", ids == ["auto", "fast", "balanced", "deep"], str(ids))
+    check("models: auto is the default", body["default"] == "auto")
 
 
 async def test_full_stream(client):

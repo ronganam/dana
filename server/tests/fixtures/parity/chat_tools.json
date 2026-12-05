@@ -173,6 +173,28 @@
   {
     "type": "function",
     "function": {
+      "name": "use_tools",
+      "description": "Load the tools of one or more of the user's add-ons (the list \"Add-ons you can load\" in your instructions) so you can call them. Call it before any tool you were not given; the tools stay loaded while you use them.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "addons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "description": "Add-on names from that list, e.g. [\"homeassistant\"]."
+          }
+        },
+        "required": [
+          "addons"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
       "name": "add_task",
       "description": "Add a task to the user's task list; a time, place, car or wake-up trigger makes it a reminder.",
       "parameters": {

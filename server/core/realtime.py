@@ -280,6 +280,7 @@ async def assistant_realtime_ws_api(request: web.Request) -> web.WebSocketRespon
                                             parsed_args = json.loads(args_str) if isinstance(args_str, str) else args_str
                                             if not registry.in_realtime(user, tool_name):
                                                 raise registry.ToolNotAvailable(tool_name)  # not offered in a voice call
+                                            registry.count_call(user, tool_name)
                                             result = await registry.execute(user, tool_name, parsed_args)
                                             output_str = limit_tool_output(json.dumps(result) if not isinstance(result, str) else result)
                                             status = "completed"

@@ -37,6 +37,8 @@ from unittest.mock import AsyncMock, patch
 import testenv  # first: clean env, temp DB removed at exit, no .env (see testenv.py)
 testenv.isolate("access_test")
 os.environ["API_TOKEN"] = "access-test-env-token"  # a test value: the first admin's token (a headless install)
+# The lists below are the users' whole tool lists: every call gets every tool (core/tool_usage.py).
+os.environ["AGENT_TOOLS"] = "all"
 os.environ["ALLOWED_TELEGRAM_USER_IDS"] = "111"
 os.environ["TELEGRAM_CHAT_ID"] = "1111"
 os.environ.pop("SHORTCUTS", None)
@@ -70,7 +72,7 @@ from addons.phone import api as phone_api
 import core.telegram_bot as tb
 import addons.calendar.tools as calendar_tools
 from core import actions_api, now_api, session, session_runner, shortcuts
-from core.agent import AgentOrchestrator
+from core.agent import ESCALATE_TOOL, AgentOrchestrator
 from core.auth import setup_auth
 from core.db import get_db_connection
 from core.realtime import assistant_realtime_ws_api
@@ -271,17 +273,20 @@ def build_app() -> web.Application:
 def admin_tools() -> list:
     """Every tool of the addons the admin has (the env import's) whose needs they have, in the fixed order."""
     kinds = set(store.connected_addons(ADMIN))
-    return [t.name for t in all_tools() if t.addon in kinds and set(t.needs) <= kinds]
+    return [t.name for t in all_tools() if t.addon in kinds and set(t.needs) <= kinds
+            and t.name != registry.LOAD_TOOL]
 
 
 async def test_tool_lists(client):
     fake.load(answer("Hi member."))
     await send(client, MEMBER_TOKEN, "s_list_m", "hello")
     member_names = tool_names(fake.calls[-1])
-    allowed = {t.name for t in all_tools() if t.addon in MEMBER_KINDS and set(t.needs) <= set(MEMBER_KINDS)}
-    check("lists: the member's model request has only tools of core / tasks / shopping",
+    allowed = {t.name for t in all_tools() if t.addon in MEMBER_KINDS and set(t.needs) <= set(MEMBER_KINDS)
+               and t.name != registry.LOAD_TOOL} | {ESCALATE_TOOL}
+    check("lists: the member's model request has only tools of core / tasks / shopping (and Auto's escalate)",
           member_names and set(member_names) == allowed
-          and member_names == [t.name for t in registry.tools_for(MEMBER)],
+          and member_names == [t.name for t in registry.tools_for(MEMBER) if t.name != registry.LOAD_TOOL]
+          + [ESCALATE_TOOL],
           str(sorted(set(member_names) ^ allowed)))
     check("lists: the member's request has no ops / WhatsApp / Home Assistant / calendar tool",
           not {"run_kubectl", "run_python", "send_whatsapp_message", "call_ha_service", "add_event"} & set(member_names))
@@ -290,7 +295,7 @@ async def test_tool_lists(client):
     check("lists: the admin's model request has every tool of their addons, in order (all but contacts, which "
           "only the Google sign-in connects, money, which is turned on by hand, and telegram_account, which "
           "only the QR sign-in connects)",
-          tool_names(fake.calls[-1]) == admin_tools() and {t.addon for t in all_tools()} - set(
+          tool_names(fake.calls[-1]) == admin_tools() + [ESCALATE_TOOL] and {t.addon for t in all_tools()} - set(
               store.connected_addons(ADMIN)) == {"contacts", "money", "telegram_account"},
           f"{len(tool_names(fake.calls[-1]))} vs {len(admin_tools())}")
 
@@ -309,7 +314,8 @@ async def scripted_call(client, token, session_id, name, args) -> Tuple[List[Dic
     the model was sent back for the call (None if it was never asked again)."""
     n = len(fake.calls)
     fake.load([tool_chunk("call_1", name, args)], answer("Finished."))
-    _, frames = await send(client, token, session_id, f"please use {name}")
+    # On fast (not Auto): a refused call would hand the turn over, retelling the call as text.
+    _, frames = await send(client, token, session_id, f"please use {name}", model="fast")
     if len(fake.calls) < n + 2:
         return frames, None
     back = [m for m in fake.calls[n + 1]["messages"] if m.get("role") == "tool" and m.get("tool_call_id") == "call_1"]
@@ -516,8 +522,9 @@ async def test_realtime():
              ("c_wa", "send_whatsapp_message", HIDDEN["send_whatsapp_message"])]
     mock = await realtime_session(MEMBER_TOKEN, "rt_member", calls)
     sent = [t["name"] for t in (mock.session_update or {}).get("session", {}).get("tools", [])]
-    check("realtime: the member's session tool list is their own",
-          sent == [t.name for t in registry.tools_for(MEMBER)] and "run_kubectl" not in sent, str(sent)[:200])
+    check("realtime: the member's session tool list is their own (every tool: nothing to load)",
+          sent == [t.name for t in registry.tools_for(MEMBER) if t.name != registry.LOAD_TOOL]
+          and "run_kubectl" not in sent, str(sent)[:200])
     hidden = json.loads(mock.outputs.get("c_hidden", "{}"))
     made_up = json.loads(mock.outputs.get("c_made_up", "{}"))
     check("realtime: the member's hidden tool calls are not executed",
@@ -629,19 +636,19 @@ async def test_not_connected(client):
 
 async def test_profiles(client):
     status, body = await call(client, "GET", ADMIN_TOKEN, "/api/assistant/models")
-    check("profiles: the admin's catalog is unchanged (fast / balanced / deep, default fast)",
-          status == 200 and [m["id"] for m in body["models"]] == ["fast", "balanced", "deep"]
-          and body["default"] == "fast", str(body)[:200])
+    check("profiles: the admin's catalog is auto / fast / balanced / deep, default auto",
+          status == 200 and [m["id"] for m in body["models"]] == ["auto", "fast", "balanced", "deep"]
+          and body["default"] == "auto", str(body)[:200])
     status, body = await call(client, "GET", MEMBER_TOKEN, "/api/assistant/models")
-    check("profiles: the member's catalog lists only fast and balanced",
-          status == 200 and [m["id"] for m in body["models"]] == ["fast", "balanced"] and body["default"] == "fast",
-          str(body)[:200])
+    check("profiles: the member's catalog lists only auto, fast and balanced",
+          status == 200 and [m["id"] for m in body["models"]] == ["auto", "fast", "balanced"]
+          and body["default"] == "auto", str(body)[:200])
 
     for asked in ("deep", "no-such-profile"):
         fake.load(answer("ok"))
         _, frames = await send(client, MEMBER_TOKEN, "s_prof", "hello", model=asked)
         check(f"profiles: the member asking for '{asked}' gets the default, as an unknown id does",
-              frames[0]["model"]["id"] == "fast" and fake.calls[-1]["model"] == "anthropic/claude-haiku-5-5",
+              frames[0]["model"]["id"] == "auto" and fake.calls[-1]["model"] == "anthropic/claude-haiku-5-5",
               f"{frames[0].get('model')} {fake.calls[-1]['model']}")
     fake.load(answer("ok"))
     _, frames = await send(client, MEMBER_TOKEN, "s_prof", "hello", model="balanced")
