@@ -1334,6 +1334,47 @@
     return `${n} months: earned ${money(t.income || 0, { cents: false })}, spent ${money(t.spent || 0, { cents: false })}, `
       + `set aside ${money(t.set_aside || 0, { cents: false })}, net ${money(t.net || 0, { cents: false })}`;
   }
+  // ---------- tracked money, explanations, choices ----------
+
+  /** /api/money/over-time as balanceGeometry's input: the month ends (and today) as the history, today and the
+   *  month ends ahead as the forecast with its range; days with no total are left out. */
+  function trackedSeries(d) {
+    if (!d || !d.now) return null;
+    const known = (p) => p && p.total !== null && p.total !== undefined;
+    const history = (d.series || []).filter(known).map((p) => ({ date: p.date, balance: p.total }));
+    const ahead = (d.projection || []).filter(known);
+    const series = ahead.length && known(d.now)
+      ? [{ date: d.now.date, balance: d.now.total, low: d.now.total, high: d.now.total },
+         ...ahead.map((p) => ({ date: p.date, balance: p.total, low: p.low ?? p.total, high: p.high ?? p.total }))]
+      : [];
+    if (!history.length && !series.length) return null;
+    return { history, forecast: series.length ? { as_of: d.now.date, series, low_point: null } : null };
+  }
+  /** One tracked-money point's parts in words: "Bank ₪12,000 · Investments ₪50,000 · Card bills −₪6,000". */
+  function trackedParts(p) {
+    if (!p) return "";
+    const out = [p.bank !== null && p.bank !== undefined ? `Bank ${money(p.bank, { cents: false })}` : "Bank unknown"];
+    if (p.investments !== null && p.investments !== undefined) out.push(`Investments ${money(p.investments, { cents: false })}`);
+    if (p.card_bills) out.push(`Card bills −${money(p.card_bills, { cents: false })}`);
+    return out.join(" · ");
+  }
+  /** The choices a flagged charge can be answered with, in the API's order. */
+  const CHARGE_CHOICES = [
+    { value: "expected", label: "Expected" }, { value: "one_off", label: "A one-off" },
+    { value: "not_mine", label: "Not mine" }, { value: "quiet", label: "Don't flag this merchant" },
+  ];
+  /** A flagged charge's reason in a few words. */
+  function flagText(flag) {
+    if (!flag) return "";
+    const head = { large: "Bigger than usual", first_time: "A first charge", duplicate: "Charged twice" }[flag.reason] || "Stands out";
+    return `${head}: ${flag.why}`;
+  }
+  /** One piece of evidence's line: "the call with Gal · 14 Nov". */
+  function evidenceText(m, todayIso) {
+    const day = m && m.at ? String(m.at).slice(0, 10) : "";
+    return [m.title, day ? shortDate(day, todayIso) : ""].filter(Boolean).join(" · ");
+  }
+
   /** What the forecast counts and leaves out, in one sentence. */
   function forecastNote(fc) {
     if (!fc) return "";
@@ -1702,6 +1743,7 @@
     kindBadge, flowLabel, flowChoices, markState, kindText, markText, flowText,
     IMPORT_ROLES, importSummary, importResultText, setMapping, mappingProblem,
     undoText, errorText,
+    trackedSeries, trackedParts, CHARGE_CHOICES, flagText, evidenceText,
   };
   (typeof window !== "undefined" ? window : globalThis).DanaMoneyCore = core;
 })();

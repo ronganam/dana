@@ -10,7 +10,7 @@ registers an Undo (core/undo.py) that restores the previous values."""
 
 import logging
 import uuid
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from core import undo, users
 from core.users import User
@@ -165,12 +165,12 @@ def set_flow(user: User, txn_id: str, flow: str) -> Dict[str, Any]:
 _MARKS = {"one_off": ("a one-off", "not a one-off"), "yearly": ("yearly", "not yearly")}
 
 
-def set_mark(user: User, txn_id: str, mark: str, value: Optional[bool]) -> Dict[str, Any]:
-    """Mark one of the user's transactions a one-off or yearly (``value`` True), not one
-    (False) or back to Dana's call (None). Every payment of an installment plan gets it.
+def apply_mark(user: User, txn_id: str, mark: str, value: Optional[bool]) -> Tuple[str, int, Callable[[], None]]:
+    """Mark one of the user's transactions a one-off or yearly (``value`` True), not one (False) or back to
+    Dana's call (None), every payment of an installment plan with it, without an Undo.
 
     Returns:
-        ``{"changed": <rows>, "undo_id": str}``.
+        ``(what it was — the merchant, rows changed, a function putting the old values back)``.
 
     Raises:
         ValueError: ``mark`` is not ``one_off`` / ``yearly``.
@@ -205,9 +205,22 @@ def set_mark(user: User, txn_id: str, mark: str, value: Optional[bool]) -> Dict[
                 conn.execute(f"UPDATE money_transactions SET {mark} = ?, updated_at = ? WHERE id = ? AND user_id = ?",
                              (old, store.now_iso(), row_id, user.id))
 
+    return row["merchant"] or "the transaction", len(ids), restore
+
+
+def set_mark(user: User, txn_id: str, mark: str, value: Optional[bool]) -> Dict[str, Any]:
+    """:func:`apply_mark` with an Undo.
+
+    Returns:
+        ``{"changed": <rows>, "undo_id": str}``.
+
+    Raises:
+        ValueError: ``mark`` is not ``one_off`` / ``yearly``.
+        LookupError: no such transaction of the user.
+    """
+    what, changed, restore = apply_mark(user, txn_id, mark, value)
     words = _MARKS[mark]
-    what = row["merchant"] or "the transaction"
     label = f"Marked {what} {words[0] if value else words[1]}" if value is not None else f"{what}: back to automatic"
     with users.acting_as(user):
         undo_id = undo.record(label, restore, source=f"money.set_{mark}")
-    return {"changed": len(ids), "undo_id": undo_id}
+    return {"changed": changed, "undo_id": undo_id}

@@ -59,10 +59,22 @@ def _event_lines(event: Optional[S.Event]) -> str:
     return f"{event.type} at {event.ts.strftime('%Y-%m-%d %H:%M')}: {json.dumps(data, ensure_ascii=False)}"
 
 
+_FIELD = re.compile(r"\{([a-z_][a-z0-9_]*)\}")
+
+
+def fill(text: str, event: Optional[S.Event]) -> str:
+    """``text`` with each ``{field}`` the triggering event carries replaced by its value (others left as they are)."""
+    if event is None:
+        return text
+    return _FIELD.sub(lambda m: str(event.data[m.group(1)]) if event.data.get(m.group(1)) not in (None, "")
+                      else m.group(0), text)
+
+
 async def notify_action(user: User, watch: Dict[str, Any], action: Dict[str, Any],
                         event: Optional[S.Event], trigger_id: str) -> Dict[str, Any]:
-    """Tell the user (a reminder full screen on the phone, anything else as a notification)."""
-    text = str(action.get("text") or watch["title"]).strip()
+    """Tell the user (a reminder full screen on the phone, anything else as a notification); ``{field}`` in the
+    text is the triggering event's value (:func:`fill`)."""
+    text = fill(str(action.get("text") or watch["title"]).strip(), event)
     if watch["kind"] == "reminder":
         data = {"task_id": str(watch.get("task_id") or ""), "task_title": watch["spec"].get("task_title") or text,
                 "priority": "high" if action.get("urgency") == "now" else "medium", "trigger_type": "watch",

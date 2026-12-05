@@ -170,10 +170,13 @@
     portfolio: () => "/api/money/portfolio?days=365&trades=50",
     meals: () => "/api/money/meals?months=12",
     savings: () => "/api/money/savings",
+    overtime: () => "/api/money/over-time?months=12",
+    choices: () => "/api/money/choices",
+    alerts: () => "/api/money/alerts",
   };
   const VIEW_NEEDS = {
     overview: ["insights", "pace", "cashflow"], spending: ["flow", "trends", "months", "merchants", "cashflow"],
-    plan: ["bills", "balance", "recurring"], save: ["savings"], investments: ["portfolio"], meals: ["meals"], transactions: [],
+    plan: ["bills", "balance", "recurring", "overtime", "choices", "alerts"], save: ["savings"], investments: ["portfolio"], meals: ["meals"], transactions: [],
   };
   function wanted() {
     const names = ["overview", "sources", "categories", ...VIEW_NEEDS[S.tab]];
@@ -784,6 +787,7 @@
       <div class="mny-d-when">${esc(C.longDate(t.purchase_date))}${time ? ` · ${time}` : ""} · ${esc(acctName(t))}</div>
       <div class="mny-d-badges">${C.badges(t, company).map((b) => `<span class="mny-badge b-${b.type}" title="${esc(b.title)}">${b.type === "provisional" ? icon("zap") : ""}${esc(b.text)}</span>`).join("")}</div>
       ${explain ? `<div class="mny-d-explain">${icon("info")}<span>${esc(explain)}</span></div>` : ""}
+      ${full ? whyHtml(full) : ""}
       <div class="mny-d-section"><div class="mny-d-label">Category</div>
         <div class="mny-d-cat">${flow ? `<span class="mny-catchip flow big">${esc(flow)}</span>`
           : `<button class="mny-catchip big${t.category ? "" : " none"}" data-cat-for="${esc(t.id)}">${t.group ? `<span class="mny-sw ${seriesCls(t.group)}"></span>` : ""}${esc(t.category ? t.category_label : "Pick a category")}${icon("pencil", "mny-edit-i")}</button>`}
@@ -797,6 +801,22 @@
           <button class="btn-secondary" data-act="cancel-note">Cancel</button></div></div>
       <div class="mny-d-actions"><button class="btn-secondary" data-act="ask">${icon("sparkles")}<span>Ask Dana</span></button></div>
     </div>`;
+  }
+
+  /** Where a charge may come from (the same amount said on a call, an email, a project's price), why it stands out,
+   *  and what the user said about it (or the choices to answer it with). */
+  function whyHtml(t) {
+    const ex = t.explanation;
+    const evidence = ex ? `<div class="mny-d-section"><div class="mny-d-label">Where it may come from</div>
+        <div class="mny-d-explain">${icon("link")}<span>${esc(ex.text)}</span></div>
+        <dl class="mny-facts">${ex.matches.map((m) => `<dt>${esc(C.evidenceText(m, today()))}</dt><dd><bdi dir="auto">${esc(m.detail)}</bdi></dd>`).join("")}</dl></div>` : "";
+    if (!t.flag && !t.choice) return evidence;
+    const said = t.choice ? `<div class="mny-d-row"><span>You said: ${esc(t.choice.choice_label)}${t.choice.scope === "merchant" ? " (every charge from them)" : ""}</span>
+        <button class="btn-secondary" data-choice-remove="${esc(t.choice.id)}">Take back</button></div>`
+      : `<div class="mny-seg mny-choice" role="group" aria-label="This charge is">${C.CHARGE_CHOICES.map((c) =>
+          `<button data-choice-for="${esc(t.id)}" data-choice="${c.value}">${esc(c.label)}</button>`).join("")}</div>`;
+    const why = t.flag ? `<div class="mny-d-explain">${icon("triangle-alert")}<span>${esc(C.flagText(t.flag))}${ex ? " — explained, so Dana doesn't flag it" : ""}</span></div>` : "";
+    return `${evidence}<div class="mny-d-section"><div class="mny-d-label">Flagged</div>${why}${said}</div>`;
   }
 
   /** Counts as (the flow), One-off and Yearly (yes / no / Dana decides): each a PATCH with Undo. A card
@@ -1198,7 +1218,23 @@
     const value = state === "yes" ? true : state === "no" ? false : null;
     patchTxn(txnId, { [mark]: value }, (b) => C.markText(b, mark, value));
   }
-  const pickItem = (t) => { const { memo, source, notification_id, installment, foreign, bank_category, created_at, updated_at, same_merchant, meal_cycle, ...item } = t; return { ...item, memo }; };
+  const pickItem = (t) => { const { memo, source, notification_id, installment, foreign, bank_category, created_at, updated_at, same_merchant, meal_cycle, flag, explanation, choice, ...item } = t; return { ...item, memo }; };
+
+  /** Answer a flagged charge (expected / one-off / not mine / don't flag the merchant): one Undo. */
+  async function choose(txnId, choice) {
+    const r = await request("POST", `/api/money/transactions/${encodeURIComponent(txnId)}/choice`, { choice });
+    if (r.status !== 200) { toast(C.errorText(r.status, r.body)); return; }
+    toast(`${r.body.choice.choice_label}: ${r.body.choice.label}`, r.body.undo_id);
+    if (S.openId === txnId) loadDetail(txnId);
+    refresh();
+  }
+  async function removeChoice(id) {
+    const r = await request("DELETE", `/api/money/choices/${encodeURIComponent(id)}`);
+    if (r.status !== 200) { toast(C.errorText(r.status, r.body)); return; }
+    toast(`Took back “${r.body.removed.choice_label}”`, r.body.undo_id);
+    if (S.openId) loadDetail(S.openId);
+    refresh();
+  }
 
   async function saveNote() {
     const id = S.openId;
@@ -1487,6 +1523,8 @@
     if ((n = t.closest("[data-undo]"))) { $("mny-toast").classList.add("hidden"); undo(n.dataset.undo); return; }
     if (t.closest("#mny-view-save") && onSaveClick(t, ev)) return;
     if ((n = t.closest("[data-month]"))) { setMonth(n.dataset.month); return; }
+    if ((n = t.closest("[data-choice-for]"))) { choose(n.dataset.choiceFor, n.dataset.choice); return; }
+    if ((n = t.closest("[data-choice-remove]"))) { removeChoice(n.dataset.choiceRemove); return; }
     if ((n = t.closest("[data-cat-for]"))) {
       ev.stopPropagation();
       const back = S.sheet && S.sheet.type === "detail" ? S.sheet : null;

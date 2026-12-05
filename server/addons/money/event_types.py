@@ -1,7 +1,12 @@
-"""The event the ``money`` addon emits for the event catalog (../docs/addons.md,
-"Events"): ``money.transaction.added``, once per transaction stored for the
-first time, with its history from the user's own transactions (dry runs of
-watches).
+"""The events the ``money`` addon emits for the event catalog (../docs/addons.md,
+"Events"), each with its history (dry runs of watches):
+
+- ``money.transaction.added``, once per transaction stored for the first time
+  (history: the user's own transactions);
+- what Dana noticed (``alerts.py`` finds them; each emitted once per key and
+  kept in ``money_events``, which is their history: :func:`emit_once`):
+  ``money.forecast.low``, ``money.charge.unusual``, ``money.income.late``,
+  ``money.bill.due``, ``money.price.changed``, ``money.saving.suggested``.
 
 Where it is emitted: a provisional row made from a payment notification
 (``signals.py``) at once; a synced or imported row after the sync's
@@ -14,8 +19,9 @@ statement file) is not announced.
 """
 
 import datetime
+import json
 import re
-from typing import Any, Dict, Iterable, List, Mapping
+from typing import Any, Dict, Iterable, List, Mapping, Optional
 
 from core import events
 from core.addons import EventType
@@ -104,6 +110,45 @@ def history(user: User, since: datetime.datetime) -> List[PastEvent]:
     return out
 
 
+def emit_once(user: User, key: str, event: str, data: Dict[str, Any]) -> bool:
+    """Emit ``event`` with ``data`` for ``user`` unless ``key`` was emitted before (kept in ``money_events``,
+    its history); False when it was."""
+    with store.db() as conn:
+        cur = conn.execute("INSERT OR IGNORE INTO money_events (user_id, key, event, at, data) VALUES (?, ?, ?, ?, ?)",
+                           (user.id, key, event, store.now_iso(), json.dumps(data, ensure_ascii=False)))
+        if cur.rowcount != 1:
+            return False
+    events.emit(event, user, **data)
+    return True
+
+
+def emitted(user: User, key: str) -> Optional[Dict[str, Any]]:
+    """The data ``key`` was emitted with (None: not emitted)."""
+    with store.db() as conn:
+        row = conn.execute("SELECT data FROM money_events WHERE user_id = ? AND key = ?", (user.id, key)).fetchone()
+    return (json.loads(row["data"] or "{}") or {}) if row else None
+
+
+def _recorded(event: str):
+    def history(user: User, since: datetime.datetime) -> List[PastEvent]:
+        with store.db() as conn:
+            rows = conn.execute("SELECT at, data FROM money_events WHERE user_id = ? AND event = ? AND at >= ? "
+                                "ORDER BY at", (user.id, event, store.iso(since))).fetchall()
+        out: List[PastEvent] = []
+        for r in rows:
+            when = store.parse(r["at"])
+            try:
+                data = json.loads(r["data"] or "{}")
+            except ValueError:
+                continue
+            if when is not None and data:
+                out.append((when, data))
+        return out
+    return history
+
+
+_WORDS = {"title": "what Dana says, in a few words", "text": "the whole message"}
+
 MONEY_EVENTS = (
     EventType("money.transaction.added", "A new bank or card transaction (synced, imported, or from a payment "
               "notification).",
@@ -119,4 +164,43 @@ MONEY_EVENTS = (
                "account_kind": "bank | card",
                "status": "provisional (from a notification) | pending | completed"},
               history=history),
+    EventType("money.forecast.low", "The bank balance forecast goes below the low-balance line within the next "
+              "two weeks (checked during the day; once per day it is expected).",
+              {"date": "the day it is expected low (YYYY-MM-DD)", "days": "days from today",
+               "balance": "the expected balance on that day", "floor": "the low-balance line",
+               "due": "the biggest charge that day, or empty", "due_amount": "its amount, or 0", **_WORDS},
+              history=_recorded("money.forecast.low")),
+    EventType("money.charge.unusual", "A charge much bigger than usual there, a first big one from a merchant, or "
+              "a double charge — one nothing else in Dana explains (a call's quote, an email) and the user did "
+              "not answer.",
+              {"transaction_id": "the transaction's id", "amount": "signed: - money out",
+               "counterparty": "the merchant", "account": "the account's name",
+               "reason": "large | first_time | duplicate", "why": "why it stands out, in words",
+               "typical": "the usual charge there, or 0", **_WORDS},
+              history=_recorded("money.charge.unusual")),
+    EventType("money.income.late", "The salary (the regular income) has not arrived some days after its usual day.",
+              {"counterparty": "who usually pays it", "amount": "its usual amount",
+               "expected_date": "the day it was expected (YYYY-MM-DD)", "days_late": "days since then", **_WORDS},
+              history=_recorded("money.income.late")),
+    EventType("money.bill.due", "A bill comes up in the next days: a card bill (within 5 days) or a yearly "
+              "charge such as an insurance renewal (within 14 days).",
+              {"kind": "card_bill | yearly", "counterparty": "the card or the merchant",
+               "amount": "about how much", "usual": "the card's usual bill (card bills), or last year's amount",
+               "bigger_than_usual": "yes | no (a card bill well above its usual one)",
+               "date": "when (YYYY-MM-DD)", "days": "days from today", "payments": "payments it is split into",
+               **_WORDS},
+              history=_recorded("money.bill.due")),
+    EventType("money.price.changed", "A subscription or other regular charge changed its price.",
+              {"counterparty": "the merchant", "old_amount": "the price before", "new_amount": "the price now",
+               "change": "new - old (+ it went up)", "change_pct": "the change in percent",
+               "cadence": "monthly | bimonthly | weekly | yearly", "since": "the first charge at the new price",
+               **_WORDS},
+              history=_recorded("money.price.changed")),
+    EventType("money.saving.suggested", "Once a month, this month's way to save: the best open saving Dana found.",
+              {"saving": "the saving's key (update_saving takes it)", "saving_low": "it saves at least this a year",
+               "saving_high": "and at most this", "step": "the first step", **_WORDS},
+              history=_recorded("money.saving.suggested")),
 )
+
+# The amounts of these events are in the user's currency, major units (1234.5).
+NOTICED = tuple(t.name for t in MONEY_EVENTS[1:])
