@@ -15,6 +15,9 @@ import androidx.annotation.StringRes
 import io.github.ronganam.dana.protocol.DanaSnapshot
 import io.github.ronganam.dana.wear.R
 import io.github.ronganam.dana.wear.cards.SnapshotStore
+import io.github.ronganam.dana.wear.live.LiveActivity
+import io.github.ronganam.dana.wear.live.WaitingModel
+import io.github.ronganam.dana.wear.live.WatchWaiting
 import io.github.ronganam.dana.wear.shopping.ShoppingActivity
 import io.github.ronganam.dana.wear.shopping.WatchShopping
 
@@ -38,6 +41,10 @@ abstract class SnapshotCountComplication(
     /** What the complication says for the snapshot's [count]. */
     protected open fun value(count: Int): String = count.toString()
 
+    /** What a tap on the complication opens. */
+    protected open fun tapIntent(): Intent =
+        Intent(applicationContext, opens).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
     override fun getPreviewData(type: ComplicationType): ComplicationData? =
         if (type == ComplicationType.SHORT_TEXT) build(preview) else null
 
@@ -45,7 +52,7 @@ abstract class SnapshotCountComplication(
         val label = getString(labelRes)
         val tap = PendingIntent.getActivity(
             applicationContext, key.hashCode(),
-            Intent(applicationContext, opens).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            tapIntent(),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return ShortTextComplicationData.Builder(
@@ -61,4 +68,16 @@ class InboxComplicationService : SnapshotCountComplication({ it.inboxNeeds }, "i
 /** Shopping-list items not ticked yet (the watch's own waiting ticks included); a tap opens the Shopping screen. */
 class ShoppingComplicationService : SnapshotCountComplication({ it.shoppingCount }, "shopping_count", R.string.complication_shop, "7", ShoppingActivity::class.java) {
     override fun value(count: Int): String = WatchShopping.toBuy(applicationContext).toString()
+}
+
+/** Approvals and permission prompts waiting for the owner; a tap opens Waiting on you. */
+class WaitingComplicationService : SnapshotCountComplication(
+    { WaitingModel.count(it, System.currentTimeMillis()) },
+    "waiting_count",
+    R.string.complication_waiting,
+    "2",
+    LiveActivity::class.java
+) {
+    override fun value(count: Int): String = WatchWaiting.count(applicationContext).toString()
+    override fun tapIntent(): Intent = LiveActivity.intent(applicationContext, LiveActivity.WAITING)
 }

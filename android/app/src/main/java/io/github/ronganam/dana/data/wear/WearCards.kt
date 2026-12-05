@@ -16,7 +16,8 @@ import io.github.ronganam.dana.protocol.WearCard
  *   /wear/dana_card_clear  {kind}
  *   /wear/dana_snapshot    the widget snapshot, trimmed (Today / Waiting tiles,
  *                          Inbox and Shopping complications, the shopping list:
- *                          `data/shopping/ShoppingSnapshot`)
+ *                          `data/shopping/ShoppingSnapshot`), with what is live
+ *                          and waiting merged in ([WatchLiveBridge])
  *
  * Watch → phone: /suggestion_action {id, action: accept|dismiss} and
  * /shopping_action {action: check|uncheck, id, list_id} | {action: add, text, list_id},
@@ -29,8 +30,13 @@ object WearCards {
         sendToWatches(context, WearPaths.CARD, WearCard(kind, title, subtitle, lines.take(6), ref).encode())
     }
 
-    /** The parts of the phone's widget snapshot the watch shows ([DanaSnapshot.forWatch]). */
-    fun sendSnapshot(context: Context, snapshot: DanaSnapshot) = sendToWatches(context, WearPaths.SNAPSHOT, snapshot.forWatch().encode())
+    /** The parts of the phone's widget snapshot the watch shows ([DanaSnapshot.forWatch]), with the live part. */
+    fun sendSnapshot(context: Context, snapshot: DanaSnapshot) {
+        if (io.github.ronganam.dana.BuildConfig.KIOSK || io.github.ronganam.dana.BuildConfig.TV) return
+        val full = WatchLiveBridge.withLive(context, snapshot).forWatch()
+        sendToWatches(context, WearPaths.SNAPSHOT, full.encode())
+        WatchLiveBridge.sent(context, full.liveRev)
+    }
 
     fun clear(context: Context, kind: String) = sendToWatches(context, WearPaths.CARD_CLEAR, WearCard(kind = kind).encode())
 

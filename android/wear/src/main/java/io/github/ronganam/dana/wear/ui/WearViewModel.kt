@@ -19,6 +19,8 @@ import android.os.SystemClock
 import io.github.ronganam.dana.wear.data.PhoneNode
 import io.github.ronganam.dana.wear.data.WearPrefs
 import io.github.ronganam.dana.wear.perf.WearPerf
+import io.github.ronganam.dana.wear.speech.ReplySpeaker
+import io.github.ronganam.dana.wear.speech.SpeakRule
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -45,7 +47,8 @@ data class WearChatMessage(
     val isUser: Boolean,
     val isToolCall: Boolean = false,
     val toolName: String? = null,
-    val toolArgs: String? = null
+    val toolArgs: String? = null,
+    val isStreaming: Boolean = false
 )
 
 data class WearSelectionOption(
@@ -96,6 +99,13 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
     private val _currentSessionId = MutableStateFlow("")
     val currentSessionId: StateFlow<String> = _currentSessionId.asStateFlow()
 
+    private val _speakReplies = MutableStateFlow(true)
+    val speakReplies: StateFlow<Boolean> = _speakReplies.asStateFlow()
+
+    private var speaker: ReplySpeaker? = null
+    /** Whether the current in-flight turn was spoken (only spoken turns are read aloud). */
+    private var lastTurnWasSpoken = false
+
     private var initialized = false
 
     private var awaitingReplySince = 0L
@@ -123,6 +133,8 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
         initialized = true
         appContext = context.applicationContext
         prefs = WearPrefs(appContext)
+        speaker = ReplySpeaker(appContext)
+        _speakReplies.value = prefs.speakReplies
 
         _chatMessages.value = emptyList()
         _lastAssistantResponse.value = str(R.string.tap_mic_to_speak)
@@ -179,6 +191,13 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
         }
     }
 
+    fun setSpeakReplies(enabled: Boolean) {
+        if (!initialized) return
+        prefs.speakReplies = enabled
+        _speakReplies.value = enabled
+        if (!enabled) speaker?.stop()
+    }
+
     fun reloadConfiguration() {
         // Only refresh config from prefs — do NOT change session or load history
         _statusText.value = str(R.string.status_ready)
@@ -207,6 +226,8 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
 
     /** Show the latest turns of the shared thread (from the phone, any device). */
     fun showThread() {
+        speaker?.stop()
+        lastTurnWasSpoken = false
         _currentSessionId.value = THREAD_ID
         markActivity()
         _pendingApproval.value = null
@@ -216,6 +237,8 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
 
     /** A clean screen; the thread itself goes on (the server separates conversations by time). */
     fun startNewChat() {
+        speaker?.stop()
+        lastTurnWasSpoken = false
         _currentSessionId.value = THREAD_ID
         resetConversationState()
         _lastAssistantResponse.value = str(R.string.tap_mic_to_speak)
@@ -280,6 +303,7 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
     @SuppressLint("MissingPermission")
     fun startVoiceRecording(handsFree: Boolean = false) {
         if (_isRecording.value) return
+        speaker?.stop()
         if (!handsFree) WearPerf.start("mic tap")
         _isRecording.value = true
         markActivity()
@@ -443,6 +467,7 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
      * said, or drop a turn that heard nothing.
      */
     fun onAppHidden() {
+        speaker?.stop()
         val turn = voiceTurn ?: return
         if (!_isRecording.value) return
         if (turn.heardSpeech || !turn.handsFree) stopVoiceRecording()
@@ -465,6 +490,8 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
         WearPerf.mark("stop")
         _isRecording.value = false
         awaitingReply = true
+        lastTurnWasSpoken = true
+        if (prefs.speakReplies && !ReplySpeaker.silenced(appContext)) speaker?.prepare()
         markActivity()
         voiceTurn?.let {
             it.endPath = WearPaths.VOICE_STOP
@@ -473,16 +500,19 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
         _statusText.value = str(R.string.status_processing_voice)
     }
 
-    fun sendTextMessage(text: String) {
+    fun sendTextMessage(text: String, spoken: Boolean = false) {
         if (text.isBlank()) return
+        speaker?.stop()
         _statusText.value = str(R.string.status_thinking)
         awaitingReply = true
+        lastTurnWasSpoken = spoken
+        if (spoken && prefs.speakReplies && !ReplySpeaker.silenced(appContext)) speaker?.prepare()
         markActivity()
 
         val userMsg = WearChatMessage(UUID.randomUUID().toString(), text, true)
         _chatMessages.value = _chatMessages.value + userMsg
 
-        sendToPhone(WearPaths.SEND_MESSAGE, WearSendMessage(sessionId, text).encode().toByteArray())
+        sendToPhone(WearPaths.SEND_MESSAGE, WearSendMessage(sessionId, text, if (spoken) "spoken" else "typed").encode().toByteArray())
     }
 
     fun approveAction(approved: Boolean) {
@@ -533,7 +563,15 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
                             _statusText.value = str(R.string.status_thinking)
                         }
                         if (isFinal) {
-                            if (!json.response.isNullOrEmpty()) WearPerf.mark("reply text shown")
+                            val replyText = json.response.orEmpty()
+                            if (replyText.isNotEmpty()) {
+                                WearPerf.mark("reply text shown")
+                                val spoken = lastTurnWasSpoken
+                                if (SpeakRule.shouldSpeak(prefs.speakReplies, spoken, ReplySpeaker.silenced(appContext), replyText)) {
+                                    speaker?.speak(replyText)
+                                }
+                            }
+                            lastTurnWasSpoken = false
                             awaitingReply = false
                             markActivity()
                             _statusText.value = str(R.string.status_ready)
@@ -666,13 +704,15 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
         if (text.isBlank()) return
         WearPerf.mark("first reply text shown")
         val list = _chatMessages.value
-        val bubble = WearChatMessage(STREAMING_ID, text, isUser = false)
+        val bubble = WearChatMessage(STREAMING_ID, text, isUser = false, isStreaming = true)
         _chatMessages.value = if (list.lastOrNull()?.id == STREAMING_ID) list.dropLast(1) + bubble
         else list.filter { it.id != STREAMING_ID } + bubble
     }
 
     override fun onCleared() {
         super.onCleared()
+        speaker?.shutdown()
+        speaker = null
         if (initialized) Wearable.getMessageClient(appContext).removeListener(this)
         DebugSamples.attachThread(null)
     }

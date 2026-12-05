@@ -9,6 +9,7 @@ import io.github.ronganam.dana.protocol.SuggestionAction
 import io.github.ronganam.dana.protocol.SuggestionActionReply
 import io.github.ronganam.dana.protocol.TaskActionReply
 import io.github.ronganam.dana.protocol.TaskStatusRequest
+import io.github.ronganam.dana.protocol.WatchAnswer
 import io.github.ronganam.dana.protocol.WearApprovalPrompt
 import io.github.ronganam.dana.protocol.WearExtension
 import io.github.ronganam.dana.protocol.WearOption
@@ -76,6 +77,8 @@ class WearMessageListenerService : WearableListenerService() {
          */
         const val THREAD = "main"
         const val DEVICE = "watch"
+        /** Where the owner said it (server `docs/agent-actions.md`, "Input and surface"). */
+        const val SURFACE = "watch"
 
         /** How much of the thread the watch gets when it opens. */
         const val THREAD_TURNS = 12
@@ -342,9 +345,9 @@ class WearMessageListenerService : WearableListenerService() {
                         sendReply(nodeId, WearPaths.response(WearPaths.CREATE_SESSION), WearReply(sessionId = THREAD).encode().toByteArray())
                     }
                     WearPaths.SEND_MESSAGE -> {
-                        val msg = WearSendMessage.decode(String(data))?.message ?: throw IllegalArgumentException("No message")
+                        val msg = WearSendMessage.decode(String(data)) ?: throw IllegalArgumentException("No message")
                         val responseJson = runAssistantStream(WearLiveForwarder(nodeId, WearPaths.response(WearPaths.SEND_MESSAGE))) { onEvent ->
-                            getApiService().chat.send(msg, THREAD, chatModel(), onEvent, device = DEVICE)
+                            getApiService().chat.send(msg.message, THREAD, chatModel(), onEvent, device = DEVICE, input = msg.input, surface = SURFACE)
                         }
                         sendReply(nodeId, WearPaths.response(WearPaths.SEND_MESSAGE), responseJson.encode().toByteArray())
                     }
@@ -404,6 +407,16 @@ class WearMessageListenerService : WearableListenerService() {
                         val outcome = io.github.ronganam.dana.data.shopping.ShoppingWatch.handle(applicationContext, request)
                         sendReply(nodeId, WearPaths.response(WearPaths.SHOPPING_ACTION), outcome.encode().toByteArray())
                     }
+                    WearPaths.GET_WAITING -> {
+                        // The watch opened Live / Waiting on you: read both fresh and send the snapshot.
+                        WatchLiveBridge.refresh(applicationContext, send = true, force = true)
+                    }
+                    WearPaths.WAITING_ACTION -> {
+                        // Approve / Deny / an activity's answer from the watch, with the phone's credentials.
+                        val request = WatchAnswer.decode(String(data)) ?: throw IllegalArgumentException("Unreadable answer")
+                        val reply = WatchLiveBridge.answer(applicationContext, request)
+                        sendReply(nodeId, WearPaths.response(WearPaths.WAITING_ACTION), reply.encode().toByteArray())
+                    }
                     WearPaths.PAIR_WATCH -> {
                         // A code of kind "watch" that the watch redeems itself (its own device and token).
                         val request = WearPairRequest.decode(String(data)) ?: WearPairRequest()
@@ -427,7 +440,7 @@ class WearMessageListenerService : WearableListenerService() {
         activeWebSocket = null
         activeNodeId = nodeId
         val config = ServerConfig.load(this)
-        val request = config.api().chat.voiceRequest(config.url, config.token, THREAD, chatModel(), DEVICE)
+        val request = config.api().chat.voiceRequest(config.url, config.token, THREAD, chatModel(), DEVICE, SURFACE)
 
         val client = io.github.ronganam.dana.data.network.HttpClients.wearProxyWebSocket
 

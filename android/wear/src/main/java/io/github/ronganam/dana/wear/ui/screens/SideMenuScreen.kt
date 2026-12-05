@@ -3,12 +3,18 @@ package io.github.ronganam.dana.wear.ui.screens
 import io.github.ronganam.dana.wear.ui.components.rotaryScroll
 import android.content.Intent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import io.github.ronganam.dana.wear.live.LiveActivity
+import io.github.ronganam.dana.wear.live.WaitingModel
+import io.github.ronganam.dana.wear.live.WatchWaiting
 import io.github.ronganam.dana.wear.shopping.ShoppingActivity
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.runtime.*
@@ -47,6 +53,13 @@ fun SideMenuScreen(
 ) {
     val listState = rememberScalingLazyListState()
     val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { WatchWaiting.init(context) }
+    val snapshot by WatchWaiting.snapshot.collectAsState()
+    val answers by WatchWaiting.answers.collectAsState()
+    val now = System.currentTimeMillis()
+    val waitingCount = WaitingModel.count(snapshot, now, answers)
+    val soonestLive = WaitingModel.soonest(snapshot, now, answers)
 
     Scaffold(
         positionIndicator = {
@@ -103,7 +116,44 @@ fun SideMenuScreen(
         }
 
         item {
-            val context = LocalContext.current
+            Chip(
+                onClick = {
+                    context.startActivity(LiveActivity.intent(context, LiveActivity.WAITING))
+                },
+                label = { Text(stringResource(R.string.label_waiting), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                secondaryLabel = if (waitingCount > 0) {
+                    { Text(pluralStringResource(R.plurals.waiting_count, waitingCount, waitingCount), maxLines = 1) }
+                } else null,
+                icon = { Icon(Icons.Default.Notifications, contentDescription = null) },
+                colors = if (waitingCount > 0) ChipDefaults.chipColors(
+                    backgroundColor = DanaWear.tint(DanaWear.Ember),
+                    contentColor = DanaWear.Ink,
+                    iconColor = DanaWear.EmberText
+                ) else ChipDefaults.secondaryChipColors(iconColor = DanaWear.Mute),
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+            )
+        }
+
+        item {
+            Chip(
+                onClick = {
+                    context.startActivity(LiveActivity.intent(context, LiveActivity.LIVE))
+                },
+                label = { Text(stringResource(R.string.live_title), maxLines = 1) },
+                secondaryLabel = soonestLive?.let {
+                    { Text(it.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                },
+                icon = { Icon(Icons.Default.PlayArrow, contentDescription = null) },
+                colors = if (soonestLive != null) ChipDefaults.chipColors(
+                    backgroundColor = DanaWear.tint(DanaWear.Sky),
+                    contentColor = DanaWear.Ink,
+                    iconColor = DanaWear.Sky
+                ) else ChipDefaults.secondaryChipColors(iconColor = DanaWear.Mute),
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+            )
+        }
+
+        item {
             Chip(
                 onClick = {
                     context.startActivity(Intent(context, ShoppingActivity::class.java))
