@@ -50,7 +50,29 @@ the transition is recorded for the refire logic, but no reminder goes out. `wake
 **Data signals** are read through ranked providers (`@addon.provide(key, rank=)`, `registry.answer(key, user, ...)`
 asks each in rank order and takes the first that answers, anything but None): `screen_sessions` (the phone's stored
 sessions, None while the phone has sent none for 72 h) and `weather` (Open-Meteo). The answering source is recorded
-as that signal's.
+as that signal's. `screen_sessions` answers with the screen-on **stretches** `[(start, end), …]` (aware UTC
+datetimes) between `since` and `until`, clipped to them; `core.wake.screen_sessions(user, since, until)` → `(source,
+stretches)` (None, None when no source answers), with `wake.seconds(stretches, since)` and
+`wake.streak_start(stretches, at)` (where the run of use around `at` began) for the readers.
+
+## Up and looking (`core/wake.py`)
+
+One predicate for anything that interrupts: **`await wake.awake_and_looking(user)`** — True when the user is up and
+using their phone now, and True when Dana can't tell (no screen source, no device use), so nothing waits forever.
+`await wake.presence(user, now=None)` gives the detail, `Presence(known, looking, asleep, last_seen)` (`to_json()` for
+a payload):
+
+- `last_seen`: the newest moment the user used a device — the end of a screen stretch (`screen_sessions`) or a device
+  action an add-on reported with **`wake.note_active(user, at=None)`** (in memory): the phone add-on reports an unlock,
+  a notification opened or swiped on the phone, and an alert marked seen. Any add-on may report its own (a watch tap, a
+  web visit); this is how an installed add-on feeds presence.
+- `looking`: `last_seen` within `PRESENCE_LOOKING_MINUTES` (5).
+- `asleep`: known, not looking, nothing for `PRESENCE_NIGHT_OFF_MINUTES` (30), and night: after `PRESENCE_NIGHT_FROM`
+  (23:00, local) or before the wake window ends with no wake today.
+
+The phone sends screen stretches with its periodic sync, so `looking` can lag during the day; `asleep` is what holds
+or skips things (the phone add-on's held pushes and night escalation: `docs/notifications.md`). Add-ons read it
+through `core.wake` like the phone add-on does.
 
 ## POST /api/signals (the phone addon's route)
 
@@ -77,7 +99,7 @@ The phone app's events, for the caller (a device token or a user token; the user
   (older than 48 h, by its `at` or `end`; dropped).
 - The app sends a whole batch again when a call fails: each applied event is remembered by a hash of its type, action,
   zone and times (`phone_signal_keys`, 48 h), so a repeat is accepted without effect.
-- Effects: `unlock` → the wake flow (and the wake window's learning); `screen` → a screen session
+- Effects: `unlock` → the wake flow (and the wake window's learning) and `wake.note_active`; `screen` → a screen session
   (`phone_screen_sessions`, kept 3 days; the same start again keeps the longer end); `car` → the `car` signal;
   `zone` → the `location` signal with that zone's name; `sleep` → a sleep ending in today's wake window is the wake,
   at that exact time.

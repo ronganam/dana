@@ -5,12 +5,14 @@
   (transcripts are kept) and notifications older than 30 days;
 - every minute: the notification digest at ``NOTIFICATION_DIGEST_TIMES``;
 - every 5 minutes: try again the notifications the triage judge did not answer;
-- every 30 seconds: re-nudge unseen alerts;
+- every 30 seconds: re-nudge unseen alerts, and send the pushes that waited
+  while the user slept once they are up (``push.release_held``);
 - every hour: suggestions pending for ``SUGGESTION_EXPIRE_DAYS`` (14) to the
   dismissed list; every 5 minutes: the open loops' tick (``loops_hooks.py``,
   with their Now section, briefing and weekly-review sections);
 - ``whatsapp.message.received``: the user's own message closes their open loops
-  with that person (``loops.py``), others' make WhatsApp suggestions;
+  with that person (``loops.py``), voice notes' transcripts go on their Inbox row
+  (``notifications/voice.py``), others' make WhatsApp suggestions;
 - the ``push`` channel of ``core.notify.send``: a message's ``kind`` and
   ``data`` as a push event to the user's phone (addons/phone/push.py);
 - ``live_action``: Hide on a coding-agent session's live activity forgets it
@@ -33,7 +35,7 @@ import datetime
 import json
 import logging
 import os
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from core import cards, clock, devices, live, users
 from core.addons import BriefingContext, Check, ContextRequest, Fix, Hit, LearnItem, Section, helpers, hours, minutes
@@ -49,7 +51,7 @@ from addons.phone.config import TOKEN_FETCH, mark_key
 from addons.phone.notifications import (digest, escalation, format as notif_format, judges,
                                         processing as notification_processing, retention as notification_retention,
                                         store as notification_store, summary as notification_summary,
-                                        whatsapp as notification_whatsapp)
+                                        voice as notification_voice, whatsapp as notification_whatsapp)
 
 logger = logging.getLogger(__name__)
 SUGGESTION_DAYS = int(os.getenv("REVIEW_SUGGESTION_DAYS", "7"))
@@ -93,7 +95,8 @@ async def send_digest(user: User) -> int:
 
 @addon.job(every=datetime.timedelta(seconds=30))
 async def renudge(user: User) -> int:
-    return await escalation.renudge_due(user)
+    """Re-nudge ``user``'s unseen alerts, and send the pushes that waited for them to be up."""
+    return await escalation.renudge_due(user) + await push.release_held(user)
 
 
 @addon.job(every=hours(1))
@@ -108,9 +111,10 @@ PHONE_SOURCE = {"rank": 10, "source": phone_signals.SOURCE, "label": phone_signa
 
 
 @addon.provide("screen_sessions", **PHONE_SOURCE)
-def screen_sessions(user: User, since_utc: datetime.datetime, until_utc: datetime.datetime) -> Optional[List[float]]:
-    """Seconds of each of ``user``'s phone screen sessions in [since, until] (None while the phone sends none)."""
-    return phone_signals.screen_seconds(user, since_utc, until_utc)
+def screen_sessions(user: User, since_utc: datetime.datetime,
+                    until_utc: datetime.datetime) -> Optional[List[Tuple[datetime.datetime, datetime.datetime]]]:
+    """``user``'s phone screen sessions in [since, until], (start, end) in UTC (None while the phone sends none)."""
+    return phone_signals.screen_stretches(user, since_utc, until_utc)
 
 
 def _phone_source(user: User) -> str:
@@ -133,11 +137,13 @@ async def zones_changed(user: User, data: Dict[str, Any]) -> None:
 @addon.on("whatsapp.message.received")
 async def whatsapp_message(user: User, data: Dict[str, Any]) -> None:
     """A WhatsApp message through WAHA: the user's own closes their open loops with that
-    person (loops.py); others' are the source of WhatsApp suggestions while WAHA covers
-    the user (notifications/whatsapp.py)."""
+    person (loops.py); a voice note's transcript goes on its Inbox row and in one phone
+    notification; others' are the source of WhatsApp suggestions while WAHA covers the
+    user (notifications/whatsapp.py)."""
     if data.get("from_me"):
         loops.on_own_message(user, str(data.get("chat") or ""), str(data.get("chat_id") or ""),
                              bool(data.get("is_group")))
+    await notification_voice.on_message(user, data)
     await notification_whatsapp.on_message(user, data)
 
 

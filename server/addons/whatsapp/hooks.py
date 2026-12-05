@@ -24,9 +24,12 @@ def report_voice_chat(user: User) -> None:
     if conn is None:
         return
     chat_id = config.voice_chat_id(conn)
-    if chat_id is None:
+    if chat_id is None and conn.settings.get(config.VOICE_CHAT) not in (None, ""):
         logger.warning(f"WhatsApp voice transcripts of user {user.id} will NOT be sent to Telegram: their "
                        f"{config.ADDON} setting {config.VOICE_CHAT} is not a chat id.")
+    elif chat_id is None:
+        logger.info(f"WhatsApp voice transcripts of user {user.id} stay in their Inbox (no Telegram chat chosen: "
+                    f"{config.ADDON} setting {config.VOICE_CHAT})")
     else:
         logger.info(f"WhatsApp voice transcripts of user {user.id} go to Telegram chat {chat_id}")
 

@@ -52,19 +52,21 @@ def reapply_rule(user: User, package: str, sender: str, action: str, *,
     ``before`` collects ``{id, bucket, priority}`` of every row changed (for
     :func:`restore_buckets`). Returns how many rows the rule covers.
     ``action`` is kept for callers; the stored rules decide."""
-    where = "user_id = ? AND package = ? AND status = 'active'" + (" AND sender = ?" if sender else "")
-    params: List[Any] = [user.id, package] + ([sender] if sender else [])
+    where = "user_id = ? AND package = ? AND status = 'active'" + (
+        " AND (sender = ? OR (is_group = 1 AND conversation = ?))" if sender else "")
+    params: List[Any] = [user.id, package] + ([sender, sender] if sender else [])
     untriaged: List[str] = []
     with get_db_connection() as conn:
         rows = [dict(r) for r in conn.execute(
             # scoped: where starts with user_id = ? (above)
-            f"SELECT id, sender, bucket, priority, priority_score, category, triage, triage_status "
+            f"SELECT id, sender, conversation, is_group, bucket, priority, priority_score, category, triage, triage_status "
             f"FROM notifications WHERE {where}", params)]
         low = rules.is_low_engagement(rules.engagement(conn, user, package)) if rows else False
         for r in rows:
             if user_bucket(r):
                 continue  # the user put it there by hand (move()): no rule moves it
-            rule = rules.rule_for(conn, user, package, r.get("sender") or "")
+            rule = rules.rule_for(conn, user, package, r.get("sender") or "",
+                                  r.get("conversation") if r.get("is_group") else "")
             answers = stored_answers(r)
             if answers is not None:
                 d = triage.decide(answers, rule=rule, low_engagement=low)

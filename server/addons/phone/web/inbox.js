@@ -7,6 +7,9 @@
  *   GET  /api/notifications/requests/{rid}         (did the phone do it?)
  *   GET  /api/notifications/summaries | /apps      (AI summaries, per-app rules)
  *   GET  /api/suggestions?source=all               (tasks / events to create)
+ *   GET  /api/notifications/choices                (Your choices: quiet apps / conversations, stopped
+ *                                                   alerts, offers; changed through /rules, /rule-suggestions,
+ *                                                   /alert-kinds, each with an Undo)
  *   GET  /api/phone/app-icons/{package}.png        (each app's icon, uploaded by the phone; the letter tile
  *                                                   stays when there is none)
  * The phone addon's page (Dana.panel, static/dana.js): mounted when opened, the needs-you count on its
@@ -21,6 +24,7 @@
     { id: "dismiss", label: "Suggested to dismiss", q: { status: "active", bucket: "dismiss" }, count: "dismiss" },
     { id: "snoozed", label: "Snoozed", q: { status: "snoozed" }, count: "snoozed" },
     { id: "history", label: "Dismissed", q: { status: "dismissed" } },
+    { id: "choices", label: "Your choices" },
   ];
   const RULES = [
     { id: "none", label: "Normal" },
@@ -54,6 +58,7 @@
     loading: false,
     loadedOnce: false,
     actions: {},         // notification id → {state, label, error}
+    choices: null,       // GET /api/notifications/choices
   };
 
   let $ = {};
@@ -61,6 +66,7 @@
   let pollTimer = null;
   let searchTimer = null;
   let toastTimer = null;
+  let opening = false;   // the next load is the Inbox being opened (summaries: ?open=1)
 
   // ---------- helpers ----------
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -141,6 +147,7 @@
 
   // ---------- data ----------
   async function load({ quiet = false } = {}) {
+    if (S.view === "choices") return loadChoices({ quiet });
     if (S.loading) return;
     S.loading = true;
     if (!quiet && !S.loadedOnce) renderList();
@@ -165,12 +172,25 @@
       S.loading = false;
     }
     renderAll();
-    if (isActiveView()) loadSummaries();
+    if (isActiveView()) loadSummaries(false, opening);
+    opening = false;
   }
 
-  async function loadSummaries(refresh = false) {
+  async function loadChoices({ quiet = false } = {}) {
     try {
-      S.summaries = await api(`/api/notifications/summaries${refresh ? "?refresh=1" : ""}`);
+      S.choices = await api("/api/notifications/choices");
+      S.loadedOnce = true;
+    } catch (e) {
+      if (!quiet) toast(`Couldn't load your choices: ${e.message}`);
+    }
+    renderAll();
+  }
+
+  // Summaries: `open` when the Inbox was just opened (a shorter wait before Dana rewrites them),
+  // `refresh` when the user asked (rewritten now where something new came).
+  async function loadSummaries(refresh = false, opened = false) {
+    try {
+      S.summaries = await api(`/api/notifications/summaries${refresh ? "?refresh=1" : opened ? "?open=1" : ""}`);
       renderList({ keepScroll: true });
       if (S.summaries.refreshing && S.visible) setTimeout(() => S.visible && loadSummaries(), 5000);
     } catch (_) { /* summaries are optional */ }
@@ -329,14 +349,80 @@
       dismiss: ["Nothing to clean up", "Dana hasn't flagged anything as safe to dismiss."],
       snoozed: ["Nothing snoozed", "Snooze a notification and it comes back here."],
       history: ["No dismissed notifications", ""],
+      choices: ["Loading…", ""],
     }[S.view];
     return `<div class="ibx-empty"><i data-lucide="inbox"></i><strong>${msg[0]}</strong>${msg[1]}</div>`;
+  }
+
+  // "Your choices": what the user decided (and what Dana stopped on its own), each with one action to change it.
+  function choiceRow(pkg, app, title, meta, act, label, data, more = false) {
+    const attrs = Object.entries(data).map(([k, v]) => `data-${k}="${esc(v)}"`).join(" ");
+    return `<div class="ibx-row dn-row ibx-choice" ${attrs}>
+      ${avatar(pkg, app)}
+      <div class="ibx-main">
+        <div class="ibx-line1"><span class="ibx-title" dir="auto">${esc(title)}</span></div>
+        ${meta ? `<div class="ibx-meta" dir="auto">${esc(meta)}</div>` : ""}
+      </div>
+      <div class="ibx-choice-actions"><button class="ibx-link" data-act="${act}">${esc(label)}</button>
+        ${more ? '<button class="icon-btn" data-act="choice-menu" title="More"><i data-lucide="more-horizontal"></i></button>' : ""}</div>
+    </div>`;
+  }
+
+  function choicesHtml() {
+    const c = S.choices;
+    if (!c) return emptyHtml();
+    const name = (x) => x.sender ? `${x.sender} · ${x.app}` : x.app;
+    let html = "";
+    if (c.offers?.length) {
+      html += `<div class="ibx-section">Dana suggests keeping quiet · ${c.offers.length}</div>`;
+      html += c.offers.map((o) => choiceRow(o.package, o.app, name(o), o.reason, "offer-accept", "Keep quiet",
+        { package: o.package, sender: o.sender || "" }, true)).join("");
+    }
+    if (c.alerts?.length) {
+      html += `<div class="ibx-section">Alerts · ${c.alerts.length}</div>`;
+      html += c.alerts.map((a) => choiceRow(a.package, a.app, a.message, a.state === "stopped" ? "Dana stopped these alerts" : "You turned these alerts back on",
+        a.state === "stopped" ? "alert-again" : "alert-stop", a.state === "stopped" ? "Alert again" : "Stop alerting",
+        { package: a.package, category: a.category })).join("");
+    }
+    html += `<div class="ibx-section">Kept quiet · ${(c.quiet || []).length}</div>`;
+    html += (c.quiet || []).length
+      ? c.quiet.map((q) => choiceRow(q.package, q.app, name(q), q.sender ? "This conversation is suggested to dismiss" : "Everything from this app is suggested to dismiss",
+        "quiet-undo", "Let Dana decide", { package: q.package, sender: q.sender || "" })).join("")
+      : `<div class="ibx-empty"><i data-lucide="bell"></i><strong>Nothing kept quiet</strong>Apps and conversations you quiet show here, to change later.</div>`;
+    return html;
+  }
+
+  async function choiceAction(act, row, btn) {
+    const d = row.dataset;
+    const undoBy = (id) => id ? async () => { await api(`/api/undo/${id}`, { method: "POST" }); loadChoices({ quiet: true }); } : null;
+    try {
+      let r = null;
+      if (act === "choice-menu") {
+        return A.menu(btn, [{ label: "Don't suggest this", icon: "x", onSelect: () => choiceAction("offer-decline", row, btn) }],
+          { label: "Suggestion actions" });
+      }
+      if (act === "offer-accept" || act === "offer-decline") {
+        r = await api("/api/notifications/rule-suggestions", { body: { package: d.package, sender: d.sender, accept: act === "offer-accept" } });
+      } else if (act === "quiet-undo") {
+        r = await api("/api/notifications/rules", { body: { package: d.package, sender: d.sender, action: "none", apply: true } });
+      } else if (act === "alert-again" || act === "alert-stop") {
+        r = await api("/api/notifications/alert-kinds", { body: { package: d.package, category: d.category, state: act === "alert-again" ? "alerting" : "stopped" } });
+      } else return;
+      toast(r.message || "Done", undoBy(r.undo_id));
+    } catch (e) { toast(`Failed: ${e.message}`); }
+    loadChoices({ quiet: true });
   }
 
   function renderList({ keepScroll = false } = {}) {
     if (!$.list) return;
     const top = $.list.scrollTop;
     let html = "";
+    if (S.view === "choices") {
+      $.list.innerHTML = choicesHtml();
+      if (keepScroll) $.list.scrollTop = top;
+      icons();
+      return;
+    }
     const sums = S.summaries;
     if (isActiveView() && !S.q && sums && sums.overall && (sums.overall.points?.length || sums.overall.summary)) {
       html += `<div class="ibx-card"><div class="ibx-card-label"><span class="spark">✦</span>At a glance${sums.refreshing ? " · updating…" : ""}</div>${summaryPoints(sums.overall)}</div>`;
@@ -781,6 +867,8 @@
     if (act === "sugg-more") { S.suggAll = true; renderList({ keepScroll: true }); return; }
     if (act === "sugg-dismiss-all") { if (confirm(`Dismiss all ${S.suggestions.length} suggestions?`)) dismissSugg(S.suggestions.map((s) => s.id)); return; }
     if (sugg && act) return suggAction(act, sugg, t.closest("[data-act]"));
+    const choice = t.closest(".ibx-choice");
+    if (choice) { if (act) choiceAction(act, choice, t.closest("[data-act]")); return; }
     if (act === "dismiss-bucket") { setStatus(S.items.map((n) => n.id), "dismissed"); return; }
     if (grp) {
       e.stopPropagation();
@@ -959,6 +1047,7 @@
     if (!$.root) return;
     S.visible = true;
     if (location.hash !== "#inbox") history.replaceState(null, "", "#inbox");
+    opening = true;
     load();
     if (!S.apps) loadApps();
     clearInterval(pollTimer);

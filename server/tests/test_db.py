@@ -277,19 +277,30 @@ def test_convert_9_0():
                   "gmail_inbox", "gmail_received", "watch_trace",  # gmail m0001: no inbox read yet
                   "person_proposals",  # people m0002: no proposals yet
                   "knowledge_links",  # knowledge m0003: nothing linked yet
-                  "phone_loops"):  # phone m0006: no open loops yet
+                  "phone_loops",  # phone m0006: no open loops yet
+                  "notification_alert_kinds", "phone_held_pushes"):  # phone m0007: no alert choices, nothing held
         expected[table] = []
     # core m0012: the thread archive starts empty (its FTS tables keep only their config and empty-index rows).
     for table in [t for t in after if t.startswith(("thread_archive", "thread_conversations"))]:
         if not table.endswith(("_config", "_data")):
             check(f"9.0: {table} starts empty", not after.get(table), str(after.get(table))[:200])
         expected[table] = after.get(table, [])
-    # phone m0005: every existing notification is the phone's (source 'phone', the last column).
+    # phone m0005 + m0007: every existing notification is the phone's (source 'phone'), with no transcript (the
+    # last two columns).
     notif_rows = after.get("notifications", [])
-    check("9.0: every notification kept, its source the phone",
-          sorted(r[:-1] for r in notif_rows) == sorted(expected.get("notifications", []))
-          and all(r[-1] == "'phone'" for r in notif_rows), str(notif_rows[:1]))
+    check("9.0: every notification kept, its source the phone, no transcript",
+          sorted(r[:-2] for r in notif_rows) == sorted(expected.get("notifications", []))
+          and all(r[-2] == "'phone'" and r[-1] == "None" for r in notif_rows), str(notif_rows[:1]))
     expected["notifications"] = notif_rows
+    # phone m0007: a summary covers no ids until it is written again; every decline is for the whole app.
+    summary_rows = after.get("notification_summaries", [])
+    declines = after.get("notification_rule_declines", [])
+    check("9.0: summaries kept (covering nothing yet), declines kept for the whole app",
+          sorted(r[:-1] for r in summary_rows) == sorted(expected.get("notification_summaries", []))
+          and all(r[-1] == "'[]'" for r in summary_rows)
+          and sorted((r[0], r[1], r[3]) for r in declines) == sorted(expected.get("notification_rule_declines", []))
+          and all(r[2] == "''" for r in declines), str((summary_rows[:1], declines[:1])))
+    expected["notification_summaries"], expected["notification_rule_declines"] = summary_rows, declines
     wizard_rows = after.get("user_wizard", [])
     check("9.0: every existing user has the wizard finished (no steps)",
           sorted(r[0] for r in wizard_rows) == sorted(r[0] for r in after["users"])

@@ -165,9 +165,18 @@ Time args, wherever `snooze` / `schedule` take them: `{minutes}`, `{until: ISO}`
   "quiet_apps": [same shape],
   "rule_suggestions": [{"package": "com.github.android", "app": "GitHub", "action": "quiet", "cleared": 14, "opened": 0,
                         "reason": "You cleared GitHub 14 times this month without opening it."}],
+  "quiet_conversations": [{"package": "com.whatsapp", "app": "WhatsApp", "sender": "Book club", "since": "2026-11-20 08:00:00"}],
+  "conversation_suggestions": [{"package": "com.whatsapp", "app": "WhatsApp", "sender": "Daily Headlines", "is_group": false,
+                                "action": "quiet", "count": 45, "opened": 0,
+                                "reason": "Daily Headlines on WhatsApp: 45 notifications this month, never opened from the notification."}],
+  "alert_choices": [{"package": "com.example.home", "app": "Home", "category": "smart_home", "state": "stopped", "ignored": 5,
+                     "changed_at": "2026-11-21T09:00:00+02:00",
+                     "message": "Dana stopped alerting for Home (smart home): you didn't open the last 5"}],
   "summaries_refreshing": false
 }
 ```
+
+`?open=1`: the user just opened the screen; summaries due under the shorter floor are rewritten in the background (`docs/notifications.md`, AI summaries).
 
 - Counts cover active, not snoozed notifications. **Noise** = `dismiss` bucket ("Suggested to dismiss") + everything from a quiet app (or a muted sender).
 - `rule`: `alert` (Interrupt me) = rule `alert`; `normal` (Let Dana decide) = no rule or `important`; `quiet` (Keep quiet) = rule `mute`. `rule_action` is the stored rule. Set rules with `POST /api/notifications/rules` (below).
@@ -175,6 +184,9 @@ Time args, wherever `snooze` / `schedule` take them: `{minutes}`, `{until: ISO}`
 - `apps`: apps with something waiting, needs-you apps first, then by newest. `quiet_apps`: muted apps, including ones with nothing waiting (count 0), so the rule can be changed.
 - `summary`: the cached per-app AI summary points (`summary_source: "ai"`, possibly stale; a background rewrite is started as `GET /api/notifications/summaries` does, never waited for); apps without one get the newest notification as one line (`summary_source: "latest"`).
 - `rule_suggestions` (≤ 3): apps without a rule that were handled ≥ 10 times in 30 days, ≥ 90 % swiped away (the triage's low-engagement test). An app with a needs-you notification waiting right now is never offered.
+- `conversation_suggestions` (≤ 3): conversations (a 1:1 sender, or a group by its name: `is_group`) in apps without a rule, ≥ 40 notifications in 30 days, opened from ≤ 2 % and needing the user in ≤ 5 %; never one ruled, declined in the last 60 days or waiting on the user now. Accept / decline with `POST /api/notifications/rule-suggestions {package, sender, accept}` (a separate key from `rule_suggestions`, so an app that only knows app offers never mutes a whole app by accepting a conversation's).
+- `quiet_conversations`: muted conversations, so each can be let through again (`POST /api/notifications/rules {package, sender, action: "none"}`).
+- `alert_choices`: kinds of alert (app + category) Dana stopped (`state: "stopped"`, after the user ignored the last `ignored`) or the user turned back on (`"alerting"`); change with `POST /api/notifications/alert-kinds {package, category, state}` (`undo_id`).
 
 ### `POST /api/notifications/rules {package, sender?, action: alert|important|mute|none, apply?: true}`
 

@@ -911,11 +911,8 @@ async def main():
 
         # --- Notifications overview ------------------------------------------------------------------
         with get_db_connection() as conn:
-            items_gh = notification_summary.active_by_app(conn, OWNER)["com.github.android"]
-            conn.execute("INSERT INTO notification_summaries (user_id, scope, signature, summary, count, updated_at) "
-                         "VALUES (?, 'com.github.android', ?, 'CI passed on three PRs\nNothing failed', 3, '2026-01-01')",
-                         (OWNER.id, notification_summary._signature(items_gh, notification_summary.language(OWNER))))
-            conn.commit()
+            check("summaries: noise is not summarized (GitHub's three are all noise)",
+                  "com.github.android" not in notification_summary.active_by_app(conn, OWNER))
         r = await client.get("/api/notifications/overview")
         ov = await r.json()
         apps = {a["package"]: a for a in ov["apps"]}
@@ -928,8 +925,8 @@ async def main():
               [a["package"] for a in ov["apps"]])
         check("overview: per-app counts", apps["com.github.android"]["count"] == 3 and apps["com.github.android"]["noise"] == 3
               and apps["com.whatsapp"]["needs_you"] == 1, apps["com.github.android"])
-        check("overview: cached AI summary as points, else the latest line",
-              apps["com.github.android"]["summary"] == ["CI passed on three PRs", "Nothing failed"]
+        check("overview: without an AI summary, the latest line",
+              apps["com.github.android"]["summary_source"] == "latest" and len(apps["com.github.android"]["summary"]) == 1
               and apps["com.slack"]["summary"] == ["Amit: Can you review the auth PR?"], apps["com.slack"]["summary"])
         quiet_apps = {a["package"]: a for a in ov["quiet_apps"]}
         check("overview: muted apps under quiet_apps (also one with nothing waiting)",

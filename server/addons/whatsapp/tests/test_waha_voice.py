@@ -5,8 +5,9 @@ Standalone script (matches the repo's test convention):
     bin/test test_waha_voice
 
 Covers the filters (1:1 only, incoming only, voice notes only), dedup of WAHA
-webhook redeliveries, and the download -> transcribe -> notify pipeline with all
-network calls mocked. The events run for the first admin's whatsapp connection
+webhook redeliveries, and the download -> transcribe -> announce pipeline with all
+network calls mocked (the announced event carries the transcript to the phone
+addon: addons/phone/notifications/voice.py; Telegram only when the user chose a chat). The events run for the first admin's whatsapp connection
 (imported from the env values below), as addons/whatsapp/events.py
 does for a routed event (routing itself: test_whatsapp_users.py).
 """
@@ -21,7 +22,7 @@ testenv.isolate("waha_test")
 from cryptography.fernet import Fernet
 os.environ["CREDENTIALS_KEY"] = Fernet.generate_key().decode()  # a throwaway key for the fake credentials
 
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 from collections import OrderedDict
 from types import SimpleNamespace
 
@@ -103,8 +104,13 @@ def _patch_pipeline(transcript="שלום מה קורה"):
         patch.object(wa, "download_media_bytes", new=AsyncMock(return_value=b"fake-audio")),
         patch.object(wa.llm, "transcribe", new=AsyncMock(return_value=transcript)),
         patch.object(wa, "get_chat_id_to_name_map", new=AsyncMock(return_value={})),
-        patch.object(wa, "_notify_phone", new=AsyncMock(return_value=True)),
+        patch.object(wa.event_types, "announce_message", new=MagicMock(return_value={})),
     )
+
+
+def transcripts(announce) -> list:
+    """The transcripts the announced messages carried (empty ones left out)."""
+    return [c.args[3] for c in announce.call_args_list if len(c.args) > 3 and c.args[3]]
 
 
 class _FakeBot:
@@ -122,12 +128,11 @@ async def test_direct_voice_is_transcribed_and_notified():
     tr.assert_awaited_once()
     # The model gets a cleaned mimetype (no codecs parameter).
     assert tr.await_args.args[1] == "audio/ogg", tr.await_args
-    notify.assert_awaited_once()
-    args = notify.await_args.args
-    assert args[0] is CONN, args
-    assert args[1] == "מאיה כהן", args
-    assert args[2] == "תזכיר לי לקנות חלב", args
-    print("✓ 1:1 voice note -> transcribed + notified")
+    notify.assert_called_once()
+    args = notify.call_args.args
+    assert args[0].id == CONN.user.id, args
+    assert transcripts(notify) == ["תזכיר לי לקנות חלב"], args
+    print("✓ 1:1 voice note -> transcribed, announced with its transcript")
 
 
 async def test_transcript_also_sent_to_telegram():
@@ -147,8 +152,8 @@ async def test_transcript_also_sent_to_telegram():
     assert kwargs["message_id"] == make_payload()["id"], kwargs
     # For the connection's user, to the chat their whatsapp setting names.
     assert kwargs["user"].id == USER.id and kwargs["chat_id"] == 555, kwargs
-    # The phone notification is still sent alongside the Telegram one.
-    phone.assert_awaited_once()
+    # The announced event still carries it (the phone addon's Inbox row and notification).
+    assert transcripts(phone) == ["תזכיר לי לקנות חלב"]
     print("✓ transcript also pushed to Telegram")
 
 
@@ -163,8 +168,23 @@ async def test_telegram_failure_does_not_break_pipeline():
     finally:
         notify.register_telegram(None)
     tr.assert_awaited_once()
-    phone.assert_awaited_once()
+    assert len(transcripts(phone)) == 1
     print("✓ Telegram failure doesn't break the WhatsApp pipeline")
+
+
+async def test_telegram_only_when_the_user_chose_a_chat():
+    wa._SEEN_MESSAGE_IDS.clear()
+    bot = _FakeBot()
+    p_dl, p_tr, p_map, p_notify = _patch_pipeline("שלום")
+    notify.register_telegram(bot)
+    try:
+        with p_dl, p_tr, p_map, p_notify as phone, patch.object(wa, "voice_chat_id", return_value=None):
+            await wa.process_event(CONN, make_event())
+    finally:
+        notify.register_telegram(None)
+    bot.notify_whatsapp_voice.assert_not_awaited()
+    assert transcripts(phone) == ["שלום"]
+    print("✓ no Telegram chat chosen -> no Telegram, the transcript still announced")
 
 
 async def test_group_voice_is_ignored():
@@ -176,7 +196,7 @@ async def test_group_voice_is_ignored():
     with p_dl, p_tr as tr, p_map, p_notify as notify:
         await wa.process_event(CONN, make_event(payload))
     tr.assert_not_awaited()
-    notify.assert_not_awaited()
+    assert not transcripts(notify)
     print("✓ group voice note ignored")
 
 
@@ -186,7 +206,7 @@ async def test_outgoing_message_is_ignored():
     with p_dl, p_tr as tr, p_map, p_notify as notify:
         await wa.process_event(CONN, make_event(make_payload(fromMe=True)))
     tr.assert_not_awaited()
-    notify.assert_not_awaited()
+    assert not transcripts(notify)
     print("✓ outgoing message ignored")
 
 
@@ -198,7 +218,7 @@ async def test_non_voice_media_is_ignored():
     with p_dl, p_tr as tr, p_map, p_notify as notify:
         await wa.process_event(CONN, make_event(payload))
     tr.assert_not_awaited()
-    notify.assert_not_awaited()
+    assert not transcripts(notify)
     print("✓ non-voice media ignored")
 
 
@@ -210,7 +230,7 @@ async def test_audio_file_without_ptt_is_ignored():
     with p_dl, p_tr as tr, p_map, p_notify as notify:
         await wa.process_event(CONN, make_event(payload))
     tr.assert_not_awaited()
-    notify.assert_not_awaited()
+    assert not transcripts(notify)
     print("✓ forwarded audio file (ptt=false) ignored")
 
 
@@ -222,7 +242,7 @@ async def test_missing_ptt_flag_is_permissive():
     with p_dl, p_tr as tr, p_map, p_notify as notify:
         await wa.process_event(CONN, make_event(payload))
     tr.assert_awaited_once()
-    notify.assert_awaited_once()
+    assert len(transcripts(notify)) == 1
     print("✓ missing ptt flag treated as voice note")
 
 
@@ -233,7 +253,7 @@ async def test_duplicate_redelivery_is_deduped():
         await wa.process_event(CONN, make_event())
         await wa.process_event(CONN, make_event())
     tr.assert_awaited_once()
-    notify.assert_awaited_once()
+    assert len(transcripts(notify)) == 1
     print("✓ duplicate webhook redelivery deduped")
 
 
@@ -243,7 +263,7 @@ async def test_non_message_event_is_ignored():
     with p_dl, p_tr as tr, p_map, p_notify as notify:
         await wa.process_event(CONN, make_event(event="session.status"))
     tr.assert_not_awaited()
-    notify.assert_not_awaited()
+    assert not transcripts(notify)
     print("✓ non-message event ignored")
 
 
@@ -262,21 +282,8 @@ async def test_media_url_refetched_when_absent():
     assert url.endswith("/default/chats/all/messages/3A00000000000000AB01"), url
     assert kwargs["params"] == {"downloadMedia": "true"}, kwargs
     tr.assert_awaited_once()
-    notify.assert_awaited_once()
+    assert len(transcripts(notify)) == 1
     print("✓ missing media.url refetched by message id")
-
-
-async def test_notify_pushes_to_phone():
-    push = AsyncMock(return_value=True)
-    with patch.object(wa.notify, "push_notify", new=push):
-        ok = await wa._notify_phone(CONN, "דנה", "שלום עולם", "false_1@lid_ABC")
-    assert ok is True
-    push.assert_awaited_once()
-    user, title, text = push.await_args.args
-    assert user is CONN.user, push.await_args
-    assert "דנה" in title and text == "שלום עולם", push.await_args
-    assert push.await_args.kwargs["tag"] == "wa_voice_false_1@lid_ABC", push.await_args
-    print("✓ transcript pushed to the phone app")
 
 
 async def _make_telegram_bot(**attrs):
@@ -420,6 +427,7 @@ async def main():
         test_direct_voice_is_transcribed_and_notified,
         test_transcript_also_sent_to_telegram,
         test_telegram_failure_does_not_break_pipeline,
+        test_telegram_only_when_the_user_chose_a_chat,
         test_group_voice_is_ignored,
         test_outgoing_message_is_ignored,
         test_non_voice_media_is_ignored,
@@ -428,7 +436,6 @@ async def main():
         test_duplicate_redelivery_is_deduped,
         test_non_message_event_is_ignored,
         test_media_url_refetched_when_absent,
-        test_notify_pushes_to_phone,
         test_telegram_notify_builds_summarize_button,
         test_telegram_chat_id_comes_from_the_setting,
         test_telegram_notify_skipped_without_target_chat,

@@ -150,12 +150,13 @@ Docs/knowledge.md → Sections, decisions and files.
 - **Processing** (`events.process_event`, as the connection's user): only
   incoming 1:1 `audio/*` voice notes (`ptt`) are downloaded from the user's
   WAHA, transcribed with `core/llm.transcribe` (`source="whatsapp"`, usage
-  theirs), then delivered to the phone (`events._notify_phone`: the one phone
-  seam; phone push is not per user yet, so only a user with the `phone` addon
-  gets it) and to Telegram (`core.notify.whatsapp_voice(user, chat_id, …)`,
-  the chat of their `voice_telegram_chat_id` setting; none set: logged, not
-  sent). This happens before the message is announced, so its event carries
-  the transcript (`transcript`, below; remembered for the read tools, so
+  theirs). The transcript then goes to Telegram only when the user chose a
+  chat for it (`core.notify.whatsapp_voice(user, chat_id, …)`, their
+  `voice_telegram_chat_id` setting; unset: not sent, the usual case). Its home
+  is the phone add-on's Inbox: the `phone` add-on puts it on the phone's own
+  notification of that voice note and sends one phone notification with it
+  (`docs/notifications.md`, "Voice notes"), from the announced event. This
+  happens before the message is announced, so its event carries the transcript (`transcript`, below; remembered for the read tools, so
   reading the chat does not transcribe it again). Groups, outgoing and
   non-voice messages are not transcribed (only announced, below);
   redelivered message ids are deduped in memory per connection. Transcription needs a
@@ -196,7 +197,7 @@ Docs/knowledge.md → Sections, decisions and files.
   in an in-memory bounded cache (`TelegramBot.wa_voice_transcripts`, with
   their user), so old buttons report "expired" after a restart. At startup
   the adapter logs, per user with WhatsApp, where their transcripts go
-  (`report_whatsapp_voice_chats`; a missing / malformed setting is a warning).
+  (`hooks.report_voice_chat`: unset = the Inbox only; a malformed setting is a warning).
 - Tests: `bin/test test_waha_voice` (the pipeline, all network calls mocked),
   `bin/test test_whatsapp_events` (`whatsapp.message.received`: shapes, groups,
   from_me, media, replies, transcripts, dedupe, two users),

@@ -115,7 +115,7 @@ async def settle() -> None:
 # --- A lower-ranked test source, on an addon only Robin has (cameras) ------------------------------
 
 FEED = {"rank": 50, "source": "test_feed", "label": "Test feed"}
-FEED_SCREEN: List[float] = []  # what the feed's screen_sessions answers (empty: nothing)
+FEED_SCREEN: List[Tuple[datetime.datetime, datetime.datetime]] = []  # the feed's screen_sessions (empty: nothing)
 _cameras = store.get_addon("cameras")
 for _signal in ("wake", "screen", "car", "location", "weather"):
     _cameras.provide(signals.source_key(_signal), **FEED)(lambda user: "")
@@ -376,7 +376,8 @@ async def test_wake(client) -> None:
               and [c.args[0].id for c in on_wake.await_args_list] == [GAL.id], PUSHED)
 
         # Robin: no phone wake yet → the test source's screen sessions are her wake source (the poll).
-        FEED_SCREEN[:] = [200.0, 200.0, 200.0]
+        FEED_SCREEN[:] = [(utcnow() - datetime.timedelta(seconds=a), utcnow() - datetime.timedelta(seconds=a - 200))
+                          for a in (1500, 1000, 500)]
         out = await wake.poll_once()
         check("wake poll: the test source's screen sessions wake Robin (Gal is done for today)",
               out.get(ROBIN.id) is True and wake_rows(ROBIN) and out.get(GAL.id) is False, out)

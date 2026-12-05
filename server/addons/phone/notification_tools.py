@@ -86,7 +86,7 @@ async def summarize_notifications(conn: Connection) -> str:
     """
     data = ns.get_summaries(conn.user, refresh=False)
     if any(a["stale"] for a in data["apps"].values()) or (data["overall"] or {}).get("stale"):
-        await ns.refresh_now(conn.user)
+        await ns.refresh_now(conn.user, force=True)
         data = ns.get_summaries(conn.user, refresh=False)
     if not data["overall"] and not data["apps"]:
         return "The notifications Inbox is (almost) empty — nothing to summarize. Use list_notifications to see single items."
