@@ -20,6 +20,10 @@ approval/selection, runs the tool directly, replies with the stored
 confirmation and is stored as a normal tool call. If the tool fails, the
 phrase is deactivated and the model answers instead.
 
+**Run** (:func:`run`, ``POST /api/shortcuts/{id}/run``: the car's Home buttons): an active phrase's
+stored call runs at once, without the model and outside any chat, with its undos; :func:`car_home`
+lists the buttons (the most used active phrases).
+
 ``SHORTCUTS=0`` turns learning and use off. Routes: core/actions_api.py.
 """
 import json
@@ -279,6 +283,74 @@ def deactivate(shortcut_id: str, reason: str = "") -> None:
                      (time.time(), shortcut_id))
         conn.commit()
     logger.info(f"Shortcut {shortcut_id} deactivated: {reason}")
+
+
+class NotRunnable(Exception):
+    """The phrase is not one of the user's active, runnable ones (the message says why)."""
+
+
+def _runnable(user: User, row: Any) -> Optional[Dict[str, Any]]:
+    sc = _row_to_shortcut(row)
+    if not sc["active"] or not _is_learnable(sc["tool"], sc["args"]) or not registry.has_tool(user, sc["tool"]):
+        return None
+    return sc
+
+
+async def run(user: User, shortcut_id: str) -> Dict[str, Any]:
+    """Run ``user``'s active phrase ``shortcut_id``'s stored call now, without the model (``registry.execute``,
+    logged in "What Dana did" as from the phrase). Returns ``{ok, reply, result, undos: [{id, label}]}``:
+    ``reply`` is the phrase's stored confirmation when it worked, else the tool's error. A failure is not
+    held against the phrase (nobody asked the model; the next spoken use still falls back as usual).
+
+    Raises:
+        NotRunnable: no such active phrase of the user, or its tool is gone.
+    """
+    from core import action_log, undo  # late: both import tool code that imports this module
+    if not enabled():
+        raise NotRunnable("Learned phrases are turned off.")
+    with get_db_connection() as conn:
+        row = conn.execute("SELECT * FROM shortcuts WHERE id = ? AND user_id = ?", (shortcut_id, user.id)).fetchone()
+    sc = _runnable(user, row) if row is not None else None
+    if sc is None:
+        raise NotRunnable("That phrase is no longer learned.")
+    with undo.collect() as undos:
+        try:
+            registry.count_call(user, sc["tool"])
+            with action_log.because("shortcut", sc["id"], sc["phrase"]):
+                result = str(await registry.execute(user, sc["tool"], dict(sc["args"])))
+            ok = not looks_failed(result)
+        except registry.ToolNotAvailable:
+            raise NotRunnable("That phrase's action is not available now.")
+        except Exception as e:
+            logger.warning(f"Shortcut {sc['id']} run failed: {e}")
+            result, ok = f"Error: {e}", False
+    if ok:
+        mark_used(sc["id"])
+    logger.info(f"Shortcut '{sc['phrase']}' run directly for user {user.id}: {'ok' if ok else 'failed'}")
+    return {"ok": ok, "reply": sc["reply"] if ok else result[:200], "result": result[:500], "undos": list(undos)}
+
+
+CAR_PHRASES = 8
+
+
+def car_home(user: User) -> Dict[str, Any]:
+    """The car's Home screen: ``{phrases: [{id, phrase, does, tool, reply, times_used}]}``, the user's
+    ``CAR_PHRASES`` most used active phrases that can run now (empty when learning is off)."""
+    if not enabled():
+        return {"phrases": []}
+    with get_db_connection() as conn:
+        rows = conn.execute("SELECT * FROM shortcuts WHERE user_id = ? AND active = 1 "
+                            "ORDER BY uses DESC, last_used DESC, updated_at DESC", (user.id,)).fetchall()
+    phrases = []
+    for r in rows:
+        sc = _runnable(user, r)
+        if sc is None:
+            continue
+        phrases.append({"id": sc["id"], "phrase": sc["phrase"], "does": describe(sc["tool"], sc["args"], user),
+                        "tool": sc["tool"], "reply": sc["reply"], "times_used": sc["uses"]})
+        if len(phrases) == CAR_PHRASES:
+            break
+    return {"phrases": phrases}
 
 
 # --- Listing (API) ------------------------------------------------------------------

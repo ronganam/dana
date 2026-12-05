@@ -4,6 +4,10 @@ Loaded by core/server.py through ``setup(app)``.
 
     GET    /api/shortcuts        the caller's learned phrases: [{id, phrase, does, active, times_used, last_used, ...}]
     DELETE /api/shortcuts/{id}   forget one of the caller's → {ok: true} | 404
+    POST   /api/shortcuts/{id}/run  run an active phrase's stored call now, without the model (the car's
+                                 Home buttons) → {ok, reply, result, undos: [{id, label}]} | 404 {ok: false, error}
+    GET    /api/car/home         the car's Home screen (Android Auto): {phrases: [{id, phrase, does, tool,
+                                 reply, times_used}]}, the most used active phrases
     POST   /api/undo/{id}        reverse one of the caller's changes (core/undo.py) → {ok, label} | 404
                                  | 409 {ok: false, error} when it is refused (changed since, no longer allowed)
     GET    /api/actions/log      "What Dana did" (core/action_log.py): the caller's log, newest first
@@ -45,6 +49,19 @@ async def delete_shortcut_api(request: web.Request) -> web.Response:
     if not shortcuts.delete(request_user(request).id, request.match_info["id"]):
         return web.json_response({"ok": False, "error": "No such shortcut."}, status=404)
     return web.json_response({"ok": True})
+
+
+async def run_shortcut_api(request: web.Request) -> web.Response:
+    """POST /api/shortcuts/{id}/run → {ok, reply, result, undos} | 404 {ok: false, error}"""
+    try:
+        return web.json_response(await shortcuts.run(request_user(request), request.match_info["id"]))
+    except shortcuts.NotRunnable as e:
+        return web.json_response({"ok": False, "error": str(e)}, status=404)
+
+
+async def car_home_api(request: web.Request) -> web.Response:
+    """GET /api/car/home → {phrases: [...]}"""
+    return web.json_response(shortcuts.car_home(request_user(request)))
 
 
 async def undo_api(request: web.Request) -> web.Response:
@@ -100,6 +117,8 @@ async def action_log_settings_api(request: web.Request) -> web.Response:
 def setup(app: web.Application) -> None:
     app.router.add_get("/api/shortcuts", list_shortcuts_api)
     app.router.add_delete("/api/shortcuts/{id}", delete_shortcut_api)
+    app.router.add_post("/api/shortcuts/{id}/run", run_shortcut_api)
+    app.router.add_get("/api/car/home", car_home_api)
     app.router.add_post("/api/undo/{id}", undo_api)
     app.router.add_get("/api/actions/log", action_log_api)
     app.router.add_put("/api/actions/log/settings", action_log_settings_api)

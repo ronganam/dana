@@ -214,6 +214,8 @@ object PhoneEvents {
             }
             // Live activities (every add-on's, the whole list each time): Live Updates.
             "live" -> LiveActivities.show(context, d)
+            // Dana's answer nobody saw (approval, pick, error too): the "Dana" conversation notification.
+            "dana_reply" -> DanaConversation.show(context, d)
             else -> Log.w(TAG, "Unknown event type $type (newer server?)")
         }
     }

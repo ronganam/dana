@@ -135,7 +135,7 @@ On the phone it is the event `dana_reply` (`addons/phone/push.py`, TTL 12 h); in
 
 | Route | Answer |
 |---|---|
-| `POST /api/followup/reply {token? \| session_id?, text, device?, input?, surface?}` | `{ok, session_id, run_id}`: `text` continues the session as the user's message (`input: "voice"` marks it spoken; `surface`, such as `car`, is logged) |
+| `POST /api/followup/reply {token? \| session_id?, text, device?, input?, surface?}` | `{ok, session_id, run_id}`: `text` continues the session as the user's message (`input`: `spoken` \| `typed`; `surface`: `car`, `app`, `watch`, `web`… — stored on the message, and `car` adds the driving context; skips the speech check since a reply is meant for Dana) |
 | `POST /api/followup/answer {token? \| session_id + call_id?, action: approve \| deny \| select, selection?}` | `{ok, session_id, run_id}`: resumes the waiting call; an approve / deny uses the token up |
 
 Errors: 400 `invalid` (no text, an unknown action, one that doesn't fit what waits), 401 (no credentials and no valid token), 404 `not_found` (no session), 409 `gone` (that call was answered elsewhere, or a used token) or `session_busy`. The Now approval card's Approve / Deny run the same answer (docs/now.md). Tests: `test_followup.py`.

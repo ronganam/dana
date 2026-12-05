@@ -1,0 +1,241 @@
+package io.github.ronganam.dana.car
+
+import io.github.ronganam.dana.data.models.CalendarEvent
+import io.github.ronganam.dana.data.models.LiveAction
+import io.github.ronganam.dana.data.models.LiveActivity
+import io.github.ronganam.dana.data.models.LiveCountdown
+import io.github.ronganam.dana.data.models.LocationTrigger
+import io.github.ronganam.dana.data.models.NowAction
+import io.github.ronganam.dana.data.models.NowBlock
+import io.github.ronganam.dana.data.models.NowItem
+import io.github.ronganam.dana.data.models.NowNotificationCounts
+import io.github.ronganam.dana.data.models.NowPayload
+import io.github.ronganam.dana.data.models.OpenLoop
+import io.github.ronganam.dana.data.models.Task
+import io.github.ronganam.dana.data.models.Triggers
+import io.github.ronganam.dana.data.network.RunEvent
+import kotlinx.serialization.json.JsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.time.Instant
+import java.time.ZoneId
+
+/** Unit tests for the car screens' pure models ([CarNow], [CarWay], [CarLive], [CarBriefRules], [Endpointer], [CarSpeaker]). */
+class CarModelsTest {
+    private val utc = ZoneId.of("UTC")
+
+    private fun nowItem(
+        id: String,
+        kind: String,
+        title: String,
+        why: String = "",
+        primary: NowAction? = null,
+        secondary: List<NowAction> = emptyList(),
+        blocks: List<NowBlock> = emptyList(),
+    ) = NowItem(
+        id = id,
+        kind = kind,
+        source = "Test",
+        title = title,
+        why = why,
+        primary = primary,
+        secondary = secondary,
+        schedulable = false,
+        ref = null,
+        notification = null,
+        blocks = blocks,
+    )
+
+    private fun nowPayload(items: List<NowItem> = emptyList()) = NowPayload(
+        now = null,
+        lede = null,
+        items = items,
+        quiet = emptyList(),
+        quietTotal = 0,
+        notifications = NowNotificationCounts(),
+        daySlots = emptyList(),
+        calendarOk = true,
+    )
+
+    @Test
+    fun carNowPutsApprovalsFirstAndFiltersClientActions() {
+        val approval = nowItem(
+            id = "a1",
+            kind = "approval",
+            title = "Send message",
+            why = "Needs OK",
+            primary = NowAction("approve", "Approve", JsonObject(emptyMap()), client = false),
+            secondary = listOf(
+                NowAction("deny", "Deny", JsonObject(emptyMap()), client = false),
+                NowAction("open", "Open", JsonObject(emptyMap()), client = true),
+            ),
+            blocks = listOf(NowBlock.Facts("Details", listOf("To: Noa", "Text: on my way"))),
+        )
+        val suggestion = nowItem(
+            id = "s1",
+            kind = "suggestion",
+            title = "Call back Maya",
+            why = "Missed call",
+            primary = NowAction("accept", "Add reminder", JsonObject(emptyMap()), client = false),
+            secondary = listOf(
+                NowAction("schedule", "Schedule", JsonObject(emptyMap()), client = false),
+                NowAction("dismiss", "Dismiss", JsonObject(emptyMap()), client = false),
+            ),
+        )
+        val payload = nowPayload(listOf(suggestion, approval))
+        assertEquals(2, CarNow.count(payload))
+
+        val rows = CarNow.rows(payload)
+        assertEquals(listOf("a1", "s1"), rows.map { it.id })
+        assertEquals("To: Noa · Text: on my way", rows[0].detail)
+        assertEquals(listOf("approve", "deny"), rows[0].actions.map { it.action })
+        assertEquals(listOf("accept", "dismiss"), rows[1].actions.map { it.action })
+    }
+
+    @Test
+    fun carWayOrdersEventRemindersAndWaitingLoops() {
+        val now = Instant.parse("2026-12-05T10:00:00Z").toEpochMilli()
+        val events = listOf(
+            CalendarEvent("e1", "Dentist", "2026-12-05T11:30:00Z", "2026-12-05T12:00:00Z", false, "12 Main St"),
+            CalendarEvent("e2", "All day", "2026-12-05", "2026-12-06", true, null),
+        )
+        val tasks = listOf(
+            Task(id = "t1", title = "Drop off package", status = "needs_action", triggers = Triggers(car = "enter")),
+            Task(id = "t2", title = "Buy milk", status = "needs_action", triggers = Triggers(location = LocationTrigger("Supermarket", "arrive"))),
+            Task(id = "t3", title = "Done one", status = "completed", triggers = Triggers(car = "enter")),
+        )
+        val loops = listOf(
+            OpenLoop("l1", waitingOnMe = true, who = "Noa", title = "Call back about dinner", deadline = "2026-12-05", count = 1, nudged = false),
+            OpenLoop("l2", waitingOnMe = false, who = "Gal", title = "Waiting on Gal", deadline = "", count = 1, nudged = true),
+        )
+
+        val items = CarWay.items(tasks, events, loops, now, utc)
+        assertEquals(listOf(WayKind.EVENT, WayKind.CAR, WayKind.PLACE, WayKind.LOOP), items.map { it.kind })
+        assertEquals("12 Main St", items[0].navigateTo)
+        assertEquals("Drop off package", items[1].title)
+        assertEquals("Supermarket", items[2].detail)
+        assertEquals("Noa", items[3].title)
+    }
+
+    @Test
+    fun carLiveHandlesCountdownsAndPermissionSafety() {
+        val now = Instant.parse("2026-12-05T10:00:00Z").toEpochMilli()
+        val train = LiveActivity(
+            id = "rail:1",
+            title = "Departs 10:07",
+            text = "Platform 3",
+            icon = "train-front",
+            countdown = LiveCountdown("2026-12-05T10:07:00Z", "Departs"),
+        )
+        val shortPerm = LiveActivity(
+            id = "phone:agent1",
+            title = "Needs you · dana",
+            text = "Bash: bin/test followup",
+            icon = "terminal",
+            actions = listOf(
+                LiveAction("allow.abc", "Allow", "server"),
+                LiveAction("deny.abc", "Deny", "server"),
+            ),
+        )
+        val longPerm = shortPerm.copy(
+            id = "phone:agent2",
+            text = "Bash: " + "a".repeat(CarLive.MAX_COMMAND + 10),
+        )
+        val cutPerm = shortPerm.copy(
+            id = "phone:agent3",
+            text = "Bash: echo hello (cut: allow it at the computer)",
+        )
+        val ended = train.copy(id = "rail:old", ended = true)
+
+        val rows = CarLive.rows(listOf(train, shortPerm, longPerm, cutPerm, ended), now)
+        assertEquals(4, rows.size)
+        assertEquals(7L, rows[0].endsInMinutes)
+
+        val pShort = rows[1].permission!!
+        assertTrue(pShort.checkable)
+        assertEquals("Bash: bin/test followup", pShort.command)
+        assertEquals("allow.abc", pShort.allow)
+        assertEquals("deny.abc", pShort.deny)
+
+        val pLong = rows[2].permission!!
+        assertFalse(pLong.checkable)
+        assertNull(pLong.allow)
+        assertEquals("deny.abc", pLong.deny)
+
+        val pCut = rows[3].permission!!
+        assertFalse(pCut.checkable)
+        assertNull(pCut.allow)
+        assertEquals("deny.abc", pCut.deny)
+    }
+
+    @Test
+    fun carBriefRulesRespectHourlyGateAndTwoHourWindow() {
+        val now = Instant.parse("2026-12-05T10:00:00Z").toEpochMilli()
+        assertTrue(CarBriefRules.due(0L, now))
+        assertFalse(CarBriefRules.due(now - 30 * 60_000L, now))
+        assertTrue(CarBriefRules.due(now - 60 * 60_000L, now))
+
+        val empty = CarBriefRules.facts(
+            now = nowPayload(),
+            tasks = emptyList(),
+            events = listOf(CalendarEvent("e1", "Far", "2026-12-05T15:00:00Z", null, false, null)),
+            loops = listOf(OpenLoop("l1", true, "Noa", "Not due", "2026-12-10", 1, nudged = false)),
+            nowMs = now,
+            zone = utc,
+        )
+        assertTrue(empty.isEmpty)
+
+        val full = CarBriefRules.facts(
+            now = nowPayload(listOf(nowItem("a1", "approval", "Send?"))),
+            tasks = listOf(Task(id = "t1", title = "Fuel up", status = "needs_action", triggers = Triggers(car = "enter"))),
+            events = listOf(CalendarEvent("e1", "Sync", "2026-12-05T11:00:00Z", null, false, null)),
+            loops = listOf(OpenLoop("l1", true, "Noa", "Call back", "2026-12-05", 1, nudged = false)),
+            nowMs = now,
+            zone = utc,
+        )
+        assertFalse(full.isEmpty)
+        assertEquals(1, full.approvals)
+        assertEquals(listOf("Fuel up"), full.carReminders)
+        assertNotNull(full.event)
+        assertEquals("Sync", full.event!!.first)
+        assertEquals(listOf("Noa"), full.waiting)
+    }
+
+    @Test
+    fun endpointerDetectsSpeechThenSilenceAndNoSpeechTimeout() {
+        fun pcmChunk(amplitude: Short, ms: Int): ByteArray {
+            val samples = 16_000 * ms / 1000
+            val buf = ByteBuffer.allocate(samples * 2).order(ByteOrder.LITTLE_ENDIAN)
+            repeat(samples) { buf.putShort(amplitude) }
+            return buf.array()
+        }
+
+        val ep1 = Endpointer(sampleRate = 16_000, speechRms = 500.0, speechMs = 100, silenceMs = 300, waitMs = 500, maxMs = 2000)
+        assertEquals(Endpointer.State.WAITING, ep1.feed(pcmChunk(0, 50)))
+        assertEquals(Endpointer.State.SPEAKING, ep1.feed(pcmChunk(2000, 150)))
+        assertTrue(ep1.heardSpeech)
+        assertEquals(Endpointer.State.DONE, ep1.feed(pcmChunk(0, 350)))
+
+        val ep2 = Endpointer(sampleRate = 16_000, speechRms = 500.0, speechMs = 100, silenceMs = 300, waitMs = 400, maxMs = 2000)
+        assertEquals(Endpointer.State.NO_SPEECH, ep2.feed(pcmChunk(0, 450)))
+        assertFalse(ep2.heardSpeech)
+    }
+
+    @Test
+    fun speakerStripsMarkdownAndCollectorCapturesRunOutcomes() {
+        assertEquals("Check the pharmacy at 20:00.", CarSpeaker.spoken("Check [the pharmacy](https://example.com) **at 20:00**. https://foo.bar"))
+        assertEquals("Hello world…", short("Hello world this is a much longer sentence", max = 15))
+
+        val col = RunCollector()
+        col.onEvent(RunEvent(type = "transcription", text = "open garage"), null)
+        col.onEvent(RunEvent(type = "final", content = "**Garage** opening."), null)
+        assertTrue(col.hasOutcome)
+        assertEquals("open garage", col.heard)
+    }
+}

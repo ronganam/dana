@@ -1,0 +1,261 @@
+package io.github.ronganam.dana.car
+
+import io.github.ronganam.dana.data.models.CalendarEvent
+import io.github.ronganam.dana.data.models.LiveActivity
+import io.github.ronganam.dana.data.models.NowAction
+import io.github.ronganam.dana.data.models.NowBlock
+import io.github.ronganam.dana.data.models.NowItem
+import io.github.ronganam.dana.data.models.NowPayload
+import io.github.ronganam.dana.data.models.OpenLoop
+import io.github.ronganam.dana.data.models.Task
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.OffsetDateTime
+import java.time.ZoneId
+
+/*
+ * What the car screens show, as pure functions of the server's payloads (unit-tested; the screens
+ * in this package only lay them out). Driving-safe on purpose: few rows ([MAX_ROWS]), short text,
+ * nothing that needs reading at length.
+ */
+
+/** Rows per list while driving (the host may allow fewer: the screens take the smaller). */
+const val MAX_ROWS = 6
+
+/** The longest line a car row or message shows before it is cut. */
+const val MAX_LINE = 90
+
+/** [text] on one line, at most [max] characters (cut at a word, with "…"). */
+fun short(text: String, max: Int = MAX_LINE): String {
+    val one = text.replace(Regex("\\s+"), " ").trim()
+    if (one.length <= max) return one
+    val cut = one.take(max - 1)
+    val space = cut.lastIndexOf(' ')
+    return (if (space > max / 2) cut.take(space) else cut).trimEnd(',', '.', ';', ':', ' ') + "…"
+}
+
+// --- Now ------------------------------------------------------------------------------
+
+/** A Now row in the car. [actions]: what the car offers on it (at most 2: a MessageTemplate's limit). */
+data class NowRow(val id: String, val kind: String, val title: String, val detail: String, val actions: List<NowAction>)
+
+object CarNow {
+    /** How many things need the user (the Home tile's count; 0 shows none). */
+    fun count(p: NowPayload): Int = p.items.size
+
+    /** The rows: approvals first, then Now's order; [max] at most. */
+    fun rows(p: NowPayload, max: Int = MAX_ROWS): List<NowRow> =
+        p.items.sortedBy { if (it.kind == "approval") 0 else 1 }.take(max).map { row(it) }
+
+    fun row(item: NowItem): NowRow = NowRow(item.id, item.kind, short(item.title), short(detail(item)), actions(item))
+
+    /** The line under the title: an approval's facts ("Text: on my way"), else Now's why. */
+    fun detail(item: NowItem): String {
+        if (item.kind == "approval") {
+            val facts = item.blocks.filterIsInstance<NowBlock.Facts>().flatMap { it.items }
+            if (facts.isNotEmpty()) return facts.joinToString(" · ")
+        }
+        return item.why
+    }
+
+    /** Approve / Deny for an approval; else the primary and one more server action (the phone's own `client` actions can't run here). */
+    fun actions(item: NowItem): List<NowAction> {
+        val all = listOfNotNull(item.primary) + item.secondary
+        val server = all.filter { !it.client && it.action !in CAR_SKIPS }
+        if (item.kind == "approval") {
+            return listOfNotNull(server.firstOrNull { it.action == "approve" }, server.firstOrNull { it.action == "deny" })
+        }
+        return server.distinctBy { it.action }.take(2)
+    }
+
+    /** Actions that need a picker or a keyboard. */
+    private val CAR_SKIPS = setOf("schedule", "reply", "edit", "open")
+}
+
+// --- On the way ---------------------------------------------------------------------------
+
+enum class WayKind { EVENT, CAR, PLACE, LOOP }
+
+/** One "On the way" row. [navigateTo]: an address to hand to the navigation app; [at]: epoch ms of an event. */
+data class WayItem(val kind: WayKind, val title: String, val detail: String, val navigateTo: String? = null, val at: Long? = null)
+
+object CarWay {
+    /** The start of [event] in epoch ms ([zone] for a time without offset); null when all-day or unreadable. */
+    fun startMs(event: CalendarEvent, zone: ZoneId): Long? {
+        if (event.allDay) return null
+        return parseMs(event.start, zone)
+    }
+
+    fun parseMs(iso: String?, zone: ZoneId): Long? {
+        val s = iso?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return runCatching { OffsetDateTime.parse(s).toInstant().toEpochMilli() }.getOrNull()
+            ?: runCatching { Instant.parse(s).toEpochMilli() }.getOrNull()
+            ?: runCatching { LocalDateTime.parse(s).atZone(zone).toInstant().toEpochMilli() }.getOrNull()
+    }
+
+    /** The next timed event starting from [now] (or under way for less than 10 minutes) within [withinMs]. */
+    fun nextEvent(events: List<CalendarEvent>, now: Long, zone: ZoneId, withinMs: Long = 12 * HOUR): Pair<CalendarEvent, Long>? =
+        events.mapNotNull { e -> startMs(e, zone)?.let { e to it } }
+            .filter { (_, at) -> at >= now - 10 * MINUTE && at <= now + withinMs }
+            .minByOrNull { it.second }
+
+    /** Open reminders that fire in the car (getting in or out). */
+    fun carReminders(tasks: List<Task>): List<Task> = tasks.filter { it.status == "needs_action" && it.triggers.car != null }
+
+    /** Open reminders that fire at a place. */
+    fun placeReminders(tasks: List<Task>): List<Task> =
+        tasks.filter { it.status == "needs_action" && !it.triggers.location?.location.isNullOrBlank() }
+
+    /** People waiting on the user (call them back while driving). */
+    fun waitingOnMe(loops: List<OpenLoop>): List<OpenLoop> = loops.filter { it.waitingOnMe && it.who.isNotBlank() }
+
+    /** A loop that is due: its deadline is today or past, or Dana already nudged about it. */
+    fun isDue(loop: OpenLoop, today: LocalDate, zone: ZoneId): Boolean {
+        if (loop.nudged) return true
+        val d = loop.deadline.takeIf { it.isNotBlank() } ?: return false
+        val date = runCatching { LocalDate.parse(d.take(10)) }.getOrNull()
+            ?: parseMs(d, zone)?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() } ?: return false
+        return !date.isAfter(today)
+    }
+
+    /**
+     * The rows, in driving order: the next event (navigable when it has a place), reminders for the
+     * car, reminders at places, people waiting on the user; [max] at most.
+     */
+    fun items(tasks: List<Task>, events: List<CalendarEvent>, loops: List<OpenLoop>, now: Long, zone: ZoneId, max: Int = MAX_ROWS): List<WayItem> {
+        val rows = mutableListOf<WayItem>()
+        nextEvent(events, now, zone)?.let { (e, at) ->
+            rows += WayItem(WayKind.EVENT, short(e.title), short(e.location.orEmpty()), e.location?.takeIf { it.isNotBlank() }, at)
+        }
+        carReminders(tasks).forEach { rows += WayItem(WayKind.CAR, short(it.title), "") }
+        placeReminders(tasks).forEach { rows += WayItem(WayKind.PLACE, short(it.title), short(it.triggers.location?.location.orEmpty())) }
+        waitingOnMe(loops).forEach { rows += WayItem(WayKind.LOOP, short(it.who), short(it.title)) }
+        return rows.take(max)
+    }
+
+    const val MINUTE = 60_000L
+    const val HOUR = 60 * MINUTE
+}
+
+// --- Live ------------------------------------------------------------------------------------
+
+/**
+ * A coding agent's permission prompt on a live activity (server docs/live.md "agent sessions"):
+ * the exact [command] and the answers it takes. [checkable] false when the command is too long to
+ * show whole (the server cut it, or it is longer than a car screen should hold): Deny only.
+ */
+data class Permission(val command: String, val allow: String?, val always: String?, val deny: String, val checkable: Boolean)
+
+/** A live row: [title] and [detail] as the activity shows now, [endsInMinutes] for a countdown. */
+data class LiveRow(
+    val id: String,
+    val title: String,
+    val detail: String,
+    val icon: String,
+    val countdownLabel: String,
+    val endsInMinutes: Long?,
+    val permission: Permission?,
+    val serverActions: List<io.github.ronganam.dana.data.models.LiveAction>,
+)
+
+object CarLive {
+    /** Longer than this, a command is not something to check while driving. */
+    const val MAX_COMMAND = 240
+
+    fun permission(a: LiveActivity): Permission? {
+        val ids = a.actions.filter { it.kind == "server" }.map { it.id }
+        val deny = ids.firstOrNull { it.startsWith("deny.") } ?: return null
+        val allow = ids.firstOrNull { it.startsWith("allow.") }
+        val always = ids.firstOrNull { it.startsWith("always.") }
+        val command = a.text.trim()
+        val checkable = allow != null && command.isNotEmpty() && command.length <= MAX_COMMAND && "(cut:" !in command
+        return Permission(command, allow.takeIf { checkable }, always.takeIf { checkable }, deny, checkable)
+    }
+
+    /** Running activities, newest-updated first (the server's order), [max] at most. */
+    fun rows(list: List<LiveActivity>, now: Long, max: Int = MAX_ROWS): List<LiveRow> =
+        list.filter { !it.ended }.take(max).map { a ->
+            val look = a.look()
+            val minutes = look.countdown?.toMs?.let { to -> ((to - now).coerceAtLeast(0) + 59_999) / 60_000 }
+            LiveRow(
+                id = a.id, title = short(look.title), detail = short(listOf(look.text, look.context).filter { it.isNotBlank() }.joinToString(" · ")),
+                icon = look.icon, countdownLabel = look.countdown?.label.orEmpty(), endsInMinutes = minutes,
+                permission = permission(a),
+                serverActions = a.actions.filter { it.kind == "server" && permission(a) == null }.take(2),
+            )
+        }
+}
+
+// --- The car brief ---------------------------------------------------------------------------
+
+/** What the car brief says (empty: it stays quiet). */
+data class BriefFacts(val approvals: Int, val carReminders: List<String>, val event: Pair<String, Long>?, val waiting: List<String>) {
+    val isEmpty: Boolean get() = approvals == 0 && carReminders.isEmpty() && event == null && waiting.isEmpty()
+}
+
+object CarBriefRules {
+    /** At most one brief an hour. */
+    const val INTERVAL_MS = 60 * 60_000L
+
+    fun due(lastAt: Long, now: Long): Boolean = lastAt <= 0 || now - lastAt >= INTERVAL_MS
+
+    /** Approvals waiting, reminders for the car, the next event within 2 hours, people waiting on the user whose loop is due. */
+    fun facts(now: NowPayload?, tasks: List<Task>, events: List<CalendarEvent>, loops: List<OpenLoop>, nowMs: Long, zone: ZoneId): BriefFacts {
+        val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+        return BriefFacts(
+            approvals = now?.items?.count { it.kind == "approval" } ?: 0,
+            carReminders = CarWay.carReminders(tasks).map { short(it.title, 60) }.take(3),
+            event = CarWay.nextEvent(events, nowMs, zone, withinMs = 2 * CarWay.HOUR)?.let { (e, at) -> short(e.title, 60) to at },
+            waiting = CarWay.waitingOnMe(loops).filter { CarWay.isDue(it, today, zone) }.map { it.who }.distinct().take(3),
+        )
+    }
+}
+
+// --- Listening ---------------------------------------------------------------------------------
+
+/**
+ * When an utterance from the car's microphone ends (it has no voice activity detection of its own):
+ * speech is [speechRms] or louder for [speechMs]; after speech, [silenceMs] of quiet ends it; nothing
+ * said within [waitMs] ends it with no speech; [maxMs] caps it. Feed it 16-bit little-endian mono PCM.
+ */
+class Endpointer(
+    private val sampleRate: Int = 16_000,
+    private val speechRms: Double = 900.0,
+    private val speechMs: Long = 150,
+    private val silenceMs: Long = 1_200,
+    private val waitMs: Long = 7_000,
+    private val maxMs: Long = 15_000,
+) {
+    enum class State { WAITING, SPEAKING, DONE, NO_SPEECH }
+
+    var state = State.WAITING
+        private set
+    val heardSpeech: Boolean get() = state == State.SPEAKING || state == State.DONE
+    private var elapsedMs = 0L
+    private var loudMs = 0L
+    private var quietMs = 0L
+
+    /** Take [length] bytes of [pcm]; the state after them. */
+    fun feed(pcm: ByteArray, length: Int = pcm.size): State {
+        if (state == State.DONE || state == State.NO_SPEECH) return state
+        val samples = length / 2
+        if (samples == 0) return state
+        var sum = 0.0
+        for (i in 0 until samples) {
+            val v = ((pcm[2 * i + 1].toInt() shl 8) or (pcm[2 * i].toInt() and 0xFF)).toShort().toDouble()
+            sum += v * v
+        }
+        val rms = kotlin.math.sqrt(sum / samples)
+        val ms = samples * 1000L / sampleRate
+        elapsedMs += ms
+        if (rms >= speechRms) { loudMs += ms; quietMs = 0 } else { quietMs += ms; if (state == State.WAITING) loudMs = 0 }
+        if (state == State.WAITING && loudMs >= speechMs) state = State.SPEAKING
+        state = when {
+            state == State.SPEAKING && (quietMs >= silenceMs || elapsedMs >= maxMs) -> State.DONE
+            state == State.WAITING && elapsedMs >= waitMs -> State.NO_SPEECH
+            else -> state
+        }
+        return state
+    }
+}
