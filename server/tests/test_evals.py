@@ -64,7 +64,7 @@ SCRIPT: List[Scripted] = []
 orchestrator = agent_mod.AgentOrchestrator(model="fake/model", system_instruction="test")
 
 
-async def scripted(messages, profile, iteration):
+async def scripted(messages, profile, iteration, *args, **kwargs):
     return SCRIPT.pop(0) if SCRIPT else Scripted("Done.")
 orchestrator._stream_completion = scripted
 session_runner.set_agent(orchestrator)
@@ -186,8 +186,8 @@ async def test_main_without_key() -> None:
     check("main: without the profile's key it is skipped (exit 0)", status == 0 and out.getvalue().startswith("skipped"),
           out.getvalue())
     out = io.StringIO()
-    status = await runner.main(["--profile", "auto"], out)
-    check("main: a profile the catalog lacks is refused", status == 1 and "no profile 'auto'" in out.getvalue(),
+    status = await runner.main(["--profile", "nope"], out)
+    check("main: a profile the catalog lacks is refused", status == 1 and "no profile 'nope'" in out.getvalue(),
           out.getvalue())
     out = io.StringIO()
     check("main: --list needs no key", await runner.main(["--list"], out) == 0 and "whats_up" in out.getvalue())
