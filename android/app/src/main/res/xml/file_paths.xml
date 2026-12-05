@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Paths exposed via FileProvider: the updates cache dir (downloaded APKs for the
-     package installer) and project files downloaded to open in another app. -->
+     package installer), project files downloaded to open in another app, and the
+     files the camera app writes a photo for a message into (data/camera/CameraShots). -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path
         name="updates"
@@ -8,4 +9,7 @@
     <cache-path
         name="project_files"
         path="project_files/" />
+    <cache-path
+        name="camera"
+        path="camera/" />
 </paths>

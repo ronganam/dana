@@ -352,8 +352,9 @@ internal fun QuickActionRow(
 }
 
 /**
- * Thumb-zone dock: attach (or [leading] in its place: the power-button sheet's
- * "Screen" control), text field, and the voice dial; [above] sits over the row.
+ * Thumb-zone dock: [leading] (the power-button sheet's "Screen" control),
+ * the text field with its photo "+" (Take a photo / Choose a photo), and the
+ * voice dial; [above] sits over the row.
  */
 @Composable
 internal fun AssistantDock(
@@ -364,6 +365,7 @@ internal fun AssistantDock(
     onSend: () -> Unit,
     onVoiceToggle: () -> Unit,
     onPickImage: () -> Unit,
+    onTakePhoto: () -> Unit,
     onClearImage: () -> Unit,
     modifier: Modifier = Modifier,
     leading: (@Composable () -> Unit)? = null,
@@ -399,15 +401,6 @@ internal fun AssistantDock(
             if (leading != null) {
                 leading()
                 Spacer(Modifier.width(6.dp))
-            } else {
-                IconButton(onClick = onPickImage, modifier = Modifier.size(44.dp)) {
-                    Icon(
-                        Icons.Outlined.Image,
-                        contentDescription = "Attach image",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
             }
             OutlinedTextField(
                 value = inputText,
@@ -421,6 +414,16 @@ internal fun AssistantDock(
                 },
                 modifier = Modifier.weight(1f).heightIn(min = 52.dp),
                 shape = RoundedCornerShape(26.dp),
+                // "+": Take a photo / Choose a photo, inside the field so the row keeps its room.
+                leadingIcon = {
+                    io.github.ronganam.dana.ui.components.PhotoButton(
+                        onTakePhoto = onTakePhoto,
+                        onChoosePhoto = onPickImage,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        size = 40.dp,
+                        icon = Icons.Outlined.Image
+                    )
+                },
                 // A Hebrew request starts at the right.
                 textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
                 maxLines = 3,

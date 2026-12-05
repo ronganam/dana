@@ -14,6 +14,8 @@ import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.MonitorHeart
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.PersonOutline
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Icon
@@ -53,6 +55,8 @@ internal fun NowGlyph.vector(): ImageVector = when (this) {
     NowGlyph.NOTIFICATION -> Icons.Outlined.Notifications
     NowGlyph.SUGGESTION -> Icons.Outlined.Lightbulb
     NowGlyph.MONEY -> Icons.Outlined.CreditCard
+    NowGlyph.PERSON -> Icons.Outlined.PersonOutline
+    NowGlyph.LOOPS -> Icons.Outlined.SwapHoriz
 }
 
 /**
@@ -67,7 +71,8 @@ fun NowGlyph.hue(): Hue = when (this) {
     NowGlyph.CALL, NowGlyph.MONEY -> Hue.SAGE
     NowGlyph.EVENT -> Hue.SKY
     NowGlyph.REMINDER, NowGlyph.CHECK -> Hue.AMBER
-    NowGlyph.REVIEW -> Hue.PLUM
+    NowGlyph.REVIEW, NowGlyph.PERSON -> Hue.PLUM
+    NowGlyph.LOOPS -> Hue.EMBER
     NowGlyph.NOTIFICATION, NowGlyph.SUGGESTION -> Hue.TEAL
 }
 

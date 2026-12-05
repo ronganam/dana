@@ -193,6 +193,20 @@ internal class ChatTranscript(
         settle(bubbles.values.toSet())
     }
 
+    /**
+     * The speech check doubted the latest spoken message (`ignored`): its
+     * bubble (the last user message with these words, else the last user
+     * message) is drawn as not run, with the stored [seq] "Run it anyway" names.
+     */
+    fun markIgnored(text: String, seq: Int?) {
+        val current = _messages.value
+        val idx = current.indexOfLast { it.isUser && it.message.trim() == text.trim() }.takeIf { it >= 0 }
+            ?: current.indexOfLast { it.isUser }
+        if (idx < 0) return
+        _messages.value = current.toMutableList().also { it[idx] = it[idx].copy(ignored = true, seq = seq ?: it[idx].seq, isStreaming = false) }
+        persist(_messages.value)
+    }
+
     // --- The live transcript of an utterance ---
 
     /** Show [text] in the live bubble [id] (creating it when gone); returns the bubble's id. */

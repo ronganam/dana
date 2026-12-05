@@ -46,7 +46,9 @@ class NowListState(
     /** When the shown answer came from the server (epoch ms; null = never). */
     val updatedAt: Long?,
     /** Reminders done today, newest first. */
-    val done: List<DoneEntry>
+    val done: List<DoneEntry>,
+    /** What the owner took off Now (null until loaded). */
+    val hidden: io.github.ronganam.dana.data.models.NowHidden? = null
 )
 
 /** What the list does besides the cards. */
@@ -56,7 +58,11 @@ class NowListActions(
     val quietAct: (QuietEntry) -> Unit,
     /** A timeline item tapped (it has a reminder behind it). */
     val openDay: (DayEntry) -> Unit,
-    val openDone: (DoneEntry) -> Unit
+    val openDone: (DoneEntry) -> Unit,
+    /** "Bring back" on a hidden card. */
+    val restoreHidden: (io.github.ronganam.dana.data.models.HiddenCard) -> Unit = {},
+    /** "Show all" on a kind seen fewer of. */
+    val showAllOf: (io.github.ronganam.dana.data.models.FewerKind) -> Unit = {}
 )
 
 /** Two columns (Going on | Next) from this content width up. */
@@ -68,7 +74,7 @@ private val TWO_COLUMNS = 440.dp
  * it is an approval, the rest compact; each opens in place and swipes), or
  * the calm card when nothing needs you; "Going on" (live activities); "Next"
  * (the rest of today as a timeline); "Earlier today" (reminders done);
- * "Can wait". Wide content puts Going on and Next side by side. Pull to
+ * "Can wait"; "Hidden" (what the owner took off Now, each to bring back). Wide content puts Going on and Next side by side. Pull to
  * refresh. Only the first load's rows arrive staggered; later only new rows
  * rise in, and a row acted on fades out while the others close the gap.
  */
@@ -188,6 +194,10 @@ fun NowListPane(state: NowListState, handlers: NowHandlers, live: LiveHandlers, 
                     }
                     if (state.quiet.isNotEmpty()) item(key = "quiet") {
                         CanWaitSection(state.quiet, state.quietTotal, actions.quietAct, Modifier.padding(horizontal = NOW_GUTTER).padding(top = 24.dp))
+                    }
+                    val hidden = state.hidden
+                    if (hidden != null && !hidden.isEmpty) item(key = "hidden") {
+                        HiddenSection(hidden, state.now, actions.restoreHidden, actions.showAllOf, Modifier.padding(horizontal = NOW_GUTTER).padding(top = 24.dp))
                     }
                 }
             }

@@ -277,6 +277,15 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <!-- Power-button sheet's photo "+" (Take a photo / Choose a photo): runs in the main process
+             so the camera / photo picker has an activity to return its result to, then reopens the sheet. -->
+        <activity
+            android:name=".SheetPhotoActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <!-- Home-screen widgets (widgets/Widgets.kt). -->
         <receiver android:name=".widgets.AskWidgetReceiver" android:exported="true" android:label="@string/widget_ask">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>

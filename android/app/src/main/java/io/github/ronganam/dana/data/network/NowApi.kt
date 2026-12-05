@@ -3,9 +3,12 @@ package io.github.ronganam.dana.data.network
 import io.github.ronganam.dana.data.models.ActResult
 import io.github.ronganam.dana.data.models.DaySlotInfo
 import io.github.ronganam.dana.data.models.DaySlotItem
+import io.github.ronganam.dana.data.models.FewerKind
+import io.github.ronganam.dana.data.models.HiddenCard
 import io.github.ronganam.dana.data.models.NotificationsOverview
 import io.github.ronganam.dana.data.models.NowAction
 import io.github.ronganam.dana.data.models.NowBlock
+import io.github.ronganam.dana.data.models.NowHidden
 import io.github.ronganam.dana.data.models.NowItem
 import io.github.ronganam.dana.data.models.NowNotification
 import io.github.ronganam.dana.data.models.NowNotificationButton
@@ -174,6 +177,31 @@ internal data class NowPayloadWire(
 }
 
 @Serializable
+internal data class HiddenCardWire(
+    val id: OptString = null,
+    val kind: OptString = null,
+    val title: OptString = null,
+    val source: OptString = null,
+    val reason: OptString = null,
+    val until: OptString = null,
+    val hiddenAt: OptString = null
+) {
+    fun toModel(): HiddenCard? = id?.let {
+        HiddenCard(it, kind ?: it.substringBefore(':'), title?.ifBlank { null } ?: "A card you hid", source.orEmpty(), reason.orEmpty(), until, hiddenAt)
+    }
+}
+
+@Serializable
+internal data class FewerWire(val kind: OptString = null, val label: OptString = null, val since: OptString = null) {
+    fun toModel(): FewerKind? = kind?.let { FewerKind(it, label ?: it, since) }
+}
+
+@Serializable
+internal data class NowHiddenWire(val items: LenientList<HiddenCardWire> = emptyList(), val fewer: LenientList<FewerWire> = emptyList()) {
+    fun toModel() = NowHidden(items.mapNotNull { it.toModel() }, fewer.mapNotNull { it.toModel() })
+}
+
+@Serializable
 internal data class OverviewAppWire(
     @SerialName("package") val packageName: OptString = null,
     val app: OptString = null,
@@ -250,6 +278,17 @@ class NowApi(private val http: ApiClient) {
         return NotificationsApi.actResult(http.post("/api/now/act", payload, "That didn't work"))
     }
 
+    /** What the owner took off Now (`GET /api/now/hidden`). */
+    suspend fun hidden(): NowHidden = parseHidden(http.text(http.request("/api/now/hidden"), "Failed to load hidden cards", "{}"))
+
+    /** Bring a hidden card (or a `fewer:<kind>` row) back on Now; 404 when it isn't hidden. */
+    suspend fun restoreHidden(id: String): ActResult =
+        NotificationsApi.actResult(http.post("/api/now/hidden/restore", buildJsonObject { put("id", id) }, "Couldn't bring it back"))
+
+    /** "Fewer like this" on a kind ([on]), or "Show all" again; `approval` is refused (400). */
+    suspend fun fewer(kind: String, on: Boolean): ActResult =
+        NotificationsApi.actResult(http.post("/api/now/fewer", buildJsonObject { put("kind", kind); put("on", on) }, "That didn't work"))
+
     /** Undo an action by its `undo_id`. 404 = expired / already used; a refused undo throws with the reason. */
     suspend fun undo(undoId: String): UndoOutcome = try {
         http.post("/api/undo/${enc(undoId)}", JsonObject(emptyMap()), "Couldn't undo")
@@ -265,5 +304,8 @@ class NowApi(private val http: ApiClient) {
     companion object {
         /** A `/api/now` answer (from the server or the disk cache). */
         fun parse(text: String): NowPayload = ApiJson.decodeFromString(NowPayloadWire.serializer(), text.ifBlank { "{}" }).toModel()
+
+        /** A `/api/now/hidden` answer. */
+        fun parseHidden(text: String): NowHidden = ApiJson.decodeFromString(NowHiddenWire.serializer(), text.ifBlank { "{}" }).toModel()
     }
 }

@@ -239,4 +239,18 @@ class ChatRunRendererTest {
         renderer.render(event("""{"type": "cancelled"}"""))
         assertEquals(listOf("Stopped."), messages.map { it.message })
     }
+
+    @Test
+    fun ignoredSpeechMarksTheUserBubbleAndClearsThinking() {
+        transcript.append(ChatMessage(sender = "You", message = "and the weather tomorrow in the north", isUser = true))
+        renderer.render(event("""{"type": "step_start", "iteration": 1, "max_iterations": 10}"""))
+        renderer.render(event("""{"type": "ignored", "text": "and the weather tomorrow in the north", "message_seq": 5, "reason": "sounds like a conversation"}"""))
+
+        assertTrue(messages.none { it.isThinking })
+        assertEquals("", status.value)
+        val bubble = messages.single()
+        assertTrue(bubble.ignored)
+        assertEquals(5, bubble.seq)
+        assertFalse(bubble.isStreaming)
+    }
 }

@@ -132,12 +132,18 @@ fun FloatingAssistantOverlay(
     modifier: Modifier = Modifier,
     /**
      * The phone's power-button sheet: the "Screen" control (include the app
-     * underneath with the next message). Null on the kiosk and TV, which keep
-     * the attach-image button instead.
+     * underneath with the next message). Null on the kiosk.
      */
     screenShare: io.github.ronganam.dana.ui.viewmodels.ScreenShareController? = null,
     /** Opens the system's assistant settings (the "Screen" control's fix). */
-    onOpenAssistSettings: () -> Unit = {}
+    onOpenAssistSettings: () -> Unit = {},
+    /**
+     * The phone sheet's photo "+" ([camera]: Take a photo, else Choose a
+     * photo): its `:session` process has no activity to return a result to,
+     * so the session hands it to a helper activity. Null (kiosk): this
+     * composable's own launchers.
+     */
+    onPhoto: ((camera: Boolean) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -220,6 +226,8 @@ fun FloatingAssistantOverlay(
             viewModel.chatController.setPendingImage(uri)
         }
     }
+
+    val takePhoto = io.github.ronganam.dana.ui.components.rememberTakePhoto { viewModel.chatController.setPendingImage(it) }
 
     // Keep the latest turn in view
     LaunchedEffect(messages.size, rows.size) {
@@ -493,15 +501,24 @@ fun FloatingAssistantOverlay(
                                                         row.label,
                                                         modifier = Modifier.padding(horizontal = 20.dp).animateItem(fadeInSpec = null, fadeOutSpec = null)
                                                     )
-                                                is io.github.ronganam.dana.data.chat.ThreadModel.Row.Message -> AssistantTurn(
-                                                    msg = row.msg,
-                                                    context = context,
-                                                    copy = copy,
-                                                    tapToSpeech = tapToSpeech,
-                                                    serverUrl = viewModel.serverConfig.url,
-                                                    apiToken = viewModel.serverConfig.token,
-                                                    modifier = anim.then(if (row.forgotten) Modifier.alpha(dim) else Modifier)
-                                                )
+                                                is io.github.ronganam.dana.data.chat.ThreadModel.Row.Message -> androidx.compose.foundation.layout.Column(
+                                                    anim.then(if (row.forgotten) Modifier.alpha(dim) else Modifier)
+                                                ) {
+                                                    AssistantTurn(
+                                                        msg = row.msg,
+                                                        context = context,
+                                                        copy = copy,
+                                                        tapToSpeech = tapToSpeech,
+                                                        serverUrl = viewModel.serverConfig.url,
+                                                        apiToken = viewModel.serverConfig.token,
+                                                        modifier = if (row.msg.ignored) Modifier.alpha(io.github.ronganam.dana.ui.screens.chat.IGNORED_ALPHA) else Modifier
+                                                    )
+                                                    // Spoken words that didn't sound meant for Dana: nothing ran.
+                                                    if (row.msg.ignored && row.msg.isUser) io.github.ronganam.dana.ui.screens.chat.IgnoredNote(
+                                                        onRunAnyway = { viewModel.chatController.runAnyway(row.msg) },
+                                                        modifier = Modifier.padding(horizontal = 16.dp)
+                                                    )
+                                                }
                                                 is io.github.ronganam.dana.data.chat.ThreadModel.Row.Separator -> {}
                                             }
                                             is io.github.ronganam.dana.data.chat.ThreadItem.Tools -> io.github.ronganam.dana.ui.screens.chat.ToolRunCard(
@@ -588,10 +605,10 @@ fun FloatingAssistantOverlay(
                                     },
                                     onVoiceToggle = toggleVoice,
                                     onPickImage = {
-                                        imagePickerLauncher.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                        )
+                                        if (onPhoto != null) onPhoto(false)
+                                        else imagePickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                                     },
+                                    onTakePhoto = { if (onPhoto != null) onPhoto(true) else takePhoto() },
                                     onClearImage = { viewModel.chatController.clearPendingImage() },
                                     modifier = Modifier.padding(bottom = 14.dp),
                                     leading = if (screenShare != null && screenState != null) {
@@ -710,9 +727,7 @@ fun FloatingAssistantOverlay(
 
 /**
  * The phone sheet's slot at the start of the dock: the "Screen" chip, or
- * nothing when there is no screen to offer (opened from Dana itself). The
- * attach-image button isn't offered here (the session has no activity to
- * return a picked image to).
+ * nothing when there is no screen to offer (opened from Dana itself).
  */
 @Composable
 private fun ScreenDockControl(

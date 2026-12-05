@@ -63,6 +63,10 @@ class ChatControllerStreamTest {
     @Volatile private var attachPaths = mutableListOf<String>()
     @Volatile private var messageBodies = mutableListOf<String>()
     @Volatile private var messagePaths = mutableListOf<String>()
+    @Volatile private var runAnywayBodies = mutableListOf<String>()
+    @Volatile private var runAnywayResponse: MockResponse = MockResponse()
+    /** WebSocket upgrade paths (to inspect query params like `surface`). */
+    @Volatile private var voicePaths = mutableListOf<String>()
     /** Text frames the phone sent on the voice socket (the `stop` frame). */
     @Volatile private var voiceFrames = mutableListOf<String>()
     /** What GET /api/sessions/{id} answers. */
@@ -79,17 +83,24 @@ class ChatControllerStreamTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
                 return when {
-                    path.contains("/api/assistant/voice_stream") -> MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
-                        override fun onMessage(webSocket: WebSocket, text: String) {
-                            voiceFrames.add(text)
-                            webSocket.send(JSONObject().put("type", "transcription").put("text", "remind me about this tomorrow").toString())
-                            webSocket.send(JSONObject().put("type", "state").put("state", JSONObject().put("status", "idle")).toString())
-                        }
+                    path.contains("/api/assistant/voice_stream") -> {
+                        voicePaths.add(path)
+                        MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                            override fun onMessage(webSocket: WebSocket, text: String) {
+                                voiceFrames.add(text)
+                                webSocket.send(JSONObject().put("type", "transcription").put("text", "remind me about this tomorrow").toString())
+                                webSocket.send(JSONObject().put("type", "state").put("state", JSONObject().put("status", "idle")).toString())
+                            }
 
-                        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                            webSocket.close(1000, null)
-                        }
-                    })
+                            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                                webSocket.close(1000, null)
+                            }
+                        })
+                    }
+                    path == "/api/assistant/run_anyway" -> {
+                        runAnywayBodies.add(request.body.readUtf8())
+                        runAnywayResponse
+                    }
                     path.startsWith("/api/assistant/message") -> {
                         messagePaths.add(path)
                         messageBodies.add(request.body.readUtf8())
@@ -599,6 +610,50 @@ class ChatControllerStreamTest {
         val card = chat.chatMessages.value.single { it.toolCall != null }.toolCall!!
         assertTrue(card.requiresApproval)
         assertEquals("device_screen", card.approvalReason)
+    }
+
+    @Test
+    fun messageCarriesInputAndSurfaceMetadata() {
+        chat.surface = io.github.ronganam.dana.data.network.Surface.OVERLAY
+        messageResponse = MockResponse().setBody(sse(*runEvents("r", 1, ev("final").put("content", "Done."), ev("run_end")), state()))
+        chat.sendChatMessage("turn on the light")
+        waitUntil(what = "stream to finish") { !chat.isStreaming.value && chat.chatMessages.value.any { it.message == "Done." } }
+
+        val sent = JSONObject(messageBodies.last())
+        assertEquals("typed", sent.getString("input"))
+        assertEquals("overlay", sent.getString("surface"))
+
+        // Voice socket carries surface in its query string.
+        val req = ApiService(server.url("").toString(), "tok").chat.voiceRequest(
+            server.url("").toString(), "tok", "main", "fast", "phone", io.github.ronganam.dana.data.network.Surface.WIDGET
+        )
+        assertTrue(req.url.toString().contains("surface=widget"))
+    }
+
+    @Test
+    fun runAnywayPostsSeqInThreadAndStreamsReply() {
+        sessionDetail = JSONObject().put("status", "idle").put("thread", true).put("messages", JSONArray().put(
+            JSONObject().put("id", "msg_user_5").put("sender", "You")
+                .put("message", "and the weather tomorrow in the north")
+                .put("isUser", true).put("ts", 1_700_000_000.0)
+                .put("seq", 5).put("input", "spoken").put("surface", "overlay").put("ignored", true)
+        ))
+        chat.initialize()
+        waitUntil(what = "ignored message loaded") { chat.chatMessages.value.any { it.ignored } }
+        val ignored = chat.chatMessages.value.single()
+        assertTrue(ignored.ignored)
+        assertEquals(5, ignored.seq)
+
+        runAnywayResponse = MockResponse().setBody(
+            sse(*runEvents("r_any", 1, ev("final").put("content", "Sunny and 22°."), ev("run_end")), state())
+        )
+        chat.runAnyway(ignored)
+        waitUntil(what = "run_anyway reply") { !chat.isStreaming.value && chat.chatMessages.value.any { it.message == "Sunny and 22°." } }
+
+        assertEquals(1, runAnywayBodies.size)
+        val req = JSONObject(runAnywayBodies.single())
+        assertEquals("main", req.getString("session_id"))
+        assertEquals(5, req.getInt("seq"))
     }
 
     /** Back to the monitor's untouched state (it is one object for the whole JVM). */

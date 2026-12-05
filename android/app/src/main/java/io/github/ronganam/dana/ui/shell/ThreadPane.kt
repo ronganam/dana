@@ -245,8 +245,12 @@ fun ThreadPane(viewModel: MainViewModel, onClose: (() -> Unit)?, modifier: Modif
                             val msg = row.msg
                             val faded = if (row.forgotten) Modifier.alpha(FORGOTTEN_ALPHA) else Modifier
                             Column(anim.riseIn(row.key in fresh).then(faded)) {
-                                ChatBubble(msg = msg, tts = tts, wide = wide, serverUrl = viewModel.serverConfig.url, apiToken = viewModel.serverConfig.token)
+                                ChatBubble(
+                                    msg = msg, tts = tts, wide = wide, serverUrl = viewModel.serverConfig.url, apiToken = viewModel.serverConfig.token,
+                                    modifier = if (msg.ignored) Modifier.alpha(io.github.ronganam.dana.ui.screens.chat.IGNORED_ALPHA) else Modifier
+                                )
                                 if (msg.shortcut && !msg.isUser) LearnedPhraseNote()
+                                if (msg.ignored && msg.isUser) io.github.ronganam.dana.ui.screens.chat.IgnoredNote(onRunAnyway = { chat.runAnyway(msg) })
                             }
                         }
                     }

@@ -127,7 +127,23 @@ fun describeTriggers(triggers: Triggers?): List<String> {
 fun CallSuggestion.kindLabel(): String = when (kind) {
     "event" -> "Event"
     "alert" -> "Security"
-    else -> "Reminder"
+    "task" -> "Reminder"
+    "entry_update" -> "Project"
+    else -> "Suggestion"
+}
+
+/** The accept button's words: "Add to calendar", an addon kind's own (`action_label`, else "Apply"), else [task]. */
+fun CallSuggestion.acceptLabel(task: String): String = when {
+    kind == "event" -> "Add to calendar"
+    isAddonKind -> actionLabel ?: "Apply"
+    else -> task
+}
+
+/** Why Dana proposed this moment, when it picked one: on the due day, or the owner's usual way. */
+fun CallSuggestion.momentNote(): String? = when (moment) {
+    "due" -> "On the due day"
+    "habit" -> "Your usual moment"
+    else -> null
 }
 
 fun CallSuggestion.metaLine(): List<String> {
@@ -139,7 +155,9 @@ fun CallSuggestion.metaLine(): List<String> {
         }
         "task" -> {
             dueDate?.let { bits += "Due ${friendlyDate(it)}" }
+            // The proposed moment, and why Dana picked it (payload.moment).
             bits += describeTriggers(triggers)
+            momentNote()?.let { bits += it }
             if (priority == "high") bits += "High priority"
         }
     }
@@ -271,7 +289,7 @@ fun SuggestionRow(
                     FilledIconButton(
                         onClick = onAccept,
                         colors = IconButtonDefaults.filledIconButtonColors(containerColor = accent, contentColor = MaterialTheme.colorScheme.onPrimary)
-                    ) { Icon(Icons.Filled.Check, contentDescription = if (suggestion.kind == "event") "Add to calendar" else "Create reminder") }
+                    ) { Icon(Icons.Filled.Check, contentDescription = suggestion.acceptLabel("Create reminder")) }
                 } else {
                     IconButton(onClick = onAsk) {
                         Icon(Icons.AutoMirrored.Outlined.Chat, contentDescription = "Ask what to do", tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -349,9 +367,10 @@ fun SuggestionCard(
                     Button(onClick = onAccept, colors = ButtonDefaults.buttonColors(containerColor = accent)) {
                         Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(if (suggestion.kind == "event") "Add to calendar" else "Create")
+                        Text(suggestion.acceptLabel("Create"))
                     }
-                    run {
+                    // An addon's kind applies as proposed: nothing here to edit.
+                    if (!suggestion.isAddonKind) {
                         OutlinedButton(onClick = onEdit) {
                             Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))

@@ -131,6 +131,13 @@ internal class ChatRunRenderer(
 
             "final" -> transcript.finalReply(run.stepBubbles, event.content, event.shortcut)
 
+            // Spoken words that didn't sound meant for Dana: nothing ran; the bubble says so ("Run it anyway").
+            "ignored" -> {
+                transcript.removeThinking()
+                transcript.markIgnored(event.text, event.messageSeq)
+                status.value = ""
+            }
+
             "error" -> {
                 transcript.removeThinking()
                 assistantLine(texts.get(R.string.chat_error, event.message))

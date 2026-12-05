@@ -263,3 +263,51 @@ fun CanWaitSection(quiet: List<io.github.ronganam.dana.data.models.QuietEntry>, 
         }
     }
 }
+
+/** How many hidden cards show before "Show N more". */
+private const val HIDDEN_SHOWN = 5
+
+/**
+ * "Hidden", at the end of Now: the cards the owner took off it (snoozed,
+ * scheduled, dismissed, ignored), newest first, each with Bring back, then
+ * the kinds seen fewer of ("Fewer like this"), each with Show all. Nothing
+ * hidden is gone for good: it stays listed here until it is back.
+ */
+@Composable
+fun HiddenSection(
+    hidden: io.github.ronganam.dana.data.models.NowHidden,
+    now: java.time.LocalDateTime,
+    restore: (io.github.ronganam.dana.data.models.HiddenCard) -> Unit,
+    showAll: (io.github.ronganam.dana.data.models.FewerKind) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = circuitColors
+    var expanded by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    val shown = if (expanded) hidden.items else hidden.items.take(HIDDEN_SHOWN)
+    val more = hidden.items.size - shown.size
+    GroupedSection(modifier, title = "Hidden", meta = (hidden.items.size + hidden.fewer.size).toString()) {
+        shown.forEach { h ->
+            item(key = "h_" + h.id) {
+                GroupRow(
+                    title = h.title,
+                    subtitle = NowModel.hiddenLine(h, now).ifBlank { null },
+                    titleColor = c.inkSoft,
+                    trailing = { TextAction("Bring back", c.accent) { restore(h) } }
+                )
+            }
+        }
+        if (more > 0) item(key = "h_more") {
+            GroupRow(title = "Show $more more", titleColor = c.accent, onClick = { expanded = true })
+        }
+        hidden.fewer.forEach { f ->
+            item(key = "f_" + f.kind) {
+                GroupRow(
+                    title = f.label,
+                    subtitle = NowModel.fewerLine(f, now),
+                    titleColor = c.inkSoft,
+                    trailing = { TextAction("Show all", c.accent) { showAll(f) } }
+                )
+            }
+        }
+    }
+}
