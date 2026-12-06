@@ -7,7 +7,7 @@
  * 40 px leading tile, the title, one supporting line, the one visible primary and every other action in the
  * row's "⋯" menu, details folded, acted on optimistically with Undo), **Home** (the pinned Home Assistant
  * controls as tiles: a tap toggles at once with a receipt; Edit picks them), **Going on** (live activities,
- * static/app-live.js), **Next** (what is left today as a timeline), **Can wait**, the folded "Dana needs
+ * static/app-live.js), **Today** (what is left today as a timeline), **Can wait**, the folded "Dana needs
  * setup · N" row, the notifications line and Hidden. Nothing needs you: one plain sentence. Refreshed when it
  * opens, when the window comes back, and every minute while it is on screen (never in the background); a
  * refresh keeps the cards on screen as they are and only new ones rise in. "Hidden" lists the cards hidden
@@ -225,7 +225,7 @@ function paintStale() {
     if (nowState.failed) el.textContent = window.DanaNow.updatedAgo(nowState.lastOk, Date.now());
 }
 
-// ── Next: what is left today, as a timeline ─────────────────────────────
+// ── Today: what is left today, as a timeline ────────────────────────────
 
 function drawDay() {
     const C = window.DanaNow;
@@ -250,7 +250,7 @@ function drawDay() {
             ? `<button type="button" class="${cls}" data-day-page="${escapeHtml(page)}" data-day-arg="${escapeHtml(r.ref.id)}"${r.next ? ' aria-current="time"' : ""}>${inner}</button>`
             : `<div class="${cls}"${r.next ? ' aria-current="time"' : ""}>${inner}</div>`}</li>`;
     };
-    el.innerHTML = `<div class="dn-section-head"><h2 class="dn-section-title" id="now-next-h">Next</h2>`
+    el.innerHTML = `<div class="dn-section-head"><h2 class="dn-section-title" id="now-next-h">Today</h2>`
         + (meta ? `<span class="dn-section-meta">${escapeHtml(meta)}</span>` : "") + `</div>`
         + (next.show ? `<ul class="dn-group now-timeline">${next.rows.map(row).join("")}</ul>` : "")
         + (next.calendarNote ? `<p class="now-cal-note"><i data-lucide="calendar-x" aria-hidden="true"></i>Your calendar couldn't be read.</p>` : "");

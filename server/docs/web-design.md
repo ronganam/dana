@@ -180,7 +180,7 @@ its fields and blocks, so an addon's own cards (any `kind`) need nothing here. T
 - **Going on** (`static/app-live.js`, `static/app-live-core.js`; `docs/live.md`): one row per live activity in a
   group: an icon tile on the tone's tint, title, text, the timer in tabular digits, the bar, the actions. Tones are
   the `--tone-*` tokens. Only new rows rise in; a timer changes its text and nothing else moves.
-- **Next** (`DanaNow.nextRows`): today's timeline: `day.today` first (all-day items as "Today"), then the slots:
+- **Today** (`DanaNow.nextRows`): today's timeline: `day.today` first (all-day items as "Today"), then the slots:
   the time (tabular; "At home", "On waking"), a node on one line through the rows in the item's hue, the title;
   past ones faint, the next one's node and time in the accent, "Next at 10:00" as the section's meta. An item with
   a `<type>_id` opens the page that opens that type.

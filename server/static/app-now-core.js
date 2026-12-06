@@ -164,7 +164,7 @@
 
   const MOMENT_LABELS = { home: "At home", wake: "On waking" };
 
-  /** Next: what is left today as timeline rows, {rows, calendarNote, show}. `day.today` first ("Today": all-day
+  /** Today: what is left today as timeline rows, {rows, calendarNote, show}. `day.today` first ("Today": all-day
    *  events, reminders due today without a time), then the hour slots' items by time, then "At home" and "On
    *  waking". Each row: {key, when, title, hue, kind, ref, past, next, moment, allDay}; `past` when its time has
    *  gone by on the user's clock, `next` on the first timed one still to come. */
