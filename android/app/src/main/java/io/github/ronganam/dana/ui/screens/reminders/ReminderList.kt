@@ -114,8 +114,14 @@ fun ReminderListPane(
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
         item(key = "head") {
             val add: @Composable () -> Unit = {
-                IconButton(onClick = { runCatching { addFocus.requestFocus() } }, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Outlined.Add, contentDescription = "Add a reminder", tint = circuitColors.ink)
+                // The place's own action, FAB-like: a tonal rounded square that focuses the add field.
+                androidx.compose.material3.FilledTonalIconButton(
+                    onClick = { runCatching { addFocus.requestFocus() } },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(containerColor = circuitColors.accentTonal, contentColor = circuitColors.onAccentTonal),
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(Icons.Outlined.Add, contentDescription = "Add a reminder")
                 }
             }
             val summary = if (loading && tasks.isEmpty()) null else listSummary(sections)
