@@ -18,7 +18,7 @@ from typing import Any, Dict, NamedTuple, Optional, Tuple
 import httpx
 
 from core import clock, llm
-from core.addons import Approval, Connection, registry
+from core.addons import Approval, Connection, isolate, registry
 from core.addons.hooks import clean
 from core.users import User
 from addons.whatsapp import client as waha, contacts as saved_contacts, messages as messages_fmt, resolve
@@ -67,9 +67,16 @@ def _whatsapp_source(user: Optional[User], message_id: Any) -> str:
     return _whatsapp_who(user, parts[1])
 
 
+def _who(user: Optional[User], chat_id: Any) -> str:
+    """:func:`_whatsapp_who`, isolated (FSI…PDI) for the card's sentence."""
+    who = _whatsapp_who(user, chat_id)
+    return who if who in ("someone", "a WhatsApp group") else isolate(who, 120)
+
+
 def _describe_send(user: Optional[User], a: Dict[str, Any]) -> Approval:
-    return Approval(f"Send a WhatsApp message to {_whatsapp_who(user, a.get('chat_id'))}", "WhatsApp message", "💬",
-                    "Send this WhatsApp message?", body_label="Message", body=a.get("text"))
+    title = f"Send a WhatsApp message to {_who(user, a.get('chat_id'))}"
+    return Approval(title, "WhatsApp message", "💬", title + "?", yes="Send", no="Don't send",
+                    body_label="Message", body=a.get("text"))
 
 
 URL_RE = re.compile(r"^https?://\S+$", re.IGNORECASE)
@@ -147,24 +154,26 @@ def _describe_file(user: Optional[User], a: Dict[str, Any]) -> Approval:
         if fn and ref and fn != ref:
             card_facts.append(("Source", ref))
     card_facts.append(("Type", a.get("mimetype") or (facts[1] if facts else None)))
-    return Approval(f"Send a file on WhatsApp to {_whatsapp_who(user, a.get('chat_id'))}", "WhatsApp file", "💬",
-                    "Send this file?", body_label="Caption", body=a.get("caption"), facts=card_facts)
+    title = f"Send a file on WhatsApp to {_who(user, a.get('chat_id'))}"
+    return Approval(title, "WhatsApp file", "💬", title + "?", yes="Send", no="Don't send",
+                    body_label="Caption", body=a.get("caption"), facts=card_facts)
 
 
 def _describe_forward(user: Optional[User], a: Dict[str, Any]) -> Approval:
-    return Approval(f"Forward a WhatsApp message to {_whatsapp_who(user, a.get('chat_id'))}", "Forward on WhatsApp", "💬",
-                    "Forward this message?", body_label="What", body=a.get("what"),
+    title = f"Forward a WhatsApp message to {_who(user, a.get('chat_id'))}"
+    return Approval(title, "Forward on WhatsApp", "💬", title + "?", yes="Forward", no="Don't forward", body_label="What", body=a.get("what"),
                     facts=[("From", _whatsapp_source(user, a.get("message_id")))])
 
 
 def _describe_edit(user: Optional[User], a: Dict[str, Any]) -> Approval:
-    return Approval(f"Edit your WhatsApp message to {_whatsapp_who(user, a.get('chat_id'))}", "Edit WhatsApp message",
-                    "💬", "Edit this message?", body_label="New text", body=a.get("new_text"))
+    title = f"Edit your WhatsApp message to {_who(user, a.get('chat_id'))}"
+    return Approval(title, "Edit WhatsApp message", "💬", title + "?", yes="Edit", no="Leave it",
+                    body_label="New text", body=a.get("new_text"))
 
 
 def _describe_delete(user: Optional[User], a: Dict[str, Any]) -> Approval:
-    return Approval(f"Delete your WhatsApp message to {_whatsapp_who(user, a.get('chat_id'))}",
-                    "Delete WhatsApp message", "💬", "Delete this message for everyone?")
+    title = f"Delete your WhatsApp message to {_who(user, a.get('chat_id'))} for everyone"
+    return Approval(title, "Delete WhatsApp message", "💬", title + "?", yes="Delete", no="Keep it")
 
 
 @addon.tool(untrusted_result=True)

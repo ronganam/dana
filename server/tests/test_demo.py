@@ -183,6 +183,9 @@ async def run(c: TestClient) -> None:
     check("a demo user is a member, has no token and no Telegram id",
           all(u.access == "member" and not u.telegram_ids and not users.list_tokens(u.id) for u in demo_users))
     check("a demo user cannot be made admin", _refuses_admin(sam.id))
+    from core import wizard
+    check("the demo users have finished the first-run wizard (viewing them opens their data, not /setup)",
+          all(wizard.state(u, demo=True)["finished"] and wizard.state(u, demo=True)["finished_at"] for u in demo_users))
 
     # --- Twice ---
     st, b = await call(c, "POST", "/api/demo", t_robin)
