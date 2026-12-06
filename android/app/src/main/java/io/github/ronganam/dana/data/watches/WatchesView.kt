@@ -94,7 +94,7 @@ private fun timeWords(t: WatchTrigger): String {
         t.relativeTo != null -> "${kotlin.math.abs(t.offsetMinutes ?: 0)} min ${if ((t.offsetMinutes ?: 0) < 0) "before" else "after"}"
         t.every == "daily" && at != null -> "Every day $at"
         t.every == "weekdays" && at != null -> "Weekdays $at"
-        t.every != null && at != null -> "${t.every!!.replaceFirstChar { it.uppercase() }} $at"
+        t.every != null && at != null -> "${t.every.replaceFirstChar { it.uppercase() }} $at"
         at != null -> "At $at"
         else -> "A time"
     }
@@ -154,7 +154,7 @@ internal fun ruleWords(t: WatchTrigger): String {
     return when {
         c != null -> conditionWords(c)
         t.keywords.isNotEmpty() -> "Says " + t.keywords.take(2).joinToString(" or ") { "“\u2068$it\u2069”" }
-        t.during != null -> t.during!!.replace("-", "–")
+        t.during != null -> t.during.replace("-", "–")
         else -> "Every time"
     }
 }
@@ -360,6 +360,32 @@ fun trackStart(marks: List<TrackMark>, today: LocalDate, zone: ZoneId): Long {
 private val HM = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
 private val DAY = DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH)
 private val DATE = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
+
+/**
+ * What a watch does, in one line built from its circuit, for its row in the
+ * list: "WhatsApp message · From “courier” · AI check · Tell you" (the rule
+ * left out when it is "Every time", the AI check only named).
+ */
+fun circuitLine(c: Circuit): String = listOfNotNull(
+    c.source,
+    c.rule.takeIf { it != "Every time" && it != "Once" && it != "Repeats" },
+    if (c.ai != null) "AI check" else null,
+    c.action,
+).joinToString(" · ")
+
+/**
+ * The end of a watch's row: the state when it isn't simply on ("Needs you",
+ * "Running", "Paused", "Ended"), else when it last fired ("Fired 14:02"),
+ * else when its quiet hours end ("From 08:00"), else nothing.
+ */
+fun rowEndWords(paused: Boolean, closed: Boolean, waiting: Boolean, running: Boolean, lastFired: String?, quietUntil: String?): String? = when {
+    waiting -> "Needs you"
+    running -> "Running"
+    paused -> "Paused"
+    closed -> "Ended"
+    lastFired != null -> "Fired $lastFired"
+    else -> quietUntil
+}
 
 /** A time in a row: "08:31" today, "Tue" this week, "9 Nov" before. */
 fun whenWords(ms: Long, now: ZonedDateTime): String {

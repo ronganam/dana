@@ -89,7 +89,9 @@ class Destination(
      * Now. (Folded every place is the same: Ask Dana and the conversation button in the header,
      * the docked ask bar only with the open thread.)
      */
-    val conversation: Boolean = false
+    val conversation: Boolean = false,
+    /** Unfolded, the list pane's width beside the stage (null: the side pane's): Watching's rows say what each watch does, so they get more room. */
+    val listWidth: androidx.compose.ui.unit.Dp? = null
 )
 
 /**
@@ -188,7 +190,7 @@ internal fun SplitFrame(dest: Destination, slots: ShellSlots, threadOpen: Boolea
                 dest.list()
             } else Row(Modifier.fillMaxSize()) {
                 Box(
-                    Modifier.width(sidePaneWidth()).fillMaxHeight()
+                    Modifier.width(dest.listWidth ?: sidePaneWidth()).fillMaxHeight()
                         .background(MaterialTheme.colorScheme.surfaceContainerLow).edgeRule(end = true)
                 ) { dest.list() }
                 Box(Modifier.weight(1f).fillMaxHeight()) { stage() }

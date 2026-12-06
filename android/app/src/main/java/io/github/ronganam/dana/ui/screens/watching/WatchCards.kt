@@ -35,6 +35,7 @@ import io.github.ronganam.dana.data.watches.TraceRow
 import io.github.ronganam.dana.data.watches.Watch
 import io.github.ronganam.dana.data.watches.WatchRun
 import io.github.ronganam.dana.data.watches.circuitOf
+import io.github.ronganam.dana.data.watches.circuitLine
 import io.github.ronganam.dana.data.watches.clockWords
 import io.github.ronganam.dana.ui.components.circuit.CircuitRow
 import io.github.ronganam.dana.ui.components.circuit.LineNode
@@ -47,6 +48,62 @@ import io.github.ronganam.dana.ui.components.circuit.TimelineRow
 import io.github.ronganam.dana.ui.theme.circuitColors
 import java.time.ZoneId
 import java.time.ZonedDateTime
+
+/**
+ * One watch as a row of its group (docs/design.md: leading · title and one
+ * line · trailing): its source node (the kind's glyph; warm while it waits
+ * for you, live while it runs, dashed when paused), the title in its own
+ * direction, what it does in words ([circuitLine]), and at the end the state
+ * or when it last fired ([io.github.ronganam.dana.data.watches.rowEndWords]).
+ */
+@Composable
+fun WatchRow(
+    title: String,
+    circuit: io.github.ronganam.dana.data.watches.Circuit,
+    live: WatchLive,
+    end: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val c = circuitColors
+    val dimmed = live == WatchLive.Off || live == WatchLive.Closed
+    val nodeState = when (live) {
+        WatchLive.Waiting -> NodeState.Waiting
+        WatchLive.Running, WatchLive.Pulse -> NodeState.Firing
+        WatchLive.FiredToday -> NodeState.Passed
+        WatchLive.Off -> NodeState.Paused
+        WatchLive.Closed -> NodeState.Dropped
+        WatchLive.Idle -> NodeState.Idle
+    }
+    val endColor = when (live) {
+        WatchLive.Waiting -> c.warm
+        WatchLive.Running -> c.accent
+        else -> if (dimmed) c.mute else c.inkSoft
+    }
+    io.github.ronganam.dana.ui.components.circuit.GroupRow(
+        title = title,
+        modifier = modifier,
+        subtitle = circuitLine(circuit),
+        subtitleLines = 2,
+        titleColor = if (dimmed) c.mute else c.ink,
+        leading = {
+            io.github.ronganam.dana.ui.components.circuit.CircuitNode(
+                NodeShape.Circle, nodeState, size = io.github.ronganam.dana.ui.components.circuit.NodeSize.Leading,
+                icon = circuit.sourceKind.icon(), contentDescription = null
+            )
+        },
+        trailing = end?.let { e ->
+            {
+                Text(
+                    e,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = if (live == WatchLive.Waiting || live == WatchLive.Running) FontWeight.SemiBold else FontWeight.Normal),
+                    color = endColor, maxLines = 1
+                )
+            }
+        },
+        onClick = onClick,
+    )
+}
 
 /**
  * A watch with its run going on, open in the list: its circuit, then either
@@ -75,12 +132,8 @@ fun RunCard(
     val state = stateWord(live, null)
     val time = run.updatedMs?.let { clockWords(it, ZoneId.systemDefault()) }
     Column(Modifier.fillMaxWidth()) {
-        if (wide) TrackedRow(watch.title, time, nodes, state, todayRows, ZonedDateTime.now(), dimmed = false, heldSince = if (run.waiting) run.updatedMs else null, onClick = onOpen)
-        else CircuitRow(
-            title = watch.title, source = nodes.source, rule = nodes.rule, ai = nodes.ai, action = nodes.action,
-            time = if (narrowRow()) state.text else time, state = if (narrowRow()) null else state.text, stateColor = state.color,
-            onClick = onOpen, columns = LocalCircuitColumns.current,
-        )
+        if (wide) TrackedRow(watch.title, circuitLine(circuit), nodes, state, todayRows, ZonedDateTime.now(), dimmed = false, heldSince = if (run.waiting) run.updatedMs else null, onClick = onOpen)
+        else WatchRow(watch.title, circuit, live, state.text, onOpen)
         if (run.waiting) {
             if (wide && steps.size > 1) Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                 StepList(steps, Modifier.weight(1f))
