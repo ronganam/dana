@@ -40,10 +40,10 @@ import java.time.LocalDateTime
 /**
  * Reminders. Folded: the compact day view, then the list by moment; an item
  * opens the moment sheet, the sheet's pencil the editor (the stage).
- * Unfolded (the day view above the panes): the board (the List's groups as
- * columns, drag onto the day or a column to set a moment) across the width,
- * or — List in the header — the list beside the editor. An opened editor
- * always shows as list | editor; Back returns to the board.
+ * Unfolded (the day view above the panes): the list beside the editor by
+ * default, or — Board in the header — the List's groups as columns (~280dp each, sideways
+ * scroll when the pane is narrower; drag onto the day or a column to set a
+ * moment). An opened editor always shows as list | editor.
  */
 @Composable
 fun rememberRemindersDestination(viewModel: MainViewModel): Destination {
@@ -54,7 +54,8 @@ fun rememberRemindersDestination(viewModel: MainViewModel): Destination {
     val loading by tc.isLoadingTasks.collectAsState()
     val layout = LocalShellLayout.current
     val wide = layout != ShellLayout.STACKED
-    var boardMode by rememberSaveable { mutableStateOf(true) }
+    // The List by default: the board is a choice for wide panes (its columns need ~280dp each).
+    var boardMode by rememberSaveable { mutableStateOf(false) }
     val sheetFor by shell.momentSheet.collectAsState()
     val board = wide && boardMode && pick?.auto != false
 
