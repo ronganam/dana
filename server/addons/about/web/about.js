@@ -1,22 +1,24 @@
 /* About you — what Dana remembers about the user, the about addon's page (Dana.panel, static/dana.js;
  * docs/about.md, "The About you page"):
  *
- *   Facts           GET /api/about: proposals to accept (POST …/facts/{id}/accept | dismiss), the facts by
- *                   section (PUT / DELETE …/facts/{id}, POST …/facts), dismissed and removed ones (…/restore)
- *   Conversations   GET /api/about/conversations?q=&before= (past conversations, searchable), GET …/{id},
- *                   DELETE …/{id}, PUT …/keep {keep}, DELETE /api/about/conversations {confirm: true}
+ *   Facts            GET /api/about: proposals to accept (POST …/facts/{id}/accept | dismiss), the facts by
+ *                    section (PUT / DELETE …/facts/{id}, POST …/facts), dismissed and removed ones (…/restore)
+ *   Learned phrases  GET /api/shortcuts, DELETE /api/shortcuts/{id}
+ *   Conversations    GET /api/about/conversations?q=&before= (past conversations, searchable), GET …/{id},
+ *                    DELETE …/{id}, PUT …/keep {keep}, DELETE /api/about/conversations {confirm: true}
  *
- * Rows follow server/docs/web-design.md: a dot, the text, one muted line, at most one pill, the rest in "⋯".
+ * One centred column (≤ 720 px) of sections and groups (server/docs/web-design.md): a fact is an editable row
+ * (saved when it loses focus, Enter saves, Escape puts it back; Forget in its "⋯"), its line only when Dana
+ * learned it. A past conversation opens in the same column under a page header. Pure part: about-core.js.
  */
 (() => {
   "use strict";
 
-  const SECTION_HUES = { people: "plum", home: "sky", habits: "amber", other: "sage" };
   const SECTION_NAMES = [["people", "People"], ["home", "Home"], ["habits", "Habits"], ["other", "Other"]];
-  const KEEP_LABELS = { forever: "Forever", 365: "1 year", 90: "90 days", 30: "30 days" };
+  const C = () => globalThis.DanaAboutCore;
 
-  const S = { view: "facts", about: null, showRemoved: false, q: "", convs: [], before: null, keepDays: null,
-              keepChoices: ["forever"], openId: null, conv: null, loaded: false };
+  const S = { about: null, phrases: null, showRemoved: false, q: "", convs: [], before: null, keepDays: null,
+              keepChoices: ["forever"], conv: null };
   let A = null;          // the page's Dana api (static/dana.js)
   let $ = {};
   let searchTimer = null;
@@ -37,78 +39,52 @@
     toastTimer = setTimeout(() => $.toast.classList.add("hidden"), 6000);
   }
 
-  function day(value) {
-    const d = typeof value === "number" ? new Date(value * 1000) : new Date(value);
-    if (isNaN(d)) return "";
-    const sameYear = d.getFullYear() === new Date().getFullYear();
-    return d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) });
-  }
-  const clock = (ts) => new Date(ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  const span = (c) => `${day(c.started_at)} · ${clock(c.started_at)}–${clock(c.ended_at)}`;
+  const clock = (ts) => { const d = new Date(ts * 1000); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+  const overflow = (label, attrs = "") => `<button type="button" class="dn-overflow" data-act="menu" ${attrs} aria-haspopup="menu" aria-expanded="false" aria-label="More for ${esc(label)}" title="More"><i data-lucide="more-horizontal" aria-hidden="true"></i></button>`;
+  const sectionHead = (title, meta = "", extra = "") => `<div class="dn-section-head"><h2 class="dn-section-title">${title}</h2>${meta ? `<span class="dn-section-meta">${meta}</span>` : ""}${extra}</div>`;
 
-  function overflow(label) {
-    return `<button type="button" class="dn-overflow" data-act="menu" aria-haspopup="menu" aria-expanded="false" aria-label="More for ${esc(label)}" title="More"><i data-lucide="more-horizontal" aria-hidden="true"></i></button>`;
-  }
-
-  function row({ id, hue, title, meta, pill, menuLabel, open }) {
-    return `<div class="abt-row dn-row${open ? " abt-open" : ""}${S.openId === id && S.view === "conversations" ? " active" : ""}" data-id="${esc(id)}" style="--hue: var(--${hue})"${open ? ' role="button" tabindex="0"' : ""}>
-      <span class="abt-dot" aria-hidden="true"></span>
-      <div class="abt-body"><div class="abt-title" dir="auto">${esc(title)}</div>${meta ? `<div class="abt-meta" dir="auto">${meta}</div>` : ""}</div>
-      <div class="abt-acts">${pill ? `<button type="button" class="dn-pill small" data-act="${pill.act}">${esc(pill.label)}</button>` : ""}${menuLabel ? overflow(menuLabel) : ""}</div>
+  // ---------- facts ----------
+  function factRow(f, { editable = true, pill = null } = {}) {
+    const line = f.status === "dismissed" || f.status === "removed" || f.status === "forgotten"
+      ? [f.status === "dismissed" ? "Dismissed" : "Removed", C().factLine(f)].filter(Boolean).join(" · ") : C().factLine(f);
+    const title = editable
+      ? `<textarea class="abt-fact-input" rows="1" maxlength="280" dir="auto" data-fact="${esc(f.id)}" aria-label="Fact">${esc(f.text)}</textarea>`
+      : `<span class="dn-item-title" dir="auto">${esc(f.text)}</span>`;
+    return `<div class="dn-item abt-fact dn-row" data-id="${esc(f.id)}">
+      <span class="dn-item-text">${title}${line ? `<span class="dn-item-sub abt-line" dir="auto">${esc(line)}</span>` : ""}</span>
+      <span class="dn-item-trail">${pill ? `<button type="button" class="dn-pill small" data-act="${pill.act}">${esc(pill.label)}</button>` : ""}${pill && pill.act === "restore" ? "" : overflow(f.text)}</span>
     </div>`;
   }
 
-  // ---------- facts ----------
-  async function loadFacts() {
-    try {
-      S.about = await call("GET", "/api/about");
-    } catch (e) {
-      $.list.innerHTML = `<div class="ibx-empty"><strong>Couldn't load what Dana knows</strong><span>${esc(e.message)}</span></div>`;
-      return;
-    }
-    renderFacts();
-  }
-
-  function factMeta(f) {
-    const when = day(f.learned_at);
-    const from = f.source_kind === "owner" || f.source_kind === "edited" || f.source_kind === "told" ? f.source : `learned from ${f.source}`;
-    return [from, when].filter(Boolean).map((x) => `<bdi>${esc(x)}</bdi>`).join(" · ");
-  }
-
-  function renderFacts() {
-    if (S.view !== "facts" || !S.about) return;
+  function factsHtml() {
     const a = S.about;
+    if (!a) return `<div class="abt-skel dn-shimmer"></div>`;
     const parts = [];
     if (a.proposed.length) {
-      parts.push(`<section class="abt-group" aria-label="Proposed">
-        <div class="dn-eyebrow abt-eyebrow">Proposed · ${a.proposed.length}</div>
-        <p class="abt-note">Dana picked these up from other people's words or isn't sure of them. They stay out of what Dana knows until you accept them.</p>
-        ${a.proposed.map((f) => row({ id: f.id, hue: "plum", title: f.text, meta: factMeta(f), pill: { act: "accept", label: "Accept" }, menuLabel: f.text })).join("")}
-      </section>`);
+      parts.push(`<section class="dn-section">${sectionHead("To check", `${a.proposed.length}`)}
+        <p class="dn-support abt-pad">Dana picked these up from other people's words or isn't sure of them. They stay out of what Dana knows until you accept them.</p>
+        <div class="dn-group">${a.proposed.map((f) => factRow(f, { editable: false, pill: { act: "accept", label: "Accept" } })).join("")}</div></section>`);
     }
     let any = false;
     for (const s of a.sections) {
       if (!s.facts.length) continue;
       any = true;
-      parts.push(`<section class="abt-group" aria-label="${esc(s.label)}">
-        <div class="dn-eyebrow abt-eyebrow">${esc(s.label)} · ${s.facts.length}</div>
-        ${s.facts.map((f) => row({ id: f.id, hue: SECTION_HUES[s.key] || "plum", title: f.text, meta: factMeta(f), menuLabel: f.text })).join("")}
-      </section>`);
+      parts.push(`<section class="dn-section">${sectionHead(esc(s.label), `${s.facts.length}`)}
+        <div class="dn-group">${s.facts.map((f) => factRow(f)).join("")}</div></section>`);
     }
     if (!any && !a.proposed.length) {
-      parts.push(`<div class="ibx-empty"><i data-lucide="star"></i><strong>Nothing yet</strong><span>Dana learns short facts from your chats — who people are, what names mean, what you prefer. Add one yourself with “Add a fact”.</span></div>`);
+      parts.push(`<div class="dn-empty">Dana learns short facts from your chats: who people are, what names mean, what you prefer. Add one yourself with Add a fact.</div>`);
     } else {
-      parts.push(`<p class="abt-note abt-usage">Using ${a.used_chars.toLocaleString()} of ${a.max_chars.toLocaleString()} characters.</p>`);
+      const u = C().usage(a.used_chars, a.max_chars);
+      parts.push(`<div class="abt-usage"><span class="abt-meter" aria-hidden="true"><span style="width:${(u.share * 100).toFixed(1)}%"></span></span><span class="dn-support">${esc(u.text)}</span></div>`);
     }
     if (a.removed.length) {
-      parts.push(`<section class="abt-group" aria-label="Dismissed and removed">
-        <button type="button" class="abt-fold" data-act="fold" aria-expanded="${S.showRemoved}"><span class="dn-eyebrow">Dismissed and removed · ${a.removed.length}</span><i data-lucide="${S.showRemoved ? "chevron-up" : "chevron-down"}" aria-hidden="true"></i></button>
-        ${S.showRemoved ? a.removed.map((f) => row({ id: f.id, hue: "mute", title: f.text,
-          meta: `<bdi>${f.status === "dismissed" ? "dismissed" : "removed"}</bdi> · ${factMeta(f)}`, pill: { act: "restore", label: "Restore" } })).join("") : ""}
+      parts.push(`<section class="dn-section">
+        <button type="button" class="abt-fold" data-act="fold" aria-expanded="${S.showRemoved}">${sectionHead("Dismissed and removed", `${a.removed.length}`, `<i data-lucide="${S.showRemoved ? "chevron-up" : "chevron-down"}" aria-hidden="true"></i>`)}</button>
+        ${S.showRemoved ? `<div class="dn-group">${a.removed.map((f) => factRow(f, { editable: false, pill: { act: "restore", label: "Restore" } })).join("")}</div>` : ""}
       </section>`);
     }
-    $.list.innerHTML = parts.join("");
-    A.icons();
+    return parts.join("");
   }
 
   const findFact = (id) => {
@@ -125,18 +101,32 @@
         const items = f.status === "proposed"
           ? [{ label: "Edit and accept", icon: "pencil", onSelect: () => editModal(f, "accept") },
              null, { label: "Dismiss", icon: "x", danger: true, onSelect: () => factAction("dismiss", id) }]
-          : [{ label: "Edit", icon: "pencil", onSelect: () => editModal(f, "edit") },
-             null, { label: "Remove", icon: "trash-2", danger: true, onSelect: () => factAction("remove", id) }];
+          : [{ label: "Move to another section", icon: "folder-input", onSelect: () => editModal(f, "edit") },
+             null, { label: "Forget", icon: "trash-2", danger: true, onSelect: () => factAction("remove", id) }];
         return A.menu(btn, items, { label: "Fact actions" });
       }
       let r = null;
       if (act === "accept") { r = await call("POST", `/api/about/facts/${id}/accept`, {}); toast(r.accepted ? "Accepted" : "Already known", r.undo_id); }
-      if (act === "dismiss") { r = await call("POST", `/api/about/facts/${id}/dismiss`); toast("Dismissed — it stays under Dismissed and removed", r.undo_id); }
-      if (act === "remove") { r = await call("DELETE", `/api/about/facts/${id}`); toast("Removed", r.undo_id); }
-      if (act === "restore") { r = await call("POST", `/api/about/facts/${id}/restore`); toast(f.status === "dismissed" ? "Back in Proposed" : "Restored", r.undo_id); }
-      if (r) await loadFacts();
+      if (act === "dismiss") { r = await call("POST", `/api/about/facts/${id}/dismiss`); toast("Dismissed · still listed under Dismissed and removed", r.undo_id); }
+      if (act === "remove") { r = await call("DELETE", `/api/about/facts/${id}`); toast("Forgotten · still listed under Dismissed and removed", r.undo_id); }
+      if (act === "restore") { r = await call("POST", `/api/about/facts/${id}/restore`); toast(f.status === "dismissed" ? "Back in To check" : "Restored", r.undo_id); }
+      if (r) await loadAll();
     } catch (e) { toast(e.message); }
   }
+
+  async function saveInline(input) {
+    const f = findFact(input.dataset.fact);
+    if (!f) return;
+    const text = C().changedText(f.text, input.value);
+    if (!text) { input.value = f.text; return; }
+    try {
+      const r = await call("PUT", `/api/about/facts/${f.id}`, { text, section: f.section });
+      toast("Saved", r.undo_id);
+      await loadAll();
+    } catch (e) { input.value = f.text; toast(`Couldn't save: ${e.message}`); }
+  }
+
+  function grow(el) { el.style.height = "auto"; el.style.height = `${el.scrollHeight}px`; }
 
   function editModal(f, mode) {
     const title = mode === "accept" ? "Edit and accept" : f ? "Edit fact" : "Add a fact";
@@ -148,7 +138,7 @@
         ${f ? "" : `<option value="">Guess for me</option>`}
         ${SECTION_NAMES.map(([k, l]) => `<option value="${k}"${k === current ? " selected" : ""}>${l}</option>`).join("")}
       </select></label>
-      <div class="ibx-btns abt-modal-btns"><button type="button" class="btn-secondary" data-act="close">Cancel</button><button type="button" class="btn-primary" data-act="save">${mode === "accept" ? "Accept" : "Save"}</button></div>
+      <div class="ibx-btns"><button type="button" class="btn-text" data-act="close">Cancel</button><button type="button" class="btn-primary" data-act="save">${mode === "accept" ? "Accept" : f ? "Save" : "Add"}</button></div>
     </div>`;
     $.modal.classList.remove("hidden");
     $.modal.querySelector("#abt-text").focus();
@@ -165,94 +155,86 @@
         else if (f) { r = await call("PUT", `/api/about/facts/${f.id}`, { text, section }); toast("Saved", r.undo_id); }
         else { r = await call("POST", "/api/about/facts", { text, section }); toast(r.created ? "Added" : "Already known", r.undo_id); }
         closeModal();
-        await loadFacts();
+        await loadAll();
       } catch (err) { toast(err.message); }
     };
   }
 
   function closeModal() { $.modal.classList.add("hidden"); $.modal.innerHTML = ""; $.modal.onclick = null; }
 
-  // ---------- conversations ----------
-  async function loadConversations(more = false) {
-    const qs = new URLSearchParams();
-    if (S.q) qs.set("q", S.q);
-    if (more && S.before) qs.set("before", S.before);
-    let r;
-    try {
-      r = await call("GET", `/api/about/conversations?${qs}`);
-    } catch (e) {
-      $.list.innerHTML = `<div class="ibx-empty"><strong>Couldn't load past conversations</strong><span>${esc(e.message)}</span></div>`;
-      return;
-    }
-    S.convs = more ? S.convs.concat(r.conversations) : r.conversations;
-    S.before = r.before;
-    S.keepDays = r.keep_days;
-    S.keepChoices = r.keep_choices || ["forever"];
-    renderConversations();
-  }
-
-  function convMeta(c) {
-    const text = c.match === "message" ? c.snippet : c.summary || (c.match ? c.snippet : "");
-    return esc(text || `${c.messages} messages · summary coming`);
-  }
-
-  function renderConversations() {
-    if (S.view !== "conversations") return;
-    const keep = S.keepDays ? String(S.keepDays) : "forever";
-    const choices = S.keepChoices.includes(keep) ? S.keepChoices : [...S.keepChoices, keep];
-    const list = S.convs.length
-      ? S.convs.map((c) => row({ id: String(c.id), hue: "teal", title: span(c), meta: convMeta(c), menuLabel: span(c), open: true })).join("")
-        + (S.before ? `<div class="abt-more"><button type="button" class="ibx-link" data-act="more">Show older conversations</button></div>` : "")
-      : S.q ? `<div class="ibx-empty"><i data-lucide="search-x"></i><strong>Nothing matches “${esc(S.q)}”</strong><span>Try another word.</span></div>`
-        : `<div class="ibx-empty"><i data-lucide="messages-square"></i><strong>No past conversations yet</strong><span>When your conversation with Dana grows long, older parts are kept here, summarised and searchable.</span></div>`;
-    $.list.innerHTML = list + `<section class="abt-settings" aria-label="Conversation history">
-      <div class="dn-eyebrow abt-eyebrow">Conversation history</div>
-      <label class="abt-keep"><span>Keep past conversations</span>
-        <select class="form-control" id="abt-keep">${choices.map((k) => `<option value="${esc(k)}"${k === keep ? " selected" : ""}>${esc(KEEP_LABELS[k] || `${k} days`)}</option>`).join("")}</select></label>
-      <button type="button" class="btn-ghost-danger" data-act="delete-all">Delete all conversation history…</button>
+  // ---------- learned phrases ----------
+  function phrasesHtml() {
+    const p = S.phrases;
+    if (!p || !p.enabled) return "";
+    const rows = (p.shortcuts || []).map((sc) => `<div class="dn-item dn-row" data-phrase="${esc(sc.id)}">
+        <span class="dn-item-lead round"><i data-lucide="${sc.active ? "zap" : "hourglass"}"></i></span>
+        <span class="dn-item-text"><span class="dn-item-title" dir="auto">“${esc(sc.phrase)}”</span><span class="dn-item-sub" dir="auto">${esc(C().phraseLine(sc))}</span></span>
+        <span class="dn-item-trail">${overflow(sc.phrase, `data-phrase-menu="${esc(sc.id)}"`)}</span></div>`).join("");
+    return `<section class="dn-section">${sectionHead("Learned phrases", p.shortcuts && p.shortcuts.length ? `${p.shortcuts.length}` : "")}
+      ${rows ? `<div class="dn-group">${rows}</div>` : `<div class="dn-empty">A short command that did the same thing ${p.learn_after || 3} times runs at once the next time, without waiting for the model. Those phrases are listed here.</div>`}
     </section>`;
-    $.list.querySelector("#abt-keep").addEventListener("change", (e) => setKeep(e.target.value));
-    A.icons();
+  }
+
+  async function forgetPhrase(id) {
+    try {
+      await call("DELETE", `/api/shortcuts/${encodeURIComponent(id)}`);
+      toast("Forgotten · Dana learns it again if you keep using it");
+      await loadPhrases(); render();
+    } catch (e) { toast(e.message); }
+  }
+
+  // ---------- conversations ----------
+  function convsHtml() {
+    const rows = S.convs.map((c) => `<button type="button" class="dn-item dn-row abt-conv" data-conv="${esc(String(c.id))}">
+        <span class="dn-item-text"><span class="dn-item-title">${esc(C().convTitle(c))}</span><span class="dn-item-sub abt-line" dir="auto">${esc(C().convLine(c))}</span></span>
+        <span class="dn-item-trail"><i data-lucide="chevron-right"></i></span></button>`).join("");
+    const { keep, options } = C().keepOptions(S.keepChoices, S.keepDays);
+    const list = rows ? `<div class="dn-group">${rows}</div>${S.before ? `<button type="button" class="btn-text abt-older" data-act="more">Show older conversations</button>` : ""}`
+      : `<div class="dn-empty">${S.q ? `No past conversation mentions “${A.bdi(S.q)}”.` : "When your conversation with Dana grows long, its older parts are kept here, summarised and searchable."}</div>`;
+    return `<section class="dn-section">${sectionHead("Past conversations")}
+        <label class="ibx-search abt-search"><i data-lucide="search"></i><input type="search" id="abt-search" placeholder="Search past conversations" aria-label="Search past conversations" autocomplete="off" dir="auto" value="${esc(S.q)}"></label>
+        ${list}
+      </section>
+      <section class="dn-section">${sectionHead("Conversation history")}
+        <div class="dn-group">
+          <label class="dn-item abt-keep"><span class="dn-item-text"><span class="dn-item-title">Keep past conversations</span></span>
+            <span class="dn-item-trail"><select class="form-control" id="abt-keep">${options.map((o) => `<option value="${esc(o.value)}"${o.value === keep ? " selected" : ""}>${esc(o.label)}</option>`).join("")}</select></span></label>
+          <button type="button" class="dn-item abt-danger" data-act="delete-all"><span class="dn-item-text"><span class="dn-item-title">Delete all conversation history…</span>
+            <span class="dn-item-sub">Every message on every device; your facts stay</span></span></button>
+        </div>
+      </section>`;
   }
 
   async function openConversation(id) {
-    S.openId = id;
-    $.root.classList.add("detail-open");
-    $.list.querySelectorAll(".abt-row").forEach((r) => r.classList.toggle("active", r.dataset.id === id));
-    $.detail.innerHTML = `<div class="abt-detail"><div class="abt-skel dn-shimmer"></div></div>`;
+    S.conv = { loading: true };
+    render();
     try {
       S.conv = (await call("GET", `/api/about/conversations/${id}`)).conversation;
     } catch (e) {
-      $.detail.innerHTML = `<div class="ibx-empty"><strong>Couldn't load</strong><span>${esc(e.message)}</span></div>`;
+      S.conv = null; render(); toast(`Couldn't open it: ${e.message}`);
       return;
     }
-    renderConversation();
+    render();
+    $.scroll.scrollTo?.(0, 0);
   }
 
-  function renderConversation() {
+  function conversationHtml() {
     const c = S.conv;
-    if (!c) { $.detail.innerHTML = ""; return; }
+    if (c.loading) return `<div class="abt-skel dn-shimmer"></div>`;
     const me = (A.me && A.me.name) || "You";
-    $.detail.innerHTML = `<div class="abt-detail">
-      <div class="abt-detail-head">
-        <button type="button" class="icon-btn ibx-close" data-act="close" aria-label="Back"><i data-lucide="arrow-left"></i></button>
-        <div class="ibx-titles"><span class="abt-detail-title">${esc(span(c))}</span><span class="ibx-kicker">${c.messages} messages${c.devices.length ? " · " + esc(c.devices.join(", ")) : ""}</span></div>
-        ${overflow("this conversation")}
-      </div>
-      ${c.summary ? `<p class="abt-summary" dir="auto">${esc(c.summary)}</p>` : ""}
-      <ol class="abt-msgs">${c.entries.map((m) => `<li class="abt-msg ${m.role === "user" ? "me" : "dana"}">
-        <div class="abt-msg-who">${esc(m.role === "user" ? me : "Dana")} · ${clock(m.ts)}</div>
-        <div class="abt-msg-text" dir="auto">${esc(m.text)}</div></li>`).join("")}</ol>
-    </div>`;
-    A.icons();
+    return `${c.summary ? `<section class="dn-section">${sectionHead("Summary")}<div class="dn-group"><p class="abt-prose" dir="auto">${esc(c.summary)}</p></div></section>` : ""}
+      <section class="dn-section">${sectionHead("Messages", `${c.messages}${c.devices.length ? " · " + esc(c.devices.join(", ")) : ""}`)}
+        <div class="dn-group"><ol class="abt-msgs">${c.entries.map((m) => `<li class="abt-msg ${m.role === "user" ? "me" : "dana"}">
+          <div class="abt-msg-who">${esc(m.role === "user" ? me : "Dana")} · <span class="tabular">${clock(m.ts)}</span></div>
+          <div class="abt-msg-text" dir="auto">${esc(m.text)}</div></li>`).join("")}</ol></div></section>`;
   }
 
   async function deleteConversation(id) {
     try {
       await call("DELETE", `/api/about/conversations/${id}`);
       S.convs = S.convs.filter((c) => String(c.id) !== String(id));
-      if (S.openId === String(id)) { S.openId = null; S.conv = null; $.root.classList.remove("detail-open"); renderConversation(); }
-      renderConversations();
+      S.conv = null;
+      render();
       toast("Conversation deleted");
     } catch (e) { toast(e.message); }
   }
@@ -261,15 +243,15 @@
     try {
       const r = await call("PUT", "/api/about/conversations/keep", { keep: value });
       toast(r.keep_days ? `Past conversations are kept ${r.keep_days} days` : "Past conversations are kept forever");
-      await loadConversations();
+      await loadConversations(); render();
     } catch (e) { toast(e.message); }
   }
 
   function confirmDeleteAll() {
     $.modal.innerHTML = `<div class="ibx-modal-card" role="alertdialog" aria-modal="true" aria-labelledby="abt-del-title" aria-describedby="abt-del-body">
       <h3 id="abt-del-title">Delete your conversation history?</h3>
-      <p class="abt-confirm" id="abt-del-body">This deletes every message of your conversation with Dana on all your devices — the chat you see now and every past conversation kept here. Dana won't be able to recall any of it. What Dana knows about you (your facts) stays. This can't be undone.</p>
-      <div class="ibx-btns abt-modal-btns"><button type="button" class="btn-secondary" data-act="close">Cancel</button><button type="button" class="btn-secondary danger" data-act="confirm">Delete everything</button></div>
+      <p class="dn-support abt-confirm" id="abt-del-body">This deletes every message of your conversation with Dana on all your devices: the chat you see now and every past conversation kept here. Dana won't be able to recall any of it. What Dana knows about you (your facts) stays. This can't be undone.</p>
+      <div class="ibx-btns"><button type="button" class="btn-text" data-act="close">Cancel</button><button type="button" class="btn-primary danger" data-act="confirm">Delete everything</button></div>
     </div>`;
     $.modal.classList.remove("hidden");
     $.modal.querySelector('[data-act="close"]').focus();
@@ -280,103 +262,123 @@
       try {
         await call("DELETE", "/api/about/conversations", { confirm: true });
         closeModal();
-        S.openId = null; S.conv = null; $.root.classList.remove("detail-open"); renderConversation();
+        S.conv = null;
         toast("Conversation history deleted");
-        await loadConversations();
+        await loadConversations(); render();
       } catch (err) { closeModal(); toast(err.message); }
     };
   }
 
-  // ---------- page ----------
-  function setView(view) {
-    S.view = view;
-    $.root.classList.toggle("abt-facts", view === "facts");
-    $.root.classList.remove("detail-open");
-    $.views.querySelectorAll("[data-view]").forEach((b) => { const on = b.dataset.view === view; b.classList.toggle("active", on); b.setAttribute("aria-selected", String(on)); });
-    $.searchBox.classList.toggle("hidden", view !== "conversations");
-    $.add.classList.toggle("hidden", view !== "facts");
-    $.detail.innerHTML = "";
-    if (view === "facts") loadFacts(); else loadConversations();
+  // ---------- loading and drawing ----------
+  async function loadFacts() {
+    try { S.about = await call("GET", "/api/about"); } catch (e) { S.about = null; toast(`Couldn't load what Dana knows: ${e.message}`); }
+  }
+  async function loadPhrases() {
+    try { S.phrases = await call("GET", "/api/shortcuts"); } catch (_) { S.phrases = null; }
+  }
+  async function loadConversations(more = false) {
+    const qs = new URLSearchParams();
+    if (S.q) qs.set("q", S.q);
+    if (more && S.before) qs.set("before", S.before);
+    try {
+      const r = await call("GET", `/api/about/conversations?${qs}`);
+      S.convs = more ? S.convs.concat(r.conversations) : r.conversations;
+      S.before = r.before; S.keepDays = r.keep_days; S.keepChoices = r.keep_choices || ["forever"];
+    } catch (e) { toast(`Couldn't load past conversations: ${e.message}`); }
+  }
+  async function loadAll() {
+    await Promise.all([loadFacts(), loadPhrases(), loadConversations()]);
+    render();
   }
 
-  function onListClick(e) {
+  function render() {
+    const inConv = Boolean(S.conv);
+    $.head.classList.toggle("page-header", inConv);
+    $.back.hidden = !inConv;
+    $.title.textContent = inConv ? (S.conv.loading ? "Conversation" : C().convTitle(S.conv)) : "About you";
+    $.kicker.textContent = inConv ? "" : "What Dana remembers";
+    $.add.classList.toggle("hidden", inConv);
+    $.convMore.classList.toggle("hidden", !inConv || Boolean(S.conv.loading));
+    const focused = document.activeElement && document.activeElement.id === "abt-search";
+    $.col.innerHTML = inConv ? conversationHtml() : factsHtml() + phrasesHtml() + convsHtml();
+    $.col.querySelectorAll(".abt-fact-input").forEach(grow);
+    if (focused) { const s = $.col.querySelector("#abt-search"); s?.focus(); s?.setSelectionRange(s.value.length, s.value.length); }
+    A.icons();
+  }
+
+  function onColClick(e) {
     const b = e.target.closest("[data-act]");
-    const rowEl = e.target.closest(".abt-row");
+    const pm = e.target.closest("[data-phrase-menu]");
+    if (pm) return A.menu(pm, [{ label: "Forget this phrase", icon: "trash-2", danger: true, onSelect: () => forgetPhrase(pm.dataset.phraseMenu) }], { label: "Phrase actions" });
     if (b) {
       const act = b.dataset.act;
-      if (act === "fold") { S.showRemoved = !S.showRemoved; return renderFacts(); }
-      if (act === "more") return loadConversations(true);
+      if (act === "fold") { S.showRemoved = !S.showRemoved; return render(); }
+      if (act === "more") return loadConversations(true).then(render);
       if (act === "delete-all") return confirmDeleteAll();
-      if (!rowEl) return;
-      if (S.view === "facts") return factAction(act, rowEl.dataset.id, b);
-      if (act === "menu") return A.menu(b, [{ label: "Delete conversation", icon: "trash-2", danger: true, onSelect: () => deleteConversation(rowEl.dataset.id) }], { label: "Conversation actions" });
+      const rowEl = b.closest(".abt-fact");
+      if (rowEl) return factAction(act, rowEl.dataset.id, b);
       return;
     }
-    if (rowEl && S.view === "conversations") openConversation(rowEl.dataset.id);
-  }
-
-  function onDetailClick(e) {
-    const b = e.target.closest("[data-act]");
-    if (!b || !S.conv) return;
-    if (b.dataset.act === "close") { S.openId = null; $.root.classList.remove("detail-open"); return; }
-    if (b.dataset.act === "menu") return A.menu(b, [{ label: "Delete conversation", icon: "trash-2", danger: true, onSelect: () => deleteConversation(String(S.conv.id)) }], { label: "Conversation actions" });
+    const conv = e.target.closest("[data-conv]");
+    if (conv) openConversation(conv.dataset.conv);
   }
 
   const TEMPLATE = `
-    <header class="top-bar">
+    <header class="top-bar" id="abt-head">
+        <button type="button" class="icon-btn dn-back" id="abt-back" title="Back to About you" aria-label="Back to About you" hidden><i data-lucide="arrow-left"></i></button>
         <div class="ibx-titles">
-            <span class="top-bar-title">About you</span>
-            <span class="ibx-kicker">What Dana remembers</span>
+            <h1 class="top-bar-title" id="abt-title">About you</h1>
+            <span class="ibx-kicker" id="abt-kicker">What Dana remembers</span>
         </div>
         <div class="top-bar-actions">
-            <button class="btn-primary" id="abt-add"><i data-lucide="plus" style="width:16px;height:16px;"></i><span>Add a fact</span></button>
+            <button class="btn-tonal" id="abt-add"><i data-lucide="plus"></i><span>Add a fact</span></button>
+            <button class="icon-btn hidden" id="abt-conv-more" title="More" aria-label="More for this conversation" aria-haspopup="menu" aria-expanded="false"><i data-lucide="more-horizontal"></i></button>
         </div>
     </header>
-    <div class="ibx abt-facts" id="abt-root">
-        <div class="ibx-list-pane">
-            <div class="ibx-toolbar">
-                <div class="ibx-views" id="abt-views" role="tablist">
-                    <button class="chip active" role="tab" aria-selected="true" data-view="facts">Facts</button>
-                    <button class="chip" role="tab" aria-selected="false" data-view="conversations">Conversations</button>
-                </div>
-                <div class="ibx-search hidden" id="abt-search-box">
-                    <i data-lucide="search"></i>
-                    <input type="search" id="abt-search" placeholder="Search past conversations" autocomplete="off">
-                </div>
-            </div>
-            <div class="ibx-scroll" id="abt-list" tabindex="-1"></div>
-        </div>
-        <div class="ibx-detail-pane" id="abt-detail"></div>
-    </div>
+    <div class="abt-scroll" id="abt-scroll"><div class="abt-col" id="abt-col"></div></div>
     <div class="ibx-toast hidden" id="abt-toast" role="status" aria-live="polite"></div>
     <div class="ibx-modal hidden" id="abt-modal"></div>
   `;
 
   function wire(el) {
     const q = (sel) => el.querySelector(sel);
-    $ = { root: q("#abt-root"), list: q("#abt-list"), detail: q("#abt-detail"), views: q("#abt-views"), add: q("#abt-add"),
-          searchBox: q("#abt-search-box"), search: q("#abt-search"), toast: q("#abt-toast"), modal: q("#abt-modal") };
-    $.views.addEventListener("click", (e) => { const b = e.target.closest("[data-view]"); if (b && b.dataset.view !== S.view) setView(b.dataset.view); });
+    $ = { head: q("#abt-head"), back: q("#abt-back"), title: q("#abt-title"), kicker: q("#abt-kicker"), add: q("#abt-add"), convMore: q("#abt-conv-more"),
+          scroll: q("#abt-scroll"), col: q("#abt-col"), toast: q("#abt-toast"), modal: q("#abt-modal") };
     $.add.addEventListener("click", () => editModal(null, "add"));
-    $.list.addEventListener("click", onListClick);
-    $.list.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target.classList.contains("abt-open")) { e.preventDefault(); openConversation(e.target.dataset.id); } });
-    $.detail.addEventListener("click", onDetailClick);
-    $.search.addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { S.q = $.search.value.trim(); loadConversations(); }, 250); });
+    $.back.addEventListener("click", () => { S.conv = null; render(); });
+    $.convMore.addEventListener("click", () => {
+      if (!S.conv || S.conv.loading) return;
+      A.menu($.convMore, [{ label: "Delete this conversation", icon: "trash-2", danger: true, onSelect: () => deleteConversation(String(S.conv.id)) }], { label: "Conversation actions" });
+    });
+    $.col.addEventListener("click", onColClick);
+    $.col.addEventListener("input", (e) => {
+      if (e.target.classList.contains("abt-fact-input")) grow(e.target);
+      if (e.target.id === "abt-search") { clearTimeout(searchTimer); searchTimer = setTimeout(() => { S.q = e.target.value.trim(); loadConversations().then(render); }, 250); }
+    });
+    $.col.addEventListener("change", (e) => { if (e.target.id === "abt-keep") setKeep(e.target.value); });
+    $.col.addEventListener("keydown", (e) => {
+      const t = e.target;
+      if (!t.classList.contains("abt-fact-input")) return;
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); t.blur(); }
+      if (e.key === "Escape") { const f = findFact(t.dataset.fact); if (f) t.value = f.text; t.blur(); }
+    });
+    $.col.addEventListener("focusout", (e) => { if (e.target.classList.contains("abt-fact-input")) saveInline(e.target); });
     $.toast.addEventListener("click", async (e) => {
       const id = e.target.closest("[data-undo]")?.dataset.undo;
       if (!id) return;
       $.toast.classList.add("hidden");
       try { await call("POST", `/api/undo/${encodeURIComponent(id)}`); } catch (err) { toast(err.message); }
-      if (S.view === "facts") loadFacts(); else loadConversations();
+      loadAll();
     });
     el.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$.modal.classList.contains("hidden")) closeModal(); });
   }
 
   Dana.panel({
+    scripts: ["about-core.js"],
     mount(el, api) {
       A = api;
       if (!el.firstChild) { el.innerHTML = TEMPLATE; wire(el); A.icons(); }
-      if (S.view === "facts") loadFacts(); else loadConversations();
+      loadAll();
     },
   });
 })();
