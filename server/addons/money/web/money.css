@@ -205,10 +205,10 @@ button.mny-up-main:hover, .mny-up-row.open > .mny-up-main { background: var(--ca
 .mny-area { fill: rgb(var(--sky-rgb) / .12); }
 .mny-band { fill: rgb(var(--ink-rgb) / .07); }
 .mny-today { stroke: var(--body-strong); stroke-width: 1; stroke-dasharray: 2 3; opacity: .7; }
-.mny-dot-this { fill: var(--mny-this); stroke: var(--canvas); stroke-width: 2; }
+.mny-dot-this { fill: var(--mny-this); stroke: var(--surface); stroke-width: 2; }
 .mny-cross.hidden { display: none; }
 .mny-cross-l { stroke: var(--hairline-strong); stroke-width: 1; }
-.mny-cross circle { stroke: var(--canvas); stroke-width: 2; }
+.mny-cross circle { stroke: var(--surface); stroke-width: 2; }
 .mny-cross .c-this { fill: var(--mny-this); }
 .mny-cross .c-avg { fill: var(--mny-avg); }
 .mny-cross .c-bal { fill: var(--mny-bal); }
@@ -222,13 +222,13 @@ button.mny-up-main:hover, .mny-up-row.open > .mny-up-main { background: var(--ca
 .mny-bar path.cf-set_aside, .mny-key.cf-set_aside { fill: color-mix(in srgb, var(--c) 30%, transparent); stroke: var(--c); stroke-width: 1; }
 .mny-key.cf-set_aside { background: color-mix(in srgb, var(--c) 30%, transparent); box-shadow: inset 0 0 0 1px var(--c); }
 .mny-net-line { fill: none; stroke: var(--ink); stroke-width: 1.5; opacity: .6; stroke-linejoin: round; pointer-events: none; }
-.mny-net-dot { fill: var(--ink); stroke: var(--canvas); stroke-width: 2; pointer-events: none; }
+.mny-net-dot { fill: var(--ink); stroke: var(--surface); stroke-width: 2; pointer-events: none; }
 .mny-net-dot.neg { fill: var(--mny-bad); }
 .mny-cf-totals { margin-top: 10px; font-size: 13px; color: var(--body-strong); font-variant-numeric: tabular-nums; }
 .mny-bal-line { fill: none; stroke: var(--mny-bal); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .mny-bal-line.fc { stroke-dasharray: 5 4; }
 .mny-bal-band { fill: rgb(var(--sky-rgb) / .16); }
-.mny-bal-low { fill: var(--canvas); stroke: var(--amber); stroke-width: 2; }
+.mny-bal-low { fill: var(--surface); stroke: var(--amber); stroke-width: 2; }
 .mny-axis.low { fill: var(--body-strong); }
 .mny-bal-now { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin-bottom: 6px; font-size: 13px; color: var(--body); }
 .mny-bal-lowtxt { font-size: 12px; color: var(--mute); }
@@ -568,7 +568,7 @@ button.mny-catchip:hover { color: var(--ink);  }
 .mny-fl-node:focus-visible rect { stroke: var(--accent); stroke-width: 2; }
 .mny-fl-node:focus-visible .mny-fl-name { text-decoration: underline; }
 .mny-fl-node.on .mny-fl-name { font-weight: 700; }
-.mny-fl-name, .mny-fl-amt { paint-order: stroke; stroke: var(--canvas); stroke-width: 3px; stroke-linejoin: round; font-family: var(--font-inter); }
+.mny-fl-name, .mny-fl-amt { paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; font-family: var(--font-inter); }
 .mny-fl-name { fill: var(--ink); font-size: 12px; font-weight: 500; }
 .mny-fl-amt { fill: var(--mute); font-size: 11px; font-variant-numeric: tabular-nums; }
 .mny-fl-groups:empty { display: none; }
@@ -681,8 +681,8 @@ button.mny-catchip:hover { color: var(--ink);  }
 .inv-a4 { --c: var(--g-shopping); } .inv-a5 { --c: var(--g-health); } .inv-a6 { --c: var(--g-leisure); } .inv-a7 { --c: var(--g-family); }
 .inv-rest { --c: var(--g-other); } .inv-cash { --c: var(--g-uncategorized); }
 .mny-inv-area { fill: rgb(var(--sky-rgb) / .12); }
-.mny-inv-last { fill: var(--mny-bal); stroke: var(--canvas); stroke-width: 2; }
-.mny-inv-flow { fill: var(--canvas); stroke: var(--cf-set_aside); stroke-width: 2; }
+.mny-inv-last { fill: var(--mny-bal); stroke: var(--surface); stroke-width: 2; }
+.mny-inv-flow { fill: var(--surface); stroke: var(--cf-set_aside); stroke-width: 2; }
 .mny-inv-flow.out { stroke: var(--amber); }
 .mny-key.inv-flow { width: 9px; height: 9px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--cf-set_aside); }
 .mny-alloc-bar { display: flex; height: 14px; gap: 2px; border-radius: 4px; overflow: hidden; margin: 2px 0 12px; }
@@ -785,7 +785,7 @@ button.mny-catchip:hover { color: var(--ink);  }
 .mny-sv-spark svg { display: block; overflow: visible; }
 .mny-sv-spark .a { fill: rgb(var(--sky-rgb) / .14); }
 .mny-sv-spark .l { fill: none; stroke: var(--mny-bal); stroke-width: 1.75; stroke-linejoin: round; stroke-linecap: round; }
-.mny-sv-spark circle { fill: var(--mny-bal); stroke: var(--canvas); stroke-width: 1.5; }
+.mny-sv-spark circle { fill: var(--mny-bal); stroke: var(--surface); stroke-width: 1.5; }
 .mny-sv-spark figcaption { font-size: 11px; color: var(--mute); font-variant-numeric: tabular-nums; }
 .mny-sv-evtext { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .mny-sv-lines, .mny-sv-math { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--body-strong); line-height: 1.45; }
