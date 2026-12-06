@@ -164,16 +164,19 @@ POST /api/pair {"code": "k7qm-4xpz", "kind": "tablet", "name": "Lenovo Tab"}
 
 ## The Devices page
 
-A core screen (`devices`, Settings → Devices; `/#devices`): the user's devices
-with the kind's icon, name, room / role, when last seen ("This device" for the one in use), rename (and room
-and role for a tablet or TV) and remove with a confirmation (removing the device in use signs it out). "Pair
+A core screen (`devices`, Settings → Devices; `/#devices`) with a page header back to Settings: "Your devices", a
+group of rows (docs/design.md), each the kind's icon, the name and one line (kind, room / role, when last seen;
+"This device" for the one in use), one action (a tablet's or TV's **Dashboard**, **Pair again** for one not
+paired) and the "⋯" menu: rename (and room and role for a tablet or TV) and remove with a confirmation (removing
+the device in use signs it out). "Pair
 a device" asks the kind (and for a tablet or TV, who it is for and the room), then shows the QR code (the
 vendored qrcode-generator, `static/vendor/qrcode.js`, drawn by `DanaDevicesCore.qrSvg`, which the Household
 screen's invites reuse; dark on white in both themes) and the code in two groups
 of four with a five-minute countdown, polls every 2 s and says when the device has paired (or that the code
 expired, with "New code"). A browser gets no QR: it types the code on `/login`. Below the devices,
 **Signed in without pairing** lists the user's tokens of no device (label, made, last used; "This browser"
-for the one in use) with Revoke and the hint to pair the device first (Tokens without a device, above).
+for the one in use) with Revoke (text in the error colour) and the hint to pair the device first (Tokens without a
+device, above).
 
 ## Setup mode
 
