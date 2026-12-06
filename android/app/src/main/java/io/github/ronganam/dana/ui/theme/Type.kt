@@ -38,8 +38,8 @@ val DanaSans = FontFamily(
 
 /**
  * The editorial serif of the previous design. Not in any of [DanaTypography]'s
- * styles; only the assistant sheet's "d" mark (the launcher icon's letter), the
- * TV's clock and the kiosk's pairing title still use it.
+ * styles; only the assistant sheet's "d" mark (the launcher icon's letter) still
+ * uses it (the TV and the kiosk use the sans display).
  */
 val DanaSerif = FontFamily(
     Font(R.font.instrument_serif_regular, FontWeight.Normal),
