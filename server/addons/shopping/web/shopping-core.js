@@ -362,92 +362,115 @@
     return { changes: body };
   }
 
+  // ---------- menus (the shell's Dana.menu draws them; these say what is in them) ----------
+
+  /** The named hue of a person's initials (docs/design.md: initials are hashed to a hue). */
+  const HUES = ["sage", "teal", "sky", "plum", "rose", "amber"];
+  function hueOf(name) {
+    let h = 0;
+    for (const c of String(name || "")) h = (h * 31 + c.codePointAt(0)) >>> 0;
+    return HUES[h % HUES.length];
+  }
+
+  /** A row's "⋯": what can be done to one item besides ticking it (tap = edit). */
+  function rowMenu(r) {
+    return [
+      { act: "edit", label: "Edit", icon: "pencil", hint: "E" },
+      { act: "tick", label: r.checked ? "Put back on the list" : "Mark as bought", icon: r.checked ? "undo-2" : "check" },
+      null,
+      { act: "remove", label: "Remove", icon: "trash-2", danger: true },
+    ];
+  }
+
+  /** A person's access menu in the Share sheet: the two levels (the current one marked) and Stop sharing. */
+  function shareLevels(person) {
+    return [
+      { level: "edit", label: "Can edit", current: person.level === "edit" },
+      { level: "read", label: "View only", current: person.level === "read" },
+      null,
+      { level: "none", label: "Stop sharing", danger: true },
+    ];
+  }
+  const levelWord = (level) => (level === "read" ? "View only" : "Can edit");
+
   // ---------- HTML ----------
 
   const icon = (name, cls = "") => `<i data-lucide="${esc(name)}"${cls ? ` class="${cls}"` : ""} aria-hidden="true"></i>`;
 
+  /** One item: the round check (its own 44 px target), the text column (tap = edit), the quantity as plain
+   *  trailing text, who added it (shared lists), the "⋯". A read-only row is the same shape, inert. */
   function renderRow(r, canEdit) {
     const label = `${r.name}${r.quantity ? `, ${r.quantity}` : ""}${r.note ? `, ${r.note}` : ""}`;
-    const by = r.by ? `<span class="shp-by" title="Added by ${esc(r.by.name)}" aria-label="Added by ${esc(r.by.name)}">${esc(r.by.initials)}</span>` : "";
-    const text = `<span class="shp-text"><span class="shp-line"><span class="shp-name" dir="auto">${esc(r.name)}</span>`
-      + (r.quantity ? `<span class="shp-qty" dir="auto">${esc(r.quantity)}</span>` : "") + `</span>`
-      + (r.note ? `<span class="shp-note" dir="auto">${esc(r.note)}</span>` : "") + `</span>`;
+    const by = r.by ? `<span class="shp-by hue-${hueOf(r.by.name)}" title="Added by ${esc(r.by.name)}" aria-label="Added by ${esc(r.by.name)}">${esc(r.by.initials)}</span>` : "";
+    const inner = `<span class="shp-text dn-item-text"><span class="shp-name" dir="auto">${esc(r.name)}</span>`
+      + (r.note ? `<span class="shp-note" dir="auto">${esc(r.note)}</span>` : "") + `</span>`
+      + (r.quantity ? `<span class="shp-qty" dir="auto">${esc(r.quantity)}</span>` : "") + by;
     const cls = `shp-row${r.checked ? " is-checked" : ""}${r.pending ? " is-pending" : ""}`;
+    const ring = `<span class="shp-ring">${icon("check")}</span>`;
     if (!canEdit) {
-      return `<div class="${cls} is-static" data-id="${esc(r.id)}"><span class="shp-check" aria-hidden="true">${icon("check")}</span>${text}${by}</div>`;
+      return `<div class="${cls} is-static" data-id="${esc(r.id)}"><span class="shp-check" aria-hidden="true">${ring}</span>`
+        + `<div class="shp-main">${inner}</div></div>`;
     }
     return `<div class="${cls}" data-id="${esc(r.id)}">`
-      + `<button type="button" class="shp-main" role="checkbox" aria-checked="${r.checked}" data-act="tick" data-focus="${esc(r.id)}" `
-      + `aria-label="${esc(label)}"><span class="shp-check" aria-hidden="true">${icon("check")}</span>${text}${by}</button>`
-      + `<button type="button" class="shp-edit" data-act="edit" data-focus="edit:${esc(r.id)}" aria-label="Edit ${esc(r.name)}" title="Edit (e)">${icon("pencil")}</button>`
+      + `<button type="button" class="shp-check" role="checkbox" aria-checked="${r.checked}" data-act="tick" data-focus="tick:${esc(r.id)}" `
+      + `aria-label="${esc(label)}" title="${r.checked ? "Put back" : "Bought"}">${ring}</button>`
+      + `<button type="button" class="shp-main" data-act="edit" data-focus="${esc(r.id)}" aria-label="Edit ${esc(label)}">${inner}</button>`
+      + `<button type="button" class="dn-overflow shp-more" data-act="row-menu" aria-haspopup="menu" aria-expanded="false" `
+      + `aria-label="More for ${esc(r.name)}" title="More">${icon("ellipsis")}</button>`
       + `</div>`;
   }
 
-  /** The list area as keyed parts [{key, html}] (aisle headers and rows as siblings, so rows keep their nodes). */
+  /** The list area as keyed parts [{key, html}] (aisle headers and rows as siblings, so rows keep their
+   *  nodes; the CSS joins the rows under each header into one group). */
   function listParts(v) {
     const parts = [];
     for (const g of v.groups) {
-      parts.push({ key: `h:${g.key}`, html: `<div class="shp-aisle" role="heading" aria-level="3">${icon(g.icon)}<span>${esc(g.name)}</span><em>${g.rows.length}</em></div>` });
+      parts.push({ key: `h:${g.key}`, html: `<div class="shp-aisle" role="heading" aria-level="3">${icon(g.icon)}`
+        + `<span class="shp-aisle-name">${esc(g.name)}</span><span class="shp-aisle-n">${g.rows.length}</span></div>` });
       for (const r of g.rows) parts.push({ key: `r:${r.id}`, html: renderRow(r, v.canEdit) });
     }
     if (v.boughtCount) {
-      parts.push({ key: "bought", html: `<div class="shp-bought-head${v.boughtOpen ? " open" : ""}">`
-        + `<button type="button" class="shp-bought-toggle" data-act="bought" aria-expanded="${v.boughtOpen}">${icon("chevron-right", "shp-chev")}<span>Bought</span><em>${v.boughtCount}</em></button>`
-        + (v.canEdit ? `<button type="button" class="shp-clear" data-act="clear">Clear</button>` : "") + `</div>` });
+      parts.push({ key: "bought", html: `<div class="shp-bought-head${v.boughtOpen ? " open" : ""}" role="heading" aria-level="3">`
+        + `<button type="button" class="shp-bought-toggle" data-act="bought" aria-expanded="${v.boughtOpen}">`
+        + `<span>Bought</span><span class="shp-bought-n">${v.boughtCount}</span>${icon("chevron-right", "shp-chev")}</button>`
+        + (v.canEdit ? `<button type="button" class="btn-text shp-clear" data-act="clear">Clear bought</button>` : "") + `</div>` });
       if (v.boughtOpen) for (const r of v.bought) parts.push({ key: `b:${r.id}`, html: renderRow(r, v.canEdit).replace('class="shp-row', 'class="shp-row dn-row is-bought') });
     }
     return parts;
   }
 
   function renderEmpty(v) {
-    return `<div class="shp-empty">${icon("shopping-basket")}<strong>Nothing to buy</strong>`
-      + `<span>${v.canEdit ? "Add what you need above, or tell Dana." : "Nothing on this list right now."}</span></div>`;
+    return `<p class="dn-empty shp-empty">${v.canEdit ? "Nothing to buy. Add what you need above, or tell Dana." : "Nothing to buy on this list right now."}</p>`;
   }
 
   function renderUsuals(v) {
     if (!v.usuals.length) return "";
-    return `<div class="shp-usuals-label">Usuals</div><div class="shp-usuals" role="list">`
+    return `<div class="shp-usuals-label" id="shp-usuals-label">Often bought</div><div class="shp-usuals" role="list" aria-labelledby="shp-usuals-label">`
       + v.usuals.map((u) => `<button type="button" class="shp-usual" role="listitem" data-act="usual" data-name="${esc(u.name)}" `
         + `title="Add ${esc(u.name)} · right-click or long-press for more">${icon("plus")}<span dir="auto">${esc(u.name)}</span></button>`).join("")
       + `</div>`;
   }
 
+  /** An invitation: one row in its own group (who shared it, view only or the move question), its one
+   *  tonal action and a text "no". */
   function renderInvites(v, screen, ui) {
     return v.invites.map((inv) => {
       const m = inviteModel(inv, screen);
       const state = (ui && ui[inv.list_id]) || "";
       const busy = state === "busy" ? " disabled" : "";
+      const sub = state === "ask" ? m.moveText : m.readOnly ? "View only" : "You'll both see changes as they happen";
       const actions = state === "ask"
-        ? `<span class="shp-inv-q">${esc(m.moveText)}</span>`
-          + `<button type="button" class="btn-primary" data-act="invite-move" data-list="${esc(m.listId)}"${busy}>Move them</button>`
-          + `<button type="button" class="btn-secondary" data-act="invite-keep" data-list="${esc(m.listId)}"${busy}>Leave them</button>`
+        ? `<button type="button" class="dn-pill" data-act="invite-move" data-list="${esc(m.listId)}"${busy}>Move them</button>`
+          + `<button type="button" class="btn-text" data-act="invite-keep" data-list="${esc(m.listId)}"${busy}>Leave them</button>`
         : (m.canUse
-          ? `<button type="button" class="btn-primary" data-act="invite-use" data-list="${esc(m.listId)}"${busy}>Use this list</button>`
-          : `<button type="button" class="btn-primary" data-act="invite-view" data-list="${esc(m.listId)}"${busy}>Look at it</button>`)
-          + `<button type="button" class="btn-secondary" data-act="invite-dismiss" data-list="${esc(m.listId)}"${busy}>Not now</button>`;
-      return `<div class="shp-invite" data-invite="${esc(m.listId)}">${icon("users")}`
-        + `<div class="shp-inv-body"><span class="shp-inv-text">${esc(m.text)}${m.readOnly ? " <em>(view only)</em>" : ""}</span>`
+          ? `<button type="button" class="dn-pill" data-act="invite-use" data-list="${esc(m.listId)}"${busy}>Use this list</button>`
+          : `<button type="button" class="dn-pill" data-act="invite-view" data-list="${esc(m.listId)}"${busy}>Look at it</button>`)
+          + `<button type="button" class="btn-text" data-act="invite-dismiss" data-list="${esc(m.listId)}"${busy}>Not now</button>`;
+      return `<div class="dn-group shp-invite" data-invite="${esc(m.listId)}"><div class="dn-item">`
+        + `<span class="dn-item-lead">${icon("users")}</span>`
+        + `<div class="dn-item-text"><span class="dn-item-title">${esc(m.text)}</span><span class="shp-inv-sub">${esc(sub)}</span></div>`
         + `<div class="shp-inv-actions">${actions}</div></div></div>`;
     }).join("");
-  }
-
-  function renderPeople(v) {
-    if (!v.people.length) return "";
-    return `<div class="shp-people" aria-label="People on this list: ${esc(v.people.map((p) => p.name).join(", "))}">`
-      + v.people.slice(0, 4).map((p) => `<span class="shp-avatar" title="${esc(p.name)}${p.access === "owner" ? " (owner)" : p.access === "read" ? " (view only)" : ""}">${esc(p.initials)}</span>`).join("")
-      + (v.people.length > 4 ? `<span class="shp-avatar more">+${v.people.length - 4}</span>` : "") + `</div>`;
-  }
-
-  function renderMenu(items) {
-    if (!items.length) return "";
-    const lists = items.filter((i) => i.act === "switch" || i.act === "view");
-    const rest = items.filter((i) => i.act === "clear");
-    return `<div class="shp-menu" role="menu">`
-      + (lists.length ? `<div class="shp-menu-title">Lists</div>` + lists.map((i) => `<button type="button" role="menuitemradio" aria-checked="${i.current}" class="shp-menu-item${i.current ? " current" : ""}" data-act="menu-${i.act}" data-list="${esc(i.id)}">`
-        + `${icon(i.current ? "check" : "list")}<span>${esc(i.label)}</span>${i.note ? `<em>${esc(i.note)}</em>` : ""}</button>`).join("") : "")
-      + (lists.length && rest.length ? `<div class="shp-menu-sep"></div>` : "")
-      + rest.map((i) => `<button type="button" role="menuitem" class="shp-menu-item" data-act="menu-clear">${icon("trash-2")}<span>${esc(i.label)}</span></button>`).join("")
-      + `</div>`;
   }
 
   function renderSuggestions(list, index) {
@@ -461,45 +484,49 @@
     const stepper = isCount(draft.quantity);
     return `<div class="shp-sheet-head"><h3 id="shp-editor-title">Edit item</h3>`
       + `<button type="button" class="btn-primary" data-act="editor-close" title="Save (Enter)">Done</button></div>`
-      + `<label class="shp-field"><span>Name</span><input class="settings-input" id="shp-ed-name" data-ed="name" dir="auto" maxlength="200" autocomplete="off" value="${esc(draft.name)}"></label>`
+      + `<label class="shp-field"><span>Name</span><input class="dn-input" id="shp-ed-name" data-ed="name" dir="auto" maxlength="200" autocomplete="off" value="${esc(draft.name)}"></label>`
       + (u.error ? `<div class="shp-ed-error" role="alert">${esc(u.error)}</div>` : "")
       + `<div class="shp-ed-row"><label class="shp-field shp-qty-field"><span>Quantity</span><div class="shp-stepper">`
-      + `<button type="button" class="shp-step" data-act="qty-down" aria-label="Less"${stepper && draft.quantity !== "" ? "" : " disabled"}>${icon("minus")}</button>`
-      + `<input class="settings-input" data-ed="quantity" dir="auto" maxlength="40" placeholder="1" autocomplete="off" value="${esc(draft.quantity)}" aria-label="Quantity">`
-      + `<button type="button" class="shp-step" data-act="qty-up" aria-label="More"${stepper ? "" : " disabled"}>${icon("plus")}</button></div></label>`
-      + `<label class="shp-field shp-note-field"><span>Note</span><input class="settings-input" data-ed="note" dir="auto" maxlength="200" placeholder="Brand, size…" autocomplete="off" value="${esc(draft.note)}"></label></div>`
-      + `<div class="shp-field"><span>Aisle</span><div class="shp-aisles" role="radiogroup" aria-label="Aisle">`
-      + (categories || []).map((c) => `<button type="button" role="radio" aria-checked="${c.key === draft.category}" class="shp-aisle-chip${c.key === draft.category ? " on" : ""}" data-act="aisle" data-key="${esc(c.key)}">${icon(AISLE_ICONS[c.key] || "package")}<span>${esc(c.name)}</span></button>`).join("")
+      + `<button type="button" class="shp-step" data-act="qty-down" aria-label="Less" title="Less"${stepper && draft.quantity !== "" ? "" : " disabled"}>${icon("minus")}</button>`
+      + `<input class="dn-input" data-ed="quantity" dir="auto" maxlength="40" placeholder="1" autocomplete="off" value="${esc(draft.quantity)}" aria-label="Quantity">`
+      + `<button type="button" class="shp-step" data-act="qty-up" aria-label="More" title="More"${stepper ? "" : " disabled"}>${icon("plus")}</button></div></label>`
+      + `<label class="shp-field shp-note-field"><span>Note</span><input class="dn-input" data-ed="note" dir="auto" maxlength="200" placeholder="Brand, size…" autocomplete="off" value="${esc(draft.note)}"></label></div>`
+      + `<div class="shp-field"><span id="shp-aisle-label">Aisle</span><div class="shp-aisles" role="radiogroup" aria-labelledby="shp-aisle-label">`
+      + (categories || []).map((c) => `<button type="button" role="radio" aria-checked="${c.key === draft.category}" class="chip shp-aisle-chip${c.key === draft.category ? " on" : ""}" data-act="aisle" data-key="${esc(c.key)}">${icon(AISLE_ICONS[c.key] || "package")}<span>${esc(c.name)}</span></button>`).join("")
       + `</div></div>`
-      + `<div class="shp-sheet-foot"><button type="button" class="btn-destructive-outline" data-act="editor-remove">${icon("trash-2")}<span>Remove</span></button>`
+      + `<div class="shp-sheet-foot"><button type="button" class="btn-ghost-danger" data-act="editor-remove">${icon("trash-2")}<span>Remove</span></button>`
       + `<span class="shp-hint">Enter saves · Esc cancels</span></div>`;
   }
 
+  /** The Share sheet: the people on the list as joined rows (initials · name · their access as a menu
+   *  button), then the people who could be added (one tonal Add each). */
   function renderShare(model, ui) {
     const u = ui || {};
     const busy = u.busy ? " disabled" : "";
-    const person = (p) => `<li class="shp-share-row"><span class="shp-avatar">${esc(p.initials)}</span><span class="shp-share-name">${esc(p.name)}</span>`
-      + `<div class="shp-seg" role="radiogroup" aria-label="${esc(p.name)}'s access">`
-      + `<button type="button" role="radio" aria-checked="${p.level === "edit"}" class="${p.level === "edit" ? "on" : ""}" data-act="share-level" data-user="${esc(p.id)}" data-level="edit"${busy}>Can edit</button>`
-      + `<button type="button" role="radio" aria-checked="${p.level === "read"}" class="${p.level === "read" ? "on" : ""}" data-act="share-level" data-user="${esc(p.id)}" data-level="read"${busy}>View only</button></div>`
-      + `<button type="button" class="icon-btn" data-act="share-level" data-user="${esc(p.id)}" data-level="none" aria-label="Stop sharing with ${esc(p.name)}" title="Remove"${busy}>${icon("x")}</button></li>`;
-    const other = (p) => `<li class="shp-share-row"><span class="shp-avatar dim">${esc(p.initials)}</span><span class="shp-share-name">${esc(p.name)}</span>`
-      + `<button type="button" class="chip" data-act="share-level" data-user="${esc(p.id)}" data-level="edit"${busy}>${icon("plus")}<span>Add</span></button></li>`;
+    const avatar = (p) => `<span class="dn-item-lead round shp-avatar hue-${hueOf(p.name)}" aria-hidden="true">${esc(p.initials)}</span>`;
+    const person = (p) => `<div class="dn-item shp-share-row">${avatar(p)}`
+      + `<div class="dn-item-text"><span class="dn-item-title" dir="auto">${esc(p.name)}</span></div>`
+      + `<button type="button" class="btn-text shp-level" data-act="share-menu" data-user="${esc(p.id)}" data-level="${esc(p.level)}" aria-haspopup="menu" aria-expanded="false" `
+      + `aria-label="${esc(p.name)}: ${levelWord(p.level)}. Change"${busy}><span>${levelWord(p.level)}</span>${icon("chevron-down")}</button></div>`;
+    const other = (p) => `<div class="dn-item shp-share-row">${avatar(p)}`
+      + `<div class="dn-item-text"><span class="dn-item-title" dir="auto">${esc(p.name)}</span></div>`
+      + `<button type="button" class="dn-pill small" data-act="share-level" data-user="${esc(p.id)}" data-level="edit" aria-label="Add ${esc(p.name)}"${busy}>Add</button></div>`;
+    const section = (title, rows) => `<section class="dn-section"><div class="dn-section-head"><h4 class="dn-section-title">${title}</h4></div><div class="dn-group">${rows}</div></section>`;
     return `<div class="shp-sheet-head"><h3 id="shp-share-title">Share your list</h3>`
-      + `<button type="button" class="icon-btn" data-act="sheet-close" aria-label="Close">${icon("x")}</button></div>`
-      + (model === null ? `<div class="shp-sheet-note">Loading…</div>` : "")
+      + `<button type="button" class="icon-btn" data-act="sheet-close" aria-label="Close" title="Close">${icon("x")}</button></div>`
+      + (model === null ? `<p class="shp-sheet-note">Loading…</p>` : "")
       + (u.error ? `<div class="shp-ed-error" role="alert">${esc(u.error)}</div>` : "")
-      + (model ? (model.people.length ? `<div class="shp-share-label">On the list</div><ul class="shp-share-list">${model.people.map(person).join("")}</ul>`
-                                       : `<div class="shp-sheet-note">Only you can see this list. People you add see changes live and get an invitation.</div>`)
-        + (model.others.length ? `<div class="shp-share-label">Add someone</div><ul class="shp-share-list">${model.others.map(other).join("")}</ul>`
-                               : (model.people.length ? "" : `<div class="shp-sheet-note">No one else uses Dana on this server yet.</div>`)) : "");
+      + (model ? (model.people.length ? section("On the list", model.people.map(person).join(""))
+                                       : `<p class="shp-sheet-note">Only you can see this list. People you add see changes live and get an invitation.</p>`)
+        + (model.others.length ? section("Add someone", model.others.map(other).join(""))
+                               : (model.people.length ? "" : `<p class="shp-sheet-note">No one else uses Dana on this server yet.</p>`)) : "");
   }
 
   const core = {
     AISLE_ICONS, MAX_ITEMS, LINGER_MS, SNACK_MS, esc, firstName, initials, nameKey, splitTyped, ordered, applyOp, applyOps,
     requestFor, addOp, addNameOp, accepts, onChanged, subtitle, addResultText, errorText, undoText, undoLabel, view,
-    menuItems, inviteModel, shareModel, isCount, editorDraft, stepQuantity, editChanges, renderRow, listParts, renderEmpty,
-    renderUsuals, renderInvites, renderPeople, renderMenu, renderSuggestions, renderEditor, renderShare,
+    menuItems, inviteModel, shareModel, isCount, editorDraft, stepQuantity, editChanges, hueOf, rowMenu, shareLevels, levelWord,
+    renderRow, listParts, renderEmpty, renderUsuals, renderInvites, renderSuggestions, renderEditor, renderShare,
   };
   (typeof window !== "undefined" ? window : globalThis).DanaShoppingCore = core;
 })();

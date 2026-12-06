@@ -42,7 +42,6 @@
     editor: null,          // {item, draft, error, busy}
     share: null,           // {model, error, busy}
     shareCache: null,      // the owner's sharing payload (decides whether Share is offered)
-    menuOpen: false,
     sugg: { items: [], index: -1, seq: 0, timer: 0, text: "" },
     snack: null,           // {text, undo, timer}
     es: null,
@@ -195,7 +194,6 @@
   }
 
   async function switchTo(id) {
-    closeMenu();
     const r = await send({ type: "active", listId: id });
     if (r.status === 200) {
       S.viewing = null; S.server = r.body; S.shareCache = null; openStream();
@@ -206,7 +204,6 @@
   }
 
   function viewList(id) {
-    closeMenu();
     S.viewing = id; S.boughtOpen = false; S.shareCache = null;
     openStream(); load();
   }
@@ -315,12 +312,35 @@
     }
   }
 
-  function toggleMenu() {
-    S.menuOpen = !S.menuOpen;
-    renderHeader();
-    if (S.menuOpen) $("shp-menu").querySelector("button")?.focus();
+  /** The header's "⋯": the user's lists (switch, or look at a read-only one) and Clear bought. */
+  function openListMenu(btn) {
+    const s = shown();
+    if (!s) return;
+    const all = C.menuItems(s, S.viewing);
+    const items = [];
+    all.forEach((i, n) => {
+      if (i.act === "clear") { if (n > 0) items.push(null); items.push({ label: i.label, icon: "trash-2", onSelect: clearBought }); return; }
+      items.push({ label: i.label, hint: i.note, icon: i.current ? "check" : "list",
+                   onSelect: () => { if (!i.current) (i.act === "view" ? viewList(i.id) : switchTo(i.id)); } });
+    });
+    A.menu(btn, items, { label: "List menu" });
   }
-  function closeMenu() { if (S.menuOpen) { S.menuOpen = false; renderHeader(); } }
+
+  /** A row's "⋯" (a tap on the row edits; this holds the rest). */
+  function openRowMenu(btn, id) {
+    const s = shown();
+    const it = s && s.items.find((i) => i.id === id);
+    if (!it) return;
+    const run = { edit: () => openEditor(id), tick: () => tick(id), remove: () => remove(id) };
+    A.menu(btn, C.rowMenu({ checked: Boolean(it.checked) }).map((m) => (m ? { ...m, onSelect: run[m.act] } : null)), { label: it.name });
+  }
+
+  /** A person's access in the Share sheet: Can edit, View only, Stop sharing. */
+  function openShareMenu(btn) {
+    const p = { id: btn.dataset.user, level: btn.dataset.level };
+    A.menu(btn, C.shareLevels(p).map((m) => (m ? { label: m.label, danger: m.danger, icon: m.current ? "check" : (m.danger ? "user-minus" : "circle"),
+      onSelect: () => { if (!m.current) setShare(p.id, m.level); } } : null)), { label: "Access" });
+  }
 
   function snack(text, undo) {
     if (!text) return;
@@ -336,20 +356,11 @@
     $("shp-snack")?.classList.add("hidden");
   }
 
-  let usualPop = null;
-  function openUsualMenu(chip, x, y) {
-    usualPop = chip.dataset.name;
-    const pop = $("shp-pop");
-    pop.innerHTML = `<button type="button" role="menuitem" class="shp-menu-item" data-act="forget">${'<i data-lucide="eye-off" aria-hidden="true"></i>'}<span>Don't suggest again</span></button>`;
-    pop.classList.remove("hidden");
-    icons();
-    const panel = $("panel-shopping").getBoundingClientRect();
-    const w = pop.offsetWidth, h = pop.offsetHeight;
-    pop.style.left = `${Math.max(8, Math.min(x - panel.left, panel.width - w - 8))}px`;
-    pop.style.top = `${Math.max(8, Math.min(y - panel.top + 8, panel.height - h - 8))}px`;
-    pop.querySelector("button").focus();
+  function openUsualMenu(chip) {
+    const name = chip.dataset.name;
+    A.menu(chip, [{ label: "Don't suggest again", icon: "eye-off",
+      onSelect: () => change({ type: "forget", name }, () => `Won't suggest ${name} again`) }], { label: name });
   }
-  function closeUsualMenu() { usualPop = null; $("shp-pop")?.classList.add("hidden"); }
 
   // ---------- suggestions while typing ----------
 
@@ -390,23 +401,16 @@
 
   function renderHeader() {
     const s = shown();
-    const sub = $("shp-sub"), people = $("shp-people"), share = $("shp-share-btn"), menuBtn = $("shp-menu-btn"), menu = $("shp-menu");
+    const sub = $("shp-sub"), share = $("shp-share-btn"), menuBtn = $("shp-menu-btn");
     if (!s) {
-      sub.textContent = ""; people.innerHTML = ""; share.classList.add("hidden"); menuBtn.classList.add("hidden"); menu.classList.add("hidden");
+      sub.textContent = ""; share.classList.add("hidden"); menuBtn.classList.add("hidden");
       return;
     }
     const v = C.view(s, { me: S.me, linger: new Set(S.linger.keys()), boughtOpen: S.boughtOpen });
     sub.textContent = v.subtitle;
-    people.innerHTML = C.renderPeople(v);
     const canShare = v.isOwner && S.shareCache && ((S.shareCache.users || []).length || (S.shareCache.shared_with || []).length);
     share.classList.toggle("hidden", !canShare);
-    const items = C.menuItems(s, S.viewing);
-    menuBtn.classList.toggle("hidden", !items.length);
-    menuBtn.setAttribute("aria-expanded", String(S.menuOpen && items.length > 0));
-    menu.innerHTML = S.menuOpen ? C.renderMenu(items) : "";
-    menu.classList.toggle("hidden", !(S.menuOpen && items.length));
-    if (!items.length) S.menuOpen = false;
-    icons();
+    menuBtn.classList.toggle("hidden", !C.menuItems(s, S.viewing).length);
   }
 
   function renderInvites() {
@@ -456,9 +460,9 @@
     root.dataset.state = S.status;
     if (S.status !== "ready" || !s) {
       status.innerHTML = S.status === "off"
-        ? `<div class="shp-empty"><i data-lucide="shopping-cart"></i><strong>Shopping isn't turned on</strong><span>An admin can connect it for you in Settings → Addons.</span></div>`
+        ? `<p class="dn-empty shp-empty">Shopping isn't turned on for you. An admin can connect it in Settings → Add-ons.</p>`
         : S.status === "error"
-          ? `<div class="shp-empty"><i data-lucide="cloud-off"></i><strong>Couldn't load the list</strong><span>${C.esc(S.error)}</span><button class="btn-secondary" data-act="retry">Try again</button></div>`
+          ? `<div class="dn-empty shp-empty"><span>Couldn't load the list: ${C.esc(S.error)}</span><button class="btn-tonal" data-act="retry">Try again</button></div>`
           : `<div class="shp-skel dn-shimmer"></div><div class="shp-skel dn-shimmer short"></div>`;
       $("shp-list").innerHTML = ""; $("shp-usuals").innerHTML = ""; $("shp-empty").innerHTML = ""; $("shp-invites").innerHTML = "";
       renderHeader();
@@ -507,21 +511,17 @@
 
     root.addEventListener("click", (ev) => {
       const t = ev.target.closest("[data-act]");
-      if (!t) {
-        if (S.menuOpen && !ev.target.closest("#shp-menu, #shp-menu-btn")) closeMenu();
-        if (usualPop && !ev.target.closest("#shp-pop")) closeUsualMenu();
-        return;
-      }
+      if (!t) return;
       const act = t.dataset.act;
       const rowId = t.closest("[data-id]")?.dataset.id;
-      if (act !== "menu" && S.menuOpen && !t.closest("#shp-menu")) closeMenu();
       switch (act) {
         case "tick": tick(rowId); break;
         case "edit": openEditor(rowId); break;
+        case "row-menu": openRowMenu(t, rowId); break;
+        case "add-go": submitAdd(); input.focus(); break;
         case "bought": S.boughtOpen = !S.boughtOpen; render(); break;
-        case "clear": case "menu-clear": closeMenu(); clearBought(); break;
+        case "clear": clearBought(); break;
         case "usual": if (pressed) { pressed = false; break; } addName(t.dataset.name); break;
-        case "forget": { const name = usualPop; closeUsualMenu(); if (name) change({ type: "forget", name }, () => `Won't suggest ${name} again`); break; }
         case "undo": if (S.snack && S.snack.undo) undoNow(S.snack.undo); break;
         case "retry": S.status = "loading"; render(); load(); break;
         case "invite-use": {
@@ -534,8 +534,6 @@
         case "invite-keep": answerInvite(t.dataset.list, "use", false); break;
         case "invite-dismiss": answerInvite(t.dataset.list, "dismiss"); break;
         case "invite-view": viewList(t.dataset.list); break;
-        case "menu-switch": t.closest(".current") ? closeMenu() : switchTo(t.dataset.list); break;
-        case "menu-view": t.closest(".current") ? closeMenu() : viewList(t.dataset.list); break;
         case "suggest": break;  // handled on mousedown
         // the sheet
         case "editor-close": saveEditor(); break;
@@ -544,9 +542,10 @@
         case "qty-down": case "qty-up": S.editor.draft.quantity = C.stepQuantity(S.editor.draft.quantity, act === "qty-up" ? 1 : -1); patchEditorControls(); break;
         case "aisle": S.editor.draft.category = t.dataset.key; patchEditorControls(); break;
         case "share-level": setShare(t.dataset.user, t.dataset.level); break;
+        case "share-menu": openShareMenu(t); break;
       }
     });
-    $("shp-menu-btn").addEventListener("click", (ev) => { ev.stopPropagation(); toggleMenu(); });
+    $("shp-menu-btn").addEventListener("click", (ev) => openListMenu(ev.currentTarget));
     $("shp-share-btn").addEventListener("click", () => openShare());
     $("shp-scrim").addEventListener("click", () => (S.editor ? saveEditor() : closeSheet()));
 
@@ -556,19 +555,19 @@
       const chip = ev.target.closest(".shp-usual");
       if (!chip) return;
       ev.preventDefault();
-      openUsualMenu(chip, ev.clientX, ev.clientY);
+      openUsualMenu(chip);
     });
     usuals.addEventListener("pointerdown", (ev) => {
       const chip = ev.target.closest(".shp-usual");
       if (!chip || ev.pointerType === "mouse") return;
       pressed = false;
-      pressTimer = setTimeout(() => { pressed = true; const r = chip.getBoundingClientRect(); openUsualMenu(chip, r.left, r.bottom); }, 500);
+      pressTimer = setTimeout(() => { pressed = true; openUsualMenu(chip); }, 500);
     });
     ["pointerup", "pointercancel", "pointerleave"].forEach((e) => usuals.addEventListener(e, () => clearTimeout(pressTimer)));
     usuals.addEventListener("scroll", () => clearTimeout(pressTimer), true);
 
     // The add bar.
-    input.addEventListener("input", onType);
+    input.addEventListener("input", () => { onType(); syncAddGo(); });
     input.addEventListener("focus", () => { if (S.sugg.items.length) setSuggestions(S.sugg.items); });
     input.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== input) setSuggestions(S.sugg.items); }, 0));
     input.addEventListener("paste", (ev) => {
@@ -586,21 +585,14 @@
       if (ev.key === "ArrowDown" && n) { ev.preventDefault(); S.sugg.index = (S.sugg.index + 1) % n; setSuggestions(S.sugg.items); }
       else if (ev.key === "ArrowUp" && n) { ev.preventDefault(); S.sugg.index = S.sugg.index <= 0 ? -1 : S.sugg.index - 1; setSuggestions(S.sugg.items); }
       else if (ev.key === "Escape" && n && !$("shp-sugg").classList.contains("hidden")) { ev.preventDefault(); ev.stopPropagation(); S.sugg.index = -1; setSuggestions([]); }
-      else if (ev.key === "Enter" && !ev.isComposing) {
-        ev.preventDefault();
-        const chosen = S.sugg.index >= 0 ? S.sugg.items[S.sugg.index] : null;
-        if (chosen) addName(chosen.name);
-        else if (!addText(input.value)) return;
-        input.value = "";
-        S.sugg.index = -1; clearTimeout(S.sugg.timer); S.sugg.seq++; setSuggestions([]);
-      }
+      else if (ev.key === "Enter" && !ev.isComposing) { ev.preventDefault(); submitAdd(); }
     });
     $("shp-sugg").addEventListener("mousedown", (ev) => {
       const li = ev.target.closest("[data-name]");
       if (!li) return;
       ev.preventDefault();  // keep the focus in the input
       addName(li.dataset.name);
-      input.value = ""; S.sugg.index = -1; S.sugg.seq++; setSuggestions([]);
+      input.value = ""; S.sugg.index = -1; S.sugg.seq++; setSuggestions([]); syncAddGo();
     });
 
     // The editor's fields.
@@ -618,8 +610,6 @@
       const sheetOpen = !$("shp-sheet").classList.contains("hidden");
       if (ev.key === "Escape") {
         if (sheetOpen) { ev.preventDefault(); closeSheet(); return; }
-        if (usualPop) { closeUsualMenu(); return; }
-        if (S.menuOpen) { closeMenu(); $("shp-menu-btn").focus(); return; }
         return;
       }
       if (sheetOpen) {
@@ -634,6 +624,7 @@
       if (!main) return;
       const id = main.closest("[data-id]").dataset.id;
       if (ev.key === "e") { ev.preventDefault(); openEditor(id); }
+      else if (ev.key === "x") { ev.preventDefault(); tick(id); }
       else if (ev.key === "Delete" || ev.key === "Backspace") { ev.preventDefault(); focusNext(main, 1) || focusNext(main, -1); remove(id); }
       else if (ev.key === "ArrowDown" || ev.key === "j") { ev.preventDefault(); focusNext(main, 1); }
       else if (ev.key === "ArrowUp" || ev.key === "k") { ev.preventDefault(); focusNext(main, -1); }
@@ -651,6 +642,19 @@
       else refreshBadge();
     });
   }
+
+  /** Enter or the Add button: the chosen suggestion, else what was typed. */
+  function submitAdd() {
+    const input = $("shp-add");
+    const chosen = S.sugg.index >= 0 ? S.sugg.items[S.sugg.index] : null;
+    if (chosen) addName(chosen.name);
+    else if (!addText(input.value)) return;
+    input.value = "";
+    S.sugg.index = -1; clearTimeout(S.sugg.timer); S.sugg.seq++; setSuggestions([]);
+    syncAddGo();
+  }
+  /** The filled Add shows only while there is something to add. */
+  function syncAddGo() { $("shp-addbar")?.classList.toggle("has-text", Boolean($("shp-add")?.value.trim())); }
 
   function focusNext(from, dir) {
     const all = [...document.querySelectorAll("#shp-list .shp-main")];
@@ -686,23 +690,19 @@
     closeStream();
     if (S.editor) saveEditor();
     if (S.share) closeSheet();
-    closeMenu(); closeUsualMenu(); hideSnack();
+    hideSnack();
     if (location.pathname === "/shopping") history.replaceState(history.state, "", `/${location.hash}`);
   }
 
   const TEMPLATE = `
     <header class="top-bar shp-top">
         <div class="ibx-titles">
-            <span class="top-bar-title">Shopping</span>
+            <h1 class="top-bar-title">Shopping</h1>
             <span class="ibx-kicker" id="shp-sub" aria-live="polite"></span>
         </div>
         <div class="top-bar-actions">
-            <div id="shp-people"></div>
-            <button class="chip hidden" id="shp-share-btn" title="Share this list"><i data-lucide="user-plus"></i><span>Share</span></button>
-            <div class="shp-menu-wrap">
-                <button class="icon-btn hidden" id="shp-menu-btn" aria-haspopup="menu" aria-expanded="false" aria-label="List menu" title="More"><i data-lucide="ellipsis-vertical"></i></button>
-                <div id="shp-menu" class="hidden"></div>
-            </div>
+            <button class="btn-tonal hidden" id="shp-share-btn" title="Share this list"><i data-lucide="user-plus"></i><span>Share</span></button>
+            <button class="icon-btn hidden" id="shp-menu-btn" aria-haspopup="menu" aria-expanded="false" aria-label="List menu" title="More"><i data-lucide="ellipsis"></i></button>
         </div>
     </header>
     <div class="shp-scroll" id="shp-scroll">
@@ -714,6 +714,7 @@
                     <input type="text" id="shp-add" placeholder="Add items…" autocomplete="off" autocapitalize="sentences" enterkeyhint="enter" dir="auto"
                            role="combobox" aria-label="Add items: type a name, or several separated by commas" aria-autocomplete="list" aria-expanded="false" aria-controls="shp-sugg">
                     <kbd class="shp-kbd" aria-hidden="true">/</kbd>
+                    <button type="button" class="btn-primary shp-add-go" data-act="add-go" tabindex="-1">Add</button>
                 </div>
                 <ul id="shp-sugg" class="shp-suggs hidden" role="listbox" aria-label="Bought before"></ul>
             </div>
@@ -724,10 +725,8 @@
         </div>
     </div>
     <div class="shp-snack hidden" id="shp-snack" role="status" aria-live="polite"></div>
-    <div class="shp-pop hidden" id="shp-pop" role="menu"></div>
     <div class="shp-scrim hidden" id="shp-scrim"></div>
     <div class="shp-sheet hidden" id="shp-sheet" role="dialog" aria-modal="true"></div>
-
   `;
 
   Dana.panel({
