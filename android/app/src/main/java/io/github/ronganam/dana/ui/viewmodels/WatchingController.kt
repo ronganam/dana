@@ -34,8 +34,8 @@ sealed interface NewWatchPhase {
     /** Typing the words. */
     data object Words : NewWatchPhase
     data object Compiling : NewWatchPhase
-    /** The server could not make a watch of the words: its reasons. */
-    data class Refused(val errors: List<String>) : NewWatchPhase
+    /** The server could not make a watch of the words: its reasons; [unreachable]: it didn't answer at all. */
+    data class Refused(val errors: List<String>, val unreachable: Boolean = false) : NewWatchPhase
     /** Made, off: its circuit, then the dry run, then Turn on. */
     data class Made(val watch: Watch) : NewWatchPhase
 }
@@ -254,7 +254,8 @@ class WatchingController(private val ctx: ControllerContext) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: WatchInvalid) {
-                ctx.messages.post("Dana couldn't change it: ${e.errors.firstOrNull().orEmpty()}")
+                val why = io.github.ronganam.dana.data.watches.userFacingErrors(e.errors).firstOrNull()
+                ctx.messages.post(if (why != null) "Dana couldn't change it. $why" else "Dana couldn't change it. Try saying it another way.")
                 false
             } catch (e: Exception) {
                 ctx.messages.post("Couldn't change it: ${ctx.texts.reason(e)}")
@@ -330,7 +331,7 @@ class WatchingController(private val ctx: ControllerContext) {
             } catch (e: WatchInvalid) {
                 NewWatchPhase.Refused(e.errors)
             } catch (e: Exception) {
-                NewWatchPhase.Refused(listOf(ctx.texts.reason(e)))
+                NewWatchPhase.Refused(emptyList(), unreachable = true)
             }
             _newWatch.update { it?.copy(phase = phase) }
             if (phase is NewWatchPhase.Made) {

@@ -145,7 +145,16 @@ fun WatchDetailPage(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = Space.screen)
             ) {
-                CircuitCard(watch, trace, run, Modifier.padding(top = 12.dp))
+                // What you asked for, in your words (the circuit below is what Dana made of it).
+                if (watch.request.isNotBlank()) Text(
+                    io.github.ronganam.dana.ui.components.quoted(watch.request),
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        textDirection = TextDirection.Content, textAlign = io.github.ronganam.dana.ui.components.contentEdge(watch.request)
+                    ),
+                    color = c.ink,
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp, start = 4.dp, end = 4.dp)
+                )
+                CircuitCard(watch, trace, run, Modifier.padding(top = 16.dp))
                 if (run != null) {
                     GroupedSection(Modifier.padding(top = 12.dp)) {
                         item(color = if (run.waiting) c.warmSurface else null) {
