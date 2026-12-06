@@ -186,7 +186,7 @@ internal fun CallDetailPane(
         }
 
         item(key = "transcript_head") {
-            SectionHead(if (turns.isEmpty()) "Transcript" else "Transcript · ${turns.size} turns")
+            SectionHead(if (turns.isEmpty()) "Transcript" else "Transcript · ${turns.size} ${if (turns.size == 1) "turn" else "turns"}")
             if (call.transcript == null) PendingNote("No transcript yet.")
         }
         items(turns.size, key = { "turn_$it" }) { i ->

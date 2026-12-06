@@ -50,7 +50,7 @@ class CircuitColumns(
 
 /**
  * The column names over a list of [CircuitRow]s ("When · Rule · AI check ·
- * Then", and the trailing "Last fired"), at the same x as the nodes.
+ * Then", and an optional trailing name), at the same x as the nodes.
  * [startInset] / [endInset]: from the header's edges to a row's content
  * (screen margin + the group's padding).
  */
@@ -59,7 +59,7 @@ fun CircuitColumnHeader(
     modifier: Modifier = Modifier,
     columns: CircuitColumns = CircuitColumns.Default,
     labels: List<String> = listOf("When", "Rule", "AI check", "Then"),
-    trailing: String? = "Last fired",
+    trailing: String? = null,
     startInset: Dp = 32.dp,
     endInset: Dp = 32.dp
 ) {
@@ -131,7 +131,12 @@ fun CircuitRow(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 title,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = if (dimmed) FontWeight.Normal else FontWeight.Medium),
+                // A Hebrew name reads right to left on its own side; the time and the circuit stay put.
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = if (dimmed) FontWeight.Normal else FontWeight.Medium,
+                    textDirection = androidx.compose.ui.text.style.TextDirection.Content,
+                    textAlign = io.github.ronganam.dana.ui.components.contentEdge(title)
+                ),
                 color = if (dimmed) c.mute else c.ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

@@ -1,7 +1,6 @@
 package io.github.ronganam.dana.ui.screens.calls
 
 import androidx.compose.material.icons.filled.Phone
-import io.github.ronganam.dana.ui.components.ScreenTopBar
 import io.github.ronganam.dana.ui.theme.Danger
 import io.github.ronganam.dana.ui.theme.Success
 import io.github.ronganam.dana.ui.theme.Warning

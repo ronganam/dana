@@ -162,7 +162,7 @@ private fun CallRow(call: PhoneCall, selected: Boolean, playing: Boolean, onClic
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = call.contactName,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -212,22 +212,10 @@ private fun CallRow(call: PhoneCall, selected: Boolean, playing: Boolean, onClic
     }
 }
 
-/** Hairline-bordered serif initial — deliberately not a coloured circle avatar. */
+/** The caller's initials on their hue (the same name, the same hue everywhere: People, the caller card). */
 @Composable
 internal fun Monogram(name: String, size: androidx.compose.ui.unit.Dp = 40.dp) {
-    Box(
-        modifier = Modifier
-            .size(size)
-            .clip(RoundedCornerShape(10.dp))
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(10.dp)),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = monogram(name),
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-    }
+    io.github.ronganam.dana.ui.components.HueInitials(name, size = size)
 }
 
 /** Serif statement instead of an icon-in-a-circle. */

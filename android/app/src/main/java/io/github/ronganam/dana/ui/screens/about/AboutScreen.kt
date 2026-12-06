@@ -14,6 +14,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import io.github.ronganam.dana.ui.components.circuit.PageHeader
+import io.github.ronganam.dana.ui.components.circuit.SectionHeader
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -46,12 +49,12 @@ import io.github.ronganam.dana.ui.viewmodels.MainViewModel
 /**
  * About you: what Dana keeps about the owner, one editable line per fact
  * (saved when the line is left or Done is pressed, × forgets it with Undo),
- * how Dana acts, the phrases she runs without the model, the self-check and,
- * last, the way to Settings. One scrolling page; unfolded it keeps a reading
- * width.
+ * how Dana acts, the phrases she runs without the model and the self-check.
+ * One scrolling page under its PageHeader; unfolded it keeps a reading width.
+ * (Settings is its own row of More.)
  */
 @Composable
-fun AboutScreen(viewModel: MainViewModel, onBack: (() -> Unit)?, onOpenSettings: () -> Unit) {
+fun AboutScreen(viewModel: MainViewModel, onBack: (() -> Unit)?) {
     val about = viewModel.aboutController
     val page by about.page.collectAsState()
     val phrases by about.phrases.collectAsState()
@@ -60,26 +63,18 @@ fun AboutScreen(viewModel: MainViewModel, onBack: (() -> Unit)?, onOpenSettings:
     val failed by about.failed.collectAsState()
     LaunchedEffect(Unit) { about.refresh() }
 
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        PageHeader("About you", onBack, supporting = "What Dana keeps about you. Edit any line.")
         Column(
             Modifier
                 .widthIn(max = 680.dp)
                 .fillMaxWidth()
+                .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .imePadding()
                 .padding(horizontal = 18.dp)
-                .padding(top = if (onBack != null) 0.dp else 20.dp, bottom = 32.dp)
+                .padding(bottom = 32.dp)
         ) {
-            if (onBack != null) {
-                Text(
-                    "← More",
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.clickable(onClick = onBack).padding(vertical = 12.dp)
-                )
-            }
-            MetaLabel("Dana keeps this · edit any line")
-            Text("About you", style = MaterialTheme.typography.displayMedium, modifier = Modifier.padding(top = 2.dp, bottom = 4.dp))
 
             val p = page
             if (p == null) {
@@ -116,27 +111,14 @@ fun AboutScreen(viewModel: MainViewModel, onBack: (() -> Unit)?, onOpenSettings:
             Section("Self-check")
             if (checks.isEmpty()) Note(if (loading) "Checking…" else "No checks from the server.")
             checks.forEach { c -> key(c.key) { CheckLine(c, onIgnore = { about.ignore(c) }) } }
-
-            Rule(Modifier.padding(top = 22.dp))
-            Row(
-                Modifier.fillMaxWidth().clickable(onClick = onOpenSettings).padding(vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("Settings", style = MaterialTheme.typography.titleMedium)
-                    MetaLabel("server, permissions, updates", modifier = Modifier.padding(top = 2.dp))
-                }
-                MetaLabel("→", color = MaterialTheme.colorScheme.primary)
-            }
-            Rule()
         }
     }
 }
 
 @Composable
 private fun Section(label: String) {
-    Column(Modifier.padding(top = 22.dp)) {
-        MetaLabel(label, modifier = Modifier.padding(bottom = 6.dp))
+    Column(Modifier.padding(top = 24.dp)) {
+        SectionHeader(label)
         Rule()
     }
 }
@@ -165,6 +147,9 @@ private fun Caption(text: String, modifier: Modifier = Modifier) {
 }
 
 /** A fact, editable in place: saved when the line is left or on Done; × forgets it. */
+/** Source kinds Dana learned on its own (their caption says where from). */
+private val LEARNED = setOf("chat", "call", "imported")
+
 @Composable
 private fun FactLine(fact: AboutFact, onSave: (String) -> Unit, onForget: () -> Unit) {
     var text by rememberSaveable(fact.id, fact.text) { mutableStateOf(fact.text) }
@@ -187,9 +172,11 @@ private fun FactLine(fact: AboutFact, onSave: (String) -> Unit, onForget: () -> 
                         focused = f.isFocused
                     }
                 )
-                Caption(if (focused) "editing · Done saves" else fact.sourceLine, Modifier.padding(top = 3.dp))
+                // Where it came from, only when Dana learned it (a call, a chat, an import): what you added needs no caption.
+                val caption = if (focused) "Editing · Done saves" else fact.sourceLine.takeIf { fact.sourceKind in LEARNED }
+                if (!caption.isNullOrBlank()) Caption(caption, Modifier.padding(top = 3.dp))
             }
-            Box(Modifier.size(44.dp).clickable(onClick = onForget), contentAlignment = Alignment.Center) {
+            IconButton(onClick = onForget, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Filled.Close, contentDescription = "Forget this", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
             }
         }
@@ -220,8 +207,7 @@ private fun AddLine(onAdd: (String) -> Unit) {
                 Box(
                     Modifier
                         .heightIn(min = 44.dp)
-                        .background(MaterialTheme.colorScheme.background, shape)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh, shape)
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     contentAlignment = Alignment.CenterStart
                 ) {
@@ -231,7 +217,7 @@ private fun AddLine(onAdd: (String) -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                     )
                     // Full width, so a Hebrew line starts at the right.
-                    Box(Modifier.fillMaxWidth()) { inner() }
+                    Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { inner() }
                 }
             }
         )
@@ -246,13 +232,13 @@ private fun PhraseLine(p: LearnedPhrase, onRemove: () -> Unit) {
             Column(Modifier.weight(1f).padding(top = 2.dp)) {
                 Text("“${p.phrase}”", style = MaterialTheme.typography.bodyLarge.byScript(p.phrase))
                 val used = when (p.timesUsed) {
-                    0 -> "not used yet"
-                    1 -> "used once"
-                    else -> "used ${p.timesUsed} times"
+                    0 -> "Not used yet"
+                    1 -> "Used once"
+                    else -> "Used ${p.timesUsed} times"
                 }
                 Caption(listOf(p.does, used).filter { it.isNotBlank() }.joinToString(" · "), Modifier.padding(top = 3.dp))
             }
-            Box(Modifier.size(44.dp).clickable(onClick = onRemove), contentAlignment = Alignment.Center) {
+            IconButton(onClick = onRemove, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Filled.Close, contentDescription = "Send this phrase through Dana again", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
             }
         }

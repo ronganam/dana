@@ -28,23 +28,23 @@ enum class StepState { Done, Current, Next, Failed }
 @Immutable
 data class Step(val label: String, val state: StepState)
 
-private fun stepPaint(state: StepState, c: CircuitColors, surface: Color): NodePaint = when (state) {
+private fun stepPaint(state: StepState, c: CircuitColors, surface: Color, error: Color): NodePaint = when (state) {
     StepState.Done -> NodePaint(c.accent, c.accent, c.onAccentFilled)
     StepState.Current -> NodePaint(c.accent, surface, c.accent, spinner = c.accent)
     StepState.Next -> NodePaint(c.node, surface, c.inkSoft)
-    StepState.Failed -> NodePaint(c.warm, c.warm, c.onWarm)
+    StepState.Failed -> NodePaint(error, error, surface)
 }
 
-private fun stepSegment(a: StepState, b: StepState, c: CircuitColors): SegmentPaint = when {
+private fun stepSegment(a: StepState, b: StepState, c: CircuitColors, error: Color): SegmentPaint = when {
     a == StepState.Done && (b == StepState.Done || b == StepState.Current) -> SegmentPaint(c.accent, dashed = false)
-    b == StepState.Failed -> SegmentPaint(c.warm, dashed = false)
+    b == StepState.Failed -> SegmentPaint(error, dashed = false)
     else -> SegmentPaint(c.wireRaised, dashed = true)
 }
 
 /**
  * A run's steps on a line: done steps filled, the current one hollow with a
  * spinner and a pulse travelling into it, what's next hollow on a dashed
- * line; the current step's label in ink. Labels under the nodes, each step
+ * line, a failed one in the error colour; the current step's label in ink. Labels under the nodes, each step
  * in an equal share of the width. Motion stops under reduced motion.
  */
 @Composable
@@ -56,8 +56,10 @@ fun StepLine(
     surface: Color = nodeSurface()
 ) {
     val c = circuitColors
-    val paints = steps.map { stepPaint(it.state, c, surface) }
-    val segs = (0 until (steps.size - 1).coerceAtLeast(0)).map { stepSegment(steps[it].state, steps[it + 1].state, c) }
+    // A failed step is in the error colour (rose), never warm: warm means "needs you".
+    val error = MaterialTheme.colorScheme.error
+    val paints = steps.map { stepPaint(it.state, c, surface, error) }
+    val segs = (0 until (steps.size - 1).coerceAtLeast(0)).map { stepSegment(steps[it].state, steps[it + 1].state, c, error) }
     val current = steps.indexOfFirst { it.state == StepState.Current }
     val spin = rememberSpin(current >= 0)
     val pulse = rememberPulse(current > 0, millis = 1800)

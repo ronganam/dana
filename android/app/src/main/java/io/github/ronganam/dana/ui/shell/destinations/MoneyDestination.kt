@@ -20,7 +20,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.ronganam.dana.data.money.MoneyText
-import io.github.ronganam.dana.ui.components.MetaLabel
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import io.github.ronganam.dana.ui.components.circuit.HeaderAction
+import io.github.ronganam.dana.ui.components.circuit.LocalPageBack
+import io.github.ronganam.dana.ui.components.circuit.PageHeader
 import io.github.ronganam.dana.ui.components.Rule
 import io.github.ronganam.dana.ui.screens.money.*
 import io.github.ronganam.dana.ui.shell.Destination
@@ -99,9 +104,7 @@ private fun MoneyCover(money: MoneyController) {
     val view by money.view.collectAsState()
     val sources by money.sources.collectAsState()
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 4.dp)) {
-            MoneyHeader(money, compact = true)
-        }
+        MoneyHeader(money)
         MoneyBanners(money, Modifier.padding(horizontal = 18.dp))
         ViewStrip(money.availableViews(sources), view) { money.select(it) }
         Rule()
@@ -116,8 +119,8 @@ private fun MoneySide(money: MoneyController) {
     val sources by money.sources.collectAsState()
     val accent = MaterialTheme.colorScheme.primary
     val canvas = MaterialTheme.colorScheme.background
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp)) {
-        Column(Modifier.padding(horizontal = 18.dp)) { MoneyHeader(money, compact = false) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
+        MoneyHeader(money)
         MoneyBanners(money, Modifier.padding(horizontal = 18.dp, vertical = 6.dp))
         Rule(Modifier.padding(top = 8.dp))
         money.availableViews(sources).forEach { v ->
@@ -141,9 +144,9 @@ private fun MoneySide(money: MoneyController) {
     }
 }
 
-/** Kicker, title, the month switcher (monthly views) and "Synced 2 h ago". */
+/** The page header (back to More, "Money", "Synced 2 h ago" under it), then the month switcher on monthly views. */
 @Composable
-private fun MoneyHeader(money: MoneyController, compact: Boolean) {
+private fun MoneyHeader(money: MoneyController) {
     val view by money.view.collectAsState()
     val month by money.month.collectAsState()
     val sources by money.sources.collectAsState()
@@ -154,42 +157,25 @@ private fun MoneyHeader(money: MoneyController, compact: Boolean) {
         syncing -> "Syncing…"
         else -> "Synced " + MoneyText.ago(lastOk)
     }
-    if (compact) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Money", style = MaterialTheme.typography.displaySmall, modifier = Modifier.weight(1f))
-            if (view.monthly) MonthSwitcher(month, onShift = { money.shiftMonth(it) })
-        }
-        synced?.let { MetaLabel(it, Modifier.padding(bottom = 6.dp)) }
-    } else {
-        MetaLabel(synced ?: "Spending · accounts · savings")
-        Text("Money", style = MaterialTheme.typography.displayMedium, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
-        if (view.monthly) MonthSwitcher(month, onShift = { money.shiftMonth(it) })
-    }
+    PageHeader("Money", onBack = LocalPageBack.current, supporting = synced)
+    if (view.monthly) MonthSwitcher(month, onShift = { money.shiftMonth(it) }, modifier = Modifier.padding(start = 8.dp, bottom = 4.dp))
 }
 
-/** "‹ November ›": the next month only up to the current one. */
+/** "‹ November ›" as two labelled 48dp arrows around the month: the next month only up to the current one. */
 @Composable
-private fun MonthSwitcher(month: String, onShift: (Int) -> Unit) {
+private fun MonthSwitcher(month: String, onShift: (Int) -> Unit, modifier: Modifier = Modifier) {
     val current = MoneyText.thisMonth()
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            "‹", style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.clickable { onShift(-1) }.padding(horizontal = 10.dp, vertical = 4.dp)
-        )
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        HeaderAction(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous month", onClick = { onShift(-1) })
         Text(
             MoneyText.monthLabel(month, short = true),
             style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
         )
-        val canNext = month < current
-        Text(
-            "›", style = MaterialTheme.typography.titleLarge,
-            color = if (canNext) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant,
-            modifier = Modifier.clickable(enabled = canNext) { onShift(1) }.padding(horizontal = 10.dp, vertical = 4.dp)
-        )
+        HeaderAction(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next month", onClick = { onShift(1) }, enabled = month < current)
     }
 }
 
-/** The views as a sideways-scrolling row of mono labels (the cover screen). */
+/** The views as a sideways-scrolling row of tabs in sentence case, as in the unfolded side pane (the cover screen). */
 @Composable
 private fun ViewStrip(views: List<MoneyView>, current: MoneyView, onPick: (MoneyView) -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
@@ -197,8 +183,8 @@ private fun ViewStrip(views: List<MoneyView>, current: MoneyView, onPick: (Money
         views.forEach { v ->
             val on = v == current
             Text(
-                v.label.uppercase(),
-                style = MaterialTheme.typography.labelMedium,
+                v.label,
+                style = MaterialTheme.typography.labelLarge,
                 color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                 maxLines = 1,
                 modifier = Modifier

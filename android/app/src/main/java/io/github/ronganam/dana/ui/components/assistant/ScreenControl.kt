@@ -62,7 +62,7 @@ internal fun ScreenChip(state: ScreenShare<ScreenShot>, onTap: () -> Unit, modif
     val usable = availability == Availability.READY || availability == Availability.PENDING
     val on = state.on && usable
     val accent = MaterialTheme.colorScheme.primary
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(16.dp)
     val label = when (availability) {
         Availability.OFF_IN_SETTINGS -> "Screen off"
         Availability.BLOCKED -> "No screen"
@@ -80,11 +80,11 @@ internal fun ScreenChip(state: ScreenShare<ScreenShot>, onTap: () -> Unit, modif
     }
     Row(
         modifier = modifier
-            .heightIn(min = 44.dp)
+            .heightIn(min = 48.dp)
             .clip(shape)
-            .then(if (on) Modifier.background(accent) else Modifier)
-            .border(1.dp, if (on) accent else MaterialTheme.colorScheme.outline.copy(alpha = if (usable) 0.55f else 0.3f), shape)
-            .clickable(onClick = onTap)
+            // Tonal when off, filled accent with a check when on: never ambiguous, never an outline.
+            .background(if (on) accent else MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clickable(role = androidx.compose.ui.semantics.Role.Switch, onClick = onTap)
             .semantics { contentDescription = description }
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -201,7 +201,7 @@ private fun IncludedLine(
                 }
             }
         }
-        IconButton(onClick = onRemove, modifier = Modifier.size(44.dp)) {
+        IconButton(onClick = onRemove, modifier = Modifier.size(48.dp)) {
             Icon(
                 Icons.Default.Close,
                 contentDescription = "Leave the screen out",

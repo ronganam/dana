@@ -1,6 +1,7 @@
 package io.github.ronganam.dana.shell
 
 import io.github.ronganam.dana.ui.viewmodels.MoreItem
+import io.github.ronganam.dana.ui.viewmodels.SettingsPage
 import io.github.ronganam.dana.ui.viewmodels.Place
 import io.github.ronganam.dana.ui.viewmodels.ScreenContext
 import io.github.ronganam.dana.ui.viewmodels.ScreenRef
@@ -94,14 +95,31 @@ class ScreenContextTest {
     }
 
     @Test
-    fun backFromSettingsGoesToAboutYou() {
+    fun backFromSettingsPopsItsPageThenGoesToMore() {
         val shell = ShellController()
         shell.openRoute("settings")
         assertEquals(MoreItem.SETTINGS, shell.more.value)
+        shell.openSettingsPage(SettingsPage.APP_RULES)
+        shell.openSettingsPage(SettingsPage.APP_RULE, app = "com.example.chat")
         shell.clearPick()
-        assertEquals(MoreItem.ABOUT, shell.more.value)
+        assertEquals(SettingsPage.APP_RULES, shell.settingsPage)
+        assertNull(shell.settingsApp)
+        shell.clearPick()
+        assertNull(shell.settingsPage)
+        assertEquals(MoreItem.SETTINGS, shell.more.value)
         shell.clearPick()
         assertNull(shell.more.value)
+        // Signals and What Dana did, opened from Settings, return there.
+        shell.selectMore(MoreItem.SETTINGS)
+        shell.selectMore(MoreItem.SIGNALS)
+        shell.clearPick()
+        assertEquals(MoreItem.SETTINGS, shell.more.value)
+        shell.openActionsFromSettings()
+        shell.clearPick()
+        assertEquals(MoreItem.SETTINGS, shell.more.value)
+        shell.selectMore(MoreItem.MEMORY)
+        shell.clearPick()
+        assertEquals(MoreItem.ABOUT, shell.more.value)
     }
 
     @Test

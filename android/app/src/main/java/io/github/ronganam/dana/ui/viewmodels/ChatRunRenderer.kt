@@ -100,7 +100,7 @@ internal class ChatRunRenderer(
             "tool_call" -> {
                 val name = event.name
                 transcript.upsertToolCall(event.id, name) { it.copy(toolName = name, isPreparing = true) }
-                status.value = texts.get(R.string.chat_preparing_tool, name)
+                status.value = io.github.ronganam.dana.data.chat.toolStepWords(name, io.github.ronganam.dana.data.chat.ToolStep.State.Running)
             }
 
             "tool_start" -> {
@@ -108,7 +108,7 @@ internal class ChatRunRenderer(
                 transcript.upsertToolCall(event.id, name) {
                     it.copy(toolName = name, parameters = event.args.pretty(), isPreparing = false, isRunning = true)
                 }
-                status.value = texts.get(R.string.chat_running_tool, name)
+                status.value = io.github.ronganam.dana.data.chat.toolStepWords(name, io.github.ronganam.dana.data.chat.ToolStep.State.Running)
             }
 
             "tool_end" -> {

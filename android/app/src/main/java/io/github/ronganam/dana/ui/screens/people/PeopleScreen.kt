@@ -49,7 +49,7 @@ import io.github.ronganam.dana.ui.adaptive.WindowTier
 import io.github.ronganam.dana.ui.adaptive.sidePaneWidth
 import io.github.ronganam.dana.ui.adaptive.windowTier
 import io.github.ronganam.dana.ui.components.MetaLabel
-import io.github.ronganam.dana.ui.components.ScreenTopBar
+import io.github.ronganam.dana.ui.components.circuit.PageHeader
 import io.github.ronganam.dana.ui.screens.common.QuietEmptyState
 import io.github.ronganam.dana.ui.theme.Space
 import io.github.ronganam.dana.ui.theme.Warning
@@ -125,17 +125,11 @@ fun PeopleScreen(viewModel: MainViewModel, onBack: (() -> Unit)? = null) {
             BackHandler { c.select(null) }
             page(true)
         } else Column(Modifier.fillMaxSize()) {
-            ScreenTopBar(
-                title = "People", kicker = kicker,
-                navigationIcon = onBack?.let { back -> { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } } },
-            )
+            PageHeader("People", onBack = onBack, supporting = kicker)
             list()
         }
     } else Column(Modifier.fillMaxSize()) {
-        ScreenTopBar(
-            title = "People", kicker = kicker,
-            navigationIcon = onBack?.let { back -> { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } } },
-        )
+        PageHeader("People", onBack = onBack, supporting = kicker)
         PaneRow(Modifier.weight(1f)) {
             Pane(width = sidePaneWidth(), tinted = true) { list() }
             Pane(divider = false) {
@@ -306,7 +300,7 @@ private fun PersonRow(
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                        Text(p.name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface,
+                        Text(p.name, style = MaterialTheme.typography.titleMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content), color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         if (p.pinned) {
                             Spacer(Modifier.width(5.dp))
@@ -323,8 +317,8 @@ private fun PersonRow(
                 }
                 val line = p.brief?.points?.firstOrNull()
                 if (!line.isNullOrBlank()) {
-                    Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                    Text(line, style = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().padding(top = 2.dp))
                 }
                 val tags = if (showTags) p.attentionTags() else emptyList()
                 if (tags.isNotEmpty()) {
@@ -350,7 +344,7 @@ private fun PersonRow(
 @Composable
 fun Tag(text: String, color: Color) {
     Text(
-        text.uppercase(), style = MaterialTheme.typography.labelSmall, color = hues.text(color), maxLines = 1,
-        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(hues.tint(color)).padding(horizontal = 6.dp, vertical = 2.dp)
+        text.replaceFirstChar { it.uppercaseChar() }, style = MaterialTheme.typography.labelMedium, color = hues.text(color), maxLines = 1,
+        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(hues.tint(color)).padding(horizontal = 8.dp, vertical = 2.dp)
     )
 }

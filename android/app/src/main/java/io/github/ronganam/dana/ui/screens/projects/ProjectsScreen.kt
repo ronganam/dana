@@ -15,7 +15,7 @@ import io.github.ronganam.dana.data.projects.ProjectsCore
 import io.github.ronganam.dana.ui.adaptive.sidePaneWidth
 import io.github.ronganam.dana.ui.components.InkButton
 import io.github.ronganam.dana.ui.components.InkEmphasis
-import io.github.ronganam.dana.ui.components.MetaLabel
+import io.github.ronganam.dana.ui.components.circuit.PageHeader
 import io.github.ronganam.dana.ui.shell.edgeRule
 import io.github.ronganam.dana.ui.viewmodels.MainViewModel
 import io.github.ronganam.dana.ui.viewmodels.ProjectsController
@@ -23,7 +23,7 @@ import io.github.ronganam.dana.ui.viewmodels.ProjectsController
 /**
  * What is open in Projects: the project page or a section page, with the open
  * entry beside it when the stage is ≥ 760dp wide, else over it. [cover] = the
- * cover screen (one level at a time, a back link on top; the shell's Back pops).
+ * cover screen (one level at a time, a back arrow in each level's header; the shell's Back pops too).
  */
 @Composable
 fun ProjectsStage(viewModel: MainViewModel, cover: Boolean) {
@@ -37,11 +37,11 @@ fun ProjectsStage(viewModel: MainViewModel, cover: Boolean) {
     val its = items?.takeIf { it.project.id == projectId }
     when {
         projectId == null -> NothingOpen(c, list?.isEmpty() == true)
-        its == null -> Column(Modifier.padding(24.dp)) {
-            if (cover) BackLink("Projects") { c.leaveProject() }
-            Text(error ?: "Loading…", style = if (error != null) MaterialTheme.typography.bodyMedium else quietText(20),
+        its == null -> Column {
+            PageHeader(list?.firstOrNull { it.id == projectId }?.title ?: "Project", onBack = if (cover) ({ c.leaveProject() }) else null)
+            Text(error ?: "Loading…", modifier = Modifier.padding(horizontal = 16.dp), style = if (error != null) MaterialTheme.typography.bodyMedium else quietText(20),
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (error != null) InkButton("Try again", modifier = Modifier.padding(top = 10.dp)) { c.refresh() }
+            if (error != null) InkButton("Try again", modifier = Modifier.padding(start = 16.dp, top = 10.dp)) { c.refresh() }
         }
         else -> ProjectScope(ProjectsCore.langOf(its.project, its.sections)) {
             BackHandler(enabled = !cover && entryId != null) { c.closeEntry() }
@@ -61,7 +61,7 @@ fun ProjectsStage(viewModel: MainViewModel, cover: Boolean) {
                         Box(
                             Modifier.width(paneW).fillMaxHeight()
                                 .background(MaterialTheme.colorScheme.surfaceContainerLow).edgeRule(start = true)
-                        ) { EntryPane(c, its, e, viewModel.serverConfig.url, viewModel.serverConfig.token) }
+                        ) { EntryPane(c, its, e, viewModel.serverConfig.url, viewModel.serverConfig.token, overPage = false) }
                     }
                     else -> EntryPane(c, its, e, viewModel.serverConfig.url, viewModel.serverConfig.token)
                 }
@@ -73,10 +73,9 @@ fun ProjectsStage(viewModel: MainViewModel, cover: Boolean) {
 @Composable
 private fun NothingOpen(c: ProjectsController, empty: Boolean) {
     Column(Modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 40.dp)) {
-        MetaLabel("Projects")
         Text(
             if (empty) "Keep a project in one place." else "Pick a project.",
-            style = quietText(28), modifier = Modifier.padding(top = 6.dp)
+            style = MaterialTheme.typography.headlineSmall
         )
         Text(
             "A wedding, a trip, a flat hunt: decisions with their options side by side, notes, links and the files people send.",

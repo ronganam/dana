@@ -142,7 +142,7 @@ private fun LoginBlock(money: MoneyController, s: MoneySource, form: LoginForm?,
             s.nextSyncAt?.takeIf { s.state != "syncing" && s.state != "needs_attention" }?.let { "next ${MoneyLedger.whenText(it, now)} (${MoneyLedger.until(it, now)})" }
         ).joinToString(" · ")
         // Wraps (MetaLabel is one line) so "next … (in 7 h)" is never cut in a narrow column.
-        Text(times.uppercase(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+        Text(times, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
         Rule(Modifier.padding(vertical = 10.dp))
         if (s.accounts.isEmpty()) Muted("No accounts yet — they appear after the first sync.")
         s.accounts.forEach { a -> AccountLine(s, a, now) }

@@ -1,5 +1,26 @@
 package io.github.ronganam.dana.ui.screens.notifications
 
+import io.github.ronganam.dana.ui.components.circuit.GroupedSection
+import io.github.ronganam.dana.ui.components.circuit.GroupRow
+import io.github.ronganam.dana.ui.components.circuit.SectionHeader
+import io.github.ronganam.dana.ui.components.circuit.PageHeader
+import io.github.ronganam.dana.ui.components.circuit.groupItemShape
+import io.github.ronganam.dana.ui.components.ContentTitle
+import io.github.ronganam.dana.ui.components.contentEdge
+import io.github.ronganam.dana.ui.components.isolate
+import io.github.ronganam.dana.ui.theme.circuitColors
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.withStyle
 import io.github.ronganam.dana.ui.components.circuit.PlaceHeader
 import androidx.compose.foundation.lazy.itemsIndexed
 import io.github.ronganam.dana.ui.components.RollingText
@@ -104,10 +125,10 @@ class NotificationsActions(
 )
 
 /**
- * The Inbox, the list: counts, "Inbox", the noise box (Clear the
- * noise · M, or the calm line when there is none), "Dana noticed" for the
- * first rule suggestion, the apps (name, count, needs you, summary, Clear) and
- * the quiet apps folded at the end.
+ * The Inbox, the list: counts, "Inbox", the noise (Clear the noise · M, or
+ * the calm line when there is none), "Dana noticed" for the first rule
+ * suggestion, the apps (name, what waits in words, summary, Clear) as one
+ * tonal group, and the quiet apps folded at the end.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -148,18 +169,22 @@ fun NotificationsListPane(
                     supporting = if (counts != null) "${counts.total} on your phone · ${counts.noise} noise" else "Your phone's notifications",
                     trailing = headerAsk
                 )
-                Column(Modifier.padding(horizontal = GUTTER)) {
+                Column(Modifier.padding(horizontal = GUTTER), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Spacer(Modifier.height(4.dp))
                     if (!accessGranted) AccessBox(actions.allowAccess)
-                    if (overview != null) NoiseBox(overview, wide, actions.clearNoise)
+                    if (overview != null) NoiseBox(overview, actions.clearNoise)
                     overview?.let { o -> OverviewMath.offers(o).firstOrNull() }?.let { s -> NoticedBox(s, actions.answer) }
+                    if (loops != null && actions.openLoops != null) GroupedSection {
+                        item {
+                            LinkRow(
+                                "Open loops",
+                                "${loops.waitingOnMe} waiting on you · ${loops.waitingOnThem} on others",
+                                warm = loops.waitingOnMe > 0,
+                                onClick = actions.openLoops
+                            )
+                        }
+                    }
                 }
-                if (loops != null && actions.openLoops != null) LinkRow(
-                    "Open loops",
-                    "${loops.waitingOnMe} waiting on you · ${loops.waitingOnThem} on others",
-                    warm = loops.waitingOnMe > 0,
-                    selected = false,
-                    onClick = actions.openLoops
-                )
             }
             when {
                 overview == null && failed -> item(key = "unreachable") {
@@ -171,39 +196,42 @@ fun NotificationsListPane(
                 }
                 else -> {
                     item(key = "apps_head") {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = GUTTER).padding(top = 22.dp, bottom = 8.dp)) {
-                            MetaLabel("By app", modifier = Modifier.weight(1f))
-                            RollingText(overview.apps.size.toString(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Rule(Modifier.padding(horizontal = GUTTER))
+                        SectionHeader("By app", Modifier.padding(horizontal = GUTTER).padding(top = 24.dp), meta = overview.apps.size.toString())
                     }
                     if (overview.apps.isEmpty()) item(key = "clear") {
                         Calm("All clear.", "Nothing is waiting on your phone.", Modifier.padding(horizontal = GUTTER))
                     }
                     itemsIndexed(overview.apps, key = { _, a -> "a_" + a.packageName }) { i, a ->
-                        AppRow(a, selected = wide && selected == a.packageName, onOpen = { actions.openApp(a) }, onClear = { actions.clearApp(a) },
-                            modifier = Modifier.arrive("notifications", i))
+                        GroupTile(i, overview.apps.size, selected = wide && selected == a.packageName, modifier = Modifier.arrive("notifications", i)) {
+                            AppRow(a, onOpen = { actions.openApp(a) }, onClear = { actions.clearApp(a) })
+                        }
                     }
                     if (overview.quietApps.isNotEmpty()) {
+                        val rows = if (quietOpen) overview.quietApps.size + 1 else 1
                         item(key = "quiet_fold") {
-                            Row(
-                                Modifier.fillMaxWidth().clickable(onClick = actions.toggleQuietApps).padding(horizontal = GUTTER, vertical = 13.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("Quiet apps · ${overview.quietApps.size}", style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                                MetaLabel(if (quietOpen) "hide" else "show")
+                            Spacer(Modifier.height(12.dp))
+                            GroupTile(0, rows, selected = false) {
+                                GroupRow(
+                                    "Quiet apps",
+                                    subtitle = "${overview.quietApps.size} kept quiet",
+                                    trailing = { Text(if (quietOpen) "Hide" else "Show", style = MaterialTheme.typography.labelLarge, color = circuitColors.accent) },
+                                    onClick = actions.toggleQuietApps
+                                )
                             }
-                            Rule(Modifier.padding(horizontal = GUTTER))
                         }
-                        if (quietOpen) items(overview.quietApps, key = { "qa_" + it.packageName }) { a ->
-                            AppRow(a, selected = wide && selected == a.packageName, onOpen = { actions.openApp(a) }, onClear = { actions.clearApp(a) })
+                        if (quietOpen) itemsIndexed(overview.quietApps, key = { _, a -> "qa_" + a.packageName }) { i, a ->
+                            GroupTile(i + 1, rows, selected = wide && selected == a.packageName) {
+                                AppRow(a, onOpen = { actions.openApp(a) }, onClear = { actions.clearApp(a) })
+                            }
                         }
                     }
                     item(key = "choices") {
                         val n = OverviewMath.choiceCount(overview)
-                        LinkRow("Your choices", if (n > 0) "$n kept quiet, alerts and offers" else "What you kept quiet and Dana's offers",
-                            warm = false, selected = wide && choicesOpen, onClick = actions.openChoices)
+                        Spacer(Modifier.height(12.dp))
+                        GroupTile(0, 1, selected = wide && choicesOpen) {
+                            LinkRow("Your choices", if (n > 0) "$n kept quiet, alerts and offers" else "What you kept quiet and Dana's offers",
+                                warm = false, onClick = actions.openChoices)
+                        }
                     }
                 }
             }
@@ -211,92 +239,128 @@ fun NotificationsListPane(
     }
 }
 
+/**
+ * One joined row of a tonal group inside a lazy list (the group's corners on
+ * its outside, 2dp between rows), on the 16dp margin; [selected] (unfolded,
+ * the app on the stage) lifts it with the accent bar at its start.
+ */
 @Composable
-private fun AccessBox(onAllow: () -> Unit) {
-    Column(
-        Modifier.padding(top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .border(1.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(14.dp)).padding(13.dp)
-    ) {
-        Text("Notification access is off, so nothing new reaches Dana.", style = MaterialTheme.typography.bodyMedium)
-        InkButton("Allow access", emphasis = InkEmphasis.PRIMARY, modifier = Modifier.padding(top = 10.dp), onClick = onAllow)
-    }
-}
-
-/** "M are noise: X, Instagram, Messages." + Clear the noise · M; or the calm line. */
-@Composable
-private fun NoiseBox(o: NotificationsOverview, wide: Boolean, onClear: () -> Unit) {
-    val noise = o.counts.noise
-    val noisiest = (o.apps + o.quietApps).filter { it.noise > 0 }.sortedByDescending { it.noise }.take(3).map { it.app }
-    // Teal (notifications) while there is noise to clear, sage once it is calm.
-    val h = hues
-    Column(
-        Modifier.padding(top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .background(if (wide) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.surfaceContainerLow)
-            .background(h.tint(if (noise > 0) h.teal else h.sage))
-            .flashOnChange(noise, h.teal.copy(alpha = 0.25f))
-            .padding(13.dp)
-    ) {
-        Text(
-            if (noise > 0) "$noise ${if (noise == 1) "is" else "are"} noise" + (if (noisiest.isNotEmpty()) ": ${noisiest.joinToString(", ")}." else ".")
-            else "No noise left. What remains is worth a look.",
-            style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content)
-        )
-        if (noise > 0) InkButton("Clear the noise · $noise", emphasis = InkEmphasis.SOLID, modifier = Modifier.padding(top = 10.dp), onClick = onClear)
-    }
-}
-
-/** A row that opens another page (Open loops, Your choices): its name, one line, ›. */
-@Composable
-private fun LinkRow(title: String, line: String, warm: Boolean, selected: Boolean, onClick: () -> Unit) {
+private fun GroupTile(index: Int, count: Int, selected: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
-    Column(
-        Modifier.fillMaxWidth()
+    Box(
+        modifier
+            .padding(horizontal = GUTTER)
+            .padding(bottom = if (index < count - 1) 2.dp else 0.dp)
+            .fillMaxWidth()
+            .clip(groupItemShape(index, count))
+            .background(if (selected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.surfaceContainerLow)
             .then(
-                if (selected) Modifier.background(MaterialTheme.colorScheme.background).drawBehind {
+                if (selected) Modifier.drawBehind {
                     drawLine(accent, Offset(1.5.dp.toPx(), 0f), Offset(1.5.dp.toPx(), size.height), 3.dp.toPx())
                 } else Modifier
             )
-            .clickable(onClick = onClick)
-    ) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = GUTTER, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp))
-                Text(line, style = MaterialTheme.typography.bodyMedium,
-                    color = if (warm) io.github.ronganam.dana.ui.theme.circuitColors.warm else MaterialTheme.colorScheme.onSurfaceVariant)
+    ) { content() }
+}
+
+/** Notification access is off: one tonal row with the one thing to do. */
+@Composable
+private fun AccessBox(onAllow: () -> Unit) {
+    val c = circuitColors
+    GroupedSection {
+        item {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                Text("Notification access is off", style = MaterialTheme.typography.titleMedium, color = c.ink)
+                Text("Nothing new reaches Dana until you allow it.", style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = Modifier.padding(top = 2.dp))
+                FilledButton("Allow access", Modifier.padding(top = 12.dp), onClick = onAllow)
             }
-            Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Rule(Modifier.padding(horizontal = GUTTER))
+    }
+}
+
+/** "M are noise: X, Instagram, Messages." with Clear the noise · M; or the calm line. */
+@Composable
+private fun NoiseBox(o: NotificationsOverview, onClear: () -> Unit) {
+    val c = circuitColors
+    val noise = o.counts.noise
+    val noisiest = (o.apps + o.quietApps).filter { it.noise > 0 }.sortedByDescending { it.noise }.take(3).map { it.app }
+    GroupedSection {
+        item {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                Text(
+                    if (noise > 0) "$noise ${if (noise == 1) "is" else "are"} noise" +
+                        (if (noisiest.isNotEmpty()) ": ${noisiest.joinToString(", ") { isolate(it) }}." else ".")
+                    else "No noise left. What remains is worth a look.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = c.ink
+                )
+                if (noise > 0) FilledButton("Clear the noise · $noise", Modifier.padding(top = 12.dp), onClick = onClear)
+            }
+        }
+    }
+}
+
+/** The Inbox's filled button (one per region). */
+@Composable
+private fun FilledButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    val c = circuitColors
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        colors = ButtonDefaults.buttonColors(containerColor = c.accentFilled, contentColor = c.onAccentFilled),
+        modifier = modifier.heightIn(min = 48.dp)
+    ) { Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1) }
+}
+
+/** A row that opens another page (Open loops, Your choices): its name, one line, a chevron. */
+@Composable
+private fun LinkRow(title: String, line: String, warm: Boolean, onClick: () -> Unit) {
+    val c = circuitColors
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 56.dp).padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = c.ink)
+            Text(line, style = MaterialTheme.typography.bodyMedium, color = if (warm) c.warm else c.inkSoft)
+        }
+        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = c.inkSoft, modifier = Modifier.size(24.dp))
     }
 }
 
 /** "Dana noticed": the server saw a pattern and offers a rule. */
 @Composable
 private fun NoticedBox(s: RuleSuggestion, onAnswer: (RuleSuggestion, Boolean) -> Unit) {
-    Column(
-        Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .border(1.dp, hues.teal.copy(alpha = 0.5f), RoundedCornerShape(14.dp)).padding(13.dp)
-    ) {
-        MetaLabel("Dana noticed", color = hues.text(hues.teal))
-        Text("${s.reason} Keep it quiet?", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
-        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            InkButton("Keep it quiet", emphasis = InkEmphasis.PRIMARY) { onAnswer(s, true) }
-            InkButton("No") { onAnswer(s, false) }
+    val c = circuitColors
+    GroupedSection {
+        item {
+            Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp)) {
+                Text("Dana noticed", style = MaterialTheme.typography.titleMedium, color = c.ink)
+                Text(
+                    "${s.reason} Keep it quiet?",
+                    style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
+                    color = c.inkSoft,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+                Row(Modifier.padding(top = 8.dp).offset(x = (-12).dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { onAnswer(s, true) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Keep it quiet", color = c.accent) }
+                    TextButton(onClick = { onAnswer(s, false) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("No", color = c.inkSoft) }
+                }
+            }
         }
     }
 }
 
 @Composable
 private fun Calm(title: String, line: String, modifier: Modifier = Modifier) {
-    Column(modifier.padding(top = 26.dp, bottom = 10.dp)) {
-        Text(title, style = MaterialTheme.typography.headlineSmall.copy(fontSize = 26.sp))
+    Column(modifier.padding(top = 20.dp, bottom = 10.dp)) {
+        Text(title, style = MaterialTheme.typography.titleLarge)
         Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
     }
 }
 
 /** The app's real launcher icon (cached by [AppIcons]), else its first two letters on a tile. */
 @Composable
-fun AppTile(pkg: String, name: String, size: Dp = 30.dp) {
+fun AppTile(pkg: String, name: String, size: Dp = 32.dp) {
     val ctx = LocalContext.current.applicationContext
     val icon by produceState<ImageBitmap?>(AppIcons.cached(pkg)?.asImageBitmap(), pkg) {
         if (value == null) value = withContext(Dispatchers.IO) { AppIcons.load(ctx, pkg) }?.asImageBitmap()
@@ -314,112 +378,144 @@ fun AppTile(pkg: String, name: String, size: Dp = 30.dp) {
     }
 }
 
+/**
+ * What an app's row says under its name, in words: "3 waiting · 1 needs you
+ * · Interrupts" (sentence case; only "needs you" warm).
+ */
+internal fun appWaitingWords(a: OverviewApp): List<Pair<String, Boolean>> = buildList {
+    add("${a.count} waiting" to false)
+    if (a.needsYou > 0) add("${a.needsYou} needs you" to true)
+    if (a.rule == "alert") add("Interrupts" to false)
+}
+
+/** One app: its tile | name, what waits in words and up to two summary points | Clear. */
 @Composable
-private fun AppRow(a: OverviewApp, selected: Boolean, onOpen: () -> Unit, onClear: () -> Unit, modifier: Modifier = Modifier) {
-    val accent = MaterialTheme.colorScheme.primary
-    Column(
-        modifier
-            .fillMaxWidth()
-            .then(
-                if (selected) Modifier.background(MaterialTheme.colorScheme.background).drawBehind {
-                    drawLine(accent, Offset(1.5.dp.toPx(), 0f), Offset(1.5.dp.toPx(), size.height), 3.dp.toPx())
-                } else Modifier
-            )
-            .clickable(onClick = onOpen)
+private fun AppRow(a: OverviewApp, onOpen: () -> Unit, onClear: () -> Unit) {
+    val c = circuitColors
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onOpen).heightIn(min = 56.dp).padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.Top
     ) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = GUTTER, vertical = 12.dp), verticalAlignment = Alignment.Top) {
-            AppTile(a.packageName, a.app)
-            Spacer(Modifier.width(11.dp))
-            Column(Modifier.weight(1f)) {
+        AppTile(a.packageName, a.app)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(a.app, style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content), color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                buildAnnotatedString {
+                    appWaitingWords(a).forEachIndexed { i, (w, warm) ->
+                        if (i > 0) append(" · ")
+                        if (warm) withStyle(SpanStyle(color = c.warm, fontWeight = FontWeight.Medium)) { append(w) } else append(w)
+                    }
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = c.inkSoft,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            a.summary.take(2).forEach { raw ->
+                val (p, flagged) = summaryPoint(raw)
                 Text(
-                    buildAnnotatedString {
-                        pushStyle(SpanStyle(fontWeight = FontWeight.SemiBold)); append(a.app); pop()
-                        pushStyle(SpanStyle(fontFamily = MaterialTheme.typography.labelMedium.fontFamily, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant))
-                        append("  ${a.count}")
-                        if (a.needsYou > 0) { pushStyle(SpanStyle(color = accent)); append(" · ${a.needsYou} NEEDS YOU"); pop() }
-                        if (a.rule == "alert") { pushStyle(SpanStyle(color = hues.text(hues.rose))); append(" · INTERRUPTS"); pop() }
-                        pop()
-                    },
-                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 14.5.sp),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    p,
+                    style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content, textAlign = contentEdge(p)),
+                    color = if (flagged) c.ink else c.inkSoft,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
                 )
-                a.summary.take(2).forEach { raw ->
-                    val (p, flagged) = summaryPoint(raw)
-                    Text(
-                        p,
-                        style = MaterialTheme.typography.bodyMedium.byScript(p),
-                        color = if (flagged) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth().padding(top = 3.dp)
-                    )
-                }
             }
-            if (a.count > 0) InkButton("Clear", emphasis = InkEmphasis.BARE, modifier = Modifier.padding(start = 6.dp), onClick = onClear)
         }
-        Rule(Modifier.padding(horizontal = GUTTER))
+        if (a.count > 0) TextButton(onClick = onClear, modifier = Modifier.heightIn(min = 48.dp)) { Text("Clear", color = c.inkSoft) }
     }
 }
 
 /**
  * One app: its summary, how it behaves (Interrupt me / Let Dana decide /
- * Keep quiet, with a sentence for the chosen one), what's waiting with Reply
- * (when it can be answered from here) / Open / In 1 h / Clear, and Clear all.
+ * Keep quiet as one single-choice list, each with its sentence), what's
+ * waiting with Reply (when it can be answered from here) / Open / In 1 h /
+ * Clear, and Clear all in the header.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AppDetail(app: OverviewApp, items: List<PhoneNotification>?, onBack: (() -> Unit)?, actions: NotificationsActions) {
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = if (onBack != null) GUTTER else 26.dp, vertical = 20.dp).widthIn(max = 720.dp)
-    ) {
-        if (onBack != null) Text(
-            "← Inbox",
-            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.clickable(onClick = onBack).padding(bottom = 10.dp, top = 2.dp)
-        )
-        Row(verticalAlignment = Alignment.Bottom) {
-            Column(Modifier.weight(1f)) {
-                MetaLabel("${app.count} waiting")
-                Text(app.app, style = MaterialTheme.typography.displayMedium, maxLines = 2, modifier = Modifier.padding(top = 2.dp))
+    val c = circuitColors
+    Column(Modifier.fillMaxSize()) {
+        PageHeader(
+            app.app,
+            onBack = onBack,
+            supporting = "${app.count} waiting",
+            modifier = Modifier.widthIn(max = 760.dp)
+        ) {
+            if (app.count > 0) TextButton(onClick = { actions.clearApp(app) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Clear all", color = c.accent) }
+        }
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = GUTTER).padding(bottom = 24.dp).widthIn(max = 720.dp)
+        ) {
+            if (app.summary.isNotEmpty() && app.summarySource == "ai") Column(Modifier.padding(top = 8.dp)) {
+                app.summary.forEach { raw ->
+                    val p = summaryPoint(raw).first
+                    Text(
+                        p,
+                        style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content, textAlign = contentEdge(p)),
+                        color = c.ink,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)
+                    )
+                }
             }
-            if (app.count > 0) InkButton("Clear all", modifier = Modifier.padding(bottom = 6.dp)) { actions.clearApp(app) }
-        }
-        if (app.summary.isNotEmpty() && app.summarySource == "ai") Column(Modifier.padding(top = 12.dp)) {
-            app.summary.forEach { raw ->
-                val p = summaryPoint(raw).first
-                Text(
-                    p,
-                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 22.sp).byScript(p),
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)
-                )
+
+            SectionHeader("From this app", Modifier.padding(top = 24.dp))
+            val rule = AppRule.of(app.rule)
+            GroupedSection {
+                AppRule.values().forEach { r ->
+                    item(key = r.word) {
+                        RuleChoice(r, selected = r == rule) { actions.setRule(app, r) }
+                    }
+                }
             }
-        }
 
-        Row(Modifier.padding(top = 20.dp, bottom = 8.dp)) { MetaLabel("From this app") }
-        val rule = AppRule.of(app.rule)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            AppRule.values().forEach { r -> InkChoice(r.label, selected = r == rule) { actions.setRule(app, r) } }
-        }
-        Text(rule.sentence, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 9.dp))
-
-        Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 8.dp)) { MetaLabel("Waiting") }
-        Rule()
-        when {
-            items == null && app.count > 0 -> Text("Loading…", style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 12.dp))
-            items.isNullOrEmpty() -> Text("Nothing waiting from this app.", style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 12.dp))
-            else -> items.forEach { n -> WaitingItem(n, app.rule == "quiet", actions) }
+            SectionHeader("Waiting", Modifier.padding(top = 24.dp), meta = if (app.count > 0) app.count.toString() else null)
+            when {
+                items == null && app.count > 0 -> Text("Loading…", style = MaterialTheme.typography.bodyMedium,
+                    color = c.inkSoft, modifier = Modifier.padding(vertical = 12.dp))
+                items.isNullOrEmpty() -> Text("Nothing waiting from this app.", style = MaterialTheme.typography.bodyMedium,
+                    color = c.inkSoft, modifier = Modifier.padding(vertical = 12.dp))
+                else -> GroupedSection {
+                    items.forEach { n -> item(key = n.id) { WaitingItem(n, app.rule == "quiet", actions) } }
+                }
+            }
         }
     }
+}
+
+/** One choice of a single-choice list: the radio, its name and its sentence; the whole row is the target. */
+@Composable
+private fun RuleChoice(rule: AppRule, selected: Boolean, onPick: () -> Unit) {
+    val c = circuitColors
+    Row(
+        Modifier.fillMaxWidth()
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onPick)
+            .heightIn(min = 56.dp)
+            .padding(start = 8.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RadioButton(selected = selected, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = c.accent), modifier = Modifier.size(48.dp))
+        Column(Modifier.weight(1f)) {
+            Text(rule.label, style = MaterialTheme.typography.titleMedium, color = c.ink)
+            Text(rule.sentence, style = MaterialTheme.typography.bodyMedium, color = c.inkSoft)
+        }
+    }
+}
+
+/** "14m ago · Needs you": when it came and how Dana filed it, in sentence case (only "Needs you" warm). */
+internal fun waitingWords(age: String, bucket: String?, quietApp: Boolean): List<Pair<String, Boolean>> = buildList {
+    if (age.isNotBlank()) add(age.replaceFirstChar { it.uppercase() } to false)
+    if (bucket == "needs_you" && !quietApp) add("Needs you" to true)
+    if (bucket == "dismiss" || quietApp) add("Noise" to false)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WaitingItem(n: PhoneNotification, quietApp: Boolean, actions: NotificationsActions) {
+    val c = circuitColors
     val replyButton = remember(n.key) { PhoneNotificationActions.replyButton(n.key) }
     val quick = remember(n.key, replyButton) { if (replyButton == null) emptyList() else PhoneNotificationActions.quickReplies(n.key) }
     val appButtons = remember(n.key) { PhoneNotificationActions.buttons(n.key) }
@@ -427,40 +523,48 @@ private fun WaitingItem(n: PhoneNotification, quietApp: Boolean, actions: Notifi
     var text by rememberSaveable(n.id) { mutableStateOf("") }
     val who = n.sender ?: n.title ?: n.appName
     val body = listOfNotNull(n.title?.takeIf { it != who && n.sender != null }, n.text).joinToString(" · ")
-    val accent = MaterialTheme.colorScheme.primary
-    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+    val edge = contentEdge(who)
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 4.dp)) {
+        // Who, then when and how it is filed on the same edge, then the words in their own direction.
+        Text(
+            who,
+            style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content, textAlign = edge),
+            color = c.ink,
+            modifier = Modifier.fillMaxWidth()
+        )
         Text(
             buildAnnotatedString {
-                pushStyle(SpanStyle(fontWeight = FontWeight.SemiBold)); append(who); pop()
-                pushStyle(SpanStyle(fontFamily = MaterialTheme.typography.labelMedium.fontFamily, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant))
-                append("  " + relativeAge(n.postedAt).uppercase())
-                if (n.bucket == "needs_you" && !quietApp) { pushStyle(SpanStyle(color = accent)); append(" · NEEDS YOU"); pop() }
-                if (n.bucket == "dismiss" || quietApp) append(" · NOISE")
-                pop()
+                waitingWords(relativeAge(n.postedAt), n.bucket, quietApp).forEachIndexed { i, (w, warm) ->
+                    if (i > 0) append(" · ")
+                    if (warm) withStyle(SpanStyle(color = c.warm, fontWeight = FontWeight.Medium)) { append(w) } else append(w)
+                }
             },
-            style = MaterialTheme.typography.bodyLarge.byScript(who),
+            style = MaterialTheme.typography.bodyMedium.copy(textAlign = edge),
+            color = c.inkSoft,
             modifier = Modifier.fillMaxWidth()
         )
         if (body.isNotBlank()) Text(
             body,
-            style = MaterialTheme.typography.bodyMedium.byScript(body),
+            style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content, textAlign = contentEdge(body)),
+            color = c.ink,
             maxLines = 6,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
         )
         n.transcript?.let { Transcript(it, Modifier.padding(top = 8.dp)) }
-        FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (replyButton != null) InkButton("Reply", emphasis = InkEmphasis.PRIMARY) { replying = !replying }
-            appButtons.forEach { t -> InkButton(t) { actions.press(n, t) } }
-            InkButton("Open") { actions.open(n) }
-            InkButton("In 1 h") { actions.snooze(n) }
-            InkButton("Clear") { actions.clearOne(n) }
+        // The item's actions: text buttons (Reply tonal when the app can be answered from here); none filled.
+        FlowRow(Modifier.padding(top = 4.dp).offset(x = (-8).dp), horizontalArrangement = Arrangement.spacedBy(0.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+            if (replyButton != null) FilledTonalButton(onClick = { replying = !replying }, modifier = Modifier.padding(start = 8.dp, end = 4.dp).heightIn(min = 40.dp)) { Text("Reply") }
+            appButtons.forEach { t -> ItemAction(t) { actions.press(n, t) } }
+            ItemAction("Open") { actions.open(n) }
+            ItemAction("In 1 h") { actions.snooze(n) }
+            ItemAction("Clear") { actions.clearOne(n) }
         }
         if (replying && replyButton != null) {
-            if (quick.isNotEmpty()) FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                quick.forEach { q -> InkButton(q) { text = q } }
+            if (quick.isNotEmpty()) FlowRow(Modifier.padding(top = 4.dp).offset(x = (-8).dp)) {
+                quick.forEach { q -> ItemAction(q) { text = q } }
             }
-            val shape = RoundedCornerShape(10.dp)
+            val shape = RoundedCornerShape(16.dp)
             fun send() {
                 if (text.isBlank()) return
                 actions.reply(n, text.trim())
@@ -470,26 +574,33 @@ private fun WaitingItem(n: PhoneNotification, quietApp: Boolean, actions: Notifi
             BasicTextField(
                 value = text,
                 onValueChange = { text = it },
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface, textDirection = TextDirection.Content),
-                cursorBrush = SolidColor(accent),
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.ink, textDirection = TextDirection.Content),
+                cursorBrush = SolidColor(c.accent),
                 maxLines = 4,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { send() }),
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 decorationBox = { inner ->
                     Box(
-                        Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.background)
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape).padding(horizontal = 11.dp, vertical = 9.dp)
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
                     ) {
-                        if (text.isEmpty()) Text("Reply to $who…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        inner()
+                        if (text.isEmpty()) Text("Reply to ${isolate(who)}…", style = MaterialTheme.typography.bodyLarge, color = c.mute)
+                        // The field fills its box, so typed Hebrew starts at the right.
+                        androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { inner() }
                     }
                 }
             )
-            InkButton("Send", emphasis = InkEmphasis.SOLID, enabled = text.isNotBlank(), modifier = Modifier.padding(top = 8.dp)) { send() }
+            FilledButton("Send", Modifier.padding(top = 8.dp, bottom = 8.dp), enabled = text.isNotBlank()) { send() }
         }
     }
-    Rule()
+}
+
+@Composable
+private fun ItemAction(text: String, onClick: () -> Unit) {
+    TextButton(onClick = onClick, modifier = Modifier.heightIn(min = 48.dp)) {
+        Text(text, style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Content), color = circuitColors.accent, maxLines = 1)
+    }
 }
 
 /** A WhatsApp voice note's words under its row: a teal start rule, "Voice note", the transcript. */
@@ -502,7 +613,7 @@ internal fun Transcript(text: String, modifier: Modifier = Modifier) {
         }.padding(start = 12.dp)
     ) {
         MetaLabel("Voice note", color = hues.text(teal))
-        Text(text, style = MaterialTheme.typography.bodyMedium.byScript(text), maxLines = 12, overflow = TextOverflow.Ellipsis,
+        Text(text, style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content, textAlign = contentEdge(text)), maxLines = 12, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth().padding(top = 2.dp))
     }
 }
@@ -516,88 +627,93 @@ internal fun Transcript(text: String, modifier: Modifier = Modifier) {
  */
 @Composable
 fun ChoicesPage(choices: NotificationChoices?, onBack: (() -> Unit)?, actions: NotificationsActions) {
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = if (onBack != null) GUTTER else 26.dp, vertical = 20.dp).widthIn(max = 720.dp)
-    ) {
-        if (onBack != null) Text(
-            "← Inbox",
-            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.clickable(onClick = onBack).padding(bottom = 10.dp, top = 2.dp)
-        )
-        MetaLabel("Inbox")
-        Text("Your choices", style = MaterialTheme.typography.displayMedium, modifier = Modifier.padding(top = 2.dp))
-        Text("What Dana keeps quiet for you, the alerts it stopped, and what it offers to quiet. Everything here can be changed back.",
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
-        if (choices == null) Text("Loading…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(vertical = 16.dp))
-        else ChoicesBody(choices, actions)
+    Column(Modifier.fillMaxSize()) {
+        PageHeader("Your choices", onBack = onBack, modifier = Modifier.widthIn(max = 760.dp))
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = GUTTER).padding(bottom = 24.dp).widthIn(max = 720.dp)
+        ) {
+            Text("What Dana keeps quiet for you, the alerts it stopped, and what it offers to quiet. Everything here can be changed back.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (choices == null) Text("Loading…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 16.dp))
+            else ChoicesBody(choices, actions)
+        }
     }
 }
 
 @Composable
 private fun ChoicesBody(choices: NotificationChoices, actions: NotificationsActions) {
     Column {
-        ChoiceSection("Dana offers", choices.offers.size)
+        SectionHeader("Dana offers", Modifier.padding(top = 24.dp), meta = choices.offers.size.toString())
         if (choices.offers.isEmpty()) ChoiceEmpty("No offers right now. Dana offers to quiet an app or a busy conversation you never open.")
-        choices.offers.forEach { o ->
-            ChoiceRow(
-                title = if (o.sender.isNotEmpty()) "${o.sender} · ${o.app}" else o.app,
-                line = o.reason,
-                primary = "Keep quiet" to { actions.answer(o, true) },
-                more = listOf(io.github.ronganam.dana.ui.components.MenuEntry("Don't suggest this") { actions.answer(o, false) })
-            )
+        else GroupedSection {
+            choices.offers.forEach { o ->
+                item {
+                    ChoiceRow(
+                        title = if (o.sender.isNotEmpty()) "${isolate(o.sender)} · ${o.app}" else o.app,
+                        line = o.reason,
+                        primary = "Keep quiet" to { actions.answer(o, true) },
+                        more = listOf(io.github.ronganam.dana.ui.components.MenuEntry("Don't suggest this") { actions.answer(o, false) })
+                    )
+                }
+            }
         }
-        ChoiceSection("Alerts", choices.alerts.size)
+        SectionHeader("Alerts", Modifier.padding(top = 24.dp), meta = choices.alerts.size.toString())
         if (choices.alerts.isEmpty()) ChoiceEmpty("Dana stops alerting for a kind of notification you keep ignoring, and says so here.")
-        choices.alerts.forEach { a ->
-            val stopped = a.state == "stopped"
-            ChoiceRow(
-                title = a.app,
-                line = a.message,
-                primary = if (stopped) "Alert again" to { actions.setAlertKind(a, "alerting") } else null,
-                more = if (stopped) emptyList() else listOf(io.github.ronganam.dana.ui.components.MenuEntry("Stop alerting for these") { actions.setAlertKind(a, "stopped") })
-            )
+        else GroupedSection {
+            choices.alerts.forEach { a ->
+                val stopped = a.state == "stopped"
+                item {
+                    ChoiceRow(
+                        title = a.app,
+                        line = a.message,
+                        primary = if (stopped) "Alert again" to { actions.setAlertKind(a, "alerting") } else null,
+                        more = if (stopped) emptyList() else listOf(io.github.ronganam.dana.ui.components.MenuEntry("Stop alerting for these") { actions.setAlertKind(a, "stopped") })
+                    )
+                }
+            }
         }
-        ChoiceSection("Kept quiet", choices.quiet.size)
+        SectionHeader("Kept quiet", Modifier.padding(top = 24.dp), meta = choices.quiet.size.toString())
         if (choices.quiet.isEmpty()) ChoiceEmpty("Nothing is kept quiet. An app or a conversation you quiet never needs you and never interrupts.")
-        choices.quiet.forEach { q ->
-            ChoiceRow(
-                title = if (q.sender.isNotEmpty()) "${q.sender} · ${q.app}" else q.app,
-                line = (if (q.sender.isNotEmpty()) "This conversation" else "The whole app") + (q.since?.let { " · since ${relativeAge(it).ifBlank { it.take(10) }}" } ?: ""),
-                primary = "Let through" to { actions.letThrough(q) },
-                more = emptyList()
-            )
+        else GroupedSection {
+            choices.quiet.forEach { q ->
+                item {
+                    ChoiceRow(
+                        title = if (q.sender.isNotEmpty()) "${isolate(q.sender)} · ${q.app}" else q.app,
+                        line = (if (q.sender.isNotEmpty()) "This conversation" else "The whole app") + (q.since?.let { " · since ${relativeAge(it).ifBlank { it.take(10) }}" } ?: ""),
+                        primary = "Let through" to { actions.letThrough(q) },
+                        more = emptyList()
+                    )
+                }
+            }
         }
     }
-}
-
-@Composable
-private fun ChoiceSection(title: String, count: Int) {
-    Row(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 8.dp)) {
-        MetaLabel(title, modifier = Modifier.weight(1f))
-        MetaLabel(count.toString())
-    }
-    Rule()
 }
 
 @Composable
 private fun ChoiceEmpty(text: String) {
-    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 12.dp))
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 4.dp))
 }
 
 @Composable
 private fun ChoiceRow(title: String, line: String, primary: Pair<String, () -> Unit>?, more: List<io.github.ronganam.dana.ui.components.MenuEntry>) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold).byScript(title), modifier = Modifier.fillMaxWidth())
-            Text(line, style = MaterialTheme.typography.bodyMedium.byScript(line), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
+    val c = circuitColors
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        ContentTitle(
+            title,
+            Modifier.weight(1f),
+            supporting = line,
+            titleColor = c.ink,
+            supportingColor = c.inkSoft,
+            titleLines = 2,
+            supportingLines = 3
+        )
+        if (primary != null) TextButton(onClick = primary.second, modifier = Modifier.padding(start = 4.dp).heightIn(min = 48.dp)) {
+            Text(primary.first, color = c.accent, maxLines = 1)
         }
-        if (primary != null) io.github.ronganam.dana.ui.components.ActionPill(primary.first, Modifier.padding(start = 8.dp), onClick = primary.second)
         if (more.isNotEmpty()) io.github.ronganam.dana.ui.components.OverflowMenu(more)
     }
-    Rule()
 }
 
 /** The stage with no app picked (unfolded): calm. */
@@ -606,7 +722,7 @@ fun NoAppPicked(allClear: Boolean) {
     Column(Modifier.padding(horizontal = 26.dp, vertical = 28.dp)) {
         Text(
             if (allClear) "All clear." else "Pick an app on the left.",
-            style = MaterialTheme.typography.headlineSmall
+            style = MaterialTheme.typography.titleLarge
         )
         Text(
             if (allClear) "Nothing is waiting on your phone." else "Its notifications and how it behaves open here.",

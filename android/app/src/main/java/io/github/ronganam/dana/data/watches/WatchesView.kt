@@ -119,7 +119,7 @@ internal fun fieldWord(field: String): String = FIELD_WORDS[field] ?: field.repl
 internal fun conditionWords(c: WatchCondition): String {
     val f = fieldWord(c.field)
     val v = c.value.orEmpty()
-    val q = "“$v”"
+    val q = "“\u2068$v\u2069”"
     val yes = v.lowercase().takeIf { (c.op == "eq" || c.op == "ne") && (it == "true" || it == "false") }?.let { (it == "true") == (c.op == "eq") }
     if (c.field == "chat_kind" && c.op == "eq") return CHAT_KIND_WORDS[v] ?: "Chat: $q"
     if (yes != null) return when (c.field) {
@@ -129,7 +129,7 @@ internal fun conditionWords(c: WatchCondition): String {
     return when (c.op) {
         "eq" -> if (c.field == "amount") "$f $v" else "$f $q"
         "ne" -> "$f not $q"
-        "in", "contains_any" -> "$f: ${v.split('|').filter(String::isNotBlank).joinToString(", ") { "“$it”" }}"
+        "in", "contains_any" -> "$f: ${v.split('|').filter(String::isNotBlank).joinToString(", ") { "“\u2068$it\u2069”" }}"
         "contains" -> "$f has $q"
         "not_contains" -> "$f without $q"
         "gt" -> "$f over $v"
@@ -153,7 +153,7 @@ internal fun ruleWords(t: WatchTrigger): String {
     val c = t.where.firstOrNull { it.field !in said }
     return when {
         c != null -> conditionWords(c)
-        t.keywords.isNotEmpty() -> "Says " + t.keywords.take(2).joinToString(" or ") { "“$it”" }
+        t.keywords.isNotEmpty() -> "Says " + t.keywords.take(2).joinToString(" or ") { "“\u2068$it\u2069”" }
         t.during != null -> t.during!!.replace("-", "–")
         else -> "Every time"
     }
@@ -307,15 +307,15 @@ fun reasonWords(row: TraceRow): String {
         return when {
             op == "exists" -> "No ${f.lowercase()}"
             seen.isBlank() || seen == "None" -> "$f was empty"
-            op == "eq" || op == "in" -> "$f was “$seen”"
+            op == "eq" || op == "in" -> "$f was “\u2068$seen\u2069”"
             op in setOf("gt", "gte", "lt", "lte", "between", "approx") -> "$f was $seen"
-            op == "contains" || op == "contains_any" -> "$f had no ${value.split('|').joinToString(" or ") { "“$it”" }}"
-            op == "not_contains" -> "$f had “$value”"
-            else -> "$f was “$seen”"
+            op == "contains" || op == "contains_any" -> "$f had no ${value.split('|').joinToString(" or ") { "“\u2068$it\u2069”" }}"
+            op == "not_contains" -> "$f had “\u2068$value\u2069”"
+            else -> "$f was “\u2068$seen\u2069”"
         }
     }
     DURING.matchEntire(r)?.let { m -> return "At ${m.groupValues[2]}, outside ${m.groupValues[1].replace("-", "–")}" }
-    KEYWORDS.matchEntire(r)?.let { m -> return "No ${m.groupValues[1].split('|').joinToString(" or ") { "“$it”" }} in it" }
+    KEYWORDS.matchEntire(r)?.let { m -> return "No ${m.groupValues[1].split('|').joinToString(" or ") { "“\u2068$it\u2069”" }} in it" }
     return when {
         row.outcome == "outside_window" -> "Outside the watch's dates"
         row.outcome == "unstored" -> "Far misses, not kept"
@@ -371,6 +371,18 @@ fun whenWords(ms: Long, now: ZonedDateTime): String {
         else -> DATE.format(t)
     }
 }
+
+/**
+ * The refusals of a watch that couldn't be made that are written for people
+ * ("Watches can't read SMS yet."), without a server's internals: JSON, specs,
+ * schemas, exceptions, lowercase fragments and long dumps are left out.
+ */
+fun userFacingErrors(errors: List<String>): List<String> = errors.map { it.trim() }.filter { e ->
+    e.length in 8..160 && e.first().isUpperCase() && e.last() in ".!?" &&
+        INTERNALS.none { e.contains(it, ignoreCase = true) }
+}
+
+private val INTERNALS = listOf("json", "spec", "schema", "exception", "traceback", "error:", "null", "{", "}", "http", "status", "parse", "token", "model")
 
 /** A clock time ("08:31"). */
 fun clockWords(ms: Long, zone: ZoneId): String = HM.format(Instant.ofEpochMilli(ms).atZone(zone))

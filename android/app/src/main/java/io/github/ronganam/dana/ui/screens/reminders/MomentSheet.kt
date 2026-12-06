@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -37,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import io.github.ronganam.dana.data.models.Task
 import io.github.ronganam.dana.data.models.Triggers
 import io.github.ronganam.dana.data.models.ZoneItem
+import io.github.ronganam.dana.ui.components.ContentTitle
 import io.github.ronganam.dana.ui.components.circuit.LineNode
 import io.github.ronganam.dana.ui.components.circuit.LocalNodeSurface
 import io.github.ronganam.dana.ui.components.circuit.NodeLine
@@ -83,11 +85,17 @@ fun MomentSheet(
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
             // Title, its list and due date; edit the rest; close.
             Row(verticalAlignment = Alignment.Top) {
-                Column(Modifier.weight(1f).padding(start = 8.dp, top = 4.dp)) {
-                    Text(task.title, style = MaterialTheme.typography.titleLarge.copy(textDirection = TextDirection.Content), color = c.ink, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    val sub = sheetSubtitle(task, listName)
-                    if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodyMedium, color = c.inkSoft)
-                }
+                // The title in its own direction, its list and due date on the same edge (as in the list).
+                ContentTitle(
+                    task.title,
+                    Modifier.weight(1f).padding(start = 8.dp, top = 4.dp),
+                    supporting = sheetSubtitle(task, listName),
+                    titleStyle = MaterialTheme.typography.titleLarge,
+                    titleColor = c.ink,
+                    supportingColor = c.inkSoft,
+                    titleLines = 3,
+                    supportingLines = 2
+                )
                 IconButton(onClick = onEdit) { Icon(Icons.Outlined.Edit, contentDescription = "Edit the reminder", tint = c.inkSoft) }
                 IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, contentDescription = "Close", tint = c.inkSoft) }
             }
@@ -117,7 +125,7 @@ fun MomentSheet(
             SectionHeader("Place", modifier = Modifier.padding(top = 20.dp, start = 8.dp))
             SheetGroup(group) {
                 if (placeList.isEmpty()) Text(
-                    "No saved places yet. Add them in Dana's settings.",
+                    "No saved places yet. Add them on Dana's web app.",
                     style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = Modifier.padding(16.dp)
                 )
                 placeList.forEach { (name, home) ->
@@ -143,9 +151,10 @@ fun MomentSheet(
             // Also: waking, the car, a time.
             SectionHeader("Also", meta = "Any one of them reaches you", modifier = Modifier.padding(top = 20.dp, start = 8.dp))
             SheetGroup(group) {
-                SheetRow(icon = momentIcon(RemindWhen.Wake), title = "On waking") {
-                    MomentSwitch(t.wake == true) { on -> set(if (on) t.with(RemindWhen.Wake) else t.without(RemindWhen.Wake)) }
-                }
+                SheetRow(
+                    icon = momentIcon(RemindWhen.Wake), title = "On waking",
+                    toggle = Toggle(t.wake == true) { on -> set(if (on) t.with(RemindWhen.Wake) else t.without(RemindWhen.Wake)) }
+                ) { MomentSwitch(t.wake == true) }
                 val car = whens.filterIsInstance<RemindWhen.Car>().firstOrNull()
                 SheetRow(icon = momentIcon(RemindWhen.Car(false)), title = "Car") {
                     Pair2(
@@ -159,10 +168,9 @@ fun MomentSheet(
                 SheetRow(
                     icon = momentIcon(RemindWhen.At(now)),
                     title = "At a time",
-                    subtitle = at?.let { timePhrase(it.time, now).replaceFirstChar { c -> c.titlecase() } }
-                ) {
-                    MomentSwitch(at != null) { on -> set(if (on) t.with(RemindWhen.At(defaultTime(now))) else t.without(RemindWhen.At(now))) }
-                }
+                    subtitle = at?.let { timePhrase(it.time, now).replaceFirstChar { c -> c.titlecase() } },
+                    toggle = Toggle(at != null) { on -> set(if (on) t.with(RemindWhen.At(defaultTime(now))) else t.without(RemindWhen.At(now))) }
+                ) { MomentSwitch(at != null) }
                 if (at != null) FlowRow(
                     Modifier.padding(start = 60.dp, end = 12.dp, bottom = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -204,11 +212,19 @@ private fun SheetGroup(color: androidx.compose.ui.graphics.Color, content: @Comp
     }
 }
 
-/** icon | title (and subtitle) | the row's control at the end. */
+/** A row that is one switch: the whole row toggles it (TalkBack reads it as a switch). */
+private class Toggle(val on: Boolean, val onChange: (Boolean) -> Unit)
+
+/** icon | title (and subtitle) | the row's control at the end. With [toggle] the whole row is the switch. */
 @Composable
-private fun SheetRow(icon: ImageVector?, title: String, subtitle: String? = null, control: @Composable () -> Unit) {
+private fun SheetRow(icon: ImageVector?, title: String, subtitle: String? = null, toggle: Toggle? = null, control: @Composable () -> Unit) {
     val c = circuitColors
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth()
+            .then(if (toggle != null) Modifier.toggleable(value = toggle.on, role = Role.Switch, onValueChange = toggle.onChange) else Modifier)
+            .heightIn(min = 56.dp).padding(start = 16.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Box(Modifier.width(28.dp), contentAlignment = Alignment.Center) {
             if (icon != null) Icon(icon, contentDescription = null, tint = c.inkSoft, modifier = Modifier.size(22.dp))
         }
@@ -236,7 +252,7 @@ private fun Half(label: String, on: Boolean, shape: RoundedCornerShape, onClick:
     val c = circuitColors
     Row(
         Modifier.clip(shape).background(if (on) c.accentFilled else MaterialTheme.colorScheme.surfaceContainerHighest)
-            .clickable(role = Role.RadioButton, onClick = onClick).heightIn(min = 40.dp).widthIn(min = 72.dp).padding(horizontal = 12.dp),
+            .clickable(role = Role.RadioButton, onClick = onClick).heightIn(min = 48.dp).widthIn(min = 72.dp).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
@@ -245,12 +261,13 @@ private fun Half(label: String, on: Boolean, shape: RoundedCornerShape, onClick:
     }
 }
 
+/** The switch drawn at a [Toggle] row's end; the row itself takes the taps. */
 @Composable
-private fun MomentSwitch(on: Boolean, onChange: (Boolean) -> Unit) {
+private fun MomentSwitch(on: Boolean) {
     val c = circuitColors
     Switch(
         checked = on,
-        onCheckedChange = onChange,
+        onCheckedChange = null,
         colors = SwitchDefaults.colors(checkedTrackColor = c.accentFilled, checkedThumbColor = c.onAccentFilled)
     )
 }

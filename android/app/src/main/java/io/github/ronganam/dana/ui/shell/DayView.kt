@@ -382,8 +382,8 @@ private fun Chip(item: TrackItem, style: TextStyle, modifier: Modifier, onOpen: 
                 .drawBehind { drawRect(h.sky, size = Size(3.dp.toPx(), size.height)) }
                 .padding(start = 9.dp, end = 6.dp, top = 4.dp)
         )
-    } else {
-        val task = item.task ?: return
+    } else item.task?.let { task ->
+        // No early return in a composable: a point without its reminder draws nothing.
         val hue = reminderHue(task)
         Row(
             modifier.height(LANE_H).clip(RoundedCornerShape(12.dp))

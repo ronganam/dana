@@ -24,7 +24,7 @@ import io.github.ronganam.dana.ui.components.ActionPill
 import io.github.ronganam.dana.ui.components.InkChoice
 import io.github.ronganam.dana.ui.components.MenuEntry
 import io.github.ronganam.dana.ui.components.OverflowMenu
-import io.github.ronganam.dana.ui.components.ScreenTopBar
+import io.github.ronganam.dana.ui.components.circuit.PageHeader
 import io.github.ronganam.dana.ui.components.arrive
 import io.github.ronganam.dana.ui.components.circuit.CircuitNode
 import io.github.ronganam.dana.ui.components.circuit.LocalNodeSurface
@@ -64,17 +64,19 @@ fun LoopsScreen(viewModel: MainViewModel, onBack: (() -> Unit)?) {
     LaunchedEffect(Unit) { c.fetch() }
 
     Column(Modifier.fillMaxSize()) {
-        ScreenTopBar(
-            title = "Open loops",
-            kicker = "${counts.waitingOnMe} on you · ${counts.waitingOnThem} on others",
-            showSettings = false,
-            navigationIcon = onBack?.let { back -> { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } } }
+        PageHeader(
+            "Open loops", onBack,
+            supporting = "${counts.waitingOnMe} waiting on you · ${counts.waitingOnThem} on others"
         )
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            LoopView.entries.forEach { v -> InkChoice("${v.label} · ${v.count(counts)}", selected = v == view) { c.select(v) } }
+            // A count only where there is one ("Waiting on you · 2", not "· 0").
+            LoopView.entries.forEach { v ->
+                val n = v.count(counts)
+                InkChoice(if (n > 0) "${v.label} · $n" else v.label, selected = v == view) { c.select(v) }
+            }
         }
         val list = loops
         when {
