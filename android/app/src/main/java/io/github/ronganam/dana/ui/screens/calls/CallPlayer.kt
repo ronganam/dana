@@ -25,7 +25,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.ronganam.dana.data.models.PhoneCall
-import io.github.ronganam.dana.ui.components.MetaLabel
+import io.github.ronganam.dana.ui.theme.tabular
 
 /** Deterministic pseudo-waveform (the server exposes no peaks), so every call has its own stable "signature". */
 private fun waveformPeaks(seed: String, count: Int = 96): FloatArray {
@@ -82,7 +82,7 @@ internal fun Waveform(
     }
 }
 
-/** Play/pause + waveform + mono timecode for one call. */
+/** Play/pause, the waveform and the time for one call, on a tonal group. */
 @Composable
 internal fun CallPlayer(call: PhoneCall, player: CallAudioPlayer, modifier: Modifier = Modifier) {
     if (!call.audioAvailable) {
@@ -90,44 +90,48 @@ internal fun CallPlayer(call: PhoneCall, player: CallAudioPlayer, modifier: Modi
             if (call.audioDeleted) "The recording was removed after 90 days. Transcript and summary are kept."
             else "No recording on the server for this call.",
             style = MaterialTheme.typography.bodyMedium,
-            fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = modifier.padding(vertical = 8.dp)
         )
-        return
-    }
-    val isThis = player.currentPlayingCallId.value == call.id
-    val playing = isThis && player.isPlaying.value
-    val totalMs = if (isThis && player.duration.intValue > 0) player.duration.intValue else call.durationSeconds * 1000
-    val posMs = if (isThis) player.currentPosition.floatValue.toInt() else 0
-    val progress = if (totalMs > 0) (posMs.toFloat() / totalMs).coerceIn(0f, 1f) else 0f
+    } else {
+        val isThis = player.currentPlayingCallId.value == call.id
+        val playing = isThis && player.isPlaying.value
+        val totalMs = if (isThis && player.duration.intValue > 0) player.duration.intValue else call.durationSeconds * 1000
+        val posMs = if (isThis) player.currentPosition.floatValue.toInt() else 0
+        val progress = if (totalMs > 0) (posMs.toFloat() / totalMs).coerceIn(0f, 1f) else 0f
 
-    Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(
-            onClick = { player.togglePlay(call.id) },
-            modifier = Modifier.size(52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)
+        Row(
+            modifier = modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow).padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                contentDescription = if (playing) "Pause" else "Play call audio",
-                tint = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.size(26.dp)
-            )
-        }
-        Spacer(Modifier.width(14.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Waveform(
-                seed = call.id,
-                progress = progress,
-                onFraction = { f ->
-                    if (isThis && totalMs > 0) player.seekTo(f * totalMs) else player.togglePlay(call.id)
-                },
-                modifier = Modifier.fillMaxWidth().height(44.dp)
-            )
-            Spacer(Modifier.height(4.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                MetaLabel(formatMsec(posMs))
-                MetaLabel(if (totalMs > 0) formatMsec(totalMs) else "--:--")
+            IconButton(
+                onClick = { player.togglePlay(call.id) },
+                modifier = Modifier.size(52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)
+            ) {
+                Icon(
+                    if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    contentDescription = if (playing) "Pause" else "Play call audio",
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Waveform(
+                    seed = call.id,
+                    progress = progress,
+                    onFraction = { f ->
+                        if (isThis && totalMs > 0) player.seekTo(f * totalMs) else player.togglePlay(call.id)
+                    },
+                    modifier = Modifier.fillMaxWidth().height(44.dp)
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    val time = MaterialTheme.typography.bodyMedium.tabular()
+                    androidx.compose.material3.Text(formatMsec(posMs), style = time, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    androidx.compose.material3.Text(if (totalMs > 0) formatMsec(totalMs) else "--:--", style = time, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
     }

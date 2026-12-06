@@ -37,6 +37,13 @@ import io.github.ronganam.dana.data.models.CallLabel
 import io.github.ronganam.dana.data.models.CallSuggestion
 import io.github.ronganam.dana.ui.components.*
 import io.github.ronganam.dana.ui.screens.calls.RtlSupportingText
+import io.github.ronganam.dana.ui.screens.calls.CallSection
+import io.github.ronganam.dana.ui.screens.calls.CallSuggestionRow
+import io.github.ronganam.dana.ui.screens.calls.JoinedRows
+import io.github.ronganam.dana.ui.screens.calls.LineRow
+import io.github.ronganam.dana.ui.screens.calls.joined
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.outlined.Lock
 import io.github.ronganam.dana.ui.screens.calls.formatDuration
 import io.github.ronganam.dana.ui.screens.calls.fullDateLabel
 import io.github.ronganam.dana.ui.screens.calls.parseMarkdownToAnnotatedString
@@ -246,12 +253,11 @@ private fun DebriefScreen(
                     Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).navigationBarsPadding(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Rule()
                     Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedButton(onClick = { onAsk("call", call.id) }, modifier = Modifier.weight(1f)) {
+                        FilledTonalButton(onClick = { onAsk("call", call.id) }, modifier = Modifier.weight(1f)) {
                             Icon(Icons.AutoMirrored.Outlined.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Ask about it")
+                            Text("Ask Dana")
                         }
                         Button(onClick = onClose, modifier = Modifier.weight(1f)) { Text("Done") }
                     }
@@ -261,11 +267,13 @@ private fun DebriefScreen(
     ) { padding ->
         when {
             call == null && error != null -> Column(Modifier.padding(padding).padding(28.dp)) {
-                MetaLabel("Couldn't load", color = MaterialTheme.colorScheme.primary)
+                Text("Couldn't load", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(8.dp))
-                Text(error ?: "", style = MaterialTheme.typography.headlineSmall, fontStyle = FontStyle.Italic)
+                Text(error ?: "", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error)
             }
-            call == null -> Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.Center) { MetaLabel("Loading…") }
+            call == null -> Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("Loading…", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             else -> Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.TopCenter) { LazyColumn(
                 // A readable measure on the unfolded screen; full width on the cover.
                 Modifier.widthIn(max = 720.dp).fillMaxSize(),
@@ -275,7 +283,7 @@ private fun DebriefScreen(
                     RtlSupportingText(
                         text = call.title ?: "Call",
                         color = MaterialTheme.colorScheme.onSurface,
-                        style = MaterialTheme.typography.headlineLarge
+                        style = MaterialTheme.typography.headlineSmall
                     )
                     Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -288,7 +296,7 @@ private fun DebriefScreen(
                 if (call.status == "processing") {
                     item(key = "processing") {
                         Column(Modifier.padding(vertical = 24.dp)) {
-                            MetaLabel("Analysing", color = MaterialTheme.colorScheme.primary)
+                            Text("Analysing", style = MaterialTheme.typography.titleMedium)
                             Spacer(Modifier.height(8.dp))
                             LinearProgressIndicator(Modifier.fillMaxWidth())
                             Spacer(Modifier.height(8.dp))
@@ -300,16 +308,16 @@ private fun DebriefScreen(
                 if (call.status == "failed") {
                     item(key = "failed") {
                         Text(call.error ?: "This recording couldn't be analysed.", style = MaterialTheme.typography.bodyLarge,
-                            fontStyle = FontStyle.Italic, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 20.dp))
+                            color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(vertical = 20.dp))
                     }
                 }
                 call.securityAlert?.let { alert ->
                     item(key = "alert") {
                         Row(
-                            Modifier.fillMaxWidth().padding(top = 16.dp).clip(RoundedCornerShape(10.dp))
-                                .background(Danger.copy(alpha = 0.12f)).padding(14.dp)
+                            Modifier.fillMaxWidth().padding(top = 16.dp).clip(RoundedCornerShape(16.dp))
+                                .background(MaterialTheme.colorScheme.errorContainer).padding(16.dp)
                         ) {
-                            Text("🔐", fontSize = 20.sp)
+                            Icon(Icons.Outlined.Lock, contentDescription = "Security", tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(10.dp))
                             Text(alert, style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content), color = MaterialTheme.colorScheme.onSurface)
                         }
@@ -328,57 +336,59 @@ private fun DebriefScreen(
                 if (call.keyFacts.isNotEmpty()) {
                     item(key = "facts") {
                         DebriefSection("Key facts")
-                        MetaChips(call.keyFacts.map { it.text })
+                        JoinedRows(call.keyFacts.map { it.text }) { LineRow(it) }
                     }
                 }
                 val suggestions = detail?.suggestions.orEmpty().filter { it.status == "pending" } +
                     detail?.suggestions.orEmpty().filter { it.status != "pending" }
                 if (suggestions.isNotEmpty()) {
                     item(key = "sugg_head") {
-                        DebriefSection("Suggested · ${suggestions.count { it.status == "pending" }} waiting")
+                        DebriefSection("Suggestions", "${suggestions.count { it.status == "pending" }} waiting")
                     }
-                    items(suggestions, key = { it.id }) { s ->
-                        SuggestionCard(
-                            suggestion = s,
-                            busy = s.id in busy,
-                            onAccept = { vm.accept(s) },
-                            onEdit = { editing = s },
-                            onAsk = { onAsk("suggestion", s.id) },
-                            onDismiss = { vm.dismiss(s) },
-                            modifier = Modifier.padding(bottom = 10.dp)
-                        )
+                    itemsIndexed(suggestions, key = { _, s -> s.id }) { i, s ->
+                        Box(Modifier.fillMaxWidth().joined(i, suggestions.size)) {
+                            CallSuggestionRow(
+                                s = s,
+                                busy = s.id in busy,
+                                onAccept = { vm.accept(s) },
+                                onAsk = { onAsk("suggestion", s.id) },
+                                onDismiss = { vm.dismiss(s) },
+                                onEdit = { editing = s }
+                            )
+                        }
                     }
                 }
                 val tasks = detail?.tasks.orEmpty()
                 if (tasks.isNotEmpty()) {
                     item(key = "tasks") {
                         DebriefSection("Reminders from this call")
-                        tasks.forEach { t ->
-                            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                MetaLabel(if (t.status == "completed") "Done" else "Open",
-                                    color = if (t.status == "completed") MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.width(52.dp))
-                                Text(t.title, style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content), modifier = Modifier.weight(1f))
-                                t.dueDate?.let { MetaLabel(friendlyDate(it) ?: it) }
+                        JoinedRows(tasks) { t ->
+                            val done = t.status == "completed"
+                            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                ContentTitle(
+                                    t.title, Modifier.weight(1f),
+                                    supporting = listOfNotNull(if (done) "Done" else "Open", t.dueDate?.let { friendlyDate(it) ?: it }).joinToString(" · "),
+                                    titleLines = 2,
+                                    titleColor = if (done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                                    supportingColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
-                            Rule()
                         }
                     }
                 }
                 if (call.participants.isNotEmpty()) {
                     item(key = "people") {
                         DebriefSection("People")
-                        call.participants.forEach { p ->
-                            Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                                Text(p.name, style = MaterialTheme.typography.titleSmall.copy(textDirection = TextDirection.Content))
-                                if (p.role.isNotBlank()) Text(p.role, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        JoinedRows(call.participants) { p ->
+                            Box(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
+                                ContentTitle(p.name, supporting = p.role.ifBlank { null }, supportingColor = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
                 }
                 item(key = "open") {
                     Spacer(Modifier.height(16.dp))
-                    TextButton(onClick = { onOpenCall(call.id) }) { Text("Open transcript & recording") }
+                    TextButton(onClick = { onOpenCall(call.id) }) { Text("Open the transcript and recording") }
                 }
             } }
         }
@@ -406,12 +416,8 @@ private fun DebriefScreen(
 }
 
 @Composable
-private fun DebriefSection(text: String) {
-    Column(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 10.dp)) {
-        MetaLabel(text, color = MaterialTheme.colorScheme.onSurface)
-        Spacer(Modifier.height(6.dp))
-        Rule()
-    }
+private fun DebriefSection(text: String, meta: String? = null) {
+    CallSection(text, meta)
 }
 
 /** Pick up to three labels from the catalog. */
@@ -429,15 +435,15 @@ fun LabelEditorDialog(
         title = { Text("Labels") },
         text = {
             Column {
-                Text("Up to three.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Up to three.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(12.dp))
-                if (catalog.isEmpty()) MetaLabel("Loading…")
+                if (catalog.isEmpty()) Text("Loading…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     catalog.forEach { l ->
                         val on = l.id in picked
-                        InkChip("${l.emoji} ${l.name}", selected = on, onClick = {
+                        FilterChip(selected = on, onClick = {
                             picked = if (on) picked - l.id else if (picked.size < 3) picked + l.id else picked
-                        })
+                        }, label = { Text("${l.emoji} ${l.name}") })
                     }
                 }
             }
