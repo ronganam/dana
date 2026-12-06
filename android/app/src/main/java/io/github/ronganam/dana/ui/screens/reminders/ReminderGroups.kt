@@ -90,13 +90,15 @@ fun GroupItem(
     zones: List<String>,
     actions: ReminderActions,
     modifier: Modifier = Modifier,
-    surface: Color = MaterialTheme.colorScheme.surfaceContainerLow
+    surface: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    titleLines: Int = 1
 ) {
     val suggestion = remember(task, zones) { snoozeSuggestion(task, zones) }?.takeIf { !actions.isKept(task) }
     val words = remember(task, now, listName, group) { reminderRowWords(task, now, listName, group) }
     ReminderItem(
         task = task,
         line = words.line,
+        titleLines = titleLines,
         late = false,
         warmLead = if (words.late) words.lead?.length ?: 0 else 0,
         time = words.time,

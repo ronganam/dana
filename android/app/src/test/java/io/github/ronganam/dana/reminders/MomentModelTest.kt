@@ -12,7 +12,9 @@ import io.github.ronganam.dana.ui.screens.reminders.dropPhrase
 import io.github.ronganam.dana.ui.screens.reminders.momentGroupOf
 import io.github.ronganam.dana.ui.screens.reminders.momentSections
 import io.github.ronganam.dana.ui.screens.reminders.remindWhens
+import io.github.ronganam.dana.ui.screens.reminders.reminderRowWords
 import io.github.ronganam.dana.ui.screens.reminders.rowLine
+import io.github.ronganam.dana.ui.screens.reminders.snoozeWords
 import io.github.ronganam.dana.ui.screens.reminders.snoozeSuggestion
 import io.github.ronganam.dana.ui.screens.reminders.whenLine
 import io.github.ronganam.dana.ui.screens.reminders.tasksFor
@@ -82,10 +84,43 @@ class MomentModelTest {
             task("t1", """{"time":"2026-11-14T19:30:00"}"""),
             task("wake", """{"wake":true}""")
         ), now)
-        assertEquals(listOf(MomentGroup.LATE, MomentGroup.WAKING, MomentGroup.TODAY, MomentGroup.NONE), s.map { it.group })
-        assertEquals(listOf("t1", "t2"), s[2].tasks.map { it.id })
-        assertEquals("Next at 19:30", s[2].meta)
-        assertEquals("No moment was set", s[0].meta)
+        assertEquals(listOf(MomentGroup.LATE, MomentGroup.TODAY, MomentGroup.WAKING, MomentGroup.NONE), s.map { it.group })
+        assertEquals(listOf("t1", "t2"), s[1].tasks.map { it.id })
+        assertEquals("Next at 19:30", s[1].meta)
+        assertEquals("1 late", s[0].meta)
+        assertEquals("No moment set", s[3].meta)
+    }
+
+    @Test
+    fun rowWordsSayWhenAndWhichList() {
+        fun words(t: io.github.ronganam.dana.data.models.Task, list: String? = "Shopping") =
+            reminderRowWords(t, now, list, momentGroupOf(t, now))
+        // Late with a time: the warm lead, the time at the end.
+        val late = words(task("a", """{"time":"2026-11-13T09:00:00"}"""))
+        assertEquals("Was due yesterday · Shopping", late.line)
+        assertTrue(late.late)
+        assertEquals("09:00", late.time)
+        // Today: only the list, the time at the end.
+        val today = words(task("b", """{"time":"2026-11-14T21:00:00"}"""))
+        assertEquals("Shopping", today.line)
+        assertEquals("21:00", today.time)
+        // Another day: the day in words.
+        assertEquals("Tomorrow · Shopping", words(task("c", """{"time":"2026-11-15T09:00:00"}""")).line)
+        assertEquals("Wednesday · Shopping", words(task("d", """{"time":"2026-11-18T09:00:00"}""")).line)
+        // A due date only, no time; snoozes are not on the row.
+        val due = words(task("e", due = "2026-11-20", snoozes = 4))
+        assertTrue(due.line, due.line.startsWith("Due ") && due.line.endsWith(" · Shopping"))
+        assertNull(due.time)
+        // Nothing set: just the list (or nothing).
+        assertEquals("Shopping", words(task("f")).line)
+        assertEquals("", words(task("g"), list = null).line)
+    }
+
+    @Test
+    fun snoozeHistory() {
+        assertNull(snoozeWords(task("a")))
+        assertEquals("Snoozed once", snoozeWords(task("b", snoozes = 1)))
+        assertEquals("Snoozed 5 times", snoozeWords(task("c", snoozes = 5)))
     }
 
     @Test
