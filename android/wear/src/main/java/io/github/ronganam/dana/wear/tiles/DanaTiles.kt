@@ -43,21 +43,16 @@ internal object DanaTile {
             .build()
 
     /**
-     * One plain line with a small dot for its kind in front (events sky, reminders amber, late warm). The text is
-     * isolated (FSI…PDI) so a Hebrew title keeps its order next to the dot.
+     * One plain line with a small dot for its kind in front (events sky, reminders amber, late warm). The dot and
+     * the text are separate elements of a row, so the dot stays at the start (chrome) whatever the text's direction
+     * (in one paragraph a Hebrew title moved the dot to the right).
      */
-    fun dotLine(dot: Int, s: String): LayoutElementBuilders.Spannable =
-        LayoutElementBuilders.Spannable.Builder()
-            .setMaxLines(1)
-            .setOverflow(LayoutElementBuilders.TEXT_OVERFLOW_ELLIPSIZE)
-            .addSpan(span("\u25CF  ", dot, TILE_SMALL_SP))
-            .addSpan(span("\u2068$s\u2069", COLOR_INK, TILE_LINE_SP))
-            .build()
-
-    private fun span(s: String, color: Int, size: Float) =
-        LayoutElementBuilders.SpanText.Builder()
-            .setText(s)
-            .setFontStyle(LayoutElementBuilders.FontStyle.Builder().setSize(DimensionBuilders.sp(size)).setColor(ColorBuilders.argb(color)).build())
+    fun dotLine(dot: Int, s: String): LayoutElementBuilders.Row =
+        LayoutElementBuilders.Row.Builder()
+            .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
+            .addContent(text("\u25CF", dot, TILE_SMALL_SP))
+            .addContent(LayoutElementBuilders.Spacer.Builder().setWidth(DimensionBuilders.dp(6f)).build())
+            .addContent(text(s, COLOR_INK, TILE_LINE_SP))
             .build()
 
     fun gap(dp: Float) = LayoutElementBuilders.Spacer.Builder().setHeight(DimensionBuilders.dp(dp)).build()
