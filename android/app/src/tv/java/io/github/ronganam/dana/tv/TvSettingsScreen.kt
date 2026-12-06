@@ -149,8 +149,8 @@ fun TvSettingsScreen(model: HomeModel, onBack: () -> Unit, onAskDana: () -> Unit
 
     Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(
-            Modifier.width(272.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .padding(start = 40.dp, end = 16.dp, top = 28.dp, bottom = 20.dp)
+            Modifier.width(296.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .padding(start = TvSafe.x - 12.dp, end = 16.dp, top = TvSafe.y, bottom = TvSafe.y)
                 .focusRestorer(nav.getValue(section)).focusGroup()
                 .onPreviewKeyEvent { ev ->
                     if (ev.key.nativeKeyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT) {
@@ -171,7 +171,7 @@ fun TvSettingsScreen(model: HomeModel, onBack: () -> Unit, onAskDana: () -> Unit
         Column(
             Modifier.weight(1f).fillMaxHeight().onFocusChanged { contentFocused = it.hasFocus }
         ) {
-            Column(Modifier.padding(start = 36.dp, end = 48.dp, top = 30.dp, bottom = 6.dp)) {
+            Column(Modifier.padding(start = 36.dp, end = TvSafe.x, top = TvSafe.y, bottom = 6.dp)) {
                 Text(section.label, style = TvType.title, color = MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.height(4.dp))
                 Text(section.blurb, style = TvType.body, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -181,7 +181,7 @@ fun TvSettingsScreen(model: HomeModel, onBack: () -> Unit, onAskDana: () -> Unit
             LazyColumn(
                 Modifier.weight(1f).fillMaxWidth().focusRequester(content).focusRestorer().focusGroup(),
                 state = listState,
-                contentPadding = PaddingValues(start = 36.dp, end = 48.dp, top = 10.dp, bottom = 40.dp),
+                contentPadding = PaddingValues(start = 36.dp, end = TvSafe.x, top = 10.dp, bottom = 40.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 when (section) {
@@ -203,8 +203,8 @@ fun TvSettingsScreen(model: HomeModel, onBack: () -> Unit, onAskDana: () -> Unit
 private fun RailItem(s: Section, selected: Boolean, focusRequester: FocusRequester, onFocus: (Boolean) -> Unit, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     FocusTile(
-        Modifier.fillMaxWidth().height(44.dp),
-        shape = RoundedCornerShape(22.dp),
+        Modifier.fillMaxWidth().height(52.dp),
+        shape = RoundedCornerShape(26.dp),
         focusRequester = focusRequester,
         background = if (selected) cs.secondaryContainer else cs.surfaceContainerLow,
         focusedBackground = cs.surfaceContainerHighest,
@@ -324,7 +324,7 @@ private fun AddAppRow(model: HomeModel, settings: TvSettings, rows: RowFocus) {
 
 private fun LazyListScope.homeSection(model: HomeModel, settings: TvSettings, rows: RowFocus) {
     val ids = settings.entities
-    item(key = "ent_head") { TvSection("On the home screen", trailing = model.haError?.let { "Home Assistant $it" }) }
+    item(key = "ent_head") { TvSection("On the home screen", trailing = model.haError, warn = model.haError != null) }
     if (ids.isEmpty()) item(key = "ent_empty") { TvNote("No controls yet. Add lights, the air conditioner, blinds and more.") }
     itemsIndexed(ids, key = { _, id -> "ent_$id" }) { i, id -> EntityRow(model, id, i, ids, rows) }
     item(key = "ent_add") { AddEntityRow(model, rows) }
