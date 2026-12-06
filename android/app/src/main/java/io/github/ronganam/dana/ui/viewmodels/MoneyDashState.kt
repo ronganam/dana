@@ -101,8 +101,8 @@ class MoneyDashState(val money: MoneyController) {
 
     /** What each view loads, by name. */
     private fun needs(view: MoneyView, month: String, current: Boolean): List<String> = when (view) {
-        MoneyView.OVERVIEW -> listOf("insights", "pace", "cashflow") + if (current) listOf("balance") else emptyList()
-        MoneyView.SPENDING -> listOf("trends", "months", "merchants")
+        MoneyView.OVERVIEW -> listOf("insights", "trends") + if (current) listOf("balance") else emptyList()
+        MoneyView.SPENDING -> listOf("pace", "trends", "months", "merchants")
         MoneyView.CASHFLOW -> listOf("cashflow", "balance", "recurring", "overtime", "choices", "alerts")
         MoneyView.INVESTMENTS -> listOf("portfolio")
         MoneyView.MEALS -> listOf("meals")

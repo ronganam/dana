@@ -260,6 +260,34 @@ object MoneySave {
         )
     }
 
+    /** Save's headline (one sentence) and its one line, instead of two tiles that may both say ₪0. */
+    data class Headline(val title: String, val line: String)
+
+    fun headline(sv: SavingsOverview, today: LocalDate?): Headline {
+        val t = sv.totals
+        val tiles = tiles(sv, today)
+        val could = t.count > 0 && max(t.low, t.high) > 0
+        val title = if (could) "Up to ${tiles.could} a year to save" else "No way to save right now"
+        val line = listOfNotNull(
+            if (t.count > 0) plural(t.count, "idea") else "Dana looks again after every sync",
+            when {
+                t.saved != 0L && t.savedYearly != 0L -> "saved ${MoneyFormat.whole(t.saved)} so far (≈ ${MoneyFormat.whole(t.savedYearly)} a year)"
+                t.saved != 0L -> "saved ${MoneyFormat.whole(t.saved)} so far"
+                else -> null
+            }
+        ).joinToString(" · ")
+        return Headline(title, line)
+    }
+
+    /** A saving's facts as words for its row's line ("+₪476/yr · 10-min call · New"): no chips. */
+    fun factsLine(item: SavingItem): String = listOfNotNull(
+        savingChip(item)?.text,
+        effortText(item.effort).ifEmpty { null },
+        basisChip(item),
+        item.timing?.label,
+        if (item.isNew && item.status == "open") "New" else null
+    ).joinToString(" · ")
+
     /** The card's money chip: "+₪476/yr" / "+₪768–₪888/yr", else "₪3,520/yr at stake" (a spree: "₪615 spent"). */
     fun savingChip(item: SavingItem): Chip? {
         val s = item.saving

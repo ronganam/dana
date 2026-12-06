@@ -26,9 +26,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.ronganam.dana.data.money.MoneyDashText
-import io.github.ronganam.dana.ui.components.InkChoice
-import io.github.ronganam.dana.ui.components.MetaLabel
-import io.github.ronganam.dana.ui.components.Rule
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import io.github.ronganam.dana.ui.screens.common.isolatedParts
 import io.github.ronganam.dana.ui.screens.money.charts.MoneyPalette
 import io.github.ronganam.dana.ui.viewmodels.MoneyController
@@ -103,8 +106,8 @@ private fun DashView(money: MoneyController, view: MoneyView, wide: Boolean, mod
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp)
-                .padding(top = 14.dp, bottom = 40.dp)
+                .padding(horizontal = 16.dp)
+                .padding(top = 12.dp, bottom = 40.dp)
         ) { content(d) }
     }
 }
@@ -118,19 +121,27 @@ private fun DashView(money: MoneyController, view: MoneyView, wide: Boolean, mod
 @Composable
 fun DashSections(twoCols: Boolean, sections: List<Pair<Int, @Composable () -> Unit>>) {
     if (twoCols) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             for (col in 0..1) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(30.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(28.dp)) {
                     sections.filter { it.first == col }.forEach { it.second() }
                 }
             }
         }
     } else {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(30.dp)) { sections.forEach { it.second() } }
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(28.dp)) { sections.forEach { it.second() } }
     }
 }
 
-/** A section: a mono kicker with what sits at its right (a hint, a total, a switch), the content under it. */
+/** The inner padding of a section's group: rows and blocks inside it sit this far from its sides. */
+internal val GroupPad = 16.dp
+
+/**
+ * A section (docs/design.md §3): its title (18sp) with what sits at its end
+ * (a total, a hint, a switch), then one tonal group holding the content.
+ * Rows inside are joined: [Rule] between them is a 2dp gap of the canvas
+ * across the group's whole width.
+ */
 @Composable
 fun DashSection(
     title: String,
@@ -139,42 +150,105 @@ fun DashSection(
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 30.dp).padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            MetaLabel(title, Modifier.weight(1f).padding(end = 10.dp), color = MaterialTheme.colorScheme.onSurface)
-            trailing?.invoke(this)
-        }
-        Rule()
-        content()
+        SectionTitle(title, trailing)
+        DashGroup(content = content)
     }
 }
 
-/** A muted mono hint at a section's right ("next 45 days"). */
+/** A section's title row (18sp, a heading) with what sits at its end. */
 @Composable
-fun Hint(text: String) = MetaLabel(text)
+fun SectionTitle(title: String, trailing: (@Composable RowScope.() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false).padding(start = 4.dp, end = 12.dp).semantics { heading() }
+        )
+        Spacer(Modifier.weight(1f))
+        trailing?.invoke(this)
+    }
+}
 
-/** A total at a section's right ("₪4,786 / month"). */
+/** A tonal group without a title (24dp corners, the surface colour, [GroupPad] inside). */
+@Composable
+fun DashGroup(modifier: Modifier = Modifier, color: Color = Color.Unspecified, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(io.github.ronganam.dana.ui.theme.Group.outer))
+            .background(if (color == Color.Unspecified) MaterialTheme.colorScheme.surfaceContainerLow else color)
+            .padding(horizontal = GroupPad),
+        content = content
+    )
+}
+
+/**
+ * Between two joined rows of a group: a 2dp gap of the canvas, reaching the
+ * group's edges through its [GroupPad] (so the rows read as joined tiles).
+ */
+@Composable
+internal fun Rule(modifier: Modifier = Modifier) {
+    val canvas = MaterialTheme.colorScheme.background
+    Box(
+        modifier
+            .layout { m, c ->
+                val pad = GroupPad.roundToPx()
+                val w = c.maxWidth + pad * 2
+                val p = m.measure(c.copy(minWidth = w, maxWidth = w))
+                layout(c.maxWidth, p.height) { p.place(-pad, 0) }
+            }
+            .height(io.github.ronganam.dana.ui.theme.Group.gap)
+            .background(canvas)
+    )
+}
+
+/** A muted hint at a section's end ("Next 45 days"). */
+@Composable
+fun Hint(text: String) = Text(
+    text.replaceFirstChar { it.uppercaseChar() },
+    style = MaterialTheme.typography.bodyMedium,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    maxLines = 1,
+    overflow = TextOverflow.Ellipsis
+)
+
+/** A total at a section's end ("₪4,786 / month"). */
 @Composable
 fun HeadNum(text: String, per: String? = null) {
     Row(verticalAlignment = Alignment.Bottom) {
         Amount(text, MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
-        per?.let { Text(" $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        per?.let { Text(" $it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
 
-/** A choice of a few options (Everyday / Everything, 3 / 6 / 12 months). */
+/** A choice of a few options (Everyday / Everything, 3 / 6 / 12 months): an M3 segmented button row. */
 @Composable
 fun <T> DashSwitch(options: List<Pair<T, String>>, selected: T, onPick: (T) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        options.forEach { (v, label) -> InkChoice(label, selected = v == selected, onClick = { onPick(v) }) }
+    SingleChoiceSegmentedButtonRow {
+        options.forEachIndexed { i, (v, label) ->
+            SegmentedButton(
+                selected = v == selected,
+                onClick = { onPick(v) },
+                shape = SegmentedButtonDefaults.itemShape(i, options.size),
+                icon = {},
+                colors = SegmentedButtonDefaults.colors(
+                    activeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    inactiveContainerColor = Color.Transparent
+                )
+            ) { Text(label, maxLines = 1, style = MaterialTheme.typography.labelLarge) }
+        }
     }
 }
 
-/** A line of muted text under a chart or section. */
+/** A line of muted text under a chart or in a group. */
 @Composable
 fun Note(text: String, modifier: Modifier = Modifier) {
     Text(
-        text, modifier.padding(top = 8.dp),
-        style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
+        text, modifier.padding(top = 8.dp, bottom = 12.dp),
+        style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
 }
@@ -183,7 +257,7 @@ fun Note(text: String, modifier: Modifier = Modifier) {
 @Composable
 fun Empty(text: String) {
     Text(
-        text, Modifier.padding(vertical = 14.dp),
+        text, Modifier.padding(vertical = 16.dp),
         style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
@@ -205,7 +279,7 @@ fun Amount(text: String, style: TextStyle = MaterialTheme.typography.bodyMedium,
 fun Name(
     text: String,
     modifier: Modifier = Modifier,
-    style: TextStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+    style: TextStyle = MaterialTheme.typography.titleMedium,
     color: Color = Color.Unspecified,
     maxLines: Int = 1,
     strike: Boolean = false
@@ -219,12 +293,12 @@ fun Name(
     )
 }
 
-/** A muted meta line of " · " parts, each kept in its order whatever its script. */
+/** A row's supporting line of " · " parts, each kept in its order whatever its script. */
 @Composable
 fun Meta(text: String, modifier: Modifier = Modifier, color: Color = Color.Unspecified, maxLines: Int = 2) {
     Text(
         if (MoneyDashText.hasHebrew(text)) isolatedParts(text) else text, modifier,
-        style = MaterialTheme.typography.bodySmall,
+        style = MaterialTheme.typography.bodyMedium,
         color = if (color == Color.Unspecified) MaterialTheme.colorScheme.onSurfaceVariant else color,
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis
@@ -241,24 +315,24 @@ fun Sentence(text: String, style: TextStyle, color: Color = Color.Unspecified, m
     )
 }
 
-/** A hairline-ruled row (tappable when [onClick] is given). */
+/** A joined row of a section's group (tappable when [onClick] is given), the gap to the next under it. */
 @Composable
 fun DashRow(onClick: (() -> Unit)? = null, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
     Row(
         modifier
             .fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-            .heightIn(min = 48.dp)
-            .padding(vertical = 9.dp),
+            .heightIn(min = 56.dp)
+            .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         content = content
     )
     Rule()
 }
 
-// ------------------------------------------------------------------ tiles
+// ------------------------------------------------------------------ facts
 
-/** One tile: mono label, the number, a strong line, a muted line. */
+/** One fact of a view's summary: its name, the number, a strong line, a muted line. */
 data class TileData(
     val label: String,
     val value: String,
@@ -270,72 +344,46 @@ data class TileData(
     val onClick: (() -> Unit)? = null
 )
 
-/** Four tiles: in a row of four from 600dp, else two by two; hairlines between, no boxes. */
+/**
+ * A view's facts as joined rows of one group (never a wall of stat tiles):
+ * the name and its line at the start, the number at the end. Two groups
+ * side by side when [fourAcross] (a wide stage).
+ */
 @Composable
 fun Tiles(tiles: List<TileData>, fourAcross: Boolean) {
-    val perRow = if (fourAcross) 4 else 2
-    Column(Modifier.fillMaxWidth().padding(bottom = 26.dp)) {
-        Rule()
-        tiles.chunked(perRow).forEach { row ->
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                row.forEachIndexed { i, t ->
-                    if (i > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
-                    Tile(t, Modifier.weight(1f).fillMaxHeight())
-                }
-                repeat(perRow - row.size) { Spacer(Modifier.weight(1f)) }
-            }
-            Rule()
+    val groups = if (fourAcross) tiles.chunked((tiles.size + 1) / 2) else listOf(tiles)
+    Row(Modifier.fillMaxWidth().padding(bottom = 28.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+        groups.forEach { g ->
+            DashGroup(Modifier.weight(1f)) { g.forEach { FactRow(it) } }
         }
     }
 }
 
 @Composable
-private fun Tile(t: TileData, modifier: Modifier) {
-    Column(
-        modifier
+private fun FactRow(t: TileData) {
+    Row(
+        Modifier
+            .fillMaxWidth()
             // A value that just changed (a sync landed) glows briefly, then settles.
             .flashOnChange(t.value, hues.tint(MaterialTheme.colorScheme.primary))
             .then(if (t.onClick != null) Modifier.clickable(role = Role.Button, onClick = t.onClick) else Modifier)
-            .padding(horizontal = 12.dp, vertical = 12.dp)
+            .heightIn(min = 64.dp)
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        MetaLabel(t.label)
-        // The amount and "/ month" are whole pieces: a narrow tile moves "/ month" under the amount.
-        AmountPer(Modifier.padding(top = 4.dp, bottom = 2.dp)) {
-            Amount(t.value, MaterialTheme.typography.titleLarge.copy(fontSize = 23.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.4).sp), t.tone ?: Color.Unspecified)
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(t.label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            val line = listOfNotNull(t.strong?.takeIf { it.isNotBlank() }, t.sub?.takeIf { it.isNotBlank() }).joinToString(" · ")
+            if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodyMedium, color = t.strongTone ?: MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+        }
+        Row(verticalAlignment = Alignment.Bottom) {
+            Amount(t.value, MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), t.tone ?: Color.Unspecified)
             t.per?.let {
-                Text(
-                    " $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, softWrap = false, modifier = Modifier.padding(bottom = 3.dp)
-                )
+                Text(" $it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false, modifier = Modifier.padding(bottom = 2.dp))
             }
         }
-        t.strong?.takeIf { it.isNotBlank() }?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium), color = t.strongTone ?: MaterialTheme.colorScheme.onSurface)
-        }
-        t.sub?.takeIf { it.isNotBlank() }?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
     }
-}
-
-/**
- * An amount and its unit ("/ month"): side by side, bottoms aligned, when they fit; else the unit
- * goes under the amount. A plain Layout, so tile rows that ask for intrinsic heights get the real one.
- */
-@Composable
-private fun AmountPer(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    androidx.compose.ui.layout.Layout(content, modifier) { measurables, c ->
-        val loose = c.copy(minWidth = 0, minHeight = 0)
-        val amount = measurables[0].measure(loose)
-        val per = measurables.getOrNull(1)?.measure(loose)
-        val beside = per == null || amount.width + per.width <= c.maxWidth
-        val w = if (per == null) amount.width else if (beside) amount.width + per.width else maxOf(amount.width, per.width)
-        val h = if (per == null) amount.height else if (beside) maxOf(amount.height, per.height) else amount.height + per.height
-        layout(w.coerceIn(c.minWidth, c.maxWidth), h.coerceIn(c.minHeight, c.maxHeight)) {
-            amount.place(0, if (beside) h - amount.height else 0)
-            per?.place(if (beside) amount.width else 0, if (beside) h - per.height else amount.height)
-        }
-    }
+    Rule()
 }
 
 // ------------------------------------------------------------------ skeletons
@@ -364,12 +412,8 @@ fun SkelChart(height: Dp = 180.dp) = Skel(height, Modifier.padding(top = 12.dp))
 
 @Composable
 fun SkelTiles(fourAcross: Boolean) {
-    Column(Modifier.padding(bottom = 26.dp)) {
-        (if (fourAcross) listOf(4) else listOf(2, 2)).forEach { n ->
-            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                repeat(n) { Skel(92.dp, Modifier.weight(1f)) }
-            }
-        }
+    Column(Modifier.padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        repeat(if (fourAcross) 2 else 4) { Skel(64.dp) }
     }
 }
 

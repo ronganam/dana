@@ -27,11 +27,15 @@ import androidx.compose.ui.unit.dp
 import io.github.ronganam.dana.data.money.Attention
 import io.github.ronganam.dana.data.money.MoneyCompany
 import io.github.ronganam.dana.data.money.MoneyLedger
-import io.github.ronganam.dana.ui.components.InkButton
-import io.github.ronganam.dana.ui.components.InkChoice
-import io.github.ronganam.dana.ui.components.InkEmphasis
-import io.github.ronganam.dana.ui.components.MetaLabel
-import io.github.ronganam.dana.ui.components.Rule
+import androidx.compose.foundation.background
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.draw.clip
 import io.github.ronganam.dana.ui.theme.Danger
 import io.github.ronganam.dana.ui.theme.Info
 import io.github.ronganam.dana.ui.theme.Warning
@@ -57,39 +61,73 @@ internal fun AccountsView(money: MoneyController, modifier: Modifier = Modifier)
     val sources by money.sources.collectAsState()
     val form by ledger.form.collectAsState()
     val busy by ledger.syncBusy.collectAsState()
+    val seen by ledger.seen.collectAsState()
+    val revision by money.revision.collectAsState()
     val now by nowTicker(30_000)
+    // Accounts the transactions name without a login: listed, so this page never contradicts Transactions.
+    LaunchedEffect(revision, sources?.size) { if (sources != null) ledger.loadSeen() }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val cols = if (maxWidth >= 640.dp) 2 else 1
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 14.dp)) {
-            Muted("Dana signs in to each of these twice a day and when your phone sees a payment. Login details are stored encrypted and never shown again.")
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 12.dp, bottom = 40.dp)) {
             val f = form
             // Adding opens in place of the "+ Add" button, where the finger already is.
             val adding = f != null && (f.mode == LoginForm.Mode.COMPANIES || (f.mode == LoginForm.Mode.LOGIN && f.sourceId == null))
             val list = sources
             when {
-                list == null -> Muted("Loading…", Modifier.padding(top = 18.dp))
-                list.isEmpty() && f == null -> Column(Modifier.padding(top = 24.dp)) {
-                    Text("No bank or card yet.", style = MaterialTheme.typography.headlineMedium)
-                    Muted("Add the login you use on your bank's or card's site, and Dana keeps your transactions here.", Modifier.padding(top = 6.dp, bottom = 12.dp))
-                    InkButton("Add a bank or card", emphasis = InkEmphasis.SOLID) { ledger.openAdd() }
-                }
+                list == null -> Muted("Loading…", Modifier.padding(4.dp))
                 else -> {
-                    Spacer(Modifier.height(14.dp))
-                    list.chunked(cols).forEach { row ->
-                        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                            row.forEach { s ->
-                                Box(Modifier.weight(1f).fillMaxHeight().loginBox()) {
-                                    LoginBlock(money, s, f?.takeIf { it.sourceId == s.id }, s.id in busy, now)
+                    if (list.isNotEmpty()) {
+                        SectionTitle("Signed in by Dana", trailing = { Hint("${list.size}") })
+                        list.chunked(cols).forEach { row ->
+                            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                row.forEach { s ->
+                                    Box(Modifier.weight(1f).fillMaxHeight().loginBox()) {
+                                        LoginBlock(money, s, f?.takeIf { it.sourceId == s.id }, s.id in busy, now)
+                                    }
+                                }
+                                repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                            Spacer(Modifier.height(16.dp))
+                        }
+                        Muted(
+                            "Dana signs in to each of these twice a day and when your phone sees a payment. Login details are stored encrypted and never shown again.",
+                            Modifier.padding(start = 4.dp, bottom = 20.dp)
+                        )
+                    }
+                    val others = seen.orEmpty()
+                    if (others.isNotEmpty()) {
+                        SectionTitle(if (list.isEmpty()) "Your accounts" else "Without a login", trailing = { Hint("${others.size}") })
+                        DashGroup {
+                            others.forEach { a ->
+                                DashRow(onClick = { money.openTransactions(io.github.ronganam.dana.ui.viewmodels.TxnFilter(account = a.id, allTime = true)) }) {
+                                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                                        Name(a.label)
+                                        Meta(
+                                            "${MoneyLedger.kindWord(a.kind)} · ${a.count}${if (a.count >= 200) "+" else ""} transaction${if (a.count == 1) "" else "s"} · last ${MoneyLedger.shortDate(a.lastDate, LocalDate.now())}",
+                                            maxLines = 1
+                                        )
+                                    }
+                                    androidx.compose.material3.Icon(
+                                        androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
-                            repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
                         }
-                        Spacer(Modifier.height(14.dp))
+                        Muted(
+                            "Dana has these accounts' transactions but no login to sign in with, so they don't update by themselves. Add the login to keep them current.",
+                            Modifier.padding(start = 4.dp, top = 8.dp, bottom = 20.dp)
+                        )
+                    }
+                    if (list.isEmpty() && others.isEmpty() && f == null) Column(Modifier.padding(start = 4.dp, top = 12.dp, bottom = 16.dp)) {
+                        Text("No bank or card yet", style = MaterialTheme.typography.titleLarge)
+                        Muted("Add the login you use on your bank's or card's site, and Dana keeps your transactions here.", Modifier.padding(top = 6.dp))
                     }
                     if (adding) {
                         IntoView(f.mode to f.company, Modifier.loginBox()) { AddForm(money, f) }
-                    } else if (list.isNotEmpty()) {
-                        InkButton("+ Add a bank or card", emphasis = InkEmphasis.PRIMARY) { ledger.openAdd() }
+                    } else {
+                        // The page's one filled action.
+                        Button(onClick = { ledger.openAdd() }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Add a bank or card") }
                     }
                 }
             }
@@ -99,7 +137,7 @@ internal fun AccountsView(money: MoneyController, modifier: Modifier = Modifier)
 
 @Composable
 private fun Modifier.loginBox(): Modifier =
-    this.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp)).padding(16.dp)
+    this.clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow).padding(16.dp)
 
 /** The clock, ticking every [ms] (relative times, countdowns). */
 /** A form that scrolls itself into view when it opens or changes step ([key]). */
@@ -126,8 +164,13 @@ private fun LoginBlock(money: MoneyController, s: MoneySource, form: LoginForm?,
     val noSync = busy || s.state == "needs_code" || (s.state == "needs_attention" && !s.canSync)
     Column(Modifier.fillMaxHeight()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(s.companyName, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
-            s.label?.let { Text(" · $it", style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Text(s.companyName, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f, fill = false))
+            s.label?.let { Text(" · ${io.github.ronganam.dana.ui.components.isolate(it)}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f, fill = false)) }
+            Spacer(Modifier.weight(1f))
+            if (form?.mode != LoginForm.Mode.LOGIN && form?.mode != LoginForm.Mode.REMOVE) io.github.ronganam.dana.ui.components.OverflowMenu(listOf(
+                io.github.ronganam.dana.ui.components.MenuEntry("Update login") { ledger.openEdit(s.id) },
+                io.github.ronganam.dana.ui.components.MenuEntry("Remove") { ledger.openRemove(s.id) }
+            ))
         }
         Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (busy) {
@@ -151,11 +194,8 @@ private fun LoginBlock(money: MoneyController, s: MoneySource, form: LoginForm?,
             LoginForm.Mode.REMOVE -> IntoView(form.mode) { Rule(Modifier.padding(vertical = 10.dp)); RemoveForm(money, s, form) }
             else -> {
                 Spacer(Modifier.weight(1f))
-                @OptIn(ExperimentalLayoutApi::class)
-                FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    InkButton(if (syncing) "Starting…" else "Sync now", enabled = !noSync) { ledger.syncNow(s.id) }
-                    InkButton("Update login") { ledger.openEdit(s.id) }
-                    InkButton("Remove", emphasis = InkEmphasis.BARE) { ledger.openRemove(s.id) }
+                FilledTonalButton(onClick = { ledger.syncNow(s.id) }, enabled = !noSync, modifier = Modifier.padding(top = 12.dp)) {
+                    Text(if (syncing) "Starting…" else "Sync now")
                 }
                 if (noSync && !busy) Muted(
                     if (s.state == "needs_code") "Signing in: waiting for the code." else "Update the login first.",
@@ -179,7 +219,7 @@ private fun AccountLine(s: MoneySource, a: MoneyAccount, now: Instant) {
     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.Top) {
         Column(Modifier.weight(1f)) {
             Text(name, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium, textDirection = TextDirection.Content))
-            MetaLabel(MoneyLedger.kindWord(a.kind))
+            Muted(MoneyLedger.kindWord(a.kind))
         }
         Column(horizontalAlignment = Alignment.End) {
             if (value.isNotEmpty()) Text(value, style = MaterialTheme.typography.bodyMedium.merge(MoneyNumbers).copy(fontWeight = FontWeight.Medium))
@@ -197,22 +237,22 @@ private fun AddForm(money: MoneyController, f: LoginForm) {
         if (f.mode == LoginForm.Mode.COMPANIES) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Add a bank or card", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
-                InkButton("Cancel", emphasis = InkEmphasis.BARE) { ledger.closeForm() }
+                TextButton(onClick = { ledger.closeForm() }) { Text("Cancel") }
             }
             val list = companies
             if (list == null && f.error == null) Muted("Loading…", Modifier.padding(top = 8.dp))
             list?.forEach { c ->
                 Row(
-                    Modifier.fillMaxWidth().clickable(role = Role.Button) { ledger.pickCompany(c.id) }.heightIn(min = 46.dp).padding(vertical = 8.dp),
+                    Modifier.fillMaxWidth().clickable(role = Role.Button) { ledger.pickCompany(c.id) }.heightIn(min = 48.dp).padding(vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(c.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                    MetaLabel(MoneyLedger.kindWord(c.kind))
-                    Text("  ›", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Muted(MoneyLedger.kindWord(c.kind))
+                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Rule()
             }
-            f.error?.let { Text(it, color = Danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
+            f.error?.let { Text(it, color = Danger, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp)) }
         } else LoginFields(money, f)
     }
 }
@@ -252,10 +292,10 @@ private fun LoginFields(money: MoneyController, f: LoginForm) {
         if (company.signInCode && f.sourceId == null) {
             Muted("${company.name} sends an SMS code the first time Dana signs in. Your phone hands it over by itself; if not, a box for it shows up here.")
         }
-        f.error?.let { Text(it, color = Danger, style = MaterialTheme.typography.bodySmall) }
+        f.error?.let { Text(it, color = Danger, style = MaterialTheme.typography.bodyMedium) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (f.sourceId == null) InkButton("Back") { ledger.openAdd() } else InkButton("Cancel") { ledger.closeForm() }
-            InkButton(if (f.busy) "Saving…" else if (f.sourceId != null) "Save and sync" else "Add and sync", emphasis = InkEmphasis.SOLID, enabled = !f.busy) { ledger.submitLogin() }
+            Button(onClick = { ledger.submitLogin() }, enabled = !f.busy) { Text(if (f.busy) "Saving…" else if (f.sourceId != null) "Save and sync" else "Add and sync") }
+            if (f.sourceId == null) TextButton(onClick = { ledger.openAdd() }) { Text("Back") } else TextButton(onClick = { ledger.closeForm() }) { Text("Cancel") }
         }
         Muted("Stored encrypted on your Dana server and used only to sign in for you.")
     }
@@ -268,15 +308,26 @@ private fun RemoveForm(money: MoneyController, s: MoneySource, f: LoginForm) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Remove ${s.companyName}?", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
         Text("Dana stops signing in to ${s.companyName} and forgets the login.", style = MaterialTheme.typography.bodyMedium)
-        InkChoice(
-            (if (f.alsoTransactions) "✓ " else "") + "Also delete " + if (n > 0) "its $n account${if (n == 1) "" else "s"} and their transactions" else "its transactions",
-            selected = f.alsoTransactions
-        ) { ledger.editForm { it.copy(alsoTransactions = !it.alsoTransactions) } }
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .toggleable(value = f.alsoTransactions, role = Role.Checkbox) { v -> ledger.editForm { it.copy(alsoTransactions = v) } },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Checkbox(checked = f.alsoTransactions, onCheckedChange = null)
+            Text(
+                "Also delete " + if (n > 0) "its $n account${if (n == 1) "" else "s"} and their transactions" else "its transactions",
+                style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 12.dp)
+            )
+        }
         Muted(if (f.alsoTransactions) "They are deleted for good." else "Otherwise they stay here, without new ones.")
-        f.error?.let { Text(it, color = Danger, style = MaterialTheme.typography.bodySmall) }
+        f.error?.let { Text(it, color = Danger, style = MaterialTheme.typography.bodyMedium) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            InkButton("Cancel") { ledger.closeForm() }
-            InkButton(if (f.busy) "Removing…" else "Remove", emphasis = InkEmphasis.PRIMARY, enabled = !f.busy) { ledger.submitRemove() }
+            // A destructive step: the error colour, filled only here where it is confirmed.
+            Button(
+                onClick = { ledger.submitRemove() }, enabled = !f.busy,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)
+            ) { Text(if (f.busy) "Removing…" else "Remove") }
+            TextButton(onClick = { ledger.closeForm() }) { Text("Keep it") }
         }
     }
 }
@@ -304,12 +355,13 @@ internal fun Banners(money: MoneyController, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun BannerBox(color: androidx.compose.ui.graphics.Color, content: @Composable ColumnScope.() -> Unit) {
+private fun BannerBox(@Suppress("UNUSED_PARAMETER") color: androidx.compose.ui.graphics.Color, content: @Composable ColumnScope.() -> Unit) {
+    // Something needs the user: the warm surface (docs/design.md: warm only for "needs you").
     Column(
         Modifier.fillMaxWidth()
-            .border(1.dp, color.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-            .drawBehind { drawLine(color, Offset(1.5.dp.toPx(), 8.dp.toPx()), Offset(1.5.dp.toPx(), size.height - 8.dp.toPx()), 3.dp.toPx()) }
-            .padding(start = 14.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+            .clip(RoundedCornerShape(24.dp))
+            .background(io.github.ronganam.dana.ui.theme.circuitColors.warmSurface)
+            .padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 10.dp),
         content = content
     )
 }
@@ -324,7 +376,7 @@ private fun CodeBanner(money: MoneyController, s: MoneySource, id: String, expir
     val now by nowTicker(1_000)
     val done = id in sent
     BannerBox(MaterialTheme.colorScheme.primary) {
-        Text("${s.companyName} sent you a sign-in code", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+        Text("${s.companyName} sent you a sign-in code", style = MaterialTheme.typography.titleMedium, color = io.github.ronganam.dana.ui.theme.circuitColors.warm)
         if (done) Muted("Thanks — signing in…", Modifier.padding(top = 2.dp))
         else {
             Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -348,9 +400,9 @@ private fun CodeBanner(money: MoneyController, s: MoneySource, id: String, expir
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(Modifier.width(8.dp))
-                InkButton(if (id in busySet) "Sending…" else "Send", emphasis = InkEmphasis.SOLID, enabled = id !in busySet) { ledger.sendCode(id) }
+                Button(onClick = { ledger.sendCode(id) }, enabled = id !in busySet) { Text(if (id in busySet) "Sending…" else "Send") }
             }
-            errors[id]?.let { Text(it, color = Danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp)) }
+            errors[id]?.let { Text(it, color = Danger, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp)) }
         }
     }
 }
@@ -370,11 +422,11 @@ private fun AttentionBanner(money: MoneyController, a: Attention, src: MoneySour
         else -> "the last sync failed"
     }
     BannerBox(if (bad) Danger else Warning) {
-        Text("${a.name}: $title", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+        Text("${a.name}: $title", style = MaterialTheme.typography.titleMedium, color = io.github.ronganam.dana.ui.theme.circuitColors.warm)
         a.reason?.let { Muted(it, Modifier.padding(top = 2.dp)) }
         FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val sync: @Composable () -> Unit = { InkButton("Sync now", enabled = a.sourceId !in busy) { ledger.syncNow(a.sourceId) } }
-            val edit: @Composable () -> Unit = { InkButton("Update login") { ledger.openEdit(a.sourceId) } }
+            val sync: @Composable () -> Unit = { TextButton(onClick = { ledger.syncNow(a.sourceId) }, enabled = a.sourceId !in busy) { Text("Sync now") } }
+            val edit: @Composable () -> Unit = { FilledTonalButton(onClick = { money.select(io.github.ronganam.dana.ui.viewmodels.MoneyView.ACCOUNTS); ledger.openEdit(a.sourceId) }) { Text("Update login") } }
             when {
                 byHand -> { sync(); edit() }
                 bad -> edit()

@@ -19,10 +19,9 @@ import io.github.ronganam.dana.data.money.MoneyFormat
 import io.github.ronganam.dana.data.money.MoneyLedger
 import io.github.ronganam.dana.data.money.OwnAccount
 import io.github.ronganam.dana.data.money.TrackedMoney
-import io.github.ronganam.dana.ui.components.InkButton
-import io.github.ronganam.dana.ui.components.InkChoice
-import io.github.ronganam.dana.ui.components.InkEmphasis
-import io.github.ronganam.dana.ui.components.MetaLabel
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.TextButton
 import io.github.ronganam.dana.ui.screens.money.charts.BalanceChart
 import io.github.ronganam.dana.ui.screens.money.charts.ChartLegend
 import io.github.ronganam.dana.ui.screens.money.charts.LegendItem
@@ -78,7 +77,7 @@ internal fun TrackedMoneySection(d: Dash) {
                     style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
                 )
                 tm.now?.let {
-                    Text(it.parts(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(it.parts(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Box(Modifier.padding(top = 10.dp)) {
                     BalanceChart(
@@ -101,7 +100,7 @@ internal fun TrackedMoneySection(d: Dash) {
                 if (tm.about.isNotBlank()) Note(tm.about)
 
                 // Check a past or future day (`GET /over-time?at=YYYY-MM-DD`).
-                MetaLabel("Check a day", Modifier.padding(top = 16.dp, bottom = 6.dp))
+                SubHead("Check a day")
                 val today = remember { LocalDate.now() }
                 val presets = remember(today) {
                     listOf(
@@ -112,10 +111,11 @@ internal fun TrackedMoneySection(d: Dash) {
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     presets.forEach { (label, iso) ->
-                        InkChoice(label, selected = atPoint?.date == iso) {
-                            dateInput = iso
-                            d.dash.loadTrackedAt(iso)
-                        }
+                        FilterChip(
+                            selected = atPoint?.date == iso,
+                            onClick = { dateInput = iso; d.dash.loadTrackedAt(iso) },
+                            label = { Text(label) }
+                        )
                     }
                 }
                 Row(
@@ -132,12 +132,12 @@ internal fun TrackedMoneySection(d: Dash) {
                         onDone = { d.dash.loadTrackedAt(dateInput) },
                         modifier = Modifier.weight(1f)
                     )
-                    InkButton(if (atLoading) "Checking…" else "Check", enabled = !atLoading && dateInput.isNotBlank()) {
-                        d.dash.loadTrackedAt(dateInput)
+                    TextButton(onClick = { d.dash.loadTrackedAt(dateInput) }, enabled = !atLoading && dateInput.isNotBlank()) {
+                        Text(if (atLoading) "Checking…" else "Check")
                     }
                 }
                 atErr?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MoneyPalette.bad, modifier = Modifier.padding(top = 6.dp))
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = MoneyPalette.bad, modifier = Modifier.padding(top = 6.dp))
                 }
                 atPoint?.let { p ->
                     Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
@@ -148,9 +148,9 @@ internal fun TrackedMoneySection(d: Dash) {
                             TextLink("Clear") { d.dash.clearTrackedAt(); dateInput = "" }
                         }
                         if (p.low != null && p.high != null && p.low != p.high) {
-                            Text("Likely ${MoneyFormat.whole(p.low)} – ${MoneyFormat.whole(p.high)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Likely ${MoneyFormat.whole(p.low)} – ${MoneyFormat.whole(p.high)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Text(p.parts(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(p.parts(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
 
@@ -188,8 +188,8 @@ private fun OwnAccountsEditor(
     onCancelEdit: () -> Unit
 ) {
     Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        MetaLabel("Your own accounts", Modifier.weight(1f))
-        if (!adding) TextLink("+ Add") { onToggleAdd(true) }
+        Text("Your own accounts", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        if (!adding) TextButton(onClick = { onToggleAdd(true) }) { Text("Add") }
     }
     if (accounts.isEmpty() && !adding) {
         Muted("Add accounts Dana can't read (a pension, savings elsewhere) so Tracked money includes them.")
@@ -212,10 +212,8 @@ private fun OwnAccountsEditor(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val minor = parseMajorToMinor(editValue)
-                    InkButton("Save", emphasis = InkEmphasis.SOLID, enabled = minor != null) {
-                        if (minor != null) d.money.ledger.updateOwnAccount(a.id, minor) { onCancelEdit() }
-                    }
-                    InkButton("Cancel") { onCancelEdit() }
+                    Button(onClick = { if (minor != null) d.money.ledger.updateOwnAccount(a.id, minor) { onCancelEdit() } }, enabled = minor != null) { Text("Save") }
+                    TextButton(onClick = onCancelEdit) { Text("Cancel") }
                 }
             }
         } else {
@@ -225,10 +223,10 @@ private fun OwnAccountsEditor(
                     val asOf = a.valueAt?.take(10)?.let { "as of ${MoneyDashText.shortDate(it, d.today)}" }.orEmpty()
                     Meta(listOf(MoneyFormat.whole(a.value), asOf).filter { it.isNotEmpty() }.joinToString(" · "))
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    InkButton("Update") { onStartEdit(a) }
-                    InkButton("Remove") { d.money.ledger.deleteOwnAccount(a.id) }
-                }
+                io.github.ronganam.dana.ui.components.OverflowMenu(listOf(
+                    io.github.ronganam.dana.ui.components.MenuEntry("Update the value") { onStartEdit(a) },
+                    io.github.ronganam.dana.ui.components.MenuEntry("Remove") { d.money.ledger.deleteOwnAccount(a.id) }
+                ))
             }
         }
     }
@@ -248,10 +246,8 @@ private fun OwnAccountsEditor(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val minor = parseMajorToMinor(newValue)
-                InkButton("Add account", emphasis = InkEmphasis.SOLID, enabled = newLabel.isNotBlank() && minor != null) {
-                    if (minor != null) d.money.ledger.addOwnAccount(newLabel, minor) { onToggleAdd(false) }
-                }
-                InkButton("Cancel") { onToggleAdd(false) }
+                Button(onClick = { if (minor != null) d.money.ledger.addOwnAccount(newLabel, minor) { onToggleAdd(false) } }, enabled = newLabel.isNotBlank() && minor != null) { Text("Add account") }
+                TextButton(onClick = { onToggleAdd(false) }) { Text("Cancel") }
             }
         }
     }
@@ -280,7 +276,7 @@ internal fun YourChoicesSection(d: Dash) {
                         Name(c.label)
                         Meta(c.choiceLabel + if (c.scope == "merchant") " · every charge from them" else "")
                     }
-                    InkButton("Take back") { d.money.ledger.removeChoice(c.id) }
+                    TextButton(onClick = { d.money.ledger.removeChoice(c.id) }) { Text("Take back") }
                 }
             }
         }
@@ -290,7 +286,7 @@ internal fun YourChoicesSection(d: Dash) {
 @Composable
 internal fun MoneyAlertsSection(d: Dash) {
     val alerts = d.parsed("alerts") { MoneyAlert.parseList(it) }
-    DashSection("Money alerts", trailing = { TextLink("Watches") { d.money.openWatch(null) } }) {
+    DashSection("Money alerts", trailing = { TextButton(onClick = { d.money.openWatch(null) }) { Text("Watches") } }) {
         when {
             alerts == null -> SkelRows(3)
             else -> {
@@ -309,3 +305,7 @@ internal fun MoneyAlertsSection(d: Dash) {
         }
     }
 }
+
+/** A small heading inside a group ("Check a day"). */
+@Composable
+internal fun SubHead(text: String) = Text(text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 16.dp, bottom = 6.dp))

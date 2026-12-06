@@ -34,11 +34,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.ronganam.dana.ui.components.MetaLabel
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.semantics.heading
 import io.github.ronganam.dana.ui.theme.Danger
 import io.github.ronganam.dana.ui.theme.Info
-import io.github.ronganam.dana.ui.theme.Success
 import io.github.ronganam.dana.ui.theme.Warning
+import io.github.ronganam.dana.ui.theme.Success
 
 // Small pieces shared by Transactions, the detail, Accounts, Save and the
 // banners: badges, amounts, a three-way switch, a quiet text field, a
@@ -58,56 +62,56 @@ internal fun toneColor(tone: String): Color = when (tone) {
     else -> MaterialTheme.colorScheme.onSurface
 }
 
-/** A small mono badge (provisional, pending, 1/4, $5.00, One-off…): hairline, coloured by its type. */
+/**
+ * A row's state in words (provisional, pending, 1/4, $5.00, Refund…): plain
+ * text in its colour, never a chip — the row's supporting line carries it.
+ */
 @Composable
 internal fun Badge(text: String, type: String, modifier: Modifier = Modifier) {
-    val color = when (type) {
-        "provisional", "new" -> MaterialTheme.colorScheme.primary
-        "pending" -> Warning
-        "unmatched" -> Danger
-        "refund" -> Success
-        "oneoff", "yearly", "fixed" -> Info
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
     Text(
         text,
-        style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Content),
-        color = color,
+        style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
+        color = badgeColor(type),
         maxLines = 1,
         modifier = modifier
-            .border(1.dp, color.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
-            .padding(horizontal = 5.dp, vertical = 1.dp)
     )
 }
 
-/** A label above a block of the detail ("CATEGORY", "COUNTS AS"…). */
+/** A state's colour: warm only for what needs the user (pending, not charged); muted otherwise. */
 @Composable
-internal fun Kicker(text: String, modifier: Modifier = Modifier) {
-    MetaLabel(text, modifier.padding(top = 16.dp, bottom = 6.dp))
+internal fun badgeColor(type: String): Color = when (type) {
+    "pending", "unmatched" -> io.github.ronganam.dana.ui.theme.circuitColors.warm
+    "refund" -> Success
+    else -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
-/** A row of segments (Yes / No / Automatic, Keep / Cancel): the chosen one in accent. */
+/** A small heading above a block of the detail ("Category", "Counts as"…). */
+@Composable
+internal fun Kicker(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text.replaceFirstChar { it.uppercaseChar() },
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = modifier.padding(top = 20.dp, bottom = 8.dp).semantics { heading() }
+    )
+}
+
+/** A choice of a few options (Yes / No / Automatic, Keep / Cancel): an M3 segmented button row. */
 @Composable
 internal fun Segments(options: List<Pair<String, String>>, chosen: String?, enabled: Boolean = true, onPick: (String) -> Unit) {
-    val accent = MaterialTheme.colorScheme.primary
-    val line = MaterialTheme.colorScheme.outlineVariant
-    val shape = RoundedCornerShape(10.dp)
-    Row(Modifier.height(IntrinsicSize.Min).clip(shape).border(1.dp, line, shape)) {
+    SingleChoiceSegmentedButtonRow {
         options.forEachIndexed { i, (value, label) ->
-            val on = value == chosen
-            if (i > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(line))
-            Text(
-                label,
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                color = if (on) accent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.5f),
-                maxLines = 1,
-                modifier = Modifier
-                    .then(if (on) Modifier.background(accent.copy(alpha = 0.12f)) else Modifier)
-                    .clickable(enabled = enabled, role = Role.RadioButton) { onPick(value) }
-                    .semantics { selected = on }
-                    .heightIn(min = 36.dp)
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-            )
+            SegmentedButton(
+                selected = value == chosen,
+                onClick = { onPick(value) },
+                enabled = enabled,
+                shape = SegmentedButtonDefaults.itemShape(i, options.size),
+                icon = {},
+                colors = SegmentedButtonDefaults.colors(
+                    activeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    inactiveContainerColor = Color.Transparent
+                )
+            ) { Text(label, maxLines = 1, style = MaterialTheme.typography.labelLarge) }
         }
     }
 }
@@ -134,26 +138,26 @@ internal fun InkField(
 ) {
     val accent = MaterialTheme.colorScheme.primary
     Column(modifier) {
-        label?.let { MetaLabel(it, Modifier.padding(bottom = 4.dp)) }
-        val shape = RoundedCornerShape(10.dp)
+        label?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)) }
+        val shape = RoundedCornerShape(12.dp)
         Box(
             Modifier
                 .fillMaxWidth()
-                .heightIn(min = minHeight)
+                .heightIn(min = maxOf(minHeight, 48.dp))
                 .clip(shape)
-                .background(MaterialTheme.colorScheme.surface)
-                .border(1.dp, if (error != null) Danger else MaterialTheme.colorScheme.outlineVariant, shape)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .then(if (error != null) Modifier.border(2.dp, Danger, shape) else Modifier)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             contentAlignment = Alignment.CenterStart
         ) {
             if (value.isEmpty()) {
-                Text(placeholder, style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content), color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), maxLines = 1)
+                Text(placeholder, style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
             BasicTextField(
                 value = value,
                 onValueChange = onValue,
                 singleLine = singleLine,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                textStyle = MaterialTheme.typography.bodyLarge.copy(
                     color = MaterialTheme.colorScheme.onSurface,
                     textDirection = if (ltr || secret) TextDirection.Ltr else TextDirection.Content
                 ),
@@ -168,7 +172,7 @@ internal fun InkField(
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = label ?: placeholder }
             )
         }
-        error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Danger, modifier = Modifier.padding(top = 4.dp)) }
+        error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Danger, modifier = Modifier.padding(start = 4.dp, top = 4.dp)) }
     }
 }
 
@@ -202,17 +206,12 @@ internal fun Modifier.pickedRow(selected: Boolean, accent: Color, canvas: Color)
         drawLine(accent, Offset(1.5.dp.toPx(), 0f), Offset(1.5.dp.toPx(), size.height), 3.dp.toPx())
     }
 
-/** A quiet inline link ("See them", "Clear filters"): accent text, no box. */
+/** A text action ("See them", "Clear filters"): an M3 text button. */
 @Composable
 internal fun TextLink(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Text(
-        text,
-        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium, textDirection = TextDirection.Content),
-        color = MaterialTheme.colorScheme.primary,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = modifier.clickable(role = Role.Button, onClick = onClick).padding(vertical = 6.dp)
-    )
+    TextButton(onClick = onClick, modifier = modifier) {
+        Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Content))
+    }
 }
 
 /** Muted body text that follows its own script. */
@@ -220,7 +219,7 @@ internal fun TextLink(text: String, modifier: Modifier = Modifier, onClick: () -
 internal fun Muted(text: String, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) {
     Text(
         text,
-        style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content, fontSize = 13.sp),
+        style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,

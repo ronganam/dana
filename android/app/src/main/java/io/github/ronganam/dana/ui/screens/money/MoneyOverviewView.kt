@@ -4,42 +4,47 @@ import io.github.ronganam.dana.data.money.MoneyFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.ronganam.dana.data.money.Insight
 import io.github.ronganam.dana.data.money.MoneyBalance
-import io.github.ronganam.dana.data.money.MoneyCashflow
 import io.github.ronganam.dana.data.money.MoneyDashText
 import io.github.ronganam.dana.data.money.MoneyFormat.Sign
 import io.github.ronganam.dana.data.money.MoneyInsights
 import io.github.ronganam.dana.data.money.MoneyOverview
-import io.github.ronganam.dana.data.money.MoneyPace
-import io.github.ronganam.dana.ui.components.InkButton
-import io.github.ronganam.dana.ui.components.InkEmphasis
-import io.github.ronganam.dana.ui.components.MetaLabel
-import io.github.ronganam.dana.ui.components.Rule
-import io.github.ronganam.dana.ui.screens.money.charts.ChartLegend
-import io.github.ronganam.dana.ui.screens.money.charts.LegendItem
+import io.github.ronganam.dana.data.money.MoneyTrends
+import io.github.ronganam.dana.ui.components.flashOnChange
 import io.github.ronganam.dana.ui.screens.money.charts.MoneyPalette
-import io.github.ronganam.dana.ui.screens.money.charts.PaceChart
 import io.github.ronganam.dana.ui.screens.money.charts.UpSpark
-import io.github.ronganam.dana.ui.theme.Warning
+import io.github.ronganam.dana.ui.theme.hues
 import io.github.ronganam.dana.ui.viewmodels.MoneyController
 import io.github.ronganam.dana.ui.viewmodels.MoneyDashState
 import io.github.ronganam.dana.ui.viewmodels.MoneyView
 import io.github.ronganam.dana.ui.viewmodels.TxnFilter
 
-// Overview: the four tiles, the month's insights, coming up (the month in
-// progress) and the everyday pace (server docs/money.md → Money tab).
+// Overview: one headline (the month's net and the line that explains it),
+// then sections — Coming up (the month in progress), Where it went (a bar
+// list: length encodes the amount) and the insights as rows with one action.
+// Nothing is said twice: the lowest balance lives in Coming up, so its
+// insight is left out there; the everyday pace lives on Spending.
 
 @Composable
 internal fun OverviewView(d: Dash) {
@@ -47,10 +52,11 @@ internal fun OverviewView(d: Dash) {
     val ovJson by money.overview.collectAsState()
     val ov = ovJson?.let { runCatching { MoneyOverview.parse(it) }.getOrNull() }?.takeIf { it.month == d.month }
     if (ov == null) {
-        SkelTiles(d.twoCols)
+        Skel(40.dp, Modifier.padding(top = 8.dp), width = 0.45f)
+        Skel(16.dp, Modifier.padding(top = 10.dp, bottom = 28.dp), width = 0.8f)
         DashSections(d.twoCols, listOf(
-            0 to { DashSection("Insights") { SkelRows(4) } },
-            1 to { DashSection("Everyday pace") { SkelChart() } }
+            0 to { DashSection("Coming up") { SkelRows(4) } },
+            1 to { DashSection("Where it went") { SkelRows(5) } }
         ))
     } else {
         OverviewLoaded(d, ov)
@@ -59,61 +65,43 @@ internal fun OverviewView(d: Dash) {
 
 @Composable
 private fun OverviewLoaded(d: Dash, ov: MoneyOverview) {
-    val money = d.money
     val fc = if (ov.inProgress) ov.forecast else null
-    val cf = d.parsed("cashflow") { MoneyCashflow.parse(it) }
-    Tiles(overviewTiles(d, ov, cf, fc), d.twoCols)
-    val insights: @Composable () -> Unit = { InsightsSection(d, ov) }
-    val pace: @Composable () -> Unit = { PaceSection(d, ov) }
-    if (fc != null) {
-        if (d.twoCols) {
-            DashSections(true, listOf(0 to insights, 1 to { ComingUp(d) }))
-            Spacer(Modifier.height(30.dp))
-            pace()
-        } else {
-            DashSections(false, listOf(0 to insights, 0 to { ComingUp(d) }, 0 to pace))
-        }
+    Headline(ov)
+    val coming: @Composable () -> Unit = { ComingUp(d) }
+    val where: @Composable () -> Unit = { WhereItWentBars(d) }
+    val insights: @Composable () -> Unit = { InsightsSection(d, ov, comingUpShown = fc != null) }
+    if (d.twoCols) {
+        if (fc != null) DashSections(true, listOf(0 to coming, 1 to where, 1 to insights))
+        else DashSections(true, listOf(0 to where, 1 to insights))
     } else {
-        DashSections(d.twoCols, listOf(0 to insights, 1 to pace))
+        DashSections(false, listOfNotNull(if (fc != null) 0 to coming else null, 0 to where, 0 to insights))
     }
 }
 
-private fun overviewTiles(d: Dash, ov: MoneyOverview, cf: MoneyCashflow?, fc: io.github.ronganam.dana.data.money.ForecastTile?): List<TileData> {
-    val money = d.money
-    val good = MoneyPalette.good
-    val bad = MoneyPalette.bad
-    val net = MoneyDashText.netTile(ov, cf)
-    val ev = MoneyDashText.everydayTile(ov.everyday, ov.inProgress)
-    val bt = MoneyDashText.balanceTile(fc, d.today)
-    val fx = MoneyDashText.fixedTile(ov)
-    return listOf(
-        TileData(
-            net.label, MoneyFormat.amount(net.value, Sign.PLUS), tone = if (net.value < 0) bad else good,
-            strong = net.rate + if (net.typical.isNotEmpty()) " · ${net.typical}" else "", sub = net.sub,
-            onClick = { money.select(MoneyView.CASHFLOW) }
-        ),
-        TileData(
-            "Everyday spending", MoneyFormat.amount(ev.value, Sign.NONE),
-            strong = ev.track.takeIf { it.isNotEmpty() }?.let { (if (ev.dir == "up") "↗ " else if (ev.dir == "down") "↘ " else "") + it },
-            strongTone = when (ev.dir) { "up" -> bad; "down" -> good; else -> null },
-            sub = ev.typical.ifEmpty { if (ov.inProgress) "so far this month" else "in all" },
-            onClick = { money.select(MoneyView.SPENDING) }
-        ),
-        if (bt != null) TileData(
-            "Balance ahead", MoneyFormat.amount(bt.value), tone = if (bt.value < 0) bad else null,
-            strong = bt.low, strongTone = if (bt.tone == "bad") bad else null, sub = bt.end,
-            onClick = { money.select(MoneyView.CASHFLOW) }
-        ) else TileData(
-            "One-offs", MoneyFormat.amount(ov.oneOff, Sign.NONE),
-            sub = if (ov.setAside != 0L) "Set aside ${MoneyFormat.whole(ov.setAside, Sign.NONE)}" else "left out of everyday spending",
-            onClick = { money.select(MoneyView.SPENDING) }
-        ),
-        TileData(
-            "Fixed costs", MoneyFormat.amount(fx.value, Sign.NONE), per = "/ month",
-            strong = fx.share, sub = fx.yearly.ifEmpty { "recurring and yearly charges" },
-            onClick = { money.select(MoneyView.CASHFLOW) }
+/** The month's net, large, and one supporting line: what came in and went out. */
+@Composable
+private fun Headline(ov: MoneyOverview) {
+    val h = MoneyDashText.headline(ov)
+    val value = MoneyFormat.amount(h.value, Sign.PLUS)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 4.dp, top = 4.dp, bottom = 28.dp)
+            .semantics(mergeDescendants = true) {}
+    ) {
+        Amount(
+            value,
+            MaterialTheme.typography.displaySmall.copy(fontSize = 34.sp, lineHeight = 40.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.5).sp),
+            if (h.value < 0) MoneyPalette.bad else Color.Unspecified,
+            Modifier.flashOnChange(value, hues.tint(MaterialTheme.colorScheme.primary))
         )
-    )
+        Text(
+            h.line,
+            style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp)
+        )
+    }
 }
 
 // ------------------------------------------------------------------ insights
@@ -136,15 +124,27 @@ internal fun follow(money: MoneyController, link: io.github.ronganam.dana.data.m
 }
 
 @Composable
-private fun InsightsSection(d: Dash, ov: MoneyOverview) {
+private fun InsightsSection(d: Dash, ov: MoneyOverview, comingUpShown: Boolean) {
     val money = d.money
-    val items = d.parsed("insights") { MoneyInsights.parse(it) }
-    DashSection("Insights", trailing = if (ov.uncategorized > 0) {
-        { InkButton("${ov.uncategorized} to sort", emphasis = InkEmphasis.PRIMARY) { money.openTransactions(TxnFilter(category = "uncategorized")) } }
-    } else null) {
+    // The lowest balance is Coming up's own first row; its insight would say it again.
+    val items = d.parsed("insights") { MoneyInsights.parse(it) }?.filter { !(comingUpShown && it.kind == "low_point") }
+    DashSection("Insights") {
+        if (ov.uncategorized > 0) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(
+                        "${ov.uncategorized} transaction${if (ov.uncategorized == 1) "" else "s"} without a category",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Meta("Sorting them makes Where it went exact", maxLines = 1)
+                }
+                TextButton(onClick = { money.openTransactions(TxnFilter(category = "uncategorized")) }) { Text("Sort") }
+            }
+            Rule()
+        }
         when {
             items == null -> SkelRows(4)
-            items.isEmpty() -> Empty("Nothing stands out in ${MoneyDashText.monthLabel(d.month)}.")
+            items.isEmpty() && ov.uncategorized == 0 -> Empty("Nothing stands out in ${MoneyDashText.monthLabel(d.month)}.")
             else -> items.forEach { InsightRow(it) { link -> follow(money, link, it.title) } }
         }
     }
@@ -152,27 +152,83 @@ private fun InsightsSection(d: Dash, ov: MoneyOverview) {
 
 @Composable
 private fun InsightRow(it: Insight, onOpen: (io.github.ronganam.dana.data.money.InsightLink) -> Unit) {
-    val tone = when (it.tone) {
-        "good" -> MoneyPalette.good
-        "bad" -> MoneyPalette.bad
-        "warn" -> Warning
-        else -> MaterialTheme.colorScheme.outline
-    }
     val link = it.link
     Row(
         Modifier
             .fillMaxWidth()
-            .height(IntrinsicSize.Min)
             .then(if (link != null) Modifier.clickable(role = Role.Button) { onOpen(link) } else Modifier)
-            .padding(vertical = 10.dp),
+            .heightIn(min = 56.dp)
+            .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.width(3.dp).fillMaxHeight().background(tone))
-        Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
-            Sentence(it.title, MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
-            it.detail?.let { det -> Sentence(det, MaterialTheme.typography.bodySmall, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.padding(top = 2.dp)) }
+        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+            Sentence(it.title, MaterialTheme.typography.titleMedium.copy(lineHeight = 22.sp))
+            it.detail?.let { det ->
+                Sentence(det, MaterialTheme.typography.bodyMedium, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.padding(top = 2.dp))
+            }
         }
-        if (link != null) Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (link != null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    Rule()
+}
+
+// ------------------------------------------------------------------ where it went
+
+/** The month's everyday groups as bars whose length encodes the amount; a tap opens Spending on that group. */
+@Composable
+private fun WhereItWentBars(d: Dash) {
+    val money = d.money
+    val t = d.parsed("trends") { MoneyTrends.parse(it) }
+    val w = t?.let { MoneyDashText.whereItWent(it.groups) }
+    DashSection("Where it went", trailing = if (w != null && w.total > 0) ({ HeadNum(MoneyFormat.whole(w.total, Sign.NONE)) }) else null) {
+        when {
+            t == null || w == null -> SkelRows(5)
+            w.bars.isEmpty() -> Empty("Nothing spent in ${t.label} yet.")
+            else -> {
+                val open: (String?) -> Unit = { key ->
+                    money.setFilter(money.filter.value.copy(category = key, allTime = false))
+                    money.select(MoneyView.SPENDING)
+                }
+                w.bars.forEach { b -> BarRow(b.label, b.total, b.share) { open(b.key) } }
+                if (w.restCount > 0) {
+                    DashRow(onClick = { open(null) }) {
+                        Text(
+                            "${w.restCount} more group${if (w.restCount == 1) "" else "s"}",
+                            style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f)
+                        )
+                        Amount(MoneyFormat.whole(w.rest, Sign.NONE), MaterialTheme.typography.bodyLarge, MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Note("Everyday spending and fixed costs; one-offs left out. Tap a group for its categories.")
+            }
+        }
+    }
+}
+
+@Composable
+private fun BarRow(label: String, total: Long, share: Float, onClick: () -> Unit) {
+    val accent = MaterialTheme.colorScheme.primary
+    val amount = MoneyFormat.whole(total, Sign.NONE)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClickLabel = "See $label") { onClick() }
+            .semantics(mergeDescendants = true) { contentDescription = "$label, $amount" }
+            .heightIn(min = 56.dp)
+            .padding(vertical = 10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.titleMedium, maxLines = 1, modifier = Modifier.weight(1f).padding(end = 8.dp))
+            Amount(amount, MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium))
+        }
+        Box(
+            Modifier
+                .padding(top = 8.dp)
+                .fillMaxWidth(share.coerceIn(0.02f, 1f))
+                .height(8.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(accent.copy(alpha = 0.85f))
+        )
     }
     Rule()
 }
@@ -186,55 +242,52 @@ private val ITEM_KINDS = mapOf("fixed" to "Fixed", "yearly" to "Yearly", "instal
 private fun ComingUp(d: Dash) {
     val b = d.parsed("balance") { MoneyBalance.parse(it) }
     val open by d.dash.openBills.collectAsState()
-    DashSection("Coming up", trailing = { Hint("next 45 days") }) {
+    DashSection("Coming up", trailing = { Hint("Next 45 days") }) {
         val fc = b?.forecast
         when {
-            b == null -> { SkelChart(64.dp); SkelRows(4) }
+            b == null -> SkelRows(4)
             fc == null -> Empty("Add a bank account to see what's coming.")
             else -> {
                 val up = MoneyDashText.upcoming(fc, 45)
                 val last = up.series.lastOrNull()
                 val low = fc.soonLow
-                Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        MoneyFormat.amount(fc.balance) + " now" +
-                            (last?.let { " → about ${MoneyFormat.whole(it.balance)} on ${MoneyDashText.shortDate(it.date, d.today)}" } ?: ""),
-                        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
-                    )
+                // The balance now, with the lowest point ahead and where it lands, once.
+                val line = listOfNotNull(
+                    low?.takeIf { it.balance < fc.balance }?.let { "lowest ${MoneyFormat.whole(it.balance)} on ${MoneyDashText.shortDate(it.date, d.today)}" },
+                    last?.let { "about ${MoneyFormat.whole(it.balance)} by ${MoneyDashText.shortDate(it.date, d.today)}" }
+                ).joinToString(" · ").replaceFirstChar { it.uppercaseChar() }
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text("Bank balance now", style = MaterialTheme.typography.titleMedium)
+                        if (line.isNotEmpty()) Meta(line, color = if ((low?.balance ?: 0) < 0) MoneyPalette.bad else Color.Unspecified)
+                    }
+                    Amount(MoneyFormat.amount(fc.balance), MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold))
                 }
-                if (low != null && low.balance < fc.balance) {
-                    Text(
-                        "lowest ${MoneyFormat.whole(low.balance)} on ${MoneyDashText.shortDate(low.date, d.today)}",
-                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                        color = if (low.balance < 0) MoneyPalette.bad else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (up.series.size >= 2) Box(Modifier.padding(vertical = 6.dp)) { UpSpark(fc, up.series) }
+                if (up.series.size >= 2) Box(Modifier.padding(bottom = 8.dp)) { UpSpark(fc, up.series) }
+                Rule()
                 if (up.events.isEmpty()) Empty("Nothing expected in the next 45 days.")
-                var lastDate: String? = null
                 up.events.forEach { u ->
                     val e = u.event
-                    if (e.date != lastDate) {
-                        lastDate = e.date
-                        MetaLabel(MoneyDashText.dayLabel(e.date, d.today), Modifier.padding(top = 12.dp, bottom = 2.dp))
-                    }
                     val bill = e.kind == "card_bill"
                     val key = MoneyDashState.billKey(e.date, e.accountId, e.label)
                     val isOpen = bill && key in open
                     val name = if (bill) d.accountName(e.accountId).ifEmpty { e.label } else e.label
+                    val meta = listOf(
+                        MoneyDashText.dayLabel(e.date, d.today),
+                        KIND_WORDS[e.kind] ?: e.kind,
+                        if (bill) u.range else ""
+                    ).filter { it.isNotEmpty() }.joinToString(" · ")
                     DashRow(onClick = if (bill) ({ d.dash.toggleBill(key) }) else null) {
                         Column(Modifier.weight(1f).padding(end = 10.dp)) {
                             Name(name)
-                            Meta((KIND_WORDS[e.kind] ?: e.kind) + if (bill && u.range.isNotEmpty()) " · ${u.range}" else "")
+                            Meta(meta, maxLines = 1)
                         }
-                        Column(horizontalAlignment = Alignment.End) {
-                            if (e.estimated) MetaLabel("about")
-                            Amount(
+                        Amount(
+                            (if (e.estimated) "about " else "") +
                                 MoneyFormat.amount(e.amount, if (e.amount > 0) Sign.PLUS else Sign.MINUS, cents = !e.estimated),
-                                MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                if (e.amount > 0) MoneyPalette.good else Color.Unspecified
-                            )
-                        }
+                            MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                            if (e.amount > 0) MoneyPalette.good else Color.Unspecified
+                        )
                         if (bill) Box(Modifier.padding(start = 10.dp)) { Chevron(isOpen) }
                     }
                     if (isOpen) BillParts(u)
@@ -246,70 +299,26 @@ private fun ComingUp(d: Dash) {
 
 @Composable
 private fun BillParts(u: MoneyDashText.Upcoming) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-    ) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
         u.parts.forEach { p ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-                Text(p.label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                Amount(MoneyFormat.amount(p.amount, Sign.NONE, cents = p.key != "everyday"), MaterialTheme.typography.bodySmall)
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Text(p.label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                Amount(MoneyFormat.amount(p.amount, Sign.NONE, cents = p.key != "everyday"), MaterialTheme.typography.bodyMedium)
             }
         }
         if (u.event.items.isNotEmpty()) {
-            MetaLabel("On this bill", Modifier.padding(top = 8.dp, bottom = 2.dp))
+            Text("On this bill", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
             u.event.items.forEach { it ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f).padding(end = 8.dp)) { Name(it.label, style = MaterialTheme.typography.bodySmall) }
-                    Text("${ITEM_KINDS[it.kind] ?: ""} · ", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Amount(MoneyFormat.amount(it.amount, Sign.NONE), MaterialTheme.typography.bodySmall)
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                        Name(it.label, style = MaterialTheme.typography.bodyMedium)
+                        ITEM_KINDS[it.kind]?.let { k -> Meta(k, maxLines = 1) }
+                    }
+                    Amount(MoneyFormat.amount(it.amount, Sign.NONE), MaterialTheme.typography.bodyMedium)
                 }
             }
         }
         if (u.event.estimated) Note("The everyday part is an estimate from your usual card spending.")
     }
     Rule()
-}
-
-// ------------------------------------------------------------------ everyday pace
-
-@Composable
-private fun PaceSection(d: Dash, ov: MoneyOverview) {
-    val p = d.parsed("pace") { MoneyPace.parse(it) }?.takeIf { it.month == d.month }
-    DashSection("Everyday pace") {
-        if (p == null) SkelChart() else PaceBody(d, ov, p)
-    }
-}
-
-@Composable
-private fun PaceBody(d: Dash, ov: MoneyOverview, p: MoneyPace) {
-    run {
-        val name = MoneyDashText.monthLabel(p.month, short = true, year = false)
-        val thisName = if (d.current) "This month" else name
-        val hasThis = p.thisMonth.any { it != null && it > 0 }
-        val none = !hasThis && (p.high ?: emptyList()).none { (it ?: 0) > 0 }
-        if (none) Empty("No everyday spending in ${MoneyDashText.monthLabel(p.month)} yet.")
-        else Box(Modifier.padding(top = 10.dp)) { PaceChart(p, thisName, name, if (d.narrow) 190.dp else 220.dp, d.narrow) }
-        val ink = MaterialTheme.colorScheme.onSurfaceVariant
-        ChartLegend(
-            buildList {
-                add(LegendItem(MoneyPalette.line, thisName, line = true))
-                if (p.typical != null) {
-                    add(LegendItem(ink, "Typical", dashed = true))
-                    add(LegendItem(MoneyPalette.line.copy(alpha = 0.25f), "Usual range"))
-                }
-            }
-        )
-        val so = p.thisMonth.lastOrNull { it != null } ?: 0L
-        val at = p.today?.let { it - 1 } ?: ((p.typical?.size ?: 0) - 1)
-        val typ = p.typical?.takeIf { at >= 0 }?.getOrNull(minOf(at, p.typical.size - 1))
-        val track = if (ov.month == p.month && ov.everyday.onTrack != null && p.today != null) " · on track for ${MoneyFormat.whole(ov.everyday.onTrack)}" else ""
-        val foot = MoneyFormat.amount(so, Sign.NONE) + (if (p.today != null) " so far" else " in all") + track +
-            (typ?.let { " · typical ${MoneyFormat.whole(it)} ${if (p.today != null) "by day ${p.today}" else "for the month"}" } ?: "")
-        Text(foot, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"))
-        if (p.typical == null) Note("A typical month needs a whole month of history.")
-        Note("Everyday spending only: fixed costs, yearly charges and one-offs are left out. Typical = the median of the last ${p.months} whole months.")
-    }
 }
