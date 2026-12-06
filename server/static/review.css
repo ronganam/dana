@@ -1,7 +1,6 @@
 /* The weekly review screen and the Today strip on Tasks (static/review.js). */
 
 /* --- Today strip (Tasks) --- */
-#panel-tasks .three-pane-container { flex: 1; height: auto; min-height: 0; }
 /* A row on the canvas per greeting: the mono eyebrow, the serif headline, the points as one muted line. */
 .today-strip { display: flex; flex-direction: column; padding: 6px 20px 0; border-bottom: 1px solid var(--hairline); }
 .today-strip.hidden { display: none; }

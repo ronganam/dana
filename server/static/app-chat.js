@@ -58,21 +58,21 @@ const btnChatMore = document.getElementById("btn-chat-more");
 btnChatMore?.addEventListener("click", () => {
     const shared = currentSessionId === THREAD_ID;
     const items = [];
-    if (shared) items.push({ label: "New topic", icon: "rotate-ccw", hint: "Dana starts fresh; the messages stay", onSelect: () => btnChatNewTopic?.click() });
-    items.push({ label: "New chat", icon: "square-pen", hint: "A separate chat, not on your devices", onSelect: () => btnChatNewSession?.click() });
+    if (shared) items.push({ label: "New topic", icon: "rotate-ccw", onSelect: () => btnChatNewTopic?.click() });
+    items.push({ label: "New chat", icon: "square-pen", onSelect: () => btnChatNewSession?.click() });
     const models = chatLlmSelect ? [...chatLlmSelect.options] : [];
     if (models.length > 1) {
         items.push(null);
         for (const opt of models) {
             const on = opt.value === selectedLlm;
-            items.push({ label: opt.textContent, icon: on ? "check" : "", hint: on ? "Answers with this model" : (opt.title || ""),
+            items.push({ label: opt.textContent, icon: on ? "check" : "", hint: on ? "In use" : "",
                          onSelect: () => { chatLlmSelect.value = opt.value; chatLlmSelect.dispatchEvent(new Event("change")); } });
         }
     }
     items.push(null);
     const mini = selectedRealtimeModel === "gpt-realtime-mini";
-    items.push({ label: mini ? "Voice calls: the quick model" : "Voice calls: the full model", icon: "audio-lines",
-                 hint: mini ? "Switch to the full model" : "Switch to the quick model", onSelect: () => chatModelBtn?.click() });
+    items.push({ label: mini ? "Calls: quick voice" : "Calls: full voice", icon: "audio-lines",
+                 hint: "Switch", onSelect: () => chatModelBtn?.click() });
     items.push({ label: isCallActive ? "End the voice call" : "Start a voice call", icon: isCallActive ? "phone-off" : "phone",
                  onSelect: () => btnChatCall?.click() });
     window.Dana.menu(btnChatMore, items, { label: "Conversation" });
@@ -822,6 +822,8 @@ async function refreshChatSidebar() {
             });
         });
         markActiveSidebarItem();
+        const open = chatSidebarList.querySelector(".chat-sidebar-item.active");
+        if (open && currentSessionId !== THREAD_ID) { openChatTitle = open.dataset.title || ""; updateSessionBadge(); }
         refreshIcons();
     } catch (e) {
         chatSidebarList.innerHTML = `<span class="chat-sidebar-empty">Couldn't load chats.</span>`;
