@@ -202,7 +202,7 @@ private fun DaySections(
             if (b.inboxNeedsYou > 0) item(key = "inbox") {
                 NowRowLayout(
                     title = if (b.inboxNeedsYou == 1) "1 notification needs you" else "${b.inboxNeedsYou} notifications need you",
-                    supporting = MorningWords.inboxLine(b).takeIf { b.inboxActive > b.inboxNeedsYou } ?: "In your Inbox",
+                    supporting = MorningWords.inboxLine(b),
                     leading = { IconCircle(Icons.Outlined.Inbox, c.warm) },
                     trailing = { TonalAction("Open Inbox", h.inbox) },
                     onClick = h.inbox
