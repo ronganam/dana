@@ -92,16 +92,25 @@
       const key = s.credentials_key === "env"
         ? "The credentials key comes from CREDENTIALS_KEY and is not in the backups: keep it in your secret store, a restore needs it."
         : "Backups hold the credentials key and everyone's data: keep them as safe as the server.";
-      el.innerHTML = `
-        <div class="bk-last">
-          <span class="bk-pill ${last.tone}">${last.tone === "ok" ? "OK" : last.tone === "bad" ? "Failed" : "None"}</span>
-          <span class="bk-last-text">${esc(last.text)}${lastAt ? ` <span class="bk-meta">${esc(lastAt)}</span>` : ""}</span>
+      const word = last.tone === "ok" ? "Done" : last.tone === "bad" ? "Failed" : "";
+      const sec = (title, body, extra = "") => `<section class="dn-section"><div class="dn-section-head"><h2 class="dn-section-title">${title}</h2>${extra}</div>${body}</section>`;
+      el.innerHTML = sec("Last backup", `
+        <div class="dn-group"><div class="dn-item bk-last">
+          <span class="dn-item-lead"><i data-lucide="${last.tone === "bad" ? "triangle-alert" : "archive"}"></i></span>
+          <span class="dn-item-text"><span class="dn-item-title bk-last-text${last.tone === "bad" ? " bad" : ""}">${esc(last.text)}</span>
+            <span class="dn-item-sub">${esc([lastAt, scheduleText(s.schedule) === "Off" ? "no schedule" : scheduleText(s.schedule)].filter(Boolean).join(" · "))}</span></span>
+          ${word ? `<span class="dn-item-trail bk-word ${last.tone}">${word}</span>` : ""}
+        </div></div>
+        ${s.last && !s.last.ok && s.last_ok ? `<p class="profile-hint set-support">Last good backup: ${esc(s.last_ok.name)}, ${esc(when(s.last_ok.at))}.</p>` : ""}
+        <div class="bk-btns">
+          <button type="button" class="btn-primary bk-run"${s.running ? " disabled" : ""}><i data-lucide="archive"></i> Back up now</button>
+          <a class="btn-tonal bk-download" href="/api/backups/download" download><i data-lucide="download"></i> Download backup</a>
         </div>
-        ${s.last && !s.last.ok && s.last_ok ? `<span class="profile-hint">Last good backup: ${esc(s.last_ok.name)}, ${esc(when(s.last_ok.at))}.</span>` : ""}
-        <span class="profile-hint">${esc(key)}</span>
-        <form class="bk-form" novalidate>
-          <span class="settings-label" id="bk-every-label">Schedule</span>
-          <div class="segmented-control" role="radiogroup" aria-labelledby="bk-every-label">${["off", "daily", "weekly"].map((v) => `
+        <span class="profile-hint set-support bk-status${noteBad ? " bad" : ""}" role="status" aria-live="polite">${esc(note)}</span>
+        <p class="profile-hint set-support">${esc(key)}</p>`)
+      + sec("Schedule", `
+        <form class="set-group bk-form" novalidate>
+          <div class="segmented-control" role="radiogroup" aria-label="Schedule">${["off", "daily", "weekly"].map((v) => `
             <button type="button" class="segmented-btn${v === every ? " active" : ""}" role="radio" aria-checked="${v === every}" data-every="${v}">${v === "off" ? "Off" : v === "daily" ? "Daily" : "Weekly"}</button>`).join("")}</div>
           <div class="bk-when${every === "off" ? " hidden" : ""}">
             <select class="settings-input bk-day${every === "weekly" ? "" : " hidden"}" aria-label="Day">${Object.entries(DAYS).map(([k, v]) => `
@@ -109,25 +118,25 @@
             <input class="settings-input bk-at" type="time" value="${esc(s.schedule.at)}" aria-label="Time">
             <span class="profile-hint">${esc(s.timezone)}${s.next_at ? ` · next ${esc(when(s.next_at))}` : ""}</span>
           </div>
-          <label class="settings-label" for="bk-dest">Destination folder on the server</label>
-          <input class="settings-input" id="bk-dest" value="${esc(s.destination === s.default_destination ? "" : s.destination)}"
-                 placeholder="${esc(s.default_destination)}" autocomplete="off" spellcheck="false">
-          <span class="profile-hint">Empty: ${esc(s.default_destination)}. Best on another disk than the data.</span>
-          <label class="settings-label" for="bk-keep">Keep the newest</label>
-          <input class="settings-input bk-keep" id="bk-keep" type="number" min="1" max="100" value="${esc(s.keep)}">
+          <div class="settings-input-group">
+            <label class="settings-label" for="bk-dest">Folder on the server</label>
+            <input class="settings-input" id="bk-dest" value="${esc(s.destination === s.default_destination ? "" : s.destination)}"
+                   placeholder="${esc(s.default_destination)}" autocomplete="off" spellcheck="false" dir="ltr">
+            <span class="profile-hint">Empty: ${esc(s.default_destination)}. Best on another disk than the data.</span>
+          </div>
+          <div class="settings-input-group">
+            <label class="settings-label" for="bk-keep">Keep the newest</label>
+            <input class="settings-input bk-keep" id="bk-keep" type="number" min="1" max="100" value="${esc(s.keep)}">
+          </div>
           <div class="setup-error bk-error" role="alert"></div>
-          <button type="submit" class="btn-secondary">Save</button>
-        </form>
-        <div class="bk-btns">
-          <button type="button" class="btn-primary bk-run"${s.running ? " disabled" : ""}><i data-lucide="archive"></i> Back up now</button>
-          <a class="btn-secondary bk-download" href="/api/backups/download" download><i data-lucide="download"></i> Download backup</a>
-        </div>
-        <span class="profile-hint bk-status${noteBad ? " bad" : ""}" role="status" aria-live="polite">${esc(note)}</span>
-        <div class="bk-list">${s.backups.length ? s.backups.map((b) => `
-          <div class="bk-row">
-            <div class="bk-text"><div class="bk-name">${esc(b.name)}</div><div class="bk-meta">${esc(sizeText(b.size))} · ${esc(when(b.created_at))}</div></div>
-            <a class="icon-btn" href="/api/backups/files/${encodeURIComponent(b.name)}" download title="Download ${esc(b.name)}"><i data-lucide="download"></i></a>
-          </div>`).join("") : `<span class="profile-hint">No backups in ${esc(s.destination)} yet.</span>`}</div>`;
+          <div class="set-actions"><button type="submit" class="btn-tonal">Save the schedule</button></div>
+        </form>`)
+      + sec("On the server", s.backups.length ? `<div class="dn-group">${s.backups.map((b) => `
+          <div class="dn-item bk-row">
+            <span class="dn-item-text"><span class="dn-item-title bk-name" dir="ltr">${esc(b.name)}</span><span class="dn-item-sub">${esc(sizeText(b.size))} · ${esc(when(b.created_at))}</span></span>
+            <span class="dn-item-trail"><a class="icon-btn" href="/api/backups/files/${encodeURIComponent(b.name)}" download title="Download ${esc(b.name)}" aria-label="Download ${esc(b.name)}"><i data-lucide="download"></i></a></span>
+          </div>`).join("")}</div>` : `<p class="dn-empty">No backups in ${esc(s.destination)} yet.</p>`,
+        s.backups.length ? `<span class="dn-section-meta">${s.backups.length}</span>` : "");
       if (window.lucide) window.lucide.createIcons();
 
       el.querySelectorAll("[data-every]").forEach((b) => b.addEventListener("click", () => {
