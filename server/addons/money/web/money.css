@@ -1025,7 +1025,7 @@ button.mny-up-row { cursor: pointer; }
 .mny-bar-amt { margin-inline-start: auto; font-size: 15px; font-weight: 500; color: var(--ink); white-space: nowrap; }
 .mny-bar-track { display: block; height: 8px; border-radius: var(--radius-full); background: rgb(var(--accent-rgb) / .12); overflow: hidden; }
 .mny-bar-fill { display: block; height: 100%; border-radius: var(--radius-full); background: var(--accent); }
-.mny-bar-row:last-child .mny-bar-fill { background: rgb(var(--accent-rgb) / .55); }
+.mny-bar-row.rest .mny-bar-fill { background: rgb(var(--accent-rgb) / .55); }
 
 /* Insights: rows, the tone only on the icon; one action */
 .mny-ins .dn-item-lead { color: var(--sky); background: var(--sky-tint); }
@@ -1257,3 +1257,9 @@ button.mny-tile:hover { background: color-mix(in srgb, var(--surface) 92%, var(-
 .mny-add-row-btn .dn-item-title { color: var(--ink); }
 .mny-hero-plain { font-size: 32px; font-weight: 600; letter-spacing: -0.75px; color: var(--ink); }
 .mny-view > .mny-hero { max-width: 760px; }
+.mny-card > :last-child:empty, .mny-card > .hidden:last-child { display: none; }
+.mny-card > :has(+ :last-child:is(:empty, .hidden)) { border-end-start-radius: var(--radius-group); border-end-end-radius: var(--radius-group); padding-bottom: 20px; }
+.mny-ins { border: 0; padding: 12px 16px; }
+.mny-ins .dn-pill { white-space: nowrap; }
+.mny-seg.mny-fl-periods, .mny-fl-periods { overflow-x: auto; max-width: 100%; scrollbar-width: none; }
+.mny-fl-periods button { flex-shrink: 0; }
