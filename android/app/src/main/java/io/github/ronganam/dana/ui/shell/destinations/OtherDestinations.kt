@@ -92,18 +92,17 @@ fun rememberMoreDestination(viewModel: MainViewModel): Destination {
 }
 
 /**
- * A More item with its own list + stage, shown in place of More: its list gets
- * a "← More" link on top, and Back from its list returns to More.
+ * A More item with its own list + stage, shown in place of More: its top
+ * level's [io.github.ronganam.dana.ui.components.circuit.PageHeader] gets the
+ * back arrow to More ([io.github.ronganam.dana.ui.components.circuit.LocalPageBack]),
+ * and Back from its list returns to More.
  */
 private fun takeOver(inner: Destination, toMore: () -> Unit) = Destination(
     place = Place.MORE,
     picked = inner.picked,
     onBack = { if (inner.backable) inner.onBack() else toMore() },
     list = {
-        Column(Modifier.fillMaxSize()) {
-            BackLink("← More", toMore)
-            Box(Modifier.weight(1f).fillMaxWidth()) { inner.list() }
-        }
+        CompositionLocalProvider(io.github.ronganam.dana.ui.components.circuit.LocalPageBack provides toMore) { inner.list() }
     },
     stage = inner.stage,
     title = inner.title,
