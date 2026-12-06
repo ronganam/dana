@@ -15,7 +15,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,24 +40,26 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.wear.compose.foundation.ExperimentalWearFoundationApi
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material.Icon
-import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.material.PositionIndicator
 import androidx.wear.compose.material.Scaffold
 import androidx.wear.compose.material.Text
+import androidx.wear.compose.material.TimeText
+import io.github.ronganam.dana.wear.ui.components.ScreenHeader
+import io.github.ronganam.dana.wear.ui.components.TonalButton
 import io.github.ronganam.dana.wear.ui.components.rotaryScroll
+import io.github.ronganam.dana.wear.ui.theme.DanaInsets
+import io.github.ronganam.dana.wear.ui.theme.DanaType
 import io.github.ronganam.dana.wear.ui.theme.DanaWear
 import io.github.ronganam.dana.wear.R
 import androidx.compose.ui.res.stringResource
@@ -87,20 +88,20 @@ fun ShoppingScreen(
     val rows = Shop.rows(state, now)
     val waiting = Shop.waiting(state)
 
-    Scaffold(positionIndicator = { PositionIndicator(scalingLazyListState = listState) }) {
+    Scaffold(timeText = { TimeText() }, positionIndicator = { PositionIndicator(scalingLazyListState = listState) }) {
         ScalingLazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize().rotaryScroll(listState, focus),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(5.dp),
-            contentPadding = PaddingValues(top = 26.dp, bottom = 40.dp, start = 10.dp, end = 10.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            contentPadding = DanaInsets.screen()
         ) {
             item(key = "title") { Title(Shop.subtitle(state, now)) }
             if (onAdd != null && canEdit) item(key = "add") { AddButton(onAdd) }
             if (state.unreachable && waiting > 0) item(key = "unreachable") {
-                Line(stringResource(R.string.phone_unreachable_waiting, waiting), DanaWear.Amber)
+                Line(stringResource(R.string.phone_unreachable_waiting, waiting), DanaWear.Warm)
             }
-            state.notice?.let { n -> item(key = "notice") { Line(n.text, if (n.error) DanaWear.Rose else DanaWear.InkSoft) } }
+            state.notice?.let { n -> item(key = "notice") { Line(n.text, if (n.error) DanaWear.Error else DanaWear.InkSoft) } }
             when {
                 state.list == null -> item(key = "none") { Calm(stringResource(R.string.no_list_yet), stringResource(R.string.open_dana_on_your_phone)) }
                 Shop.allDone(state, now) -> item(key = "done") {
@@ -125,7 +126,7 @@ fun ShoppingScreen(
         }
         // Undo sits at the top edge: the bottom is where the next row is tapped while ticking down the list.
         state.undo?.takeIf { it.until > now }?.let { offer ->
-            Box(Modifier.fillMaxSize().padding(top = 14.dp), contentAlignment = Alignment.TopCenter) {
+            Box(Modifier.fillMaxSize().padding(top = 22.dp), contentAlignment = Alignment.TopCenter) {
                 UndoButton(offer.item.name) {
                     view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     onUntick(offer.itemId)
@@ -137,59 +138,44 @@ fun ShoppingScreen(
 
 @Composable
 private fun Title(subtitle: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(bottom = 2.dp)) {
-        Text(stringResource(R.string.label_shopping), fontFamily = DanaWear.Serif, fontSize = 24.sp, color = DanaWear.Ink)
-        if (subtitle.isNotEmpty()) Text(subtitle.uppercase(), fontFamily = DanaWear.Mono, fontSize = 11.sp, color = DanaWear.Accent, maxLines = 1)
-    }
+    ScreenHeader(stringResource(R.string.label_shopping), subtitle)
 }
 
+/** Add by voice: a tonal button under the title (the rows are what is tapped most). */
 @Composable
 private fun AddButton(onAdd: () -> Unit) {
-    Row(
-        Modifier
-            .heightIn(min = 44.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .border(1.dp, DanaWear.Outline, RoundedCornerShape(22.dp))
-            .clickable(onClickLabel = stringResource(R.string.add_by_voice), role = Role.Button, onClick = onAdd)
-            .padding(horizontal = 18.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(Icons.Filled.Mic, contentDescription = null, tint = DanaWear.Accent, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(stringResource(R.string.add), fontSize = 14.sp, color = DanaWear.Ink)
-    }
+    TonalButton(stringResource(R.string.add), onClick = onAdd, icon = Icons.Filled.Mic, modifier = Modifier.padding(bottom = 4.dp))
 }
 
 @Composable
 private fun Line(text: String, color: androidx.compose.ui.graphics.Color) {
     Text(
         text,
-        fontSize = 12.sp,
         color = color,
         textAlign = TextAlign.Center,
         maxLines = 3,
         overflow = TextOverflow.Ellipsis,
-        style = MaterialTheme.typography.caption1.copy(textDirection = TextDirection.Content),
+        style = DanaType.Supporting.copy(textDirection = TextDirection.Content),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp)
     )
 }
 
-/** An empty or finished list: one italic serif line and a muted one. */
+/** An empty or finished list: one plain sentence and, quieter, what to do. */
 @Composable
 private fun Calm(title: String, line: String?) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp)) {
-        Text(title, fontFamily = DanaWear.Serif, fontStyle = FontStyle.Italic, fontSize = 22.sp, color = DanaWear.Ink)
-        if (line != null) Text(line, fontSize = 12.sp, color = DanaWear.Mute, textAlign = TextAlign.Center)
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 8.dp, bottom = 6.dp)) {
+        Text(title, style = DanaType.Title, color = DanaWear.Ink, textAlign = TextAlign.Center)
+        if (line != null) Text(line, style = DanaType.Supporting, color = DanaWear.InkSoft, textAlign = TextAlign.Center)
     }
 }
 
+/** Where the aisle changes: its name as written, quiet. */
 @Composable
 private fun AisleLabel(name: String) {
     Text(
-        name.uppercase(),
-        fontFamily = DanaWear.Mono,
-        fontSize = 10.sp,
-        color = DanaWear.Mute,
+        name,
+        style = DanaType.Label.copy(textDirection = TextDirection.Content),
+        color = DanaWear.InkSoft,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.padding(top = 8.dp)
@@ -209,13 +195,13 @@ private fun ItemRow(row: ShopRow.Item, canEdit: Boolean, onTap: () -> Unit) {
             .fillMaxWidth()
             .heightIn(min = 52.dp)
             .clip(shape)
-            .background(if (row.ticked) DanaWear.tint(DanaWear.Sage) else DanaWear.Surface)
+            .background(if (row.ticked) DanaWear.tint(DanaWear.Done) else DanaWear.Surface)
             .clickable(enabled = canEdit, role = Role.Checkbox, onClickLabel = stringResource(if (row.ticked) R.string.put_back else R.string.mark_as_bought), onClick = onTap)
             .semantics {
                 stateDescription = stateText
                 contentDescription = listOf(item.name, item.quantity).filter { it.isNotEmpty() }.joinToString(", ")
             }
-            .padding(start = 12.dp, end = 14.dp, top = 7.dp, bottom = 7.dp),
+            .padding(start = 14.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (canEdit) {
@@ -225,12 +211,11 @@ private fun ItemRow(row: ShopRow.Item, canEdit: Boolean, onTap: () -> Unit) {
         Column(Modifier.weight(1f).alpha(if (row.ticked) 0.7f else 1f)) {
             Text(
                 item.name,
-                fontSize = 16.sp,
                 color = DanaWear.Ink,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = align,
-                style = MaterialTheme.typography.body1.copy(
+                style = DanaType.Row.copy(
                     textDirection = dir(item.name),
                     textDecoration = if (row.ticked) TextDecoration.LineThrough else null
                 ),
@@ -238,32 +223,31 @@ private fun ItemRow(row: ShopRow.Item, canEdit: Boolean, onTap: () -> Unit) {
             )
             if (item.quantity.isNotEmpty()) Text(
                 item.quantity,
-                fontSize = 12.sp,
-                color = DanaWear.Mute,
+                color = DanaWear.InkSoft,
                 maxLines = 1,
                 textAlign = align,
-                style = MaterialTheme.typography.caption2.copy(textDirection = dir(item.quantity)),
+                style = DanaType.Label.copy(fontFeatureSettings = "tnum", textDirection = dir(item.quantity)),
                 modifier = Modifier.fillMaxWidth()
             )
         }
     }
 }
 
-/** Ticked, the ring fills with sage and the check scales in (read in draw / layer only: no recomposition per frame). */
+/** Ticked, the ring fills with the done colour and the check scales in (read in draw / layer only: no recomposition per frame). */
 @Composable
 private fun Ring(ticked: Boolean) {
     val fill = animateFloatAsState(if (ticked) 1f else 0f, tween(DanaMotion.BASE - 40, easing = DanaMotion.Standard), label = "tick")
     Box(
         Modifier
             .size(24.dp)
-            .border(2.dp, if (ticked) DanaWear.Sage else DanaWear.InkSoft, CircleShape)
-            .drawBehind { if (fill.value > 0f) drawCircle(DanaWear.Sage, alpha = fill.value) },
+            .border(2.dp, if (ticked) DanaWear.Done else DanaWear.InkSoft, CircleShape)
+            .drawBehind { if (fill.value > 0f) drawCircle(DanaWear.Done, alpha = fill.value) },
         contentAlignment = Alignment.Center
     ) {
         Icon(
             Icons.Filled.Check,
             contentDescription = null,
-            tint = DanaWear.OnAccent,
+            tint = DanaWear.OnFilled,
             modifier = Modifier.size(16.dp).graphicsLayer {
                 alpha = fill.value
                 scaleX = 0.4f + 0.6f * fill.value
@@ -277,17 +261,16 @@ private fun Ring(ticked: Boolean) {
 private fun UndoButton(name: String, onUndo: () -> Unit) {
     Row(
         Modifier
-            .width(116.dp)
-            .heightIn(min = 44.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(DanaWear.SurfaceHigh)
-            .border(1.dp, DanaWear.Accent, RoundedCornerShape(22.dp))
+            .width(120.dp)
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(DanaWear.AccentContainer)
             .clickable(onClickLabel = stringResource(R.string.undo_item, name), role = Role.Button, onClick = onUndo),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = null, tint = DanaWear.Accent, modifier = Modifier.size(18.dp))
+        Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = null, tint = DanaWear.Ink, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(6.dp))
-        Text(stringResource(R.string.undo), fontSize = 14.sp, color = DanaWear.Accent)
+        Text(stringResource(R.string.undo), style = DanaType.Button, color = DanaWear.Ink)
     }
 }

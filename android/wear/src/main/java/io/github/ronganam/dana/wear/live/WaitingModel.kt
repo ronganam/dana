@@ -85,7 +85,7 @@ object WaitingModel {
 
     /**
      * The answers an entry takes, in the order to show them. An approval:
-     * Approve and Deny, only Deny when its content was cut (it can't be read
+     * its yes and no in the card's words ("Send" / "Don't send"; Approve / Deny from an older phone), only the no when its content was cut (it can't be read
      * in full here). A prompt: the activity's own answers (the server already
      * offers only Deny for what it couldn't show in full).
      */
@@ -94,8 +94,8 @@ object WaitingModel {
             val a = entry.approval
             fun answer(action: String) = WatchAnswer(WatchAnswer.APPROVAL, a.id, action, a.callId)
             listOfNotNull(
-                AnswerButton(approve, answer("approve"), positive = true).takeIf { !a.cut },
-                AnswerButton(deny, answer("deny"), positive = false),
+                AnswerButton(a.yes.ifBlank { approve }, answer("approve"), positive = true).takeIf { !a.cut },
+                AnswerButton(a.no.ifBlank { deny }, answer("deny"), positive = false),
             )
         }
         is WaitingEntry.Prompt -> entry.live.actions.filter { it.kind == "server" }.map {

@@ -2,16 +2,16 @@
     <string name="app_name">Dana</string>
 
     <!-- Launcher entries, tiles and complications (manifest labels) -->
-    <string name="label_tasks">Tasks</string>
+    <string name="label_tasks">Reminders</string>
     <string name="label_shopping">Shopping</string>
     <string name="label_events">Dana · Events</string>
     <string name="label_events_2">Dana · Events 2</string>
     <string name="label_events_3">Dana · Events 3</string>
     <string name="label_events_4">Dana · Events 4</string>
-    <string name="label_tasks_c">Dana · Tasks</string>
-    <string name="label_tasks_2">Dana · Tasks 2</string>
-    <string name="label_tasks_3">Dana · Tasks 3</string>
-    <string name="label_tasks_4">Dana · Tasks 4</string>
+    <string name="label_tasks_c">Dana · Reminders</string>
+    <string name="label_tasks_2">Dana · Reminders 2</string>
+    <string name="label_tasks_3">Dana · Reminders 3</string>
+    <string name="label_tasks_4">Dana · Reminders 4</string>
     <string name="label_calendar">Calendar</string>
     <string name="label_today">Today</string>
     <string name="label_waiting">Waiting on you</string>
@@ -65,7 +65,7 @@
     <string name="new_conversation_ready">New conversation ready.</string>
     <string name="tool">Tool</string>
     <string name="action">Action</string>
-    <string name="approve_tool">Approve Tool?</string>
+    <string name="approval_fallback_title">Approve %1$s?</string>
     <string name="deny">Deny</string>
     <string name="approve">Approve</string>
     <string name="choose_an_option">Choose an option</string>
@@ -117,8 +117,9 @@
     <string name="tasks_status_connection_error">Connection error</string>
     <string name="tasks_group_general">General</string>
     <string name="refresh">Refresh</string>
-    <string name="task_overdue">Overdue: %1$s</string>
-    <string name="task_due">Due: %1$s</string>
+    <string name="task_overdue">Late · %1$s</string>
+    <string name="task_due">Due %1$s</string>
+    <string name="tasks_open_late">%1$s · %2$d late</string>
     <string name="snooze_15_minutes">15 minutes</string>
     <string name="snooze_1_hour">1 hour</string>
     <string name="snooze_3_hours">3 hours</string>
@@ -155,8 +156,8 @@
     <string name="snooze_short_1440">1d</string>
     <string name="snooze_short_minutes">%1$dm</string>
     <string name="dismiss">Dismiss</string>
-    <string name="turn_crown_to_snooze">TURN CROWN TO SNOOZE</string>
-    <string name="snooze_group">SNOOZE · %1$s</string>
+    <string name="reminder_high_priority">High priority</string>
+    <string name="snooze_group">Snooze · %1$s</string>
     <string name="previous">Previous</string>
     <string name="next">Next</string>
 
