@@ -80,17 +80,17 @@ class CarAskScreen(carContext: CarContext) : Screen(carContext) {
         )
 
         is CarAskState.Approval -> {
-            val raw = s.detail.ifBlank { s.question }
-            val shown = if (s.checkable) raw else short(raw, CarLive.MAX_COMMAND)
-            val b = CarUi.applyHeader(
-                carContext,
-                MessageTemplate.Builder(shown),
-                short(s.question, 40),
-            )
-            if (s.checkable) {
+            // The question naming the target as the header (whole in the body when the header would cut it),
+            // the exact words below, then the server's words: "Send" (only when the words fit) and "Don't send".
+            val w = s.words
+            val words = if (w.checkable) w.message
+            else short(w.message, 120) + "\n" + carContext.getString(R.string.car_approval_too_long)
+            val shown = if (w.title.length > HEADER_MAX && words != w.title) w.title + "\n" + words else words
+            val b = CarUi.applyHeader(carContext, MessageTemplate.Builder(shown), short(w.title, HEADER_MAX))
+            if (w.checkable) {
                 b.addAction(
                     Action.Builder()
-                        .setTitle(carContext.getString(R.string.car_approve))
+                        .setTitle(short(w.yes, 24))
                         .setFlags(Action.FLAG_PRIMARY)
                         .setOnClickListener { engine.answerApproval(approve = true, callId = s.callId) }
                         .build()
@@ -98,7 +98,7 @@ class CarAskScreen(carContext: CarContext) : Screen(carContext) {
             }
             b.addAction(
                 Action.Builder()
-                    .setTitle(carContext.getString(R.string.car_deny))
+                    .setTitle(short(w.no, 24))
                     .setOnClickListener { engine.answerApproval(approve = false, callId = s.callId) }
                     .build()
             )
@@ -130,6 +130,11 @@ class CarAskScreen(carContext: CarContext) : Screen(carContext) {
         is CarAskState.Error -> retryMessage(short(s.message, 200))
         CarAskState.NeedsPermission -> CarUi.message(carContext, R.string.car_ask, carContext.getString(R.string.car_mic_permission))
         CarAskState.NotPaired -> CarUi.notPaired(carContext, R.string.car_ask)
+    }
+
+    private companion object {
+        /** A template header's room before the host cuts it. */
+        const val HEADER_MAX = 40
     }
 
     private fun retryMessage(body: String): Template = CarUi.message(
