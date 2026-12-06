@@ -96,6 +96,21 @@ class NotificationsController(
     private var pollJob: Job? = null
     private var searchJob: Job? = null
 
+    /**
+     * Ids that just left the active list here (done, snoozed) → when. A fetch
+     * that was already on its way would bring them back for a moment; for a
+     * while they stay out of what the server answers. Undo takes them out.
+     */
+    private val leaving = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    private fun leave(ids: Collection<String>) { val t = System.currentTimeMillis(); ids.forEach { leaving[it] = t } }
+    private fun back(ids: Collection<String>) { ids.forEach { leaving.remove(it) } }
+    private fun withoutLeaving(list: List<PhoneNotification>): List<PhoneNotification> {
+        val cutoff = System.currentTimeMillis() - 15_000
+        leaving.entries.removeIf { it.value < cutoff }
+        return if (leaving.isEmpty()) list else list.filterNot { leaving.containsKey(it.id) }
+    }
+
     fun setView(v: InboxModel.View) {
         _view.value = v
         prefs.edit { putString("view", v.id) }
@@ -131,8 +146,8 @@ class NotificationsController(
             try {
                 val page = ctx.load("Notifications") { ctx.api.notifications.list("active", query = q) }
                 if (page != null) {
-                    _items.value = page.first
-                    _counts.value = page.second
+                    _items.value = withoutLeaving(page.first)
+                    _counts.value = if (leaving.isEmpty()) page.second else recount(_items.value, page.second)
                     _loadedOnce.value = true
                     _failed.value = false
                 } else if (!_loadedOnce.value) _failed.value = true
@@ -225,6 +240,7 @@ class NotificationsController(
         if (list.isEmpty()) return {}
         val ids = list.map { it.id }.toSet()
         val before = _items.value
+        leave(ids)
         _items.value = before.filterNot { it.id in ids }
         _counts.value = recount(_items.value, _counts.value).let { it.copy(snoozed = it.snoozed + list.size) }
         ctx.scope.launch {
@@ -234,6 +250,7 @@ class NotificationsController(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                back(ids)
                 _items.value = (_items.value.filterNot { it.id in ids } + list).sortedByDescending { it.postedAt }
                 _counts.value = recount(_items.value, _counts.value).let { it.copy(snoozed = (it.snoozed - list.size).coerceAtLeast(0)) }
                 ctx.messages.post("Couldn't snooze: ${ctx.texts.reason(e)}")
@@ -253,6 +270,7 @@ class NotificationsController(
     fun wake(list: List<PhoneNotification>) {
         if (list.isEmpty()) return
         val ids = list.map { it.id }.toSet()
+        back(ids)
         _snoozed.value = _snoozed.value.filterNot { it.id in ids }
         _items.value = (_items.value.filterNot { it.id in ids } + list.map { it.copy(snoozedUntil = null) })
             .sortedByDescending { it.postedAt }
@@ -275,6 +293,7 @@ class NotificationsController(
         if (idSet.isEmpty()) return {}
         val before = _items.value
         val removed = before.filter { it.id in idSet } + _snoozed.value.filter { it.id in idSet }
+        leave(idSet)
         _items.value = before.filterNot { it.id in idSet }
         _snoozed.value = _snoozed.value.filterNot { it.id in idSet }
         _counts.value = recount(_items.value, _counts.value)
@@ -295,6 +314,7 @@ class NotificationsController(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                back(idSet)
                 _items.value = (_items.value + removed).sortedByDescending { it.postedAt }
                 _suggestions.value = suggestionsBefore
                 _counts.value = recount(_items.value, _counts.value)
@@ -322,6 +342,7 @@ class NotificationsController(
     fun restore(list: List<PhoneNotification>) {
         if (list.isEmpty()) return
         val ids = list.map { it.id }
+        back(ids)
         _items.value = (_items.value.filterNot { it.id in ids } + list.map { it.copy(status = "active") })
             .sortedByDescending { it.postedAt }
         _history.value = _history.value.filterNot { it.id in ids }
