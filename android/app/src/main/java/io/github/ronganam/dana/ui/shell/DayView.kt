@@ -126,7 +126,7 @@ fun DayView(
     LaunchedEffect(now.toLocalDate()) { viewModel.dayController.refreshIfStale() }
     val drop = LocalDayDrop.current
 
-    BoxWithConstraints(
+    Box(
         modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (compact) 8.dp else 12.dp)
     ) {
         val nowW = if (compact) 90.dp else 112.dp
