@@ -121,11 +121,13 @@ private fun rememberNow(): Long {
 @OptIn(ExperimentalWearFoundationApi::class)
 @Composable
 private fun ListScaffold(content: ScalingLazyListScope.() -> Unit) {
-    val listState = rememberScalingLazyListState()
+    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
     val focusRequester = remember { FocusRequester() }
     Scaffold(timeText = { TimeText() }, positionIndicator = { PositionIndicator(scalingLazyListState = listState) }) {
         ScalingLazyColumn(
             state = listState,
+            // Lists start at the top (under the time), not centred on their second item.
+            autoCentering = null,
             modifier = Modifier.fillMaxSize().rotaryScroll(listState, focusRequester),
             horizontalAlignment = Alignment.CenterHorizontally,
             contentPadding = DanaInsets.screen(),

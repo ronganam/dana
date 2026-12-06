@@ -103,7 +103,7 @@ fun TaskListScreen(
     val today = remember { LocalDate.now() }
     val late = remember(tasks, today) { tasks.count { t -> parseDue(t.dueDate)?.isBefore(today) == true } }
 
-    val listState = rememberScalingLazyListState()
+    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
     val focusRequester = remember { FocusRequester() }
 
     Scaffold(
@@ -112,6 +112,8 @@ fun TaskListScreen(
     ) {
         ScalingLazyColumn(
             state = listState,
+            // Lists start at the top (under the time), not centred on their second item.
+            autoCentering = null,
             modifier = Modifier
                 .fillMaxSize()
                 .rotaryScroll(listState, focusRequester),

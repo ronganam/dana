@@ -44,7 +44,7 @@ fun SideMenuScreen(
     onNavigateToSettings: () -> Unit,
     active: Boolean = true
 ) {
-    val listState = rememberScalingLazyListState()
+    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
     val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
     val context = LocalContext.current
     LaunchedEffect(Unit) { WatchWaiting.init(context) }
@@ -60,6 +60,8 @@ fun SideMenuScreen(
     ) {
         ScalingLazyColumn(
             state = listState,
+            // Lists start at the top (under the time), not centred on their second item.
+            autoCentering = null,
             modifier = Modifier
                 .fillMaxSize()
                 .rotaryScroll(listState, focusRequester, active = active),

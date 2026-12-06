@@ -230,7 +230,7 @@ fun EdgeButton(
     Box(
         modifier
             .padding(bottom = 2.dp)
-            .width((config.screenWidthDp * 0.62f).dp)
+            .width((config.screenWidthDp * 0.7f).dp)
             .height(EdgeButtonHeight)
             .clip(shape)
             .background(container)

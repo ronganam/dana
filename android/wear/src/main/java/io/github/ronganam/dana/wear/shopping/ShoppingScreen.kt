@@ -81,7 +81,7 @@ fun ShoppingScreen(
     onUntick: (String) -> Unit,
     onAdd: (() -> Unit)?
 ) {
-    val listState = rememberScalingLazyListState()
+    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
     val focus = remember { FocusRequester() }
     val view = LocalView.current
     val canEdit = state.list?.canEdit ?: false
@@ -91,6 +91,8 @@ fun ShoppingScreen(
     Scaffold(timeText = { TimeText() }, positionIndicator = { PositionIndicator(scalingLazyListState = listState) }) {
         ScalingLazyColumn(
             state = listState,
+            // Lists start at the top (under the time), not centred on their second item.
+            autoCentering = null,
             modifier = Modifier.fillMaxSize().rotaryScroll(listState, focus),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(4.dp),
