@@ -915,6 +915,7 @@
     };
     const k = e.key;
     let handled = true;
+    if (/^(j|k|ArrowDown|ArrowUp|x)$/.test(k)) $.root.classList.add("kbd");   // the cursor ring shows while the keyboard drives
     if (k === "j" || k === "ArrowDown") move(1);
     else if (k === "k" || k === "ArrowUp") move(-1);
     else if (k === "Enter") { const n = list[S.cursor]; if (n) open(n.id); }
@@ -970,6 +971,7 @@
     $.views.addEventListener("click", (e) => { const b = e.target.closest("[data-view]"); if (b) setView(b.dataset.view); });
     $.viewSelect.addEventListener("change", () => setView($.viewSelect.value));
     $.list.addEventListener("click", onListClick);
+    $.root.addEventListener("pointerdown", () => $.root.classList.remove("kbd"));
     $.detail.addEventListener("click", onDetailClick);
     $.detail.addEventListener("submit", onDetailSubmit);
     $.bulk.addEventListener("click", onBulkClick);

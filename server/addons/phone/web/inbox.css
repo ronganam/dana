@@ -35,7 +35,7 @@
   content: ""; position: absolute; inset-block: 12px; inset-inline-start: 0; width: 3px;
   border-start-end-radius: 3px; border-end-end-radius: 3px; background: var(--accent);
 }
-.ibx-row.cursor:not(.open) { box-shadow: inset 0 0 0 2px rgb(var(--accent-rgb) / .45); }
+.ibx.kbd .ibx-row.cursor:not(.open) { box-shadow: inset 0 0 0 2px rgb(var(--accent-rgb) / .45); }
 .ibx-row .dn-item-text { gap: 3px; }
 .ibx-line1 { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
 .ibx-title { text-align: start; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
@@ -157,6 +157,7 @@
 /* Small screens: one pane, the detail over the list (kit.css); 44 px targets. */
 @media (max-width: 900px) {
   .ibx-detail { padding: 8px var(--margin) 96px; }
+  .ibx-detail .dn-group > *, .ibx-phone { background: var(--surface); }
   .ibx-sections { padding-inline: var(--margin); }
 }
 @media (max-width: 599px) {
