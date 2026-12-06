@@ -54,7 +54,10 @@ class ThreadItemsTest {
         assertEquals(ToolStep.State.Running, running.state)
         assertEquals(ToolStep.State.Failed, failed.state)
         val dropped = "Not done: the user sent a new message instead of answering."
-        assertEquals(ToolStep.State.Skipped, ToolStep.of("x", ToolCallEntry("delete_task", "delete_task", "{}", response = dropped, succeeded = true)).state)
+        val skipped = ToolStep.of("x", ToolCallEntry("delete_task", "Deleted a reminder", "{}", response = dropped, succeeded = true))
+        assertEquals(ToolStep.State.Skipped, skipped.state)
+        // Never a past-tense success verb on what didn't happen.
+        assertEquals("Didn't delete the reminder", skipped.label)
         assertNull(resultWords(dropped))
     }
 

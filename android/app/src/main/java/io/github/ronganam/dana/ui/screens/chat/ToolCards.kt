@@ -100,7 +100,7 @@ fun ToolTurn(
             )
         }
         val answer = if (reply != null) null else last.takeIf { it.state == ToolStep.State.Done }?.let { resultWords(it.entry.response) }
-        if (reply != null) Box(Modifier.padding(top = 8.dp)) { reply() }
+        if (reply != null) Box(Modifier.padding(top = 12.dp)) { reply() }
         else if (answer != null) Text(
             answer,
             style = MaterialTheme.typography.bodyLarge.content(),

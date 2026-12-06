@@ -104,7 +104,8 @@ fun DanaShell(viewModel: MainViewModel) {
             .background(MaterialTheme.colorScheme.background)
     ) {
         val layout = shellLayoutFor(maxWidth.value)
-        val railExpanded = railExpandedFor(maxWidth.value)
+        // The open conversation pane takes 408dp: the rail keeps its labels only when the place still has room.
+        val railExpanded = railExpandedFor(maxWidth.value - if (threadOpen) 408f else 0f)
         val tabletop = rememberTabletopPosture()
         CompositionLocalProvider(
             LocalShellLayout provides layout,

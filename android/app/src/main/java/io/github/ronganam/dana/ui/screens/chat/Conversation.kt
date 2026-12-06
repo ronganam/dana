@@ -280,7 +280,8 @@ fun ConversationMessage(
                     if (msg.message.isNotBlank()) Text(
                         msg.message,
                         style = MaterialTheme.typography.bodyLarge.content(),
-                        textAlign = TextAlign.Start,
+                        // Its own side: a Hebrew message's shorter lines end on the right.
+                        textAlign = if (io.github.ronganam.dana.ui.components.isRtlText(msg.message)) TextAlign.Right else TextAlign.Left,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                 }

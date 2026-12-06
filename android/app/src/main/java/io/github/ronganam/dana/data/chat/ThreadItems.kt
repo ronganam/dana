@@ -93,7 +93,10 @@ data class ToolStep(val id: String, val label: String, val state: State, val ent
                 tc.succeeded == false || tc.response.startsWith("Error executing tool") -> State.Failed
                 else -> State.Done
             }
-            return ToolStep(id, stepWords(tc, state), state, tc)
+            // Never a past-tense success verb on something that didn't happen: "Didn't delete the reminder".
+            val label = if (state == State.Skipped) toolStepWords(tc.toolName, State.Failed).replaceFirst("Couldn't ", "Didn't ")
+                else stepWords(tc, state)
+            return ToolStep(id, label, state, tc)
         }
     }
 }
