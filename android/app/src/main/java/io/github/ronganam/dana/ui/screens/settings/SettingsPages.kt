@@ -322,8 +322,8 @@ internal enum class PushTone { OK, NEEDS_YOU, FAILED }
 internal fun pushWords(unifiedPush: Boolean, distributor: String?, registered: Boolean, problem: String?, lastPing: String): PushWords = when {
     problem != null -> PushWords("Push isn't working", problem, PushTone.FAILED)
     unifiedPush && distributor == null -> PushWords("Push needs an app", "Install ntfy, then come back. Until then Dana checks about once an hour.", PushTone.NEEDS_YOU)
-    !registered -> PushWords("Setting up push…", if (unifiedPush) "Through ${distributor}" else "Through Firebase", PushTone.OK)
-    else -> PushWords("Push is on", (if (unifiedPush) "Through ${distributor}" else "Through Firebase") + " · last ping $lastPing", PushTone.OK)
+    !registered -> PushWords("Setting up push…", if (unifiedPush) "Through ${distributor}" else "Through Google", PushTone.OK)
+    else -> PushWords("Push is on", (if (unifiedPush) "Through ${distributor}" else "Through Google") + " · last ping $lastPing", PushTone.OK)
 }
 
 @Composable
