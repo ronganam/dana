@@ -23,7 +23,7 @@ function applyTheme(choice) {
         b.classList.toggle("active", on);
         b.setAttribute("aria-checked", String(on));
     });
-    if (typeof wakeSphere === "function") wakeSphere();   // the orb reads the theme's colours
+    if (typeof wakeSphere === "function") wakeSphere();
     paintSettingsHub();
 }
 themeChoices?.addEventListener("click", (e) => {
