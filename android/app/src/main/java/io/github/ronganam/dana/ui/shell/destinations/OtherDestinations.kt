@@ -74,7 +74,8 @@ import io.github.ronganam.dana.ui.viewmodels.Place
  * Settings (Open loops live in the Inbox). Shopping, Money, People, Calls and
  * Projects take over the place with their own list and stage, under a
  * "← More" link; the others open their screen in the stage
- * (full screen with "← More" on the cover). Settings opens from About you, the
+ * (full screen with "← More" on the cover). Settings takes the whole place (its
+ * own page, back to More; unfolded too). The
  * weekly review from its notification; the old Memory screen only from a
  * "memory" route (previous-layout links), backing out to About you.
  */
@@ -96,6 +97,16 @@ fun rememberMoreDestination(viewModel: MainViewModel): Destination {
         MoreItem.PROJECTS -> takeOver(rememberProjectsDestination(viewModel), toMore)
         MoreItem.PEOPLE -> takeOver(rememberPeopleDestination(viewModel), toMore)
         MoreItem.CALLS -> takeOver(io.github.ronganam.dana.ui.screens.rememberCallsDestination(viewModel), toMore)
+        // Settings is a page of its own: it takes the whole place (one pane, its back arrow to More), unfolded as on the cover.
+        MoreItem.SETTINGS, MoreItem.SIGNALS -> Destination(
+            place = Place.MORE,
+            picked = true,
+            onBack = { shell.clearPick(Place.MORE) },
+            list = { SettingsPlace(viewModel, item!!) },
+            stage = null,
+            backable = true,
+            askSlot = false
+        )
         else -> Destination(
             place = Place.MORE,
             picked = item != null,
@@ -104,6 +115,25 @@ fun rememberMoreDestination(viewModel: MainViewModel): Destination {
             stage = { MoreStage(viewModel, item) },
             // Its header has the buttons (PlaceHeader's trailing slot).
             askSlot = false
+        )
+    }
+}
+
+/**
+ * Settings (or its Signals page) in place of More: one pane with the page's
+ * own header and back arrow (a Settings sub-page back to the hub, the hub
+ * back to More), and Back doing the same.
+ */
+@Composable
+private fun SettingsPlace(viewModel: MainViewModel, item: MoreItem) {
+    val shell = viewModel.shellController
+    val back = { shell.clearPick(Place.MORE) }
+    androidx.activity.compose.BackHandler(onBack = back)
+    PaneWindow(Modifier.fillMaxSize()) {
+        if (item == MoreItem.SIGNALS) io.github.ronganam.dana.ui.screens.signals.SignalsScreen(viewModel, onBack = back)
+        else SettingsScreen(
+            viewModel, onBack = back, onOpenSignals = { shell.selectMore(MoreItem.SIGNALS) },
+            onOpenActions = { shell.openActionsFromSettings() }
         )
     }
 }
