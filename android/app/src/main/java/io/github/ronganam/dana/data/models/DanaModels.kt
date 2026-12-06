@@ -112,32 +112,125 @@ data class Briefing(
     val due: Int = 0, val needsYou: Int = 0, val deliveredAt: OptString = null,
 )
 
+/**
+ * Today's briefing as the Morning page shows it (`GET /api/briefing/today`,
+ * its `data` read in full). [edition] is `morning` or `evening` (the evening
+ * edition speaks for tomorrow: [forDate]). Sections the app has no layout for
+ * (an add-on's) come as their plain lines in [otherSections].
+ */
+data class MorningBriefing(
+    val date: String = "",
+    val edition: String = "morning",
+    val headline: String = "",
+    val points: List<String> = emptyList(),
+    val weekday: String = "",
+    val forDate: String = "",
+    val weather: BriefWeather? = null,
+    val calendarOk: Boolean = true,
+    val events: List<BriefEvent> = emptyList(),
+    /** Reminders due by today (late first, as the server sorts them). */
+    val due: List<BriefTask> = emptyList(),
+    /** Timed reminders of the day. */
+    val reminders: List<BriefReminder> = emptyList(),
+    val inboxNeedsYou: Int = 0,
+    val inboxActive: Int = 0,
+    val loopsOnMe: Int = 0,
+    val loopsOnThem: Int = 0,
+    val loops: List<BriefLoop> = emptyList(),
+    val suggestionsCount: Int = 0,
+    val suggestionTitles: List<String> = emptyList(),
+    val birthdays: List<BriefBirthday> = emptyList(),
+    val reachOut: List<BriefReachOut> = emptyList(),
+    val moneyDue: List<BriefBill> = emptyList(),
+    val moneyUnusual: List<BriefUnusual> = emptyList(),
+    /** What changed since yesterday's briefing (plain lines). */
+    val changed: List<String> = emptyList(),
+    /** Sections this page has no layout for: (key, its lines), in the server's order. */
+    val otherSections: List<Pair<String, List<String>>> = emptyList(),
+    val createdAt: String? = null,
+    val deliveredAt: String? = null,
+) {
+    val evening: Boolean get() = edition == "evening"
+}
+
+data class BriefWeather(
+    val condition: String = "", val temperature: Double? = null, val unit: String = "",
+    val high: Double? = null, val low: Double? = null, val rainChance: Int? = null,
+)
+
+data class BriefEvent(val title: String, val time: String = "", val end: String = "", val location: String = "")
+
+data class BriefTask(val id: String = "", val title: String, val dueDate: String? = null, val overdue: Boolean = false)
+
+data class BriefReminder(val id: String = "", val title: String, val time: String = "")
+
+data class BriefLoop(val title: String, val who: String = "", val direction: String = "", val deadline: String? = null)
+
+data class BriefBirthday(val id: String = "", val name: String, val inDays: Int = 0)
+
+data class BriefReachOut(val id: String = "", val name: String, val daysSince: Int? = null)
+
+/** A bill due today ([amount] positive, in minor units). */
+data class BriefBill(val label: String, val amount: Long = 0, val estimated: Boolean = false)
+
+data class BriefUnusual(val transactionId: String = "", val title: String, val why: String = "")
+
 @Serializable
 data class ReviewItem(
     val ref: String = "", val type: String = "", val title: String = "", val why: String = "", val facts: TextList = emptyList(),
     val action: String = "keep", val dueDate: OptString = null, val group: OptString = null, val reason: String = "",
     val enabled: Boolean = false,
+    /** Its review section's key (`tasks`, `people`, an add-on's); null from older servers. */
+    val section: OptString = null,
+    /** What the user may choose, from the server (its type's actions, then `snooze` and `keep`); empty from older servers. */
+    val actions: TextList = emptyList(),
 ) {
+    /** The choices offered: the server's, else the known ones for its type. */
+    val choices: List<String> get() = actions.ifEmpty { ACTIONS[type].orEmpty() }
+
+    /** Whether applying the review would change it. */
+    val changes: Boolean get() = enabled && action != "keep"
+
     companion object {
+        /** The actions of the types older servers know (they don't send `actions`). */
         val ACTIONS = mapOf(
             "task" to listOf("reschedule", "complete", "move_group", "delete", "keep"),
             "suggestion" to listOf("accept", "dismiss", "keep"),
             "person" to listOf("reach_out", "keep"),
         )
-        val LABELS = mapOf(
-            "complete" to "Mark done", "reschedule" to "Reschedule", "delete" to "Delete", "move_group" to "Move to group",
-            "keep" to "Keep as is", "accept" to "Accept", "dismiss" to "Dismiss", "reach_out" to "Remind me to reach out",
-        )
+        /** The actions that take a date (snooze: until when; the others: the new date). */
+        val DATED = setOf("reschedule", "reach_out", "snooze")
     }
 }
 
+/** One change the server made, or couldn't make, applying a review. */
 @Serializable
-data class ReviewResult(val applied: Int? = null, val failed: Int? = null)
+data class ReviewOutcome(val ref: String = "", val action: OptString = null, val ok: Boolean = false, val result: OptString = null, val error: OptString = null)
+
+@Serializable
+data class ReviewResult(val applied: Int? = null, val failed: Int? = null, val items: LenientList<ReviewOutcome> = emptyList())
+
+/** A section of the review as the server lists it ([count] shown, [more] left for a later review). */
+@Serializable
+data class ReviewSection(val key: String = "", val title: String = "", val count: Int = 0, val more: Int = 0)
+
+/** The week in numbers: done (with a few titles), created, open, overdue. */
+@Serializable
+data class ReviewStats(val done: Int = 0, val doneTitles: TextList = emptyList(), val created: Int = 0, val open: Int = 0, val overdue: Int = 0)
+
+@Serializable
+data class ReviewBusiest(val weekday: String = "", val count: Int = 0)
+
+/** The coming week's calendar as the review saw it. */
+@Serializable
+data class ReviewNextWeek(val events: Int = 0, val busiest: ReviewBusiest? = null)
 
 @Serializable
 data class WeeklyReview(
     val id: String = "", val week: String = "", val status: String = "", val headline: String = "", val summary: TextList = emptyList(),
     val groups: TextList = emptyList(), val items: LenientList<ReviewItem> = emptyList(), val result: ReviewResult? = null,
+    val sections: LenientList<ReviewSection> = emptyList(), val stats: ReviewStats? = null, val nextWeek: ReviewNextWeek? = null,
+    val createdAt: OptString = null, val resolvedAt: OptString = null,
 ) {
     val applied: Int? get() = result?.applied
     val failed: Int? get() = result?.failed

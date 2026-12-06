@@ -1,15 +1,22 @@
 package io.github.ronganam.dana.ui.viewmodels
 
 import io.github.ronganam.dana.data.models.Briefing
+import io.github.ronganam.dana.data.models.CallSuggestion
+import io.github.ronganam.dana.data.models.MorningBriefing
 import io.github.ronganam.dana.data.models.ReviewItem
 import io.github.ronganam.dana.data.models.WeeklyReview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
-/** Weekly review (Saturday evening) and today's wake briefing. */
-class ReviewController(private val ctx: ControllerContext) {
+/**
+ * The two "moments": the weekly review (Saturday evening; `GET /api/review/latest`,
+ * apply / dismiss) and today's briefing (the Morning page, `GET /api/briefing/today`,
+ * with the pending suggestions it can accept or dismiss in place).
+ */
+class ReviewController(private val ctx: ControllerContext, private val today: () -> LocalDate = { LocalDate.now() }) {
 
     private val _review = MutableStateFlow<WeeklyReview?>(null)
     val review: StateFlow<WeeklyReview?> = _review.asStateFlow()
@@ -21,6 +28,10 @@ class ReviewController(private val ctx: ControllerContext) {
     private val _loading = MutableStateFlow(false)
     val loading: StateFlow<Boolean> = _loading.asStateFlow()
 
+    /** The latest review answered at least once (null = not known yet, so no "no review yet" flash). */
+    private val _loaded = MutableStateFlow(false)
+    val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
+
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
 
@@ -31,7 +42,10 @@ class ReviewController(private val ctx: ControllerContext) {
         ctx.scope.launch {
             _loading.value = true
             try {
-                ctx.load("Review") { ctx.api.people.latestReview() }.let { setReview(it) }
+                val r = ctx.load("Review") { ctx.api.people.latestReview() }
+                // A failed load (null from ctx.load after an error) keeps what is shown.
+                if (r != null || !_loaded.value) setReview(r)
+                _loaded.value = true
             } finally {
                 _loading.value = false
             }
@@ -46,11 +60,23 @@ class ReviewController(private val ctx: ControllerContext) {
 
     private fun setReview(r: WeeklyReview?) {
         _review.value = r
-        // A "new date" proposal for an overdue item often still carries the old (past) date: start it at tomorrow instead.
-        val tomorrow = java.time.LocalDate.now().plusDays(1).toString()
-        _items.value = r?.items.orEmpty().map {
-            if ((it.action == "reschedule" || it.action == "reach_out") && (it.dueDate.isNullOrBlank() || it.dueDate.take(10) < tomorrow))
-                it.copy(dueDate = tomorrow) else it
+        _items.value = r?.items.orEmpty().map { startDate(it) }
+    }
+
+    /**
+     * A dated choice needs a date in the future: a "new date" proposal for an
+     * overdue item often still carries the old one, so it starts at tomorrow;
+     * a snooze starts two weeks out (the server's default).
+     */
+    private fun startDate(it: ReviewItem, previous: ReviewItem? = null): ReviewItem {
+        if (it.action !in ReviewItem.DATED) return it
+        val tomorrow = today().plusDays(1).toString()
+        val current = it.dueDate?.take(10)
+        return when {
+            it.action == "snooze" && (current == null || current < tomorrow || current == previous?.dueDate?.take(10)) ->
+                it.copy(dueDate = today().plusDays(SNOOZE_DAYS).toString())
+            current == null || current < tomorrow -> it.copy(dueDate = tomorrow)
+            else -> it
         }
     }
 
@@ -58,18 +84,46 @@ class ReviewController(private val ctx: ControllerContext) {
         _items.value = _items.value.map { if (it.ref == ref) change(it) else it }
     }
 
+    /** Tick or untick a proposal (an item proposed as "keep" has nothing to apply: ticking it does nothing). */
+    fun toggle(ref: String) = edit(ref) { if (it.action == "keep") it else it.copy(enabled = !it.enabled) }
+
+    /** Choose what to do with an item: a real change ticks it, "keep" unticks it; dated choices get a start date, "move_group" a group. */
+    fun choose(ref: String, action: String) {
+        val groups = _review.value?.groups.orEmpty()
+        edit(ref) { old ->
+            val next = old.copy(
+                action = action, enabled = action != "keep",
+                group = if (action == "move_group") old.group?.takeIf { it in groups && it != originalGroup(ref) } ?: groups.firstOrNull { it != originalGroup(ref) } else old.group
+            )
+            startDate(next, previous = old.takeIf { it.action != action })
+        }
+    }
+
+    fun setDate(ref: String, date: LocalDate) = edit(ref) { it.copy(dueDate = date.toString(), enabled = it.action != "keep") }
+
+    fun setGroup(ref: String, group: String) = edit(ref) { it.copy(group = group, enabled = true) }
+
+    /** Tick (or untick) every proposal of [refs] (a section) that has a change to make. */
+    fun setMany(refs: Set<String>, enabled: Boolean) {
+        _items.value = _items.value.map { if (it.ref in refs && it.action != "keep") it.copy(enabled = enabled) else it }
+    }
+
+    private fun originalGroup(ref: String): String? = _review.value?.items?.firstOrNull { it.ref == ref }?.group
+
     fun generate() {
         ctx.scope.launch {
             _busy.value = true
             try {
                 val r = ctx.load("ReviewGenerate") { ctx.api.people.generateReview() }
-                if (r == null) ctx.messages.post("Couldn't prepare the review") else setReview(r)
+                if (r == null) ctx.messages.post("Couldn't make the review. Check the connection, then try again.") else setReview(r)
+                _loaded.value = true
             } finally {
                 _busy.value = false
             }
         }
     }
 
+    /** Apply the ticked changes; the review then reads as applied, with what was done ([WeeklyReview.result]). */
     fun apply(onDone: () -> Unit = {}) {
         val r = _review.value ?: return
         ctx.scope.launch {
@@ -78,11 +132,11 @@ class ReviewController(private val ctx: ControllerContext) {
                 val res = ctx.load("ReviewApply") { ctx.api.people.applyReview(r.id, _items.value) }
                 val done = res?.getOrNull()
                 if (done == null) {
-                    ctx.messages.post("Couldn't apply the review" + (res?.exceptionOrNull()?.message?.let { ": $it" } ?: ""))
+                    ctx.messages.post("Couldn't apply the review" + (res?.exceptionOrNull()?.message?.let { ": $it" } ?: ". Check the connection, then try again."))
                 } else {
-                    val applied = done.applied ?: 0; val failed = done.failed ?: 0
-                    ctx.messages.post(if (failed > 0) "Done: $applied changes, $failed failed" else "Done: $applied changes")
-                    fetch()
+                    // Show the finished state at once from the answer; the reload confirms it.
+                    _review.value = r.copy(status = "applied", result = done)
+                    ctx.load("Review") { ctx.api.people.latestReview() }?.takeIf { it.id == r.id }?.let { _review.value = it }
                     onDone()
                 }
             } finally {
@@ -91,10 +145,87 @@ class ReviewController(private val ctx: ControllerContext) {
         }
     }
 
+    /** Skip this week: the review reads as skipped (and a new one can be made). */
     fun dismiss() {
         val r = _review.value ?: return
         ctx.action("Couldn't skip the review") {
-            ctx.api.people.dismissReview(r.id).also { if (it) fetch() }
+            ctx.api.people.dismissReview(r.id).also { if (it) _review.value = r.copy(status = "dismissed") }
         }
+    }
+
+    // --- Today's briefing (the Morning page) ---
+
+    private val _day = MutableStateFlow<MorningBriefing?>(null)
+    /** The briefing the Morning page shows (the edition it asked for). */
+    val day: StateFlow<MorningBriefing?> = _day.asStateFlow()
+
+    private val _dayLoaded = MutableStateFlow(false)
+    val dayLoaded: StateFlow<Boolean> = _dayLoaded.asStateFlow()
+
+    private val _dayFailed = MutableStateFlow(false)
+    val dayFailed: StateFlow<Boolean> = _dayFailed.asStateFlow()
+
+    private val _making = MutableStateFlow(false)
+    /** "Make today's briefing" is running (the server builds it: a few seconds). */
+    val making: StateFlow<Boolean> = _making.asStateFlow()
+
+    private val _suggestions = MutableStateFlow<List<CallSuggestion>>(emptyList())
+    /** The suggestions waiting now (any source), for Accept / Dismiss on the page. */
+    val suggestions: StateFlow<List<CallSuggestion>> = _suggestions.asStateFlow()
+
+    /** Load [edition] (`morning` / `evening`); [generate] makes the morning's when there's none yet. */
+    fun loadDay(edition: String = "morning", generate: Boolean = false) {
+        ctx.scope.launch {
+            if (generate) _making.value = true
+            try {
+                val got = try {
+                    Result.success(ctx.api.people.briefingDay(edition, generate))
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Result.failure(e)
+                }
+                _dayFailed.value = got.isFailure
+                if (got.isSuccess) {
+                    _day.value = got.getOrNull()
+                    _dayLoaded.value = true
+                    if (generate && got.getOrNull() == null) ctx.messages.post("Dana couldn't make today's briefing. Try again in a minute.")
+                } else if (generate) ctx.messages.post("Couldn't reach Dana. Check the connection, then try again.")
+            } finally {
+                _making.value = false
+            }
+        }
+        loadSuggestions()
+    }
+
+    private fun loadSuggestions() {
+        ctx.scope.launch {
+            ctx.load("BriefSuggestions") { ctx.api.calls.suggestions("pending", "all") }?.let { _suggestions.value = it }
+        }
+    }
+
+    fun acceptSuggestion(s: CallSuggestion) {
+        _suggestions.value = _suggestions.value.filter { it.id != s.id }
+        ctx.scope.launch {
+            try {
+                ctx.api.calls.accept(s.id)
+                ctx.messages.post(if (s.kind == "event") "Added to your calendar" else "Added as a reminder")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ctx.messages.post("Couldn't add it: ${ctx.texts.reason(e)}")
+                loadSuggestions()
+            }
+        }
+    }
+
+    fun dismissSuggestion(s: CallSuggestion) {
+        _suggestions.value = _suggestions.value.filter { it.id != s.id }
+        ctx.action("Couldn't dismiss it") { ctx.api.calls.dismiss(s.id).also { if (!it) loadSuggestions() } }
+    }
+
+    companion object {
+        /** How long a snooze keeps an item out of the reviews by default (the server's `SNOOZE_DAYS`). */
+        const val SNOOZE_DAYS = 14L
     }
 }
