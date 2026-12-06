@@ -161,7 +161,7 @@ fun rememberNowDestination(viewModel: MainViewModel): Destination {
             openDone = { d -> shell.openReminder(d.taskId) },
             restoreHidden = { h -> nc.restoreHidden(h) },
             showAllOf = { f -> nc.fewer(f.kind, false) },
-            openSetup = { shell.openRoute("about") }
+            openSetup = { shell.openRoute("setup") }
         )
     }
 

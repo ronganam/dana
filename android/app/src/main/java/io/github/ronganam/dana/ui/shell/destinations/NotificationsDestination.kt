@@ -10,6 +10,7 @@ import io.github.ronganam.dana.data.notifications.NotificationSettings
 import io.github.ronganam.dana.data.notifications.PhoneNotificationActions
 import io.github.ronganam.dana.ui.screens.notifications.AppDetail
 import io.github.ronganam.dana.ui.screens.notifications.ChoicesPage
+import io.github.ronganam.dana.ui.screens.notifications.InboxOpen
 import io.github.ronganam.dana.ui.screens.notifications.NoAppPicked
 import io.github.ronganam.dana.ui.screens.notifications.NotificationsActions
 import io.github.ronganam.dana.ui.screens.notifications.NotificationsListPane
@@ -25,8 +26,9 @@ import io.github.ronganam.dana.ui.viewmodels.Place
  * The Inbox: notifications per app (`NotificationOverviewController`, from
  * `GET /api/notifications/overview`): the apps as the list, the open app on
  * the stage (unfolded: the first app is picked for you; on the cover a tap
- * drills down with "← Inbox"). The old Inbox stays behind Settings'
- * "Previous layout".
+ * drills down with a back arrow). Your choices and Open loops open on the
+ * same stage (Open loops live here, not in More: they come from your
+ * messages and calls).
  */
 @Composable
 fun rememberNotificationsDestination(viewModel: MainViewModel): Destination {
@@ -41,6 +43,7 @@ fun rememberNotificationsDestination(viewModel: MainViewModel): Destination {
     val choices by oc.choices.collectAsState()
     val pick by shell.notifApp.collectAsState()
     val choicesOpen by shell.notifChoicesOpen.collectAsState()
+    val loopsOpen by shell.notifLoopsOpen.collectAsState()
     val quietOpen by shell.quietAppsOpen.collectAsState()
     val addons by viewModel.addons.collectAsState()
     val loopCounts by viewModel.loopsController.counts.collectAsState()
@@ -72,8 +75,8 @@ fun rememberNotificationsDestination(viewModel: MainViewModel): Destination {
     val shown = live ?: lastSeen?.takeIf { it.packageName == pick?.id }?.copy(count = 0, needsYou = 0, noise = 0)
 
     // Unfolded: keep an app on the stage (the first one) unless the owner picked one or opened Your choices.
-    LaunchedEffect(wide, overview, pick, choicesOpen) {
-        if (choicesOpen) return@LaunchedEffect
+    LaunchedEffect(wide, overview, pick, choicesOpen, loopsOpen) {
+        if (choicesOpen || loopsOpen) return@LaunchedEffect
         val o = overview ?: return@LaunchedEffect
         val cur = pick
         val first = o.apps.firstOrNull()?.packageName
@@ -122,29 +125,39 @@ fun rememberNotificationsDestination(viewModel: MainViewModel): Destination {
             },
             allowAccess = { NotificationSettings.openAccessSettings(context) },
             openChoices = { shell.selectNotifChoices(true) },
-            openLoops = if ("phone" in addons) ({ shell.openRoute("loops") }) else null,
+            openLoops = if ("phone" in addons) ({ shell.selectNotifLoops(true) }) else null,
             letThrough = { q -> oc.letThrough(q) },
-            setAlertKind = { a, state -> oc.setAlertKind(a, state) }
+            setAlertKind = { a, state -> oc.setAlertKind(a, state) },
+            stopCapturing = { a ->
+                viewModel.notificationsController.stopCapturing(a.packageName)
+                shell.selectNotifApp(null)
+                oc.syncAndFetch()
+            }
         )
     }
 
     val userPicked = pick != null && pick?.auto == false
     return Destination(
         place = Place.INBOX,
-        picked = choicesOpen || (userPicked && shown != null),
+        picked = choicesOpen || loopsOpen || (userPicked && shown != null),
         onBack = { shell.clearPick(Place.INBOX) },
         list = {
             NotificationsListPane(
                 overview, pick?.id, wide, loading, failed, access, quietOpen, actions,
                 headerAsk = if (!wide) ({ HeaderAsk(viewModel, conversation = true) }) else null,
                 loops = if ("phone" in addons) loopCounts else null,
-                choicesOpen = choicesOpen
+                open = when {
+                    loopsOpen -> InboxOpen.LOOPS
+                    choicesOpen -> InboxOpen.CHOICES
+                    else -> InboxOpen.NONE
+                }
             )
         },
         askSlot = false,
         stage = {
             val app = shown
             when {
+                loopsOpen -> io.github.ronganam.dana.ui.screens.loops.LoopsScreen(viewModel, onBack = if (wide) null else ({ shell.clearPick(Place.INBOX) }))
                 choicesOpen -> ChoicesPage(choices, onBack = if (wide) null else ({ shell.clearPick(Place.INBOX) }), actions)
                 app != null -> AppDetail(app, appItems[app.packageName], onBack = if (wide) null else ({ shell.selectNotifApp(null) }), actions)
                 else -> NoAppPicked(allClear = overview?.apps?.isEmpty() == true)

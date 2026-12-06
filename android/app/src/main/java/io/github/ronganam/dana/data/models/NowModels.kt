@@ -182,7 +182,7 @@ data class NotificationsOverview(
 data class OverviewCounts(val total: Int = 0, val noise: Int = 0, val needsYou: Int = 0, val snoozed: Int = 0)
 
 /**
- * [rule] in the screen's words: `alert` (Interrupt me), `normal` (Let Dana
+ * [rule] in the screen's words: `alert` (Always tell me), `normal` (Let Dana
  * decide), `quiet` (Keep quiet). [ruleAction] is the stored rule (alert |
  * important | mute | null).
  */

@@ -154,21 +154,14 @@ internal fun NotificationsPage(viewModel: MainViewModel, onBack: () -> Unit, onO
                 )
             }
         }
-        HelpText(
-            "Dana sorts what your phone shows into Needs you, Everything and Suggested to dismiss, suggests reminders " +
-                "from it and sends a digest morning and evening. It never dismisses anything by itself."
-        )
+        HelpText("Dana sorts what your phone shows into what needs you and what is noise. It never clears anything by itself.")
         PopUpGroup()
         if (!BuildConfig.KIOSK && !BuildConfig.TV) PushGroup()
     }
 }
 
-/** What a per-app rule means, in words (the server's `rule`: important / mute / none). */
-internal fun ruleWords(rule: String?): String = when (rule) {
-    "important" -> "Always needs you"
-    "mute" -> "Suggested to dismiss"
-    else -> "Dana decides"
-}
+/** A stored per-app rule in the same three words as the Inbox's app page ([AppRule]: Always tell me / Let Dana decide / Keep quiet). */
+internal fun ruleWords(rule: String?): String = io.github.ronganam.dana.ui.viewmodels.AppRule.ofAction(rule).label
 
 /** The apps of the last 30 days with their rule (tap → one app's rule) and the apps never captured. */
 @Composable
@@ -202,7 +195,11 @@ internal fun AppRulesPage(viewModel: MainViewModel, onBack: () -> Unit, onOpenAp
     }
 }
 
-/** One app's rule as a single choice, and Stop capturing. */
+/**
+ * One app's rule as a single choice in the Inbox's three words ([AppRule]),
+ * then Stop capturing as a separate destructive text action (with a confirm
+ * step: the app stays listed under Never captured).
+ */
 @Composable
 internal fun AppRulePage(viewModel: MainViewModel, packageName: String, onBack: () -> Unit) {
     val context = LocalContext.current
@@ -210,7 +207,8 @@ internal fun AppRulePage(viewModel: MainViewModel, packageName: String, onBack: 
     val apps by controller.apps.collectAsState()
     val app = apps.firstOrNull { it.packageName == packageName }
     // The pick shows at once; the list catches up when the server has saved it.
-    var picked by remember(packageName, app?.rule) { mutableStateOf(app?.rule ?: "none") }
+    var picked by remember(packageName, app?.rule) { mutableStateOf(io.github.ronganam.dana.ui.viewmodels.AppRule.ofAction(app?.rule)) }
+    var confirmStop by remember(packageName) { mutableStateOf(false) }
     val name = app?.appName ?: NotificationExtractor.appName(context, packageName)
     val handled = (app?.opened ?: 0) + (app?.swiped ?: 0)
     val stats = app?.let {
@@ -218,35 +216,34 @@ internal fun AppRulePage(viewModel: MainViewModel, packageName: String, onBack: 
             if (handled > 0) " · ${it.swiped * 100 / handled}% swiped away" else ""
     }
     SettingsPageFrame(name, onBack, supporting = stats) {
-        SettingsGroup("What it means to you") {
-            listOf(
-                Triple("none", "Dana decides", "Sorted by what each notification says."),
-                Triple("important", "Always needs you", "Every notification from it goes to Needs you."),
-                Triple("mute", "Suggest dismissing", "Its notifications are offered for clearing.")
-            ).forEach { (rule, title, help) ->
+        SettingsGroup("How Dana treats it") {
+            io.github.ronganam.dana.ui.viewmodels.AppRule.entries.forEach { rule ->
                 item(key = rule) {
-                    RadioRow(title, selected = picked == rule || (rule == "none" && picked !in setOf("important", "mute")), supporting = help, onClick = {
+                    RadioRow(rule.label, selected = picked == rule, supporting = rule.sentence, onClick = {
                         picked = rule
-                        controller.setAppRule(packageName, rule)
+                        controller.setAppRule(packageName, rule.serverAction)
                     })
                 }
             }
         }
-        SettingsGroup {
-            item {
-                ValueRow(
-                    "Stop capturing",
-                    "Dana stops reading this app's notifications. It stays listed under Never captured.",
-                    action = {
-                        QuietAction("Stop", destructive = true, onClick = {
-                            controller.stopCapturing(packageName)
-                            onBack()
-                        })
-                    }
-                )
-            }
+        androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            HelpText("Dana stops reading this app's notifications. It stays listed under Never captured.", Modifier.weight(1f))
+            QuietAction("Stop capturing", destructive = true, onClick = { confirmStop = true })
         }
     }
+    if (confirmStop) AlertDialog(
+        onDismissRequest = { confirmStop = false },
+        title = { Text("Stop capturing $name?") },
+        text = { Text("Dana stops reading its notifications on this phone and forgets the ones it has.") },
+        confirmButton = {
+            TextButton(onClick = {
+                confirmStop = false
+                controller.stopCapturing(packageName)
+                onBack()
+            }) { Text("Stop capturing", color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = { TextButton(onClick = { confirmStop = false }) { Text("Keep capturing") } }
+    )
 }
 
 /**
@@ -312,27 +309,42 @@ private fun PushGroup() {
     status?.let { s -> PushRows(s) }
 }
 
+/** What push looks like right now, as one plain row: its title, one line, and whether it needs the user (warm) or failed (error). */
+internal data class PushWords(val title: String, val line: String, val tone: PushTone)
+
+internal enum class PushTone { OK, NEEDS_YOU, FAILED }
+
+/**
+ * Push in one row per state: working (when the last ping came), waiting to
+ * register, no distributor app (warm: install ntfy), or a real failure (the
+ * error colour, with its reason). No transport jargon in the title.
+ */
+internal fun pushWords(unifiedPush: Boolean, distributor: String?, registered: Boolean, problem: String?, lastPing: String): PushWords = when {
+    problem != null -> PushWords("Push isn't working", problem, PushTone.FAILED)
+    unifiedPush && distributor == null -> PushWords("Push needs an app", "Install ntfy, then come back. Until then Dana checks about once an hour.", PushTone.NEEDS_YOU)
+    !registered -> PushWords("Setting up push…", if (unifiedPush) "Through ${distributor}" else "Through Firebase", PushTone.OK)
+    else -> PushWords("Push is on", (if (unifiedPush) "Through ${distributor}" else "Through Firebase") + " · last ping $lastPing", PushTone.OK)
+}
+
 @Composable
 private fun PushRows(s: io.github.ronganam.dana.push.PushStatus) {
     val context = LocalContext.current
     val unifiedPush = s.transport == io.github.ronganam.dana.push.PushTransport.UNIFIEDPUSH
     val lastPing = if (s.lastPingAt == 0L) "never" else android.text.format.DateUtils.getRelativeTimeSpanString(
         s.lastPingAt, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS
-    ).toString()
+    ).toString().replaceFirstChar { it.lowercase() }
+    val w = pushWords(unifiedPush, s.distributor, s.registered, s.problem, lastPing)
     SettingsGroup("Push") {
         item {
             ValueRow(
-                s.transport.label,
-                (if (s.registered) "Registered with your server" else "Not registered with your server yet") + " · last ping $lastPing"
-            )
-        }
-        if (unifiedPush) item {
-            ValueRow(
-                "Push app",
-                s.distributor ?: "None installed",
-                supportingColor = if (s.distributor == null) circuitColors.warm else androidx.compose.ui.graphics.Color.Unspecified,
-                action = if (s.distributor == null) ({
-                    FilledAction("Get ntfy", onClick = {
+                w.title, w.line,
+                supportingColor = when (w.tone) {
+                    PushTone.FAILED -> MaterialTheme.colorScheme.error
+                    PushTone.NEEDS_YOU -> circuitColors.warm
+                    PushTone.OK -> androidx.compose.ui.graphics.Color.Unspecified
+                },
+                action = if (unifiedPush && s.distributor == null) ({
+                    TonalAction("Get ntfy", onClick = {
                         fun open(uri: String) = context.startActivity(Intent(Intent.ACTION_VIEW, uri.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         try {
                             open(io.github.ronganam.dana.push.Distributors.NTFY_STORE)
@@ -343,16 +355,8 @@ private fun PushRows(s: io.github.ronganam.dana.push.PushStatus) {
                 }) else null
             )
         }
-        s.problem?.let { problem ->
-            item { ValueRow("Couldn't set up push", problem, supportingColor = MaterialTheme.colorScheme.error) }
-        }
     }
-    HelpText(
-        if (unifiedPush && s.distributor == null)
-            "Push comes through a distributor app. Install ntfy (Google Play or F-Droid) and come back: Dana registers with it by " +
-                "itself. Until then Dana checks when you open it and about once an hour, so reminders can arrive late."
-        else "Dana wakes the phone with a ping that carries no content; the app then fetches what's new from your server."
-    )
+    HelpText("Dana wakes the phone with a ping that carries nothing; the app then fetches what's new from your server.")
 }
 
 // --- Assistant & voice -----------------------------------------------------------------------
@@ -631,6 +635,26 @@ internal fun DisplayPage(onBack: () -> Unit) {
 
 // --- App update ------------------------------------------------------------------------------
 
+/** "10.10.0" → "10.10" (a patch of 0 left out); other versions as they are. */
+internal fun shortVersion(v: String): String = v.removeSuffix(".0").takeIf { it.count { c -> c == '.' } >= 1 } ?: v
+
+/**
+ * The update row in words: "Version 10.10" and "Up to date" / "Checking…" /
+ * "Couldn't check: the server didn't answer." / "10.11 is ready" /
+ * "Downloading 10.11… 40%". Never a build number or a script.
+ */
+internal fun updateWords(current: String, available: String?, checked: Boolean, failed: Boolean, progress: Int?): Pair<String, String> {
+    val title = "Version ${shortVersion(current)}"
+    val line = when {
+        available != null && progress != null -> "Downloading ${shortVersion(available)}… $progress%"
+        available != null -> "${shortVersion(available)} is ready to install"
+        !checked -> "Checking for updates…"
+        failed -> "Couldn't check: your server didn't answer."
+        else -> "Up to date"
+    }
+    return title to line
+}
+
 @Composable
 internal fun UpdatePage(viewModel: MainViewModel, onBack: () -> Unit) {
     val context = LocalContext.current
@@ -656,23 +680,17 @@ internal fun UpdatePage(viewModel: MainViewModel, onBack: () -> Unit) {
         }
     }
     val wearBehind = latestWear != null && wearVersion != null && latestWear!!.versionCode > wearVersion!!.versionCode
+    val words = updateWords(BuildConfig.VERSION_NAME, update?.versionName, updateCheckDone, updateCheckFailed, if (downloading) downloadProgress else null)
     SettingsPageFrame("App update", onBack) {
         SettingsGroup {
             item {
                 ValueRow(
-                    "Dana ${BuildConfig.VERSION_NAME}",
-                    when {
-                        !updateCheckDone -> "Checking for updates…"
-                        update == null && updateCheckFailed -> "Couldn't check for updates: the server didn't answer."
-                        update == null -> "You're on the latest version"
-                        downloading -> "Downloading ${update.versionName}… $downloadProgress%"
-                        else -> "Update available: ${update.versionName}"
-                    },
+                    words.first, words.second,
                     supportingColor = if (update == null && updateCheckFailed && updateCheckDone) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.Unspecified,
                     action = when {
                         update != null && !downloading -> ({ FilledAction("Install", onClick = { install() }) })
                         updateCheckDone && !downloading -> ({
-                            TonalAction(if (updateCheckFailed) "Try again" else "Check", onClick = {
+                            TonalAction(if (updateCheckFailed) "Try again" else "Check now", onClick = {
                                 viewModel.checkForAppUpdate()
                                 viewModel.fetchWearVersion()
                             })
@@ -689,13 +707,12 @@ internal fun UpdatePage(viewModel: MainViewModel, onBack: () -> Unit) {
                 ValueRow(
                     "Watch app",
                     when {
-                        wearVersion == null -> "Not connected: open the watch app once"
-                        wearBehind -> "${wearVersion!!.versionName} · ${latestWear!!.versionName} is available through the deploy script"
-                        else -> "${wearVersion!!.versionName} · up to date"
+                        wearVersion == null -> "Not connected. Open Dana on the watch once."
+                        wearBehind -> "Version ${shortVersion(wearVersion!!.versionName)} · ${shortVersion(latestWear!!.versionName)} is available"
+                        else -> "Version ${shortVersion(wearVersion!!.versionName)} · Up to date"
                     }
                 )
             }
         }
-        HelpText("Build ${BuildConfig.VERSION_CODE}")
     }
 }

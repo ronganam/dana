@@ -1,24 +1,28 @@
 package io.github.ronganam.dana.ui.screens.about
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.NotificationsPaused
+import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material.icons.outlined.Undo
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import io.github.ronganam.dana.ui.components.circuit.PageHeader
-import io.github.ronganam.dana.ui.components.circuit.SectionHeader
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -26,8 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDirection
@@ -36,31 +40,50 @@ import androidx.compose.ui.unit.dp
 import io.github.ronganam.dana.data.models.AboutFact
 import io.github.ronganam.dana.data.models.LearnedPhrase
 import io.github.ronganam.dana.data.models.SelfCheck
-import io.github.ronganam.dana.ui.components.InkButton
-import io.github.ronganam.dana.ui.components.InkChoice
-import io.github.ronganam.dana.ui.components.InkEmphasis
-import io.github.ronganam.dana.ui.components.MetaLabel
-import io.github.ronganam.dana.ui.components.Rule
-import io.github.ronganam.dana.ui.screens.common.byScript
-import io.github.ronganam.dana.ui.theme.Success
-import io.github.ronganam.dana.ui.theme.Warning
+import io.github.ronganam.dana.ui.components.ContentTitle
+import io.github.ronganam.dana.ui.components.circuit.GroupRow
+import io.github.ronganam.dana.ui.components.circuit.GroupedSection
+import io.github.ronganam.dana.ui.components.circuit.PageHeader
+import io.github.ronganam.dana.ui.components.content
+import io.github.ronganam.dana.ui.components.contentEdge
+import io.github.ronganam.dana.ui.components.quoted
+import io.github.ronganam.dana.ui.theme.circuitColors
+import io.github.ronganam.dana.ui.theme.hues
 import io.github.ronganam.dana.ui.viewmodels.MainViewModel
 
+/** Source kinds Dana learned on its own (only their facts carry a caption saying where from). */
+private val LEARNED = setOf("chat", "call", "imported")
+
+/** The caption under a fact: where Dana learned it, or nothing when you added it yourself. */
+internal fun factCaption(fact: AboutFact): String? = fact.sourceLine.takeIf { fact.sourceKind in LEARNED && it.isNotBlank() }
+
+/** Dana's setup in words, for About you's link row and the Setup page's header: "All set" / "2 need you" / "Checking…". */
+internal fun setupWords(checks: List<SelfCheck>, loading: Boolean): Pair<String, Boolean> {
+    val failing = checks.count { it.failing }
+    return when {
+        checks.isEmpty() -> (if (loading) "Checking…" else "No checks from your server") to false
+        failing == 1 -> "1 needs you" to true
+        failing > 1 -> "$failing need you" to true
+        else -> "All set" to false
+    }
+}
+
 /**
- * About you: what Dana keeps about the owner, one editable line per fact
- * (saved when the line is left or Done is pressed, × forgets it with Undo),
- * how Dana acts, the phrases she runs without the model and the self-check.
- * One scrolling page under its PageHeader; unfolded it keeps a reading width.
- * (Settings is its own row of More.)
+ * About you: what Dana keeps about the owner as tonal groups of editable
+ * lines (saved when the line is left or on Done, × forgets it with Undo; a
+ * caption only on what Dana learned), how Dana acts, the phrases it runs
+ * without the model, and one row to Dana's setup ([SetupScreen], the same
+ * page Now's "Dana needs setup" row opens). One reading-width column.
  */
 @Composable
-fun AboutScreen(viewModel: MainViewModel, onBack: (() -> Unit)?) {
+fun AboutScreen(viewModel: MainViewModel, onBack: (() -> Unit)?, onOpenSetup: () -> Unit = {}) {
     val about = viewModel.aboutController
     val page by about.page.collectAsState()
     val phrases by about.phrases.collectAsState()
     val checks by about.checks.collectAsState()
     val loading by about.loading.collectAsState()
     val failed by about.failed.collectAsState()
+    val c = circuitColors
     LaunchedEffect(Unit) { about.refresh() }
 
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -72,199 +95,224 @@ fun AboutScreen(viewModel: MainViewModel, onBack: (() -> Unit)?) {
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .imePadding()
-                .padding(horizontal = 18.dp)
-                .padding(bottom = 32.dp)
+                .padding(horizontal = 16.dp)
+                .padding(top = 8.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp)
         ) {
-
             val p = page
-            if (p == null) {
-                Note(
-                    when {
-                        failed -> "Couldn't load what Dana keeps. Check the connection, then try again."
-                        else -> "Loading…"
-                    }
-                )
-                if (failed && !loading) InkButton("Try again", modifier = Modifier.padding(top = 8.dp)) { about.refresh() }
+            if (p == null) Column {
+                Note(if (failed) "Couldn't load what Dana keeps. Check the connection, then try again." else "Loading…")
+                if (failed && !loading) Button(onClick = { about.refresh() }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Try again") }
             } else {
                 val filled = p.sections.filter { it.facts.isNotEmpty() }
                 if (filled.isEmpty()) Note("Nothing yet. Tell Dana something about you, or add it below.")
                 filled.forEach { section ->
-                    Section(section.label)
-                    section.facts.forEach { fact ->
-                        key(fact.id) { FactLine(fact, onSave = { about.edit(fact, it) }, onForget = { about.remove(fact) }) }
+                    GroupedSection(title = section.label, meta = section.facts.size.toString()) {
+                        section.facts.forEach { fact ->
+                            item(key = fact.id) { FactRow(fact, onSave = { about.edit(fact, it) }, onForget = { about.remove(fact) }) }
+                        }
                     }
                 }
-                AddLine(onAdd = { about.add(it) })
-                if (p.maxChars > 0) MetaLabel("${p.usedChars} of ${p.maxChars} characters", modifier = Modifier.padding(top = 6.dp))
+                Column {
+                    AddRow(onAdd = { about.add(it) })
+                    if (p.maxChars > 0) Text(
+                        "${p.usedChars} of ${p.maxChars} characters",
+                        style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = Modifier.padding(start = 4.dp, top = 8.dp)
+                    )
+                }
             }
 
-            Section("How Dana acts")
-            Line("Does things at once and shows Undo.")
-            Line("Asks first only before sending a message or deleting.")
-            Line("Interrupts only for urgent things. The rest waits in Now.")
+            GroupedSection(title = "How Dana acts") {
+                item { PlainRow(Icons.Outlined.Undo, "Does things at once and shows Undo") }
+                item { PlainRow(Icons.Outlined.TaskAlt, "Asks first only before sending a message or deleting") }
+                item { PlainRow(Icons.Outlined.NotificationsPaused, "Interrupts only for urgent things; the rest waits in Now") }
+            }
 
-            Section("What Dana does without thinking")
             val learned = phrases.filter { it.active }
-            if (learned.isEmpty()) Note("Nothing yet. When you ask for the same thing a few times, Dana learns to do it at once.")
-            learned.forEach { ph -> key(ph.id) { PhraseLine(ph, onRemove = { about.removePhrase(ph) }) } }
+            if (learned.isEmpty()) Column {
+                io.github.ronganam.dana.ui.components.circuit.SectionHeader("Learned phrases")
+                Note("Nothing yet. When you ask for the same thing a few times, Dana learns to do it at once.")
+            } else GroupedSection(title = "Learned phrases", meta = learned.size.toString()) {
+                learned.forEach { ph -> item(key = ph.id) { PhraseRow(ph, onRemove = { about.removePhrase(ph) }) } }
+            }
 
-            Section("Self-check")
-            if (checks.isEmpty()) Note(if (loading) "Checking…" else "No checks from the server.")
-            checks.forEach { c -> key(c.key) { CheckLine(c, onIgnore = { about.ignore(c) }) } }
+            val (state, needs) = setupWords(checks, loading)
+            GroupedSection(title = "Dana's setup") {
+                item(color = if (needs) c.warmSurface else null) {
+                    GroupRow(
+                        "Self-check",
+                        subtitle = state,
+                        leading = { Icon(if (needs) Icons.Outlined.ErrorOutline else Icons.Outlined.CheckCircle, null, tint = if (needs) c.warm else c.inkSoft, modifier = Modifier.size(24.dp)) },
+                        trailing = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = c.mute) },
+                        onClick = onOpenSetup
+                    )
+                }
+            }
         }
     }
 }
 
+/**
+ * Dana's setup: the server's self-checks (`GET /api/checks`) as one tonal
+ * group, each with its state as an icon and a word line, and "Ignore for a
+ * week" on a failing one. Now's "Dana needs setup" row and About you open it.
+ */
 @Composable
-private fun Section(label: String) {
-    Column(Modifier.padding(top = 24.dp)) {
-        SectionHeader(label)
-        Rule()
+fun SetupScreen(viewModel: MainViewModel, onBack: (() -> Unit)?) {
+    val about = viewModel.aboutController
+    val checks by about.checks.collectAsState()
+    val loading by about.loading.collectAsState()
+    LaunchedEffect(Unit) { about.refresh() }
+    val (state, _) = setupWords(checks, loading)
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        PageHeader("Dana's setup", onBack, supporting = state)
+        Column(
+            Modifier.widthIn(max = 680.dp).fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 32.dp)
+        ) {
+            val sorted = checks.sortedBy { if (it.failing) 0 else if (!it.ok) 1 else 2 }
+            if (sorted.isNotEmpty()) GroupedSection {
+                sorted.forEach { ch -> item(key = ch.key) { CheckRow(ch, onIgnore = { about.ignore(ch) }) } }
+            }
+            Text(
+                "Dana checks these on your server. Fixing one usually happens on the web, in Settings.",
+                style = MaterialTheme.typography.bodyMedium, color = circuitColors.inkSoft, modifier = Modifier.padding(start = 4.dp, top = 12.dp)
+            )
+        }
     }
 }
 
 @Composable
 private fun Note(text: String) {
-    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 10.dp))
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = circuitColors.inkSoft, modifier = Modifier.padding(vertical = 4.dp, horizontal = 4.dp))
 }
 
 @Composable
-private fun Line(text: String) {
-    Text(text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 7.dp))
-}
-
-/** The small "where it came from" line, in the sentence's own direction (names may be Hebrew). */
-@Composable
-private fun Caption(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text,
-        style = MaterialTheme.typography.labelMedium.copy(textDirection = TextDirection.Content),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-        modifier = modifier
-    )
+private fun PlainRow(icon: ImageVector, text: String) {
+    GroupRow(text, leading = { Icon(icon, null, tint = circuitColors.inkSoft, modifier = Modifier.size(24.dp)) }, titleLines = 2)
 }
 
 /** A fact, editable in place: saved when the line is left or on Done; × forgets it. */
-/** Source kinds Dana learned on its own (their caption says where from). */
-private val LEARNED = setOf("chat", "call", "imported")
-
 @Composable
-private fun FactLine(fact: AboutFact, onSave: (String) -> Unit, onForget: () -> Unit) {
+private fun FactRow(fact: AboutFact, onSave: (String) -> Unit, onForget: () -> Unit) {
+    val c = circuitColors
     var text by rememberSaveable(fact.id, fact.text) { mutableStateOf(fact.text) }
     var focused by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
-    Column {
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f).padding(top = 2.dp)) {
-                BasicTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    textStyle = MaterialTheme.typography.bodyLarge.byScript(text).copy(color = MaterialTheme.colorScheme.onSurface),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
-                    modifier = Modifier.fillMaxWidth().onFocusChanged { f ->
-                        if (focused && !f.isFocused) {
-                            if (text.isBlank()) text = fact.text else onSave(text)
-                        }
-                        focused = f.isFocused
+    val edge = contentEdge(text)
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            BasicTextField(
+                value = text,
+                onValueChange = { text = it },
+                textStyle = MaterialTheme.typography.bodyLarge.content().copy(color = c.ink, textAlign = edge),
+                cursorBrush = SolidColor(c.accent),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+                modifier = Modifier.fillMaxWidth().onFocusChanged { f ->
+                    if (focused && !f.isFocused) {
+                        if (text.isBlank()) text = fact.text else if (text != fact.text) onSave(text)
                     }
-                )
-                // Where it came from, only when Dana learned it (a call, a chat, an import): what you added needs no caption.
-                val caption = if (focused) "Editing · Done saves" else fact.sourceLine.takeIf { fact.sourceKind in LEARNED }
-                if (!caption.isNullOrBlank()) Caption(caption, Modifier.padding(top = 3.dp))
-            }
-            IconButton(onClick = onForget, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Filled.Close, contentDescription = "Forget this", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-            }
+                    focused = f.isFocused
+                }
+            )
+            // Where it came from, only when Dana learned it (a call, a chat, an import): what you added needs no caption.
+            val caption = if (focused) "Editing · Done saves" else factCaption(fact)
+            if (!caption.isNullOrBlank()) Text(
+                caption,
+                style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content, textAlign = edge),
+                color = c.inkSoft, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
+            )
         }
-        Rule(Modifier.padding(top = 6.dp))
+        IconButton(onClick = onForget, modifier = Modifier.size(48.dp)) {
+            Icon(Icons.Filled.Close, contentDescription = "Forget this", tint = c.inkSoft, modifier = Modifier.size(20.dp))
+        }
     }
 }
 
+/** "Something Dana should know…" and Add (the region's one filled action). */
 @Composable
-private fun AddLine(onAdd: (String) -> Unit) {
+private fun AddRow(onAdd: (String) -> Unit) {
+    val c = circuitColors
     var text by rememberSaveable { mutableStateOf("") }
-    val shape = RoundedCornerShape(12.dp)
-    fun add() {
+    val add = {
         if (text.isNotBlank()) {
             onAdd(text)
             text = ""
         }
     }
-    Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         BasicTextField(
             value = text,
             onValueChange = { text = it },
-            textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface, textDirection = TextDirection.Content),
-            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            textStyle = MaterialTheme.typography.bodyLarge.content().copy(color = c.ink),
+            cursorBrush = SolidColor(c.accent),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { add() }),
             modifier = Modifier.weight(1f),
             decorationBox = { inner ->
                 Box(
                     Modifier
-                        .heightIn(min = 44.dp)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh, shape)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .heightIn(min = 48.dp)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(24.dp))
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                     contentAlignment = Alignment.CenterStart
                 ) {
-                    if (text.isEmpty()) Text(
-                        "Something Dana should know…",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                    )
+                    if (text.isEmpty()) Text("Something Dana should know…", style = MaterialTheme.typography.bodyLarge, color = c.mute)
                     // Full width, so a Hebrew line starts at the right.
                     Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { inner() }
                 }
             }
         )
-        InkChoice("Add", selected = text.isNotBlank(), onClick = { add() })
+        Button(onClick = { add() }, enabled = text.isNotBlank(), modifier = Modifier.heightIn(min = 48.dp)) { Text("Add") }
     }
 }
 
 @Composable
-private fun PhraseLine(p: LearnedPhrase, onRemove: () -> Unit) {
-    Column {
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f).padding(top = 2.dp)) {
-                Text("“${p.phrase}”", style = MaterialTheme.typography.bodyLarge.byScript(p.phrase))
-                val used = when (p.timesUsed) {
-                    0 -> "Not used yet"
-                    1 -> "Used once"
-                    else -> "Used ${p.timesUsed} times"
-                }
-                Caption(listOf(p.does, used).filter { it.isNotBlank() }.joinToString(" · "), Modifier.padding(top = 3.dp))
-            }
-            IconButton(onClick = onRemove, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Filled.Close, contentDescription = "Send this phrase through Dana again", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-            }
+private fun PhraseRow(p: LearnedPhrase, onRemove: () -> Unit) {
+    val c = circuitColors
+    val used = when (p.timesUsed) {
+        0 -> "Not used yet"
+        1 -> "Used once"
+        else -> "Used ${p.timesUsed} times"
+    }
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Bolt, null, tint = c.inkSoft, modifier = Modifier.size(24.dp)) }
+        Spacer(Modifier.width(12.dp))
+        ContentTitle(
+            quoted(p.phrase), Modifier.weight(1f),
+            supporting = listOf(p.does, used).filter { it.isNotBlank() }.joinToString(" · "),
+            titleColor = c.ink, supportingColor = c.inkSoft, titleLines = 2, supportingLines = 2
+        )
+        IconButton(onClick = onRemove, modifier = Modifier.size(48.dp)) {
+            Icon(Icons.Filled.Close, contentDescription = "Send this phrase through Dana again", tint = c.inkSoft, modifier = Modifier.size(20.dp))
         }
-        Rule(Modifier.padding(top = 6.dp))
     }
 }
 
+/** A self-check: its state as an icon (done green, needs you warm, ignored muted), the label and its detail, Ignore for a week. */
 @Composable
-private fun CheckLine(c: SelfCheck, onIgnore: () -> Unit) {
-    val dot: Color = when {
-        c.ok -> Success
-        c.ignoredUntil != null -> MaterialTheme.colorScheme.outline
-        else -> Warning
+private fun CheckRow(ch: SelfCheck, onIgnore: () -> Unit) {
+    val c = circuitColors
+    val (icon, tint: Color) = when {
+        ch.ok -> Icons.Outlined.CheckCircle to hues.sage
+        ch.ignoredUntil != null -> Icons.Outlined.NotificationsPaused to c.mute
+        else -> Icons.Outlined.ErrorOutline to c.warm
     }
-    Column(Modifier.padding(vertical = 7.dp)) {
+    val detail = when {
+        ch.ignoredUntil != null && !ch.ok -> listOf(ch.detail, "Ignored until ${ch.ignoredUntil.take(10)}").filter { it.isNotBlank() }.joinToString(" · ")
+        ch.ok && ch.detail.isBlank() -> "Working"
+        else -> ch.detail
+    }
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = if (ch.failing) 4.dp else 12.dp)) {
         Row(verticalAlignment = Alignment.Top) {
-            Box(Modifier.padding(top = 7.dp, end = 10.dp).size(8.dp).background(dot, CircleShape))
-            Column(Modifier.weight(1f)) {
-                Text(c.label, style = MaterialTheme.typography.bodyLarge)
-                val detail = when {
-                    c.ignoredUntil != null && !c.ok -> listOf(c.detail, "ignored until ${c.ignoredUntil.take(10)}").filter { it.isNotBlank() }.joinToString(" · ")
-                    else -> c.detail
-                }
-                if (detail.isNotBlank()) Caption(detail, Modifier.padding(top = 2.dp))
-                if (c.failing) InkButton("Ignore for a week", emphasis = InkEmphasis.PLAIN, modifier = Modifier.padding(top = 6.dp), onClick = onIgnore)
-            }
+            Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) { Icon(icon, null, tint = tint, modifier = Modifier.size(24.dp)) }
+            Spacer(Modifier.width(12.dp))
+            ContentTitle(ch.label, Modifier.weight(1f), supporting = detail.ifBlank { null }, titleColor = c.ink, supportingColor = c.inkSoft, titleLines = 2, supportingLines = 4)
+        }
+        if (ch.failing) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onIgnore, modifier = Modifier.heightIn(min = 48.dp)) { Text("Ignore for a week", color = c.accent) }
         }
     }
 }

@@ -25,13 +25,26 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
 /** The three ways an app can behave, in the screen's words (server `rule`). */
+/**
+ * How Dana treats one app, in the same three words everywhere (the Inbox's
+ * app page and Settings → Apps): [label] and its [sentence]; [word] is the
+ * overview's `rule`, [serverAction] what `POST /api/notifications/rules`
+ * stores. Stopping capture is not a rule: it is a separate destructive action.
+ */
 enum class AppRule(val word: String, val label: String, val serverAction: String, val sentence: String) {
-    ALERT("alert", "Interrupt me", "alert", "Every notification from this app opens the full-screen alert."),
+    ALERT("alert", "Always tell me", "alert", "Every notification from it needs you and interrupts with the full-screen alert."),
     NORMAL("normal", "Let Dana decide", "none", "Dana works out which ones need you and which are noise."),
-    QUIET("quiet", "Keep quiet", "mute", "Never shown as needing you and never interrupts. Still searchable.");
+    QUIET("quiet", "Keep quiet", "mute", "Never needs you and never interrupts. Still searchable.");
 
     companion object {
         fun of(word: String?): AppRule = values().firstOrNull { it.word == word } ?: NORMAL
+
+        /** The rule a stored action means (`alert` | `mute` | `important` | none); `important` reads as Let Dana decide, as on the overview. */
+        fun ofAction(action: String?): AppRule = when (action) {
+            "alert" -> ALERT
+            "mute" -> QUIET
+            else -> NORMAL
+        }
     }
 }
 
@@ -277,7 +290,7 @@ class NotificationOverviewController(
 
     // --- Rules -----------------------------------------------------------------------------
 
-    /** Interrupt me / Let Dana decide / Keep quiet, at once, with Undo (the server's undo id: rule and buckets back). */
+    /** Always tell me / Let Dana decide / Keep quiet, at once, with Undo (the server's undo id: rule and buckets back). */
     fun setRule(app: OverviewApp, rule: AppRule) {
         if (AppRule.of(app.rule) == rule) return
         val before = _overview.value ?: return
@@ -285,7 +298,7 @@ class NotificationOverviewController(
         ctx.scope.launch {
             try {
                 val text = when (rule) {
-                    AppRule.ALERT -> "${app.app} will interrupt you"
+                    AppRule.ALERT -> "Dana will always tell you about ${app.app}"
                     AppRule.NORMAL -> "Dana decides for ${app.app}"
                     AppRule.QUIET -> "${app.app} will stay quiet"
                 }
