@@ -277,7 +277,8 @@ internal class ChatVoice(
     private fun onSocketFailure(t: Throwable) {
         // The run started on the server; keep following it over SSE.
         if (host.followDroppedRun()) return
-        val reason = if (t is IOException) texts.reason(t) else (t.message ?: texts.get(R.string.voice_connection_lost))
+        // An exception's own message is not for people: only the plain reasons.
+        val reason = if (t is IOException) texts.reason(t) else texts.get(R.string.voice_connection_lost)
         abort(texts.get(R.string.voice_failed, reason))
     }
 

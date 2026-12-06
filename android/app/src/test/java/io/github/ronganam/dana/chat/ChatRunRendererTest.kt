@@ -218,12 +218,12 @@ class ChatRunRendererTest {
     }
 
     @Test
-    fun anErrorIsSaidOnce() {
-        renderer.render(event("""{"type": "error", "message": "model overloaded"}"""))
+    fun anErrorIsSaidOnceInPlainWords() {
+        renderer.render(event("""{"type": "error", "message": "litellm.APIError: AnthropicException - overloaded"}"""))
         renderer.render(event("""{"type": "state", "state": {"status": "error", "error": "model overloaded", "messages": []}}"""))
-        assertEquals(listOf("Error: model overloaded"), messages.map { it.message })
-        renderer.render(frame("""{"type": "state", "run_id": "r1", "seq": 99, "state": {"status": "error", "error": "quota", "messages": []}}"""))
-        assertEquals("Error: quota", messages.last().message)
+        // The server's internals never reach the thread; the line offers Try again.
+        assertEquals(listOf("Dana couldn't finish that."), messages.map { it.message })
+        assertTrue(messages.single().failed)
     }
 
     @Test
