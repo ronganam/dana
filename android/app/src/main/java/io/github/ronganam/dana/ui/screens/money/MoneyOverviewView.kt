@@ -199,7 +199,7 @@ private fun WhereItWentBars(d: Dash) {
                         Amount(MoneyFormat.whole(w.rest, Sign.NONE), MaterialTheme.typography.bodyLarge, MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                Note("Everyday spending and fixed costs; one-offs left out. Tap a group for its categories.")
+                Note("The month by group, one-offs left out. Tap a group for its categories.")
             }
         }
     }

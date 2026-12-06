@@ -165,9 +165,8 @@ fun SectionTitle(title: String, trailing: (@Composable RowScope.() -> Unit)? = n
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false).padding(start = 4.dp, end = 12.dp).semantics { heading() }
+            modifier = Modifier.weight(1f).padding(start = 4.dp, end = 12.dp).semantics { heading() }
         )
-        Spacer(Modifier.weight(1f))
         trailing?.invoke(this)
     }
 }
