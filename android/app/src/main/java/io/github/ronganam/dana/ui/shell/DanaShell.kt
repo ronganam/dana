@@ -201,28 +201,27 @@ private fun rememberLiveScreen(viewModel: MainViewModel): ScreenRef? {
     val place by shell.place.collectAsState()
     val nowPick by shell.now.collectAsState()
     val reminderPick by shell.reminder.collectAsState()
-    val notifPick by shell.notifApp.collectAsState()
+    val notifPick by shell.notifItem.collectAsState()
     val more by shell.more.collectAsState()
     val nowPayload by viewModel.nowController.payload.collectAsState()
     val tasks by viewModel.tasksController.tasks.collectAsState()
-    val overview by viewModel.notificationOverviewController.overview.collectAsState()
-    val appItems by viewModel.notificationOverviewController.appItems.collectAsState()
+    val inboxItems by viewModel.notificationsController.items.collectAsState()
     val callId by viewModel.callsController.viewingCallId.collectAsState()
     val calls by viewModel.callsController.calls.collectAsState()
     val personId by viewModel.peopleController.selectedId.collectAsState()
     val people by viewModel.peopleController.people.collectAsState()
     val review by viewModel.reviewController.review.collectAsState()
     val placeRef by shell.placeRef.collectAsState()
-    return remember(place, nowPick, reminderPick, notifPick, more, nowPayload, tasks, overview, appItems, callId, calls, personId, people, review, placeRef) {
+    return remember(place, nowPick, reminderPick, notifPick, more, nowPayload, tasks, inboxItems, callId, calls, personId, people, review, placeRef) {
         val nowItem = nowPick?.let { p -> nowPayload?.items?.firstOrNull { it.id == p.id } }
         val reminder = reminderPick?.let { p -> tasks.firstOrNull { it.id == p.id } }
+        // The notification open in the Inbox's detail.
         val notifApp = notifPick?.let { p ->
-            val app = overview?.let { o -> (o.apps + o.quietApps).firstOrNull { it.packageName == p.id } }
-            val items = appItems[p.id].orEmpty()
+            val n = inboxItems.firstOrNull { it.id == p.id }
             ShellSnapshot.NotifPick(
-                packageName = p.id,
-                appName = app?.app ?: items.firstOrNull()?.appName ?: "",
-                newestId = items.maxByOrNull { it.postedAt.orEmpty() }?.id
+                packageName = n?.packageName.orEmpty(),
+                appName = n?.let { io.github.ronganam.dana.ui.screens.notifications.InboxModel.rowText(it).title }.orEmpty(),
+                newestId = p.id
             )
         }
         val call = callId?.let { id -> calls.firstOrNull { it.id == id } }
