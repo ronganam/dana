@@ -259,7 +259,7 @@ private fun ComingUp(d: Dash) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(end = 8.dp)) {
                         Text("Bank balance now", style = MaterialTheme.typography.titleMedium)
-                        if (line.isNotEmpty()) Meta(line, color = if ((low?.balance ?: 0) < 0) MoneyPalette.bad else Color.Unspecified)
+                        if (line.isNotEmpty()) Meta(line, maxLines = 1, color = if ((low?.balance ?: 0) < 0) MoneyPalette.bad else Color.Unspecified)
                     }
                     Amount(MoneyFormat.amount(fc.balance), MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold))
                 }

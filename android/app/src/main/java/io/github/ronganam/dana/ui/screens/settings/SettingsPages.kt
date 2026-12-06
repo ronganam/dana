@@ -1,5 +1,6 @@
 package io.github.ronganam.dana.ui.screens.settings
 
+import androidx.compose.material.icons.outlined.Tune
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.Settings
@@ -136,25 +137,29 @@ internal fun NotificationsPage(viewModel: MainViewModel, onBack: () -> Unit, onO
                     }
                 )
             }
-            item { SwitchRow("Send notifications to Dana", enabled, { enabled = it; NotificationSettings.setEnabled(context, it) }) }
+            item {
+                SwitchRow(
+                    "Send notifications to Dana", enabled, { enabled = it; NotificationSettings.setEnabled(context, it) },
+                    supporting = "Sorted into what needs you and what's noise. Nothing is cleared on its own."
+                )
+            }
             item {
                 SwitchRow(
                     "Skip banking and authenticator apps", skipSensitive,
                     { skipSensitive = it; NotificationSettings.setSkipSensitive(context, it) },
-                    supporting = "One-time codes are always hidden. With Money connected, bank and card apps go only to Money."
+                    supporting = "One-time codes are always hidden. With Money on, bank apps go only to Money."
                 )
             }
             item {
                 LinkRow(
                     "Apps",
-                    if (apps.isEmpty()) "How Dana treats each app, and the ones it never captures"
-                    else "${apps.size} ${if (apps.size == 1) "app" else "apps"} in the last 30 days · what each one means to you",
-                    icon = null,
+                    if (apps.isEmpty()) "How Dana treats each app"
+                    else "${apps.size} ${if (apps.size == 1) "app" else "apps"} in the last 30 days",
+                    icon = androidx.compose.material.icons.Icons.Outlined.Tune,
                     onClick = onOpenApps
                 )
             }
         }
-        HelpText("Dana sorts what your phone shows into what needs you and what is noise. It never clears anything by itself.")
         PopUpGroup()
         if (!BuildConfig.KIOSK && !BuildConfig.TV) PushGroup()
     }
@@ -173,7 +178,7 @@ internal fun AppRulesPage(viewModel: MainViewModel, onBack: () -> Unit, onOpenAp
     LaunchedEffect(Unit) { controller.fetchApps() }
     OnResume { denied = NotificationSettings.deniedPackages(context).sorted() }
     SettingsPageFrame(io.github.ronganam.dana.ui.viewmodels.SettingsPage.APP_RULES.title, onBack) {
-        if (apps.isEmpty()) HelpText("No notifications from any app in the last 30 days.")
+        if (apps.isEmpty()) io.github.ronganam.dana.ui.screens.common.EmptyNote("No app has notified you in the last 30 days.")
         else SettingsGroup("Last 30 days") {
             apps.take(40).forEach { app ->
                 item(key = app.packageName) {
@@ -185,7 +190,9 @@ internal fun AppRulesPage(viewModel: MainViewModel, onBack: () -> Unit, onOpenAp
                 }
             }
         }
-        if (denied.isEmpty()) HelpText("Every app is captured. Stop capturing an app on its page here or on a notification.")
+        if (denied.isEmpty()) SettingsGroup("Never captured") {
+            item { ValueRow("No app", "Stop capturing one on its page here or from a notification.") }
+        }
         else SettingsGroup("Never captured") {
             removableRows(denied.map { it to NotificationExtractor.appName(context, it) }, "Capture again:") { pkg ->
                 NotificationSettings.allow(context, pkg)
@@ -226,9 +233,13 @@ internal fun AppRulePage(viewModel: MainViewModel, packageName: String, onBack: 
                 }
             }
         }
-        androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            HelpText("Dana stops reading this app's notifications. It stays listed under Never captured.", Modifier.weight(1f))
-            QuietAction("Stop capturing", destructive = true, onClick = { confirmStop = true })
+        SettingsGroup {
+            item {
+                ValueRow(
+                    "Stop capturing", "Dana stops reading this app. It stays under Never captured.",
+                    action = { QuietAction("Stop", destructive = true, onClick = { confirmStop = true }) }
+                )
+            }
         }
     }
     if (confirmStop) AlertDialog(
@@ -267,7 +278,7 @@ private fun PopUpGroup() {
         item {
             ValueRow(
                 "While you use the phone",
-                if (overlay) "Allowed" else "Off: only a notification",
+                if (overlay) "New suggestions and urgent messages open a screen" else "Off: only a notification",
                 action = if (overlay) null else ({ TonalAction("Allow", onClick = { open(Settings.ACTION_MANAGE_OVERLAY_PERMISSION) }) })
             )
         }
@@ -281,7 +292,6 @@ private fun PopUpGroup() {
             )
         }
     }
-    HelpText("New suggestions after a call or a message, and urgent messages, open a screen so they aren't missed.")
 }
 
 /**
@@ -356,7 +366,6 @@ private fun PushRows(s: io.github.ronganam.dana.push.PushStatus) {
             )
         }
     }
-    HelpText("Dana wakes the phone with a ping that carries nothing; the app then fetches what's new from your server.")
 }
 
 // --- Assistant & voice -----------------------------------------------------------------------
@@ -371,7 +380,7 @@ internal fun AssistantPage(onBack: () -> Unit) {
             item {
                 ValueRow(
                     "Default assistant",
-                    "Long-press the power button or say your hotword to reach Dana.",
+                    "Long-press the power button to reach Dana.",
                     action = {
                         TonalAction("Set", onClick = {
                             try {
@@ -387,7 +396,7 @@ internal fun AssistantPage(onBack: () -> Unit) {
                 SwitchRow(
                     "Live transcription", liveTranscription,
                     { liveTranscription = it; prefs.edit { putBoolean(DeviceSpeech.PREF_KEY, it) } },
-                    supporting = "See your words as you speak (Google speech recognition). Off: the server transcribes after you stop."
+                    supporting = "See your words as you speak. Off: your server transcribes after you stop."
                 )
             }
         }
@@ -445,13 +454,13 @@ internal fun CallsPage(onBack: () -> Unit) {
                         RecordingScans.schedule(context)
                         RecordingScans.now(context)
                     }
-                }, supporting = "Dana uploads what your phone's own call recorder saves.")
+                }, supporting = "Uploads what your dialer's recorder saves (Samsung, Xiaomi, OnePlus, Oppo), or share one to Dana.")
             }
             if (enabled) {
                 item {
                     ValueRow(
                         "Recordings folder",
-                        folder ?: "None picked: choose the folder your call recorder saves to.",
+                        folder ?: "None: choose where your recorder saves",
                         supportingColor = if (folder == null) circuitColors.warm else androidx.compose.ui.graphics.Color.Unspecified,
                         action = {
                             TonalAction(if (folder == null) "Choose" else "Change", onClick = {
@@ -462,7 +471,7 @@ internal fun CallsPage(onBack: () -> Unit) {
                 }
                 item {
                     SwitchRow("Upload calls automatically", auto, { auto = it; CallUploadSettings.setAutoUpload(context, it) },
-                        supporting = "Transcribed, labelled and turned into suggested reminders. Shorter calls ask first.")
+                        supporting = "Transcribed and turned into suggestions. Short calls ask first.")
                 }
                 if (auto) item {
                     BlockRow {
@@ -480,19 +489,17 @@ internal fun CallsPage(onBack: () -> Unit) {
                 if (!callLogGranted) item {
                     ValueRow(
                         "Call log",
-                        "Lets uploads know who called whom, the number and the direction.",
+                        "Tells uploads who called and in which direction",
                         supportingColor = circuitColors.warm,
                         action = { TonalAction("Allow", onClick = { permissionLauncher.launch(android.Manifest.permission.READ_CALL_LOG) }) }
                     )
                 }
             }
         }
-        HelpText(
-            "Samsung, Xiaomi, OnePlus and Oppo phones usually record calls in their own dialer's settings; Pixels and most " +
-                "others can't, or only with an announcement. You can also share a recording to Dana from any app."
-        )
         if (enabled) {
-            if (skipped.isEmpty()) HelpText("Never upload: no one. Use “Never upload calls with…” on a short-call prompt to add someone.")
+            if (skipped.isEmpty()) SettingsGroup("Never upload") {
+                item { ValueRow("No one", "Add someone from a short call's prompt") }
+            }
             else SettingsGroup("Never upload") {
                 removableRows(skipped.map { it to it }, "Upload calls again with") { name ->
                     CallUploadSettings.removeSkipped(context, name)
@@ -520,7 +527,7 @@ private fun PastRecordingsGroup(backlog: PastRecordings.Backlog) {
             backlog.failed > 0 -> "${backlog.uploaded} uploaded · ${backlog.failed} couldn't be uploaded. Uploading again retries them."
             else -> "All recordings uploaded"
         }
-        PastRecordings.Backlog.Idle -> "Sends the recordings already in the folder, one at a time, oldest first."
+        PastRecordings.Backlog.Idle -> "The ones already in the folder, oldest first"
     }
     var range by remember { mutableStateOf(CallUploadSettings.pastRange(context)) }
     var sinceMs by remember { mutableLongStateOf(CallUploadSettings.pastSinceMs(context)) }
@@ -582,7 +589,7 @@ private fun CallerCardGroup() {
             SwitchRow(
                 "Show who's calling", enabled,
                 { enabled = it; io.github.ronganam.dana.callcard.CallerCards.setEnabled(context, it) },
-                supporting = "A small card over the call screen (and on your watch): the last call, open items, a birthday."
+                supporting = "A card over the call screen and on your watch: the last call, open items"
             )
         }
         if (enabled && missing.isNotEmpty()) item {

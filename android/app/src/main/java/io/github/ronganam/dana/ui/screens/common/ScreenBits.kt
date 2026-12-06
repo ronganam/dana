@@ -23,8 +23,10 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Quiet, editorial empty state: a small hue mark ([hue], the accent by
- * default), one serif sentence and a muted line, no icon-in-circle.
+ * An empty or error state (docs/design.md §3, "Empty state"): one plain
+ * sentence ([title], 16/500) with at most one short line under it
+ * ([message], ink soft) and one tonal action. No icon in a circle, no
+ * illustration, no cute copy. [hue] is kept for old callers and ignored.
  */
 @Composable
 fun QuietEmptyState(
@@ -32,31 +34,51 @@ fun QuietEmptyState(
     message: String,
     modifier: Modifier = Modifier,
     actionLabel: String? = null,
-    hue: Color = MaterialTheme.colorScheme.primary,
+    @Suppress("UNUSED_PARAMETER") hue: Color = MaterialTheme.colorScheme.primary,
     onAction: (() -> Unit)? = null
 ) {
-    // It rises in as it appears, its hue mark growing in from the start (phone only).
+    EmptyNote(title, modifier, supporting = message.ifBlank { null }, actionLabel = actionLabel, onAction = onAction)
+}
+
+/** The one empty / error state: a sentence, an optional line under it, an optional tonal action. */
+@Composable
+fun EmptyNote(
+    text: String,
+    modifier: Modifier = Modifier,
+    supporting: String? = null,
+    actionLabel: String? = null,
+    error: Boolean = false,
+    onAction: (() -> Unit)? = null
+) {
     Column(
-        modifier = modifier.riseIn(true).fillMaxWidth().padding(horizontal = 28.dp, vertical = 40.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        HueMark(hue, Modifier.padding(bottom = 4.dp))
         Text(
-            text = title,
-            style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.onSurface
+            text = text,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
+            color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
         )
-        Text(
-            text = message,
+        if (supporting != null) Text(
+            text = supporting,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         if (actionLabel != null && onAction != null) {
-            TextButton(onClick = onAction, contentPadding = PaddingValues(0.dp)) {
-                Text(actionLabel, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
+            androidx.compose.material3.FilledTonalButton(onClick = onAction, modifier = Modifier.padding(top = 12.dp)) {
+                Text(actionLabel)
             }
         }
     }
+}
+
+/** Loading: a thin indeterminate line under the header, never a shimmer wall or a big spinner. */
+@Composable
+fun LoadingLine(modifier: Modifier = Modifier) {
+    androidx.compose.material3.LinearProgressIndicator(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).clip(CircleShape),
+        trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    )
 }
 
 /** Follow the content's script for alignment/direction (Hebrew items right-align, Latin left-align). */
@@ -88,8 +110,14 @@ fun mostlyRtl(s: String): Boolean {
     return rtl > ltr
 }
 
-/** A text style laid out by the line's majority script (see [mostlyRtl]). */
-fun TextStyle.byScript(s: String): TextStyle = copy(textDirection = if (mostlyRtl(s)) TextDirection.Rtl else TextDirection.Ltr)
+/**
+ * A title or label laid out by the line's majority script (see [mostlyRtl]),
+ * on the interface's left edge like every row (docs/design.md §4).
+ */
+fun TextStyle.byScript(s: String): TextStyle = copy(
+    textDirection = if (mostlyRtl(s)) TextDirection.Rtl else TextDirection.Ltr,
+    textAlign = androidx.compose.ui.text.style.TextAlign.Left
+)
 
 /**
  * A "WhatsApp · גל · 7 min ago" kicker kept in its order: each part is

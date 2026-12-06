@@ -220,12 +220,12 @@ data class WatchStep(val kind: StepKind, val label: String, val lines: List<Stri
 /** One condition for the page's Rule step: "Amount is more than 500", "Kind is “card bill”". */
 fun ruleConditionWords(c: WatchCondition): String {
     val v = c.value.orEmpty().split('|').joinToString("|") { humanize(it.trim()) }
-    val q = "“⁨$v⁩”"
-    if (c.field == "app") return "In ${c.value.orEmpty().split('|').joinToString(" or ") { "⁨${it.trim()}⁩" }}"
+    val q = "“\u2068$v\u2069”"
+    if (c.field == "app") return "In ${c.value.orEmpty().split('|').joinToString(" or ") { "\u2068${it.trim()}\u2069" }}"
     val words = conditionWords(c.copy(value = v, value2 = c.value2?.let(::humanize)))
     // conditionWords says "Field: “a”, “b”" for lists; make it a sentence.
     return when (c.op) {
-        "in", "contains_any" -> "${fieldWord(c.field)} is ${v.split('|').filter(String::isNotBlank).joinToString(" or ") { "“⁨${it.trim()}⁩”" }}"
+        "in", "contains_any" -> "${fieldWord(c.field)} is ${v.split('|').filter(String::isNotBlank).joinToString(" or ") { "“\u2068${it.trim()}\u2069”" }}"
         "eq" -> if (c.field == "amount" || words.startsWith("A ") || words.startsWith("In ") || words.startsWith("Not ")) words else "${fieldWord(c.field)} is $q"
         else -> words
     }
@@ -254,7 +254,7 @@ fun watchSteps(spec: WatchSpec, now: ZonedDateTime): List<WatchStep> {
         val bits = mutableListOf<String>()
         val conds = t.where.filter { it.field != "app" || appOf(t) == null }.map(::ruleConditionWords)
         if (conds.isNotEmpty()) bits += conds.joinToString(", ")
-        if (t.keywords.isNotEmpty()) bits += "mentions " + t.keywords.joinToString(" or ") { "“⁨$it⁩”" }
+        if (t.keywords.isNotEmpty()) bits += "mentions " + t.keywords.joinToString(" or ") { "“\u2068$it\u2069”" }
         t.during?.split("-")?.takeIf { it.size == 2 }?.let { bits += "between ${it[0].trim()} and ${it[1].trim()}" }
         bits.joinToString(" · ").takeIf { it.isNotEmpty() }?.replaceFirstChar { it.uppercase() }
     }
@@ -288,10 +288,10 @@ fun thenWords(a: WatchActionSpec): String {
     val asks = (a.autonomy ?: "ask_first") == "ask_first"
     val ask = if (asks) " · asks you first" else " · then tells you"
     return when (a.type) {
-        "notify" -> a.text?.takeIf(String::isNotBlank)?.let { "Tells you “⁨${withoutZones(it)}⁩”" } ?: "Tells you"
+        "notify" -> a.text?.takeIf(String::isNotBlank)?.let { "Tells you “\u2068${withoutZones(it)}\u2069”" } ?: "Tells you"
         "agent" -> (a.instructions?.takeIf(String::isNotBlank)?.let { "Dana: ${withoutZones(it)}" } ?: "Dana acts") + ask
         "tool" -> "Uses ${a.tool?.let(::toolWords)?.lowercase() ?: "a tool"}$ask"
-        "create_task" -> a.text?.takeIf(String::isNotBlank)?.let { "Adds the reminder “⁨$it⁩”" } ?: "Adds a reminder"
+        "create_task" -> a.text?.takeIf(String::isNotBlank)?.let { "Adds the reminder “\u2068$it\u2069”" } ?: "Adds a reminder"
         "complete_task" -> "Closes the task"
         "suggest_complete" -> "Asks if the task is done"
         else -> humanize(a.type).replaceFirstChar { it.uppercase() }
@@ -339,7 +339,7 @@ fun checkWords(row: TraceRow, fire: WatchFire?): CheckWords {
 }
 
 /** Identifiers inside quotes read as words ("“card_bill”" → "“card bill”"). */
-private fun humanizeQuoted(s: String): String = Regex("“⁨?([a-z0-9_.]+)⁩?”").replace(s) { m -> "“⁨${humanize(m.groupValues[1])}⁩”" }
+private fun humanizeQuoted(s: String): String = Regex("“\u2068?([a-z0-9_.]+)\u2069?”").replace(s) { m -> "“\u2068${humanize(m.groupValues[1])}\u2069”" }
 
 private fun verbOf(type: String): String = when (type) {
     "notify" -> "tell you"

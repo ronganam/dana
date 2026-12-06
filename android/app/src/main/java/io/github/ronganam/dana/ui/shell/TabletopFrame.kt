@@ -132,7 +132,7 @@ internal fun TabletopFrame(
                         AskBar(viewModel)
                     }
                 }
-                SnackbarHost(
+                io.github.ronganam.dana.ui.components.DanaSnackbarHost(
                     slots.snackbar,
                     Modifier.align(Alignment.BottomCenter).padding(12.dp).widthIn(max = 520.dp)
                 )

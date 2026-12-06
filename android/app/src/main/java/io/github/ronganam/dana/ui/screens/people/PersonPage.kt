@@ -191,7 +191,7 @@ private fun Hero(p: Person, actions: (@Composable () -> Unit)?, showName: Boolea
         Spacer(Modifier.width(Space.lg))
         Column(Modifier.weight(1f)) {
             // On the cover the page header already says the name.
-            if (showName) Text(p.name, style = MaterialTheme.typography.headlineMedium.auto(), color = MaterialTheme.colorScheme.onSurface,
+            if (showName) Text(p.name, style = MaterialTheme.typography.headlineMedium.auto().copy(textAlign = androidx.compose.ui.text.style.TextAlign.Left), color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
             val sub = listOfNotNull(p.relation.takeIf { it.isNotBlank() }, p.phones.firstOrNull()?.let(::prettyPhone)).joinToString(" · ")
             if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)

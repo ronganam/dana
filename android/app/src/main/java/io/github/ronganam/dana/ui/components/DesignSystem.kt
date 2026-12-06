@@ -315,3 +315,23 @@ fun OverflowMenu(entries: List<MenuEntry>, modifier: Modifier = Modifier, divide
         }
     }
 }
+
+/**
+ * Every snackbar of the app (receipts with Undo, refusals): the M3 inverse
+ * surface, 16dp corners, the action in the inverse accent and a × to close
+ * (docs/design.md §3, "Receipt"). Callers isolate inline names
+ * ("Added ‘⁨חלב⁩’").
+ */
+@Composable
+fun DanaSnackbarHost(state: androidx.compose.material3.SnackbarHostState, modifier: Modifier = Modifier) {
+    androidx.compose.material3.SnackbarHost(state, modifier) { data ->
+        androidx.compose.material3.Snackbar(
+            data,
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+            containerColor = MaterialTheme.colorScheme.inverseSurface,
+            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+            actionColor = MaterialTheme.colorScheme.inversePrimary,
+            dismissActionContentColor = MaterialTheme.colorScheme.inverseOnSurface
+        )
+    }
+}

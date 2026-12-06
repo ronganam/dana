@@ -171,7 +171,7 @@ internal fun StackedFrame(dest: Destination, slots: ShellSlots, threadOpen: Bool
             }
             // On the header row, its end on the content's margin.
             if (ask) Box(Modifier.align(Alignment.TopEnd).padding(top = HeaderSlot.top, end = HeaderSlot.margin)) { slots.headerAsk() }
-            SnackbarHost(slots.snackbar, Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = slots.snackbarLift))
+            io.github.ronganam.dana.ui.components.DanaSnackbarHost(slots.snackbar, Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = slots.snackbarLift))
             ThreadSheet(threadOpen, onCloseThread) { slots.thread(onCloseThread) }
         }
         // Only the conversation docks the ask bar; the places come back when it closes.
@@ -196,7 +196,7 @@ internal fun SplitFrame(dest: Destination, slots: ShellSlots, threadOpen: Boolea
                 ) { dest.list() }
                 Box(Modifier.weight(1f).fillMaxHeight()) { stage() }
             }
-            SnackbarHost(slots.snackbar, Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp + slots.snackbarLift).widthIn(max = 520.dp))
+            io.github.ronganam.dana.ui.components.DanaSnackbarHost(slots.snackbar, Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp + slots.snackbarLift).widthIn(max = 520.dp))
             ThreadSheet(threadOpen, onCloseThread) { slots.thread(onCloseThread) }
         }
         if (threadOpen) slots.ask()
@@ -216,7 +216,7 @@ internal fun ConversationFrame(dest: Destination, slots: ShellSlots) {
             // A pick (search results from the ask bar) takes the content's place.
             val stage = dest.stage
             if (dest.picked && stage != null) stage() else dest.list()
-            SnackbarHost(slots.snackbar, Modifier.align(Alignment.BottomStart).padding(12.dp).widthIn(max = 520.dp))
+            io.github.ronganam.dana.ui.components.DanaSnackbarHost(slots.snackbar, Modifier.align(Alignment.BottomStart).padding(12.dp).widthIn(max = 520.dp))
         }
         CompositionLocalProvider(LocalShellLayout provides ShellLayout.FULL) {
             Column(
@@ -308,7 +308,7 @@ internal fun FullFrame(dest: Destination, slots: ShellSlots, titleCell: @Composa
                 ask.place(sideW + stageW, h - askH)
             }
         }
-        SnackbarHost(
+        io.github.ronganam.dana.ui.components.DanaSnackbarHost(
             slots.snackbar,
             Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 60.dp + slots.snackbarLift).widthIn(max = side + 200.dp)
         )
@@ -363,7 +363,7 @@ internal fun PaneFrame(dest: Destination, slots: ShellSlots, conversationOpen: B
                     }
                 }
             }
-            SnackbarHost(slots.snackbar, Modifier.align(Alignment.BottomStart).padding(12.dp).widthIn(max = 520.dp))
+            io.github.ronganam.dana.ui.components.DanaSnackbarHost(slots.snackbar, Modifier.align(Alignment.BottomStart).padding(12.dp).widthIn(max = 520.dp))
         }
         androidx.compose.animation.AnimatedVisibility(
             visible = conversationOpen,

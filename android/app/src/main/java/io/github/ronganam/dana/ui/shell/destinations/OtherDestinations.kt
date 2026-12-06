@@ -56,11 +56,9 @@ import io.github.ronganam.dana.ui.shell.HeaderAsk
 import io.github.ronganam.dana.ui.shell.SearchPane
 import io.github.ronganam.dana.ui.theme.circuitColors
 import io.github.ronganam.dana.ui.viewmodels.SearchController
-import io.github.ronganam.dana.ui.screens.CallsScreen
 import io.github.ronganam.dana.ui.screens.MemoryScreen
 import io.github.ronganam.dana.ui.screens.SettingsScreen
 import io.github.ronganam.dana.ui.screens.about.AboutScreen
-import io.github.ronganam.dana.ui.screens.people.PeopleScreen
 import io.github.ronganam.dana.ui.screens.review.ReviewScreen
 import io.github.ronganam.dana.ui.shell.Destination
 import io.github.ronganam.dana.ui.shell.LocalShellLayout
@@ -73,7 +71,7 @@ import io.github.ronganam.dana.ui.viewmodels.Place
 /**
  * More: Shopping, Money and Projects (each only with its addon: `shopping`,
  * `money`, `knowledge`), Calls, People, What Dana did, About you and
- * Settings (Open loops live in the Inbox). Shopping, Money and
+ * Settings (Open loops live in the Inbox). Shopping, Money, People, Calls and
  * Projects take over the place with their own list and stage, under a
  * "← More" link; the others open their screen in the stage
  * (full screen with "← More" on the cover). Settings opens from About you, the
@@ -96,6 +94,8 @@ fun rememberMoreDestination(viewModel: MainViewModel): Destination {
         MoreItem.SHOPPING -> takeOver(rememberShoppingDestination(viewModel), toMore)
         MoreItem.MONEY -> takeOver(rememberMoneyDestination(viewModel), toMore)
         MoreItem.PROJECTS -> takeOver(rememberProjectsDestination(viewModel), toMore)
+        MoreItem.PEOPLE -> takeOver(rememberPeopleDestination(viewModel), toMore)
+        MoreItem.CALLS -> takeOver(io.github.ronganam.dana.ui.screens.rememberCallsDestination(viewModel), toMore)
         else -> Destination(
             place = Place.MORE,
             picked = item != null,
@@ -301,10 +301,8 @@ private fun MoreItemStage(viewModel: MainViewModel, item: MoreItem, stacked: Boo
     CompositionLocalProvider(LocalPageBack provides coverBack) {
         PaneWindow(Modifier.fillMaxSize()) {
             when (item) {
-                MoreItem.CALLS -> CallsScreen(viewModel)
-                MoreItem.PEOPLE -> PeopleScreen(viewModel, onBack = coverBack)
                 // They take over the place (rememberMoreDestination); never shown in this stage.
-                MoreItem.SHOPPING, MoreItem.MONEY, MoreItem.PROJECTS -> Unit
+                MoreItem.SHOPPING, MoreItem.MONEY, MoreItem.PROJECTS, MoreItem.PEOPLE, MoreItem.CALLS -> Unit
                 MoreItem.MEMORY -> MemoryScreen(viewModel, onBack = back)
                 MoreItem.ABOUT -> AboutScreen(viewModel, onBack = coverBack, onOpenSetup = { shell.openSetupFromAbout() })
                 // From About you (Back returns there) or Now's "Dana needs setup" row.
