@@ -329,6 +329,18 @@ def _extract_text_and_images(content):
     return content or "", []
 
 
+# What a failed model call said before 10.10 (the raw exception after it); shown in today's words.
+_OLD_MODEL_ERROR = "Sorry, I encountered an error communicating with the AI model"
+
+
+def _plain_model_error(text: str) -> str:
+    """A stored reply that is an old raw model error reads as today's plain one (the exception stays in the log)."""
+    if text.startswith(_OLD_MODEL_ERROR):
+        from core.agent import LLM_ERROR_MESSAGE
+        return LLM_ERROR_MESSAGE
+    return text
+
+
 def format_session_history(history: List[Dict[str, Any]],
                            pending_call_id: Optional[str] = None) -> List[Dict[str, Any]]:
     """Converts LiteLLM history list to custom UI message list expected by Android/Web clients.
@@ -374,7 +386,7 @@ def format_session_history(history: List[Dict[str, Any]],
                 formatted.append({
                     "id": f"msg_assistant_{idx}",
                     "sender": "Assistant",
-                    "message": content,
+                    "message": _plain_model_error(content),
                     "isUser": False,
                     "toolCall": None,
                     **meta,

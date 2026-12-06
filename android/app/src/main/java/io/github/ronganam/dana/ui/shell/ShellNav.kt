@@ -1,5 +1,22 @@
 package io.github.ronganam.dana.ui.shell
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.height
@@ -146,9 +163,16 @@ fun ShellNav(
     }
 }
 
+/** The rail's two widths: labels beside the icons from 800dp, under them below. */
+fun railExpandedFor(widthDp: Float): Boolean = widthDp >= 800f
+
 /**
- * The unfolded nav: a rail with Ask Dana at the top ([header]) and the same
- * places, the current one on a pill.
+ * The unfolded nav (docs/design.md §5): a rail whose items never move.
+ * Ask Dana on top (the one filled action), the places, and the conversation
+ * toggle pinned at the bottom. [expanded]: 232dp, each item a 56dp row with
+ * its icon, its name and the Inbox's needs-you count, the current one on a
+ * full-width pill; collapsed: 96dp, the icon on a 64×36 pill and the name
+ * under it. Nothing in it appears or disappears with the place.
  */
 @Composable
 fun ShellRail(
@@ -156,39 +180,108 @@ fun ShellRail(
     places: List<Place>,
     inboxCount: Int,
     onPlace: (Place) -> Unit,
-    modifier: Modifier = Modifier,
-    header: @Composable () -> Unit = {}
+    expanded: Boolean,
+    conversationOpen: Boolean,
+    onConversation: () -> Unit,
+    listening: Boolean,
+    onAsk: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
-    NavigationRail(
-        modifier = modifier,
-        containerColor = scheme.background,
-        header = {
-            Spacer(Modifier.height(8.dp))
-            header()
-            Spacer(Modifier.height(20.dp))
-        },
-        windowInsets = WindowInsets(0, 0, 0, 0)
+    val c = circuitColors
+    androidx.compose.foundation.layout.Column(
+        modifier
+            .fillMaxHeight()
+            .width(if (expanded) 232.dp else 96.dp)
+            .padding(horizontal = if (expanded) 12.dp else 8.dp, vertical = 8.dp),
+        horizontalAlignment = if (expanded) Alignment.Start else Alignment.CenterHorizontally
     ) {
-        places.forEach { place ->
-            val selected = place == current
-            val count = if (place == Place.INBOX) inboxCount else 0
-            val (iconColor, pill) = place.selectedColors()
-            val colors = NavigationRailItemDefaults.colors(
-                selectedIconColor = iconColor,
-                selectedTextColor = scheme.onSurface,
-                indicatorColor = pill,
-                unselectedIconColor = scheme.onSurfaceVariant,
-                unselectedTextColor = scheme.onSurfaceVariant
-            )
-            NavigationRailItem(
-                selected = selected,
-                onClick = { onPlace(place) },
-                icon = { PlaceIcon(place, selected, count) },
-                label = { PlaceLabel(place, selected) },
-                colors = colors,
-                modifier = Modifier.semantics { contentDescription = place.spoken(count) }
-            )
+        // Ask Dana: the one filled action of the shell.
+        val askLabel = if (listening) "Listening…" else "Ask Dana"
+        androidx.compose.foundation.layout.Row(
+            Modifier
+                .then(if (expanded) Modifier.fillMaxWidth() else Modifier.size(64.dp))
+                .height(64.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(c.accentFilled, c.accentFilledEnd)))
+                .clickable(onClick = onAsk)
+                .semantics { contentDescription = if (listening) "Stop listening" else "Ask Dana" }
+                .padding(horizontal = if (expanded) 20.dp else 0.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = if (expanded) Arrangement.spacedBy(12.dp) else Arrangement.Center
+        ) {
+            Icon(if (listening) Icons.Filled.Stop else Icons.Filled.Mic, contentDescription = null, tint = c.onAccentFilled)
+            if (expanded) Text(askLabel, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = c.onAccentFilled, maxLines = 1)
         }
+        Spacer(Modifier.height(24.dp))
+        places.forEach { place ->
+            val count = if (place == Place.INBOX) inboxCount else 0
+            RailItem(place.label, place.icon(place == current), place == current, count, expanded,
+                spoken = place.spoken(count), onClick = { onPlace(place) })
+            Spacer(Modifier.height(if (expanded) 4.dp else 8.dp))
+        }
+        Spacer(Modifier.weight(1f))
+        RailItem(
+            "Conversation",
+            if (conversationOpen) Icons.AutoMirrored.Filled.Chat else Icons.AutoMirrored.Outlined.Chat,
+            conversationOpen, 0, expanded,
+            spoken = if (conversationOpen) "Close the conversation" else "Open the conversation",
+            onClick = onConversation
+        )
+    }
+}
+
+@Composable
+private fun RailItem(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    count: Int,
+    expanded: Boolean,
+    spoken: String,
+    onClick: () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    val c = circuitColors
+    val pill = if (selected) c.indicator else Color.Transparent
+    val ink = if (selected) c.onIndicator else scheme.onSurfaceVariant
+    val labelStyle = if (expanded) MaterialTheme.typography.titleSmall.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium)
+        else MaterialTheme.typography.labelMedium.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium)
+    if (expanded) androidx.compose.foundation.layout.Row(
+        Modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .clip(CircleShape)
+            .background(pill)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = spoken }
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.popOnRise(if (selected) 1 else 0))
+        Spacer(Modifier.width(16.dp))
+        Text(label, style = labelStyle, color = if (selected) c.onIndicator else scheme.onSurface, maxLines = 1, modifier = Modifier.weight(1f))
+        if (count > 0) RollingText(
+            if (count > 99) "99+" else count.toString(),
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = c.warm
+        )
+    } else androidx.compose.foundation.layout.Column(
+        Modifier
+            .width(80.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = spoken }
+            .padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(Modifier.size(width = 64.dp, height = 36.dp).clip(CircleShape).background(pill), contentAlignment = Alignment.Center) {
+            if (count > 0) BadgedBox(badge = {
+                Badge(containerColor = c.warm, contentColor = c.onWarm) { RollingText(if (count > 99) "99+" else count.toString()) }
+            }) { Icon(icon, contentDescription = null, tint = ink) }
+            else Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.popOnRise(if (selected) 1 else 0))
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(label, style = labelStyle, color = if (selected) scheme.onSurface else scheme.onSurfaceVariant, maxLines = 1, softWrap = false)
     }
 }

@@ -74,18 +74,20 @@ fun isRtlText(text: String): Boolean {
 fun TextStyle.content(): TextStyle = copy(textDirection = TextDirection.Content)
 
 /**
- * The edge a row's text column aligns to, from its title: the right edge when
- * the title reads right to left, else the left (absolute, so a Hebrew title
- * and its English meta line share one edge whatever the interface's direction).
+ * The edge a row's text column aligns to: always the interface's start (the
+ * left), whatever the title's language (docs/design.md §4). A Hebrew title
+ * still reads right to left inside its line (`TextDirection.Content`), but
+ * every row of a list keeps one text edge next to its leading icon, so a
+ * mixed list reads as one column. Only paragraphs (a message's body, a chat
+ * bubble) take their own side. [title] is kept for the callers.
  */
-fun contentEdge(title: String): TextAlign = if (isRtlText(title)) TextAlign.Right else TextAlign.Left
+@Suppress("UNUSED_PARAMETER")
+fun contentEdge(title: String): TextAlign = TextAlign.Left
 
 /** The same edge as an [Alignment.Horizontal] (for a row of icon + words under a title). */
 @Composable
-fun contentAlignment(title: String): Alignment.Horizontal {
-    val rtlUi = LocalLayoutDirection.current == LayoutDirection.Rtl
-    return if (isRtlText(title) != rtlUi) Alignment.End else Alignment.Start
-}
+@Suppress("UNUSED_PARAMETER")
+fun contentAlignment(title: String): Alignment.Horizontal = Alignment.Start
 
 /**
  * A row's text column: [title] in its own direction, and [supporting] (its

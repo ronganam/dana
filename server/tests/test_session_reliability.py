@@ -68,7 +68,9 @@ async def test_session_management():
     assert formatted[2]["sender"] == "Tool"
     assert formatted[2]["toolCall"]["toolName"] == "list_tasks"
     assert formatted[2]["toolCall"]["response"] == "[]"
-    print("✓ Message history formatting behaves correctly")
+    old = format_session_history([{"role": "assistant", "content": "Sorry, I encountered an error communicating with the AI model: litellm.BadRequestError: ..."}])
+    assert old[0]["message"] == "Sorry, I couldn't get an answer from the AI model. Try again in a moment.", old
+    print("✓ Message history formatting behaves correctly (an old raw model error reads in plain words)")
 
     # 5. Delete session
     print("Deleting session...")

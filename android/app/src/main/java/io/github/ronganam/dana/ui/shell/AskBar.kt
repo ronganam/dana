@@ -276,9 +276,9 @@ internal const val HOLD_MS = 500L
  * opening the thread sheet where the thread is a sheet.
  */
 @Composable
-internal fun rememberVoiceToggle(viewModel: MainViewModel): () -> Unit {
+internal fun rememberVoiceToggle(viewModel: MainViewModel, opensThread: Boolean = false): () -> Unit {
     val shell = viewModel.shellController
-    val sheet = LocalShellLayout.current != ShellLayout.FULL
+    val sheet = opensThread || LocalShellLayout.current != ShellLayout.FULL
     val context = LocalContext.current
     val isRecording by viewModel.chatController.isRecording.collectAsState()
     val isCallActive by viewModel.callController.isCallActive.collectAsState()
@@ -309,6 +309,8 @@ internal fun rememberVoiceToggle(viewModel: MainViewModel): () -> Unit {
  */
 @Composable
 fun HeaderAsk(viewModel: MainViewModel, modifier: Modifier = Modifier, conversation: Boolean = false, vertical: Boolean = false) {
+    // Unfolded, the rail has Ask Dana and the conversation; a place's header doesn't repeat them.
+    if (LocalRailShown.current) return
     val toggle = rememberVoiceToggle(viewModel)
     val isRecording by viewModel.chatController.isRecording.collectAsState()
     val isCallActive by viewModel.callController.isCallActive.collectAsState()
@@ -329,3 +331,6 @@ fun HeaderAsk(viewModel: MainViewModel, modifier: Modifier = Modifier, conversat
         ask()
     }
 }
+
+/** True inside the unfolded shell, where the rail carries Ask Dana and the conversation toggle. */
+val LocalRailShown = androidx.compose.runtime.compositionLocalOf { false }
