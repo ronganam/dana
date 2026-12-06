@@ -165,14 +165,12 @@ private fun PeopleList(
     Column(Modifier.fillMaxSize()) {
         SearchField(query, onQuery, placeholder = if (people.isNotEmpty() && !searching) "Search ${people.size} people" else "Search people",
             modifier = Modifier.padding(horizontal = Space.screen).padding(top = Space.xs))
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = Space.screen, vertical = Space.sm)) {
-            SORTS.forEachIndexed { i, (id, label) ->
-                SegmentedButton(
-                    selected = sort == id, onClick = { onSort(id) },
-                    shape = SegmentedButtonDefaults.itemShape(i, SORTS.size)
-                ) { Text(label, maxLines = 1) }
-            }
-        }
+        io.github.ronganam.dana.ui.components.circuit.SegmentedTabs(
+            segments = SORTS.map { io.github.ronganam.dana.ui.components.circuit.Segment(it.second) },
+            selected = SORTS.indexOfFirst { it.first == sort },
+            onPick = { onSort(SORTS[it].first) },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Space.screen, vertical = Space.sm)
+        )
 
         PullToRefreshBox(
         isRefreshing = pullRefreshing, onRefresh = { pullRefreshing = true; onRefresh() }, state = pull, modifier = Modifier.fillMaxSize(),
