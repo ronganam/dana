@@ -16,6 +16,10 @@ from core.addons import registry
 
 logger = logging.getLogger(__name__)
 
+# What the thread says when the model call fails (shortcuts and Telegram recognise it by its start).
+LLM_ERROR_PREFIX = "Sorry, I couldn't get an answer from the AI model"
+LLM_ERROR_MESSAGE = LLM_ERROR_PREFIX + ". Try again in a moment."
+
 # Number of additional iterations granted each time the user extends the
 # tool-call budget after the agent hits its iteration limit.
 EXTRA_ITERATIONS_PER_EXTENSION = 10
@@ -694,7 +698,9 @@ class AgentOrchestrator:
                 except Exception as e:
                     logger.error(f"LiteLLM call failed: {e}", exc_info=True)
                     self.last_error = traceback.format_exc()
-                    error_msg = f"Sorry, I encountered an error communicating with the AI model: {e}"
+                    # The words stay plain (they are stored in the thread and shown on every surface);
+                    # the exception goes to the log and to last_error (Telegram's debug file).
+                    error_msg = LLM_ERROR_MESSAGE
                     new_entries.append({"role": "assistant", "content": error_msg})
                     emit({"type": "error", "message": str(e)})
                     return error_msg, new_entries

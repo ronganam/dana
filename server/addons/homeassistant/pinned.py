@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_COUNT = 8
 MAX_PINNED = 24
 # The domains the defaults come from, in the order they are offered.
-DEFAULT_DOMAINS = ("light", "switch", "media_player", "cover", "climate")
+DEFAULT_DOMAINS = ("light", "media_player", "climate", "cover", "switch")
 # Domains whose ``toggle`` service a tile's tap calls.
 TOGGLE_DOMAINS = ("light", "switch", "fan", "input_boolean", "media_player", "cover", "automation")
 OFF_STATES = ("off", "closed", "standby", "idle", "unavailable", "unknown", "locked")
@@ -147,12 +147,16 @@ def tile(entity_id: str, state: Optional[Dict[str, Any]]) -> Dict[str, Any]:
 def default_ids(user: User, conn: Connection, states: Dict[str, Dict[str, Any]]) -> List[str]:
     """Up to :data:`DEFAULT_COUNT` entities for a user who never chose: the
     exposed ones (all of the domains when the home map is not known yet) of
-    :data:`DEFAULT_DOMAINS` that exist, most used first, then by domain and name."""
+    :data:`DEFAULT_DOMAINS` that exist, most used first, then by domain and name.
+    A switch is offered only once the user has used it: most switches are a
+    device's settings (a robot vacuum's "Mop drying", a plug's child lock), not
+    things to flip from a home screen, and Home Assistant's states don't say which."""
     exposed = set(home_map.exposed_ids(conn))
     candidates = [eid for eid in states if eid.split(".", 1)[0] in DEFAULT_DOMAINS
                   and (not exposed or eid in exposed)
                   and str(states[eid].get("state") or "") != "unavailable"]
     used = uses(user)
+    candidates = [eid for eid in candidates if not eid.startswith("switch.") or used.get(eid, (0, ""))[0] > 0]
 
     def name(eid: str) -> str:
         return str(((states[eid].get("attributes") or {}).get("friendly_name")) or eid).lower()
