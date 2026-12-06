@@ -4,8 +4,9 @@
  *   PUT  /api/actions/log/settings {retention_days}               how long it is kept (whoever runs the server)
  *   POST /api/undo/{id}                                           a row's Undo while it is still possible
  *
- * Rows by day ("Today", "Yesterday", "Thu 3 Dec"): a dot in the outcome's hue, the title, one muted line (why ·
- * what came of it · the time) and Undo as the one visible action while it is possible; the row's "⋯" shows
+ * A section per day ("Today", "Yesterday", "Thu 3 Dec") with a group of rows: the outcome's icon (done, a failure
+ * in the error colour, waiting warm), the title, one supporting line (why · what came of it in words · the time)
+ * and Undo as the one visible action while it is possible; the row's "⋯" shows
  * the details or only rows with the same why. The views on top (All, On its own, Approvals, Didn't work) and a
  * search; "Show older" pages back. The header's "⋯" sets how long the log is kept (when the user may).
  * server/docs/agent-actions.md, "What Dana did".
@@ -26,7 +27,10 @@
     { id: "failed", label: "Didn't work", query: { outcome: "failed" } },
   ];
   const KEEP = [30, 90, 180, 365, 730];
-  const TONES = { done: "sage", approved: "sage", failed: "rose", denied: "rose", asked: "ember", no_answer: "amber" };
+  // The outcome's role (docs/design.md, "Tokens"): done reads as done, a failure in the error colour, a waiting
+  // approval warm (it needs you); a denial and no answer stay neutral. Each has its icon, so colour is never alone.
+  const TONES = { done: "done", approved: "done", failed: "error", denied: "neutral", asked: "warm", no_answer: "neutral" };
+  const ICONS = { done: "check", approved: "check", failed: "circle-x", denied: "ban", asked: "hourglass", no_answer: "clock" };
   const SURFACES = { web: "on the web", app: "in the app", phone: "on the phone", watch: "on the watch",
                      telegram: "on Telegram", live: "from a live activity", tablet: "on the tablet", tv: "on the TV",
                      mac: "on the Mac" };
@@ -95,7 +99,8 @@
       if (!groups.length || groups[groups.length - 1].label !== label) groups.push({ label, items: [] });
       const p = parts(e.at);
       groups[groups.length - 1].items.push({
-        id: String(e.id), title: e.title || e.tool || "An action", tone: TONES[e.outcome] || "ember",
+        id: String(e.id), title: e.title || e.tool || "An action", tone: TONES[e.outcome] || "neutral",
+        icon: ICONS[e.outcome] || "circle-dot", outcome: e.outcome || "",
         meta: [whyText(e.why), outcomeText(e), p ? p.time : ""].filter(Boolean),
         detail: e.detail || "", result: e.result && e.result !== "for this session" ? e.result : "",
         tool: e.tool || "", undo: e.undo && e.undo.id ? { id: String(e.undo.id), label: e.undo.label || "" } : null,
@@ -118,6 +123,8 @@
   /** The header menu's choices: how long to keep the log (the current one marked). */
   const keepChoices = (days) => KEEP.map((d) => ({ days: d, label: d % 365 === 0 ? `Keep ${d / 365} year${d === 365 ? "" : "s"}` : `Keep ${d} days`, current: d === days }));
 
+  /** One row of a day's group: the outcome's icon tile, the title, one supporting line (why · what came of it ·
+   *  the time; a failure's words in the error colour), Undo as the one pill while possible, and the "⋯". */
   function renderRow(item, ui) {
     const u = ui || {};
     const open = u.open === item.id;
@@ -130,29 +137,31 @@
           ${item.result ? `<p class="act-result"><span>Result</span> ${esc(item.result)}</p>` : ""}
           ${item.tool ? `<p class="act-tool">${esc(item.tool)}</p>` : ""}
         </div>` : "";
-    return `<li class="act-row${open ? " open" : ""}" data-id="${esc(item.id)}">
-        <span class="act-dot" style="background: var(--${esc(item.tone)})" aria-hidden="true"></span>
-        <div class="act-text">
-          <h3 class="act-title" dir="auto">${esc(item.title)}</h3>
-          <p class="act-meta">${item.meta.map((m) => `<span dir="auto">${esc(m)}</span>`).join(" · ")}</p>
+    const meta = item.meta.map((m, i) => `<bdi${i === 1 ? ` class="act-outcome ${esc(item.tone)}"` : ""}>${esc(m)}</bdi>`).join(" · ");
+    return `<li class="dn-item act-row${open ? " open" : ""}" data-id="${esc(item.id)}" data-tone="${esc(item.tone)}">
+        <span class="dn-item-lead act-lead ${esc(item.tone)}" aria-hidden="true"><i data-lucide="${esc(item.icon || "circle-dot")}"></i></span>
+        <div class="dn-item-text act-text">
+          <h3 class="dn-item-title act-title" dir="auto">${esc(item.title)}</h3>
+          <p class="dn-item-sub act-meta">${meta}</p>
           ${details}${status}
         </div>
-        <div class="act-end">${undo}<button type="button" class="dn-overflow" data-more="${esc(item.id)}" aria-haspopup="menu" aria-expanded="false" aria-label="More for ${esc(item.title)}"><i data-lucide="more-horizontal"></i></button></div>
+        <div class="dn-item-trail act-end">${undo}<button type="button" class="dn-overflow" data-more="${esc(item.id)}" aria-haspopup="menu" aria-expanded="false" aria-label="More for ${esc(item.title)}" title="More"><i data-lucide="more-horizontal"></i></button></div>
       </li>`;
   }
 
-  /** The screen's body: the days and their rows, "Show older" when there is more, or what the page is for. */
+  /** The screen's body: a section per day with its group of rows, "Show older" when there is more, or one
+   *  sentence of what the page is for (or that nothing matches). */
   function renderList(groups, ui) {
     const u = ui || {};
     if (!groups.length) {
-      const filtered = u.filtered;
-      return `<div class="act-empty"><p class="act-empty-title">${filtered ? "Nothing here." : "Nothing yet."}</p>
-        <p class="act-muted">${filtered ? "Nothing matches this view. Try All, or other words."
-          : "When Dana acts on its own (a watch, a reminder's trigger, a button on a live activity, a phrase it learned) or asks for your OK, it is listed here."}</p></div>`;
+      return `<p class="dn-empty">${u.filtered ? "Nothing matches this view. Try All, or other words."
+        : "Nothing yet. When Dana acts on its own (a watch, a reminder's trigger, a button on a live activity, a phrase it learned) or asks for your OK, it is listed here."}</p>`;
     }
-    return groups.map((g) => `<h2 class="dn-eyebrow act-day">${esc(g.label)}</h2>
-      <ul class="act-list">${g.items.map((i) => renderRow(i, u)).join("")}</ul>`).join("")
-      + (u.next ? `<button type="button" class="act-older" id="act-older"${u.loading ? " disabled" : ""}>${u.loading ? "Loading…" : "Show older"}</button>` : "");
+    return groups.map((g, i) => `<section class="dn-section act-day" aria-labelledby="act-d${i}">
+        <div class="dn-section-head"><h2 class="dn-section-title" id="act-d${i}">${esc(g.label)}</h2><span class="dn-section-meta">${g.items.length}</span></div>
+        <ul class="dn-group act-list">${g.items.map((it) => renderRow(it, u)).join("")}</ul>
+      </section>`).join("")
+      + (u.next ? `<button type="button" class="btn-text act-older" id="act-older"${u.loading ? " disabled" : ""}>${u.loading ? "Loading…" : "Show older"}</button>` : "");
   }
 
   const core = { VIEWS, WHY_WORDS, parts, dayLabel, whyText, outcomeText, groupsOf, queryOf, keepChoices, renderRow, renderList };
@@ -194,10 +203,10 @@
     const el = $("act-list");
     if (!el) return;
     if (!S.loaded) {
-      el.innerHTML = S.error ? `<p class="act-muted">${esc(S.error)}</p>` : `<div class="dev-skel"></div>`;
+      el.innerHTML = S.error ? `<p class="dn-empty">${esc(S.error)}</p>` : `<div class="act-skel dn-shimmer"></div>`;
       return;
     }
-    el.innerHTML = (S.error ? `<p class="act-muted" role="status">${esc(S.error)}</p>` : "")
+    el.innerHTML = (S.error ? `<p class="dn-empty act-error" role="status">${esc(S.error)}</p>` : "")
       + renderList(groupsOf(S.entries, Date.now()), { open: S.open, busy: S.busy, status: S.status, next: S.next,
                                                      loading: S.loading, filtered: S.view !== "all" || S.why || S.q.trim() });
     icons();
@@ -277,7 +286,6 @@
     });
     $("act-refresh")?.addEventListener("click", () => load(false));
     $("act-keep")?.addEventListener("click", (ev) => keepMenu(ev.currentTarget));
-    $("act-back")?.addEventListener("click", () => window.danaSwitchTab?.("settings"));
   }
 
   let wired = false;

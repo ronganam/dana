@@ -46,8 +46,10 @@ check("row: why · what came of it · the time in the server's zone",
       watch.meta.join(" · ") === "Watch “Bins on Thursday” · Done · 09:30"
       && denied.meta.join(" · ") === "In a chat · Denied on the web · 09:35"
       && agent.meta.join(" · ") === "Claude Code · site · Approved from a live activity · 09:39", plain([watch, denied, agent]));
-check("row: the outcome's hue (done / approved sage, denied rose)",
-      watch.tone === "sage" && agent.tone === "sage" && denied.tone === "rose");
+check("row: the outcome's role and icon (done / approved done, denied neutral, failed error, waiting warm)",
+      watch.tone === "done" && agent.tone === "done" && denied.tone === "neutral" && watch.icon === "check" && denied.icon === "ban"
+      && A.groupsOf([{ id: "f", at: "2026-12-05T09:00:00+02:00", outcome: "failed" }], NOW)[0].items[0].tone === "error"
+      && A.groupsOf([{ id: "w", at: "2026-12-05T09:00:00+02:00", outcome: "asked" }], NOW)[0].items[0].tone === "warm");
 check("row: Undo while possible, none otherwise",
       watch.undo && watch.undo.id === "0123456789ab" && denied.undo === null && agent.undo === null);
 check("days: yesterday, then a date (with the year when it is another's)",
@@ -65,8 +67,8 @@ check("outcome in words", A.outcomeText({ outcome: "failed" }) === "Didn't work"
       && A.outcomeText({ outcome: "approved", surface: "telegram" }) === "Approved on Telegram");
 
 const html = A.renderList(groups, {});
-check("html: the day's eyebrow, each row's title, one Undo pill, a ⋯ per row",
-      html.includes('class="dn-eyebrow act-day">Today<') && html.includes("Add the reminder “Take the bins out”")
+check("html: a section per day (sentence-case title), each row's title, one Undo pill, a ⋯ per row",
+      html.includes('class="dn-section-title" id="act-d0">Today<') && html.includes('class="dn-group act-list"') && html.includes("Add the reminder “Take the bins out”")
       && (html.match(/data-undo=/g) || []).length === 1 && (html.match(/data-more=/g) || []).length === 3);
 check("html: details only for the open row", !html.includes("act-details")
       && A.renderRow(agent, { open: agent.id }).includes("In /home/robin/projects/site")
@@ -78,8 +80,11 @@ check("html: an undo in progress is disabled, its result shows on its row",
       && A.renderRow(watch, { status: { id: watch.id, tone: "ok", text: "Undone: Added it" } }).includes("Undone: Added it"));
 check("html: Show older when there is more", A.renderList(groups, { next: "x" }).includes('id="act-older"')
       && !html.includes('id="act-older"'));
+check("html: a failure's words are in the error colour, never a success word",
+      A.renderRow(A.groupsOf([{ id: "f", at: "2026-12-05T09:00:00+02:00", outcome: "failed", title: "Send it" }], NOW)[0].items[0], {})
+        .includes('<bdi class="act-outcome error">Didn&#39;t work</bdi>'));
 check("html: empty → what the page is for; filtered → nothing matches",
-      A.renderList([], {}).includes("Nothing yet.") && A.renderList([], { filtered: true }).includes("Nothing matches"));
+      A.renderList([], {}).includes("Nothing yet.") && A.renderList([], {}).includes("dn-empty") && A.renderList([], { filtered: true }).includes("Nothing matches"));
 
 check("query: a view, the why filter, the search, the cursor",
       A.queryOf("approvals", "", "", "") === "kind=approval&limit=50"
