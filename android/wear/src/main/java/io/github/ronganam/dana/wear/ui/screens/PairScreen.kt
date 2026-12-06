@@ -59,7 +59,7 @@ fun PairScreen() {
     val context = LocalContext.current
     val state by WatchPairing.state.collectAsState()
     LaunchedEffect(Unit) { WatchPairing.load(context) }
-    val listState = rememberScalingLazyListState()
+    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
     val focusRequester = remember { FocusRequester() }
     var server by rememberSaveable {
         mutableStateOf(WearPrefs(context).let { it.serverUrl.ifEmpty { it.phoneServerUrl } })
@@ -69,6 +69,8 @@ fun PairScreen() {
     Scaffold(timeText = { TimeText() }, positionIndicator = { PositionIndicator(scalingLazyListState = listState) }) {
         ScalingLazyColumn(
             state = listState,
+            // Lists start at the top (under the time), not centred on their second item.
+            autoCentering = null,
             modifier = Modifier.fillMaxSize().rotaryScroll(listState, focusRequester),
             horizontalAlignment = Alignment.CenterHorizontally,
             contentPadding = DanaInsets.screen(),

@@ -61,12 +61,13 @@ data class WatchToday(val greeting: Greeting, val name: String?, val lines: List
 
 
 /**
- * The idle screen's block, centred and readable at a glance: the greeting in sentence case (soft ink), the first
+ * The idle screen's block, centred and readable at a glance: the greeting in sentence case (soft ink; a [status]
+ * in its place while there is one), the first
  * name large in the system sans (the weekday when the name is unknown), then up to three plain lines, each with a
  * small dot for its kind (events sky, tasks amber, "needs you" and overdue warm).
  */
 @Composable
-fun TodayBlock(today: WatchToday, modifier: Modifier = Modifier) {
+fun TodayBlock(today: WatchToday, modifier: Modifier = Modifier, status: String? = null) {
     val greeting = stringResource(
         when (today.greeting) {
             WatchToday.Greeting.MORNING -> R.string.greeting_morning
@@ -77,7 +78,8 @@ fun TodayBlock(today: WatchToday, modifier: Modifier = Modifier) {
     )
     val title = today.name ?: LocalDate.now().dayOfWeek.getDisplayName(DateStyle.FULL, androidx.compose.ui.platform.LocalLocale.current.platformLocale)
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(greeting, style = DanaType.Supporting.copy(fontSize = 14.sp), color = DanaWear.InkSoft, maxLines = 1)
+        // A status ("Listening…", "Phone not found") takes the greeting's line: no room for both above the mic.
+        Text(status ?: greeting, style = DanaType.Supporting.copy(fontSize = 14.sp), color = DanaWear.InkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(
             title,
             style = DanaType.Name,

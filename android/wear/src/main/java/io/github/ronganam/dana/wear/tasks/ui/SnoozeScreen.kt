@@ -33,7 +33,7 @@ fun SnoozeScreen(
     onSnoozeSelected: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val listState = rememberScalingLazyListState()
+    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
     val focusRequester = remember { FocusRequester() }
 
     Scaffold(
@@ -42,6 +42,8 @@ fun SnoozeScreen(
     ) {
         ScalingLazyColumn(
             state = listState,
+            // Lists start at the top (under the time), not centred on their second item.
+            autoCentering = null,
             modifier = Modifier
                 .fillMaxSize()
                 .rotaryScroll(listState, focusRequester),

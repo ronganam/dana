@@ -95,10 +95,21 @@ fun AssistantScreen(
     val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
     val coroutineScope = rememberCoroutineScope()
 
-    // The newest line, or the prompt that just arrived, comes into view.
+    // The newest line comes into view; a prompt that just arrived shows from its top (the target and the exact
+    // words first, the buttons under them), not centred with its title cut off.
+    val topInsetPx = with(androidx.compose.ui.platform.LocalDensity.current) { (LocalConfiguration.current.screenHeightDp * 0.12f).dp.roundToPx() }
     LaunchedEffect(chatMessages.size, prompt) {
         val last = listState.layoutInfo.totalItemsCount - 1
-        if (!idle && last > 0) runCatching { listState.animateScrollToItem(last) }
+        if (idle || last <= 0) return@LaunchedEffect
+        runCatching {
+            listState.animateScrollToItem(last)
+            if (prompt) {
+                val info = listState.layoutInfo
+                val size = info.visibleItemsInfo.firstOrNull { it.index == last }?.unadjustedSize ?: return@runCatching
+                val room = info.viewportSize.height / 2 - topInsetPx
+                if (size / 2 > room) listState.animateScrollToItem(last, room - size / 2)
+            }
+        }
     }
 
     val insets = DanaInsets.screen(extraBottom = EdgeButtonHeight)
@@ -119,9 +130,12 @@ fun AssistantScreen(
                 autoCentering = if (idle) null else androidx.wear.compose.foundation.lazy.AutoCenteringParams(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+
+                // (Idle, a status line takes the greeting's place: there is no room for both above the mic.)
+
                 // Nothing said yet: the day at a glance.
                 if (idle) {
-                    item(key = "today") { TodayBlock(today, Modifier.padding(top = 8.dp)) }
+                    item(key = "today") { TodayBlock(today, status = status.takeIf { it != ready }) }
                 }
 
                 items(chatMessages, key = { it.id }) { msg ->
@@ -133,17 +147,7 @@ fun AssistantScreen(
                     })
                 }
 
-                if (status != ready) {
-                    item(key = "status") {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth()) {
-                            if (status in busy) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, indicatorColor = DanaWear.Accent)
-                                Spacer(modifier = Modifier.width(6.dp))
-                            }
-                            Text(status, style = DanaType.Supporting, color = DanaWear.InkSoft, textAlign = TextAlign.Center)
-                        }
-                    }
-                }
+                if (!idle && status != ready) item(key = "status") { StatusLine(status, status in busy) }
 
                 pendingApproval?.let { approval ->
                     item(key = "approval") {
@@ -194,6 +198,18 @@ fun AssistantScreen(
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
         }
+    }
+}
+
+/** What the turn is doing ("Thinking…"), with a spinner while busy. */
+@Composable
+private fun StatusLine(status: String, busy: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth()) {
+        if (busy) {
+            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, indicatorColor = DanaWear.Accent)
+            Spacer(modifier = Modifier.width(6.dp))
+        }
+        Text(status, style = DanaType.Supporting, color = DanaWear.InkSoft, textAlign = TextAlign.Center)
     }
 }
 
