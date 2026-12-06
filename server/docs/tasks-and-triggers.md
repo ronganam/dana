@@ -47,6 +47,23 @@ A reminder the user gave no time for gets the next natural moment from their own
 
 The weekly review offers it too: a task snoozed ≥ `REVIEW_SNOOZE_MIN` (3) times is listed with the moment in its facts and three more actions besides the usual ones: `remind_at_moment` (its triggers become the moment computed when applied, `snooze_count` back to 0), `delete`, and `to_project` (it becomes a note in its own project, else in a new project named after it, through whichever addon provides `project_note`: the knowledge addon; then the task is deleted; without one the action fails and the task stays).
 
+## Moment groups (`service.moment_of`)
+
+Every client lists open reminders in the same groups, in this order, and the server says which: each open task on `GET /api/tasks` carries `moment` (a finished one `null`), computed in the user's time:
+
+| `moment` | When |
+|---|---|
+| `late` | its only moment is a time that has passed; or no moment and its due date is before today |
+| `on_waking` | a wake trigger (and no time later today) |
+| `today` | a time later today; or **no moment and due today** (all day: shown as "Today" without a time) |
+| `places` | a place or car trigger (and no time later today or wake) |
+| `later` | a time after today; or no moment and a due date after today |
+| `none` | no moment and no due date |
+
+A time later today wins over the other moments; a passed time next to a wake or place trigger leaves the task in that group. A due date never overrides a moment. Now's `day.today` lists the `today` reminders that have no time (docs/now.md, "Day slots"). Test: `addons/tasks/tests/test_task_moment_groups.py`.
+
+**Lists**: `GET /api/task-groups` marks the user's own General list with `is_default: true` (tasks without a list go there). Its id is `general` only for the first user who got the default lists and `<user id>-general` for everyone else, so a client must use the flag, never the id.
+
 ## Per user
 
 - **Lists** (`task_groups.user_id`): each user with `tasks` has their own lists; names are unique per user. The default lists (General, Home, Work, Shopping, Health, Personal) are created when `tasks` is connected for a user and again at every start (a deleted default list comes back on restart). The first admin's list ids are what they were (`general`, `home`, a new list `fitness`); other users' ids carry their user id (`<user id>-general`).

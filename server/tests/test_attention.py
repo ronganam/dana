@@ -151,7 +151,7 @@ async def checks_of(client: TestClient, user) -> List[Dict[str, Any]]:
 async def now_items(client: TestClient, user) -> List[Dict[str, Any]]:
     status, body = await call(client, "GET", "/api/now", user)
     assert status == 200, body
-    return body["items"] + body.get("quiet", [])
+    return body["items"] + body.get("setup", []) + body.get("quiet", [])
 
 
 def addon_item(body: Dict[str, Any], name: str) -> Dict[str, Any]:

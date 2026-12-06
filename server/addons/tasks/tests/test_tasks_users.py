@@ -160,7 +160,11 @@ def test_lists_per_user() -> None:
     # Payloads: no owner columns, no sharing keys on own lists.
     g = groups.list_groups(BOB)[0]
     check("own list payload: the old keys in their order, no shared_by / access / user_id",
-          list(g) == [*groups.PUBLIC_COLUMNS, "task_count"], str(list(g)))
+          list(g) == [*groups.PUBLIC_COLUMNS, "task_count", "is_default"], str(list(g)))
+    defaults = {u.name: [x["id"] for x in groups.list_groups(u) if x["is_default"]] for u in (ADMIN, BOB)}
+    check("is_default: each user's own General, whatever its id (bare for the first, prefixed for the others)",
+          defaults == {ADMIN.name: ["general"], BOB.name: [groups.default_group_id(BOB)]}
+          and defaults[BOB.name] != ["general"], defaults)
 
 
 # --- 3. Tasks per user ------------------------------------------------------------------------
