@@ -36,7 +36,7 @@ import io.github.ronganam.dana.ui.adaptive.asidePaneWidth
 import io.github.ronganam.dana.ui.components.accentFill
 import io.github.ronganam.dana.ui.components.circuit.groupItemShape
 import io.github.ronganam.dana.ui.components.pulseRing
-import io.github.ronganam.dana.ui.screens.VoiceWaveformIndicator
+import io.github.ronganam.dana.ui.screens.chat.ListeningLevel
 import io.github.ronganam.dana.ui.screens.now.GoingOnSection
 import io.github.ronganam.dana.ui.screens.now.LiveHandlers
 import io.github.ronganam.dana.ui.screens.now.LiveWaitingCard
@@ -228,7 +228,7 @@ private fun TabletopTalkButton(viewModel: MainViewModel) {
             Text(label, style = MaterialTheme.typography.titleLarge, color = c.onAccentFilled, maxLines = 1)
         }
         if (listening) {
-            VoiceWaveformIndicator()
+            ListeningLevel()
         }
     }
 }

@@ -612,6 +612,13 @@ class ChatController(
     fun sendChatMessage(message: String): Boolean = sendText(message, spoken = false, bubbleId = null)
 
     /** "Try again" under a failed run: the failed line goes and the last thing said is sent again. */
+    /** A failed step's Retry: say the last thing again (the failed turn stays in the thread). */
+    fun retryLast() {
+        if (_isStreaming.value) return
+        val last = transcript.value.lastOrNull { it.isUser && it.message.isNotBlank() } ?: return
+        sendChatMessage(last.message)
+    }
+
     fun retry(failed: ChatMessage) {
         if (_isStreaming.value) return
         val last = transcript.value.lastOrNull { it.isUser && it.message.isNotBlank() } ?: return
