@@ -37,9 +37,8 @@ fun ProjectsStage(viewModel: MainViewModel, cover: Boolean) {
         projectId == null -> NothingOpen(c, list?.isEmpty() == true)
         its == null -> Column {
             PageHeader(list?.firstOrNull { it.id == projectId }?.title ?: "Project", onBack = if (cover) ({ c.leaveProject() }) else null)
-            Text(error ?: "Loading…", modifier = Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodyLarge,
-                color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-            if (error != null) ActButton("Try again", modifier = Modifier.padding(start = 8.dp, top = 4.dp)) { c.refresh() }
+            if (error == null) io.github.ronganam.dana.ui.screens.common.LoadingLine()
+            else io.github.ronganam.dana.ui.screens.common.EmptyNote(error!!, error = true, actionLabel = "Try again", onAction = { c.refresh() })
         }
         else -> ProjectScope(ProjectsCore.langOf(its.project, its.sections)) {
             BackHandler(enabled = !cover && entryId != null) { c.closeEntry() }
@@ -70,16 +69,10 @@ fun ProjectsStage(viewModel: MainViewModel, cover: Boolean) {
 
 @Composable
 private fun NothingOpen(c: ProjectsController, empty: Boolean) {
-    Column(Modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 40.dp)) {
-        Text(
-            if (empty) "Keep a project in one place." else "Pick a project.",
-            style = MaterialTheme.typography.headlineSmall
-        )
-        Text(
-            "A wedding, a trip, a flat hunt: decisions with their options side by side, notes, links and the files people send.",
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.widthIn(max = 460.dp).padding(top = 8.dp, bottom = 16.dp)
-        )
-        ActButton("New project", act = if (empty) Act.FILLED else Act.TONAL) { c.newProject() }
-    }
+    // One sentence and one action (the list beside it has the projects).
+    if (empty) io.github.ronganam.dana.ui.screens.common.EmptyNote(
+        "Keep a project in one place.",
+        supporting = "A wedding, a trip, a flat hunt: decisions, notes, links and files.",
+        actionLabel = "New project", onAction = { c.newProject() }
+    ) else io.github.ronganam.dana.ui.screens.common.EmptyNote("Pick a project.")
 }

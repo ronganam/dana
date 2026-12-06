@@ -58,27 +58,22 @@ internal fun ProjectList(c: ProjectsController, tree: Boolean) {
             "Projects",
             onBack = LocalPageBack.current,
             supporting = when {
-                list == null && error == null -> "Loading…"
+                list == null && error == null -> null
                 else -> ProjectsCore.plural(all.size - archived, "project") + if (archived > 0) " · $archived archived" else ""
             },
             actions = { HeaderAction(Icons.Filled.Add, "New project", onClick = { c.newProject() }) }
         )
         Column(Modifier.padding(horizontal = 16.dp)) {
+            if (list == null && error == null) io.github.ronganam.dana.ui.screens.common.LoadingLine(Modifier.padding(horizontal = 0.dp))
             error?.let {
-                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(vertical = 8.dp))
-                ActButton("Try again") { c.refresh() }
+                io.github.ronganam.dana.ui.screens.common.EmptyNote(it, error = true, actionLabel = "Try again", onAction = { c.refresh() })
             }
             if (list != null && all.isEmpty()) {
-                Column(Modifier.padding(vertical = 24.dp)) {
-                    Text("Keep a project in one place.", style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        "A wedding, a trip, a flat hunt: decisions with their options side by side, notes, links and the files people send.",
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 6.dp, bottom = 14.dp)
-                    )
-                    ActButton("New project", act = Act.FILLED) { c.newProject() }
-                }
+                io.github.ronganam.dana.ui.screens.common.EmptyNote(
+                    "Keep a project in one place.",
+                    supporting = "A wedding, a trip, a flat hunt: decisions, notes, links and files.",
+                    actionLabel = "New project", onAction = { c.newProject() }
+                )
             }
             Spacer(Modifier.height(8.dp))
             val picked = hues.tint(MaterialTheme.colorScheme.primary)
@@ -113,9 +108,9 @@ private fun ProjectRow(p: Project, today: LocalDate, selected: Boolean, modifier
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     // The row keeps the interface's geometry; a Hebrew title and its line share the text column's right edge.
     Row(
-        modifier.fillMaxWidth().heightIn(min = 64.dp)
+        modifier.fillMaxWidth().heightIn(min = 72.dp)
             .clickable(role = Role.Tab, onClick = onClick).semantics { this.selected = selected }
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         ProjectTile(p.icon, p.color)
@@ -129,8 +124,8 @@ private fun ProjectRow(p: Project, today: LocalDate, selected: Boolean, modifier
             p.sharedBy?.let { "shared by $it" + if (p.access == "read") " · view only" else "" }
         ).joinToString(" · ")
         ContentTitle(
-            p.title, Modifier.weight(1f).padding(horizontal = 12.dp),
-            supporting = isolatedParts(line).ifEmpty { null }, titleLines = 2, supportingLines = 2,
+            p.title, Modifier.weight(1f).padding(start = 16.dp, end = 12.dp),
+            supporting = isolatedParts(line).ifEmpty { null }, titleLines = 1, supportingLines = 1,
             titleColor = if (p.archived) muted else MaterialTheme.colorScheme.onSurface,
             supportingColor = muted
         )
@@ -147,12 +142,12 @@ private fun SectionRow(s: Section, line: String, selected: Boolean, onClick: () 
             .then(if (selected) Modifier.background(hues.tint(accent)) else Modifier)
             .clickable(role = Role.Tab, onClick = onClick)
             .semantics { this.selected = selected }
-            .padding(start = 48.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = 56.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.width(28.dp)) { SectionGlyph(s.icon, s.isOptions, size = 18.dp) }
         ContentTitle(
-            s.title, Modifier.weight(1f), supporting = line,
+            s.title, Modifier.weight(1f), supporting = line, titleLines = 1, supportingLines = 1,
             titleStyle = MaterialTheme.typography.bodyLarge,
             titleColor = if (selected) hues.text(accent) else MaterialTheme.colorScheme.onSurface,
             supportingColor = MaterialTheme.colorScheme.onSurfaceVariant
