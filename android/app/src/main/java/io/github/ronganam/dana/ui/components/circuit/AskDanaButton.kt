@@ -112,7 +112,7 @@ fun PlaceHeader(title: String, modifier: Modifier = Modifier, supporting: String
                 modifier = Modifier.weight(1f).semantics { heading() }
             )
             // The place's own header buttons (Now's Ask Dana): they scroll with the header.
-            if (trailing != null) Row(Modifier.padding(start = HeaderSlot.gap), verticalAlignment = Alignment.CenterVertically) { trailing() }
+            if (trailing != null) Row(Modifier.padding(start = HeaderSlot.gap), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(HeaderSlot.gap), verticalAlignment = Alignment.CenterVertically) { trailing() }
         }
         if (supporting != null) Text(
             supporting,
