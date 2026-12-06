@@ -47,7 +47,8 @@ LEARN_AFTER = 3
 MAX_PHRASINGS = 5
 MAX_WORDS = 8
 MAX_REPLY_CHARS = 120
-_LLM_ERROR_PREFIX = "Sorry, I encountered an error communicating with the AI model"
+# Both the current wording and the older one (still in stored threads).
+_LLM_ERROR_PREFIX = ("Sorry, I couldn't get an answer from the AI model", "Sorry, I encountered an error communicating with the AI model")
 
 
 def enabled() -> bool:

@@ -1,4 +1,4 @@
-"""Pinned home controls (addons/homeassistant/pinned.py): GET / PUT /api/ha/pinned and the tile toggle, the defaults (exposed lights, switches, media players, covers, climate; the most used first; up to 8), Now's ``home`` section; per user (Robin and Gal each with their own fake Home Assistant, Maya without: 403 not_connected, no ``home``). Writes / compares tests/fixtures/ha_pinned_web.json (WRITE_WEB_FIXTURE=1 rewrites it).
+"""Pinned home controls (addons/homeassistant/pinned.py): GET / PUT /api/ha/pinned and the tile toggle, the defaults (exposed lights, media players, climate, covers, and a switch only once used; the most used first; up to 8), Now's ``home`` section; per user (Robin and Gal each with their own fake Home Assistant, Maya without: 403 not_connected, no ``home``). Writes / compares tests/fixtures/ha_pinned_web.json (WRITE_WEB_FIXTURE=1 rewrites it).
 
 Run: bin/test test_ha_pinned
 """
@@ -97,24 +97,23 @@ async def test(client: TestClient) -> None:
     # Defaults before the home map is known: every entity of the default domains that is not unavailable.
     status, body = await get(ROBIN)
     ids = [t["entity_id"] for t in body["pinned"]]
-    check("defaults: the default domains only, in domain then name order (before the home map is known)",
+    check("defaults: the default domains only, in domain then name order, no unused switch (before the home map is known)",
           status == 200 and body["custom"] is False and body["reachable"] is True
-          and ids == ["light.hall", "light.kitchen", "light.secret", "switch.kettle", "media_player.living_tv",
-                      "cover.blinds", "climate.ac"], body)
+          and ids == ["light.hall", "light.kitchen", "light.secret", "media_player.living_tv",
+                      "climate.ac", "cover.blinds"], body)
     await warm(ROBIN)
     await warm(GAL)
     status, body = await get(ROBIN)
     ids = [t["entity_id"] for t in body["pinned"]]
     check("defaults: only what is exposed to Dana once the home map is known (no sensor, nothing unavailable)",
-          "light.secret" not in ids and "sensor.temp" not in ids and "light.broken" not in ids and len(ids) == 6, ids)
+          "light.secret" not in ids and "sensor.temp" not in ids and "light.broken" not in ids and "switch.kettle" not in ids and len(ids) == 5, ids)
     kitchen = next(t for t in body["pinned"] if t["entity_id"] == "light.kitchen")
     check("tile: name, domain, state, is_on, can_toggle",
           kitchen == {"entity_id": "light.kitchen", "name": "Kitchen", "domain": "light", "state": "on",
                       "is_on": True, "can_toggle": True}, kitchen)
     ac = next(t for t in body["pinned"] if t["entity_id"] == "climate.ac")
-    kettle = next(t for t in body["pinned"] if t["entity_id"] == "switch.kettle")
-    check("tile: climate is not a toggle and carries its temperature; an icon when HA has one",
-          ac["can_toggle"] is False and ac["current_temperature"] == 25.5 and kettle["icon"] == "mdi:kettle", (ac, kettle))
+    check("tile: climate is not a toggle and carries its temperature",
+          ac["can_toggle"] is False and ac["current_temperature"] == 25.5, ac)
 
     # The most used first: the chat's call_ha_service and the service route count.
     with users.acting_as(ROBIN):
@@ -122,13 +121,17 @@ async def test(client: TestClient) -> None:
                                                           "entity_id": "cover.blinds"})
         await registry.execute(ROBIN, "call_ha_service", {"domain": "cover", "service": "open_cover",
                                                           "entity_id": "cover.blinds"})
+    await client.post("/api/ha/service", headers=AUTH[ROBIN.id],
+                      json={"domain": "switch", "service": "turn_on", "entity_id": "switch.kettle"})
     r = await client.post("/api/ha/service", headers=AUTH[ROBIN.id],
                           json={"domain": "climate", "service": "turn_off", "entity_id": "climate.ac"})
     status, body = await get(ROBIN)
     ids = [t["entity_id"] for t in body["pinned"]]
-    check("defaults: the most controlled first (2 × blinds from chat, then the AC from the route)",
-          r.status == 200 and ids[:2] == ["cover.blinds", "climate.ac"], ids)
-    check("use: counted for Robin only", set(pinned.uses(ROBIN)) == {"cover.blinds", "climate.ac"}
+    check("defaults: the most controlled first (2 × blinds from chat, then the AC and the kettle from the route)",
+          r.status == 200 and ids[:3] == ["cover.blinds", "climate.ac", "switch.kettle"], ids)
+    kettle = next((t for t in body["pinned"] if t["entity_id"] == "switch.kettle"), {})
+    check("defaults: a switch once used; an icon when HA has one", kettle.get("icon") == "mdi:kettle", kettle)
+    check("use: counted for Robin only", set(pinned.uses(ROBIN)) == {"cover.blinds", "climate.ac", "switch.kettle"}
           and pinned.uses(GAL) == {}, pinned.uses(ROBIN))
 
     # PUT: exactly these, in this order; bad input refused.

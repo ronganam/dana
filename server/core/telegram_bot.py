@@ -1166,7 +1166,7 @@ class TelegramBot:
                 )
 
             # If the response indicates an LLM error, trigger the debug attachment
-            if response_text.startswith("Sorry, I encountered an error communicating with the AI model:"):
+            if response_text.startswith("Sorry, I couldn't get an answer from the AI model"):
                 await self._send_debug_file(user, chat_id, user_id, response_text)
 
     def _format_confirmation_msg(self, tool_name: str, tool_args: Dict[str, Any], user: Optional[User] = None) -> str:
