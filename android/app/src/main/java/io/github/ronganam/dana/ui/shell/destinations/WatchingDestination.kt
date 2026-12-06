@@ -4,7 +4,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.github.ronganam.dana.ui.theme.circuitColors
 import io.github.ronganam.dana.data.watches.WatchRun
 import io.github.ronganam.dana.ui.screens.watching.NewWatchPage
 import io.github.ronganam.dana.ui.screens.watching.WatchDetailPage
@@ -17,13 +25,12 @@ import io.github.ronganam.dana.ui.viewmodels.MainViewModel
 import io.github.ronganam.dana.ui.viewmodels.Place
 
 /**
- * Watching (server docs/watches.md; docs/phone.md, "Watching"): the
- * watches as circuits ([WatchingList]), one watch ([WatchDetailPage]) and a
- * new one ([NewWatchPage]). Folded the list drills into a watch or the new
- * page; unfolded with nothing open the list takes the whole width with
- * today's track on each line, and an open watch or the new page is the stage
- * beside the list. While a page with its own field shows, the ask bar steps
- * aside. Visible, [io.github.ronganam.dana.ui.viewmodels.WatchingController]
+ * Watching (server docs/watches.md; docs/phone.md, "Watching"): the list
+ * ([WatchingList]: sections, a switch per watch, a field to make one in
+ * words), one watch ([WatchDetailPage]) and a new one ([NewWatchPage]).
+ * Folded the list drills into a watch; unfolded the stage beside the list
+ * shows the open watch, the new one, or one line saying what opens there.
+ * Visible, [io.github.ronganam.dana.ui.viewmodels.WatchingController]
  * follows the engine's live stream and the runs' live activities.
  */
 @Composable
@@ -32,9 +39,6 @@ fun rememberWatchingDestination(viewModel: MainViewModel): Destination {
     val shell = viewModel.shellController
     val selected by c.selected.collectAsState()
     val newWatch by c.newWatch.collectAsState()
-    val stacked = LocalShellLayout.current == ShellLayout.STACKED
-    // Unfolded beside an open watch the list keeps rows in words readable: wider than the side pane.
-    val listWidth = if (io.github.ronganam.dana.ui.adaptive.windowWidthDp() >= 960) 380.dp else 340.dp
 
     DisposableEffect(c) {
         c.start()
@@ -58,22 +62,26 @@ fun rememberWatchingDestination(viewModel: MainViewModel): Destination {
         list = {
             WatchingList(
                 controller = c,
-                tracks = !stacked && !page,
+                selectedId = selected,
                 onOpen = { c.open(it) },
-                onNew = { c.startNew() },
                 onOpenRun = openRun,
                 headerAsk = if (LocalShellLayout.current == ShellLayout.STACKED) ({ HeaderAsk(viewModel, conversation = true) }) else null,
             )
         },
-        stage = if (!page) null else {
-            {
-                val id = selected
-                if (newWatch != null) NewWatchPage(c, showBack = true, onBack = back)
-                else if (id != null) WatchDetailPage(c, id, showBack = true, onBack = back, onOpenRun = openRun)
+        stage = {
+            val id = selected
+            val stacked = LocalShellLayout.current == ShellLayout.STACKED
+            when {
+                newWatch != null -> NewWatchPage(c, showBack = stacked, onBack = back)
+                id != null -> WatchDetailPage(c, id, showBack = stacked, onBack = back, onOpenRun = openRun)
+                else -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        "Pick a watch to see what it does and what it did.",
+                        style = MaterialTheme.typography.bodyLarge, color = circuitColors.inkSoft
+                    )
+                }
             }
         },
-        wide = true,
-        listWidth = listWidth,
         // Its header has the buttons (PlaceHeader's trailing slot).
         askSlot = false,
     )

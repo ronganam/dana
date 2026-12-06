@@ -48,6 +48,10 @@ class WatchesApi(private val http: ApiClient) {
     suspend fun setStatus(id: String, paused: Boolean): Watch =
         watch(call("PATCH", "/api/watches/${enc(id)}", "Couldn't change the watch", buildJsonObject { put("status", if (paused) "paused" else "active") }))
 
+    /** `PATCH /api/watches/{id} {spec}`: replace its spec (a rename keeps the rest). */
+    suspend fun setSpec(id: String, spec: JsonObject): Watch =
+        watch(call("PATCH", "/api/watches/${enc(id)}", "Couldn't change the watch", buildJsonObject { put("spec", spec) }))
+
     /** `PATCH /api/watches/{id} {change}`: change it in words (compiled again). */
     suspend fun change(id: String, words: String): Watch =
         watch(call("PATCH", "/api/watches/${enc(id)}", "Couldn't change the watch", buildJsonObject { put("change", words) }))

@@ -196,11 +196,12 @@ private fun Examples(onPick: (String) -> Unit) {
     }
 }
 
-/** The circuit Dana made, large, and what its action does in a sentence. */
+/** What Dana made of the words, as the watch page shows it (When, Rule, AI check, Then), and what its action does in a sentence. */
 @Composable
 private fun MadeCircuit(w: Watch, modifier: Modifier = Modifier) {
     val c = circuitColors
-    val circuit = remember(w.spec) { circuitOf(w.parsed) }
+    val now = ZonedDateTime.now()
+    val parts = remember(w.spec) { io.github.ronganam.dana.data.watches.watchSteps(w.parsed, now) }
     val action = w.parsed.onMatch.firstOrNull()
     val note = when {
         action == null -> null
@@ -211,16 +212,10 @@ private fun MadeCircuit(w: Watch, modifier: Modifier = Modifier) {
         else -> null
     }
     Column(modifier) {
-        SectionHeader("Dana made this rule")
-        GroupedSection {
-            item {
-                Column(Modifier.fillMaxWidth().padding(vertical = 20.dp, horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    LargeCircuit(circuit, circuitNodes(circuit, WatchLive.Idle), null)
-                    if (note != null) Text(note, style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = Modifier.fillMaxWidth().padding(top = 16.dp, start = 8.dp, end = 8.dp))
-                    w.parsed.unsupported?.let { Text("What it can't do: $it", style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = Modifier.fillMaxWidth().padding(top = 8.dp, start = 8.dp, end = 8.dp)) }
-                }
-            }
-        }
+        SectionHeader("What it does")
+        GroupedSection { parts.forEach { s -> item { StepRow(s) } } }
+        if (note != null) Text(note, style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = Modifier.padding(top = 8.dp, start = 4.dp))
+        w.parsed.unsupported?.let { Text("What it can't do: $it", style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = Modifier.padding(top = 4.dp, start = 4.dp)) }
     }
 }
 
