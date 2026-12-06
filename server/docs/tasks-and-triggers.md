@@ -25,7 +25,7 @@ The `tasks` addon (`addons/tasks/`) owns lists, tasks, links and the trigger eng
 | `triggers.py` | the trigger engine: `fire(user, type, action=, target=)`, the time checker, refire / flap / cooldown marks |
 | `moments.py` | `next_moment(user, now)`: the next natural moment for a reminder given no time (below) |
 | `tools.py` | the agent tools (below) |
-| `web/tasks.js`, `web/tasks-core.js`, `web/tasks.css` | the web page `tasks` (Reminders: filters, the list by group / priority / due date, the detail pane, the new-reminder and group modals; above them the core Today strip through `api.piece("today", el)`); the pure part is tested by `tests/test_web_tasks.mjs` |
+| `web/tasks.js`, `web/tasks-core.js`, `web/tasks.css` | the web page `tasks` (Reminders, below: the add field, the lists as filters, the moment sections, the editor pane / sheet, the lists dialog; above them the core Today strip through `api.piece("today", el)`); the pure part is tested by `tests/test_web_tasks.mjs` |
 
 ## The agent tools (`tools.py`)
 
@@ -63,6 +63,18 @@ Every client lists open reminders in the same groups, in this order, and the ser
 A time later today wins over the other moments; a passed time next to a wake or place trigger leaves the task in that group. A due date never overrides a moment. Now's `day.today` lists the `today` reminders that have no time (docs/now.md, "Day slots"). Test: `addons/tasks/tests/test_task_moment_groups.py`.
 
 **Lists**: `GET /api/task-groups` marks the user's own General list with `is_default: true` (tasks without a list go there). Its id is `general` only for the first user who got the default lists and `<user id>-general` for everyone else, so a client must use the flag, never the id.
+
+## Web (`web/tasks.js`, `web/tasks-core.js`)
+
+The Reminders page behaves like the phone's (`../../docs/design.md`; `../../android/DESIGN.md`, "Reminders"):
+
+- **Header**: "Reminders" and one line from the sections ("2 late · 3 today · 15 open", "Nothing open"). No header button and no FAB: the add field is the way to add.
+- **Add**: one pill field at the top, "Add a reminder…"; Enter posts `{title}` (and the shown list's `group_id`), the snackbar says "Added ‘…’" with Undo (deletes it). The time is set afterwards in the editor.
+- **Lists** are filter chips (All, then General, then the others, each with a dot in its colour and its open count), wrapping from 840 px and scrolling sideways below; "Edit lists" opens a dialog (rows, Delete with a second press, "New list"; a new list gets the next named hue's stored value).
+- **Sections**: the open reminders in the server's `moment` groups (above; `DanaTasksCore.momentOf` computes the same when an older server sends none), in order Late · On waking · Today · Places & car · Later · No moment, empty ones left out, each sorted by when it reaches you, then title. The section's trailing meta says only what the data says ("2 late" in warm, "Next at 18:00", "From tomorrow", "Next time you wake up", "These won't reach you on their own"). Late rows sit on the warm surface.
+- **A row**: the completion ring (22 px inside a 44 px target) in the list's colour as a named hue (`hueOf`: the stored "#rrggbb" by its angle; none → amber), warm when late; the title (`dir="auto"`); one line "when · list" in words, never ISO ("Today 18:00 · Home", "Was today 08:00", "Tomorrow 09:00 or leaving Office", "Due Sat 12 Dec", "snoozed 3×"; the moment its section already says is left out); a flag for high priority. Completing fills the ring and draws the check, strikes the title along its reading direction, folds the row away (`Dana.motion.complete`) and offers "Done: ‘…’ · Undo" (PUT `status` back). Finished ones are folded at the end under "Done".
+- **Editor**: a tap opens it — a side pane (400 px) from 840 px, a bottom sheet over a scrim below. The ring and the title (editable, `dir="auto"`) with the row's line; **When**: No time / Tonight 20:00 (until 19:30) / Tomorrow 09:00 / Other date and time (a `datetime-local`), then "Add a due date" (a date only); **Moments**: On waking, Arriving home (the Home zone; disabled with a hint without one), a place the reminder already had (its own switch), In the car; **List**; **Priority** (a segmented control); **Notes**. Save is the one filled button (Enter in the title or Ctrl+Enter saves); Delete asks once in the footer ("Delete ‘…’?" · Keep it · Delete). Escape or ✕ closes. `opens: ["task"]`: a Now or day item opens the page on that reminder's editor.
+- **Times are wall-clock**: stored times are read as written (the user's zone), never through the browser's `Date` parsing — a date-only due date ("2026-12-06") stays a date (it used to show as 02:00 east of Greenwich), an unset due date stays unset and is saved as `null`. The editor saves `triggers` with the keys it does not manage kept as they were.
 
 ## Per user
 
