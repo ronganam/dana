@@ -119,6 +119,7 @@ fun rememberNowDestination(viewModel: MainViewModel): Destination {
     val hiddenCards by nc.hiddenCards.collectAsState()
     val tasks by viewModel.tasksController.tasks.collectAsState()
     val isRecording by viewModel.chatController.isRecording.collectAsState()
+    val heard by viewModel.chatController.heard.collectAsState()
     val isCallActive by viewModel.callController.isCallActive.collectAsState()
     val now by rememberNow()
 
@@ -260,7 +261,8 @@ fun rememberNowDestination(viewModel: MainViewModel): Destination {
                 listState, handlers, liveHandlers, listActions,
                 headerAsk = if (folded) ({ HeaderAsk(viewModel, conversation = true) }) else null,
                 markOpen = layout == ShellLayout.SPLIT,
-                listening = isRecording || isCallActive
+                listening = isRecording || isCallActive,
+                heard = heard
             )
         },
         stage = stage,

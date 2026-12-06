@@ -172,6 +172,7 @@ fun FloatingAssistantOverlay(
     val chat = viewModel.chatController
     val messages by chat.chatMessages.collectAsState()
     val isRecording by chat.isRecording.collectAsState()
+    val heard by chat.heard.collectAsState()
     val isStreaming by chat.isStreaming.collectAsState()
     val statusText by chat.chatStatusText.collectAsState()
     val currentSessionId by chat.currentSessionId.collectAsState()
@@ -559,6 +560,7 @@ fun FloatingAssistantOverlay(
                                         value = input,
                                         onValueChange = { input = it },
                                         listening = isRecording,
+                                        heard = heard,
                                         streaming = isStreaming,
                                         canSend = input.text.isNotBlank() || pendingImageUri != null,
                                         offline = serverStatus.isOffline,
