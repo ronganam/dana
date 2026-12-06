@@ -99,9 +99,7 @@ fun ReviewScreen(viewModel: MainViewModel, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         PageHeader("Weekly review", onBack, supporting = weekLabel(r?.week))
         when {
-            r == null && loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.5.dp)
-            }
+            r == null && loading -> io.github.ronganam.dana.ui.screens.common.LoadingLine()
             r == null || !pending -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 QuietEmptyState(
                     modifier = Modifier.widthIn(max = 560.dp),
@@ -109,7 +107,7 @@ fun ReviewScreen(viewModel: MainViewModel, onBack: () -> Unit) {
                     message = when (r?.status) {
                         "applied" -> "${r.applied ?: 0} changes applied" + ((r.failed ?: 0).takeIf { it > 0 }?.let { ", $it failed" } ?: "") +
                             ". The next review is ready Saturday evening."
-                        else -> "Dana prepares one every Saturday evening: what slipped, what's waiting on you, and who you haven't talked to."
+                        else -> "Dana prepares one every Saturday evening."
                     },
                     actionLabel = if (busy) "Preparing…" else "Review now",
                     onAction = { if (!busy) c.generate() },

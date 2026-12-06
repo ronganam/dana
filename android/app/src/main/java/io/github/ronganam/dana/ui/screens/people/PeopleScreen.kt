@@ -63,85 +63,69 @@ import androidx.core.net.toUri
 private val SORTS = listOf("recent" to "Recent", "drifting" to "Been a while", "name" to "A–Z")
 
 /**
- * People Dana knows from calls and messages.
- * Cover screen: the list, a person opens full screen. Inner screen: list | person.
+ * Unfolded People as the shell's panes (More → People takes over the place):
+ * the list pane, under its page header (back to More).
  */
 @Composable
-fun PeopleScreen(viewModel: MainViewModel, onBack: (() -> Unit)? = null) {
+fun PeopleListPane(viewModel: MainViewModel, onBack: (() -> Unit)?, markSelected: Boolean) {
     val c = viewModel.peopleController
     val people by c.people.collectAsState()
     val loading by c.loading.collectAsState()
     val sort by c.sort.collectAsState()
     val query by c.query.collectAsState()
     val selectedId by c.selectedId.collectAsState()
-    val detail by c.detail.collectAsState()
-    val detailLoading by c.detailLoading.collectAsState()
-    val briefRefreshing by c.briefRefreshing.collectAsState()
-    val compact = windowTier() == WindowTier.COMPACT
     val context = LocalContext.current
-
-    LaunchedEffect(Unit) { c.fetch() }
-    // Opening the screen fresh on the inner display: show the first person instead of an empty half.
-    LaunchedEffect(compact, people.isNotEmpty()) {
-        if (!compact && selectedId == null) people.firstOrNull()?.let { c.select(it.id) }
-    }
-
-    val call: (String) -> Unit = { phone ->
-        context.startActivity(Intent(Intent.ACTION_DIAL, "tel:+$phone".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }
     val needCount = people.count { it.needsYou() }
     val kicker = buildList {
         if (people.isNotEmpty() && query.isBlank()) add("${people.size} people")
         if (needCount > 0 && query.isBlank()) add("$needCount need you")
     }.joinToString(" · ").ifBlank { null }
-
-    val list: @Composable () -> Unit = {
+    Column(Modifier.fillMaxSize()) {
+        PageHeader("People", onBack = onBack, supporting = kicker)
         PeopleList(
             people = people, loading = loading, sort = sort, query = query,
-            selectedId = if (compact) null else selectedId,
+            selectedId = if (markSelected) selectedId else null,
             onQuery = c::setQuery, onSort = c::setSort, onRefresh = c::fetch,
             onOpen = { c.select(it.id) },
             onPin = { c.setPinned(it, !it.pinned) },
-            onCall = call,
+            onCall = { phone -> dial(context, phone) },
             onHide = { c.hide(it.id) },
         )
     }
-    val page: @Composable (Boolean) -> Unit = { withBack ->
-        PersonPage(
-            detail = detail, loading = detailLoading, briefRefreshing = briefRefreshing,
-            onBack = if (withBack) ({ c.select(null) }) else null,
-            onPin = { p -> c.setPinned(p, !p.pinned) },
-            onRefreshBrief = c::refreshBrief,
-            onAsk = { id -> viewModel.openContextChat("person", id) },
-            onOpenCall = viewModel::openCall,
-            onCall = call,
-            onCompleteTask = { id -> viewModel.tasksController.updateTaskStatus(id, "completed"); selectedId?.let { c.reload(it) } },
-            onSave = c::save,
-            onHide = c::hide,
-            onAcceptProposal = c::acceptProposal,
-            onDismissProposal = c::dismissProposal,
-            onRestoreProposal = c::restoreProposal,
-        )
-    }
+}
 
-    if (compact) {
-        if (selectedId != null) {
-            BackHandler { c.select(null) }
-            page(true)
-        } else Column(Modifier.fillMaxSize()) {
-            PageHeader("People", onBack = onBack, supporting = kicker)
-            list()
-        }
-    } else Column(Modifier.fillMaxSize()) {
-        PageHeader("People", onBack = onBack, supporting = kicker)
-        PaneRow(Modifier.weight(1f)) {
-            Pane(width = sidePaneWidth(), tinted = true) { list() }
-            Pane(divider = false) {
-                if (selectedId == null) QuietEmptyState(title = "Pick someone.", message = "What's going on with them, what's open between you, and your history.")
-                else page(false)
-            }
-        }
+/** The open person as the shell's stage ([onBack]: the cover's back to the list). */
+@Composable
+fun PersonPane(viewModel: MainViewModel, onBack: (() -> Unit)?) {
+    val c = viewModel.peopleController
+    val selectedId by c.selectedId.collectAsState()
+    val detail by c.detail.collectAsState()
+    val detailLoading by c.detailLoading.collectAsState()
+    val briefRefreshing by c.briefRefreshing.collectAsState()
+    val context = LocalContext.current
+    if (selectedId == null) {
+        io.github.ronganam.dana.ui.screens.common.EmptyNote("Pick someone to see what's going on with them.")
+        return
     }
+    PersonPage(
+        detail = detail, loading = detailLoading, briefRefreshing = briefRefreshing,
+        onBack = onBack,
+        onPin = { p -> c.setPinned(p, !p.pinned) },
+        onRefreshBrief = c::refreshBrief,
+        onAsk = { id -> viewModel.openContextChat("person", id) },
+        onOpenCall = viewModel::openCall,
+        onCall = { phone -> dial(context, phone) },
+        onCompleteTask = { id -> viewModel.tasksController.updateTaskStatus(id, "completed"); selectedId?.let { c.reload(it) } },
+        onSave = c::save,
+        onHide = c::hide,
+        onAcceptProposal = c::acceptProposal,
+        onDismissProposal = c::dismissProposal,
+        onRestoreProposal = c::restoreProposal,
+    )
+}
+
+private fun dial(context: android.content.Context, phone: String) {
+    context.startActivity(Intent(Intent.ACTION_DIAL, "tel:+$phone".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
 // ---------------------------------------------------------------- list
@@ -165,14 +149,12 @@ private fun PeopleList(
     Column(Modifier.fillMaxSize()) {
         SearchField(query, onQuery, placeholder = if (people.isNotEmpty() && !searching) "Search ${people.size} people" else "Search people",
             modifier = Modifier.padding(horizontal = Space.screen).padding(top = Space.xs))
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = Space.screen, vertical = Space.sm)) {
-            SORTS.forEachIndexed { i, (id, label) ->
-                SegmentedButton(
-                    selected = sort == id, onClick = { onSort(id) },
-                    shape = SegmentedButtonDefaults.itemShape(i, SORTS.size)
-                ) { Text(label, maxLines = 1) }
-            }
-        }
+        io.github.ronganam.dana.ui.components.circuit.SegmentedTabs(
+            segments = SORTS.map { io.github.ronganam.dana.ui.components.circuit.Segment(it.second) },
+            selected = SORTS.indexOfFirst { it.first == sort },
+            onPick = { onSort(SORTS[it].first) },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Space.screen, vertical = Space.sm)
+        )
 
         PullToRefreshBox(
         isRefreshing = pullRefreshing, onRefresh = { pullRefreshing = true; onRefresh() }, state = pull, modifier = Modifier.fillMaxSize(),
@@ -184,17 +166,6 @@ private fun PeopleList(
         }
     ) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-                if (showPinned) {
-                    item(key = "pinned") {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = Space.screen),
-                            horizontalArrangement = Arrangement.spacedBy(Space.md),
-                            modifier = Modifier.padding(top = Space.sm, bottom = Space.xs)
-                        ) {
-                            items(pinned, key = { "p" + it.id }) { p -> PinnedFace(p, selected = p.id == selectedId) { onOpen(p) } }
-                        }
-                    }
-                }
                 sections.forEach { s ->
                     item(key = "h-" + s.key) { SectionHeader(s.title, s.people.size, s.accent) }
                     itemsIndexed(s.people, key = { _, it -> s.key + it.id }) { i, p ->
@@ -218,9 +189,7 @@ private fun PeopleList(
                         message = if (searching) "Try part of a name or a phone number." else "People show up here from your calls and WhatsApp messages."
                     )
                 }
-                if (people.isEmpty() && loading) item {
-                    Box(Modifier.fillMaxWidth().padding(top = 48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.5.dp) }
-                }
+                if (people.isEmpty() && loading) item { io.github.ronganam.dana.ui.screens.common.LoadingLine() }
             }
         }
     }
@@ -290,21 +259,20 @@ private fun PersonRow(
     Box(modifier) {
         Row(
             Modifier.fillMaxWidth()
-                .heightIn(min = 64.dp)
+                .heightIn(min = 72.dp)
                 .combinedClickable(onClick = onClick, onLongClick = { menu = true }, onLongClickLabel = "More for ${p.name}")
                 .semantics { this.selected = selected }
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             PersonAvatar(p, size = 40.dp)
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(16.dp))
             ContentTitle(
                 p.name, Modifier.weight(1f),
                 supporting = p.rowLine(attention).ifBlank { null },
                 // Warm only for why they need you.
                 supportingColor = if (attention) circuitColors.warm else MaterialTheme.colorScheme.onSurfaceVariant
             )
-            if (p.pinned) Icon(Icons.Filled.PushPin, "Pinned", Modifier.padding(start = 8.dp).size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(shortWhen(p.stats.lastContactAt), style = MaterialTheme.typography.bodyMedium.tabular(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.padding(start = 8.dp))
         }

@@ -1,5 +1,7 @@
 package io.github.ronganam.dana.ui.screens.projects
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
 import io.github.ronganam.dana.data.money.MoneyFormat
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -35,7 +37,6 @@ import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.TableRows
@@ -123,9 +124,10 @@ private fun SectionsBlock(c: ProjectsController, items: ProjectItems, decisions:
     val canEdit = items.project.canEdit
     PageSection(t("Decisions", "החלטות"), if (decisions.isNotEmpty()) decidedText else null)
     if (decisions.isEmpty()) Text(
-        if (canEdit) t("No decisions yet. Add one, or ask Dana to collect the options.", "אין עדיין החלטות. אפשר להוסיף, או לבקש מדנה לאסוף אפשרויות.")
+        if (canEdit) t("No decisions yet: add one, or ask Dana for the options.", "אין עדיין החלטות: אפשר להוסיף, או לבקש מדנה אפשרויות.")
         else t("No decisions.", "אין החלטות."),
-        style = MaterialTheme.typography.bodyMedium.byContent(), color = MaterialTheme.colorScheme.onSurfaceVariant
+        style = MaterialTheme.typography.bodyMedium.byContent(), color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 4.dp)
     )
     Joined(decisions) { SectionRow(c, it, items) }
     if (notes.isNotEmpty()) {
@@ -148,22 +150,17 @@ private fun SectionRow(c: ProjectsController, s: Section, items: ProjectItems) {
         if (files > 0) ProjectsCore.plural(files, "file") else null
     ).joinToString(" · ")
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(role = Role.Button) { c.openSection(s.id) }
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().heightIn(min = 72.dp).clickable(role = Role.Button) { c.openSection(s.id) }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) {
-            if (st.decided) Icon(Icons.Filled.CheckCircle, contentDescription = "Decided", tint = decisionColor("chosen"), modifier = Modifier.size(22.dp))
-            else SectionGlyph(s.icon, s.isOptions)
-        }
-        Spacer(Modifier.width(12.dp))
+        SectionLead(s.icon, s.isOptions, decided = st.decided)
+        Spacer(Modifier.width(16.dp))
         ContentTitle(
             s.title, Modifier.weight(1f), supporting = isolatedParts(line),
-            titleLines = 2, supportingLines = 2,
+            titleLines = 1, supportingLines = 1,
             supportingColor = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp).size(20.dp))
     }
 }
 
@@ -350,24 +347,28 @@ internal fun BudgetCard(b: BudgetInfo) {
 internal fun ItemRow(e: Entry, onClick: () -> Unit) {
     val sub = e.url?.let { ProjectsCore.host(ProjectsCore.safeUrl(it).ifEmpty { it }) } ?: ProjectsCore.preview(e.summary ?: e.body, 90)
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().heightIn(min = 72.dp).clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                .background(io.github.ronganam.dana.ui.theme.hues.tint(MaterialTheme.colorScheme.primary)),
+            contentAlignment = Alignment.Center
+        ) {
             Icon(
                 when {
                     e.url != null -> Icons.Outlined.Link
                     e.kind == "record" -> Icons.Outlined.TableRows
                     else -> Icons.AutoMirrored.Outlined.Notes
                 },
-                contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp)
+                contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp)
             )
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(16.dp))
         ContentTitle(
             e.title.ifBlank { "Untitled" }, Modifier.weight(1f),
-            supporting = sub.ifBlank { null }, titleLines = 2,
+            supporting = sub.ifBlank { null }, titleLines = 1, supportingLines = 1,
             supportingColor = MaterialTheme.colorScheme.onSurfaceVariant
         )
         if (e.files.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 8.dp)) {

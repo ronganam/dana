@@ -223,23 +223,14 @@ fun HeadNum(text: String, per: String? = null) {
     }
 }
 
-/** A choice of a few options (Everyday / Everything, 3 / 6 / 12 months): an M3 segmented button row. */
+/** A choice of a few options (Everyday / Everything, 3 / 6 / 12 months): the app's connected button group. */
 @Composable
 fun <T> DashSwitch(options: List<Pair<T, String>>, selected: T, onPick: (T) -> Unit) {
-    SingleChoiceSegmentedButtonRow {
-        options.forEachIndexed { i, (v, label) ->
-            SegmentedButton(
-                selected = v == selected,
-                onClick = { onPick(v) },
-                shape = SegmentedButtonDefaults.itemShape(i, options.size),
-                icon = {},
-                colors = SegmentedButtonDefaults.colors(
-                    activeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    inactiveContainerColor = Color.Transparent
-                )
-            ) { Text(label, maxLines = 1, style = MaterialTheme.typography.labelLarge) }
-        }
-    }
+    io.github.ronganam.dana.ui.components.circuit.SegmentedTabs(
+        segments = options.map { io.github.ronganam.dana.ui.components.circuit.Segment(it.second) },
+        selected = options.indexOfFirst { it.first == selected },
+        onPick = { onPick(options[it].first) }
+    )
 }
 
 /** A line of muted text under a chart or in a group. */
@@ -387,33 +378,33 @@ private fun FactRow(t: TileData) {
 
 // ------------------------------------------------------------------ skeletons
 
-/** A block standing in for what loads: one shimmer sweep across it, then still (no endless pulse). */
+/*
+ * While a section loads (docs/design.md: loading is a thin progress line, never a
+ * shimmer wall): rows show one thin line, a chart keeps its height with the line
+ * at its top, so the page doesn't jump when the data comes.
+ */
+
+/** Room kept for a line that loads (the header's number): nothing drawn. */
 @Composable
-fun Skel(height: Dp, modifier: Modifier = Modifier, width: Float = 1f) {
-    Box(
-        modifier
-            .fillMaxWidth(width)
-            .height(height)
-            .clip(RoundedCornerShape(6.dp))
-            .skeleton()
+fun Skel(height: Dp, modifier: Modifier = Modifier, @Suppress("UNUSED_PARAMETER") width: Float = 1f) {
+    Spacer(modifier.height(height))
+}
+
+@Composable
+fun SkelRows(@Suppress("UNUSED_PARAMETER") n: Int) {
+    androidx.compose.material3.LinearProgressIndicator(
+        Modifier.fillMaxWidth().padding(vertical = 16.dp).clip(RoundedCornerShape(2.dp)),
+        trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
     )
 }
 
 @Composable
-fun SkelRows(n: Int) {
-    Column(Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        repeat(n) { i -> Skel(16.dp, width = if (i % 2 == 0) 0.9f else 0.7f) }
-    }
+fun SkelChart(height: Dp = 180.dp) {
+    Box(Modifier.fillMaxWidth().height(height).padding(top = 12.dp)) { SkelRows(1) }
 }
 
 @Composable
-fun SkelChart(height: Dp = 180.dp) = Skel(height, Modifier.padding(top = 12.dp))
-
-@Composable
-fun SkelTiles(fourAcross: Boolean) {
-    Column(Modifier.padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        repeat(if (fourAcross) 2 else 4) { Skel(64.dp) }
-    }
+fun SkelTiles(@Suppress("UNUSED_PARAMETER") fourAcross: Boolean) {
 }
 
 // ------------------------------------------------------------------ colours

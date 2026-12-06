@@ -1,5 +1,17 @@
 package io.github.ronganam.dana.ui.shell.destinations
 
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.automirrored.outlined.TrendingUp
+import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.DonutLarge
+import androidx.compose.material.icons.outlined.Restaurant
+import androidx.compose.material.icons.outlined.Savings
+import androidx.compose.material.icons.outlined.SwapVert
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -125,32 +137,40 @@ private fun MoneyCover(money: MoneyController) {
 private fun MoneySide(money: MoneyController) {
     val view by money.view.collectAsState()
     val sources by money.sources.collectAsState()
-    val accent = MaterialTheme.colorScheme.primary
+    val c = io.github.ronganam.dana.ui.theme.circuitColors
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
         MoneyHeader(money, monthInHeader = false)
         MoneyBanners(money, Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).selectableGroup(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            money.availableViews(sources).forEach { v ->
-                val on = v == view
-                Text(
-                    v.label,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium),
-                    color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .then(
-                            if (on) Modifier.background(accent.copy(alpha = 0.14f)).drawBehind {
-                                drawLine(accent, Offset(1.5.dp.toPx(), 0f), Offset(1.5.dp.toPx(), size.height), 3.dp.toPx())
-                            } else Modifier
+        Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp)) {
+            io.github.ronganam.dana.ui.screens.now.NowSectionHeader("Views")
+            Spacer(Modifier.height(4.dp))
+            io.github.ronganam.dana.ui.components.circuit.GroupedSection(Modifier.selectableGroup()) {
+                money.availableViews(sources).forEach { v ->
+                    item(key = v) {
+                        io.github.ronganam.dana.ui.screens.now.NowRowLayout(
+                            title = v.label,
+                            leading = { io.github.ronganam.dana.ui.screens.now.IconCircle(v.icon(), c.accent) },
+                            selected = v == view,
+                            modifier = Modifier.semantics { selected = v == view; role = Role.Tab },
+                            onClick = { money.select(v) }
                         )
-                        .selectable(selected = on, role = Role.Tab) { money.select(v) }
-                        .heightIn(min = 48.dp)
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                )
+                    }
+                }
             }
         }
     }
+}
+
+/** A view's icon in the side pane's rows. */
+private fun MoneyView.icon(): androidx.compose.ui.graphics.vector.ImageVector = when (this) {
+    MoneyView.OVERVIEW -> Icons.Outlined.Dashboard
+    MoneyView.SPENDING -> Icons.Outlined.DonutLarge
+    MoneyView.CASHFLOW -> Icons.Outlined.SwapVert
+    MoneyView.SAVE -> Icons.Outlined.Savings
+    MoneyView.INVESTMENTS -> Icons.AutoMirrored.Outlined.TrendingUp
+    MoneyView.MEALS -> Icons.Outlined.Restaurant
+    MoneyView.TRANSACTIONS -> Icons.AutoMirrored.Outlined.ReceiptLong
+    MoneyView.ACCOUNTS -> Icons.Outlined.AccountBalance
 }
 
 /**
@@ -201,28 +221,15 @@ private fun MonthSwitcher(month: String, onShift: (Int) -> Unit, modifier: Modif
     }
 }
 
-/** The views as an M3 scrollable tab row in sentence case (the cover). */
-@OptIn(ExperimentalMaterial3Api::class)
+/** The views as a connected button group (the cover), like the Inbox's views. */
 @Composable
 private fun ViewTabs(views: List<MoneyView>, current: MoneyView, onPick: (MoneyView) -> Unit) {
-    val index = views.indexOf(current).coerceAtLeast(0)
-    PrimaryScrollableTabRow(
-        selectedTabIndex = index,
-        edgePadding = 8.dp,
-        containerColor = MaterialTheme.colorScheme.background,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        divider = { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) }
-    ) {
-        views.forEachIndexed { i, v ->
-            Tab(
-                selected = i == index,
-                onClick = { onPick(v) },
-                text = { Text(v.label, style = MaterialTheme.typography.titleSmall, maxLines = 1) },
-                selectedContentColor = MaterialTheme.colorScheme.onSurface,
-                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
+    io.github.ronganam.dana.ui.components.circuit.SegmentedTabs(
+        segments = views.map { io.github.ronganam.dana.ui.components.circuit.Segment(it.label) },
+        selected = views.indexOf(current).coerceAtLeast(0),
+        onPick = { onPick(views[it]) },
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+    )
 }
 
 /** Unfolded stage: the view, and the open item beside it (≥ 760dp) or over it. */
@@ -253,11 +260,9 @@ private fun ViewContent(money: MoneyController, view: MoneyView, wide: Boolean) 
     val error by money.loadError.collectAsState()
     val e = error
     if (e != null && view != MoneyView.ACCOUNTS) {
-        Column(Modifier.padding(horizontal = 20.dp, vertical = 24.dp)) {
-            Text("Money couldn't load.", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.error)
-            Text(e, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
-            androidx.compose.material3.TextButton(onClick = { money.refresh() }, modifier = Modifier.padding(top = 8.dp)) { Text("Try again") }
-        }
+        io.github.ronganam.dana.ui.screens.common.EmptyNote(
+            "Money couldn't load.", supporting = e, error = true, actionLabel = "Try again", onAction = { money.refresh() }
+        )
     } else when (view) {
         MoneyView.OVERVIEW -> MoneyOverview(money, wide)
         MoneyView.SPENDING -> MoneySpending(money, wide)

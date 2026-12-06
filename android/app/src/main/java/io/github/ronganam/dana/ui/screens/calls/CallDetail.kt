@@ -70,10 +70,14 @@ internal fun CallDetailPane(
             Column(Modifier.fillMaxWidth()) {
                 Row(verticalAlignment = Alignment.Top) {
                     Column(Modifier.weight(1f).padding(top = 4.dp)) {
-                        RtlSupportingText(
+                        // The call's title keeps the page's left edge (docs/design.md §4).
+                        Text(
                             text = call.displayTitle(),
                             color = MaterialTheme.colorScheme.onSurface,
-                            style = MaterialTheme.typography.headlineSmall
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                textDirection = androidx.compose.ui.text.style.TextDirection.Content,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Left
+                            )
                         )
                         Text(
                             buildString {

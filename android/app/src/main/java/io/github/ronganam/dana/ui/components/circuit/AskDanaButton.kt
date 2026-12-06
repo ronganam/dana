@@ -105,7 +105,7 @@ fun PlaceHeader(title: String, modifier: Modifier = Modifier, supporting: String
         Row(Modifier.fillMaxWidth().heightIn(min = HeaderSlot.row).askSlotInset(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 title,
-                style = io.github.ronganam.dana.ui.theme.PlaceTitle.copy(textDirection = TextDirection.Content),
+                style = io.github.ronganam.dana.ui.theme.PlaceTitle.copy(textDirection = TextDirection.Content, textAlign = androidx.compose.ui.text.style.TextAlign.Left),
                 color = c.ink,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -116,7 +116,7 @@ fun PlaceHeader(title: String, modifier: Modifier = Modifier, supporting: String
         }
         if (supporting != null) Text(
             supporting,
-            style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
+            style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content, textAlign = androidx.compose.ui.text.style.TextAlign.Left),
             color = c.inkSoft
         )
     }
