@@ -39,11 +39,13 @@
   // The page's views, in the header's order; the first is the default (no path in the hash).
   // Investments shows only for a user with an investment account, Meal card only with a meal card
   // (visibleTabs). Plan, Save, Investments and Meal card are not tied to a month: the header's month
-  // switcher hides on them (usesMonth). "spending" is labelled "Where it went"; an old view name still
-  // opens its successor (TAB_ALIASES: the Cash flow view became Plan; links from the server name it).
+  // switcher keeps its place but is hidden on them (usesMonth). The names are the phone's: "spending" is
+  // labelled Spending, "plan" Cash flow (its hash path is "cashflow": TAB_PATHS); an old view name still opens its
+  // successor (TAB_ALIASES: #money/plan, and links from the server that name "cashflow").
   const TABS = ["overview", "spending", "plan", "save", "investments", "meals", "transactions"];
-  const TAB_LABELS = { overview: "Overview", spending: "Where it went", plan: "Plan", save: "Save", investments: "Investments", meals: "Meal card", transactions: "Transactions" };
+  const TAB_LABELS = { overview: "Overview", spending: "Spending", plan: "Cash flow", save: "Save", investments: "Investments", meals: "Meal card", transactions: "Transactions" };
   const TAB_ALIASES = { cashflow: "plan" };
+  const TAB_PATHS = { plan: "cashflow" };
   const MONTHLESS_TABS = ["plan", "save", "investments", "meals"];
   // Tabs shown only when the user has that kind of account (visibleTabs' `has`).
   const OPTIONAL_TABS = ["investments", "meals"];
@@ -760,6 +762,21 @@
     };
   }
 
+  /** Save's headline in place of tiles: {amount: "₪768–₪888" | "", words, sub}: what the open ideas could save
+   *  a year (or that there is none), then what is saved so far and where the numbers come from. */
+  function saveHeadline(sv, today) {
+    const t = saveTiles(sv, today);
+    const n = ((sv && sv.totals) || {}).count || 0;
+    const saved = ((sv && sv.totals) || {}).saved || 0;
+    const savedText = saved ? `Saved so far ${whole(saved)}${t.saved.sub ? ` (${t.saved.sub})` : ""}.` : "";
+    const sub = [savedText, `${t.source.charAt(0).toUpperCase()}${t.source.slice(1)}.`].filter(Boolean).join(" ");
+    if (!n) {
+      const now = ((sv && sv.items) || []).filter((it) => saveSection(it, today) === "now").length;
+      return { amount: "", words: now ? `${plural(now, "thing")} to look at` : "Nothing to save on right now", sub };
+    }
+    return { amount: t.could.text, words: `a year you could save, from ${plural(n, "idea")}`, sub };
+  }
+
   /** The collapsed card's money chip: {kind: "save", text: "+₪476/yr"} (a range "+₪768–₪888/yr"), or
    *  without a saving {kind: "stake", text: "₪3,520/yr at stake"} (a spree: "₪615 spent"); null without either. */
   function savingChip(item) {
@@ -1124,7 +1141,7 @@
     const query = qs([["month", state.month && state.month !== currentMonth ? state.month : ""],
                       ["view", state.view === "sources" ? "accounts" : ""], ["q", c.q], ["category", c.category],
                       ["account", c.account], ["min", c.min], ["max", c.max], ["all", c.all ? "1" : ""]]);
-    const tab = TABS.includes(state.tab) && state.tab !== TABS[0] ? "/" + state.tab : "";
+    const tab = TABS.includes(state.tab) && state.tab !== TABS[0] ? "/" + (TAB_PATHS[state.tab] || state.tab) : "";
     return "#money" + tab + (query ? "?" + query : "");
   }
   function stateFromHash(hash) {
@@ -1389,6 +1406,20 @@
     if (t.kind === "fixed") return { type: "fixed", text: "Fixed", title: "A regular charge: counted in fixed costs" };
     return null;
   }
+  /** A Transactions row's one supporting line, in words: [category (or what it counts as, or "Uncategorized"),
+   *  what matters about it (waiting for the card company, pending, not charged, payment 2/12, the foreign amount,
+   *  refund, one-off, yearly; a fixed charge says nothing: it is the usual), the account, the time].
+   *  {parts: [string], sort: true when it needs a category}. */
+  function rowLine(t, ctx = {}) {
+    const flow = flowChip(t);
+    const sort = !flow && !t.category;
+    const first = flow || (t.category ? t.category_label || t.category : "Uncategorized");
+    const kb = kindBadge(t);
+    const words = badges(t, ctx.company).map((b) => (b.type === "installment" ? `payment ${b.text}` : b.text))
+      .concat(kb && kb.type !== "fixed" ? [kb.text] : []);
+    const parts = [first, ...words, ctx.account || "", ctx.time || ""].filter(Boolean);
+    return { parts, sort };
+  }
   const flowLabel = (flow) => FLOW_LABELS[flow] || "";
   /** The "Counts as" choices for a row: [{flow, label}] (capitalised), by the sign of its amount, its own flow kept. */
   function flowChoices(t) {
@@ -1425,6 +1456,65 @@
       : { tone: "good", text: "On track" };
     return { value: p.left, tone: p.left < 0 ? "neg" : "", sub, status, late: p.late ? "Salary is late" : "",
              cycle: p.cycle ? `${shortDate(p.cycle.start, today)} – ${shortDate(p.cycle.end, today)}` : "" };
+  }
+  /** The Overview's one headline and its supporting sentence: {amount (hundredths, shown large), words
+   *  (after the amount), sub, tone: good | warn | bad | ""}.
+   *  The month in progress with a payday: "₪6,441 left until payday" · "About ₪293 a day until 10 Dec. On track.";
+   *  in progress with a forecast: "₪12,346 in the bank" · the lowest point of the next weeks;
+   *  otherwise the month's net: "₪10,223 kept in November" / "₪1,200 more out than in" · earned and spent. */
+  function headline(ov, today) {
+    const o = ov || {};
+    const inProgress = Boolean(o.period && o.period.in_progress);
+    const p = inProgress ? o.payday : null;
+    if (p) {
+      const day = shortDate(p.payday, today);
+      const status = p.status === "over" ? "You're over your usual pace." : p.status === "tight"
+        ? `Tight: your usual pace needs ${whole((p.usual && p.usual.ahead) || 0)}.` : "On track.";
+      const late = p.late ? " Salary is late." : "";
+      if (p.left < 0) return { amount: -p.left, words: "over before payday", sub: `Payday is ${day}.${late}`, tone: "bad" };
+      const pace = p.per_day > 0 ? `About ${whole(p.per_day)} a day until ${day}.` : `Payday ${day}, ${plural(p.days_left || 0, "day")} to go.`;
+      return { amount: p.left, words: "left until payday", sub: `${pace} ${status}${late}`,
+               tone: p.status === "over" ? "bad" : p.status === "tight" || p.late ? "warn" : "good" };
+    }
+    const fc = inProgress ? o.forecast : null;
+    if (fc && fc.balance != null) {
+      const sl = fc.soon_low;
+      const days = (sl && sl.days) || 45;
+      const sub = sl && sl.balance < fc.balance
+        ? `Lowest in the next ${days} days: ${whole(sl.balance)} on ${shortDate(sl.date, today)}.`
+        : sl ? `Stays above ${whole(sl.balance)} for the next ${days} days.` : "";
+      return { amount: fc.balance, words: "in the bank", sub, tone: sl && sl.balance < 0 ? "bad" : "" };
+    }
+    const income = o.income_month || 0, net = o.net || 0;
+    const when = o.period && o.period.label ? (inProgress ? "so far this month" : `in ${String(o.period.label).replace(/ \d{4}$/, "")}`) : "";
+    const sub = income > 0 ? `Earned ${whole(income)}, spent ${whole(income - net)}.` : inProgress ? "No income yet this month." : "No income that month.";
+    if (net < 0) return { amount: -net, words: `more out than in${when ? " " + when : ""}`, sub, tone: "bad" };
+    return { amount: net, words: `kept${when ? " " + when : ""}`, sub, tone: "" };
+  }
+  /** Where it went as one bar list: the month's groups by what they spent, largest first, at most `n`
+   *  (the rest folded into "Everything else", key ""): [{key, label, amount, share (of the total, 0–100),
+   *  width (of the largest, 2–100)}]. One-offs are left out (trends leaves them out). */
+  function categoryBars(trends, n = 6) {
+    const groups = ((trends && trends.groups) || []).filter((g) => (g.total || 0) > 0)
+      .map((g) => ({ key: g.key, label: g.label, amount: g.total })).sort((a, b) => b.amount - a.amount);
+    const total = groups.reduce((a, g) => a + g.amount, 0);
+    let rows = groups;
+    if (groups.length > n) {
+      const rest = groups.slice(n - 1).reduce((a, g) => a + g.amount, 0);
+      rows = [...groups.slice(0, n - 1), { key: "", label: "Everything else", amount: rest }];
+    }
+    const max = rows.reduce((a, g) => Math.max(a, g.amount), 0);
+    return rows.map((g) => ({ ...g, share: total ? Math.round((g.amount / total) * 100) : 0,
+                              width: max ? Math.max(2, Math.round((g.amount / max) * 1000) / 10) : 0 }));
+  }
+  /** An insight's one action, in words, from its link: "See it" (a transaction), "See spending" (a category),
+   *  "Open Cash flow" (a view); "" without a link. */
+  function insightAction(link) {
+    if (!link || !link.view) return "";
+    if (link.id) return "See it";
+    if (link.category) return "See spending";
+    const tab = tabOf(link.view);
+    return !tab ? "" : tab === "transactions" ? "See them" : `Open ${TAB_LABELS[tab]}`;
   }
   /** What "Left until payday" is made of: {lines: [{key, label, amount (signed: money in +, out −), items?}],
    *  left, oneOff (one-offs this cycle: reported, not counted), more (due items the list leaves out), cycle,
@@ -1731,16 +1821,16 @@
     niceMax, niceTicks, paceGeometry, paceIndexAt, paceAt, seriesOf, monthsGeometry, barPath, trendsAsMonths, sparkBars,
     cashflowGeometry, dayNum, balanceGeometry, pointIndexAt, monthLabels,
     visibleTabs, usesMonth, kindIcon, kindWord, cycleLabel, mealTiles, mealCycleBars, pctText, quantityText, unitPrice, portfolioTiles, valueGeometry, valueChangeText, allocationSlices, tradeText,
-    saveSection, saveSections, saveTiles, savingChip, effortText, basisChip, statusLine, statusActions, saveToast, targetAgorot,
+    saveSection, saveSections, saveTiles, saveHeadline, savingChip, effortText, basisChip, statusLine, statusActions, saveToast, targetAgorot,
     savingLink, seriesSpark, marketView, checkReply, offerRows, outcomeText, targetProgress, subitemText, hostOf, localDay,
     groupByDay, mergeTxns, needsCategory, amountTone, badges, flowChip, categorySourceLabel, statusExplain, isIncome,
     cleanFilters, hasFilters, filtersToQuery, stateToHash, stateFromHash, filterChips, categoryLabel, groupOf, pickerGroups,
     sourceStatus, busy, headerStatus, cadenceLabel, perText, cadenceAmount,
     planText, priceChangeText,
     isolateHebrew, netTile, everydayTile, balanceTile, fixedTile, vsTypical, cardBillParts, upcoming, cashflowTotalsText, forecastNote,
-    tabOf, paydayTile, paydayBreakdown, flowPeriods, flowQuery, flowShare, flowSummary, spreadLabels, flowGeometry, flowGroups,
+    tabOf, TAB_PATHS, headline, categoryBars, insightAction, paydayTile, paydayBreakdown, flowPeriods, flowQuery, flowShare, flowSummary, spreadLabels, flowGeometry, flowGroups,
     billText, billsHeader, wholeAgorot, affordQuery, affordText, affordError,
-    kindBadge, flowLabel, flowChoices, markState, kindText, markText, flowText,
+    kindBadge, rowLine, flowLabel, flowChoices, markState, kindText, markText, flowText,
     IMPORT_ROLES, importSummary, importResultText, setMapping, mappingProblem,
     undoText, errorText,
     trackedSeries, trackedParts, CHARGE_CHOICES, flagText, evidenceText,
