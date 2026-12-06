@@ -122,7 +122,7 @@
       return;
     }
     if (R.state === "generating") {
-      $r.root.innerHTML = `<div class="rv-solo"><p class="rv-kicker">Weekly review</p><h1 class="rv-sentence">Looking at your week…</h1>
+      $r.root.innerHTML = `<div class="rv-solo"><h1 class="rv-sentence">Looking at your week…</h1>
           <p class="rv-done-line" role="status">Dana is reading your reminders, suggestions and people. This takes a few seconds.</p><div class="mb-skel-card dn-shimmer"></div></div>`;
       return;
     }
@@ -132,7 +132,7 @@
       return;
     }
     if (!rv) {
-      $r.root.innerHTML = `<div class="rv-solo"><p class="rv-kicker">Weekly review</p><h1 class="rv-sentence" tabindex="-1">No review yet.</h1>
+      $r.root.innerHTML = `<div class="rv-solo"><h1 class="rv-sentence" tabindex="-1">No review yet.</h1>
           <p class="rv-done-line">Dana makes one every Saturday evening: what you finished, what's stuck, and a change to propose for each.</p>
           <div class="rv-done-acts"><button type="button" class="btn-primary" data-generate>Make one now</button></div></div>`;
       return;
@@ -159,7 +159,7 @@
         </div>`;
     } else {
       $r.root.innerHTML = `<div class="rv-stack">${weekHtml(rv)}${groups.map((g, i) => sectionHtml(g, i)).join("")}</div>`;
-      $r.dock.innerHTML = `<div class="rv-dock-inner"><span class="rv-dock-count" aria-live="polite">${n ? `${n} ${n === 1 ? "change" : "changes"} chosen` : "Nothing chosen"}</span>${applyHtml(n, "dock")}</div>`;
+      $r.dock.innerHTML = `<div class="rv-dock-inner">${applyHtml(n, "dock")}</div>`;
       $r.panel.classList.add("rv-has-dock");
     }
     K.icons();

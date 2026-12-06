@@ -167,7 +167,7 @@
       out.push({ key: "inbox", icon: "inbox", tone: "warm",
                  title: `${cap(inWords(Number(inbox.needs_you)))} ${Number(inbox.needs_you) === 1 ? "notification needs" : "notifications need"} you`,
                  sub: pts[0] ? String(pts[0]) : (Number(inbox.active) > 0 ? `${plural(Number(inbox.active), "conversation")} going on in your Inbox` : "In your Inbox"),
-                 act: { label: "Open Inbox", page: "inbox", opens: "notification" } });
+                 act: { label: "Open Inbox", short: "Open", page: "inbox", opens: "notification" } });
     }
     const loops = d.loops || {};
     const mine = Number(loops.waiting_on_me) || 0, theirs = Number(loops.waiting_on_them) || 0;
@@ -178,7 +178,7 @@
       const sub = top ? (top.who ? `${top.title} · ${top.who}` : String(top.title))
         : (mine && theirs ? `You're waiting on ${plural(theirs, "reply", "replies")}` : "Open loops");
       out.push({ key: "loops", icon: "messages-square", tone: mine ? "warm" : "accent", title, sub,
-                 act: { label: "Open loops", opens: "loops", id: null } });
+                 act: { label: "Open loops", short: "Open", opens: "loops", id: null } });
     }
     const tasks = d.tasks || {};
     const due = Array.isArray(tasks.due) ? tasks.due.filter((t) => t && t.title) : [];
@@ -419,6 +419,30 @@
     return { on: items.filter(isOn).length, total: items.length, done: Boolean(seen && seen.has(section.key)) };
   }
 
+  /** What an applied change did, in the past tense: "Rescheduled to Mon 14 Dec", "Moved to Home", "Marked done",
+   *  from the action, the server's result line (its date or group) and the item's proposal. */
+  function doneLabel(action, it, result) {
+    const r = String(result || "");
+    const dm = /(\d{4}-\d{2}-\d{2})/.exec(r);
+    const when = shortDate(dm ? dm[1] : (it && it.due_date));
+    switch (action) {
+      case "complete": return "Marked done";
+      case "delete": return "Deleted";
+      case "reschedule": return when ? `Rescheduled to ${when}` : "Rescheduled";
+      case "snooze": return when ? `Snoozed until ${when}` : "Snoozed";
+      case "reach_out": return when ? `Reminder to reach out ${when}` : "Reminder to reach out added";
+      case "move_group": {
+        const g = /moved to (.+)$/i.exec(r);
+        return `Moved to ${g ? g[1] : (it && it.group) || "another group"}`;
+      }
+      case "accept": return "Accepted";
+      case "dismiss": return "Dismissed";
+      case "to_project": return "Made a project note";
+      case "remind_at_moment": return /^reminder/i.test(r) ? cap(r) : "Reminder at a natural moment";
+      default: return r && !/^[0-9a-f-]{20,}$/i.test(r) ? cap(r) : actionLabel(action);
+    }
+  }
+
   /** After Apply (or Skip): the finished view. {title, line, made: [{title, text}], failed: [{title, text}]}. */
   function resultView(rv) {
     const r = rv || {};
@@ -430,7 +454,7 @@
     const rows = (res.items || []).map((x) => {
       const it = byRef.get(String(x.ref)) || {};
       return { title: String(it.title || x.title || x.ref || ""), ok: Boolean(x.ok),
-               text: x.ok ? String(x.result || changeLabel({ ...it, action: x.action })) : `Couldn't: ${x.error || "it failed"}` };
+               text: x.ok ? doneLabel(x.action, it, x.result) : `Couldn't: ${x.error || "it failed"}` };
     });
     const n = Number(res.applied) || 0, f = Number(res.failed) || 0;
     return {
@@ -456,6 +480,6 @@
     longDate, shortDate, isoDay, addDays, inWords, route, hashOf,
     weatherLine, greeting, timeline, needs, people, suggestions, extraSections, madeAt, briefingView,
     LABELS, DATED, actionLabel, actionIcon, changeLabel, whyLine, sectionsOf, withEdits, isOn, changeCount, applyBody,
-    pickAction, weekSentence, nextWeekLine, weekTitle, sectionState, resultView, rtl, personHue, initials,
+    pickAction, weekSentence, nextWeekLine, weekTitle, sectionState, resultView, doneLabel, rtl, personHue, initials,
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);
