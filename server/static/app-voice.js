@@ -1,97 +1,31 @@
 /* The web app — voice (static/app.js says how the app's scripts fit together).
  *
- * The orb (the canvas sphere on the Chat screen), voice messages recorded from the microphone and sent
- * as a run, and the realtime call mode over a WebSocket.
+ * The composer's mic (the one filled action while the field is empty: docs/design.md, "Ask bar"), voice
+ * messages recorded from the microphone and sent as a run, and the realtime call mode over a WebSocket.
  */
 
 // ══════════════════════════════════════════════════════════════════════
-// 2. SIRI GLOW SPHERE VISUALIZER (Canvas animation)
+// THE MIC: idle a mic; listening (a voice message or a call) a stop square and a ring that breathes only then
 // ══════════════════════════════════════════════════════════════════════
 
-const sphereCanvas = document.getElementById("siri-sphere-canvas");
 const sphereBtn = document.getElementById("btn-chat-voice");
-let sphereCtx = sphereCanvas ? sphereCanvas.getContext("2d") : null;
-let sphereAnimId = null;
-let spherePhase = 0;
 
-// The orb's colours come from the theme's tokens (styles.css: --accent-rgb, --amber-rgb, --ink-rgb).
-function sphereHue(name) {
-    return getComputedStyle(document.documentElement).getPropertyValue(`--${name}-rgb`).trim() || "255 106 61";
-}
-
-// Idle: one still frame. Listening (a voice message or a call): it breathes until listening stops; nothing
-// animates otherwise (life-spec: no infinite animation outside an active state).
-function renderSiriSphere() {
-    sphereAnimId = null;
-    if (!sphereCtx || !sphereCanvas) return;
-    const w = sphereCanvas.width;
-    const h = sphereCanvas.height;
-    const cx = w / 2;
-    const cy = h / 2;
-    sphereCtx.clearRect(0, 0, w, h);
-
-    const listening = isRecording || isCallActive;
-    const ember = sphereHue("accent");
-
-    if (!listening) {
-        const radius = w * 0.34;
-        const grad = sphereCtx.createRadialGradient(cx, cy - radius * 0.25, 0, cx, cy, radius);
-        grad.addColorStop(0, `rgb(${ember} / 0.95)`);
-        grad.addColorStop(0.65, `rgb(${ember} / 0.55)`);
-        grad.addColorStop(1, `rgb(${ember} / 0)`);
-        sphereCtx.fillStyle = grad;
-        sphereCtx.beginPath();
-        sphereCtx.arc(cx, cy, radius, 0, Math.PI * 2);
-        sphereCtx.fill();
-        return;
-    }
-
-    spherePhase += 0.08;
-    const amber = sphereHue("amber");
-    const ink = sphereHue("ink");
-    const breathe = 1 + 0.12 * Math.sin(spherePhase * 2);
-    const baseRadius = (w * 0.32) * breathe;
-
-    const ox = cx + Math.sin(spherePhase) * 3;
-    const oy = cy + Math.sin(spherePhase + 1) * 2;
-    const g1 = sphereCtx.createRadialGradient(ox, oy, 0, ox, oy, baseRadius * 1.25);
-    g1.addColorStop(0, `rgb(${amber} / 0.85)`);
-    g1.addColorStop(1, `rgb(${amber} / 0)`);
-    sphereCtx.fillStyle = g1;
-    sphereCtx.beginPath();
-    sphereCtx.arc(ox, oy, baseRadius * 1.25, 0, Math.PI * 2);
-    sphereCtx.fill();
-
-    const g2 = sphereCtx.createRadialGradient(cx, cy, 0, cx, cy, baseRadius);
-    g2.addColorStop(0, `rgb(${ember} / 0.95)`);
-    g2.addColorStop(1, `rgb(${ember} / 0)`);
-    sphereCtx.fillStyle = g2;
-    sphereCtx.beginPath();
-    sphereCtx.arc(cx, cy, baseRadius, 0, Math.PI * 2);
-    sphereCtx.fill();
-
-    const gCore = sphereCtx.createRadialGradient(cx, cy, 0, cx, cy, baseRadius * 0.45);
-    gCore.addColorStop(0, `rgb(${ink} / 0.9)`);
-    gCore.addColorStop(1, `rgb(${ink} / 0)`);
-    sphereCtx.fillStyle = gCore;
-    sphereCtx.beginPath();
-    sphereCtx.arc(cx, cy, baseRadius * 0.45, 0, Math.PI * 2);
-    sphereCtx.fill();
-
-    sphereAnimId = requestAnimationFrame(renderSiriSphere);
-}
-
-/** Redraws the orb for the current state: starts the breathing when listening begins, and the still
- *  frame after it ends (also after a theme change). */
+/** The mic for the current state: listening shows Stop and its ring; nothing animates otherwise. */
 function wakeSphere() {
     const listening = isRecording || isCallActive;
-    sphereBtn?.classList.toggle("listening", listening);
-    if (!sphereAnimId) renderSiriSphere();
+    if (!sphereBtn) return;
+    sphereBtn.classList.toggle("listening", listening);
+    const label = isCallActive ? "End the call" : isRecording ? "Stop and send" : "Talk to Dana";
+    sphereBtn.title = label;
+    sphereBtn.setAttribute("aria-label", label);
+    sphereBtn.setAttribute("aria-pressed", String(listening));
+    sphereBtn.innerHTML = `<i data-lucide="${listening ? "square" : "mic"}"></i>`;
+    if (typeof refreshIcons === "function") refreshIcons();
+    if (typeof updateComposer === "function") updateComposer();
 }
-renderSiriSphere();
-window.matchMedia?.("(prefers-color-scheme: light)").addEventListener?.("change", wakeSphere);
+wakeSphere();
 
-// Voice Recording via Microphone (Siri Orb click)
+// The mic: a voice message (or, in a call, hang up)
 sphereBtn?.addEventListener("click", () => {
     if (isCallActive) {
         endRealtimeCall();
@@ -109,7 +43,7 @@ async function startVoiceRecording() {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         isRecording = true; wakeSphere();
         chatInputWrapper?.classList.add("listening");
-        chatTextInput.placeholder = "Listening...";
+        chatTextInput.placeholder = "Listening…";
         recordedAudioChunks = [];
 
         mediaRecorder = new MediaRecorder(stream);
@@ -124,10 +58,10 @@ async function startVoiceRecording() {
         mediaRecorder.start();
     } catch (e) {
         console.error("Mic access error:", e);
-        alert("Could not access microphone: " + e.message);
+        showAppToast("Couldn't use the microphone. Allow it in the browser and try again.");
         isRecording = false; wakeSphere();
         chatInputWrapper?.classList.remove("listening");
-        chatTextInput.placeholder = "Ask me anything...";
+        chatTextInput.placeholder = "Message Dana";
     }
 }
 
@@ -137,7 +71,7 @@ function stopVoiceRecording() {
     }
     isRecording = false; wakeSphere();
     chatInputWrapper?.classList.remove("listening");
-    chatTextInput.placeholder = "Ask me anything...";
+    chatTextInput.placeholder = "Message Dana";
 }
 
 async function sendVoiceBlob(blob) {

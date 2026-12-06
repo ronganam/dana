@@ -40,7 +40,7 @@
     return m ? { y: +m[1], mo: +m[2], d: +m[3], h: +m[4], mi: +m[5] } : null;
   }
 
-  /** "SUNDAY · 22 NOVEMBER" for the payload's `now`; "" when it does not read. */
+  /** "Sunday, 22 November" for the payload's `now`; "" when it does not read. */
   function dateLine(iso) {
     const p = parts(iso);
     if (!p) return "";
@@ -122,23 +122,153 @@
     return { show: true, calendarNote, cells };
   }
 
-  const DAY_FIRST_HOUR = 6;    // the track's hours: the waking day the server plans (server/docs/now.md, Day slots)
-  const DAY_LAST_HOUR = 23;
+  /** The place title: a greeting from the user's clock ("Good evening"; "Still up" in the small hours). */
+  function greeting(iso) {
+    const p = parts(iso);
+    const h = p ? p.h : 12;
+    if (h < 5) return "Still up";
+    if (h < 12) return "Good morning";
+    if (h < 18) return "Good afternoon";
+    return "Good evening";
+  }
 
-  /** The day track under the lede: a 4 px segment per hour of the waking day (06–23), {hours, mark, now}.
-   *  An hour that has begun on the user's clock is `past`; a later one is `busy` when its slot holds something.
-   *  `mark` is where the now-mark stands (the number of past hours; −1 when the time does not read), `now` the
-   *  time as "HH:MM". */
-  function dayTrack(day, minutes) {
-    const slots = (day && Array.isArray(day.slots)) ? day.slots : [];
-    const busy = new Set(slots.filter(s => s && isHour(s) && Array.isArray(s.items) && s.items.length).map(s => Number(s.key)));
+  /** The header: {title, date, lede}. The lede is the server's line ("Noa at 19:30, rain after nine."), shown
+   *  as one plain sentence under the date; "" when it wrote none. */
+  function header(payload) {
+    const d = payload || {};
+    return { title: greeting(d.now), date: dateLine(d.now), lede: typeof d.lede === "string" ? d.lede.trim() : "" };
+  }
+
+  /** The calm sentence when nothing needs the user (no needs-you card on screen): one plain line, else "". */
+  function calmLine(payload, shownItems) {
+    const items = shownItems || (payload && payload.items) || [];
+    return items.length ? "" : "Nothing needs you right now.";
+  }
+
+  /** An approval answered in place: {view, yes, no} (the indexes of its approve / deny actions in `secondary`),
+   *  or null (a pick, or a card without its words: the row's pill opens the thread). */
+  function approvalOf(item) {
+    if (!item || item.kind !== "approval" || !item.card || typeof item.card !== "object") return null;
+    const sec = Array.isArray(item.secondary) ? item.secondary : [];
+    const yes = sec.findIndex(a => a && a.action === "approve");
+    const no = sec.findIndex(a => a && a.action === "deny");
+    if (yes < 0 || no < 0) return null;
+    const C = globalThis.DanaCards;
+    const view = C ? C.approvalView({ card: item.card, asked: item.asked })
+      : { kind: "other", question: item.card.question || item.title, why: "", body: item.card.body || "", bodyLabel: "", facts: [], asked: item.asked || "" };
+    // The buttons say what the server labelled them (its card's yes / no words).
+    view.yes = sec[yes].label || view.yes;
+    view.no = sec[no].label || view.no;
+    return { view, yes, no };
+  }
+
+  const MOMENT_LABELS = { home: "At home", wake: "On waking" };
+
+  /** Next: what is left today as timeline rows, {rows, calendarNote, show}. `day.today` first ("Today": all-day
+   *  events, reminders due today without a time), then the hour slots' items by time, then "At home" and "On
+   *  waking". Each row: {key, when, title, hue, kind, ref, past, next, moment, allDay}; `past` when its time has
+   *  gone by on the user's clock, `next` on the first timed one still to come. */
+  function nextRows(day, minutes) {
+    const d = day || {};
+    const calendarNote = Boolean(d.calendar === false);
     const known = minutes !== null && minutes !== undefined;
-    const hours = [];
-    for (let h = DAY_FIRST_HOUR; h <= DAY_LAST_HOUR; h++) {
-      const past = known && h * 60 <= minutes;
-      hours.push({ hour: h, past, busy: !past && busy.has(h) });
+    const rows = [];
+    (Array.isArray(d.today) ? d.today : []).forEach((it, i) => {
+      if (!it || !it.title) return;
+      rows.push({ key: `today:${i}`, when: "Today", title: String(it.title), hue: dayHue(it), kind: it.kind || "",
+                  ref: dayRef(it), past: false, next: false, moment: "today", allDay: true });
+    });
+    for (const s of Array.isArray(d.slots) ? d.slots : []) {
+      const items = s && Array.isArray(s.items) ? s.items : [];
+      items.forEach((it, i) => {
+        if (!it || !it.title) return;
+        const hour = isHour(s);
+        const t = toMinutes(it.time);
+        const when = it.time || (hour ? hourLabel(s.key) : (MOMENT_LABELS[s.key] || s.label || String(s.key)));
+        const end = t !== null ? t : hour ? Number(s.key) * 60 + 59 : null;
+        rows.push({ key: `${s.key}:${i}`, when, title: String(it.title), hue: dayHue(it), kind: it.kind || "", ref: dayRef(it),
+                    past: end !== null && known && end < minutes, next: false, moment: hour ? "time" : String(s.key), allDay: false });
+      });
     }
-    return { hours, mark: known ? hours.filter(h => h.past).length : -1, now: known ? clock(minutes) : "" };
+    const next = rows.find(r => r.moment === "time" && !r.past);
+    if (next) next.next = true;
+    return { show: rows.length > 0, calendarNote, rows };
+  }
+
+  // ── Home: the user's pinned Home Assistant controls (docs/access.md, "Pinned home controls") ──
+
+  const DOMAIN_ICONS = { light: "lightbulb", switch: "power", fan: "fan", cover: "blinds", climate: "thermometer",
+                         media_player: "tv", input_boolean: "toggle-left", automation: "workflow", lock: "lock",
+                         sensor: "gauge", binary_sensor: "radio", vacuum: "bot", scene: "sparkles", script: "play" };
+  const ON_OFF = { cover: ["Open", "Closed"], lock: ["Locked", "Unlocked"] };
+  const capWords = (s) => { const t = String(s || "").replace(/_/g, " "); return t ? t.charAt(0).toUpperCase() + t.slice(1) : ""; };
+
+  /** A tile's state in words: "On" / "Off", "Open" / "Closed", "Playing", "Cool · 25.5°", "21.4 °C", "Unavailable". */
+  function tileState(t) {
+    const tile = t || {};
+    const st = String(tile.state ?? "");
+    if (!st || st === "unavailable" || st === "unknown") return "Unavailable";
+    if (tile.domain === "climate") {
+      const temp = tile.current_temperature;
+      return [capWords(st), temp !== undefined && temp !== null && temp !== "" ? `${temp}°` : ""].filter(Boolean).join(" · ");
+    }
+    if (tile.domain === "media_player" && !["on", "off"].includes(st)) return capWords(st);
+    if (tile.domain === "cover" && ["opening", "closing"].includes(st)) return capWords(st);
+    if (tile.is_on === true || tile.is_on === false) {
+      const words = ON_OFF[tile.domain] || ["On", "Off"];
+      return tile.is_on ? words[0] : words[1];
+    }
+    return tile.unit ? `${st} ${tile.unit}` : capWords(st);
+  }
+
+  /** The tiles to draw: {show, reachable, custom, tiles: [{id, name, domain, icon, on, state, canToggle,
+   *  disabled}]}. No `home` (no Home Assistant add-on): not shown. Not reachable: every tile disabled (the last
+   *  states read). */
+  function homeView(home) {
+    if (!home || typeof home !== "object" || !Array.isArray(home.pinned)) return { show: false, reachable: true, custom: false, tiles: [] };
+    const reachable = home.reachable !== false;
+    const tiles = home.pinned.filter(t => t && t.entity_id).map(t => {
+      const unavailable = String(t.state ?? "") === "unavailable";
+      const domain = String(t.domain || String(t.entity_id).split(".")[0]);
+      return {
+        id: String(t.entity_id), name: String(t.name || t.entity_id), domain,
+        icon: DOMAIN_ICONS[domain] || "circle-dot", on: t.is_on === true, state: tileState(t),
+        canToggle: Boolean(t.can_toggle) && !unavailable, disabled: !reachable || unavailable,
+      };
+    });
+    return { show: true, reachable, custom: Boolean(home.custom), tiles };
+  }
+
+  /** A tile after a tap, before Home Assistant answers (optimistic): on ↔ off. */
+  function toggled(t) {
+    const tile = { ...(t || {}) };
+    const on = !(tile.is_on === true);
+    tile.is_on = on;
+    const states = { cover: ["open", "closed"], lock: ["locked", "unlocked"] }[tile.domain] || ["on", "off"];
+    tile.state = on ? states[0] : states[1];
+    return tile;
+  }
+
+  /** The receipt of a toggle: "Living room light off", "Gate closed", "Living room TV playing". */
+  function toggleReceipt(t) {
+    const tile = t || {};
+    return `${tile.name || tile.entity_id || "It"} ${tileState(tile).toLowerCase()}`;
+  }
+
+  /** The Edit sheet's checklist: the pinned ones first in their order (checked), then every other entity by
+   *  domain and name. `entities`: GET /api/ha/states?domains=… rows; `pinned`: the tiles now. */
+  function pinChoices(entities, pinned) {
+    const seen = new Set();
+    const out = [];
+    for (const t of pinned || []) {
+      if (!t || !t.entity_id || seen.has(t.entity_id)) continue;
+      seen.add(t.entity_id);
+      out.push({ entity_id: t.entity_id, name: t.name || t.entity_id, domain: t.domain || String(t.entity_id).split(".")[0], checked: true });
+    }
+    const rest = (entities || []).filter(e => e && e.entity_id && !seen.has(e.entity_id))
+      .map(e => ({ entity_id: e.entity_id, name: e.name || e.entity_id, domain: e.domain || String(e.entity_id).split(".")[0], checked: false }))
+      .sort((a, b) => a.domain.localeCompare(b.domain) || String(a.name).toLowerCase().localeCompare(String(b.name).toLowerCase()));
+    return out.concat(rest);
   }
 
   /** The selected option of a card's `choices` block (its index in `form.choices[key]`, else the one the
@@ -311,7 +441,8 @@
   const isRtl = (s) => /[֐-׿؀-ۿיִ-﷿ﹰ-﻿]/.test(String(s || ""));
 
   globalThis.DanaNow = {
-    KIND_HUES, hueOf, dayHue, parts, dateLine, minutesNow, clock, ledeLine, dayRef, dayCells, dayTrack,
+    KIND_HUES, hueOf, dayHue, parts, dateLine, minutesNow, clock, ledeLine, dayRef, dayCells, greeting, header, calmLine,
+    approvalOf, nextRows, tileState, homeView, toggled, toggleReceipt, pinChoices, DOMAIN_ICONS,
     chosen, isChecked, primaryLabel, chosenMessage, actBody, clientTarget, canDo,
     removeItem, restoreItem, reconcile, notificationsLine, updatedAgo, step, isRtl, appIcon,
   };

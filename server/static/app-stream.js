@@ -324,6 +324,7 @@ function applyAssistantEvent(ctx, ev) {
                 isPreparing: false,
                 isRunning: false,
                 ok: ev.ok !== false,
+                error: ev.ok === false ? (ev.error || null) : null,
                 response: formatToolPayload(ev.result),
                 durationMs: typeof ev.duration_ms === "number" ? ev.duration_ms : null,
                 approved: ev.approved
@@ -356,6 +357,9 @@ function applyAssistantEvent(ctx, ev) {
             upsertToolCard(ctx, ev.id, {
                 toolName: ev.name || "Tool Execution",
                 parameters: formatToolPayload(ev.args),
+                args: ev.args && typeof ev.args === "object" ? ev.args : null,
+                card: ev.card || null,
+                reason: ev.reason || null,
                 isPreparing: false,
                 isRunning: false,
                 requiresApproval: true,
@@ -439,11 +443,17 @@ function applyAssistantState(ctx, state) {
         upsertToolCard(ctx, pending.tool_call_id || "pending", {
             toolName: pending.tool_name || "Tool Execution",
             parameters: formatToolPayload(pending.tool_args),
+            args: pending.tool_args && typeof pending.tool_args === "object" ? pending.tool_args : null,
+            card: pending.card || null,
+            reason: pending.approval_reason || null,
             isRunning: false,
             requiresApproval: true,
             isCollapsed: false
         });
     }
+
+    // What the run changed that can still be undone: a receipt with Undo under the reply (docs/web-design.md, "Chat").
+    if (state.status !== "running" && Array.isArray(state.undos)) attachUndos(state.undos);
 
     if (state.selection_request && !ctx.sawSelection) {
         ctx.sawSelection = true;
@@ -606,10 +616,19 @@ async function stopCurrentAssistantRun() {
     }
 }
 
+/** Put the run's undo entries on the last reply (one receipt each, under it). */
+function attachUndos(undos) {
+    if (!undos.length) return;
+    const reply = [...chatMessages].reverse().find(m => m.role === "assistant" && !m.isNote && !m.isThinking);
+    if (reply) reply.undos = undos.map(u => ({ id: u.id, label: u.label }));
+}
+
 function updateSendButton() {
     if (!chatSendBtn) return;
     const busy = !!assistantStreamAbort;
-    chatSendBtn.title = busy ? "Stop" : "Send Message";
-    chatSendBtn.innerHTML = `<i data-lucide="${busy ? "square" : "send"}"></i>`;
+    chatSendBtn.title = busy ? "Stop" : "Send";
+    chatSendBtn.setAttribute("aria-label", busy ? "Stop the answer" : "Send");
+    chatSendBtn.innerHTML = `<i data-lucide="${busy ? "square" : "arrow-up"}"></i>`;
     refreshIcons();
+    if (typeof updateComposer === "function") updateComposer();
 }

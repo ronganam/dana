@@ -86,8 +86,9 @@ that line up use `font-variant-numeric: tabular-nums` (`.tabular`).
 - **Snackbars** (`.ibx-toast`, `.app-toast`, `showAppToast`): the inverse surface, an action (Undo) in the inverse
   accent, above the bottom bar on a phone.
 - **Empty state** (`.dn-empty`, `.ibx-empty`): one sentence in `--ink-soft`, optionally one action. No big words.
-- **Approval card** (`.dn-approval`: `-icon`, `-body`, `-q`, `-why`, `-quote`, `-facts`, `-acts`; on Now a card
-  with `data-kind="approval"`): `--warm-surface`, the question, why, the facts, Approve filled and Deny text.
+- **Approval card** (`.dn-approval`: `-icon`, `-body`, `-q`, `-why`, `-quote`, `-facts`, `-acts`; drawn by
+  `DanaCards.approvalHtml` on Now and in Chat): `--warm-surface`, the question, why, the exact words, the facts, the
+  yes filled and the no as text ("Shared cards" below).
 - **Settings card** (`.settings-card`, `.settings-card-title`): a surface with 24 px corners, one per Settings page.
 - **Touch**: on a coarse pointer or below 840 px every button, chip and row is at least 44 px.
 
@@ -136,39 +137,98 @@ Calls, Calendar…).
 The pure part (places, defaults, a saved choice, what is under More, the current place, More's badge,
 pin / unpin / move) is `static/app-places.js`, tested by `tests/test_web_places.mjs`.
 
+## Shared cards (`static/app-cards-core.js`: `DanaCards`, `tests/test_web_cards.mjs`)
+
+What Now and Chat draw the same way:
+
+- **The approval card** (`approvalView` → `approvalHtml`): from the server's `card` (`core/approval_text.py`:
+  `question`, `body_label`, `body`, `facts`, `yes`, `no`). The question names the target (`dir="auto"`), one line of
+  why ("Nothing goes out until you say so."; "Asking because the screen was shared." for an approval asked only
+  because of untrusted content), the exact words on the raised warm surface (`.dn-approval-quote`), the facts (each
+  part isolated in a `<bdi>`, so a phone number keeps its order beside Hebrew), then a filled `yes` and a text `no`.
+  The request it answers is one muted line ("You asked: …"). Nothing about it hides behind ⋯ or a Review button.
+- **The step line** (`stepLine`, `stepPhrases`): a tool call in words: present tense while it runs ("Checking the
+  calendar…"), past when done ("Checked the calendar"), and on `ok: false` "Couldn't <do it>" with the server's
+  `error` sentence under it, in the error colour, never a success verb. Brand names keep their case (WhatsApp).
+  `stepsSummary` folds a run of steps to one line.
+- **Receipts** (`receiptLabel`): an undo entry's label, sentence-cased, with Undo.
+- **Starters** (`suggestions`): three things to start an empty conversation with, from the add-ons the user has
+  ("Turn off the lights" only with Home Assistant, "Remind me…" fills the composer instead of sending).
+
 ## Now (`static/app-now.js`, `static/app-now-core.js`)
 
 The screen the app opens on (`/`, `/#now`), drawn only from `GET /api/now` (`docs/now.md`); every card renders from
-its fields and blocks, so an addon's own cards (any `kind`) need nothing here.
+its fields and blocks, so an addon's own cards (any `kind`) need nothing here. The order is fixed:
 
-- **Header**: the `lede` as the place title (its fallback: "Nothing needs you right now." or a line from the time
-  of day), the date under it as supporting text ("Sunday, 22 November", from the payload's clock, plus "Updated
-  2 min ago" when a refresh failed), refresh and Ask Dana at the end, then the **day track**: a 4 px segment per
-  waking hour (06–23, `DanaNow.dayTrack`), past hours faint, later ones sky when their slot holds something, a
-  2 px warm now-mark. Nothing waiting: the title "Nothing needs you".
-- **Live** (`static/app-live.js`, `static/app-live-core.js`; `docs/live.md`): above the header, one card per live
-  activity in a group: an icon tile on the tone's tint, title, text, the timer in tabular digits, the bar, the
-  actions. Tones are the `--tone-*` tokens. Only new cards rise in; a timer changes its text and nothing else moves.
-- **Today**: the section "Today", then one row per item in a joined group: the time (tabular; "At home", "On
-  waking"), a dot in its hue, the title; past ones faint, the next one's time in the accent. An item with a
-  `<type>_id` opens the page that opens that type.
-- **Needs you**: the section with its count in warm, then one row per card in server order: the dot in the kind's
-  hue (or a notification's app icon: `DanaNow.appIcon`), the title, one supporting line (`source` · `why`, each part
-  isolated), the primary as the pill (`choices` change its label) and the "⋯" menu (secondary actions, "Reply on
-  phone" disabled, "Show details", "Fewer like this"). An approval is a warm card with the filled pill. The details
-  (every block type of `docs/now.md`) open in place.
+- **Header**: a greeting by the time of day as the place title, the date under it ("Sunday, 6 December", from the
+  payload's clock, plus "Updated 2 min ago" when a refresh failed), the `lede` as one plain line, refresh and Ask
+  Dana at the end (`DanaNow.header`). Nothing waiting: one plain sentence, "Nothing needs you right now."
+  (`DanaNow.calmLine`), no big words.
+- **Needs you**: real asks only, its count in warm. Approvals first, each the shared approval card answered in
+  place (`DanaNow.approvalOf` maps the card's yes / no to the item's secondary actions), with "Open the
+  conversation" as a text button. Then one row per card in server order: the 40 px lead (the kind's glyph on its
+  hue's tint, or a notification's app icon: `DanaNow.appIcon`), the title, one supporting line (`source` · `why`,
+  each part isolated), the primary as the pill (`choices` change its label) and the "⋯" menu (secondary actions,
+  "Reply on phone" disabled, "Show details", "Fewer like this"). The details (every block type of `docs/now.md`)
+  open in place.
+- **Home** (`home` of the payload; `DanaNow.homeView`): the pinned Home Assistant controls as tiles: on = the
+  accent container with a filled icon, off = the surface, a climate shows its temperature. A tap toggles
+  optimistically (`POST /api/ha/pinned/toggle`) with a snackbar receipt ("Living room light off", no Undo); a
+  failure puts the tile back with "Couldn't switch". `reachable: false` fades every tile with one line why. "Edit"
+  opens a sheet: a checklist of the controls (`GET /api/ha/states`), Save (`PUT /api/ha/pinned`) or "Use the
+  defaults" (`entity_ids: null`).
+- **Going on** (`static/app-live.js`, `static/app-live-core.js`; `docs/live.md`): one row per live activity in a
+  group: an icon tile on the tone's tint, title, text, the timer in tabular digits, the bar, the actions. Tones are
+  the `--tone-*` tokens. Only new rows rise in; a timer changes its text and nothing else moves.
+- **Next** (`DanaNow.nextRows`): today's timeline: `day.today` first (all-day items as "Today"), then the slots:
+  the time (tabular; "At home", "On waking"), a node on one line through the rows in the item's hue, the title;
+  past ones faint, the next one's node and time in the accent, "Next at 10:00" as the section's meta. An item with
+  a `<type>_id` opens the page that opens that type.
+- **Can wait** (folded behind its title), then the folded rows: **Dana needs setup · N**, **Notifications** (opens
+  the page for `notification`), **Hidden** (Bring back / Show all, both with Undo).
 - **Acting**: optimistic: the row completes and collapses (`Dana.motion.complete`), the answer's `message` shows in a
   snackbar with Undo when it has an `undo_id`; an error puts the card back with the message on it. Client actions
   (`reply`, `open`, a check's fix) as in `docs/now.md`. A page says what it opens with `Dana.panel({opens: [...]})`;
   the shell finds it with `panelOpening(type)`.
-- **Can wait**, **Notifications** (one quiet line that opens the page for `notification`), **Hidden** (folded; Bring
-  back / Show all, both with Undo) follow as quieter groups.
+- **Demo banner** (`static/demo.js`): on the accent container, one sentence, "View it" tonal and "Remove" as text.
 - **Freshness**: refreshed on open, focus, visibility and every 60 s while shown; a refresh keeps rows as they are,
   flashes a changed card, only new cards rise in, counts roll.
 - **Keyboard**: j / k move between cards, Enter = the primary, m = the menu, e = the details.
 
-The pure part is `DanaNow` in `static/app-now-core.js` (`tests/test_web_now.mjs`); the Live strip's is `DanaLive`
+The pure part is `DanaNow` in `static/app-now-core.js` (`tests/test_web_now.mjs`); the Going on rows' is `DanaLive`
 (`tests/test_web_live.mjs`).
+
+## Chat (`static/app-chat.js`, `static/app-stream.js`, `static/app-thread.js`, `static/app-voice.js`)
+
+The shared conversation, as its own screen (`#chat`) and, from 1200 px, as the pane beside every place.
+
+- **Header**: "Dana" on its screen, "Conversation" in the pane; under it which chat is open, in words ("Shared with
+  your devices", a chat's title; never a session id). One overflow (`#btn-chat-more`, `Dana.menu`): New topic (the
+  shared conversation) and New chat, the model (a check on the one in use), the voice calls' model, start or end a
+  voice call. No selects or labelled buttons in the header.
+- **Chats** (the history button): New chat (tonal), the shared conversation as its own group, "Other chats" as one
+  group of joined rows (title, when; delete on hover, always on touch). A drawer on a phone and in the pane.
+- **Bubbles**: yours on the violet container, Dana's on a tonal surface (one step higher in the pane), `dir="auto"`
+  on the bubble and every Markdown block. Copy / Read aloud as quiet text buttons under a reply.
+- **Steps**: each tool call is a step line (shared cards, above) with a check, a spinner or the error icon; steps in
+  a row form one quiet group. A failed step has Retry (sends "Try again."); the chevron shows what it was asked and
+  answered. A waiting approval is the shared approval card, the same as Now's (from `approval_required`'s `card`
+  and `reason`, or a loaded session's `pending_approval.card`).
+- **Receipts**: the run's live undo entries (the closing state frame's or the session's `undos`) as rows under the
+  last reply: what changed and Undo (`POST /api/undo/{id}` → "Undone" or "Too late to undo that"; the row stays).
+- **Empty**: one plain line, "What can I do for you?", and three starters as tonal buttons.
+- **Composer**: a 56 px pill: the photo button, the field, and one filled circle: the mic while it is empty, Send
+  once something is typed or attached, Stop while Dana answers. Listening (a voice message or a call) shows Stop
+  with a ring that breathes only then.
+- Selections and the step limit are tonal cards with one filled action ("Choose", "Give it more steps") and a text
+  one.
+
+## Reminders, Inbox
+
+Their pages belong to their add-ons and are described there: Reminders in `docs/tasks-and-triggers.md` ("Web"),
+the Inbox, its Board view and Open loops in `docs/notifications.md`. Both follow the same patterns: sections and
+groups of joined rows, one visible action per row plus ⋯, chips that become a dropdown below 600 px, every change
+a snackbar with Undo. The Board is a desktop view (from 840 px; narrower it opens the list).
 
 ## Needs attention (`static/attention.js`, `static/attention.css`)
 

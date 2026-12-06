@@ -77,7 +77,7 @@ function liveDraw() {
     let listEl = strip.querySelector(".lv-list");
     const first = !listEl;
     if (first) {
-        strip.innerHTML = `<h2 class="now-section-h lv-h" id="now-live-h"><span class="lv-h-dot" aria-hidden="true"></span>Live</h2><div class="lv-list"></div>`;
+        strip.innerHTML = `<div class="dn-section-head"><h2 class="dn-section-title" id="now-live-h">Going on</h2></div><div class="dn-group lv-list"></div>`;
         listEl = strip.querySelector(".lv-list");
     }
     const have = new Map([...listEl.children].map(el => [el.dataset.liveId, el]));
@@ -204,7 +204,7 @@ async function liveStop(id) {
     const request = nowRequest("DELETE", livePath(id));
     if (el) await window.Dana.motion.complete(el);
     liveDraw();
-    if (hadFocus) (neighbour && neighbour.isConnected ? neighbour : document.getElementById("now-lede"))?.focus?.();
+    if (hadFocus) (neighbour && neighbour.isConnected ? neighbour : document.getElementById("now-greet"))?.focus?.();
     const r = await request;
     liveState.gone.delete(id);
     if ((r.status === 200 && r.body) || r.status === 404) liveState.items = liveState.items.filter(a => a.id !== id);

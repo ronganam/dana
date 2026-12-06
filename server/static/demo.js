@@ -51,12 +51,12 @@
     if (!b) { el.innerHTML = ""; return; }
     if (confirming) {
       el.innerHTML = `<span class="demo-text">Remove the sample household? Its made-up people and data go; yours stay.</span>
-        <span class="demo-acts"><button type="button" class="chip" data-demo="cancel">Keep it</button>
-        <button type="button" class="chip demo-danger" data-demo="confirm">Remove</button></span>`;
+        <span class="demo-acts"><button type="button" class="btn-tonal" data-demo="cancel">Keep it</button>
+        <button type="button" class="btn-text danger" data-demo="confirm">Remove</button></span>`;
       return;
     }
     el.innerHTML = `<span class="demo-text">${esc(b.text)}</span><span class="demo-acts">${b.actions.map((a) =>
-      `<button type="button" class="chip${a === "remove" ? " demo-danger" : ""}" data-demo="${a}">${esc(LABELS[a])}</button>`).join("")}</span>`;
+      `<button type="button" class="${a === "remove" ? "btn-text" : "btn-tonal"}" data-demo="${a}">${esc(LABELS[a])}</button>`).join("")}</span>`;
   }
 
   async function refresh() {
