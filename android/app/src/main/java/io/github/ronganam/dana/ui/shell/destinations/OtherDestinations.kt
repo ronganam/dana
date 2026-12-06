@@ -59,7 +59,6 @@ import io.github.ronganam.dana.ui.viewmodels.SearchController
 import io.github.ronganam.dana.ui.screens.MemoryScreen
 import io.github.ronganam.dana.ui.screens.SettingsScreen
 import io.github.ronganam.dana.ui.screens.about.AboutScreen
-import io.github.ronganam.dana.ui.screens.people.PeopleScreen
 import io.github.ronganam.dana.ui.screens.review.ReviewScreen
 import io.github.ronganam.dana.ui.shell.Destination
 import io.github.ronganam.dana.ui.shell.LocalShellLayout
