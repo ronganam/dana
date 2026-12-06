@@ -4,7 +4,7 @@
 (() => {
   "use strict";
   // The named hues for people's initials (docs/design.md: hashed, a kind the user can learn).
-  const HUES = ["rose", "sky", "sage", "plum", "amber", "teal"];
+  const HUES = ["amber", "sage", "teal", "sky", "plum", "rose"];   // the order People and Household hash into
   const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -15,9 +15,9 @@
 
   /** A steady hue name for a name (the same name, the same hue): the avatar is var(--<hue>-tint) / -text. */
   function avatarColor(name) {
-    let hash = 0;
-    for (let i = 0; i < (name || "").length; i++) hash = name.charCodeAt(i) + ((hash << 5) - hash);
-    return HUES[Math.abs(hash) % HUES.length];
+    let h = 2166136261;   // FNV-1a, as People and Household
+    for (const c of String(name || "")) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; }
+    return HUES[h % HUES.length];
   }
 
   /** Up to two initials of a name ("Dr. Morgan Hale" → "MH", "Gal" → "G", a number → "#"). */

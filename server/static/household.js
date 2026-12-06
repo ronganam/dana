@@ -109,7 +109,7 @@
 
   // Initials on the name's hue (the same hash as People), so a person looks the same everywhere.
   const HUES = ["amber", "sage", "teal", "sky", "plum", "rose"];
-  const hue = (s) => { let h = 0; for (const c of String(s || "")) h = (h * 31 + c.charCodeAt(0)) % 997; return HUES[h % HUES.length]; };
+  const hue = (s) => { let h = 2166136261; for (const c of String(s || "")) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; } return HUES[h % HUES.length]; };
   const initials = (name) => String(name || "?").trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() || "?";
 
   function render() {
