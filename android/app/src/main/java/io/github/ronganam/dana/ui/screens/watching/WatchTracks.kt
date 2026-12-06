@@ -58,13 +58,14 @@ private val TRACK_GAP = 16.dp
 private val HEADER_ROOM = 32.dp
 
 /**
- * An unfolded watch row: its name and time, then today's track running into
- * its circuit (on the shared columns) and its state at the end.
+ * An unfolded watch row: its name and what it does in words ([line]), then
+ * today's track running into its circuit (on the shared columns) and, in the
+ * last column, when it last fired or its state.
  */
 @Composable
 fun TrackedRow(
     title: String,
-    time: String?,
+    line: String?,
     nodes: CircuitNodes,
     state: StateWord,
     rows: List<TraceRow>,
@@ -77,14 +78,13 @@ fun TrackedRow(
     val cols = CircuitColumns.Default
     val marks = trackMarks(rows, heldSince)
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                title,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = if (dimmed) FontWeight.Normal else FontWeight.Medium, textDirection = androidx.compose.ui.text.style.TextDirection.Content, textAlign = io.github.ronganam.dana.ui.components.contentEdge(title)),
-                color = if (dimmed) c.mute else c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
-            )
-            if (time != null) Text(time, style = MaterialTheme.typography.bodyMedium.tabular(), color = if (dimmed) c.mute else c.inkSoft)
-        }
+        io.github.ronganam.dana.ui.components.ContentTitle(
+            title,
+            supporting = line,
+            titleStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = if (dimmed) FontWeight.Normal else FontWeight.Medium),
+            titleColor = if (dimmed) c.mute else c.ink,
+            supportingColor = if (dimmed) c.mute else c.inkSoft,
+        )
         Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Track(marks, LocalTrackStart.current, now.toInstant().toEpochMilli(), dimmed, Modifier.weight(1f).height(NodeSize.Small.box))
             Spacer(Modifier.width(TRACK_GAP - cols.source + NodeSize.Small.circle / 2))

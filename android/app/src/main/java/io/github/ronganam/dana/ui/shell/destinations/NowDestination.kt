@@ -193,7 +193,7 @@ fun rememberNowDestination(viewModel: MainViewModel): Destination {
             home = homeHandlers,
             restoreHidden = { h -> nc.restoreHidden(h) },
             showAllOf = { f -> nc.fewer(f.kind, false) },
-            openSetup = { shell.openRoute("about") }
+            openSetup = { shell.openRoute("setup") }
         )
     }
 

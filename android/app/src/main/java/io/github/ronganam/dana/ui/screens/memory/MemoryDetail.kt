@@ -29,7 +29,7 @@ import io.github.ronganam.dana.ui.screens.common.auto
 import io.github.ronganam.dana.ui.theme.Danger
 import io.github.ronganam.dana.R
 
-/** Read-first view of one memory: serif topic, generous selectable body, quiet actions. */
+/** Read-first view of one memory: its kind, the topic, the selectable body, then Edit (filled) and Copy. */
 @Composable
 internal fun MemoryDetailPane(
     memory: Memory,
@@ -56,8 +56,6 @@ internal fun MemoryDetailPane(
             color = MaterialTheme.colorScheme.onSurface
         )
         Spacer(Modifier.height(16.dp))
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
-        Spacer(Modifier.height(18.dp))
         SelectionContainer {
             Text(
                 text = memoryValueDisplay(memory.value),
@@ -86,7 +84,7 @@ internal fun MemoryDetailPane(
 
         if (!memory.updatedAt.isNullOrBlank()) {
             Spacer(Modifier.height(24.dp))
-            MetaLabel("Updated ${memory.updatedAt.take(16).replace("T", " · ")}", color = muted.copy(alpha = 0.7f))
+            MetaLabel("Updated ${memoryValueDisplay(memory.updatedAt)}", color = muted)
         }
     }
 
