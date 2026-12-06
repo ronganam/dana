@@ -27,6 +27,7 @@ const nowState = {
     failed: false,         // the last refresh failed: the "Updated … ago" note shows
     items: [],             // the needs-you cards on screen (the payload's, without the ones being acted on)
     quiet: [],
+    setup: [],             // Dana's own failing self-checks (`setup`, docs/now.md): one folded row after the queue
     pending: new Set(),    // ids being acted on: kept off screen until the server answers
     expanded: new Set(),   // cards with their blocks open
     forms: {},             // id → {choices: {key: index}, checks: {key: [index]}}
@@ -34,6 +35,7 @@ const nowState = {
     iconsShown: new Set(), // app packages whose icon loaded (redrawn cards show it at once)
     iconsMissing: new Set(), // app packages with no icon on the server (not asked again until a reload)
     quietOpen: false,
+    setupOpen: false,
     hiddenOpen: false,
     hidden: null,          // GET /api/now/hidden while "Hidden" is open
     drawn: false,          // the first data is on screen (rows rise in only then)
@@ -148,6 +150,14 @@ function nowFrame() {
             </div>
             <div class="now-quiet-list" id="now-quiet-list" hidden></div>
         </section>
+        <section class="now-quiet now-setup" id="now-setup" hidden>
+            <div class="now-quiet-head">
+                <button type="button" class="now-quiet-toggle" id="now-setup-toggle" aria-expanded="false" aria-controls="now-setup-list">
+                    <i data-lucide="chevron-right" aria-hidden="true"></i><span>Dana needs setup</span><span class="now-quiet-n" id="now-setup-n"></span>
+                </button>
+            </div>
+            <div class="now-quiet-list" id="now-setup-list" hidden></div>
+        </section>
         <button type="button" class="now-notifs" id="now-notifs" hidden><span class="now-notifs-dot" aria-hidden="true"></span><span id="now-notifs-text"></span><i data-lucide="chevron-right" aria-hidden="true"></i></button>
         <section class="now-quiet now-hidden" id="now-hidden">
             <div class="now-quiet-head">
@@ -188,6 +198,8 @@ function drawNow() {
     drawCards(rec, first);
     nowState.quiet = (d.quiet || []).filter(q => !nowState.pending.has(q.id));
     drawQuiet();
+    nowState.setup = (Array.isArray(d.setup) ? d.setup : []).filter(q => !nowState.pending.has(q.id));
+    drawSetup();
     drawDay();
     drawNotifs();
     nowState.drawn = true;
@@ -466,7 +478,9 @@ async function nowClient(item, action) {
 async function nowAct(id, which) {
     const C = window.DanaNow;
     const inQuiet = !nowState.items.some(i => i.id === id);
-    const item = (inQuiet ? nowState.quiet : nowState.items).find(i => i.id === id);
+    const inSetup = inQuiet && nowState.setup.some(i => i.id === id);
+    const folded = () => (inSetup ? nowState.setup : nowState.quiet);   // the folded list the row is in
+    const item = (inQuiet ? folded() : nowState.items).find(i => i.id === id);
     if (!item || nowState.pending.has(id)) return;
     const action = which === "p" ? item.primary : (item.secondary || [])[Number(which)];
     if (!action) return;
@@ -480,11 +494,11 @@ async function nowAct(id, which) {
     const neighbour = el && (el.nextElementSibling || el.previousElementSibling);
     const request = nowRequest("POST", "/api/now/act", body);
     await window.Dana.motion.complete(el);
-    const out = C.removeItem(inQuiet ? nowState.quiet : nowState.items, id);
-    if (inQuiet) nowState.quiet = out.items; else nowState.items = out.items;
+    const out = C.removeItem(inQuiet ? folded() : nowState.items, id);
+    if (inSetup) nowState.setup = out.items; else if (inQuiet) nowState.quiet = out.items; else nowState.items = out.items;
     el?.remove();
     if (hadFocus) (neighbour && neighbour.isConnected ? neighbour : nowEl("now-lede"))?.focus?.();
-    if (inQuiet) paintQuietCount(); else paintNeedsCount();
+    if (inSetup) paintSetupCount(); else if (inQuiet) paintQuietCount(); else paintNeedsCount();
     const r = await request;
     nowState.pending.delete(id);
     if (r.status === 200 && r.body && r.body.ok !== false) {
@@ -494,7 +508,11 @@ async function nowAct(id, which) {
     }
     // The card comes back with the message.
     const msg = (r.body && (r.body.error || r.body.message)) || (r.status ? `Couldn't do that (${r.status})` : "No connection: nothing changed");
-    if (inQuiet) {
+    if (inSetup) {
+        nowState.setup = C.restoreItem(nowState.setup, item, out.index);
+        drawSetup();
+        nowToast(msg);
+    } else if (inQuiet) {
         nowState.quiet = C.restoreItem(nowState.quiet, item, out.index);
         drawQuiet();
         nowToast(msg);
@@ -611,6 +629,27 @@ function drawQuiet() {
     paintQuietCount();
 }
 
+/** "Dana needs setup · N": Dana's own failing checks, folded after the queue; open, compact rows like Can wait's. */
+function paintSetupCount() {
+    const n = nowState.setup.length;
+    window.Dana.motion.number(nowEl("now-setup-n"), n > 0 ? `· ${n}` : "");
+    nowEl("now-setup").hidden = n <= 0;
+}
+
+function drawSetup() {
+    const C = window.DanaNow;
+    const list = nowEl("now-setup-list");
+    nowEl("now-setup-toggle").setAttribute("aria-expanded", String(nowState.setupOpen));
+    nowEl("now-setup").classList.toggle("open", nowState.setupOpen);
+    list.hidden = !nowState.setupOpen;
+    list.innerHTML = nowState.setup.map(q =>
+        `<div class="now-qrow" data-id="${escapeHtml(q.id)}" style="--hue: var(--${C.hueOf(q)})">`
+            + `<span class="now-dot" aria-hidden="true"></span><div class="now-qtext"><span class="now-qtitle"${nowRtl(q.title)}>${escapeHtml(q.title || "")}</span>`
+            + (q.why ? `<span class="now-qsrc"${nowRtl(q.why)}>${escapeHtml(q.why)}</span>` : "") + `</div>`
+            + `<div class="now-acts">${primaryPill(q, true)}${hasMenu(q, false) ? overflowBtn(q, "") : ""}</div></div>`).join("");
+    paintSetupCount();
+}
+
 function drawNotifs() {
     const n = (nowState.data && nowState.data.notifications) || {};
     const text = window.DanaNow.notificationsLine(n);
@@ -626,7 +665,7 @@ function drawNotifs() {
 /** Opens the menu of the row `holder` (a needs-you card or a Can wait row) under its "⋯" button. */
 function openRowMenu(holder, anchor) {
     const id = holder.dataset.id;
-    const item = nowState.items.find(i => i.id === id) || nowState.quiet.find(i => i.id === id);
+    const item = nowState.items.find(i => i.id === id) || nowState.quiet.find(i => i.id === id) || nowState.setup.find(i => i.id === id);
     if (item) cardMenu(item, holder.classList.contains("now-card") ? holder : null, anchor);
 }
 
@@ -650,6 +689,7 @@ function openRowMenu(holder, anchor) {
         if (day) { openScreen(day.dataset.dayPage, day.dataset.dayArg || null); return; }
         if (t.closest("#now-quiet-toggle")) { nowState.quietOpen = !nowState.quietOpen; drawQuiet(); refreshIcons(); return; }
         if (t.closest("#now-quiet-all")) { nowDismissAllQuiet(); return; }
+        if (t.closest("#now-setup-toggle")) { nowState.setupOpen = !nowState.setupOpen; drawSetup(); refreshIcons(); return; }
         if (t.closest("#now-hidden-toggle")) {
             nowState.hiddenOpen = !nowState.hiddenOpen;
             drawHidden();

@@ -465,7 +465,7 @@ body.chat-pane-on .rail-ask { background: var(--surface-high); color: var(--ink-
   }
   body.chat-pane-on .dn-convo-btn { display: none; }
 }
-.chat-pane-hide { display: none; }
+.chat-pane-hide, .icon-btn.chat-pane-hide { display: none; }
 
 /* --- 3b. Headers (docs/design.md, "Place header" / "Page header") ---
    .top-bar is a place's header: the place title (32 / 36 px, 600, −0.75 tracking), one supporting line under it
@@ -543,6 +543,23 @@ body.chat-pane-on .rail-ask { background: var(--surface-high); color: var(--ink-
 
 /* The conversation button every place's header carries (app-nav.js puts it there; hidden while the pane shows) */
 .dn-convo-btn { gap: 8px; }
+/* On a phone, Ask Dana is its icon alone when the header has a labelled button of its own (the title keeps its room). */
+@media (max-width: 599px) {
+  .top-bar-actions:has(> :is(.btn-primary, .btn-tonal, .btn-secondary, .chip):not(.dn-convo-btn, .hidden, [hidden])) .dn-convo-btn {
+    width: var(--tap); min-width: var(--tap); padding: 0; justify-content: center;
+  }
+  .top-bar-actions:has(> :is(.btn-primary, .btn-tonal, .btn-secondary, .chip):not(.dn-convo-btn, .hidden, [hidden])) .dn-convo-label { display: none; }
+  /* A place header with actions of its own is the large top app bar: the actions on the first line, the title
+     under them on its own line (a page header stays one line). A page's view switch waits for a wider screen. */
+  .top-bar:not(.page-header, :has(> .dn-back:not([hidden])), :has(> button:first-child:not([hidden], .hidden) .lucide-arrow-left)):has(> .top-bar-actions > :not(.dn-convo-btn, .hidden, [hidden], .chat-pane-hide)) {
+    flex-wrap: wrap; row-gap: 4px; padding-top: 12px;
+  }
+  .top-bar:not(.page-header, :has(> .dn-back:not([hidden])), :has(> button:first-child:not([hidden], .hidden) .lucide-arrow-left)):has(> .top-bar-actions > :not(.dn-convo-btn, .hidden, [hidden], .chat-pane-hide)) > :is(.top-bar-title-group, .ibx-titles, .top-bar-title) {
+    order: 2; flex: 1 0 100%;
+  }
+  .top-bar > .top-bar-actions { flex-shrink: 1; min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
+  .top-bar > .ibx-viewswitch { display: none; }
+}
 
 /* --- 3c. Buttons (docs/design.md, "Buttons") ---
    Filled (.btn-primary: one per region), tonal (.btn-secondary / .btn-tonal), text (.btn-text), icon (.icon-btn,
