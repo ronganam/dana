@@ -270,7 +270,7 @@ private fun ListItem(marker: String, text: AnnotatedString, color: Color, style:
     val dir = if (isRtlText(text.text)) LayoutDirection.Rtl else LayoutDirection.Ltr
     CompositionLocalProvider(LocalLayoutDirection provides dir) {
         Row(Modifier.padding(start = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(marker, color = circuitColors.inkSoft, style = style.copy(fontFeatureSettings = "tnum"), modifier = Modifier.widthIn(min = 12.dp))
+            Text(marker, color = circuitColors.inkSoft, style = style.copy(fontFeatureSettings = "tnum", textDirection = TextDirection.Ltr), modifier = Modifier.widthIn(min = 12.dp))
             Text(text, color = color, style = style, modifier = Modifier.weight(1f))
         }
     }

@@ -110,7 +110,7 @@ fun ToolTurn(
         if (last.state == ToolStep.State.Skipped && reply == null) Text(
             "Not done: you moved on before saying yes.",
             style = MaterialTheme.typography.bodyMedium, color = c.inkSoft,
-            modifier = Modifier.padding(top = 4.dp)
+            modifier = Modifier.padding(start = 26.dp)
         )
     }
 }
