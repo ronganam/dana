@@ -4,6 +4,9 @@
 .hh-invite { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
 .hh-invite-part { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .hh-invite-part .dev-code { font-size: 24px; letter-spacing: 3px; }
+.hh-invite-part .settings-label { font-size: var(--fs-row); font-weight: 500; color: var(--ink); }
+/* A member's initials on the name's hue (the People hash) */
+.hh-avatar { font-size: 14px; font-weight: 600; }
 
 .demo-banner { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: 12px 16px 0;
   padding: 10px 14px; border-radius: var(--radius-card); background: var(--amber-tint);

@@ -107,25 +107,31 @@
     $("hh-add")?.classList.toggle("hidden", !S.canManage);
   }
 
+  // Initials on the name's hue (the same hash as People), so a person looks the same everywhere.
+  const HUES = ["amber", "sage", "teal", "sky", "plum", "rose"];
+  const hue = (s) => { let h = 0; for (const c of String(s || "")) h = (h * 31 + c.charCodeAt(0)) % 997; return HUES[h % HUES.length]; };
+  const initials = (name) => String(name || "?").trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() || "?";
+
   function render() {
     const el = $("hh-list");
     if (!el) return;
-    if (S.loading && !S.members.length) { el.innerHTML = `<div class="dev-skel"></div>`; return; }
-    if (S.error) { el.innerHTML = `<div class="ibx-empty"><strong>The household could not be loaded</strong><span>${esc(S.error)}</span></div>`; return; }
+    if (S.loading && !S.members.length) { el.innerHTML = `<div class="dev-skel dn-shimmer"></div>`; return; }
+    if (S.error) { el.innerHTML = `<p class="dn-empty">The household could not be loaded: ${esc(S.error)}</p>`; return; }
     const now = Date.now();
-    el.innerHTML = S.members.map((m) => `
-      <div class="dev-row" data-id="${esc(m.id)}">
-        <span class="dev-icon"><i data-lucide="${m.level === "admin" ? "shield" : "user"}"></i></span>
-        <div class="dev-text">
-          <div class="dev-name">${esc(m.name)}${m.you ? `<span class="dev-chip">You</span>` : ""}</div>
-          <div class="dev-meta">${esc(memberLine(m, now))}</div>
-        </div>
-        ${S.canManage ? `<div class="dev-acts">
-          <button class="icon-btn" data-act="invite" title="Invite" aria-label="Invite ${esc(m.name)}"><i data-lucide="qr-code"></i></button>
-          <button class="icon-btn" data-act="level" title="Change level" aria-label="Change the level of ${esc(m.name)}"><i data-lucide="key-round"></i></button>
-          ${canRemove(m, S.members) ? `<button class="icon-btn destructive" data-act="remove" title="Remove" aria-label="Remove ${esc(m.name)}"><i data-lucide="trash-2"></i></button>` : ""}
-        </div>` : ""}
-      </div>`).join("");
+    el.innerHTML = `<section class="dn-section"><div class="dn-section-head"><h2 class="dn-section-title">People</h2>
+        <span class="dn-section-meta">${S.members.length}</span></div>
+      <div class="dn-group">${S.members.map((m) => `
+      <div class="dn-item dev-row" data-id="${esc(m.id)}">
+        <span class="dn-item-lead round hh-avatar" style="background:var(--${hue(m.name)}-tint);color:var(--${hue(m.name)}-text)" aria-hidden="true">${esc(initials(m.name))}</span>
+        <span class="dn-item-text">
+          <span class="dn-item-title" dir="auto">${esc(m.name)}</span>
+          <span class="dn-item-sub">${m.you ? `<span class="dev-here">You</span> · ` : ""}${esc(memberLine(m, now))}</span>
+        </span>
+        ${S.canManage ? `<span class="dn-item-trail">
+          <button class="dn-pill small" data-act="invite" aria-label="Invite ${esc(m.name)}">Invite</button>
+          <button class="dn-overflow" data-act="more" title="More for ${esc(m.name)}" aria-label="More for ${esc(m.name)}" aria-haspopup="menu"><i data-lucide="more-horizontal"></i></button>
+        </span>` : ""}
+      </div>`).join("")}</div></section>`;
     icons();
   }
 
@@ -158,12 +164,12 @@
         <label class="settings-label" for="hh-pronoun">Dana calls them</label>
         <select class="settings-input" id="hh-pronoun">${options(PRONOUNS, "they")}</select>
         <label class="settings-label" for="hh-languages">Languages</label>
-        <input class="settings-input" id="hh-languages" placeholder="e.g. en, he (empty: the server's)" autocomplete="off" spellcheck="false">
+        <input class="settings-input" id="hh-languages" placeholder="e.g. en, he (empty: the server’s)" autocomplete="off" spellcheck="false">
         <label class="settings-label" for="hh-level">Level</label>
         <select class="settings-input" id="hh-level">${options(LEVELS, "member")}</select>
         <p class="dev-note">An admin can manage the household, the server and its addons.</p>
         <div class="dev-error" role="alert"></div>
-        <div class="ibx-btns dev-end"><button type="button" class="btn-secondary" data-close>Cancel</button>
+        <div class="ibx-btns dev-end"><button type="button" class="btn-text" data-close>Cancel</button>
           <button type="submit" class="btn-primary">Add</button></div>
       </form></div>`);
     $("hh-add-form").addEventListener("submit", async (e) => {
@@ -188,7 +194,7 @@
         <p class="dev-note">${locked ? "The last admin stays admin: make someone else admin first."
           : "An admin can manage the household, the server and its addons; a member only their own things."}</p>
         <div class="dev-error" role="alert"></div>
-        <div class="ibx-btns dev-end"><button type="button" class="btn-secondary" data-close>Cancel</button>
+        <div class="ibx-btns dev-end"><button type="button" class="btn-text" data-close>Cancel</button>
           <button type="submit" class="btn-primary" ${locked ? "disabled" : ""}>Save</button></div>
       </form></div>`);
     $("hh-level-form").addEventListener("submit", async (e) => {
@@ -209,8 +215,8 @@
       <p class="dev-note">Everything that is theirs in Dana goes with them: their chats, tasks, lists, people, addons and
         devices. Their devices are signed out at once. This cannot be undone.</p>
       <div class="dev-error" role="alert"></div>
-      <div class="ibx-btns dev-end"><button type="button" class="btn-secondary" data-close autofocus>Cancel</button>
-        <button type="button" class="btn-primary dev-danger" data-confirm>Remove</button></div></div>`);
+      <div class="ibx-btns dev-end"><button type="button" class="btn-text" data-close autofocus>Cancel</button>
+        <button type="button" class="btn-primary danger" data-confirm>Remove</button></div></div>`);
     $("hh-modal").querySelector("[data-confirm]").addEventListener("click", async () => {
       try {
         await api("DELETE", `/api/household/members/${encodeURIComponent(m.id)}`);
@@ -228,14 +234,14 @@
     stopInvite(true);
     openModal(`<div class="ibx-modal-card dev-dialog" role="dialog" aria-modal="true" aria-labelledby="hh-inv-title">
       <h3 id="hh-inv-title">Invite ${esc(m.name)}</h3>
-      <div id="hh-inv-body"><div class="dev-skel"></div></div></div>`);
+      <div id="hh-inv-body"><div class="dev-skel dn-shimmer"></div></div></div>`);
     try {
       const [phone, browser] = await Promise.all(inviteBodies(m.id).map((b) => api("POST", "/api/devices/pairings", b)));
       S.invite = { member: m, phone: { ...phone, status: "pending" }, browser: { ...browser, status: "pending" } };
     } catch (err) {
       const body = $("hh-inv-body");
       if (body) body.innerHTML = `<p class="dev-error">${esc(err.message)}</p>
-        <div class="ibx-btns dev-end"><button type="button" class="btn-secondary" data-close>Close</button></div>`;
+        <div class="ibx-btns dev-end"><button type="button" class="btn-text" data-close>Close</button></div>`;
       return;
     }
     renderInvite();
@@ -264,7 +270,7 @@
         </section>
       </div>
       <div class="dev-status" role="status" aria-live="polite"><span id="hh-countdown"></span></div>
-      <div class="ibx-btns dev-end"><button type="button" class="btn-secondary" data-close>Close</button></div>`;
+      <div class="ibx-btns dev-end"><button type="button" class="btn-text" data-close>Close</button></div>`;
     icons();
     tickInvite();
   }
@@ -317,8 +323,13 @@
     const m = row && S.members.find((x) => x.id === row.dataset.id);
     if (!b || !m) return;
     if (b.dataset.act === "invite") invite(m);
-    else if (b.dataset.act === "level") levelDialog(m);
-    else removeDialog(m);
+    else if (b.dataset.act === "more") {
+      const items = [{ label: m.level === "admin" ? "Change level (admin)…" : "Change level (member)…", icon: "shield", onSelect: () => levelDialog(m) }];
+      items.push(null, canRemove(m, S.members)
+        ? { label: "Remove from the household…", icon: "trash-2", danger: true, onSelect: () => removeDialog(m) }
+        : { label: m.you ? "You can't remove yourself" : "The last admin stays", icon: "trash-2", disabled: true });
+      window.Dana.menu(b, items, { label: `More for ${m.name}` });
+    }
   });
   $("hh-modal")?.addEventListener("click", (e) => {
     if (e.target.id === "hh-modal" || e.target.closest("[data-close]")) closeModal();

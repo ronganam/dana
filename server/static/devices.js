@@ -140,50 +140,50 @@
   function renderList() {
     const el = $("dev-list");
     if (!el) return;
-    if (S.loading && !S.devices.length) { el.innerHTML = `<div class="dev-skel"></div>`; return; }
-    if (S.error) { el.innerHTML = `<div class="ibx-empty"><strong>Devices could not be loaded</strong><span>${esc(S.error)}</span></div>`; return; }
+    if (S.loading && !S.devices.length) { el.innerHTML = `<div class="dev-skel dn-shimmer"></div>`; return; }
+    if (S.error) { el.innerHTML = `<p class="dn-empty">Devices could not be loaded: ${esc(S.error)}</p>`; return; }
     if (!S.devices.length && !S.tokens.length) {
-      el.innerHTML = `<div class="ibx-empty"><i data-lucide="smartphone"></i><strong>No devices yet</strong>
-        <span>Pair your phone, a tablet or a TV to use Dana there.</span></div>`;
+      el.innerHTML = `<div class="dn-empty"><span>Pair your phone, a tablet or a TV to use Dana there.</span>
+        <button class="btn-tonal" data-pair-empty><i data-lucide="plus"></i>Pair a device</button></div>`;
       icons();
       return;
     }
     const now = Date.now();
-    el.innerHTML = S.devices.map((d) => `
-      <div class="dev-row${d.paired ? "" : " unpaired"}" data-id="${esc(d.id)}">
-        <span class="dev-icon"><i data-lucide="${kindOf(d.kind).icon}"></i></span>
-        <div class="dev-text">
-          <div class="dev-name">${esc(d.name)}${d.current ? `<span class="dev-chip">This device</span>` : ""}</div>
-          <div class="dev-meta">${esc(metaLine(d, now))}</div>
-        </div>
-        <div class="dev-acts">
-          ${ROLE_KINDS.has(d.kind) ? `<button class="icon-btn" data-act="dashboard" title="Dashboard" aria-label="Dashboard of ${esc(d.name)}"><i data-lucide="layout-dashboard"></i></button>` : ""}
-          <button class="icon-btn" data-act="edit" title="Rename" aria-label="Rename ${esc(d.name)}"><i data-lucide="pencil"></i></button>
-          <button class="icon-btn destructive" data-act="remove" title="Remove" aria-label="Remove ${esc(d.name)}"><i data-lucide="trash-2"></i></button>
-        </div>
-      </div>`).join("") + tokensSection(now);
+    // One trailing action per row: a tablet's or TV's dashboard, pairing again an unpaired one; the rest in "⋯".
+    const trail = (d) => ROLE_KINDS.has(d.kind) && d.paired ? `<button class="dn-pill small" data-act="dashboard">Dashboard</button>`
+      : !d.paired ? `<button class="dn-pill small" data-act="pair">Pair again</button>` : "";
+    el.innerHTML = (S.devices.length ? `<section class="dn-section"><div class="dn-section-head"><h2 class="dn-section-title">Your devices</h2>
+        <span class="dn-section-meta">${S.devices.length}</span></div>
+      <div class="dn-group">${S.devices.map((d) => `
+      <div class="dn-item dev-row${d.paired ? "" : " unpaired"}" data-id="${esc(d.id)}">
+        <span class="dn-item-lead"><i data-lucide="${kindOf(d.kind).icon}"></i></span>
+        <span class="dn-item-text">
+          <span class="dn-item-title" dir="auto">${esc(d.name)}</span>
+          <span class="dn-item-sub">${d.current ? `<span class="dev-here">This device</span> · ` : ""}${esc(metaLine(d, now).replace(/ · this device$/, "").replace("not paired: pair it again", "not paired"))}</span>
+        </span>
+        <span class="dn-item-trail">${trail(d)}
+          <button class="dn-overflow" data-act="more" title="More for ${esc(d.name)}" aria-label="More for ${esc(d.name)}" aria-haspopup="menu"><i data-lucide="more-horizontal"></i></button></span>
+      </div>`).join("")}</div></section>` : "") + tokensSection(now);
     icons();
   }
 
   /** Tokens of no device (issued by hand, before pairing existed): pair the device, then revoke its token. */
   function tokensSection(now) {
     if (!S.tokens.length) return "";
-    return `<div class="dev-tokens">
-      <h4 class="dev-tokens-title">Signed in without pairing</h4>
-      <p class="dev-note">These sign in with a token issued by hand, so Dana can't tell which device they are. For an app,
+    return `<section class="dn-section dev-tokens"><div class="dn-section-head"><h2 class="dn-section-title">Signed in without pairing</h2>
+        <span class="dn-section-meta">${S.tokens.length}</span></div>
+      <p class="dn-support dev-support">These sign in with a token issued by hand, so Dana can't tell which device they are. For an app,
         pair the device (Pair a device, then in the app Settings → Server → Pair again) and then revoke its token here.
         A script keeps working until you revoke its token.</p>
-      ${S.tokens.map((t) => `
-      <div class="dev-row unpaired" data-token-id="${esc(t.id)}">
-        <span class="dev-icon"><i data-lucide="key-round"></i></span>
-        <div class="dev-text">
-          <div class="dev-name">${esc(t.label || "Unnamed token")}${t.current ? `<span class="dev-chip">This browser</span>` : ""}</div>
-          <div class="dev-meta">${esc(tokenMetaLine(t, now))}</div>
-        </div>
-        <div class="dev-acts">
-          <button class="icon-btn destructive" data-act="revoke" title="Revoke" aria-label="Revoke ${esc(t.label || "token")}"><i data-lucide="trash-2"></i></button>
-        </div>
-      </div>`).join("")}</div>`;
+      <div class="dn-group">${S.tokens.map((t) => `
+      <div class="dn-item dev-row unpaired" data-token-id="${esc(t.id)}">
+        <span class="dn-item-lead"><i data-lucide="key-round"></i></span>
+        <span class="dn-item-text">
+          <span class="dn-item-title" dir="auto">${esc(t.label || "Unnamed token")}</span>
+          <span class="dn-item-sub">${t.current ? `<span class="dev-here">This browser</span> · ` : ""}${esc(tokenMetaLine(t, now))}</span>
+        </span>
+        <span class="dn-item-trail"><button class="btn-ghost-danger" data-act="revoke" aria-label="Revoke ${esc(t.label || "token")}">Revoke</button></span>
+      </div>`).join("")}</div></section>`;
   }
 
   // ---------------------------------------------------------------- dialogs
@@ -222,7 +222,7 @@
         <input class="settings-input" id="dev-name" maxlength="60" value="${esc(d.name)}" autofocus>
         ${roleFields(d.kind, d.role, d.room)}
         <div class="dev-error" role="alert"></div>
-        <div class="ibx-btns dev-end"><button type="button" class="btn-secondary" data-close>Cancel</button>
+        <div class="ibx-btns dev-end"><button type="button" class="btn-text" data-close>Cancel</button>
           <button type="submit" class="btn-primary">Save</button></div>
       </form></div>`);
     $("dev-edit-form").addEventListener("submit", async (e) => {
@@ -245,8 +245,8 @@
     openModal(`<div class="ibx-modal-card dev-dialog" role="alertdialog" aria-modal="true" aria-labelledby="dev-rm-title">
       <h3 id="dev-rm-title">Remove ${esc(d.name)}?</h3>
       <p class="dev-note">${esc(what)}</p>
-      <div class="ibx-btns dev-end"><button type="button" class="btn-secondary" data-close autofocus>Cancel</button>
-        <button type="button" class="btn-primary dev-danger" data-confirm>Remove</button></div></div>`);
+      <div class="ibx-btns dev-end"><button type="button" class="btn-text" data-close autofocus>Cancel</button>
+        <button type="button" class="btn-primary danger" data-confirm>Remove</button></div></div>`);
     $("dev-modal").querySelector("[data-confirm]").addEventListener("click", async () => {
       try {
         await api("DELETE", `/api/devices/${encodeURIComponent(d.id)}`);
@@ -265,8 +265,8 @@
     openModal(`<div class="ibx-modal-card dev-dialog" role="alertdialog" aria-modal="true" aria-labelledby="dev-rv-title">
       <h3 id="dev-rv-title">Revoke ${esc(t.label || "this token")}?</h3>
       <p class="dev-note">${esc(what)}</p>
-      <div class="ibx-btns dev-end"><button type="button" class="btn-secondary" data-close autofocus>Cancel</button>
-        <button type="button" class="btn-primary dev-danger" data-confirm>Revoke</button></div></div>`);
+      <div class="ibx-btns dev-end"><button type="button" class="btn-text" data-close autofocus>Cancel</button>
+        <button type="button" class="btn-primary danger" data-confirm>Revoke</button></div></div>`);
     $("dev-modal").querySelector("[data-confirm]").addEventListener("click", async () => {
       try {
         await api("DELETE", `/api/devices/tokens/${encodeURIComponent(t.id)}`);
@@ -297,7 +297,7 @@
           <i data-lucide="${k.icon}"></i><span>${esc(k.label)}</span></button>`).join("")}</div>
       <div class="dev-form">${roleFields(kind, role, room)}</div>
       <div class="dev-error" role="alert"></div>
-      <div class="ibx-btns dev-end"><button type="button" class="btn-secondary" data-close>Cancel</button>
+      <div class="ibx-btns dev-end"><button type="button" class="btn-text" data-close>Cancel</button>
         <button type="button" class="btn-primary" data-start>Show the code</button></div>`;
     icons();
     body.querySelectorAll("[data-kind]").forEach((b) => b.addEventListener("click", () =>
@@ -325,7 +325,7 @@
       ${browser ? "" : `<div class="dev-qr">${qrSvg(p.qr)}</div>`}
       <div class="dev-code" aria-label="Pairing code ${esc(p.code.split("").join(" "))}">${esc(showCode(p.code))}</div>
       <div class="dev-status" role="status" aria-live="polite"><span id="dev-countdown"></span></div>
-      <div class="ibx-btns dev-end"><button type="button" class="btn-secondary" data-close>Close</button></div>`;
+      <div class="ibx-btns dev-end"><button type="button" class="btn-text" data-close>Close</button></div>`;
     tickPairing();
     S.tick = setInterval(tickPairing, 1000);
     S.poll = setInterval(pollPairing, POLL_MS);
@@ -364,7 +364,7 @@
       load();
     } else {
       body.innerHTML = `<p class="dev-note">The code expired before a device used it.</p>
-        <div class="ibx-btns dev-end"><button type="button" class="btn-secondary" data-close>Close</button>
+        <div class="ibx-btns dev-end"><button type="button" class="btn-text" data-close>Close</button>
           <button type="button" class="btn-primary" data-again autofocus>New code</button></div>`;
       body.querySelector("[data-again]").addEventListener("click", () => renderChoose(p.kind, p.role, p.room));
     }
@@ -394,12 +394,19 @@
       if (t) revokeToken(t);
       return;
     }
+    if (e.target.closest("[data-pair-empty]")) { pairDialog(); return; }
     const row = e.target.closest("[data-id]");
     const d = row && S.devices.find((x) => x.id === row.dataset.id);
     if (!b || !d) return;
-    if (b.dataset.act === "dashboard") {
-      window.DanaDashboardEditor?.open(d, { openModal(html) { openModal(html); return $("dev-modal"); }, closeModal });
-    } else if (b.dataset.act === "edit") editDevice(d); else removeDevice(d);
+    const dashboard = () => window.DanaDashboardEditor?.open(d, { openModal(html) { openModal(html); return $("dev-modal"); }, closeModal });
+    if (b.dataset.act === "dashboard") dashboard();
+    else if (b.dataset.act === "pair") { pairDialog(); renderChoose(d.kind, d.role || "", d.room || ""); }
+    else if (b.dataset.act === "more") {
+      const items = [{ label: ROLE_KINDS.has(d.kind) ? "Rename, room and role…" : "Rename…", icon: "pencil", onSelect: () => editDevice(d) }];
+      if (ROLE_KINDS.has(d.kind) && !d.paired) items.push({ label: "Dashboard…", icon: "layout-dashboard", onSelect: dashboard });
+      items.push(null, { label: d.current ? "Remove (signs you out here)" : "Remove", icon: "trash-2", danger: true, onSelect: () => removeDevice(d) });
+      window.Dana.menu(b, items, { label: `More for ${d.name}` });
+    }
   });
   $("dev-modal")?.addEventListener("click", (e) => {
     if (e.target.id === "dev-modal" || e.target.closest("[data-close]")) closeModal();
