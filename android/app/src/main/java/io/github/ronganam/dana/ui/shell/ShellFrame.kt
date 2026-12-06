@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
@@ -335,50 +336,79 @@ private fun listPaneWidthFor(total: Dp): Dp = (total * 0.4f).coerceIn(320.dp, 42
  */
 @Composable
 internal fun PaneFrame(dest: Destination, slots: ShellSlots, conversationOpen: Boolean, onCloseConversation: () -> Unit) {
-    Row(Modifier.fillMaxSize().padding(top = 8.dp, bottom = 8.dp, end = 8.dp)) {
-        BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
-            val stage = dest.stage
-            val total = maxWidth
-            val two = stage != null && total >= TwoPaneMin
-            CompositionLocalProvider(LocalShellLayout provides if (two) ShellLayout.SPLIT else ShellLayout.STACKED) {
-                Column(Modifier.fillMaxSize()) {
-                    if (dest.place == Place.REMINDERS) {
-                        Box(Modifier.fillMaxWidth().pane()) { slots.strip() }
-                        Spacer(Modifier.height(8.dp))
-                    }
-                    val holder = rememberSaveableStateHolder()
-                    if (two) Row(Modifier.weight(1f).fillMaxWidth()) {
-                        Box(Modifier.width(dest.listWidth ?: listPaneWidthFor(total)).fillMaxHeight().pane()) {
-                            holder.SaveableStateProvider("${dest.place}-$LIST_KEY") { dest.list() }
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Box(Modifier.weight(1f).fillMaxHeight().pane()) { stage!!() }
-                    } else {
-                        val drilled = stage != null && dest.picked
-                        BackHandler(enabled = drilled && !conversationOpen) { dest.onBack() }
-                        Box(Modifier.weight(1f).fillMaxWidth().pane().enterOnChange(drilled, if (drilled) 1 else -1)) {
-                            if (drilled) holder.SaveableStateProvider("${dest.place}-$STAGE_KEY") { stage!!() }
-                            else holder.SaveableStateProvider("${dest.place}-$LIST_KEY") { dest.list() }
-                        }
-                    }
-                }
-            }
-            io.github.ronganam.dana.ui.components.DanaSnackbarHost(slots.snackbar, Modifier.align(Alignment.BottomStart).padding(12.dp).widthIn(max = 520.dp))
-        }
-        androidx.compose.animation.AnimatedVisibility(
-            visible = conversationOpen,
-            enter = androidx.compose.animation.expandHorizontally(Motion.arrive(Motion.BASE)) + fadeIn(Motion.arrive(Motion.BASE)),
-            exit = androidx.compose.animation.shrinkHorizontally(Motion.leave(Motion.BASE)) + fadeOut(Motion.leave(Motion.BASE))
-        ) {
-            Row {
-                Spacer(Modifier.width(8.dp))
-                CompositionLocalProvider(LocalShellLayout provides ShellLayout.FULL) {
-                    Column(Modifier.width(400.dp).fillMaxHeight().pane()) {
-                        Box(Modifier.weight(1f).fillMaxWidth()) { slots.thread(onCloseConversation) }
-                        slots.ask()
-                    }
+    BoxWithConstraints(Modifier.fillMaxSize().padding(top = 8.dp, bottom = 8.dp, end = 8.dp)) {
+        // The conversation docks beside the place only while the place keeps a phone's width; else it slides over it.
+        val docked = maxWidth - ConversationWidth - 8.dp >= PlaceMinBesideConversation
+        val conversation = @Composable {
+            CompositionLocalProvider(LocalShellLayout provides ShellLayout.FULL) {
+                Column(Modifier.width(ConversationWidth).fillMaxHeight().pane()) {
+                    Box(Modifier.weight(1f).fillMaxWidth()) { slots.thread(onCloseConversation) }
+                    slots.ask()
                 }
             }
         }
+        if (docked) Row(Modifier.fillMaxSize()) {
+            PlacePanes(dest, slots, conversationOpen, Modifier.weight(1f).fillMaxHeight())
+            androidx.compose.animation.AnimatedVisibility(
+                visible = conversationOpen,
+                enter = androidx.compose.animation.expandHorizontally(Motion.arrive(Motion.BASE)) + fadeIn(Motion.arrive(Motion.BASE)),
+                exit = androidx.compose.animation.shrinkHorizontally(Motion.leave(Motion.BASE)) + fadeOut(Motion.leave(Motion.BASE))
+            ) {
+                Row { Spacer(Modifier.width(8.dp)); conversation() }
+            }
+        } else Box(Modifier.fillMaxSize()) {
+            PlacePanes(dest, slots, conversationOpen, Modifier.fillMaxSize())
+            // A scrim over the place closes it; the sheet slides in from the end.
+            androidx.compose.animation.AnimatedVisibility(conversationOpen, enter = fadeIn(Motion.arrive(Motion.BASE)), exit = fadeOut(Motion.leave(Motion.BASE))) {
+                Box(Modifier.fillMaxSize().clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
+                    .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.4f))
+                    .clickable(interactionSource = null, indication = null, onClick = onCloseConversation))
+            }
+            androidx.compose.animation.AnimatedVisibility(
+                conversationOpen,
+                modifier = Modifier.align(Alignment.CenterEnd),
+                enter = androidx.compose.animation.slideInHorizontally(Motion.arrive(Motion.SLOW)) { it } + fadeIn(Motion.arrive(Motion.BASE)),
+                exit = androidx.compose.animation.slideOutHorizontally(Motion.leave(Motion.BASE)) { it } + fadeOut(Motion.leave(Motion.BASE))
+            ) { conversation() }
+            BackHandler(enabled = conversationOpen, onBack = onCloseConversation)
+        }
+    }
+}
+
+private val ConversationWidth: Dp = 400.dp
+/** The narrowest the place may get with the conversation docked beside it (a phone's width). */
+private val PlaceMinBesideConversation: Dp = 420.dp
+
+/** The place's panes: list | stage when both fit, else one pane that drills down. */
+@Composable
+private fun PlacePanes(dest: Destination, slots: ShellSlots, conversationOpen: Boolean, placeModifier: Modifier) {
+    BoxWithConstraints(placeModifier) {
+        val stage = dest.stage
+        val total = maxWidth
+        val two = stage != null && total >= TwoPaneMin
+        CompositionLocalProvider(LocalShellLayout provides if (two) ShellLayout.SPLIT else ShellLayout.STACKED) {
+            Column(Modifier.fillMaxSize()) {
+                if (dest.place == Place.REMINDERS) {
+                    Box(Modifier.fillMaxWidth().pane()) { slots.strip() }
+                    Spacer(Modifier.height(8.dp))
+                }
+                val holder = rememberSaveableStateHolder()
+                if (two) Row(Modifier.weight(1f).fillMaxWidth()) {
+                    Box(Modifier.width(dest.listWidth ?: listPaneWidthFor(total)).fillMaxHeight().pane()) {
+                        holder.SaveableStateProvider("${dest.place}-$LIST_KEY") { dest.list() }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.weight(1f).fillMaxHeight().pane()) { stage!!() }
+                } else {
+                    val drilled = stage != null && dest.picked
+                    BackHandler(enabled = drilled && !conversationOpen) { dest.onBack() }
+                    Box(Modifier.weight(1f).fillMaxWidth().pane().enterOnChange(drilled, if (drilled) 1 else -1)) {
+                        if (drilled) holder.SaveableStateProvider("${dest.place}-$STAGE_KEY") { stage!!() }
+                        else holder.SaveableStateProvider("${dest.place}-$LIST_KEY") { dest.list() }
+                    }
+                }
+            }
+        }
+        io.github.ronganam.dana.ui.components.DanaSnackbarHost(slots.snackbar, Modifier.align(Alignment.BottomStart).padding(12.dp).widthIn(max = 520.dp))
     }
 }
