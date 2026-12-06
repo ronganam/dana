@@ -7,7 +7,7 @@ from typing import Any
 
 from core.addons import store
 from core.users import User
-from addons.homeassistant import home_map, states
+from addons.homeassistant import home_map, pinned, states
 from addons.homeassistant.addon import addon
 from addons.homeassistant.config import ADDON
 
@@ -25,3 +25,13 @@ async def warm_home_map(user: User) -> None:
 async def follow_state_changes(app: Any) -> None:
     """One WebSocket subscription per user connection, to the entities wanted (:func:`states.run`)."""
     await states.run(app)
+
+
+@addon.provide("now_home")
+async def now_home(user: User) -> Any:
+    """Now's ``home`` section: ``{pinned: [tile], custom, reachable}`` (:mod:`.pinned`), waiting
+    at most :data:`pinned.NOW_WAIT_SECONDS` for Home Assistant (then the last states read)."""
+    conn = store.get(user, ADDON)
+    if conn is None:
+        return None
+    return await pinned.pinned(user, conn, wait=pinned.NOW_WAIT_SECONDS)

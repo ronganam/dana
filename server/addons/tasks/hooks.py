@@ -204,18 +204,22 @@ def reminder_cards(user: User, ctx: NowContext) -> List[Card]:
 
 @addon.day_items
 def reminder_day_items(user: User, ctx: NowContext) -> List[DayItem]:
-    """Open reminders at an hour today, on arriving home, on waking."""
+    """Open reminders at an hour today, on arriving home, on waking, and those
+    due today without a time (the ``today`` slot: all day)."""
     where, args = service.visible_sql(user, "")
     with get_db_connection() as conn:
         tasks = [dict(r) for r in conn.execute(
-            "SELECT id, title, triggers FROM tasks WHERE status = 'needs_action' AND triggers IS NOT NULL "
-            f"AND triggers NOT IN ('', '{{}}') AND {where}", args).fetchall()]
+            "SELECT id, title, triggers, due_date, status FROM tasks WHERE status = 'needs_action' AND "
+            f"((triggers IS NOT NULL AND triggers NOT IN ('', '{{}}')) OR due_date IS NOT NULL) AND {where}",
+            args).fetchall()]
     out = []
     for t in tasks:
-        trig = cards.loads(t["triggers"], {})
+        trig = cards.loads(t["triggers"] or "{}", {})
         if not isinstance(trig, dict):
             continue
         fields = {"task_id": t["id"]}
+        if not trig.get("time") and service.moment_of(t, ctx.now) == "today":
+            out.append(DayItem(t["title"], "reminder", slot="today", fields=fields))
         if trig.get("time"):
             dt = cards.parse_local(trig["time"])
             if dt:

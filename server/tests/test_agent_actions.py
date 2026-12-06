@@ -313,6 +313,23 @@ async def test_shopping_undo():
           refused and shop_items()[eggs]["name"] == "white eggs")
 
 
+async def test_failed_step(client):
+    """A tool whose result reports a failure: tool_end ok false with a short sentence, and the
+    stored thread's tool card the same after a reload (core/tool_failure.py)."""
+    fake.load([tool_chunk(0, "f1", "update_task", {"item": "zzz nothing", "status": "completed"},
+                          finish="tool_calls")], answer("I couldn't find it."))
+    status, frames = await send(client, "s_failed_step", "mark zzz nothing done")
+    end = frame(frames, "tool_end", id="f1")
+    check("failed step: tool_end ok false, error in words, the raw result kept",
+          end and end["ok"] is False and end["error"] == "No task matches 'zzz nothing'."
+          and end["result"].startswith("Error:"), end)
+    r = await client.get("/api/sessions/s_failed_step")
+    card = next((m["toolCall"] for m in (await r.json())["messages"]
+                 if m.get("toolCall") and m["toolCall"]["toolCallId"] == "f1"), None)
+    check("failed step: the stored tool card says it failed, in the same words",
+          card and card["ok"] is False and card["error"] == "No task matches 'zzz nothing'.", card)
+
+
 async def test_undo_over_http(client):
     """add_task chosen by the model: undo id on tool_end and in the state;
     POST /api/undo deletes the task."""
@@ -322,6 +339,7 @@ async def test_undo_over_http(client):
     state = frames[-1]["state"]
     check("undo/http: add_task ran without approval", "approval_required" not in types(frames))
     check("undo/http: tool_end and state carry the same undo", end["undos"] and state["undos"] == end["undos"])
+    check("tool_end: a step that worked is ok, with no error", end["ok"] is True and "error" not in end, end)
     with get_db_connection() as conn:
         n_before = conn.execute("SELECT COUNT(*) FROM tasks WHERE title LIKE '%Buy a gift%'").fetchone()[0]
     r = await client.post(f"/api/undo/{end['undos'][0]['id']}")
@@ -337,7 +355,9 @@ async def test_undo_over_http(client):
     appr = frame(frames, "approval_required")
     pending = frames[-1]["state"]["pending_approval"]
     check("approval card: the event and the state carry the words",
-          appr["card"]["question"] == "Delete this reminder?" and pending["card"]["question"] == "Delete this reminder?",
+          appr["card"]["question"] == "Delete the reminder \u2018\u2068x\u2069\u2019?"
+          and pending["card"]["question"] == appr["card"]["question"]
+          and (appr["card"]["yes"], appr["card"]["no"]) == ("Delete", "Keep it"),
           str(appr.get("card")))
 
 
@@ -810,6 +830,8 @@ async def test_device_screen_turn(client):
     check("device_screen: deny skips the call and the turn finishes",
           end2 and end2.get("approved") is False and len(HA_CALLS) == 1 and frame(frames3, "final")
           and frames3[-1]["state"]["status"] == "idle")
+    check("device_screen: a denied call ends not ok, saying so in words",
+          end2 and end2["ok"] is False and end2["error"] == "You said no.", end2)
 
     stored = stored_texts()
     check("device_screen: nothing of the screen is stored (thread, history, pending, context)",
@@ -1049,6 +1071,7 @@ async def main():
     await client.start_server()
     try:
         await test_undo_over_http(client)
+        await test_failed_step(client)
         await test_thread(client)
         await test_screen(client)
         await test_shortcuts(client)

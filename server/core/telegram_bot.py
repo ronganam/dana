@@ -1056,7 +1056,7 @@ class TelegramBot:
                     pass
             
             # Format confirmation message and keyboard
-            confirm_text = self._format_confirmation_msg(result["tool_name"], result["tool_args"])
+            confirm_text = self._format_confirmation_msg(result["tool_name"], result["tool_args"], user)
             keyboard = types.InlineKeyboardMarkup(inline_keyboard=[
                 [
                     types.InlineKeyboardButton(text="✅ Approve", callback_data="approve_action"),
@@ -1169,11 +1169,11 @@ class TelegramBot:
             if response_text.startswith("Sorry, I encountered an error communicating with the AI model:"):
                 await self._send_debug_file(user, chat_id, user_id, response_text)
 
-    def _format_confirmation_msg(self, tool_name: str, tool_args: Dict[str, Any]) -> str:
+    def _format_confirmation_msg(self, tool_name: str, tool_args: Dict[str, Any], user: Optional[User] = None) -> str:
         """The Approve / Deny message for a tool call waiting for the user's OK.
         Worded in core/approval_text.py, shared with the Now screen's approval card."""
         from core import approval_text
-        return approval_text.telegram(tool_name, tool_args)
+        return approval_text.telegram(tool_name, tool_args, user)
 
     def get_keyboard(self) -> ReplyKeyboardMarkup:
         """Create a persistent keyboard containing the bot commands."""

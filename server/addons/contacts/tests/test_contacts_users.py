@@ -638,10 +638,11 @@ async def test_tools() -> None:
     with users.acting_as(BOB):
         not_mine = approval_text.describe("update_contact", {"contact_id": "people/r2", "name": "X"})
     check("approval card: adding a contact in words",
-          add["title"] == "Add Dr. Yael to Google Contacts" and add["question"] == "Add this contact?"
+          add["title"] == "Add \u2068Dr. Yael\u2069 to Google Contacts" and add["question"] == add["title"] + "?"
+          and (add["yes"], add["no"]) == ("Add", "Don't add")
           and add["facts"] == [("Phone", "050-1"), ("Email", "y@x.example")], add)
     check("approval card: a change names the contact only from the user's own copy",
-          mine["title"] == "Change Rachel Levi-Cohen in Google Contacts"
+          mine["title"] == "Change \u2068Rachel Levi-Cohen\u2069 in Google Contacts"
           and mine["facts"] == [("Add number", "050-2"), ("Birthday", "remove")]
           and not_mine["title"] == "Change a Google contact" and "Rachel" not in json.dumps(not_mine)
           and ("Contact", "people/r2") in not_mine["facts"], (mine, not_mine))

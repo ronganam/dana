@@ -20,11 +20,10 @@ import logging
 import re
 from typing import Any, Dict, List, Literal, Optional, Tuple, get_args
 
-from core.addons import Approval, Connection
-from core.addons.hooks import clean
+from core.addons import Approval, Connection, isolate, quoted
 from core.text import untrusted
 from core.users import User
-from addons.homeassistant import client as ha_api, home_map, players as ha_players
+from addons.homeassistant import client as ha_api, home_map, pinned as ha_pinned, players as ha_players
 from addons.homeassistant.addon import addon
 from addons.homeassistant.config import TV, TV_CHANNEL, setting
 
@@ -199,9 +198,12 @@ def _shortcut_ha_service(user: Optional[User], args: Dict[str, Any]) -> str:
 
 
 def _describe_ha_service(user: Optional[User], a: Dict[str, Any]) -> Approval:
-    what = f"{a.get('domain') or '?'}.{a.get('service') or '?'}"
-    return Approval(f"Home: {what} on {a.get('entity_id') or 'a device'}", "Home", "🏠", "Go ahead?",
-                    facts=[("Data", a.get("service_data"))])
+    service = str(a.get("service") or "use").replace("_", " ")
+    entity = str(a.get("entity_id") or "")
+    name = _entity_name(user, entity) if entity else ""
+    title = f"{service[:1].upper()}{service[1:]} {isolate(name) if name else 'a device'}"
+    return Approval(title, "Home", "🏠", title + "?", yes=service[:1].upper() + service[1:], no="Don't",
+                    facts=[("Device", entity if name and name != entity else ""), ("Data", a.get("service_data"))])
 
 
 @addon.tool(acts_outside=True, describe=_describe_ha_service, shortcut=True, shortcut_describe=_shortcut_ha_service)
@@ -247,6 +249,7 @@ async def call_ha_service(
         return f"Error: Failed to call Home Assistant service: {str(e).strip() or type(e).__name__}"
     if r.status_code not in (200, 201):
         return f"Error: HA returned HTTP {r.status_code} for {domain}.{service} on '{entity_id}': {r.text[:300]}"
+    ha_pinned.record_use(conn.user, entity_id)
     extra = f" with {service_data}" if service_data else ""
     try:  # Home Assistant answers with the states the call changed
         now = next((c.get("state") for c in r.json() if c.get("entity_id") == entity_id), None)
@@ -377,8 +380,8 @@ def _shortcut_open(user: Optional[User], args: Dict[str, Any]) -> str:
 
 
 def _describe_open(user: Optional[User], a: Dict[str, Any]) -> Approval:
-    return Approval(f"TV: open “{clean(a.get('what') or '', 80)}”" + (f" in {clean(a['app'], 40)}" if a.get("app") else ""),
-                    "TV", "📺", "Go ahead?", facts=[("Player", a.get("target_player"))])
+    title = f"Open {quoted(a.get('what') or '')} on the TV" + (f" in {isolate(a['app'], 40)}" if a.get("app") else "")
+    return Approval(title, "TV", "📺", title + "?", yes="Open", no="Don't", facts=[("Player", a.get("target_player"))])
 
 
 @addon.tool(acts_outside=True, describe=_describe_open, shortcut=True, shortcut_describe=_shortcut_open)
@@ -430,7 +433,8 @@ def _shortcut_volume(user: Optional[User], args: Dict[str, Any]) -> str:
 
 
 def _describe_volume(user: Optional[User], a: Dict[str, Any]) -> Approval:
-    return Approval(_shortcut_volume(user, a), "TV", "📺", "Go ahead?", facts=[("Player", a.get("target_player"))])
+    title = _shortcut_volume(user, a)
+    return Approval(title, "TV", "📺", title + "?", yes="Go ahead", no="Don't", facts=[("Player", a.get("target_player"))])
 
 
 @addon.tool(acts_outside=True, describe=_describe_volume, shortcut=True, shortcut_describe=_shortcut_volume)
@@ -546,9 +550,8 @@ def _shortcut_tv_describe(user: Optional[User], args: Dict[str, Any]) -> str:
 
 def _describe_tv(user: Optional[User], a: Dict[str, Any]) -> Approval:
     detail = a.get("channel") or a.get("command") or ""
-    return Approval(f"TV: {str(a.get('action') or 'command').replace('_', ' ')}"
-                    + (f" “{clean(detail, 80)}”" if detail else ""), "TV", "📺", "Go ahead?",
-                    facts=[("Device", a.get("entity_id"))])
+    title = f"TV: {str(a.get('action') or 'command').replace('_', ' ')}" + (f" {quoted(detail)}" if detail else "")
+    return Approval(title, "TV", "📺", title + "?", yes="Go ahead", no="Don't", facts=[("Device", a.get("entity_id"))])
 
 
 @addon.tool(acts_outside=True, describe=_describe_tv, shortcut=_shortcut_tv_allowed,

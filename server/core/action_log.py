@@ -39,7 +39,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Tuple, Union
 
-from core import approval_text, clock, server_settings, undo, users
+from core import approval_text, clock, server_settings, undo
 from core.db import get_db_connection
 from core.users import User
 
@@ -155,8 +155,7 @@ def _utc() -> str:
 
 def _describe(user: User, tool: str, args: Mapping[str, Any]) -> Tuple[str, str]:
     """The call in words (title, detail), as its approval card says it."""
-    with users.acting_as(user):
-        desc = approval_text.describe(tool, dict(args))
+    desc = approval_text.describe(tool, dict(args), user)
     lines = []
     if desc.get("body"):
         lines.append(f"{desc['body_label']}: {desc['body']}" if desc.get("body_label") else desc["body"])

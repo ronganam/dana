@@ -1,0 +1,100 @@
+{
+  "pinned": {
+    "pinned": [
+      {
+        "entity_id": "cover.blinds",
+        "name": "Blinds",
+        "domain": "cover",
+        "state": "open",
+        "is_on": true,
+        "can_toggle": true
+      },
+      {
+        "entity_id": "climate.ac",
+        "name": "AC",
+        "domain": "climate",
+        "state": "cool",
+        "is_on": true,
+        "can_toggle": false,
+        "current_temperature": 25.5
+      },
+      {
+        "entity_id": "light.hall",
+        "name": "Hall",
+        "domain": "light",
+        "state": "off",
+        "is_on": false,
+        "can_toggle": true
+      },
+      {
+        "entity_id": "light.kitchen",
+        "name": "Kitchen",
+        "domain": "light",
+        "state": "on",
+        "is_on": true,
+        "can_toggle": true
+      },
+      {
+        "entity_id": "switch.kettle",
+        "name": "Kettle",
+        "domain": "switch",
+        "state": "off",
+        "is_on": false,
+        "can_toggle": true,
+        "icon": "mdi:kettle"
+      },
+      {
+        "entity_id": "media_player.living_tv",
+        "name": "Living room TV",
+        "domain": "media_player",
+        "state": "playing",
+        "is_on": true,
+        "can_toggle": true
+      }
+    ],
+    "custom": false,
+    "reachable": true
+  },
+  "toggle": {
+    "ok": true,
+    "tile": {
+      "entity_id": "light.hall",
+      "name": "Hall",
+      "domain": "light",
+      "state": "on",
+      "is_on": true,
+      "can_toggle": true
+    }
+  },
+  "now_home": {
+    "pinned": [
+      {
+        "entity_id": "sensor.temp",
+        "name": "Temperature",
+        "domain": "sensor",
+        "state": "21.5",
+        "is_on": null,
+        "can_toggle": false,
+        "unit": "°C"
+      },
+      {
+        "entity_id": "light.kitchen",
+        "name": "Kitchen",
+        "domain": "light",
+        "state": "on",
+        "is_on": true,
+        "can_toggle": true
+      },
+      {
+        "entity_id": "light.gone",
+        "name": "light.gone",
+        "domain": "light",
+        "state": "unavailable",
+        "is_on": null,
+        "can_toggle": false
+      }
+    ],
+    "custom": true,
+    "reachable": true
+  }
+}
