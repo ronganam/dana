@@ -10,13 +10,15 @@
  *                    core pieces pages host
  *   app-panels.js    addons' pages: the navigation from GET /api/addons, loading, mount / unmount
  *                    (its pure part is tested by test_web_panels.mjs)
+ *   app-cards-core.js the cards Now and the conversation share: approval card, step line, suggestions
+ *                    (pure: DanaCards, tested by test_web_cards.mjs)
  *   app-stream.js    the assistant stream client (its run model is pure, tested by test_web_stream.mjs)
  *   app-thread.js    the shared conversation's memory line (pure, tested by test_web_thread.mjs)
  *   app-chat.js      the Chat screen and its chats sidebar
  *   app-now-core.js  the Now screen's pure part: DanaNow (tested by test_web_now.mjs)
  *   app-now.js       the Now screen, the one the app opens on
  *   app-live-core.js live activities' pure part: DanaLive (tested by test_web_live.mjs)
- *   app-live.js      the Live strip at the top of Now
+ *   app-live.js      Now's Going on section (live activities)
  *   app-voice.js     the orb, voice messages, realtime calls
  *   app-settings.js, app-debug.js   one screen each
  *   app.js           this file, last
