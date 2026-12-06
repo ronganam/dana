@@ -1,5 +1,9 @@
 package io.github.ronganam.dana.ui.screens.projects
 
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ArrowUpward
 import io.github.ronganam.dana.data.money.MoneyFormat
 import android.app.DatePickerDialog
 import androidx.compose.foundation.background
@@ -28,11 +32,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.ronganam.dana.data.projects.Column as Col
 import io.github.ronganam.dana.data.projects.ProjectsCore
-import io.github.ronganam.dana.ui.components.InkButton
-import io.github.ronganam.dana.ui.components.InkChoice
-import io.github.ronganam.dana.ui.components.InkEmphasis
-import io.github.ronganam.dana.ui.components.MetaLabel
-import io.github.ronganam.dana.ui.components.Rule
 import io.github.ronganam.dana.ui.theme.CategoryHues
 import io.github.ronganam.dana.ui.theme.hues
 import io.github.ronganam.dana.ui.viewmodels.ProjectsController
@@ -63,23 +62,24 @@ internal fun ProjectsEditorDialog(c: ProjectsController, draft: ProjectsEditor) 
 @Composable
 private fun FormHeader(title: String, onClose: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
-        Text("×", fontSize = 28.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.clickable(role = Role.Button, onClick = onClose).padding(horizontal = 12.dp))
+        Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+        androidx.compose.material3.IconButton(onClick = onClose) {
+            androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Close, contentDescription = "Close",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
 @Composable
 private fun Labeled(label: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Column(modifier.padding(top = 14.dp)) {
-        MetaLabel(label, Modifier.padding(bottom = 6.dp))
+        SubHead(label, Modifier.padding(bottom = 6.dp))
         content()
     }
 }
 
 @Composable
 private fun ColumnScope.Footer(content: @Composable RowScope.() -> Unit) {
-    Rule()
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically, content = content)
 }
@@ -105,12 +105,12 @@ private fun ColumnScope.ProjectForm(c: ProjectsController, d: ProjectsEditor.Pro
         Row {
             Labeled("Date · shows a countdown", Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    InkButton(d.targetDate.ifBlank { "Pick a date" }.let { if (d.targetDate.isNotBlank()) ProjectsCore.formatDate(it) else it }) {
+                    ActButton(d.targetDate.ifBlank { "Pick a date" }.let { if (d.targetDate.isNotBlank()) ProjectsCore.formatDate(it) else it }) {
                         val date = runCatching { LocalDate.parse(d.targetDate) }.getOrDefault(LocalDate.now())
                         DatePickerDialog(context, { _, y, m, day -> c.updateEditor(d.copy(targetDate = "%04d-%02d-%02d".format(y, m + 1, day))) },
                             date.year, date.monthValue - 1, date.dayOfMonth).show()
                     }
-                    if (d.targetDate.isNotBlank()) InkButton("Clear", emphasis = InkEmphasis.BARE) { c.updateEditor(d.copy(targetDate = "")) }
+                    if (d.targetDate.isNotBlank()) ActButton("Clear", act = Act.TEXT) { c.updateEditor(d.copy(targetDate = "")) }
                 }
             }
             Spacer(Modifier.width(10.dp))
@@ -137,12 +137,12 @@ private fun ColumnScope.ProjectForm(c: ProjectsController, d: ProjectsEditor.Pro
     }
     Footer {
         if (!isNew) {
-            InkButton(if (d.status == "archived") "Restore" else "Archive") { c.archiveProject() }
-            InkButton("Delete") { c.askDeleteProject() }
+            ActButton(if (d.status == "archived") "Restore" else "Archive") { c.archiveProject() }
+            ActButton("Delete") { c.askDeleteProject() }
         }
         Spacer(Modifier.weight(1f))
-        InkButton("Cancel", emphasis = InkEmphasis.BARE) { c.closeEditor() }
-        InkButton(if (isNew) "Create" else "Save", emphasis = InkEmphasis.SOLID, enabled = d.title.isNotBlank()) { c.saveEditor() }
+        ActButton("Cancel", act = Act.TEXT) { c.closeEditor() }
+        ActButton(if (isNew) "Create" else "Save", act = Act.FILLED, enabled = d.title.isNotBlank()) { c.saveEditor() }
     }
 }
 
@@ -165,16 +165,15 @@ private fun ColumnScope.SectionForm(c: ProjectsController, d: ProjectsEditor.Sec
         }
         Labeled(t("Kind", "סוג")) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                InkChoice(t("Decision — compare options", "החלטה — השוואת אפשרויות"), selected = d.kind == "options") {
+                Choice(t("Decision — compare options", "החלטה — השוואת אפשרויות"), selected = d.kind == "options") {
                     c.updateEditor(d.copy(kind = "options", columns = d.columns.ifEmpty { ProjectsCore.defaultColumns(lang) }))
                 }
-                InkChoice(t("Notes", "הערות"), selected = d.kind != "options") { c.updateEditor(d.copy(kind = "notes")) }
+                Choice(t("Notes", "הערות"), selected = d.kind != "options") { c.updateEditor(d.copy(kind = "notes")) }
             }
         }
         if (d.kind == "options") {
             Labeled(t("Columns — what every option is compared on", "עמודות — על מה משווים כל אפשרות")) {
-                Column {
-                    Rule()
+                Column(verticalArrangement = Arrangement.spacedBy(io.github.ronganam.dana.ui.theme.Group.gap)) {
                     d.columns.forEachIndexed { i, col ->
                         ColumnRow(
                             col, first = i == 0,
@@ -187,7 +186,7 @@ private fun ColumnScope.SectionForm(c: ProjectsController, d: ProjectsEditor.Sec
                             } } }
                         )
                     }
-                    InkButton(t("+ Add column", "+ עמודה"), emphasis = InkEmphasis.BARE, modifier = Modifier.padding(top = 6.dp)) {
+                    ActButton(t("Add column", "עמודה"), act = Act.TEXT, modifier = Modifier.padding(top = 6.dp)) {
                         cols { it.add(Col(key = "", name = "", type = "text")) }
                     }
                 }
@@ -195,10 +194,10 @@ private fun ColumnScope.SectionForm(c: ProjectsController, d: ProjectsEditor.Sec
         }
     }
     Footer {
-        if (!isNew) InkButton(t("Delete", "מחיקה")) { c.askDeleteSection() }
+        if (!isNew) ActButton(t("Delete", "מחיקה")) { c.askDeleteSection() }
         Spacer(Modifier.weight(1f))
-        InkButton(t("Cancel", "ביטול"), emphasis = InkEmphasis.BARE) { c.closeEditor() }
-        InkButton(if (isNew) t("Create", "יצירה") else t("Save", "שמירה"), emphasis = InkEmphasis.SOLID, enabled = d.title.isNotBlank()) { c.saveEditor() }
+        ActButton(t("Cancel", "ביטול"), act = Act.TEXT) { c.closeEditor() }
+        ActButton(if (isNew) t("Create", "יצירה") else t("Save", "שמירה"), act = Act.FILLED, enabled = d.title.isNotBlank()) { c.saveEditor() }
     }
 }
 
@@ -207,22 +206,29 @@ private fun ColumnScope.SectionForm(c: ProjectsController, d: ProjectsEditor.Sec
 private fun ColumnRow(col: Col, first: Boolean, onChange: (Col) -> Unit, onUp: () -> Unit, onRemove: () -> Unit, onPrice: (Boolean) -> Unit) {
     var typeOpen by remember { mutableStateOf(false) }
     var optionsText by remember(col.key, col.name) { mutableStateOf(col.options.joinToString(", ")) }
-    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow)
+        .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             InkField(col.name, { onChange(col.copy(name = it.take(40))) }, Modifier.weight(1f), placeholder = t("Column name", "שם העמודה"))
             Box(Modifier.padding(start = 8.dp)) {
-                InkButton((ProjectsCore.TYPE_LABELS[col.type] ?: col.type) + " ▾") { typeOpen = true }
+                androidx.compose.material3.TextButton(onClick = { typeOpen = true }) {
+                    Text(ProjectsCore.TYPE_LABELS[col.type] ?: col.type)
+                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.ArrowDropDown, contentDescription = null)
+                }
                 DropdownMenu(typeOpen, onDismissRequest = { typeOpen = false }) {
                     ProjectsCore.TYPES.forEach { ty ->
-                        DropdownMenuItem(text = { Text((if (ty == col.type) "✓ " else "") + ProjectsCore.TYPE_LABELS[ty]) },
+                        DropdownMenuItem(text = { Text(ProjectsCore.TYPE_LABELS[ty] ?: ty) },
+                            trailingIcon = if (ty == col.type) ({ androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Check, contentDescription = "Current") }) else null,
                             onClick = { typeOpen = false; onChange(col.copy(type = ty)) })
                     }
                 }
             }
-            Text("↑", fontSize = 20.sp, color = if (first) MaterialTheme.colorScheme.outlineVariant else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.clickable(enabled = !first, role = Role.Button, onClick = onUp).padding(horizontal = 10.dp, vertical = 6.dp))
-            Text("×", fontSize = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.clickable(role = Role.Button, onClick = onRemove).padding(horizontal = 6.dp, vertical = 6.dp))
+            androidx.compose.material3.IconButton(onClick = onUp, enabled = !first) {
+                androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.ArrowUpward, contentDescription = "Move up", modifier = Modifier.size(20.dp))
+            }
+            androidx.compose.material3.IconButton(onClick = onRemove) {
+                androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Close, contentDescription = "Remove column", modifier = Modifier.size(20.dp))
+            }
         }
         if (col.type == "select") {
             InkField(optionsText, {
@@ -230,12 +236,13 @@ private fun ColumnRow(col: Col, first: Boolean, onChange: (Col) -> Unit, onUp: (
                 onChange(col.copy(options = it.split(",").map { o -> o.trim() }.filter { o -> o.isNotEmpty() }))
             }, Modifier.fillMaxWidth().padding(top = 6.dp), placeholder = t("Choices, separated by commas", "אפשרויות, מופרדות בפסיקים"))
         }
-        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (col.type == "money" || col.type == "number") InkChoice(t("Counts toward the budget", "נספר בתקציב"), selected = col.role == "price") { onPrice(col.role != "price") }
+        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+        FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (col.type == "money" || col.type == "number") Choice(t("Counts toward the budget", "נספר בתקציב"), selected = col.role == "price") { onPrice(col.role != "price") }
             if (col.type in listOf("money", "number", "rating", "date")) {
                 val way = col.best
                 val auto = ProjectsCore.bestWay(col.copy(best = ""))
-                InkChoice(
+                Choice(
                     t("Best: ", "הכי טוב: ") + when (way) {
                         "low" -> t("lowest", "הנמוך")
                         "high" -> t("highest", "הגבוה")
@@ -246,5 +253,4 @@ private fun ColumnRow(col: Col, first: Boolean, onChange: (Col) -> Unit, onUp: (
             }
         }
     }
-    Rule()
 }
