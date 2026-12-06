@@ -49,6 +49,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -97,7 +99,6 @@ import io.github.ronganam.dana.ui.components.assistant.AssistantDock
 import io.github.ronganam.dana.ui.components.assistant.AssistantHeader
 import io.github.ronganam.dana.ui.components.assistant.AssistantStage
 import io.github.ronganam.dana.ui.components.assistant.AssistantTurn
-import io.github.ronganam.dana.ui.components.assistant.DefaultQuickActions
 import io.github.ronganam.dana.ui.components.assistant.QuickActionRow
 import io.github.ronganam.dana.ui.components.assistant.ScreenChip
 import io.github.ronganam.dana.ui.components.assistant.ScreenStatusLine
@@ -115,8 +116,8 @@ enum class AssistantOverlayState {
 }
 
 /**
- * Power-button assistant. A thumb-zone sheet that rises from the bottom over whatever app
- * is underneath (capped to 560dp and centred on wide/unfolded screens), and a draggable
+ * Power-button assistant. A thumb-zone sheet anchored to the bottom edge over whatever app
+ * is underneath (full width up to 600dp, centred at 600dp unfolded), and a draggable
  * bubble when minimised. See DESIGN.md "Power-button assistant".
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -394,23 +395,31 @@ fun FloatingAssistantOverlay(
                             .imePadding(),
                         contentAlignment = Alignment.BottomCenter
                     ) {
+                        // Anchored to the bottom edge (the thumb zone) on every width: full width up to
+                        // 600dp, centred at 600dp beyond (unfolded), never a card floating mid-screen.
+                        // Its colour runs on under the navigation bar so nothing shows below it.
+                        val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+                        val sheetColor = MaterialTheme.colorScheme.surface
+                        val navBottom = WindowInsets.navigationBars.getBottom(density).toFloat()
                         Surface(
                             modifier = Modifier
                                 .offset { IntOffset(0, sheetDragY.coerceAtLeast(0f).roundToInt()) }
-                                .padding(horizontal = 8.dp, vertical = 8.dp)
-                                .widthIn(max = 560.dp)
+                                .padding(top = 8.dp)
+                                .widthIn(max = 600.dp)
                                 .fillMaxWidth()
                                 .heightIn(min = 300.dp, max = sheetMaxHeight)
-                                .shadow(20.dp, RoundedCornerShape(28.dp), spotColor = Color.Black.copy(alpha = 0.5f))
-                                .clip(RoundedCornerShape(28.dp))
+                                .drawBehind {
+                                    drawRect(sheetColor, topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - 1f), size = androidx.compose.ui.geometry.Size(size.width, navBottom + 1f))
+                                }
+                                .shadow(12.dp, sheetShape, spotColor = Color.Black.copy(alpha = 0.4f))
+                                .clip(sheetShape)
                                 // Swallow taps inside the sheet so they never reach the scrim
                                 .clickable(
                                     indication = null,
                                     interactionSource = remember { MutableInteractionSource() }
                                 ) { },
-                            color = MaterialTheme.colorScheme.surface,
-                            shape = RoundedCornerShape(28.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            color = sheetColor,
+                            shape = sheetShape
                         ) {
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 // Grab zone: pull down to minimise
@@ -518,6 +527,10 @@ fun FloatingAssistantOverlay(
                                                         onRunAnyway = { viewModel.chatController.runAnyway(row.msg) },
                                                         modifier = Modifier.padding(horizontal = 16.dp)
                                                     )
+                                                    if (row.msg.failed && row.msg.id == messages.lastOrNull()?.id) io.github.ronganam.dana.ui.screens.chat.TryAgainButton(
+                                                        onClick = { viewModel.chatController.retry(row.msg) },
+                                                        modifier = Modifier.padding(horizontal = 8.dp)
+                                                    )
                                                 }
                                                 is io.github.ronganam.dana.data.chat.ThreadModel.Row.Separator -> {}
                                             }
@@ -579,12 +592,13 @@ fun FloatingAssistantOverlay(
 
                                 // Quick starters, only before the first exchange
                                 if (!hasUserTurn && !isRecording && inputText.isBlank() && pendingImageUri == null) {
+                                    val addons by viewModel.addons.collectAsState()
                                     QuickActionRow(
-                                        actions = DefaultQuickActions,
+                                        actions = remember(addons) { io.github.ronganam.dana.ui.screens.chat.Suggestions.of(java.time.LocalTime.now(), addons) },
                                         onAction = { action ->
-                                            when {
-                                                action.prefill != null -> inputText = action.prefill
-                                                action.send != null -> viewModel.chatController.sendChatMessage(action.send)
+                                            when (action) {
+                                                is io.github.ronganam.dana.ui.screens.chat.Suggestion.Draft -> inputText = action.prefix
+                                                is io.github.ronganam.dana.ui.screens.chat.Suggestion.Send -> viewModel.chatController.sendChatMessage(action.text)
                                             }
                                         },
                                         modifier = Modifier.padding(top = 8.dp, bottom = 10.dp)
