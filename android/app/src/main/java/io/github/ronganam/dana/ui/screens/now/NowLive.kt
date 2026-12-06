@@ -103,9 +103,18 @@ object NowLive {
     fun friendlyLine(line: String): String {
         val t = line.trim()
         if (t.isEmpty()) return ""
-        if (!looksRaw(t)) return t
-        val step = t.substringBefore(':', "").trim()
-        return if (step.isNotEmpty() && step.length <= 40 && !looksRaw(step)) step else "Working"
+        // Several sessions in one line ("A: Editing x · B: Running cd …"): each part on its own.
+        return t.split(" · ").joinToString(" · ") { part ->
+            val p = part.trim()
+            if (!looksRaw(p)) return@joinToString p
+            val step = p.substringBefore(": ", "").trim()
+            val rest = p.substringAfter(": ", p)
+            when {
+                step.isNotEmpty() && step.length <= 40 && !looksRaw(step) && !looksRaw(rest) -> p
+                step.isNotEmpty() && step.length <= 40 && !looksRaw(step) -> "$step: Working"
+                else -> "Working"
+            }
+        }
     }
 
     private val SHELL_WORDS = setOf(

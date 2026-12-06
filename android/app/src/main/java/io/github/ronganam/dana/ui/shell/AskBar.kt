@@ -95,10 +95,17 @@ fun AskBar(viewModel: MainViewModel, modifier: Modifier = Modifier) {
     // Now's ask field asked for the keyboard: the cursor goes here once the bar is on screen.
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     val askFocus = shell.askFocus
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     LaunchedEffect(askFocus) {
         if (askFocus > 0) {
-            kotlinx.coroutines.delay(150)
-            runCatching { focus.requestFocus() }
+            // The sheet may still be arriving: try for a moment until the field is attached.
+            for (i in 0 until 10) {
+                kotlinx.coroutines.delay(100)
+                if (runCatching { focus.requestFocus() }.isSuccess) {
+                    keyboard?.show()
+                    break
+                }
+            }
         }
     }
 

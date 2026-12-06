@@ -197,8 +197,9 @@ object NowModel {
      */
     fun shortMeta(item: NowItem): String {
         val title = item.title.lowercase()
+        // The first part (the app or the kind) always stays; a later one the title already says goes.
         val parts = item.source.split(" · ").map { shortWhen(it.trim()) }
-            .filter { it.isNotEmpty() && !looksLikePhone(it) && !(it.length > 3 && title.contains(it.lowercase())) }
+            .filterIndexed { i, it -> it.isNotEmpty() && !looksLikePhone(it) && !(i > 0 && it.length > 3 && title.contains(it.lowercase())) }
             .distinctBy { it.lowercase() }
         val kept = if (parts.size == 1 && parts[0].lowercase() in NON_APP_SOURCES && item.why.isNotBlank()) emptyList() else parts
         if (kept.isNotEmpty()) return kept.joinToString(" · ")
