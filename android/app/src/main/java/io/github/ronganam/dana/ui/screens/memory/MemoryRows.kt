@@ -58,8 +58,14 @@ internal fun MemoryRow(
         GroupRow(
             memoryTitle(memory.key),
             subtitle = memoryLine(memory),
-            subtitleLines = 2,
-            leading = { Box(Modifier.size(10.dp).clip(CircleShape).background(memoryCategoryColor(memory.category))) },
+            subtitleLines = 1,
+            leading = {
+                // The kind's colour as a 40dp tonal circle with its initial (the rows' lead elsewhere), not a dot.
+                val tint = memoryCategoryColor(memory.category)
+                Box(Modifier.size(40.dp).clip(CircleShape).background(io.github.ronganam.dana.ui.theme.hues.tint(tint)), contentAlignment = Alignment.Center) {
+                    Text(categoryLabel(memory.category).take(1), style = MaterialTheme.typography.titleMedium, color = tint)
+                }
+            },
             onClick = onClick
         )
     }
@@ -101,7 +107,7 @@ internal fun MemorySearchField(
     )
 }
 
-/** Compact/medium header: the search pill and one row of kind filters (M3 filter chips). */
+/** Compact/medium header: the search pill and the kinds as one connected group. */
 @Composable
 internal fun MemoryFilterHeader(
     searchQuery: String,
@@ -117,28 +123,17 @@ internal fun MemoryFilterHeader(
     Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
         MemorySearchField(searchQuery, onSearchChange, Modifier.padding(horizontal = gutter))
         if (showChips && categories.size > 1) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = gutter, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                item {
-                    FilterChip(
-                        selected = categoryFilter.isEmpty(),
-                        onClick = { onSelectCategory("") },
-                        label = { Text("All · $total", maxLines = 1) }
-                    )
-                }
-                items(categories) { cat ->
-                    val selected = categoryFilter.equals(cat, ignoreCase = true)
-                    FilterChip(
-                        selected = selected,
-                        // Tapping the active chip clears the filter (back to All).
-                        onClick = { onSelectCategory(if (selected) "" else cat) },
-                        leadingIcon = { Box(Modifier.size(8.dp).clip(CircleShape).background(memoryCategoryColor(cat))) },
-                        label = { Text("${categoryLabel(cat)} · ${categoryCounts[cat] ?: 0}", maxLines = 1) }
-                    )
-                }
-            }
+            // The kinds as one connected group (the Inbox's views), counts as plain numbers.
+            val all = listOf("") + categories
+            io.github.ronganam.dana.ui.components.circuit.SegmentedTabs(
+                segments = all.map { cat ->
+                    if (cat.isEmpty()) io.github.ronganam.dana.ui.components.circuit.Segment("All", total)
+                    else io.github.ronganam.dana.ui.components.circuit.Segment(categoryLabel(cat), categoryCounts[cat] ?: 0)
+                },
+                selected = all.indexOfFirst { it.equals(categoryFilter, ignoreCase = true) }.coerceAtLeast(0),
+                onPick = { onSelectCategory(all[it]) },
+                modifier = Modifier.padding(horizontal = gutter, vertical = 8.dp)
+            )
         } else {
             Spacer(Modifier.height(8.dp))
         }
