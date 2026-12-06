@@ -26,7 +26,7 @@ import io.github.ronganam.dana.wear.R
 internal object DanaTile {
     const val RESOURCES_VERSION = "1"
 
-    /** A line of text; [bold] is the medium weight of a title (the system sans has no other face here). */
+    /** A line of text; [bold] for a title (ProtoLayout offers normal and bold without opting in). */
     fun text(s: String, color: Int, size: Float, bold: Boolean = false, lines: Int = 1): LayoutElementBuilders.Text =
         LayoutElementBuilders.Text.Builder()
             .setText(s)
@@ -37,7 +37,7 @@ internal object DanaTile {
                 LayoutElementBuilders.FontStyle.Builder()
                     .setSize(DimensionBuilders.sp(size))
                     .setColor(ColorBuilders.argb(color))
-                    .setWeight(if (bold) LayoutElementBuilders.FONT_WEIGHT_MEDIUM else LayoutElementBuilders.FONT_WEIGHT_NORMAL)
+                    .setWeight(if (bold) LayoutElementBuilders.FONT_WEIGHT_BOLD else LayoutElementBuilders.FONT_WEIGHT_NORMAL)
                     .build()
             )
             .build()

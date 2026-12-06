@@ -164,7 +164,7 @@ class TasksTileService : TileService() {
         val style = LayoutElementBuilders.FontStyle.Builder()
             .setSize(DimensionBuilders.sp(sizeSp))
             .setColor(ColorBuilders.argb(color))
-        if (bold) style.setWeight(LayoutElementBuilders.FONT_WEIGHT_MEDIUM)
+        if (bold) style.setWeight(LayoutElementBuilders.FONT_WEIGHT_BOLD)
         return LayoutElementBuilders.Text.Builder()
             .setText(text)
             .setModifiers(rowPadding(row, total))
