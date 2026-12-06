@@ -299,6 +299,14 @@ async def test_full_stream(client):
     sent_back = [m for m in fake.calls[1]["messages"] if m.get("role") == "assistant" and m.get("tool_calls")]
     check("stream: the thinking block goes back to the model within the turn",
           bool(sent_back) and "sig-turn-1" in json.dumps(sent_back[-1].get("thinking_blocks")), str(sent_back)[:300])
+    from core.agent import TOOLS_KEY_FIELD, _thinking_for
+    check("stream: the private tool-list field is never sent",
+          TOOLS_KEY_FIELD not in json.dumps([c["messages"] for c in fake.calls], default=str))
+    step = {"role": "assistant", "content": None, "thinking_blocks": [{"signature": "s"}], TOOLS_KEY_FIELD: ("a",)}
+    check("stream: a step's thinking goes back while the tool list is the same",
+          _thinking_for([step], ("a",))[0].get("thinking_blocks") and TOOLS_KEY_FIELD not in _thinking_for([step], ("a",))[0])
+    check("stream: and is dropped once the turn loaded more tools (Claude refuses it then)",
+          "thinking_blocks" not in _thinking_for([step], ("a", "b"))[0] and step.get("thinking_blocks"))
     check("stream: thinking blocks not stored in history (Claude binds them to this turn's prompt)",
           "sig-turn-1" not in json.dumps(StubBot().user_histories["s_full"]))
     check("stream: read-only tool_end carries an empty undos list",

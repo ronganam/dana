@@ -162,6 +162,31 @@ def language_rule(langs: Tuple[str, ...]) -> str:
             f"messages and retrieved content into that same query language.")
 
 
+# Claude also binds a thinking block to the tool list of the call that made it: a turn that
+# loads add-ons (``use_tools``) changes that list mid-turn, and replaying the earlier steps'
+# blocks then fails the whole turn ("The `tools` list differs from the one this block was
+# created with"). Each step's blocks carry the list they were made with (this private field,
+# never sent) and are left out of a call with another list.
+TOOLS_KEY_FIELD = "_dana_tools_key"
+_LAST_TOOLS_KEY: contextvars.ContextVar[Tuple[str, ...]] = contextvars.ContextVar("dana_last_tools_key", default=())
+
+
+def _tools_key(schemas: List[Dict[str, Any]]) -> Tuple[str, ...]:
+    return tuple(json.dumps(s, sort_keys=True, default=str) for s in schemas)
+
+
+def _thinking_for(messages: List[Dict[str, Any]], tools_key: Tuple[str, ...]) -> List[Dict[str, Any]]:
+    """``messages`` as sent with the tool list ``tools_key``: thinking blocks made with another
+    list (or with none recorded) dropped, the private field removed."""
+    out = []
+    for m in messages:
+        if isinstance(m, dict) and ("thinking_blocks" in m or TOOLS_KEY_FIELD in m):
+            keep = m.get(TOOLS_KEY_FIELD) == tools_key
+            m = {k: v for k, v in m.items() if k != TOOLS_KEY_FIELD and (keep or k != "thinking_blocks")}
+        out.append(m)
+    return out
+
+
 @dataclass(frozen=True)
 class Slot:
     """A place in Dana's instructions that addons fill (``PromptPart(slot, …)``)
@@ -475,9 +500,11 @@ class AgentOrchestrator:
         via a ``retry`` event to discard the step's partial output.
         """
         tools_schemas, prefix = self._turn_tools(users.current(), messages, escalate, loaded)
+        tools_key = _tools_key(tools_schemas)
+        _LAST_TOOLS_KEY.set(tools_key)
         kwargs: Dict[str, Any] = {
             **profile.completion_kwargs(),
-            "messages": messages,
+            "messages": _thinking_for(messages, tools_key),
             "stream": True,
             # Retries the initial request (rate limits, 5xx). Mid-stream
             # failures are handled by the loop below.
@@ -519,7 +546,7 @@ class AgentOrchestrator:
 
                 if not chunks:
                     raise RuntimeError("The model returned an empty stream")
-                built = litellm.stream_chunk_builder(chunks, messages=messages)
+                built = litellm.stream_chunk_builder(chunks, messages=kwargs["messages"])
                 if built is None or not built.choices:
                     raise RuntimeError("Could not assemble the streamed response")
                 return built.choices[0].message
@@ -717,12 +744,15 @@ class AgentOrchestrator:
                 # Claude, LiteLLM would pad "" with a placeholder text block).
                 if not model_response_dict.get("content"):
                     model_response_dict["content"] = None
+                if model_response_dict.get("thinking_blocks"):
+                    model_response_dict[TOOLS_KEY_FIELD] = _LAST_TOOLS_KEY.get()
                 messages.append(model_response_dict)
                 # Claude binds each thinking block to the exact conversation it
                 # came from (system prompt included, which holds the time), so a
                 # later turn could not replay it: the blocks stay in `messages`
                 # for this turn's tool loop and stay out of stored history.
-                new_entries.append({k: v for k, v in model_response_dict.items() if k != "thinking_blocks"})
+                new_entries.append({k: v for k, v in model_response_dict.items()
+                                    if k not in ("thinking_blocks", TOOLS_KEY_FIELD)})
 
                 if not response_message.tool_calls:
                     final_text = response_message.content or "No response received."
