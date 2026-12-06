@@ -119,7 +119,7 @@ fun ActionLogScreen(viewModel: MainViewModel, onBack: (() -> Unit)?) {
             )
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp)) {
                 ActionLogText.days(entries, today).forEach { (day, rows) ->
-                    item(key = "d_$day") { io.github.ronganam.dana.ui.screens.now.NowSectionHeader(day, Modifier.padding(top = 12.dp), meta = rows.size.toString()) }
+                    item(key = "d_$day") { io.github.ronganam.dana.ui.components.circuit.SectionHeader(day, Modifier.padding(top = 12.dp), meta = rows.size.toString()) }
                     rows.forEachIndexed { i, e ->
                         item(key = e.id) {
                             EntryRow(e, i, rows.size) { openId = e.id }

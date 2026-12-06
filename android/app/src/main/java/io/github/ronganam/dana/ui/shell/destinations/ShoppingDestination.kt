@@ -42,7 +42,7 @@ import io.github.ronganam.dana.ui.screens.common.LoadingLine
 import io.github.ronganam.dana.ui.screens.common.EmptyNote
 import io.github.ronganam.dana.ui.screens.now.IconCircle
 import io.github.ronganam.dana.ui.screens.now.NowRowLayout
-import io.github.ronganam.dana.ui.screens.now.NowSectionHeader
+import io.github.ronganam.dana.ui.components.circuit.SectionHeader
 import io.github.ronganam.dana.ui.screens.now.TextAction
 import io.github.ronganam.dana.ui.screens.shopping.aisleIcon
 import io.github.ronganam.dana.ui.theme.circuitColors
@@ -246,7 +246,7 @@ private fun ShoppingSide(viewModel: MainViewModel, onAisle: (Int) -> Unit) {
                 }
             }
             if (ui.model.bought.isNotEmpty()) Column(sections) {
-                NowSectionHeader(
+                SectionHeader(
                     "Bought", meta = ui.model.bought.size.toString(),
                     action = if (ui.model.canEdit) ({ TextAction("Clear", c.accent, sc::clearBought) }) else null
                 )
@@ -266,7 +266,7 @@ private fun ShoppingSide(viewModel: MainViewModel, onAisle: (Int) -> Unit) {
 @Composable
 private fun SideSection(title: String, modifier: Modifier, content: GroupedSectionScope.() -> Unit) {
     Column(modifier) {
-        NowSectionHeader(title)
+        SectionHeader(title)
         Spacer(Modifier.height(4.dp))
         GroupedSection(content = content)
     }

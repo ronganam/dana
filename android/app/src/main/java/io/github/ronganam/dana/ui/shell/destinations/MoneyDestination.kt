@@ -142,7 +142,7 @@ private fun MoneySide(money: MoneyController) {
         MoneyHeader(money, monthInHeader = false)
         MoneyBanners(money, Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
         Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp)) {
-            io.github.ronganam.dana.ui.screens.now.NowSectionHeader("Views")
+            io.github.ronganam.dana.ui.components.circuit.SectionHeader("Views")
             Spacer(Modifier.height(4.dp))
             io.github.ronganam.dana.ui.components.circuit.GroupedSection(Modifier.selectableGroup()) {
                 money.availableViews(sources).forEach { v ->
