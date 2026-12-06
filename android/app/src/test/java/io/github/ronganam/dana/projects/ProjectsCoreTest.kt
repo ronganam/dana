@@ -200,7 +200,7 @@ class ProjectsCoreTest {
         val list = listOf(Project("a", "A", status = "archived"), Project("b", "B"), Project("c", "C"))
         assertEquals(listOf("b", "c", "a"), ProjectsCore.orderProjects(list).map { it.id })
         val p = ProjectsJson.projects(ProjectsFixture.text("list_owner"))[0]
-        assertEquals("בעוד 305 ימים · 1/2 הוחלטו", ProjectsCore.projectLine(p, LocalDate.of(2026, 11, 19)))
+        assertEquals("in 305 days · 1/2 decided", ProjectsCore.projectLine(p, LocalDate.of(2026, 11, 19)))
         assertEquals("3 items", ProjectsCore.projectLine(Project("p", "Garden", entryCount = 3), LocalDate.of(2026, 11, 19)))
     }
 }

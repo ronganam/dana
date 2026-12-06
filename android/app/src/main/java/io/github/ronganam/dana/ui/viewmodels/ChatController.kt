@@ -583,7 +583,7 @@ class ChatController(
     private fun reportStreamFailure(e: Exception) {
         transcript.removeThinking()
         val reason = if (e is SessionBusyException) e.message.orEmpty() else texts.reason(e)
-        _chatStatusText.value = if (run.runId != null) texts.get(R.string.chat_lost_connection) else texts.get(R.string.chat_connection_error, reason)
+        _chatStatusText.value = if (run.runId != null) texts.get(R.string.chat_lost_connection) else texts.get(R.string.chat_connection_error)
         if (run.runId == null) assistantLine(texts.get(R.string.chat_no_reply, reason))
     }
 

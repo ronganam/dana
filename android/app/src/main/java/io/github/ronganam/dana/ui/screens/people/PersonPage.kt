@@ -1,5 +1,6 @@
 package io.github.ronganam.dana.ui.screens.people
 
+import io.github.ronganam.dana.ui.components.circuit.PageHeader
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -92,15 +93,12 @@ fun PersonPage(
     }
 
     Column(Modifier.fillMaxSize()) {
-        // Cover screen: a slim bar with back + actions. Inner screen: actions sit in the name row (saves height in landscape).
-        if (onBack != null) Row(
-            Modifier.fillMaxWidth().statusBarsPadding().height(52.dp).padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to People") }
-            Spacer(Modifier.weight(1f))
-            if (p != null) personActions(p)
-        }
+        // Cover screen: the page header (back, the name, pin + ⋯). Inner screen: the actions sit in the name row (saves height in landscape).
+        if (onBack != null) PageHeader(
+            p?.name ?: "Person",
+            onBack = onBack,
+            actions = if (p != null) ({ personActions(p) }) else null
+        )
 
         if (p == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -112,7 +110,7 @@ fun PersonPage(
                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, "https://wa.me/$ph".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             }
             val head: LazyListScope.() -> Unit = {
-                item(key = "hero") { Hero(p, actions = if (onBack == null) ({ personActions(p) }) else null) }
+                item(key = "hero") { Hero(p, actions = if (onBack == null) ({ personActions(p) }) else null, showName = onBack == null) }
                 item(key = "actions") {
                     QuickActions(phone = p.phones.firstOrNull(), askLabel = "Ask Dana", onCall = onCall, onWhatsApp = whatsApp, onAsk = { onAsk(p.id) })
                 }
@@ -187,12 +185,13 @@ fun PersonPage(
 }
 
 @Composable
-private fun Hero(p: Person, actions: (@Composable () -> Unit)?) {
+private fun Hero(p: Person, actions: (@Composable () -> Unit)?, showName: Boolean = true) {
     Row(Modifier.fillMaxWidth().padding(top = if (actions != null) Space.lg else 4.dp, bottom = Space.lg), verticalAlignment = Alignment.CenterVertically) {
         PersonAvatar(p, size = 64.dp)
         Spacer(Modifier.width(Space.lg))
         Column(Modifier.weight(1f)) {
-            Text(p.name, style = MaterialTheme.typography.headlineMedium.auto(), color = MaterialTheme.colorScheme.onSurface,
+            // On the cover the page header already says the name.
+            if (showName) Text(p.name, style = MaterialTheme.typography.headlineMedium.auto(), color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
             val sub = listOfNotNull(p.relation.takeIf { it.isNotBlank() }, p.phones.firstOrNull()?.let(::prettyPhone)).joinToString(" · ")
             if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
@@ -293,18 +292,19 @@ private fun LazyListScope.briefSection(detail: PersonDetail, refreshing: Boolean
     item(key = "brief") {
         SectionTitle("What's going on") {
             val updated = brief?.updatedAt?.let(::shortWhen)
-            if (detail.briefStale) MetaLabel("Outdated", color = Warning)
+            if (detail.briefStale) MetaLabel("Outdated")
             else if (!updated.isNullOrBlank()) MetaLabel("Updated $updated")
             IconButton(onClick = onRefresh, enabled = !refreshing, modifier = Modifier.size(36.dp)) {
                 if (refreshing) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                 else Icon(Icons.Filled.Refresh, "Rewrite the summary", Modifier.size(18.dp),
-                    tint = if (detail.briefStale) Warning else MaterialTheme.colorScheme.onSurfaceVariant)
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (brief == null || (brief.points.isEmpty() && brief.open.isEmpty())) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Stale with nothing written yet: say so and offer Write now (it isn't being written on its own).
                 Text(
-                    if (detail.briefStale) "Writing a summary…" else "No summary yet. Dana writes one after calls or messages with them.",
+                    if (detail.briefStale) "No summary yet. There's new activity to write one from." else "No summary yet. Dana writes one after calls or messages with them.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
@@ -318,7 +318,7 @@ private fun LazyListScope.briefSection(detail: PersonDetail, refreshing: Boolean
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("New activity since this summary.", style = MaterialTheme.typography.bodySmall, color = Warning, modifier = Modifier.weight(1f))
+                Text("New activity since this summary.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                 ActionPill("Refresh", onClick = onRefresh)
             }
         }

@@ -8,11 +8,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -31,63 +28,6 @@ import androidx.compose.ui.unit.sp
 import io.github.ronganam.dana.ui.theme.circuitColors
 import io.github.ronganam.dana.ui.theme.Space
 import io.github.ronganam.dana.ui.theme.hues
-
-/** Set by the app shell; non-null when a Settings shortcut should appear in top bars. */
-val LocalOpenSettings = compositionLocalOf<(() -> Unit)?> { null }
-
-/**
- * The one top bar every screen uses: left-aligned title, optional subtitle,
- * screen actions, then the Settings shortcut. Replaces ad-hoc CenterAlignedTopAppBars.
- */
-@Composable
-fun ScreenTopBar(
-    title: String,
-    modifier: Modifier = Modifier,
-    subtitle: String? = null,
-    kicker: String? = null,
-    showSettings: Boolean = true,
-    navigationIcon: @Composable (() -> Unit)? = null,
-    actions: @Composable RowScope.() -> Unit = {}
-) {
-    val openSettings = LocalOpenSettings.current
-    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .heightIn(min = 64.dp)
-            .padding(start = if (navigationIcon != null) 4.dp else Space.screen, end = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        navigationIcon?.invoke()
-        Column(modifier = Modifier.weight(1f).padding(vertical = 8.dp)) {
-            if (kicker != null) MetaLabel(kicker, color = MaterialTheme.colorScheme.primary)
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (subtitle != null) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        actions()
-        if (showSettings && openSettings != null) {
-            IconButton(onClick = openSettings) {
-                Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
-    }
-}
 
 /**
  * The one small hue mark an empty state may carry above its line (an
@@ -335,7 +275,7 @@ fun ActionPill(text: String, modifier: Modifier = Modifier, solid: Boolean = fal
 class MenuEntry(val label: String, val onClick: () -> Unit)
 
 /**
- * The ⋯ that holds a row's other actions: a 40dp button ("More actions" to a
+ * The ⋯ that holds a row's other actions: a 48dp button ("More actions" to a
  * screen reader) opening a menu of [entries], in order; [divideBefore] puts a
  * hairline before that index (e.g. before "Ask Dana about this").
  */
@@ -343,7 +283,7 @@ class MenuEntry(val label: String, val onClick: () -> Unit)
 fun OverflowMenu(entries: List<MenuEntry>, modifier: Modifier = Modifier, divideBefore: Int = -1, label: String = "More actions") {
     var open by rememberSaveable { mutableStateOf(false) }
     Box(modifier) {
-        IconButton(onClick = { open = true }, modifier = Modifier.size(40.dp)) {
+        IconButton(onClick = { open = true }, modifier = Modifier.size(48.dp)) {
             Icon(
                 Icons.Filled.MoreHoriz,
                 contentDescription = label,

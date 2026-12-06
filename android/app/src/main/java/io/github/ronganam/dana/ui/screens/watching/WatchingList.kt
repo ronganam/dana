@@ -143,7 +143,7 @@ fun WatchingList(
         if (tracks) TrackHeader(Modifier.padding(top = 20.dp, bottom = 8.dp))
         else CircuitColumnHeader(Modifier.padding(top = 16.dp, bottom = 8.dp), columns = LocalCircuitColumns.current,
             labels = if (LocalCircuitColumns.current === CircuitColumns.Default) listOf("When", "Rule", "AI check", "Then") else listOf("When", "Rule", "AI", "Then"),
-            trailing = if (LocalCircuitColumns.current === CircuitColumns.Default) "Last fired" else null, startInset = 16.dp, endInset = 16.dp)
+            startInset = 16.dp, endInset = 16.dp)
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             withRuns.forEachIndexed { i, w ->
@@ -202,7 +202,8 @@ private fun todayWords(rows: List<io.github.ronganam.dana.data.watches.TraceRow>
 private fun WatchLine(w: Watch, live: WatchLive, rows: List<io.github.ronganam.dana.data.watches.TraceRow>, tracks: Boolean, now: ZonedDateTime, onClick: () -> Unit) {
     val circuit = remember(w.spec) { circuitOf(w.parsed) }
     val nodes = circuitNodes(circuit, live)
-    val time = w.lastFiredMs?.let { whenWords(it, now) }
+    // The row says what its time is ("Fired 14:02"), so no column header has to.
+    val time = w.lastFiredMs?.let { "Fired " + whenWords(it, now) }
     val state = stateWord(live, if (live == WatchLive.Idle || live == WatchLive.FiredToday) quietUntil(w.parsed, now) else null)
     if (tracks) {
         TrackedRow(w.title, time, nodes, state, rows, now, dimmed = live == WatchLive.Off || live == WatchLive.Closed, onClick = onClick)

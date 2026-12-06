@@ -47,12 +47,16 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.ronganam.dana.data.models.Task
 import io.github.ronganam.dana.ui.components.celebrate
+import io.github.ronganam.dana.ui.components.SupportingLine
+import io.github.ronganam.dana.ui.components.contentEdge
+import io.github.ronganam.dana.ui.components.isRtlText
 import io.github.ronganam.dana.ui.components.celebrationHues
 import io.github.ronganam.dana.ui.theme.Motion
 import io.github.ronganam.dana.ui.theme.circuitColors
@@ -231,17 +235,19 @@ fun ReminderItem(
             )
             Spacer(Modifier.width(4.dp))
             Column(Modifier.weight(1f).padding(vertical = 14.dp)) {
+                // Title and when-line share one edge, decided by the title's script (a Hebrew
+                // title puts both on the right); the circle and the trailing slot stay put.
+                val edge = contentEdge(task.title)
                 Text(
                     task.title,
-                    style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content),
+                    style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content, textAlign = edge),
                     color = c.ink,
                     maxLines = titleLines,
                     overflow = TextOverflow.Ellipsis,
                     onTextLayout = { firstLine[0] = it.getLineLeft(0); firstLine[1] = it.getLineRight(0) },
-                    // Full width, so a Hebrew title sits on the right (its own script's side).
-                    modifier = Modifier.fillMaxWidth().strikeThrough(c.inkSoft, startsRtl(task.title), firstLine) { if (done) 1f else completion.progress.value }
+                    modifier = Modifier.fillMaxWidth().strikeThrough(c.inkSoft, isRtlText(task.title), firstLine) { if (done) 1f else completion.progress.value }
                 )
-                if (line.isNotEmpty()) WhenLine(task, line, late)
+                if (line.isNotEmpty()) WhenLine(task, line, late, edge = edge)
             }
             if (trailing != null) Box(Modifier.padding(top = 6.dp)) { trailing() }
         }
@@ -250,21 +256,16 @@ fun ReminderItem(
     }
 }
 
-/** The moment's glyph and the words, in the hue's quiet text (warm when late). */
+/**
+ * The moment's glyph and the words, in the hue's quiet text (warm when late),
+ * on the title's [edge] (its own words keep their direction).
+ */
 @Composable
-fun WhenLine(task: Task, line: String, late: Boolean, modifier: Modifier = Modifier) {
+fun WhenLine(task: Task, line: String, late: Boolean, modifier: Modifier = Modifier, edge: TextAlign = contentEdge(task.title)) {
     val c = circuitColors
     val color = if (late) c.warm else c.inkSoft
-    Row(modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        val icon = momentIcon(remindWhen(task))
-        if (icon != null) Icon(icon, contentDescription = null, tint = color.copy(alpha = 0.9f), modifier = Modifier.size(15.dp))
-        Text(line, style = MaterialTheme.typography.bodyMedium, color = color, maxLines = 2, overflow = TextOverflow.Ellipsis)
-    }
+    SupportingLine(line, edge, color = color, maxLines = 2, icon = momentIcon(remindWhen(task)), modifier = modifier)
 }
-
-/** Whether [text] reads right to left (its first letter is Hebrew, Arabic…). */
-fun startsRtl(text: String): Boolean =
-    text.firstOrNull { it.isLetter() }?.let { Character.getDirectionality(it) == Character.DIRECTIONALITY_RIGHT_TO_LEFT } == true
 
 /** A strike-through that grows along the text's first line in its reading order as [progress] goes 0 → 1 (drawn, no relayout). */
 private fun Modifier.strikeThrough(color: Color, rtl: Boolean, line: FloatArray, progress: () -> Float): Modifier = drawWithContent {

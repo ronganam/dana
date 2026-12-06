@@ -33,7 +33,7 @@ import io.github.ronganam.dana.ui.adaptive.sidePaneWidth
 import io.github.ronganam.dana.ui.adaptive.windowTier
 import io.github.ronganam.dana.ui.components.MetaLabel
 import io.github.ronganam.dana.ui.components.Rule
-import io.github.ronganam.dana.ui.components.ScreenTopBar
+import io.github.ronganam.dana.ui.components.circuit.PageHeader
 import io.github.ronganam.dana.ui.screens.common.QuietEmptyState
 import io.github.ronganam.dana.ui.screens.people.DirText
 import io.github.ronganam.dana.ui.screens.people.Tag
@@ -101,12 +101,7 @@ fun ReviewScreen(viewModel: MainViewModel, onBack: () -> Unit) {
     val edit: (String, (ReviewItem) -> ReviewItem) -> Unit = { ref, f -> c.edit(ref, f) }
 
     Column(Modifier.fillMaxSize()) {
-        ScreenTopBar(
-            title = "Weekly review",
-            kicker = weekLabel(r?.week),
-            showSettings = false,
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-        )
+        PageHeader("Weekly review", onBack, supporting = weekLabel(r?.week))
         when {
             r == null && loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.5.dp)

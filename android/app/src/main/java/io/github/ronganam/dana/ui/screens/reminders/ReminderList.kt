@@ -243,7 +243,8 @@ fun ReminderQuickAdd(onAdd: (String) -> Unit, onCancel: () -> Unit, modifier: Mo
                 contentAlignment = Alignment.CenterStart
             ) {
                 if (text.isEmpty()) Text("New reminder, then pick its moment", style = MaterialTheme.typography.bodyLarge, color = c.inkSoft)
-                inner()
+                // The field fills its box, so typed Hebrew starts at the right.
+                androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { inner() }
             }
         }
     )

@@ -62,7 +62,6 @@ import io.github.ronganam.dana.ui.components.serverImageRequest
 import io.github.ronganam.dana.ui.components.IterationPromptCard
 import io.github.ronganam.dana.ui.components.SelectionCard
 import io.github.ronganam.dana.ui.components.SiriGlowSphere
-import io.github.ronganam.dana.ui.components.ToolCallCard
 import io.github.ronganam.dana.ui.components.ModelPickerChip
 import io.github.ronganam.dana.ui.components.ReasoningBlock
 import io.github.ronganam.dana.ui.components.ThinkingCaption
@@ -359,6 +358,8 @@ fun MarkdownText(
     modifier: Modifier = Modifier
 ) {
     val blocks = remember(text) { parseMarkdown(text) }
+    // Every block takes its own direction from its first strong character (a Hebrew reply in an English UI).
+    val style = style.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content)
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         blocks.forEach { block ->
             when (block) {
@@ -378,6 +379,10 @@ fun MarkdownText(
                     )
                 }
                 is MarkdownBlock.BulletItem -> {
+                    // A Hebrew item keeps its bullet on its own (right) side.
+                    val dir = if (io.github.ronganam.dana.ui.components.isRtlText(block.text.text)) androidx.compose.ui.unit.LayoutDirection.Rtl
+                        else androidx.compose.ui.unit.LayoutDirection.Ltr
+                    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides dir) {
                     Row(
                         modifier = Modifier.padding(start = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -394,6 +399,7 @@ fun MarkdownText(
                             modifier = Modifier.weight(1f)
                         )
                     }
+                    }
                 }
                 is MarkdownBlock.CodeBlock -> {
                     Surface(
@@ -407,7 +413,7 @@ fun MarkdownText(
                         Column(modifier = Modifier.padding(12.dp)) {
                             block.language?.let {
                                 Text(
-                                    text = it.uppercase(),
+                                    text = it,
                                     color = color.copy(alpha = 0.5f),
                                     style = MaterialTheme.typography.labelSmall,
                                     modifier = Modifier.padding(bottom = 4.dp)
@@ -417,6 +423,7 @@ fun MarkdownText(
                                 text = block.code,
                                 color = color.copy(alpha = 0.9f),
                                 style = style.copy(
+                                    textDirection = androidx.compose.ui.text.style.TextDirection.Ltr,
                                     fontFamily = DmMono,
                                     fontSize = style.fontSize * 0.9f
                                 )

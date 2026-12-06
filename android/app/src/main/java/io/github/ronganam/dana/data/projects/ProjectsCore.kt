@@ -310,9 +310,9 @@ object ProjectsCore {
         return if (t.length > n) t.take(n - 1) + "…" else t
     }
 
-    /** A project list row's line: countdown · decisions made (or items). */
+    /** A project list row's line: countdown · decisions made (or items), in the interface's language (English) whatever the title's. */
     fun projectLine(p: Project, today: LocalDate): String {
-        val lang = if (isRtl(p.title)) Lang.HE else Lang.EN
+        val lang = Lang.EN
         val cd = countdown(p.targetDate, today, lang)
         return listOfNotNull(
             cd?.takeIf { it.days >= 0 }?.label,

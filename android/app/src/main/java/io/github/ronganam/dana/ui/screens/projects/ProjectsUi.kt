@@ -8,6 +8,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Balance
+import androidx.compose.material.icons.automirrored.outlined.Notes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,17 +45,22 @@ import io.github.ronganam.dana.ui.screens.common.isolatedParts
 import io.github.ronganam.dana.ui.theme.Success
 import io.github.ronganam.dana.ui.viewmodels.ProjectsController
 
-/** The open project's language (Hebrew projects speak Hebrew inside). */
+/**
+ * The chrome's language inside Projects: always the interface's (English).
+ * A Hebrew project title never translates or mirrors the page (docs/design.md
+ * §4); its content blocks take their own direction ([byContent]).
+ */
 internal val LocalProjectLang = compositionLocalOf { Lang.EN }
 
-/** Lays [content] out in [lang]: right to left for Hebrew. */
+/**
+ * Where a project's page is composed. The chrome stays English and left to
+ * right whatever [lang] the project's content is in ([lang] only decides the
+ * default column names of a new decision, in the controller).
+ */
 @Composable
+@Suppress("UNUSED_PARAMETER")
 internal fun ProjectScope(lang: Lang, content: @Composable () -> Unit) {
-    CompositionLocalProvider(
-        LocalProjectLang provides lang,
-        LocalLayoutDirection provides if (lang == Lang.HE) LayoutDirection.Rtl else LayoutDirection.Ltr,
-        content = content
-    )
+    CompositionLocalProvider(LocalProjectLang provides Lang.EN, content = content)
 }
 
 @Composable
@@ -67,30 +75,17 @@ internal fun quietText(size: Int = 17): TextStyle = MaterialTheme.typography.bod
 /** Body text whose direction follows its own script. */
 internal fun TextStyle.byContent(): TextStyle = copy(textDirection = TextDirection.Content)
 
-/** A mono kicker line whose " · " parts stay in order whatever their script. */
+/** A one-line meta label (sentence case, never uppercase) whose " · " parts stay in order whatever their script. */
 @Composable
 internal fun Kicker(text: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
     Text(
-        isolatedParts(text.uppercase()),
-        style = MaterialTheme.typography.labelMedium.byContent(),
+        isolatedParts(text.replaceFirstChar { it.uppercaseChar() }),
+        style = MaterialTheme.typography.bodyMedium.byContent(),
         color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier
     )
 }
 
-/** "← Projects": the cover screen's way one level up (Back does the same). */
-@Composable
-internal fun BackLink(label: String, onClick: () -> Unit) {
-    Text(
-        (if (LocalLayoutDirection.current == LayoutDirection.Rtl) "→ " else "← ") + label,
-        style = MaterialTheme.typography.labelLarge.byContent(),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1, overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.heightIn(min = 44.dp).clickable(role = Role.Button, onClick = onClick)
-            .padding(vertical = 12.dp, horizontal = 2.dp)
-    )
-}
-
-/** A project's emoji on a tile tinted with its colour. */
+/** A project's own icon (the emoji its owner picked) or a folder glyph, on a tile tinted with its colour. */
 @Composable
 internal fun ProjectTile(icon: String, color: String, size: Dp = 32.dp) {
     // The project's colour in this theme's value when it is one of the hues; its tint behind the icon.
@@ -98,7 +93,23 @@ internal fun ProjectTile(icon: String, color: String, size: Dp = 32.dp) {
     Box(
         Modifier.size(size).clip(RoundedCornerShape(8.dp)).background(hues.tint(tint)),
         contentAlignment = Alignment.Center
-    ) { Text(icon.ifBlank { "📁" }, fontSize = (size.value * 0.52f).sp) }
+    ) {
+        if (icon.isBlank()) androidx.compose.material3.Icon(
+            androidx.compose.material.icons.Icons.Outlined.Folder, contentDescription = null,
+            tint = hues.text(tint), modifier = Modifier.size(size * 0.56f)
+        ) else Text(icon, fontSize = (size.value * 0.52f).sp)
+    }
+}
+
+/** A section's own icon (an emoji its owner picked) or its kind's glyph: scales for a decision, notes otherwise. */
+@Composable
+internal fun SectionGlyph(icon: String, options: Boolean, size: Dp = 20.dp, modifier: Modifier = Modifier) {
+    if (icon.isBlank()) androidx.compose.material3.Icon(
+        if (options) androidx.compose.material.icons.Icons.Outlined.Balance else androidx.compose.material.icons.Icons.AutoMirrored.Outlined.Notes,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier.size(size)
+    ) else Text(icon, fontSize = (size.value * 0.85f).sp, modifier = modifier)
 }
 
 /** How far a project's decisions are: a ring that fills with the decided share. */
@@ -139,18 +150,19 @@ internal fun decisionColor(d: String): Color = when (d) {
     else -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
-/** "✓ CHOSEN" / "SHORTLIST" / "REJECTED" / "OPTION" in mono. */
+/** "✓ Chosen" / "Shortlist" / "Rejected" / "Option": a quiet tinted pill in sentence case. */
 @Composable
 internal fun DecisionPill(decision: String, modifier: Modifier = Modifier) {
     val lang = LocalProjectLang.current
     val c = decisionColor(decision)
     Text(
-        (if (decision == "chosen") "✓ " else "") + ProjectsCore.decisionLabel(decision, lang).uppercase(),
-        style = MaterialTheme.typography.labelSmall,
+        (if (decision == "chosen") "✓ " else "") + ProjectsCore.decisionLabel(decision, lang),
+        style = MaterialTheme.typography.labelMedium,
         color = c,
         maxLines = 1,
-        modifier = modifier.border(1.dp, c.copy(alpha = if (decision.isEmpty() || decision == "rejected") 0.35f else 0.7f), RoundedCornerShape(6.dp))
-            .padding(horizontal = 6.dp, vertical = 2.dp)
+        modifier = modifier.clip(RoundedCornerShape(8.dp))
+            .background(c.copy(alpha = if (decision.isEmpty() || decision == "rejected") 0.08f else 0.14f))
+            .padding(horizontal = 8.dp, vertical = 3.dp)
     )
 }
 
@@ -199,15 +211,15 @@ internal fun ValueText(
     }
 }
 
-/** A hairline-bordered box (budget, section cards). */
+/** A tonal container (budget, section cards): the group surface, 24dp corners, no border; [accent] = the accent's tint (decided). */
 @Composable
 internal fun Boxed(modifier: Modifier = Modifier, accent: Boolean = false, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(24.dp)
     Column(
         modifier.clip(shape)
-            .border(1.dp, if (accent) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant, shape)
+            .background(if (accent) hues.tint(MaterialTheme.colorScheme.primary) else MaterialTheme.colorScheme.surfaceContainerLow)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(14.dp),
+            .padding(16.dp),
         content = content
     )
 }
