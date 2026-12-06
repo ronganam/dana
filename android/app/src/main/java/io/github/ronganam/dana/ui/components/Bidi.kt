@@ -48,7 +48,7 @@ private val RTL_RUN = Regex("[\\u0590-\\u08FF\\uFB1D-\\uFDFF\\uFE70-\\uFEFF][\\u
  * approval title "Send a WhatsApp message to דן כהן"): each right-to-left run
  * is isolated, so quotes, numbers and the "?" after it stay in place.
  */
-fun isolateRtlRuns(s: String): String = if (s.none { isRtlChar(it) }) s else RTL_RUN.replace(s) { isolate(it.value) }
+fun isolateRtlRuns(s: String): String = if (s.none { isRtlChar(it) } || s.contains('\u2068')) s else RTL_RUN.replace(s) { isolate(it.value) }
 
 private fun isRtlChar(ch: Char): Boolean = when (Character.getDirectionality(ch)) {
     Character.DIRECTIONALITY_RIGHT_TO_LEFT, Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC -> true

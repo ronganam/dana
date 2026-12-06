@@ -154,8 +154,9 @@ object NowModel {
             val open = item.primary?.takeIf { it.action == "open" }?.copy(label = "Open the chat")
             val others = item.secondary.filter { it !== approve && it !== deny } + listOfNotNull(item.primary?.takeIf { it.action != "open" })
             return RowActions(
-                approve.copy(label = approvalVerb(item.title)),
-                listOfNotNull(deny?.copy(label = "Don't")) + others + listOfNotNull(open),
+                // Newer servers name the buttons (the card's yes / no); older ones say Approve / Deny.
+                approve.copy(label = approve.label.takeIf { it.isNotBlank() && it != "Approve" } ?: approvalVerb(item.title)),
+                listOfNotNull(deny?.let { d -> d.copy(label = d.label.takeIf { it.isNotBlank() && it != "Deny" } ?: "Don't") }) + others + listOfNotNull(open),
                 dismissAction(item), snoozeAction(item)
             )
         }

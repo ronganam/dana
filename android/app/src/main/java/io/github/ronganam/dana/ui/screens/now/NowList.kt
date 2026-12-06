@@ -49,7 +49,10 @@ class NowListState(
     val done: List<DoneEntry>,
     /** What the owner took off Now (null until loaded). */
     val hidden: io.github.ronganam.dana.data.models.NowHidden? = null
-)
+) {
+    /** Dana's own setup checks, shown as one row at the end. */
+    val setup: List<NowItem> get() = payload?.setup.orEmpty()
+}
 
 /** What the list does besides the cards. */
 class NowListActions(
@@ -62,7 +65,9 @@ class NowListActions(
     /** "Bring back" on a hidden card. */
     val restoreHidden: (io.github.ronganam.dana.data.models.HiddenCard) -> Unit = {},
     /** "Show all" on a kind seen fewer of. */
-    val showAllOf: (io.github.ronganam.dana.data.models.FewerKind) -> Unit = {}
+    val showAllOf: (io.github.ronganam.dana.data.models.FewerKind) -> Unit = {},
+    /** "Dana needs setup": where the checks are listed (About you). */
+    val openSetup: () -> Unit = {}
 )
 
 /** Two columns (Going on | Next) from this content width up. */
@@ -194,6 +199,9 @@ fun NowListPane(state: NowListState, handlers: NowHandlers, live: LiveHandlers, 
                     }
                     if (state.quiet.isNotEmpty()) item(key = "quiet") {
                         CanWaitSection(state.quiet, state.quietTotal, actions.quietAct, Modifier.padding(horizontal = NOW_GUTTER).padding(top = 24.dp))
+                    }
+                    if (state.setup.isNotEmpty()) item(key = "setup") {
+                        SetupSection(state.setup, actions.openSetup, Modifier.padding(horizontal = NOW_GUTTER).padding(top = 24.dp))
                     }
                     val hidden = state.hidden
                     if (hidden != null && !hidden.isEmpty) item(key = "hidden") {

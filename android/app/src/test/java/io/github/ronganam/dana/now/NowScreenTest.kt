@@ -88,6 +88,16 @@ class NowScreenTest {
         assertEquals("Chat · Dana", NowModel.metaLine(approval, open = false))
         assertEquals("Chat · Dana · You asked: “tell Gal”", NowModel.metaLine(approval, open = true))
         assertEquals("Delete", NowModel.approvalVerb("Delete the reminder ‘Milk’"))
+        // Newer servers: the card's own button words, and the request as `asked`.
+        val named = item(
+            """{"id":"approval:s","kind":"approval","source":"Chat · Dana","title":"Turn on the porch light","asked":"porch light please",
+               "primary":{"action":"open","label":"Review","client":true},
+               "secondary":[{"action":"approve","label":"Turn it on"},{"action":"deny","label":"Leave it off"}]}"""
+        )
+        val na = NowModel.rowActions(named)
+        assertEquals("Turn it on", na.primary?.label)
+        assertEquals("Leave it off", na.overflow.first().label)
+        assertEquals("You asked: \u2018\u2068porch light please\u2069\u2019", named.why)
         assertEquals("Turn on", NowModel.approvalVerb("Turn on the living room light"))
         assertEquals("Approve", NowModel.approvalVerb("Rename the project"))
     }
