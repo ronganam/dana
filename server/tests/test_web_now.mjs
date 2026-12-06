@@ -1,5 +1,5 @@
 /**
- * The web Now screen's pure part (static/app-now-core.js, DanaNow): hues by kind (unknown kinds sky), the date line and the lede's fallback, the day's items (past / next, refs, hidden when empty, the calendar note), the day track (past hours, busy hours, the now-mark), the primary's label and body with choices / checks, what client actions open, acting optimistically and restoring, reconciling a refresh (only new cards are added), the notifications line, "Updated … ago", keyboard steps, a notification's app icon (src, letter fallback, other kinds keep the dot).
+ * The web Now screen's pure part (static/app-now-core.js, DanaNow): hues by kind (unknown kinds sky), the date line and the lede's fallback, the day's items (past / next, refs, hidden when empty, the calendar note), the header (greeting, date, lede) and the calm line, Next's timeline rows (today first, past / next), approvals answered in place, the Home tiles (state words, disabled when unreachable, the optimistic toggle and its receipt, the Edit checklist), the primary's label and body with choices / checks, what client actions open, acting optimistically and restoring, reconciling a refresh (only new cards are added), the notifications line, "Updated … ago", keyboard steps, a notification's app icon (src, letter fallback, other kinds keep the dot).
  *
  * Run: bin/test test_web_now
  */
@@ -23,6 +23,7 @@ const eq = (a, b) => JSON.stringify(plain(a)) === JSON.stringify(b);
 
 const sb = { console };
 vm.createContext(sb);
+vm.runInContext(fs.readFileSync(path.join(SERVER, "static/app-cards-core.js"), "utf8"), sb);
 vm.runInContext(fs.readFileSync(path.join(SERVER, "static/app-now-core.js"), "utf8"), sb);
 const N = sb.DanaNow;
 check("app-now-core.js sets globalThis.DanaNow", Boolean(N && N.dayCells && N.reconcile));
@@ -72,15 +73,79 @@ check("refs come from <type>_id fields; none without one",
       eq(day.cells[1].items[0].ref, { type: "event", id: "e1" }) && day.cells[1].items[1].ref === null
       && eq(day.cells[2].items[0].ref, { type: "task", id: "t2" }));
 check("items carry their hue", day.cells[0].items[0].hue === "amber" && day.cells[1].items[0].hue === "sky");
-const track = N.dayTrack(DAY, 15 * 60 + 20);
-check("the track: one segment per hour 06–23", track.hours.length === 18 && track.hours[0].hour === 6 && track.hours[17].hour === 23);
-check("the track: hours begun are past, the mark after them, the time beside it",
-      track.hours.filter(h => h.past).map(h => h.hour).join() === "6,7,8,9,10,11,12,13,14,15" && track.mark === 10 && track.now === "15:20");
-check("the track: a later hour whose slot holds something is busy, free ones are not",
-      track.hours.filter(h => h.busy).map(h => h.hour).join() === "19");
-check("the track before 06:00: the mark at the start; late at night: all past",
-      N.dayTrack(DAY, 5 * 60).mark === 0 && N.dayTrack({ slots: [] }, 23 * 60 + 30).mark === 18);
-check("the track without a readable time: no mark", N.dayTrack(undefined, null).mark === -1 && N.dayTrack(undefined, null).hours.every(h => !h.past));
+// --- Header, calm -----------------------------------------------------------------------------------
+check("the greeting follows the user's clock",
+      N.greeting("2026-11-22T09:00:00+02:00") === "Good morning" && N.greeting("2026-11-22T14:00:00+02:00") === "Good afternoon"
+      && N.greeting("2026-11-22T20:00:00+02:00") === "Good evening" && N.greeting("2026-11-22T02:00:00+02:00") === "Still up");
+check("the header: greeting, date and the server's lede (\"\" without one)",
+      eq(N.header({ now: "2026-11-22T20:00:00+02:00", lede: " Noa at 19:30. " }), { title: "Good evening", date: "Sunday, 22 November", lede: "Noa at 19:30." })
+      && N.header({ now: "2026-11-22T20:00:00+02:00", lede: null }).lede === "");
+check("the calm line only when nothing needs you",
+      N.calmLine({ items: [] }) === "Nothing needs you right now." && N.calmLine({ items: [{ id: "a" }] }) === ""
+      && N.calmLine({ items: [{ id: "a" }] }, []) === "Nothing needs you right now.");
+
+// --- Next: the timeline ------------------------------------------------------------------------------
+const NEXT = { ...DAY, today: [{ title: "יום הולדת לגל", kind: "event", all_day: true, event_id: "e7" }, { title: "Pay the bill", kind: "reminder", task_id: "t5" }] };
+const next = N.nextRows(NEXT, 15 * 60 + 20);
+check("Next: today's untimed items first as \"Today\", then by time, then At home",
+      eq(next.rows.map(r => r.when), ["Today", "Today", "15:10", "19:30", "19:45", "At home"]), plain(next.rows.map(r => r.when)));
+check("Next: a passed time is past, the first timed one to come is next (one only)",
+      next.rows[2].past === true && next.rows[3].next === true && next.rows.filter(r => r.next).length === 1);
+check("Next: all-day items are never past nor next, and keep their refs",
+      next.rows[0].allDay && !next.rows[0].past && !next.rows[0].next && eq(next.rows[0].ref, { type: "event", id: "e7" })
+      && eq(next.rows[1].ref, { type: "task", id: "t5" }) && next.rows[1].hue === "amber");
+check("Next: an hour slot item without its own time is past only once its hour is over",
+      N.nextRows({ slots: [slot("15", [{ title: "x" }])] }, 15 * 60 + 30).rows[0].past === false
+      && N.nextRows({ slots: [slot("15", [{ title: "x" }])] }, 16 * 60).rows[0].past === true);
+check("Next: nothing today hides it; the calendar note still says so",
+      N.nextRows({ slots: [], today: [], calendar: false }, 900).show === false && N.nextRows({ calendar: false }, 900).calendarNote === true);
+
+// --- Approvals answered in place ------------------------------------------------------------------
+const APPROVAL = {
+    id: "approval:main", kind: "approval", title: "Send a WhatsApp message to ⁨גל⁩", asked: "תגידי לגל שאני מאחר",
+    card: { title: "Send a WhatsApp message to ⁨גל⁩", question: "Send a WhatsApp message to ⁨גל⁩?", body_label: "Message",
+            body: "אני מאחר בעשר דקות", facts: [["To", "גל"]], yes: "Send", no: "Don't send" },
+    primary: { action: "open", label: "Review", client: true },
+    secondary: [{ action: "approve", label: "Send", args: { call_id: "c1" } }, { action: "deny", label: "Don't send", args: { call_id: "c1" } }],
+    ref: { type: "thread", id: "main" },
+};
+const ap = N.approvalOf(APPROVAL);
+check("an approval with its card is answered in place: the question, the exact words, the yes / no words and their actions",
+      ap && ap.view.question === "Send a WhatsApp message to ⁨גל⁩?" && ap.view.body === "אני מאחר בעשר דקות"
+      && ap.view.yes === "Send" && ap.view.no === "Don't send" && ap.yes === 0 && ap.no === 1, plain(ap));
+check("the user's request is kept apart (one muted line), the facts as pairs",
+      ap.view.asked === "תגידי לגל שאני מאחר" && eq(ap.view.facts, [["To", "גל"]]));
+check("a pick or a card without approve / deny stays a row (its pill opens the thread)",
+      N.approvalOf({ ...APPROVAL, card: undefined }) === null && N.approvalOf({ ...APPROVAL, secondary: [] }) === null
+      && N.approvalOf({ kind: "notification" }) === null && N.approvalOf(null) === null);
+
+// --- Home tiles -------------------------------------------------------------------------------------
+const HOME = { reachable: true, custom: false, pinned: [
+    { entity_id: "light.living_room", name: "Living room light", domain: "light", state: "on", is_on: true, can_toggle: true },
+    { entity_id: "cover.gate", name: "Gate", domain: "cover", state: "closed", is_on: false, can_toggle: true },
+    { entity_id: "climate.ac", name: "AC", domain: "climate", state: "cool", is_on: true, can_toggle: false, current_temperature: 25.5 },
+    { entity_id: "media_player.tv", name: "TV", domain: "media_player", state: "playing", is_on: true, can_toggle: true },
+    { entity_id: "sensor.temp", name: "Outside", domain: "sensor", state: "21.4", is_on: null, can_toggle: false, unit: "°C" },
+    { entity_id: "switch.gone", name: "Old plug", domain: "switch", state: "unavailable", is_on: null, can_toggle: true },
+] };
+const hv = N.homeView(HOME);
+check("Home: one tile per pinned entity with its state in words",
+      eq(hv.tiles.map(t => t.state), ["On", "Closed", "Cool · 25.5°", "Playing", "21.4 °C", "Unavailable"]), plain(hv.tiles.map(t => t.state)));
+check("Home: icons by domain, toggles only where Home Assistant can, an unavailable one disabled",
+      hv.tiles[0].icon === "lightbulb" && hv.tiles[1].icon === "blinds" && hv.tiles[0].canToggle && !hv.tiles[2].canToggle
+      && hv.tiles[5].disabled && !hv.tiles[5].canToggle && !hv.tiles[0].disabled);
+check("Home: Home Assistant not answering disables every tile (the last states read)",
+      N.homeView({ ...HOME, reachable: false }).tiles.every(t => t.disabled) && N.homeView({ ...HOME, reachable: false }).reachable === false);
+check("Home: no `home` (no add-on) shows nothing", N.homeView(undefined).show === false && N.homeView({}).show === false);
+const flipped = N.toggled(HOME.pinned[0]);
+check("a toggle flips the tile at once, with its receipt",
+      flipped.is_on === false && flipped.state === "off" && N.toggleReceipt(flipped) === "Living room light off"
+      && N.toggleReceipt(N.toggled(HOME.pinned[1])) === "Gate open" && HOME.pinned[0].is_on === true);
+const choices = N.pinChoices([{ entity_id: "switch.kettle", name: "Kettle", domain: "switch" }, { entity_id: "light.living_room", name: "Living room light", domain: "light" },
+                              { entity_id: "fan.office", name: "Office fan", domain: "fan" }], HOME.pinned.slice(0, 2));
+check("the Edit checklist: the pinned first (checked) in their order, then the rest by domain and name",
+      eq(choices.map(c => [c.entity_id, c.checked]), [["light.living_room", true], ["cover.gate", true], ["fan.office", false], ["switch.kettle", false]]),
+      plain(choices.map(c => c.entity_id)));
 const empty = N.dayCells({ calendar: true, slots: [slot("15"), slot("home"), slot("wake")] }, 900);
 check("nothing in any slot: the strip hides", empty.show === false && empty.cells.length === 0 && empty.calendarNote === false);
 check("the calendar couldn't be read: the note shows even with an empty day", N.dayCells({ calendar: false, slots: [] }, 900).calendarNote === true);

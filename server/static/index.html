@@ -41,6 +41,7 @@
     <script src="/static/app-places.js" defer></script>
     <script src="/static/app-nav.js" defer></script>
     <script src="/static/app-panels.js" defer></script>
+    <script src="/static/app-cards-core.js" defer></script>
     <script src="/static/app-stream.js" defer></script>
     <script src="/static/app-thread.js" defer></script>
     <script src="/static/app-chat.js" defer></script>
@@ -94,29 +95,24 @@
 
             <!-- ════ CHAT ════ -->
             <section class="screen-panel" id="panel-chat">
-                <header class="top-bar">
+                <header class="top-bar chat-head">
                     <button class="icon-btn" id="btn-chat-history" title="Chats" aria-label="Show chats">
                         <i data-lucide="panel-left"></i>
                     </button>
                     <div class="top-bar-title-group">
-                        <h1 class="top-bar-title">Conversation</h1>
-                        <span class="top-bar-subtitle" id="chat-session-badge" title="Click to copy session ID">
-                            Session: <code id="chat-session-id-label">#init</code>
-                        </span>
+                        <h1 class="top-bar-title"><span class="chat-title-full">Dana</span><span class="chat-title-pane">Conversation</span></h1>
+                        <span class="top-bar-subtitle" id="chat-session-badge"><span id="chat-session-id-label"></span></span>
                     </div>
                     <div class="top-bar-actions">
-                        <button class="chip hidden" id="btn-chat-new-topic" title="New topic: Dana forgets this conversation so far (the messages stay)">
-                            <i data-lucide="eraser" style="width:14px;height:14px;"></i>
-                            <span>New topic</span>
+                        <!-- The header's one overflow (app-chat.js, chatMoreMenu): new topic / new chat, the model, the
+                             realtime voice and a call. The controls below are its state; they never show. -->
+                        <button class="icon-btn" id="btn-chat-more" title="More" aria-label="More for this conversation" aria-haspopup="menu" aria-expanded="false">
+                            <i data-lucide="more-vertical"></i>
                         </button>
-                        <select class="chip chat-llm-select hidden" id="chat-llm-select" title="Model for chat replies" aria-label="Chat model"></select>
-                        <button class="chip" id="chat-model-btn" title="Toggle Realtime Model">
-                            <span id="chat-model-label">Realtime</span>
-                            <i data-lucide="chevron-down" style="width:14px;height:14px;"></i>
-                        </button>
-                        <button class="icon-btn primary" id="btn-chat-call" title="Start Realtime Call">
-                            <i data-lucide="phone" id="chat-call-icon"></i>
-                        </button>
+                        <button class="hidden" id="btn-chat-new-topic" hidden tabindex="-1" aria-hidden="true"></button>
+                        <select class="hidden" id="chat-llm-select" hidden tabindex="-1" aria-hidden="true"></select>
+                        <button class="hidden" id="chat-model-btn" hidden tabindex="-1" aria-hidden="true"><span id="chat-model-label">Realtime</span></button>
+                        <button class="hidden" id="btn-chat-call" hidden tabindex="-1" aria-hidden="true"><i data-lucide="phone" id="chat-call-icon"></i></button>
                         <button class="icon-btn chat-pane-hide" id="btn-chat-pane-hide" title="Hide the conversation" aria-label="Hide the conversation">
                             <i data-lucide="panel-right-close"></i>
                         </button>
@@ -125,19 +121,21 @@
 
                 <div class="chat-layout">
                 <aside class="chat-sidebar" id="chat-sidebar" aria-label="Chats">
-                    <button class="btn-primary chat-sidebar-new" id="btn-chat-new-session">
-                        <i data-lucide="plus" style="width:15px;height:15px;"></i>
+                    <button class="btn-tonal chat-sidebar-new" id="btn-chat-new-session">
+                        <i data-lucide="square-pen"></i>
                         <span>New chat</span>
                     </button>
-                    <div class="chat-sidebar-item shared" data-session-id="main" id="chat-sidebar-shared">
-                        <i data-lucide="smartphone" class="chat-sidebar-icon"></i>
-                        <div class="chat-sidebar-text">
-                            <strong>Shared with your devices</strong>
-                            <span>Phone, watch &amp; tablet</span>
+                    <div class="dn-group chat-sidebar-group">
+                        <div class="chat-sidebar-item shared" data-session-id="main" id="chat-sidebar-shared" tabindex="0" role="button">
+                            <span class="chat-sidebar-lead" aria-hidden="true"><i data-lucide="smartphone"></i></span>
+                            <div class="chat-sidebar-text">
+                                <strong>Dana</strong>
+                                <span>Shared with your phone, watch and tablet</span>
+                            </div>
                         </div>
                     </div>
-                    <div class="chat-sidebar-label">Recent</div>
-                    <div class="chat-sidebar-list" id="chat-sessions-list"></div>
+                    <h2 class="chat-sidebar-label">Other chats</h2>
+                    <div class="dn-group chat-sidebar-list" id="chat-sessions-list"></div>
                 </aside>
                 <div class="chat-sidebar-backdrop" id="chat-sidebar-backdrop"></div>
                 <div class="chat-screen-container">
@@ -148,22 +146,22 @@
                                 <div class="call-pulse-orb" id="call-pulse-orb" style="background: var(--connecting-amber);"></div>
                                 <div>
                                     <div style="display:flex;align-items:center;gap:6px;">
-                                        <strong style="font-size:13px;">Realtime Call</strong>
+                                        <strong class="call-title">Voice call</strong>
                                         <span class="call-model-badge" id="call-banner-model">GPT Realtime</span>
                                     </div>
-                                    <span class="call-status-text" id="call-banner-status">Connecting...</span>
+                                    <span class="call-status-text" id="call-banner-status">Connecting…</span>
                                 </div>
                             </div>
                             <div class="call-banner-actions">
-                                <button class="icon-btn" id="btn-call-mute" title="Mute Mic">
+                                <button class="icon-btn" id="btn-call-mute" title="Mute" aria-label="Mute">
                                     <i data-lucide="mic" id="call-mute-icon"></i>
                                 </button>
-                                <button class="icon-btn" id="btn-call-speaker" title="Speaker Toggle">
+                                <button class="icon-btn" id="btn-call-speaker" title="Speaker" aria-label="Speaker">
                                     <i data-lucide="volume-2" id="call-speaker-icon"></i>
                                 </button>
-                                <button class="btn-primary" id="btn-call-hangup" style="background: var(--destructive); color: white; padding: 5px 12px; font-size: 12px;">
-                                    <i data-lucide="phone-off" style="width:14px;height:14px;"></i>
-                                    <span>Hang Up</span>
+                                <button class="btn-primary danger" id="btn-call-hangup">
+                                    <i data-lucide="phone-off"></i>
+                                    <span>Hang up</span>
                                 </button>
                             </div>
                         </div>
@@ -177,41 +175,35 @@
                         <!-- Messages dynamically rendered here -->
                     </div>
 
-                    <!-- Bottom Chat Input Bar -->
+                    <!-- The composer: a 56 px pill; the mic is its one filled action while it is empty, Send once something is typed -->
                     <div class="chat-input-bar">
-                        <!-- Attached Image Preview -->
                         <div class="chat-attached-preview hidden" id="chat-attached-preview">
                             <img id="chat-preview-img" src="" alt="Selected image">
-                            <span id="chat-preview-name" style="font-size:12px;color:var(--body);">image.png</span>
-                            <button class="icon-btn destructive" id="btn-chat-preview-remove" style="width:28px;height:28px;margin-left:auto;">
-                                <i data-lucide="x" style="width:14px;height:14px;"></i>
+                            <span id="chat-preview-name">image.png</span>
+                            <button class="icon-btn" id="btn-chat-preview-remove" title="Remove the image" aria-label="Remove the image">
+                                <i data-lucide="x"></i>
                             </button>
                         </div>
 
                         <div class="chat-input-wrapper" id="chat-input-wrapper">
-                            <!-- Image Attachment Button -->
-                            <button class="icon-btn" id="btn-chat-img" title="Attach Image">
-                                <i data-lucide="image"></i>
+                            <button class="icon-btn" id="btn-chat-img" title="Add a photo" aria-label="Add a photo">
+                                <i data-lucide="image-plus"></i>
                             </button>
                             <input type="file" id="chat-img-input" accept="image/*" style="display:none;">
 
-                            <input type="text" class="chat-input" id="chat-text-input" placeholder="Message Dana" autocomplete="off" dir="auto">
+                            <input type="text" class="chat-input" id="chat-text-input" placeholder="Message Dana" autocomplete="off" dir="auto" aria-label="Message Dana">
 
-                            <!-- Send Button -->
-                            <button class="icon-btn primary" id="btn-chat-send" title="Send Message">
-                                <i data-lucide="send"></i>
+                            <button class="chat-action" id="btn-chat-send" title="Send" aria-label="Send" hidden>
+                                <i data-lucide="arrow-up"></i>
                             </button>
-
-                            <!-- Siri Glow Sphere Orb Visualizer -->
-                            <div class="siri-sphere-btn" id="btn-chat-voice" title="Voice Input / Recording">
-                                <canvas class="siri-sphere-canvas" id="siri-sphere-canvas" width="44" height="44"></canvas>
-                            </div>
+                            <button class="chat-action" id="btn-chat-voice" title="Talk to Dana" aria-label="Talk to Dana">
+                                <i data-lucide="mic"></i>
+                            </button>
                         </div>
                     </div>
                 </div>
                 </div>
             </section>
-
             <!-- ════ WEEKLY REVIEW (static/review.js) — opened from the Today strip or /#review ════ -->
             <section class="screen-panel" id="panel-review">
                 <header class="top-bar">

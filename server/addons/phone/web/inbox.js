@@ -1,71 +1,66 @@
-/* Inbox — phone notifications, managed from the web.
+/* Inbox — phone notifications, managed from the web (docs/notifications.md, "Web Inbox"; ../../docs/design.md).
+ *
+ * The list is the default view: sections of joined rows — Needs you, Dana suggests, Everything else — then
+ * folded rows to what Dana suggests clearing and to Open loops. A row: the app's icon (its letter tile until
+ * it loads), who it is from (dir="auto"), one supporting line, the time; one visible action (Done on what
+ * needs you, Add on a suggestion, Wake / Restore in those views) and every other action in its "⋯" menu.
+ * Other views (To clear, Snoozed, Dismissed, Your choices) are filter chips, a select on a phone. The Board is
+ * the optional wide-screen view (board.js), reached by the List | Board switch from 840 px.
  *
  * Talks to the same endpoints as the Android Inbox:
  *   GET  /api/notifications?status=&bucket=&q=     (+ counts)
- *   POST /api/notifications/status | /snooze       (dismiss / restore / snooze)
+ *   POST /api/notifications/status | /snooze       (dismiss / restore / snooze, each with Undo)
  *   POST /api/notifications/{id}/act               (press a button on the phone)
  *   GET  /api/notifications/requests/{rid}         (did the phone do it?)
  *   GET  /api/notifications/summaries | /apps      (AI summaries, per-app rules)
  *   GET  /api/suggestions?source=all               (tasks / events to create)
- *   GET  /api/notifications/choices                (Your choices: quiet apps / conversations, stopped
- *                                                   alerts, offers; changed through /rules, /rule-suggestions,
+ *   GET  /api/notifications/choices                (Your choices; changed through /rules, /rule-suggestions,
  *                                                   /alert-kinds, each with an Undo)
- *   GET  /api/phone/app-icons/{package}.png        (each app's icon, uploaded by the phone; the letter tile
- *                                                   stays when there is none)
- * The phone addon's page (Dana.panel, static/dana.js): mounted when opened, the needs-you count on its
- * navigation button kept fresh in the background.
+ *   GET  /api/loops?state=open&limit=1             (the Open loops row's counts)
+ *   GET  /api/phone/app-icons/{package}.png        (each app's icon, uploaded by the phone)
+ * The pure part is DanaInboxCore (inbox-core.js). Mounted when opened; the needs-you count on the navigation
+ * kept fresh in the background.
  */
 (() => {
   "use strict";
 
-  const VIEWS = [
-    { id: "needs", label: "Needs you", q: { status: "active", bucket: "needs_you" }, count: "needs_you" },
-    { id: "all", label: "Everything", q: { status: "active" }, count: "active" },
-    { id: "dismiss", label: "Suggested to dismiss", q: { status: "active", bucket: "dismiss" }, count: "dismiss" },
-    { id: "snoozed", label: "Snoozed", q: { status: "snoozed" }, count: "snoozed" },
-    { id: "history", label: "Dismissed", q: { status: "dismissed" } },
-    { id: "choices", label: "Your choices" },
-  ];
   const RULES = [
-    { id: "none", label: "Normal" },
-    { id: "important", label: "Always needs me" },
-    { id: "alert", label: "Alert me" },
-    { id: "mute", label: "Suggest dismissing" },
+    { id: "none", label: "Dana decides", hint: "Sorted one by one." },
+    { id: "important", label: "Always needs me", hint: "Always goes to Needs you." },
+    { id: "alert", label: "Alert me", hint: "Needs you, and the full-screen alert on your phone." },
+    { id: "mute", label: "Suggest clearing", hint: "Straight to To clear, without asking the model." },
   ];
   const POLL_MS = 20000;
-  const BADGE_MS = 60000;
+  const C = () => window.DanaInboxCore;
 
   const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (_) { return null; } };
 
   const S = {
-    view: store("ibx.view") || "needs",
+    view: "inbox",
     q: "",
     group: store("ibx.group") === "1",
     items: [],
     counts: {},
     suggestions: [],
     summaries: null,
-    apps: null,          // {package: {rule, ...}}
+    loops: null,         // GET /api/loops counts
+    apps: null,
     rules: [],
     openId: null,
     cursor: -1,
     selected: new Set(),
     anchor: null,
-    collapsed: new Set(),
-    suggOpen: store("ibx.suggOpen") !== "0",
     suggAll: false,
     visible: false,
     loading: false,
     loadedOnce: false,
-    actions: {},         // notification id → {state, label, error}
-    choices: null,       // GET /api/notifications/choices
+    actions: {},         // notification id → {state, text}
+    choices: null,
   };
 
   let $ = {};
-  let A = null;          // the page's Dana api (static/dana.js)
+  let A = null;
 
-  // "Watch this" (the watches add-on, docs/watches.md): opens its page with the event; the email apps mirror EMAIL_APPS
-  // in addons/phone/event_types.py (their notifications are phone.email.received events).
   const EMAIL_PACKAGES = new Set(["com.google.android.gm", "com.microsoft.office.outlook"]);
   const canWatch = () => Boolean(A && A.me && (A.me.addons || []).includes("watches"));
   const watchThis = (n) => A.open("watches", { watch_this: {
@@ -74,35 +69,23 @@
   let pollTimer = null;
   let searchTimer = null;
   let toastTimer = null;
-  let opening = false;   // the next load is the Inbox being opened (summaries: ?open=1)
+  let opening = false;
 
   // ---------- helpers ----------
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const bdi = (s) => `<bdi>${esc(s)}</bdi>`;
   const icons = () => { try { window.lucide?.createIcons(); } catch (_) { /* ignore */ } };
-  // An app's tile takes a named hue (styles.css): messaging teal, calendar and mail sky, calls sage, contacts
-  // plum; any other app a steady hue from its package name.
-  const KIND_HUES = [[/whatsapp|telegram|messag|sms|signal|chat/i, "teal"], [/calendar|mail/i, "sky"],
-    [/dialer|phone|call/i, "sage"], [/contact/i, "plum"]];
-  const HUES = ["amber", "sage", "teal", "sky", "plum", "rose"];
-  const hue = (s) => {
-    const kind = KIND_HUES.find(([re]) => re.test(String(s || "")));
-    if (kind) return kind[1];
-    let h = 0; for (const c of String(s || "")) h = (h * 31 + c.charCodeAt(0)) % 997;
-    return HUES[h % HUES.length];
-  };
-  const avatarStyle = (s) => `--av:var(--${hue(s)}-tint);--av-text:var(--${hue(s)}-text)`;
-  const initial = (s) => (String(s || "?").trim()[0] || "?").toUpperCase();
-  // An app's tile: its icon (from the phone, through the server) over its letter, which stays when the icon fails.
   const PACKAGE_RE = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/;
-  const iconsShown = new Set();    // packages whose icon loaded (a redraw shows it at once)
-  const iconsMissing = new Set();  // packages with no icon on the server (not asked again until a reload)
-  const avatar = (pkg, name, extra = "", cls = "") => {
+  const iconsShown = new Set();
+  const iconsMissing = new Set();
+  /** An app's 40 px tile: its icon over its letter (the letter stays when the icon fails). */
+  const avatar = (pkg, name, cls = "") => {
     const p = String(pkg || "");
+    const h = C().hue(p);
     const src = p.length <= 200 && PACKAGE_RE.test(p) && !iconsMissing.has(p) ? `/api/phone/app-icons/${p}.png` : "";
-    return `<span class="ibx-avatar${cls ? ` ${cls}` : ""}${src && iconsShown.has(p) ? " loaded" : ""}" data-icon="${esc(p)}" style="${avatarStyle(p)}">`
-      + `<span class="ibx-letter">${esc(initial(name))}</span>${src ? `<img src="${esc(src)}" alt="" decoding="async">` : ""}${extra}</span>`;
+    return `<span class="ibx-avatar${cls ? ` ${cls}` : ""}${src && iconsShown.has(p) ? " loaded" : ""}" data-icon="${esc(p)}" style="--av:var(--${h}-tint);--av-text:var(--${h}-text)" aria-hidden="true">`
+      + `<span class="ibx-letter">${esc(C().initials(name).slice(0, 1))}</span>${src ? `<img src="${esc(src)}" alt="" decoding="async">` : ""}</span>`;
   };
-  // An icon loaded or failed (neither event bubbles: listened for on the way down).
   function onIconEvent(e) {
     const tile = e.target.tagName === "IMG" && e.target.closest(".ibx-avatar");
     if (!tile) return;
@@ -112,6 +95,7 @@
     tile.classList.remove("loaded");
     e.target.remove();
   }
+  const overflow = (label, act = "menu") => `<button type="button" class="dn-overflow" data-act="${act}" aria-haspopup="menu" aria-expanded="false" aria-label="More for ${esc(label)}" title="More"><i data-lucide="more-horizontal" aria-hidden="true"></i></button>`;
 
   async function api(path, opts = {}) {
     const init = { method: opts.method || "GET", headers: {} };
@@ -119,39 +103,16 @@
     const r = await fetch(path, init);
     let data = null;
     try { data = await r.json(); } catch (_) { /* empty */ }
-    if (!r.ok) { const e = new Error((data && data.error) || `HTTP ${r.status}`); e.status = r.status; throw e; }
+    if (!r.ok) { const e = new Error((data && (data.message || data.error)) || `HTTP ${r.status}`); e.status = r.status; throw e; }
     return data;
   }
 
-  function age(iso) {
-    if (!iso) return "";
-    const t = new Date(iso).getTime();
-    if (isNaN(t)) return "";
-    const m = Math.round((Date.now() - t) / 60000);
-    if (m < 1) return "now";
-    if (m < 60) return `${m}m`;
-    const h = Math.round(m / 60);
-    if (h < 24) return `${h}h`;
-    const d = Math.round(h / 24);
-    if (d < 7) return `${d}d`;
-    return new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-  }
-  function when(iso) {
-    if (!iso) return "";
-    const d = new Date(iso);
-    if (isNaN(d)) return iso;
-    const today = new Date(); const tmr = new Date(); tmr.setDate(today.getDate() + 1);
-    const time = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-    if (d.toDateString() === today.toDateString()) return `today ${time}`;
-    if (d.toDateString() === tmr.toDateString()) return `tomorrow ${time}`;
-    return `${d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })} ${time}`;
-  }
-  const appName = (n) => n.app_name || (n.package || "").split(".").pop() || "App";
+  const appName = (n) => C().appName(n);
   const who = (n) => [n.sender, n.conversation && n.conversation !== n.sender ? n.conversation : null].filter(Boolean).join(" · ");
-  const prioClass = (n) => (n.priority === "urgent" ? "prio-urgent" : n.priority === "important" ? "prio-important" : "");
   const pendingSuggs = (n) => (n.suggestions || []).filter((s) => s.status === "pending");
-  const viewDef = () => VIEWS.find((v) => v.id === S.view) || VIEWS[0];
-  const isActiveView = () => ["needs", "all", "dismiss"].includes(S.view);
+  const viewDef = () => C().VIEWS.find((v) => v.id === S.view) || C().VIEWS[0];
+  const isActiveView = () => S.view === "inbox" || S.view === "dismiss";
+  const when = (iso) => C().whenLabel(iso, Date.now());
 
   // ---------- data ----------
   async function load({ quiet = false } = {}) {
@@ -162,14 +123,16 @@
     try {
       const params = new URLSearchParams({ ...viewDef().q, limit: "300" });
       if (S.q) params.set("q", S.q);
-      const wantSugg = S.view === "needs" || S.view === "all";
-      const [list, sugg] = await Promise.all([
+      const wantSugg = S.view === "inbox";
+      const [list, sugg, loops] = await Promise.all([
         api(`/api/notifications?${params}`),
         wantSugg ? api("/api/suggestions?status=pending&source=all").catch(() => null) : Promise.resolve(null),
+        wantSugg ? api("/api/loops?state=open&limit=1").catch(() => null) : Promise.resolve(null),
       ]);
       S.items = list.items || [];
       S.counts = list.counts || {};
       S.suggestions = Array.isArray(sugg) ? sugg : sugg ? (sugg.items || sugg.suggestions || []) : [];
+      if (loops) S.loops = loops.counts || null;
       const ids = new Set(S.items.map((n) => n.id));
       for (const id of [...S.selected]) if (!ids.has(id)) S.selected.delete(id);
       S.loadedOnce = true;
@@ -194,8 +157,6 @@
     renderAll();
   }
 
-  // Summaries: `open` when the Inbox was just opened (a shorter wait before Dana rewrites them),
-  // `refresh` when the user asked (rewritten now where something new came).
   async function loadSummaries(refresh = false, opened = false) {
     try {
       S.summaries = await api(`/api/notifications/summaries${refresh ? "?refresh=1" : opened ? "?open=1" : ""}`);
@@ -228,151 +189,117 @@
     try { setBadge((await api("/api/notifications?status=active&bucket=needs_you&limit=1")).counts || {}); } catch (_) { /* offline */ }
   }
 
-  // ---------- list ----------
-  function rows() {
-    // The order the list shows them in (used by j/k and shift-select).
-    if (!S.group) return S.items;
-    return groups().flatMap((g) => (S.collapsed.has(g.pkg) ? [] : g.items));
-  }
-  function groups() {
-    const m = new Map();
-    for (const n of S.items) {
-      if (!m.has(n.package)) m.set(n.package, { pkg: n.package, name: appName(n), items: [] });
-      m.get(n.package).items.push(n);
+  // ---------- the list ----------
+  /** The sections on screen: the default view's (core.sections), else one for the view; grouped by app, a
+   *  section per app. */
+  function screenSections() {
+    if (S.view === "inbox") {
+      const out = C().sections(S.items, S.q ? [] : S.suggestions);
+      if (!S.group) return out;
+      const apps = C().byApp(S.items.filter((n) => n.bucket !== "dismiss"));
+      const secs = out.sections.filter((s) => s.key === "suggest");
+      return { sections: [...apps.map((g) => ({ key: `app:${g.pkg}`, title: g.name, items: g.items, pkg: g.pkg })), ...secs], clear: out.clear };
     }
-    return [...m.values()].sort((a, b) => b.items.length - a.items.length);
+    if (!S.items.length) return { sections: [], clear: 0 };
+    const title = { dismiss: "Dana suggests clearing", snoozed: "Snoozed", history: "Dismissed" }[S.view] || viewDef().label;
+    if (S.group) return { sections: C().byApp(S.items).map((g) => ({ key: `app:${g.pkg}`, title: g.name, items: g.items, pkg: g.pkg })), clear: 0 };
+    return { sections: [{ key: S.view, title, items: S.items }], clear: 0 };
   }
+  const rows = () => C().order(screenSections().sections);
 
   function renderAll() {
     renderViews();
-    renderKicker();
+    $.kicker.textContent = C().kicker(S.counts, S.suggestions.length);
     renderList({ keepScroll: true });
     renderBulk();
     renderDetail();
   }
 
-  function renderKicker() {
-    const c = S.counts;
-    const bits = [];
-    if (c.needs_you) bits.push(`${c.needs_you} need you`);
-    if (c.pending_suggestions) bits.push(`${c.pending_suggestions} to review`);
-    if (c.active) bits.push(`${c.active} active`);
-    $.kicker.textContent = bits.join(" · ");
-  }
-
   function renderViews() {
-    $.views.innerHTML = VIEWS.map((v) => {
-      const n = v.count ? S.counts[v.count] : null;
-      return `<button class="chip${v.id === S.view ? " active" : ""}" role="tab" aria-selected="${v.id === S.view}" data-view="${v.id}">${esc(v.label)}${n ? ` <span class="n">${n}</span>` : ""}</button>`;
+    const views = C().VIEWS;
+    $.views.innerHTML = views.map((v) => {
+      const n = v.count && v.id !== "inbox" ? S.counts[v.count] : null;
+      return `<button type="button" class="chip${v.id === S.view ? " active" : ""}" role="tab" aria-selected="${v.id === S.view}" data-view="${v.id}">${esc(v.label)}${n ? ` <span class="n">${n}</span>` : ""}</button>`;
+    }).join("");
+    $.viewSelect.innerHTML = views.map((v) => {
+      const n = v.count && v.id !== "inbox" ? S.counts[v.count] : null;
+      return `<option value="${v.id}"${v.id === S.view ? " selected" : ""}>${esc(v.label)}${n ? ` · ${n}` : ""}</option>`;
     }).join("");
   }
 
-  function summaryPoints(entry, cls = "") {
+  function summaryPoints(entry) {
     const pts = (entry && (entry.points || (entry.summary || "").split("\n"))) || [];
     const clean = pts.map((p) => String(p).replace(/^[-•*]\s*/, "").trim()).filter(Boolean);
     if (!clean.length) return "";
-    return `<ul class="ibx-points ${cls}${entry.stale ? " stale" : ""}">${clean.map((p) => `<li dir="auto">${esc(p)}</li>`).join("")}</ul>`;
+    return `<ul class="ibx-points${entry.stale ? " stale" : ""}">${clean.map((p) => `<li dir="auto">${esc(p)}</li>`).join("")}</ul>`;
   }
 
-  function rowHtml(n, indent = false) {
+  /** A notification's row (docs/design.md, "Group and rows"). */
+  function rowHtml(n, sectionKey) {
     const sel = S.selected.has(n.id);
+    const t = C().rowText(n);
+    const lineBits = [];
+    if (n.priority === "urgent") lineBits.push(`<span class="ibx-urgent">Urgent</span>`);
+    if (S.view === "snoozed" && n.snoozed_until) lineBits.push(`<span>Back ${esc(when(n.snoozed_until))}</span>`);
+    if (S.view === "history" && n.removed_reason) lineBits.push(`<span>${esc(n.removed_reason)}</span>`);
     const sug = pendingSuggs(n)[0];
-    const meta = [];
-    if (n.priority === "urgent") meta.push('<span class="urgent">Urgent</span>');
-    else if (n.priority === "important") meta.push('<span class="important">Important</span>');
-    if (!indent || who(n)) meta.push(esc(indent ? who(n) : [appName(n), who(n)].filter(Boolean).join(" · ")));
-    if (n.snoozed_until) meta.push(`until ${esc(when(n.snoozed_until))}`);
-    if (S.view === "history" && n.removed_reason) meta.push(esc(n.removed_reason));
-    const title = n.title || n.sender || appName(n);
-    const actions = isActiveView()
-      ? `<button class="icon-btn" data-act="dismiss" title="Dismiss (e)"><i data-lucide="check"></i></button>
-         <button class="icon-btn" data-act="snooze" title="Snooze (s)"><i data-lucide="clock"></i></button>`
-      : S.view === "snoozed"
-        ? `<button class="icon-btn" data-act="unsnooze" title="Wake now"><i data-lucide="bell-ring"></i></button>`
-        : `<button class="icon-btn" data-act="restore" title="Restore"><i data-lucide="undo-2"></i></button>`;
-    return `<div class="ibx-row dn-row ${prioClass(n)}${indent ? " indent" : ""}${sel ? " selected" : ""}${S.openId === n.id ? " open" : ""}" data-id="${esc(n.id)}" role="option" aria-selected="${sel}">
-      <span class="ibx-check" data-act="select" role="checkbox" aria-checked="${sel}" title="Select (x)"></span>
-      ${indent ? "" : avatar(n.package, appName(n), `<span class="emo">${esc(n.category_emoji || "")}</span>`)}
-      <div class="ibx-main">
-        <div class="ibx-line1"><span class="ibx-title" dir="auto">${esc(title)}</span><span class="ibx-age">${esc(age(n.posted_at))}</span></div>
-        ${meta.length ? `<div class="ibx-meta" dir="auto">${meta.join(" · ")}</div>` : ""}
-        ${n.text ? `<div class="ibx-text" dir="auto">${esc(n.text)}</div>` : ""}
-        ${sug ? `<span class="ibx-sugg-chip" dir="auto">✨ ${esc(sug.payload?.title || "Suggestion")}</span>` : ""}
+    lineBits.push(`<span dir="auto">${esc(t.line)}</span>`);
+    const pill = sectionKey === "needs" ? `<button type="button" class="dn-pill small" data-act="dismiss" title="Done (e)">Done</button>`
+      : S.view === "snoozed" ? `<button type="button" class="dn-pill small" data-act="unsnooze">Wake now</button>`
+        : S.view === "history" ? `<button type="button" class="dn-pill small" data-act="restore">Restore</button>` : "";
+    return `<div class="ibx-row dn-item${sel ? " selected" : ""}${S.openId === n.id ? " open" : ""}" data-id="${esc(n.id)}" role="option" aria-selected="${sel || S.openId === n.id}">
+      <span class="ibx-lead">${avatar(n.package, appName(n))}<span class="ibx-check" data-act="select" role="checkbox" aria-checked="${sel}" aria-label="Select" title="Select (x)"></span></span>
+      <div class="dn-item-text">
+        <div class="ibx-line1"><span class="dn-item-title ibx-title" dir="auto">${esc(t.title)}</span><span class="ibx-time">${esc(C().timeLabel(n.posted_at, Date.now()))}</span></div>
+        <div class="dn-item-sub ibx-sub" dir="auto">${lineBits.join('<span class="ibx-dot" aria-hidden="true"> · </span>')}</div>
+        ${sug ? `<div class="ibx-hasugg" dir="auto"><i data-lucide="sparkles" aria-hidden="true"></i>${esc(sug.payload?.title || "A suggestion")}</div>` : ""}
       </div>
-      <div class="ibx-row-actions">${actions}</div>
+      <div class="dn-item-trail">${pill}${overflow(t.title)}</div>
     </div>`;
-  }
-
-  function suggestionsHtml() {
-    if (!S.suggestions.length || S.q) return "";
-    const shown = S.suggAll ? S.suggestions : S.suggestions.slice(0, 3);
-    const more = S.suggestions.length - shown.length;
-    const list = S.suggOpen ? shown.map(suggHtml).join("") + (more > 0 ? `<div style="padding:0 16px 10px"><button class="ibx-link" data-act="sugg-more">Show ${more} more</button></div>` : "") : "";
-    return `<div class="ibx-section"><button class="ibx-fold" data-act="fold-sugg"><i data-lucide="${S.suggOpen ? "chevron-down" : "chevron-right"}"></i>Suggestions · ${S.suggestions.length}</button><span class="grow"></span>
-      ${S.suggestions.length > 1 ? '<button class="ibx-link" data-act="sugg-dismiss-all">Dismiss all</button>' : ""}</div>${list}`;
-  }
-
-  function trigList(p) {
-    const t = p.triggers || {};
-    const out = [];
-    if (p.due_date) out.push(`📅 due ${p.due_date}`);
-    if (t.time) out.push(`⏰ ${t.time}`);
-    if (t.location) out.push(`📍 ${t.location.event === "leave" ? "leaving" : "arriving"} ${t.location.location}`);
-    if (t.car) out.push(`🚗 ${t.car === "leave" ? "leaving" : "getting in"} the car`);
-    if (t.wake) out.push("🌅 when I wake up");
-    if (p.start) out.push(`🗓 ${when(p.start)}`);
-    if (p.location) out.push(`📍 ${p.location}`);
-    return out;
   }
 
   function suggHtml(s) {
+    const t = C().suggText(s, Date.now());
     const p = s.payload || {};
-    const src = s.notification ? [s.notification.app_name, s.notification.sender || s.notification.title].filter(Boolean).join(" · ")
-      : s.call ? `Call · ${s.call.contact || ""}` : "";
-    const kind = s.kind === "event" ? "Event" : s.kind === "alert" ? "Alert" : "Task";
-    const trigs = trigList(p);
-    // A row (server/docs/web-design.md, "Rows, not boxes"): a dot, the title, one muted line, the one visible
-    // action and the rest (Edit, Ask Dana, Dismiss) in its "⋯" menu.
-    const meta = [`${kind}${src ? ` · from ${src}` : ""}`, ...trigs];
-    return `<div class="ibx-sugg" data-sugg="${esc(s.id)}" style="--hue: var(--${s.kind === "event" ? "sky" : "plum"})">
-      <span class="ibx-sugg-dot" aria-hidden="true"></span>
-      <div class="ibx-sugg-body">
-        <div class="ibx-sugg-title" dir="auto">${esc(p.title || "(untitled)")}</div>
-        <div class="ibx-sugg-meta">${meta.map((m) => `<bdi>${esc(m)}</bdi>`).join(" · ")}</div>
-        ${p.evidence ? `<div class="ibx-sugg-ev" dir="auto">“${esc(p.evidence)}”</div>` : ""}
+    return `<div class="ibx-row ibx-sugg dn-item" data-sugg="${esc(s.id)}">
+      <span class="dn-item-lead ibx-sugg-lead" style="--h:var(--${s.kind === "event" ? "sky" : "plum"})" aria-hidden="true"><i data-lucide="${s.kind === "event" ? "calendar-plus" : "bell-plus"}"></i></span>
+      <div class="dn-item-text">
+        <div class="dn-item-title ibx-title" dir="auto">${esc(t.title)}</div>
+        <div class="dn-item-sub ibx-sub" dir="auto">${esc(t.line)}</div>
+        ${p.evidence ? `<div class="ibx-ev" dir="auto">${esc(p.evidence)}</div>` : ""}
       </div>
-      <div class="ibx-sugg-acts">
-        <button type="button" class="dn-pill small" data-act="sugg-accept">${s.kind === "event" ? "Add to calendar" : "Create task"}</button>
-        <button type="button" class="dn-overflow" data-act="sugg-menu" aria-haspopup="menu" aria-expanded="false" aria-label="More for ${esc(p.title || "this suggestion")}" title="More"><i data-lucide="more-horizontal" aria-hidden="true"></i></button>
-      </div>
+      <div class="dn-item-trail"><button type="button" class="dn-pill small" data-act="sugg-accept">${esc(t.action)}</button>${overflow(t.title, "sugg-menu")}</div>
     </div>`;
   }
 
+  function sectionHead(title, meta, extra = "") {
+    return `<div class="dn-section-head"><h2 class="dn-section-title">${esc(title)}</h2>${meta ? `<span class="dn-section-meta">${esc(meta)}</span>` : ""}${extra}</div>`;
+  }
+
   function emptyHtml() {
-    if (!S.loadedOnce) return `<div class="ibx-empty"><i data-lucide="loader"></i>Loading…</div>`;
-    if (S.q) return `<div class="ibx-empty"><i data-lucide="search-x"></i><strong>Nothing matches “${esc(S.q)}”</strong>Try another word, or look in Everything / Dismissed.</div>`;
+    if (!S.loadedOnce) return `<div class="ibx-skel" aria-hidden="true"><div class="dn-shimmer"></div><div class="dn-shimmer"></div><div class="dn-shimmer"></div></div><p class="nav-sr-only" role="status">Loading</p>`;
+    if (S.q) return `<p class="dn-empty">Nothing matches “${bdi(S.q)}”. Search looks at the app, the sender and the text.</p>`;
     const msg = {
-      needs: ["Nothing needs you", "Everything important is handled."],
-      all: ["Inbox zero", "No notifications on your phone right now."],
-      dismiss: ["Nothing to clean up", "Dana hasn't flagged anything as safe to dismiss."],
-      snoozed: ["Nothing snoozed", "Snooze a notification and it comes back here."],
-      history: ["No dismissed notifications", ""],
-      choices: ["Loading…", ""],
+      inbox: "Nothing in your Inbox. Notifications from your phone show here.",
+      dismiss: "Nothing to clear. What Dana thinks is safe to clear shows here.",
+      snoozed: "Nothing snoozed. A snoozed notification waits here until its time.",
+      history: "Nothing dismissed lately.",
+      choices: "Loading…",
     }[S.view];
-    return `<div class="ibx-empty"><i data-lucide="inbox"></i><strong>${msg[0]}</strong>${msg[1]}</div>`;
+    return `<p class="dn-empty">${esc(msg)}</p>`;
   }
 
   // "Your choices": what the user decided (and what Dana stopped on its own), each with one action to change it.
   function choiceRow(pkg, app, title, meta, act, label, data, more = false) {
     const attrs = Object.entries(data).map(([k, v]) => `data-${k}="${esc(v)}"`).join(" ");
-    return `<div class="ibx-row dn-row ibx-choice" ${attrs}>
-      ${avatar(pkg, app)}
-      <div class="ibx-main">
-        <div class="ibx-line1"><span class="ibx-title" dir="auto">${esc(title)}</span></div>
-        ${meta ? `<div class="ibx-meta" dir="auto">${esc(meta)}</div>` : ""}
+    return `<div class="ibx-row ibx-choice dn-item" ${attrs}>
+      <span class="ibx-lead">${avatar(pkg, app)}</span>
+      <div class="dn-item-text">
+        <div class="dn-item-title ibx-title" dir="auto">${esc(title)}</div>
+        ${meta ? `<div class="dn-item-sub ibx-sub" dir="auto">${esc(meta)}</div>` : ""}
       </div>
-      <div class="ibx-choice-actions"><button class="ibx-link" data-act="${act}">${esc(label)}</button>
-        ${more ? '<button class="icon-btn" data-act="choice-menu" title="More"><i data-lucide="more-horizontal"></i></button>' : ""}</div>
+      <div class="dn-item-trail"><button type="button" class="dn-pill small" data-act="${act}">${esc(label)}</button>
+        ${more ? overflow(title, "choice-menu") : ""}</div>
     </div>`;
   }
 
@@ -382,21 +309,23 @@
     const name = (x) => x.sender ? `${x.sender} · ${x.app}` : x.app;
     let html = "";
     if (c.offers?.length) {
-      html += `<div class="ibx-section">Dana suggests keeping quiet · ${c.offers.length}</div>`;
-      html += c.offers.map((o) => choiceRow(o.package, o.app, name(o), o.reason, "offer-accept", "Keep quiet",
-        { package: o.package, sender: o.sender || "" }, true)).join("");
+      html += `<section class="dn-section">${sectionHead("Dana suggests keeping quiet", String(c.offers.length))}<div class="dn-group">`
+        + c.offers.map((o) => choiceRow(o.package, o.app, name(o), o.reason, "offer-accept", "Keep quiet",
+          { package: o.package, sender: o.sender || "" }, true)).join("") + `</div></section>`;
     }
     if (c.alerts?.length) {
-      html += `<div class="ibx-section">Alerts · ${c.alerts.length}</div>`;
-      html += c.alerts.map((a) => choiceRow(a.package, a.app, a.message, a.state === "stopped" ? "Dana stopped these alerts" : "You turned these alerts back on",
-        a.state === "stopped" ? "alert-again" : "alert-stop", a.state === "stopped" ? "Alert again" : "Stop alerting",
-        { package: a.package, category: a.category })).join("");
+      html += `<section class="dn-section">${sectionHead("Alerts", String(c.alerts.length))}<div class="dn-group">`
+        + c.alerts.map((a) => choiceRow(a.package, a.app, a.message, a.state === "stopped" ? "Dana stopped these alerts" : "You turned these alerts back on",
+          a.state === "stopped" ? "alert-again" : "alert-stop", a.state === "stopped" ? "Alert again" : "Stop alerting",
+          { package: a.package, category: a.category })).join("") + `</div></section>`;
     }
-    html += `<div class="ibx-section">Kept quiet · ${(c.quiet || []).length}</div>`;
-    html += (c.quiet || []).length
-      ? c.quiet.map((q) => choiceRow(q.package, q.app, name(q), q.sender ? "This conversation is suggested to dismiss" : "Everything from this app is suggested to dismiss",
-        "quiet-undo", "Let Dana decide", { package: q.package, sender: q.sender || "" })).join("")
-      : `<div class="ibx-empty"><i data-lucide="bell"></i><strong>Nothing kept quiet</strong>Apps and conversations you quiet show here, to change later.</div>`;
+    const quiet = c.quiet || [];
+    html += `<section class="dn-section">${sectionHead("Kept quiet", quiet.length ? String(quiet.length) : "")}`
+      + (quiet.length
+        ? `<div class="dn-group">${quiet.map((q) => choiceRow(q.package, q.app, name(q), q.sender ? "This conversation goes to To clear" : "Everything from this app goes to To clear",
+          "quiet-undo", "Let Dana decide", { package: q.package, sender: q.sender || "" })).join("")}</div>`
+        : `<p class="dn-empty">Apps and conversations you keep quiet show here, to change later.</p>`)
+      + `</section>`;
     return html;
   }
 
@@ -417,8 +346,26 @@
         r = await api("/api/notifications/alert-kinds", { body: { package: d.package, category: d.category, state: act === "alert-again" ? "alerting" : "stopped" } });
       } else return;
       toast(r.message || "Done", undoBy(r.undo_id));
-    } catch (e) { toast(`Failed: ${e.message}`); }
+    } catch (e) { toast(`Couldn't change that: ${e.message}`, null, true); }
     loadChoices({ quiet: true });
+  }
+
+  /** The folded rows after the sections: what Dana suggests clearing, Open loops. */
+  function moreRows(clear) {
+    const out = [];
+    if (clear) out.push(`<button type="button" class="dn-item ibx-more" data-act="goto-clear">
+        <span class="dn-item-lead" aria-hidden="true"><i data-lucide="sparkles"></i></span>
+        <span class="dn-item-text"><span class="dn-item-title">To clear</span><span class="dn-item-sub">${clear} Dana thinks are safe to clear</span></span>
+        <span class="dn-item-trail"><i data-lucide="chevron-right" aria-hidden="true"></i></span></button>`);
+    const l = S.loops;
+    if (l) {
+      const sub = C().loopKicker(l);
+      out.push(`<button type="button" class="dn-item ibx-more" data-act="goto-loops">
+        <span class="dn-item-lead" aria-hidden="true"><i data-lucide="repeat"></i></span>
+        <span class="dn-item-text"><span class="dn-item-title">Open loops</span><span class="dn-item-sub">${esc(sub)}</span></span>
+        <span class="dn-item-trail"><i data-lucide="chevron-right" aria-hidden="true"></i></span></button>`);
+    }
+    return out.length ? `<section class="dn-section ibx-more-sec"><div class="dn-group">${out.join("")}</div></section>` : "";
   }
 
   function renderList({ keepScroll = false } = {}) {
@@ -426,46 +373,37 @@
     const top = $.list.scrollTop;
     let html = "";
     if (S.view === "choices") {
-      $.list.innerHTML = choicesHtml();
+      $.list.innerHTML = `<div class="ibx-sections">${choicesHtml()}</div>`;
       if (keepScroll) $.list.scrollTop = top;
       icons();
       return;
     }
     const sums = S.summaries;
-    if (isActiveView() && !S.q && sums && sums.overall && (sums.overall.points?.length || sums.overall.summary)) {
-      html += `<div class="ibx-card"><div class="ibx-card-label"><span class="spark">✦</span>At a glance${sums.refreshing ? " · updating…" : ""}</div>${summaryPoints(sums.overall)}</div>`;
+    if (S.view === "inbox" && !S.q && sums && sums.overall && (sums.overall.points?.length || sums.overall.summary)) {
+      const pts = summaryPoints(sums.overall);
+      if (pts) html += `<section class="dn-section">${sectionHead("At a glance", sums.refreshing ? "Updating" : "")}<div class="dn-group"><div class="ibx-glance">${pts}</div></div></section>`;
     }
-    if (S.view === "dismiss" && S.items.length) {
-      html += `<div class="ibx-section">Dana thinks these are safe to clear<span class="grow"></span><button class="ibx-link" data-act="dismiss-bucket">Dismiss all ${S.items.length}</button></div>`;
-    }
-    if (!S.items.length) {
-      html += emptyHtml();
-    } else if (S.group) {
-      for (const g of groups()) {
-        const coll = S.collapsed.has(g.pkg);
-        const urgent = g.items.filter((n) => n.priority === "urgent" || n.priority === "important").length;
-        const sum = isActiveView() && !S.q ? sums?.apps?.[g.pkg] : null;
-        html += `<div class="ibx-group" data-group="${esc(g.pkg)}">
-          ${avatar(g.pkg, g.name)}
-          <div class="ibx-main">
-            <div class="ibx-group-name"><i data-lucide="${coll ? "chevron-right" : "chevron-down"}" style="width:14px;height:14px;color:var(--mute)"></i>${esc(g.name)}
-              <span class="ibx-pill">${g.items.length}</span>${urgent ? `<span class="ibx-pill warn">${urgent} important</span>` : ""}</div>
-            ${sum ? summaryPoints(sum, "small") : ""}
-          </div>
-          <div class="tools">
-            ${isActiveView() ? `<button class="icon-btn" data-act="group-dismiss" title="Dismiss all from ${esc(g.name)}"><i data-lucide="check-check"></i></button>` : ""}
-          </div>
-        </div>`;
-        if (!coll) html += g.items.map((n) => rowHtml(n, true)).join("");
+    const { sections, clear } = screenSections();
+    if (!sections.length) html += emptyHtml();
+    for (const s of sections) {
+      if (s.suggestions) {
+        const shown = S.suggAll ? s.suggestions : s.suggestions.slice(0, 3);
+        const more = s.suggestions.length - shown.length;
+        const dismissAll = s.suggestions.length > 1 ? `<button type="button" class="ibx-link" data-act="sugg-dismiss-all">Dismiss all</button>` : "";
+        html += `<section class="dn-section" data-sec="suggest">${sectionHead(s.title, String(s.suggestions.length), dismissAll)}
+          <div class="dn-group">${shown.map(suggHtml).join("")}${more > 0 ? `<button type="button" class="dn-item ibx-showmore" data-act="sugg-more"><span class="dn-item-text"><span class="ibx-showmore-label">Show ${more} more</span></span></button>` : ""}</div></section>`;
+        continue;
       }
-    } else {
-      if (S.view === "needs" || S.view === "all") html += `<div class="ibx-section">${S.view === "needs" ? "Needs you" : "Notifications"} · ${S.items.length}</div>`;
-      html += S.items.map((n) => rowHtml(n)).join("");
+      const sumEntry = s.pkg && !S.q ? sums?.apps?.[s.pkg] : null;
+      const groupDismiss = s.pkg && isActiveView() ? `<button type="button" class="ibx-link" data-act="group-dismiss" data-pkg="${esc(s.pkg)}">Dismiss all</button>`
+        : s.key === "dismiss" ? `<button type="button" class="ibx-link" data-act="dismiss-bucket">Dismiss all ${s.items.length}</button>` : "";
+      html += `<section class="dn-section" data-sec="${esc(s.key)}">${sectionHead(s.title, String(s.items.length), groupDismiss)}
+        ${sumEntry ? `<div class="ibx-appsum">${summaryPoints(sumEntry)}</div>` : ""}
+        <div class="dn-group" role="listbox" aria-label="${esc(s.title)}" aria-multiselectable="true">${s.items.map((n) => rowHtml(n, s.key)).join("")}</div></section>`;
     }
-    if (S.view === "needs" || S.view === "all") html += suggestionsHtml();
-    $.list.innerHTML = html;
+    if (S.view === "inbox" && !S.q) html += moreRows(clear);
+    $.list.innerHTML = `<div class="ibx-sections">${html}</div>`;
     $.root.classList.toggle("selecting", S.selected.size > 0);
-    $.group.classList.toggle("active", S.group);
     if (keepScroll) $.list.scrollTop = top;
     markCursor();
     icons();
@@ -484,116 +422,104 @@
     $.root.classList.toggle("selecting", n > 0);
     if (!n) { $.bulk.innerHTML = ""; return; }
     const act = isActiveView();
-    $.bulk.innerHTML = `<span class="count">${n} selected</span>
-      ${act ? `<button class="btn-secondary" data-act="bulk-dismiss"><i data-lucide="check"></i>Dismiss</button>
-      <span class="ibx-menu-wrap"><button class="btn-secondary" data-act="bulk-snooze"><i data-lucide="clock"></i>Snooze</button></span>` : ""}
-      ${S.view === "snoozed" ? `<button class="btn-secondary" data-act="bulk-unsnooze"><i data-lucide="bell-ring"></i>Wake now</button>` : ""}
-      ${S.view === "history" ? `<button class="btn-secondary" data-act="bulk-restore"><i data-lucide="undo-2"></i>Restore</button>` : ""}
-      <button class="chip" data-act="select-all">Select all</button>
-      <button class="icon-btn" data-act="select-clear" title="Clear selection (Esc)"><i data-lucide="x"></i></button>`;
+    $.bulk.innerHTML = `<button type="button" class="icon-btn" data-act="select-clear" title="Clear the selection (Esc)"><i data-lucide="x"></i></button>
+      <span class="count">${n} selected</span>
+      <button type="button" class="btn-text" data-act="select-all">Select all</button>
+      ${act ? `<button type="button" class="btn-tonal" data-act="bulk-snooze"><i data-lucide="clock"></i>Snooze</button>
+      <button type="button" class="btn-primary" data-act="bulk-dismiss"><i data-lucide="check"></i>Dismiss</button>` : ""}
+      ${S.view === "snoozed" ? `<button type="button" class="btn-primary" data-act="bulk-unsnooze"><i data-lucide="bell-ring"></i>Wake now</button>` : ""}
+      ${S.view === "history" ? `<button type="button" class="btn-primary" data-act="bulk-restore"><i data-lucide="undo-2"></i>Restore</button>` : ""}`;
     icons();
   }
 
   // ---------- detail ----------
   function current() { return S.items.find((n) => n.id === S.openId) || null; }
 
+  /** What the notification is, in words: "Needs you · Urgent · Group chat · Alerted on your phone". */
+  function statusLine(n) {
+    const bits = [{ needs_you: "Needs you", dismiss: "Dana suggests clearing it", normal: "Can wait" }[n.bucket] || ""];
+    if (n.priority === "urgent") bits.push("Urgent");
+    else if (n.priority === "important") bits.push("Important");
+    if (n.category) bits.push(n.category.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()));
+    if (n.is_group) bits.push("Group chat");
+    if (n.escalated) bits.push("Alerted on your phone");
+    if (n.snoozed_until) bits.push(`Snoozed until ${when(n.snoozed_until)}`);
+    if (n.triage_status === "failed") bits.push("Dana couldn't sort it");
+    else if (n.triage_status && !["done", "skipped"].includes(n.triage_status)) bits.push("Not sorted yet");
+    return bits.filter(Boolean).join(" · ");
+  }
+
   function renderDetail() {
     const n = current();
     $.root.classList.toggle("detail-open", !!n);
     if (!n) {
       const c = S.counts;
-      $.detail.innerHTML = `<div class="ibx-empty" style="padding-top:18vh"><i data-lucide="mouse-pointer-click"></i>
-        <strong>Pick a notification</strong>
-        ${c.active ? `${c.active} active${c.needs_you ? `, ${c.needs_you} need you` : ""}.` : ""}
-        <span style="margin-top:6px">Press <kbd style="font-family:var(--font-code)">?</kbd> for keyboard shortcuts</span></div>`;
-      icons();
+      $.detail.innerHTML = `<div class="ibx-pick"><p class="dn-empty center">${c.active ? `Pick a notification to see all of it.` : "Nothing to show."}
+        <span class="ibx-pick-keys">Press <kbd>?</kbd> for keyboard shortcuts.</span></p></div>`;
       return;
     }
     const sug = pendingSuggs(n);
     const sig = n.signals || {};
-    const tags = [];
-    if (n.priority === "urgent") tags.push('<span class="ibx-tag urgent">Urgent</span>');
-    else if (n.priority === "important") tags.push('<span class="ibx-tag important">Important</span>');
-    if (n.category) tags.push(`<span class="ibx-tag">${esc(n.category_emoji || "")} ${esc(n.category.replace(/_/g, " "))}</span>`);
-    tags.push(`<span class="ibx-tag">${esc({ needs_you: "Needs you", dismiss: "Suggested to dismiss", normal: "Normal" }[n.bucket] || n.bucket)}</span>`);
-    if (n.escalated) tags.push('<span class="ibx-tag urgent">Alerted on phone</span>');
-    if (n.is_group) tags.push('<span class="ibx-tag">Group chat</span>');
-    if (n.snoozed_until) tags.push(`<span class="ibx-tag">Snoozed until ${esc(when(n.snoozed_until))}</span>`);
-    if (n.triage_status === "failed") tags.push('<span class="ibx-tag urgent">Triage failed</span>');
-    else if (n.triage_status && n.triage_status !== "done") tags.push(`<span class="ibx-tag">Triage ${esc(n.triage_status)}</span>`);
-
     const rule = ruleFor(n.package);
-    const statusBtns = isActiveView()
-      ? `<button class="btn-primary" data-act="dismiss"><i data-lucide="check"></i>Dismiss</button>
-         <span class="ibx-menu-wrap"><button class="btn-secondary" data-act="snooze"><i data-lucide="clock"></i>Snooze</button></span>`
+    const acts = isActiveView()
+      ? `<button type="button" class="btn-primary" data-act="dismiss"><i data-lucide="check"></i>Done</button>
+         <button type="button" class="btn-tonal" data-act="snooze"><i data-lucide="clock"></i>Snooze</button>
+         <button type="button" class="btn-text" data-act="ask"><i data-lucide="sparkles"></i>Ask Dana</button>`
       : S.view === "snoozed"
-        ? `<button class="btn-primary" data-act="unsnooze"><i data-lucide="bell-ring"></i>Wake now</button>
-           <button class="btn-secondary" data-act="dismiss"><i data-lucide="check"></i>Dismiss</button>`
-        : `<button class="btn-primary" data-act="restore"><i data-lucide="undo-2"></i>Restore to Inbox</button>`;
+        ? `<button type="button" class="btn-primary" data-act="unsnooze"><i data-lucide="bell-ring"></i>Wake now</button>
+           <button type="button" class="btn-tonal" data-act="dismiss"><i data-lucide="check"></i>Dismiss</button>`
+        : `<button type="button" class="btn-primary" data-act="restore"><i data-lucide="undo-2"></i>Back to the Inbox</button>`;
+    const sigs = Object.entries(sig).sort((a, b) => (Number(b[1]) || 0) - (Number(a[1]) || 0));
 
-    $.detail.innerHTML = `<div class="ibx-detail" data-id="${esc(n.id)}">
-      <div class="ibx-detail-head">
-        <button class="icon-btn ibx-close" data-act="close" title="Back"><i data-lucide="arrow-left"></i></button>
-        ${avatar(n.package, appName(n), `<span class="emo">${esc(n.category_emoji || "")}</span>`, "lg")}
-        <div class="who"><div class="app">${esc(appName(n))}</div><div class="sub" dir="auto">${esc([who(n), when(n.posted_at)].filter(Boolean).join(" · "))}</div></div>
-        <button class="btn-secondary" data-act="ask"><i data-lucide="sparkles"></i>Ask Dana</button>
-        ${canWatch() ? `<button class="btn-secondary" data-act="watch"><i data-lucide="eye"></i>Watch this</button>` : ""}
-      </div>
-      <div class="ibx-tags">${tags.join("")}</div>
-      ${n.title ? `<h2 dir="auto">${esc(n.title)}</h2>` : ""}
+    $.detail.innerHTML = `<article class="ibx-detail" data-id="${esc(n.id)}">
+      <header class="ibx-dhead">
+        <button type="button" class="icon-btn ibx-close" data-act="close" title="Back" aria-label="Back to the list"><i data-lucide="arrow-left"></i></button>
+        ${avatar(n.package, appName(n))}
+        <div class="ibx-dwho"><div class="ibx-dapp">${esc(appName(n))}</div><div class="ibx-dsub">${[who(n), when(n.posted_at)].filter(Boolean).map(bdi).join(" · ")}</div></div>
+        ${canWatch() ? overflow(n.title || appName(n), "detail-menu") : ""}
+      </header>
+      ${n.title ? `<h2 class="ibx-dtitle" dir="auto">${esc(n.title)}</h2>` : ""}
+      <p class="ibx-dstatus">${esc(statusLine(n))}</p>
       ${n.text ? `<div class="ibx-body" dir="auto">${esc(n.text)}</div>` : ""}
-      ${n.sub_text ? `<div class="ibx-note" dir="auto" style="margin-top:6px">${esc(n.sub_text)}</div>` : ""}
-
-      <div class="ibx-block"><div class="ibx-btns">${statusBtns}</div></div>
-
+      ${n.sub_text ? `<p class="ibx-note" dir="auto">${esc(n.sub_text)}</p>` : ""}
+      ${n.transcript ? `<section class="dn-section"><div class="dn-section-head"><h3 class="dn-section-title">Voice note</h3></div><div class="ibx-body ibx-quote" dir="auto">${esc(n.transcript)}</div></section>` : ""}
+      <div class="ibx-btns ibx-dacts">${acts}</div>
       ${phoneHtml(n)}
-
-      ${sug.length ? `<div class="ibx-block"><div class="ibx-block-label">Dana suggests</div>${sug.map(suggHtml).join("")}</div>` : ""}
-
-      <div class="ibx-block"><div class="ibx-block-label">Notifications from ${esc(appName(n))}</div>
-        <div class="ibx-seg">${RULES.map((r) => `<button class="chip${r.id === rule ? " active" : ""}" data-act="rule" data-rule="${r.id}">${esc(r.label)}</button>`).join("")}</div>
-        <div class="ibx-note" style="margin-top:8px">${esc(ruleHint(rule))}</div>
-      </div>
-
-      ${Object.keys(sig).length ? `<div class="ibx-block"><div class="ibx-block-label">Why Dana sorted it this way</div><div class="ibx-signals">
-        ${Object.entries(sig).map(([k, v]) => { const p = Math.round((Number(v) || 0) * 100); return `<span>${esc(k.replace(/_/g, " "))}</span><span class="ibx-meter"><i style="width:${p}%"></i></span><span class="v">${p}%</span>`; }).join("")}
-      </div></div>` : ""}
-    </div>`;
+      ${sug.length ? `<section class="dn-section"><div class="dn-section-head"><h3 class="dn-section-title">Dana suggests</h3></div><div class="dn-group">${sug.map(suggHtml).join("")}</div></section>` : ""}
+      <section class="dn-section"><div class="dn-section-head"><h3 class="dn-section-title">Notifications from ${bdi(appName(n))}</h3></div>
+        <div class="dn-group" role="radiogroup" aria-label="Notifications from ${esc(appName(n))}">${RULES.map((r) => `<button type="button" class="dn-item ibx-rule" role="radio" aria-checked="${r.id === rule}" data-act="rule" data-rule="${r.id}">
+          <span class="dn-item-text"><span class="dn-item-title">${esc(r.label)}</span><span class="dn-item-sub">${esc(r.hint)}</span></span>
+          <span class="dn-item-trail ibx-radio" aria-hidden="true"></span></button>`).join("")}</div>
+      </section>
+      ${sigs.length ? `<section class="dn-section"><div class="dn-section-head"><h3 class="dn-section-title">Why Dana sorted it this way</h3></div><div class="ibx-signals">
+        ${sigs.map(([k, v]) => { const p = Math.round(Math.max(0, Math.min(1, Number(v) || 0)) * 100); return `<span>${esc(k.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()))}</span><span class="ibx-meter" role="img" aria-label="${p > 66 ? "Strong" : p > 33 ? "Some" : "Weak"}"><i style="width:${p}%"></i></span>`; }).join("")}
+      </div></section>` : ""}
+    </article>`;
     icons();
-  }
-
-  function ruleHint(rule) {
-    return {
-      none: "Dana decides per notification.",
-      important: "Always goes to Needs you.",
-      alert: "Always goes to Needs you and opens the full-screen alert on your phone.",
-      mute: "Goes straight to Suggested to dismiss, without asking the model.",
-    }[rule] || "";
   }
 
   function phoneHtml(n) {
     const st = S.actions[n.id];
-    const status = st ? `<div class="ibx-status ${st.state === "done" ? "ok" : st.state === "pending" ? "" : "err"}" role="status">
-      ${st.state === "pending" ? '<span class="dot"></span>' : ""}${esc(st.text)}</div>` : "";
+    const status = st ? `<p class="ibx-status ${st.state === "done" ? "ok" : st.state === "pending" ? "" : "err"}" role="${st.state === "failed" ? "alert" : "status"}">${esc(st.text)}</p>` : "";
+    const head = `<div class="dn-section-head"><h3 class="dn-section-title">On your phone</h3></div>`;
     if (!n.on_phone) {
-      return `<div class="ibx-block"><div class="ibx-block-label">On your phone</div>
-        <div class="ibx-note">${n.status === "active" && n.snoozed_until ? "Snoozed on the phone — wake it to use its buttons." : "No longer in the phone's notification shade, so its buttons can't be pressed from here."}</div>${status}</div>`;
+      return `<section class="dn-section">${head}<p class="dn-support">${n.status === "active" && n.snoozed_until ? "Snoozed on the phone: wake it to use its buttons." : "No longer in the phone's notification shade, so its buttons can't be pressed from here."}</p>${status}</section>`;
     }
     const acts = n.actions || [];
     const replies = acts.filter((a) => a.reply);
     const buttons = acts.filter((a) => !a.reply);
     const busy = st && st.state === "pending";
-    return `<div class="ibx-block"><div class="ibx-block-label"><i data-lucide="smartphone" style="width:13px;height:13px"></i>On your phone</div>
+    return `<section class="dn-section">${head}
       <div class="ibx-phone">
         <div class="ibx-btns">
-          <button class="btn-secondary" data-act="phone" data-action="open" ${busy ? "disabled" : ""}><i data-lucide="external-link"></i>Open on phone</button>
-          ${buttons.map((a) => `<button class="btn-secondary" data-act="phone" data-action="${esc(a.title)}" ${busy ? "disabled" : ""} dir="auto">${esc(a.title)}</button>`).join("")}
+          <button type="button" class="btn-tonal" data-act="phone" data-action="open" ${busy ? "disabled" : ""}><i data-lucide="smartphone"></i>Open on phone</button>
+          ${buttons.map((a) => `<button type="button" class="btn-tonal" data-act="phone" data-action="${esc(a.title)}" ${busy ? "disabled" : ""} dir="auto">${esc(a.title)}</button>`).join("")}
         </div>
         ${replies.map((a) => `<form class="ibx-reply" data-act="reply" data-action="${esc(a.title)}">
-          <input class="form-control" name="text" dir="auto" placeholder="${esc(a.title)} as you…" maxlength="2000" autocomplete="off" ${busy ? "disabled" : ""}>
+          <input class="dn-input" name="text" dir="auto" placeholder="${esc(a.title)} as you…" maxlength="2000" autocomplete="off" aria-label="${esc(a.title)}" ${busy ? "disabled" : ""}>
           <button class="btn-primary" type="submit" ${busy ? "disabled" : ""}><i data-lucide="send"></i>Send</button></form>`).join("")}
-        ${status || (acts.length ? "" : '<div class="ibx-note" style="margin-top:8px">No buttons on this one. Open shows it on your phone (unlock to see it).</div>')}
-      </div></div>`;
+        ${status || (acts.length ? "" : '<p class="dn-support">No buttons on this one. Open shows it on your phone (unlock to see it).</p>')}
+      </div></section>`;
   }
 
   // ---------- actions ----------
@@ -601,9 +527,10 @@
     S.openId = id;
     const i = rows().findIndex((n) => n.id === id);
     if (i >= 0) S.cursor = i;
-    $.list.querySelectorAll(".ibx-row.open").forEach((r) => r.classList.remove("open"));
+    $.list.querySelectorAll(".ibx-row.open").forEach((r) => { r.classList.remove("open"); r.setAttribute("aria-selected", String(S.selected.has(r.dataset.id))); });
     const el = id && $.list.querySelector(`.ibx-row[data-id="${CSS.escape(id)}"]`);
     el?.classList.add("open");
+    el?.setAttribute("aria-selected", "true");
     el?.scrollIntoView({ block: "nearest" });
     markCursor();
     renderDetail();
@@ -628,26 +555,36 @@
     renderDetail();
   }
 
+  /** The row(s) complete and fold away first (Dana.motion.complete), then the list redraws. */
+  async function leave(ids) {
+    const els = ids.map((id) => $.list.querySelector(`.ibx-row[data-id="${CSS.escape(id)}"]`)).filter(Boolean);
+    if (els.length && els.length <= 8 && A?.motion) await Promise.all(els.map((el) => A.motion.complete(el)));
+  }
+
   async function setStatus(ids, status, { undo = true } = {}) {
     if (!ids.length) return;
     const prev = S.items.filter((n) => ids.includes(n.id)).map((n) => n.status);
+    await leave(ids);
     removeLocal(ids);
     try {
-      await api("/api/notifications/status", { body: { ids, status } });
-      const word = status === "dismissed" ? "Dismissed" : status === "active" ? "Restored" : "Archived";
-      toast(`${word} ${ids.length === 1 ? "1 notification" : `${ids.length} notifications`}`,
-        undo && status !== "active" ? () => setStatus(ids, prev[0] === "dismissed" ? "dismissed" : "active", { undo: false }) : null);
-    } catch (e) { toast(`Failed: ${e.message}`); }
+      const r = await api("/api/notifications/status", { body: { ids, status } });
+      const word = status === "dismissed" ? "Dismissed" : status === "active" ? "Back in the Inbox:" : "Archived";
+      const what = ids.length === 1 ? "1 notification" : `${ids.length} notifications`;
+      const back = r && r.undo_id ? async () => { await api(`/api/undo/${encodeURIComponent(r.undo_id)}`, { method: "POST" }); load({ quiet: true }); }
+        : () => setStatus(ids, prev[0] === "dismissed" ? "dismissed" : "active", { undo: false });
+      toast(`${word} ${what}`, undo && status !== "active" ? back : null);
+    } catch (e) { toast(`Couldn't change that: ${e.message}`, null, true); }
     load({ quiet: true });
   }
 
   async function snooze(ids, opt) {
     if (!ids.length) return;
+    if (!opt.clear) await leave(ids);
     removeLocal(ids);
     try {
       const r = await api("/api/notifications/snooze", { body: { ids, ...opt } });
       toast(opt.clear ? "Back in the Inbox" : `Snoozed until ${when(r.until)}`, opt.clear ? null : () => snooze(ids, { clear: true }));
-    } catch (e) { toast(`Failed: ${e.message}`); }
+    } catch (e) { toast(`Couldn't snooze: ${e.message}`, null, true); }
     load({ quiet: true });
   }
 
@@ -655,59 +592,49 @@
     const at = (days, h) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(h, 0, 0, 0); return d; };
     const now = new Date();
     const out = [
-      { label: "15 minutes", opt: { minutes: 15 }, hint: "" },
-      { label: "1 hour", opt: { minutes: 60 }, hint: "" },
-      { label: "3 hours", opt: { minutes: 180 }, hint: "" },
+      { label: "In 1 hour", opt: { minutes: 60 }, hint: "" },
+      { label: "In 3 hours", opt: { minutes: 180 }, hint: "" },
     ];
     const eve = at(0, 20);
     if (eve - now > 30 * 60000) out.push({ label: "This evening", opt: { until: eve.toISOString() }, hint: "20:00" });
     const mor = at(1, 8);
-    out.push({ label: "Tomorrow morning", opt: { until: mor.toISOString() }, hint: mor.toLocaleDateString(undefined, { weekday: "short" }) + " 08:00" });
+    out.push({ label: "Tomorrow morning", opt: { until: mor.toISOString() }, hint: "08:00" });
     const mon = at(((8 - now.getDay()) % 7) || 7, 8);
-    if (now.getDay() !== 0) out.push({ label: "Next week", opt: { until: mon.toISOString() }, hint: mon.toLocaleDateString(undefined, { weekday: "short", day: "numeric" }) });
+    if (now.getDay() !== 0) out.push({ label: "Next week", opt: { until: mon.toISOString() }, hint: "Mon 08:00" });
     return out;
   }
 
-  function menu(anchor, items, onPick) {
-    closeMenus();
-    const wrap = anchor.closest(".ibx-menu-wrap") || anchor.parentElement;
-    const m = document.createElement("div");
-    m.className = "ibx-menu";
-    if (anchor.getBoundingClientRect().left > window.innerWidth - 220) m.classList.add("right");
-    m.innerHTML = items.map((it, i) => `<button data-i="${i}">${esc(it.label)}<span class="hint">${esc(it.hint || "")}</span></button>`).join("");
-    m.addEventListener("click", (e) => {
-      const b = e.target.closest("button[data-i]");
-      if (!b) return;
-      e.stopPropagation();
-      closeMenus();
-      onPick(items[+b.dataset.i]);
-    });
-    m.addEventListener("keydown", (e) => {
-      const bs = [...m.querySelectorAll("button")];
-      const i = bs.indexOf(document.activeElement);
-      if (e.key === "ArrowDown") { e.preventDefault(); bs[(i + 1) % bs.length].focus(); }
-      if (e.key === "ArrowUp") { e.preventDefault(); bs[(i - 1 + bs.length) % bs.length].focus(); }
-      if (e.key === "Escape") { e.stopPropagation(); closeMenus(); anchor.focus(); }
-      if (/^[1-9]$/.test(e.key) && bs[+e.key - 1]) { e.preventDefault(); bs[+e.key - 1].click(); }
-    });
-    wrap.appendChild(m);
-    m.querySelector("button")?.focus();
-  }
-  function closeMenus() { document.querySelectorAll(".ibx-menu").forEach((m) => m.remove()); }
-
   function snoozeMenu(anchor, ids) {
-    menu(anchor, snoozeChoices().map((c, i) => ({ ...c, hint: c.hint || String(i + 1) })), (c) => snooze(ids, c.opt));
+    A.menu(anchor, snoozeChoices().map((c) => ({ label: c.label, hint: c.hint, onSelect: () => snooze(ids, c.opt) })), { label: "Snooze until" });
+  }
+
+  /** A row's "⋯": everything but its one visible action. */
+  function rowMenu(btn, n) {
+    const active = isActiveView();
+    const snoozed = S.view === "snoozed";
+    A.menu(btn, [
+      active || snoozed ? { label: "Dismiss", icon: "check", hint: "e", onSelect: () => setStatus([n.id], "dismissed") } : null,
+      active ? { label: "Snooze…", icon: "clock", hint: "s", onSelect: () => snoozeMenu(btn, [n.id]) } : null,
+      snoozed ? { label: "Wake now", icon: "bell-ring", onSelect: () => snooze([n.id], { clear: true }) } : null,
+      S.view === "history" ? { label: "Back to the Inbox", icon: "undo-2", onSelect: () => setStatus([n.id], "active") } : null,
+      null,
+      { label: "Ask Dana", icon: "sparkles", hint: "a", onSelect: () => askDana("notification", n.id) },
+      n.on_phone ? { label: "Open on phone", icon: "smartphone", hint: "o", onSelect: () => phoneAction(n, "open") } : null,
+      canWatch() ? { label: "Watch for more like this", icon: "eye", onSelect: () => watchThis(n) } : null,
+      { label: "Show all of it", icon: "panel-right", onSelect: () => open(n.id) },
+      { label: S.selected.has(n.id) ? "Unselect" : "Select", icon: "check-square", hint: "x", onSelect: () => selectRow(n.id, false) },
+    ].reduce((out, x) => (x || (out.length && out[out.length - 1]) ? [...out, x] : out), []).filter((x, i, a) => x || i < a.length - 1), { label: "Notification actions" });
   }
 
   async function phoneAction(n, action, text = "") {
-    const label = action === "open" ? "Opening on your phone" : text ? `Sending “${text.length > 40 ? text.slice(0, 40) + "…" : text}”` : `Pressing “${action}”`;
+    const label = action === "open" ? "Opening it on your phone" : text ? `Sending “${text.length > 40 ? text.slice(0, 40) + "…" : text}”` : `Pressing “${action}”`;
     S.actions[n.id] = { state: "pending", text: `${label}…` };
     renderDetail();
     let req;
     try {
       req = await api(`/api/notifications/${encodeURIComponent(n.id)}/act`, { body: { action, text } });
     } catch (e) {
-      S.actions[n.id] = { state: "failed", text: e.message };
+      S.actions[n.id] = { state: "failed", text: `Couldn't reach your phone: ${e.message}` };
       renderDetail();
       if (e.status === 400) load({ quiet: true });
       return;
@@ -717,30 +644,31 @@
       await new Promise((r) => setTimeout(r, 1200));
       try { req = await api(`/api/notifications/requests/${encodeURIComponent(req.id)}`); } catch (_) { /* retry */ }
     }
-    const done = action === "open" ? "Opened on your phone ✓" : text ? "Sent from your phone ✓" : `“${action}” pressed on your phone ✓`;
+    const done = action === "open" ? "Opened on your phone" : text ? "Sent from your phone" : `Pressed “${action}” on your phone`;
     S.actions[n.id] = req?.status === "done" ? { state: "done", text: done }
-      : req?.status === "expired" ? { state: "failed", text: "Your phone didn't answer — is it online and is Dana running?" }
-        : { state: "failed", text: `Your phone couldn't do it${req?.error ? `: ${req.error}` : ""}` };
+      : req?.status === "expired" ? { state: "failed", text: "Couldn't do it: your phone didn't answer. Is it online, with Dana running?" }
+        : { state: "failed", text: `Couldn't do it on your phone${req?.error ? `: ${req.error}` : "."}` };
     if (S.openId === n.id) renderDetail();
     if (req?.status === "done") setTimeout(() => load({ quiet: true }), 2500);
   }
 
   async function setRule(pkg, action) {
     try {
-      await api("/api/notifications/rules", { body: { package: pkg, action } });
-      S.rules = (S.rules || []).filter((r) => !(r.package === pkg && !r.sender));
+      const r = await api("/api/notifications/rules", { body: { package: pkg, action } });
+      S.rules = (S.rules || []).filter((x) => !(x.package === pkg && !x.sender));
       if (action !== "none") S.rules.push({ package: pkg, action });
       renderDetail();
-      toast(`${RULES.find((r) => r.id === action)?.label}: applies to new notifications`);
+      const undo = r && r.undo_id ? async () => { await api(`/api/undo/${encodeURIComponent(r.undo_id)}`, { method: "POST" }); await loadApps(); renderDetail(); load({ quiet: true }); } : null;
+      toast((r && r.message) || `${RULES.find((x) => x.id === action)?.label}: for new notifications`, undo);
       loadApps();
-    } catch (e) { toast(`Failed: ${e.message}`); }
+    } catch (e) { toast(`Couldn't change that: ${e.message}`, null, true); }
   }
 
   async function askDana(kind, id) {
     try {
       const r = await api("/api/chat/context", { body: { kind, id } });
       if (r && r.session_id) A.openSession(r.session_id);
-    } catch (e) { toast(`Couldn't start a chat: ${e.message}`); }
+    } catch (e) { toast(`Couldn't start a chat: ${e.message}`, null, true); }
   }
 
   function findSugg(id) {
@@ -749,10 +677,14 @@
 
   async function acceptSugg(id, overrides = {}) {
     const s = findSugg(id);
+    const el = $.root.querySelector(`[data-sugg="${CSS.escape(id)}"]`);
+    if (el && A?.motion) await A.motion.complete(el);
     try {
-      await api(`/api/suggestions/${encodeURIComponent(id)}/accept`, { body: overrides });
-      toast(s?.kind === "event" ? "Added to your calendar" : "Task created");
-    } catch (e) { toast(`Failed: ${e.message}`); }
+      const r = await api(`/api/suggestions/${encodeURIComponent(id)}/accept`, { body: overrides });
+      const title = s?.payload?.title || "";
+      const undo = r && r.undo_id ? async () => { await api(`/api/undo/${encodeURIComponent(r.undo_id)}`, { method: "POST" }); load({ quiet: true }); } : null;
+      toast(s?.kind === "event" ? `Added ‘${title}’ to your calendar` : `Added ‘${title}’`, undo);
+    } catch (e) { toast(`Couldn't add it: ${e.message}`, null, true); }
     load({ quiet: true });
   }
   async function dismissSugg(ids) {
@@ -762,7 +694,7 @@
       if (ids.length === 1) await api(`/api/suggestions/${encodeURIComponent(ids[0])}/dismiss`, { body: {} });
       else await api("/api/suggestions/bulk", { body: { ids, action: "dismiss" } });
       toast(ids.length === 1 ? "Suggestion dismissed" : `${ids.length} suggestions dismissed`);
-    } catch (e) { toast(`Failed: ${e.message}`); }
+    } catch (e) { toast(`Couldn't dismiss: ${e.message}`, null, true); }
     load({ quiet: true });
   }
 
@@ -774,21 +706,20 @@
     const local = (iso) => (iso ? String(iso).replace(" ", "T").slice(0, 16) : "");
     const isEvent = s.kind === "event";
     $.modal.innerHTML = `<form class="ibx-modal-card" id="ibx-edit">
-      <h3>${isEvent ? "Add to calendar" : "Create task"}</h3>
-      <label class="ibx-field">Title<input class="form-control" name="title" dir="auto" required value="${esc(p.title || "")}"></label>
+      <h3>${isEvent ? "Add to calendar" : "Add a reminder"}</h3>
+      <label class="ibx-field">Title<input class="dn-input" name="title" dir="auto" required value="${esc(p.title || "")}"></label>
       ${isEvent ? `
-        <div class="ibx-row2"><label class="ibx-field">Starts<input class="form-control" type="datetime-local" name="start" value="${esc(local(p.start))}"></label>
-        <label class="ibx-field">Ends<input class="form-control" type="datetime-local" name="end" value="${esc(local(p.end))}"></label></div>
-        <label class="ibx-field">Location<input class="form-control" name="location" dir="auto" value="${esc(p.location || "")}"></label>`
+        <div class="ibx-row2"><label class="ibx-field">Starts<input class="dn-input" type="datetime-local" name="start" value="${esc(local(p.start))}"></label>
+        <label class="ibx-field">Ends<input class="dn-input" type="datetime-local" name="end" value="${esc(local(p.end))}"></label></div>
+        <label class="ibx-field">Place<input class="dn-input" name="location" dir="auto" value="${esc(p.location || "")}"></label>`
       : `
-        <label class="ibx-field">Notes<textarea class="form-control" name="description" dir="auto" rows="3">${esc(p.description || "")}</textarea></label>
-        <div class="ibx-row2"><label class="ibx-field">Due date<input class="form-control" type="date" name="due_date" value="${esc((p.due_date || "").slice(0, 10))}"></label>
-        <label class="ibx-field">Priority<select class="form-control" name="priority">${["low", "medium", "high"].map((x) => `<option${(p.priority || "medium") === x ? " selected" : ""}>${x}</option>`).join("")}</select></label></div>
-        <label class="ibx-field">Remind me at<input class="form-control" type="datetime-local" name="remind" value="${esc(local(t.time))}"></label>
-        ${t.location || t.car || t.wake ? `<div class="ibx-note" style="margin:-4px 0 12px">Other reminder kept: ${esc(trigList({ triggers: { ...t, time: null } }).join(", "))}</div>` : ""}`}
-      <div class="ibx-btns" style="justify-content:flex-end;margin-top:6px">
-        <button type="button" class="btn-secondary" data-act="modal-close">Cancel</button>
-        <button type="submit" class="btn-primary"><i data-lucide="check"></i>${isEvent ? "Add" : "Create"}</button>
+        <label class="ibx-field">Notes<textarea class="dn-input" name="description" dir="auto" rows="3">${esc(p.description || "")}</textarea></label>
+        <div class="ibx-row2"><label class="ibx-field">Due<input class="dn-input" type="date" name="due_date" value="${esc((p.due_date || "").slice(0, 10))}"></label>
+        <label class="ibx-field">Priority<select class="form-control" name="priority">${[["low", "Low"], ["medium", "Normal"], ["high", "High"]].map(([x, l]) => `<option value="${x}"${(p.priority || "medium") === x ? " selected" : ""}>${l}</option>`).join("")}</select></label></div>
+        <label class="ibx-field">Remind me at<input class="dn-input" type="datetime-local" name="remind" value="${esc(local(t.time))}"></label>`}
+      <div class="ibx-btns">
+        <button type="button" class="btn-text" data-act="modal-close">Cancel</button>
+        <button type="submit" class="btn-primary">${isEvent ? "Add" : "Add reminder"}</button>
       </div></form>`;
     $.modal.classList.remove("hidden");
     icons();
@@ -815,22 +746,25 @@
   }
 
   function help() {
-    const keys = [["j / k", "Next / previous"], ["Enter", "Open"], ["e", "Dismiss"], ["s", "Snooze"], ["x", "Select"], ["Shift + click", "Select a range"],
+    const keys = [["j / k", "Next / previous"], ["Enter", "Open"], ["e", "Done (dismiss)"], ["s", "Snooze"], ["x", "Select"], ["Shift + click", "Select a range"],
       ["o", "Open on phone"], ["a", "Ask Dana"], ["/", "Search"], ["g", "Group by app"], ["1 – 5", "Switch view"], ["r", "Refresh"], ["Esc", "Close / clear"]];
     $.modal.innerHTML = `<div class="ibx-modal-card"><h3>Keyboard shortcuts</h3><div class="ibx-keys">${keys.map(([k, d]) => `<span><kbd>${k}</kbd></span><span>${d}</span>`).join("")}</div>
-      <div class="ibx-btns" style="justify-content:flex-end;margin-top:16px"><button class="btn-secondary" data-act="modal-close">Close</button></div></div>`;
+      <div class="ibx-btns"><button type="button" class="btn-text" data-act="modal-close">Close</button></div></div>`;
     $.modal.classList.remove("hidden");
   }
   function closeModal() { $.modal.classList.add("hidden"); $.modal.innerHTML = ""; }
 
-  function toast(msg, undo) {
+  /** The snackbar: a receipt with Undo (8 s), or a failure that stays until it is closed. */
+  function toast(msg, undo, error = false) {
     clearTimeout(toastTimer);
-    $.toast.innerHTML = `<span>${esc(msg)}</span>${undo ? '<button data-act="undo">Undo</button>' : ""}`;
+    $.toast.innerHTML = `<span dir="auto">${esc(msg)}</span>${undo ? '<button type="button" data-act="undo">Undo</button>' : ""}${error ? '<button type="button" data-act="close-toast">Close</button>' : ""}`;
+    $.toast.setAttribute("role", error ? "alert" : "status");
     $.toast.classList.remove("hidden");
     $.toast.onclick = (e) => {
       if (e.target.closest("[data-act=undo]")) { $.toast.classList.add("hidden"); undo(); }
+      if (e.target.closest("[data-act=close-toast]")) $.toast.classList.add("hidden");
     };
-    toastTimer = setTimeout(() => $.toast.classList.add("hidden"), undo ? 6000 : 3500);
+    if (!error) toastTimer = setTimeout(() => $.toast.classList.add("hidden"), undo ? 8000 : 4000);
   }
 
   function selectRow(id, range) {
@@ -868,35 +802,27 @@
   // ---------- events ----------
   function onListClick(e) {
     const t = e.target;
-    const act = t.closest("[data-act]")?.dataset.act;
-    const row = t.closest(".ibx-row");
+    const btn = t.closest("[data-act]");
+    const act = btn?.dataset.act;
+    const row = t.closest(".ibx-row[data-id]");
     const sugg = t.closest("[data-sugg]")?.dataset.sugg;
-    const grp = t.closest(".ibx-group")?.dataset.group;
-    if (act === "fold-sugg") { S.suggOpen = !S.suggOpen; store("ibx.suggOpen", S.suggOpen ? "1" : "0"); renderList({ keepScroll: true }); return; }
+    if (act === "goto-clear") { setView("dismiss"); return; }
+    if (act === "goto-loops") { A.open("loops"); return; }
     if (act === "sugg-more") { S.suggAll = true; renderList({ keepScroll: true }); return; }
-    if (act === "sugg-dismiss-all") { if (confirm(`Dismiss all ${S.suggestions.length} suggestions?`)) dismissSugg(S.suggestions.map((s) => s.id)); return; }
-    if (sugg && act) return suggAction(act, sugg, t.closest("[data-act]"));
+    if (act === "sugg-dismiss-all") { dismissSugg(S.suggestions.map((s) => s.id)); return; }
+    if (sugg) { if (act) suggAction(act, sugg, btn); else editSugg(sugg); return; }
     const choice = t.closest(".ibx-choice");
-    if (choice) { if (act) choiceAction(act, choice, t.closest("[data-act]")); return; }
+    if (choice) { if (act) choiceAction(act, choice, btn); return; }
     if (act === "dismiss-bucket") { setStatus(S.items.map((n) => n.id), "dismissed"); return; }
-    if (grp) {
-      e.stopPropagation();
-      if (act === "group-dismiss") {
-        const g = groups().find((x) => x.pkg === grp);
-        if (g) setStatus(g.items.map((n) => n.id), "dismissed");
-        return;
-      }
-      if (S.collapsed.has(grp)) S.collapsed.delete(grp); else S.collapsed.add(grp);
-      renderList({ keepScroll: true });
-      return;
-    }
+    if (act === "group-dismiss") { setStatus(S.items.filter((n) => n.package === btn.dataset.pkg && n.bucket !== "dismiss").map((n) => n.id), "dismissed"); return; }
     if (!row) return;
     const id = row.dataset.id;
+    const n = S.items.find((x) => x.id === id);
+    if (act === "menu" && n) { rowMenu(btn, n); return; }
     if (act === "select" || e.metaKey || e.ctrlKey || (e.shiftKey && S.anchor) || (S.selected.size && !act)) { e.preventDefault(); selectRow(id, e.shiftKey); return; }
     if (act === "dismiss") return setStatus([id], "dismissed");
     if (act === "restore") return setStatus([id], "active");
     if (act === "unsnooze") return snooze([id], { clear: true });
-    if (act === "snooze") { const b = t.closest("[data-act]"); b.parentElement.classList.add("ibx-menu-wrap"); return snoozeMenu(b, [id]); }
     S.anchor = id;
     open(id);
   }
@@ -904,16 +830,13 @@
   function suggAction(act, id, btn) {
     if (act === "sugg-menu") {
       return A.menu(btn, [
-        { label: "Edit", icon: "pencil", onSelect: () => editSugg(id) },
+        { label: "Edit, then add", icon: "pencil", onSelect: () => editSugg(id) },
         { label: "Ask Dana", icon: "sparkles", onSelect: () => askDana("suggestion", id) },
         null,
-        { label: "Dismiss", icon: "x", danger: true, onSelect: () => dismissSugg([id]) },
+        { label: "Dismiss", icon: "x", onSelect: () => dismissSugg([id]) },
       ], { label: "Suggestion actions" });
     }
     if (act === "sugg-accept") return acceptSugg(id);
-    if (act === "sugg-edit") return editSugg(id);
-    if (act === "sugg-dismiss") return dismissSugg([id]);
-    if (act === "sugg-ask") return askDana("suggestion", id);
   }
 
   function onDetailClick(e) {
@@ -930,7 +853,7 @@
     if (act === "unsnooze") return snooze([n.id], { clear: true });
     if (act === "snooze") return snoozeMenu(b, [n.id]);
     if (act === "ask") return askDana("notification", n.id);
-    if (act === "watch") return watchThis(n);
+    if (act === "detail-menu") return A.menu(b, [{ label: "Watch for more like this", icon: "eye", onSelect: () => watchThis(n) }], { label: "More" });
     if (act === "rule") return setRule(n.package, b.dataset.rule);
     if (act === "phone") return phoneAction(n, b.dataset.action);
   }
@@ -959,6 +882,16 @@
     }
   }
 
+  function headerMenu(btn) {
+    A.menu(btn, [
+      { label: S.group ? "Don't group by app" : "Group by app", icon: "layers", hint: "g", onSelect: toggleGroup },
+      { label: "Open loops", icon: "repeat", onSelect: () => A.open("loops") },
+      null,
+      { label: "Refresh", icon: "refresh-cw", hint: "r", onSelect: () => { load(); loadSummaries(true); } },
+      { label: "Keyboard shortcuts", icon: "keyboard", hint: "?", onSelect: help },
+    ], { label: "Inbox options" });
+  }
+
   function onKey(e) {
     if (!S.visible) return;
     if (!$.modal.classList.contains("hidden")) {
@@ -972,7 +905,7 @@
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (document.querySelector(".ibx-menu")) return;
+    if (document.querySelector(".dn-menu")) return;
     const list = rows();
     const move = (d) => {
       if (!list.length) return;
@@ -982,6 +915,7 @@
     };
     const k = e.key;
     let handled = true;
+    if (/^(j|k|ArrowDown|ArrowUp|x)$/.test(k)) $.root.classList.add("kbd");   // the cursor ring shows while the keyboard drives
     if (k === "j" || k === "ArrowDown") move(1);
     else if (k === "k" || k === "ArrowUp") move(-1);
     else if (k === "Enter") { const n = list[S.cursor]; if (n) open(n.id); }
@@ -989,7 +923,7 @@
     else if (k === "s") {
       const ids = targets();
       if (ids.length && isActiveView()) {
-        const anchor = S.selected.size ? $.bulk.querySelector("[data-act=bulk-snooze]") : ($.detail.querySelector("[data-act=snooze]") || $.list.querySelector(".ibx-row.cursor [data-act=snooze]"));
+        const anchor = S.selected.size ? $.bulk.querySelector("[data-act=bulk-snooze]") : ($.detail.querySelector("[data-act=snooze]") || $.list.querySelector(".ibx-row.cursor .dn-overflow"));
         if (anchor) snoozeMenu(anchor, ids);
       }
     }
@@ -1000,7 +934,7 @@
     else if (k === "g") toggleGroup();
     else if (k === "r") { load(); loadSummaries(true); }
     else if (k === "?") help();
-    else if (/^[1-5]$/.test(k)) setView(VIEWS[+k - 1].id);
+    else if (/^[1-5]$/.test(k)) setView(C().VIEWS[+k - 1].id);
     else if (k === "Escape") {
       if (S.selected.size) { S.selected.clear(); renderList({ keepScroll: true }); renderBulk(); }
       else if (S.openId) { S.openId = null; renderList({ keepScroll: true }); renderDetail(); }
@@ -1023,31 +957,31 @@
       list: document.getElementById("ibx-list"),
       detail: document.getElementById("ibx-detail"),
       views: document.getElementById("ibx-views"),
+      viewSelect: document.getElementById("ibx-view-select"),
       search: document.getElementById("ibx-search"),
       bulk: document.getElementById("ibx-bulkbar"),
       toast: document.getElementById("ibx-toast"),
       modal: document.getElementById("ibx-modal"),
       kicker: document.getElementById("ibx-kicker"),
-      group: document.getElementById("ibx-group-toggle"),
     };
     if (!$.root) return;
+    S.view = C().viewId(store("ibx.view"));
     $.root.addEventListener("load", onIconEvent, true);
     $.root.addEventListener("error", onIconEvent, true);
     $.views.addEventListener("click", (e) => { const b = e.target.closest("[data-view]"); if (b) setView(b.dataset.view); });
+    $.viewSelect.addEventListener("change", () => setView($.viewSelect.value));
     $.list.addEventListener("click", onListClick);
+    $.root.addEventListener("pointerdown", () => $.root.classList.remove("kbd"));
     $.detail.addEventListener("click", onDetailClick);
     $.detail.addEventListener("submit", onDetailSubmit);
     $.bulk.addEventListener("click", onBulkClick);
-    $.group.addEventListener("click", toggleGroup);
-    document.getElementById("ibx-refresh")?.addEventListener("click", () => { load(); loadSummaries(true); });
-    document.getElementById("ibx-help-btn")?.addEventListener("click", help);
+    document.getElementById("ibx-more")?.addEventListener("click", (e) => headerMenu(e.currentTarget));
     document.getElementById("ibx-board")?.addEventListener("click", () => A.open("board"));
     $.modal.addEventListener("click", (e) => { if (e.target === $.modal || e.target.closest("[data-act=modal-close]")) closeModal(); });
     $.search.addEventListener("input", () => {
       clearTimeout(searchTimer);
       searchTimer = setTimeout(() => { S.q = $.search.value.trim(); S.openId = null; S.cursor = -1; load(); }, 250);
     });
-    document.addEventListener("click", (e) => { if (!e.target.closest(".ibx-menu, .ibx-menu-wrap")) closeMenus(); });
     document.addEventListener("keydown", onKey);
     document.addEventListener("visibilitychange", () => { if (!document.hidden && S.visible) load({ quiet: true }); });
     renderViews();
@@ -1062,8 +996,7 @@
     if (!S.apps) loadApps();
     clearInterval(pollTimer);
     pollTimer = setInterval(() => {
-      // Don't redraw under the user's hands (menus, typing a reply, a pending press).
-      if (document.hidden || document.querySelector(".ibx-menu") || !$.modal.classList.contains("hidden")) return;
+      if (document.hidden || document.querySelector(".dn-menu") || !$.modal.classList.contains("hidden")) return;
       if ($.detail.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;
       load({ quiet: true });
     }, POLL_MS);
@@ -1072,35 +1005,31 @@
     if (S.visible && location.hash === "#inbox") history.replaceState(null, "", location.pathname + location.search);
     S.visible = false;
     clearInterval(pollTimer);
-    closeMenus();
   }
 
   const TEMPLATE = `
-    <header class="top-bar">
+    <header class="top-bar ibx-top">
         <div class="ibx-titles">
-            <span class="top-bar-title">Inbox</span>
+            <h1 class="top-bar-title">Inbox</h1>
             <span class="ibx-kicker" id="ibx-kicker"></span>
         </div>
-        <div class="dn-seg ibx-viewswitch" role="group" aria-label="View">
-            <button class="dn-seg-btn" type="button" aria-pressed="true">List</button>
-            <button class="dn-seg-btn" type="button" id="ibx-board" aria-pressed="false" title="Every notification in columns, for clearing fast">Board</button>
-        </div>
         <div class="top-bar-actions">
-            <button class="chip" id="ibx-group-toggle" title="Group by app (g)">
-                <i data-lucide="layers" style="width:14px;height:14px;"></i><span>By app</span>
-            </button>
-            <button class="icon-btn" id="ibx-help-btn" title="Keyboard shortcuts (?)"><i data-lucide="keyboard"></i></button>
-            <button class="icon-btn" id="ibx-refresh" title="Refresh (r)"><i data-lucide="refresh-cw"></i></button>
+            <div class="dn-seg ibx-viewswitch" role="group" aria-label="View">
+                <button class="dn-seg-btn" type="button" aria-pressed="true">List</button>
+                <button class="dn-seg-btn" type="button" id="ibx-board" aria-pressed="false" title="Every notification in columns, for clearing fast">Board</button>
+            </div>
+            <button type="button" class="icon-btn" id="ibx-more" aria-haspopup="menu" aria-expanded="false" title="More"><i data-lucide="more-vertical"></i></button>
         </div>
     </header>
     <div class="ibx" id="ibx-root">
         <div class="ibx-list-pane">
             <div class="ibx-toolbar">
-                <div class="ibx-views" id="ibx-views" role="tablist"></div>
                 <div class="ibx-search">
-                    <i data-lucide="search"></i>
-                    <input type="search" id="ibx-search" placeholder="Search app, person or text   /" autocomplete="off">
+                    <i data-lucide="search" aria-hidden="true"></i>
+                    <input type="search" id="ibx-search" placeholder="Search the Inbox" aria-label="Search the Inbox" autocomplete="off">
                 </div>
+                <div class="ibx-views" id="ibx-views" role="tablist" aria-label="Views"></div>
+                <select class="form-control ibx-view-select" id="ibx-view-select" aria-label="View"></select>
             </div>
             <div class="ibx-bulkbar hidden" id="ibx-bulkbar"></div>
             <div class="ibx-scroll" id="ibx-list" tabindex="-1"></div>
@@ -1109,13 +1038,14 @@
     </div>
     <div class="ibx-toast hidden" id="ibx-toast" role="status" aria-live="polite"></div>
     <div class="ibx-modal hidden" id="ibx-modal"></div>
-
   `;
 
   Dana.panel({
+    scripts: ["inbox-core.js"],
     start(api) { A = api; pollBadge(); setInterval(pollBadge, 60000); },
-    mount(el) {
+    mount(el, api, arg) {
       if (!el.firstChild) { el.innerHTML = TEMPLATE; init(); }
+      if (arg) S.openId = String(arg);   // the Board hands a notification over on a narrow window
       show();
     },
     unmount: hide,
