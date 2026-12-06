@@ -35,7 +35,7 @@ fun isScheduled(w: Watch): Boolean =
  * made), paused, and done or expired last.
  */
 fun watchSections(watches: List<Watch>, waiting: Set<String> = emptySet()): Map<WatchSection, List<Watch>> {
-    val recent = compareByDescending<Watch> { it.lastFiredMs ?: 0 }.thenByDescending { it.createdMs ?: 0 }
+    val recent = compareByDescending<Watch> { it.lastFiredMs ?: 0L }.thenByDescending { it.createdMs ?: 0L }
     val open = watches.filter { it.id !in waiting }
     val out = linkedMapOf(
         WatchSection.NeedsYou to watches.filter { it.id in waiting },
@@ -186,7 +186,9 @@ fun rowWords(w: Watch, now: ZonedDateTime): String {
         sourceLabel(spec, now),
         if (ai) "AI check" else null,
         acts.joinToString(", ").ifEmpty { outcomeWords(null) },
-        w.lastFiredMs?.let { agoWords(it, now) },
+        // A reminder says when it comes next; a watch when it last fired.
+        (if (w.isActive && isScheduled(w)) specTime(w.nextTime, now)?.let { "next ${dayTimeWords(it, now)}" } else null)
+            ?: w.lastFiredMs?.let { agoWords(it, now) },
     ).joinToString(" · ")
 }
 
@@ -217,7 +219,7 @@ data class WatchStep(val kind: StepKind, val label: String, val lines: List<Stri
 
 /** One condition for the page's Rule step: "Amount is more than 500", "Kind is “card bill”". */
 fun ruleConditionWords(c: WatchCondition): String {
-    val v = humanize(c.value.orEmpty())
+    val v = c.value.orEmpty().split('|').joinToString("|") { humanize(it.trim()) }
     val q = "“⁨$v⁩”"
     if (c.field == "app") return "In ${c.value.orEmpty().split('|').joinToString(" or ") { "⁨${it.trim()}⁩" }}"
     val words = conditionWords(c.copy(value = v, value2 = c.value2?.let(::humanize)))
@@ -237,7 +239,8 @@ fun watchSteps(spec: WatchSpec, now: ZonedDateTime): List<WatchStep> {
     val whens = trigs.map { t ->
         if (t.kind == "time") timeTriggerWords(t, now)
         else {
-            val src = sourceLabel(spec.copy(triggers = listOf(t)), now)
+            // The page names the app as it is ("Home Assistant"); the row's short label may not.
+            val src = appOf(t) ?: sourceLabel(spec.copy(triggers = listOf(t)), now)
             val type = t.eventType.orEmpty()
             when {
                 type == "phone.notification.received" && sourceKind(t) == SourceKind.Message -> "A $src message"
@@ -367,7 +370,7 @@ fun fireOf(r: TraceRow, fires: List<WatchFire>): WatchFire? {
  * failure, then the latest misses up to [misses] (far misses never).
  */
 fun didRows(trace: List<TraceRow>, misses: Int = 5): List<TraceRow> {
-    val sorted = trace.filter { it.outcome != "unstored" }.sortedByDescending { it.atMs ?: 0 }
+    val sorted = trace.filter { it.outcome != "unstored" }.sortedByDescending { it.atMs ?: 0L }
     val loud = setOf("fired", "semantic_failed", "semantic_yes")
     var left = misses
     return sorted.filter { r -> if (r.outcome in loud) true else if (left > 0) { left--; true } else false }
