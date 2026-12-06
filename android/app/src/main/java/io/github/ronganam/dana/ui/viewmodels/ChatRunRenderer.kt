@@ -50,8 +50,17 @@ internal class ChatRunRenderer(
         state.undos?.let { undos.reconcile(it, transcript.value.lastOrNull { m -> m.isUser }?.timestamp) }
     }
 
-    private fun assistantLine(text: String) =
-        transcript.append(ChatMessage(sender = ChatTranscript.ASSISTANT, message = text, isUser = false))
+    private fun assistantLine(text: String, failed: Boolean = false) =
+        transcript.append(ChatMessage(sender = ChatTranscript.ASSISTANT, message = text, isUser = false, failed = failed))
+
+    /**
+     * A run failed. The server's message (a provider error, an exception) is
+     * not for people: one plain sentence, with "Try again" under it.
+     */
+    private fun failedLine() {
+        if (transcript.value.lastOrNull()?.failed == true) return
+        assistantLine(texts.get(R.string.chat_error), failed = true)
+    }
 
     /** Map one streamed run event onto the chat state. */
     fun render(event: RunEvent) {
@@ -141,7 +150,7 @@ internal class ChatRunRenderer(
 
             "error" -> {
                 transcript.removeThinking()
-                assistantLine(texts.get(R.string.chat_error, event.message))
+                failedLine()
             }
 
             "approval_required" -> {
@@ -198,9 +207,6 @@ internal class ChatRunRenderer(
         prompts.fromTerminalState(state, streaming())
 
         // The error event usually said it already; a state frame adds a line only when it has news.
-        val stateError = state.error
-        if (state.status == "error" && stateError != null && transcript.value.lastOrNull()?.message?.contains(stateError) != true) {
-            assistantLine(texts.get(R.string.chat_error, stateError))
-        }
+        if (state.status == "error" && state.error != null) failedLine()
     }
 }

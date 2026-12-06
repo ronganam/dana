@@ -154,7 +154,9 @@ data class ChatMessage(
      * A spoken message the server judged not meant for Dana: nothing ran.
      * Shown muted with "Run it anyway" (`POST /api/assistant/run_anyway` with [seq]).
      */
-    val ignored: Boolean = false
+    val ignored: Boolean = false,
+    /** Dana's line saying a run failed (live only): the thread offers "Try again" under it. */
+    val failed: Boolean = false
 )
 
 /** One entry of the server's chat model catalog (`GET /api/assistant/models`). */
