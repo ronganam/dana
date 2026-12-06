@@ -2,7 +2,7 @@ package io.github.ronganam.dana.ui.screens
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.*
@@ -10,7 +10,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import io.github.ronganam.dana.ui.adaptive.Pane
 import io.github.ronganam.dana.ui.adaptive.PaneRow
@@ -18,8 +17,8 @@ import io.github.ronganam.dana.ui.adaptive.sidePaneWidth
 import io.github.ronganam.dana.ui.adaptive.WindowTier
 import io.github.ronganam.dana.ui.adaptive.windowTier
 import io.github.ronganam.dana.ui.components.circuit.PageHeader
+import io.github.ronganam.dana.ui.components.circuit.SectionHeader
 import io.github.ronganam.dana.ui.screens.common.QuietEmptyState
-import io.github.ronganam.dana.ui.screens.memory.LetterHeader
 import io.github.ronganam.dana.ui.screens.memory.MemoryCategoryPane
 import io.github.ronganam.dana.ui.screens.memory.MemoryDetailPane
 import io.github.ronganam.dana.ui.screens.memory.MemoryEditorForm
@@ -30,9 +29,10 @@ import io.github.ronganam.dana.ui.screens.memory.letterSections
 import io.github.ronganam.dana.ui.viewmodels.MainViewModel
 
 /**
- * Memory — an A–Z index of everything the assistant knows.
+ * Memory: an A–Z index of everything Dana remembers, each letter a section
+ * of joined tonal rows. "Add" sits in the page header (no floating button).
  *
- *  COMPACT : search + type chips + index; read/edit in a bottom sheet
+ *  COMPACT : search pill + kind filters + index; read/edit in a bottom sheet
  *  MEDIUM  : index | detail / editor
  *  EXPANDED: types | index | detail / editor
  */
@@ -113,13 +113,18 @@ fun MemoryScreen(viewModel: MainViewModel, onBack: (() -> Unit)? = null) {
 
                 else -> LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = if (wide) 24.dp else 96.dp)
+                    contentPadding = PaddingValues(bottom = 24.dp)
                 ) {
                     sections.forEach { section ->
-                        item(key = "l_${section.letter}") { LetterHeader(section.letter) }
-                        items(section.items, key = { "m_${it.key}" }) { memory ->
+                        item(key = "l_${section.letter}") {
+                            SectionHeader(section.letter, Modifier.padding(horizontal = 16.dp).padding(top = 16.dp), meta = section.items.size.toString())
+                        }
+                        itemsIndexed(section.items, key = { _, m -> "m_${m.key}" }) { i, memory ->
                             MemoryRow(
                                 memory = memory,
+                                index = i,
+                                count = section.items.size,
+                                gutter = 16.dp,
                                 selected = wide && memory.key == selectedKey,
                                 onClick = {
                                     selectedKey = memory.key
@@ -185,37 +190,22 @@ fun MemoryScreen(viewModel: MainViewModel, onBack: (() -> Unit)? = null) {
         }
     }
 
-    Scaffold(
-        containerColor = Color.Transparent,
-        topBar = {
-            PageHeader(
-                "Memory", onBack,
-                supporting = "${memories.size} ${if (memories.size == 1) "entry" else "entries"} · ${categories.size} ${if (categories.size == 1) "kind" else "kinds"}",
-                actions = {
-                    if (wide) {
-                        TextButton(
-                            onClick = { creating = true; editing = false },
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        ) {
-                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("New")
-                        }
-                    }
+    Column(Modifier.fillMaxSize()) {
+        PageHeader(
+            "Memory", onBack,
+            supporting = "${memories.size} ${if (memories.size == 1) "thing" else "things"} remembered",
+            actions = {
+                TextButton(
+                    onClick = { creating = true; editing = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Add")
                 }
-            )
-        },
-        floatingActionButton = {
-            if (!wide) {
-                FloatingActionButton(
-                    onClick = { creating = true },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                ) { Icon(Icons.Filled.Add, "Add memory") }
             }
-        }
-    ) { innerPadding ->
-        Box(Modifier.padding(innerPadding).fillMaxSize()) {
+        )
+        Box(Modifier.weight(1f).fillMaxWidth()) {
             val sideWidth = sidePaneWidth()
 
             when (tier) {
