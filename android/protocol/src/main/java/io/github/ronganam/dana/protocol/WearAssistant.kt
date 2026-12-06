@@ -48,15 +48,35 @@ data class WearSession(@SerialName("session_id") val sessionId: String = "", val
     }
 }
 
-/** A tool the run used, by name. */
+/**
+ * A tool the run used: its name, and the step line the phone words for it ([label]: "Checking the calendar…",
+ * "Checked the calendar", "Couldn't send the WhatsApp message"; empty from an older phone). [failed]: the step
+ * failed, [error] says why in one sentence (server `core/tool_failure.py`).
+ */
 @Serializable
-data class WearToolCall(@SerialName("tool_name") val toolName: String? = null)
+data class WearToolCall(
+    @SerialName("tool_name") val toolName: String? = null,
+    val label: String = "",
+    val failed: Boolean = false,
+    val error: String = "",
+)
 
-/** The tool call waiting for the user's approval. */
+/**
+ * The tool call waiting for the user's approval, with the server's approval card in words (server
+ * `docs/agent-actions.md` → "The approval card"; all empty from an older phone): [title] names the target,
+ * [body] is the exact text it would send (under [bodyLabel]), [yes] the outcome verb, [no] the words that keep
+ * things as they are. [cut]: [body] was too long for the watch, so it offers only [no] (answer it on the phone).
+ */
 @Serializable
 data class WearApprovalPrompt(
     @SerialName("tool_name") val toolName: String? = null,
     @SerialName("tool_call_id") val toolCallId: String = "",
+    val title: String = "",
+    @SerialName("body_label") val bodyLabel: String = "",
+    val body: String = "",
+    val yes: String = "",
+    val no: String = "",
+    val cut: Boolean = false,
 )
 
 @Serializable

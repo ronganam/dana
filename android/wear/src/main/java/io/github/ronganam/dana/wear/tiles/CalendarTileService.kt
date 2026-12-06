@@ -88,10 +88,10 @@ class CalendarTileService : TileService() {
 
         var row = 0
 
-        column.addContent(buildDayHeader(getString(R.string.tile_today), COLOR_SKY, row++, totalRows))
+        column.addContent(buildDayHeader(getString(R.string.tile_today), COLOR_ACCENT, row++, totalRows))
 
         if (todayList.isEmpty()) {
-            column.addContent(buildPaddedText(getString(R.string.tile_no_events), COLOR_INK_SOFT, 11f, row++, totalRows))
+            column.addContent(buildPaddedText(getString(R.string.tile_no_events), COLOR_INK_SOFT, TILE_SMALL_SP, row++, totalRows))
         } else {
             todayList.forEach { event ->
                 column.addContent(buildEventRow(event, COLOR_SKY, row++, totalRows))
@@ -99,25 +99,25 @@ class CalendarTileService : TileService() {
             if (todayEvents.size > MAX_EVENTS_PER_DAY) {
                 column.addContent(buildPaddedText(
                     getString(R.string.tile_more_indented, todayEvents.size - MAX_EVENTS_PER_DAY),
-                    COLOR_INK_SOFT, 10f, row++, totalRows
+                    COLOR_INK_SOFT, TILE_SMALL_SP, row++, totalRows
                 ))
             }
         }
 
         column.addContent(Spacer.Builder().setHeight(DimensionBuilders.dp(3f)).build())
 
-        column.addContent(buildDayHeader(getString(R.string.tile_tomorrow), COLOR_MUTE, row++, totalRows))
+        column.addContent(buildDayHeader(getString(R.string.tile_tomorrow), COLOR_INK_SOFT, row++, totalRows))
 
         if (tomorrowList.isEmpty()) {
-            column.addContent(buildPaddedText(getString(R.string.tile_no_events), COLOR_INK_SOFT, 11f, row++, totalRows))
+            column.addContent(buildPaddedText(getString(R.string.tile_no_events), COLOR_INK_SOFT, TILE_SMALL_SP, row++, totalRows))
         } else {
             tomorrowList.forEach { event ->
-                column.addContent(buildEventRow(event, COLOR_MUTE, row++, totalRows))
+                column.addContent(buildEventRow(event, COLOR_INK_SOFT, row++, totalRows))
             }
             if (tomorrowEvents.size > MAX_EVENTS_PER_DAY) {
                 column.addContent(buildPaddedText(
                     getString(R.string.tile_more_indented, tomorrowEvents.size - MAX_EVENTS_PER_DAY),
-                    COLOR_INK_SOFT, 10f, row++, totalRows
+                    COLOR_INK_SOFT, TILE_SMALL_SP, row++, totalRows
                 ))
             }
         }
@@ -175,7 +175,7 @@ class CalendarTileService : TileService() {
                     .setText(text)
                     .setFontStyle(
                         LayoutElementBuilders.FontStyle.Builder()
-                            .setSize(DimensionBuilders.sp(12f))
+                            .setSize(DimensionBuilders.sp(TILE_TITLE_SP))
                             .setColor(ColorBuilders.argb(color))
                             .setWeight(LayoutElementBuilders.FONT_WEIGHT_BOLD)
                             .build()
@@ -205,7 +205,7 @@ class CalendarTileService : TileService() {
             )
             .addContent(
                 LayoutElementBuilders.Text.Builder()
-                    .setText(" $title")
+                    .setText(" \u2068$title\u2069")
                     .setFontStyle(
                         LayoutElementBuilders.FontStyle.Builder()
                             .setSize(DimensionBuilders.sp(12f))
@@ -233,8 +233,6 @@ class CalendarTileService : TileService() {
     private fun truncateTitle(title: String, maxLen: Int): String {
         val cleaned = title
             .replace("Canceled: ", "")
-            .replace("Daily Vikings / Core / SRE", "Vikings")
-            .replace("SRE Overview", "SRE")
             .trim()
         return if (cleaned.length > maxLen) cleaned.substring(0, maxLen - 1) + ".." else cleaned
     }

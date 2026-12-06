@@ -26,6 +26,7 @@ import io.github.ronganam.dana.wear.R
 internal object DanaTile {
     const val RESOURCES_VERSION = "1"
 
+    /** A line of text; [bold] for a title (ProtoLayout offers normal and bold without opting in). */
     fun text(s: String, color: Int, size: Float, bold: Boolean = false, lines: Int = 1): LayoutElementBuilders.Text =
         LayoutElementBuilders.Text.Builder()
             .setText(s)
@@ -41,6 +42,19 @@ internal object DanaTile {
             )
             .build()
 
+    /**
+     * One plain line with a small dot for its kind in front (events sky, reminders amber, late warm). The dot and
+     * the text are separate elements of a row, so the dot stays at the start (chrome) whatever the text's direction
+     * (in one paragraph a Hebrew title moved the dot to the right).
+     */
+    fun dotLine(dot: Int, s: String): LayoutElementBuilders.Row =
+        LayoutElementBuilders.Row.Builder()
+            .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
+            .addContent(text("\u25CF", dot, TILE_SMALL_SP))
+            .addContent(LayoutElementBuilders.Spacer.Builder().setWidth(DimensionBuilders.dp(6f)).build())
+            .addContent(text(s, COLOR_INK, TILE_LINE_SP))
+            .build()
+
     fun gap(dp: Float) = LayoutElementBuilders.Spacer.Builder().setHeight(DimensionBuilders.dp(dp)).build()
 
     fun launch(className: String, id: String, extras: Map<String, String> = emptyMap()): ModifiersBuilders.Clickable {
@@ -54,13 +68,13 @@ internal object DanaTile {
             .build()
     }
 
-    /** Full-screen box, content centred with enough side padding for a round screen. */
+    /** Full-screen box, content centred, inside the Wear insets (5.2% at the sides plus the round corners, 10% top / bottom). */
     fun screen(content: LayoutElementBuilders.LayoutElement, onClick: ModifiersBuilders.Clickable?): LayoutElementBuilders.Box {
         val mods = ModifiersBuilders.Modifiers.Builder()
             .setPadding(
                 ModifiersBuilders.Padding.Builder()
-                    .setStart(DimensionBuilders.dp(22f)).setEnd(DimensionBuilders.dp(22f))
-                    .setTop(DimensionBuilders.dp(18f)).setBottom(DimensionBuilders.dp(18f))
+                    .setStart(DimensionBuilders.dp(24f)).setEnd(DimensionBuilders.dp(24f))
+                    .setTop(DimensionBuilders.dp(22f)).setBottom(DimensionBuilders.dp(22f))
                     .build()
             )
         onClick?.let { mods.setClickable(it) }
@@ -107,27 +121,26 @@ class TodayTileService : TileService() {
         val s = snapshot ?: DanaSnapshot()
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
         val col = DanaTile.column()
-        col.addContent(DanaTile.text(getString(R.string.tile_today), COLOR_AMBER, 11f, bold = true))
+        col.addContent(DanaTile.text(getString(R.string.tile_today), COLOR_ACCENT, TILE_TITLE_SP, bold = true))
         col.addContent(DanaTile.gap(2f))
 
         val headline = s.briefingHeadline?.takeIf { it.isNotBlank() && s.briefingDate == today }
         if (headline != null) {
-            col.addContent(DanaTile.text(headline, COLOR_INK, 13f, bold = true, lines = 2))
+            col.addContent(DanaTile.text(headline, COLOR_INK, TILE_LINE_SP, bold = true, lines = 2))
             col.addContent(DanaTile.gap(4f))
         }
 
         var shown = 0
         for (e in s.events.take(2)) {
-            col.addContent(DanaTile.text("${e.time}  ${e.title}", COLOR_SKY, 12f))
+            col.addContent(DanaTile.dotLine(COLOR_SKY, listOf(e.time, e.title).filter { it.isNotBlank() }.joinToString("  ")))
             shown++
         }
         for (t in s.tasks.take(if (headline != null) 2 else 3)) {
-            val color = if (t.due == "overdue") COLOR_EMBER else COLOR_INK_SOFT
-            col.addContent(DanaTile.text("• ${t.title}", color, 12f))
+            col.addContent(DanaTile.dotLine(if (t.due == "overdue") COLOR_WARM else COLOR_AMBER, t.title))
             shown++
         }
         if (headline == null && shown == 0) {
-            col.addContent(DanaTile.text(getString(if (snapshot == null) R.string.open_dana_on_phone else R.string.tile_nothing_due), COLOR_INK_SOFT, 12f, lines = 2))
+            col.addContent(DanaTile.text(getString(if (snapshot == null) R.string.open_dana_on_phone else R.string.tile_nothing_due), COLOR_INK_SOFT, TILE_LINE_SP, lines = 2))
         }
         return DanaTile.screen(col.build(), DanaTile.launch("io.github.ronganam.dana.wear.tasks.TasksActivity", "open_tasks"))
     }
@@ -148,10 +161,11 @@ class WaitingTileService : TileService() {
     override fun onTileResourcesRequest(requestParams: RequestBuilders.ResourcesRequest): ListenableFuture<ResourceBuilders.Resources> =
         DanaTile.resources()
 
-    private fun button(label: String, color: Int, clickable: ModifiersBuilders.Clickable): LayoutElementBuilders.Box =
+    /** A 48dp button: [filled] the one emphasised action (the accent fill), else tonal. */
+    private fun button(label: String, filled: Boolean, clickable: ModifiersBuilders.Clickable): LayoutElementBuilders.Box =
         LayoutElementBuilders.Box.Builder()
-            .setWidth(DimensionBuilders.dp(58f))
-            .setHeight(DimensionBuilders.dp(36f))
+            .setWidth(DimensionBuilders.dp(68f))
+            .setHeight(DimensionBuilders.dp(48f))
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
             .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
             .setModifiers(
@@ -159,13 +173,13 @@ class WaitingTileService : TileService() {
                     .setClickable(clickable)
                     .setBackground(
                         ModifiersBuilders.Background.Builder()
-                            .setColor(ColorBuilders.argb(color))
-                            .setCorner(ModifiersBuilders.Corner.Builder().setRadius(DimensionBuilders.dp(18f)).build())
+                            .setColor(ColorBuilders.argb(if (filled) COLOR_FILLED else COLOR_ACCENT_CONTAINER))
+                            .setCorner(ModifiersBuilders.Corner.Builder().setRadius(DimensionBuilders.dp(24f)).build())
                             .build()
                     )
                     .build()
             )
-            .addContent(DanaTile.text(label, 0xFF13100E.toInt(), 13f, bold = true))
+            .addContent(DanaTile.text(label, if (filled) COLOR_ON_FILLED else COLOR_INK, TILE_SMALL_SP, bold = true))
             .build()
 
     private fun build(s: DanaSnapshot?): LayoutElementBuilders.LayoutElement {
@@ -179,38 +193,38 @@ class WaitingTileService : TileService() {
             mapOf(LiveActivity.EXTRA_SCREEN to LiveActivity.WAITING),
         )
         val col = DanaTile.column()
-        col.addContent(DanaTile.text(if (total > 0) getString(R.string.tile_waiting_count, total) else getString(R.string.tile_waiting), COLOR_EMBER, 11f, bold = true))
+        col.addContent(DanaTile.text(if (total > 0) getString(R.string.tile_waiting_count, total) else getString(R.string.tile_waiting), if (total > 0) COLOR_WARM else COLOR_ACCENT, TILE_TITLE_SP, bold = true))
         col.addContent(DanaTile.gap(4f))
 
         val firstWaiting = waiting.firstOrNull()
         if (firstWaiting != null) {
-            col.addContent(DanaTile.text(firstWaiting.title, COLOR_INK, 13f, bold = true, lines = 2))
+            col.addContent(DanaTile.text(firstWaiting.title, COLOR_INK, TILE_LINE_SP, bold = true, lines = 2))
             if (firstWaiting.detail.isNotBlank()) {
                 col.addContent(DanaTile.gap(2f))
-                col.addContent(DanaTile.text(firstWaiting.detail, COLOR_INK_SOFT, 11f, lines = 2))
+                col.addContent(DanaTile.text(firstWaiting.detail, COLOR_INK_SOFT, TILE_SMALL_SP, lines = 2))
             }
             col.addContent(DanaTile.gap(6f))
             val foot = if (waiting.size > 1) getString(R.string.tile_more, waiting.size - 1) else getString(R.string.tile_tap_to_review)
-            col.addContent(DanaTile.text(foot, COLOR_EMBER, 11f, bold = true))
+            col.addContent(DanaTile.text(foot, COLOR_ACCENT, TILE_SMALL_SP, bold = true))
             return DanaTile.screen(col.build(), openWaiting)
         }
 
         val top = s?.suggestions?.firstOrNull()
         if (top == null) {
-            col.addContent(DanaTile.text(getString(if (s == null) R.string.open_dana_on_phone else R.string.tile_nothing_waiting), COLOR_INK_SOFT, 13f, lines = 2))
+            col.addContent(DanaTile.text(getString(if (s == null) R.string.open_dana_on_phone else R.string.tile_nothing_waiting), COLOR_INK_SOFT, TILE_LINE_SP, lines = 2))
             return DanaTile.screen(col.build(), openWaiting)
         }
         val id = top.id
-        col.addContent(DanaTile.text(top.title, COLOR_INK, 13f, bold = true, lines = 3))
+        col.addContent(DanaTile.text(top.title, COLOR_INK, TILE_LINE_SP, bold = true, lines = 3))
         col.addContent(DanaTile.gap(2f))
-        col.addContent(DanaTile.text(getString(if (top.source == "notification") R.string.tile_from_notification else R.string.tile_from_call), COLOR_MUTE, 10f))
+        col.addContent(DanaTile.text(getString(if (top.source == "notification") R.string.tile_from_notification else R.string.tile_from_call), COLOR_INK_SOFT, TILE_SMALL_SP))
         col.addContent(DanaTile.gap(8f))
         val cls = "io.github.ronganam.dana.wear.cards.SuggestionActionActivity"
         col.addContent(
             LayoutElementBuilders.Row.Builder()
-                .addContent(button("✓", COLOR_SAGE, DanaTile.launch(cls, "accept_$id", mapOf("id" to id, "action" to "accept"))))
+                .addContent(button(getString(R.string.tile_accept), true, DanaTile.launch(cls, "accept_$id", mapOf("id" to id, "action" to "accept"))))
                 .addContent(LayoutElementBuilders.Spacer.Builder().setWidth(DimensionBuilders.dp(10f)).build())
-                .addContent(button("✕", COLOR_INK_SOFT, DanaTile.launch(cls, "dismiss_$id", mapOf("id" to id, "action" to "dismiss"))))
+                .addContent(button(getString(R.string.dismiss), false, DanaTile.launch(cls, "dismiss_$id", mapOf("id" to id, "action" to "dismiss"))))
                 .build()
         )
         return DanaTile.screen(col.build(), openWaiting)

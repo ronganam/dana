@@ -1,17 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <WatchFace width="450" height="450" clipShape="CIRCLE">
   <Metadata key="CLOCK_TYPE" value="DIGITAL"/>
+  <!-- Colours: Dana's tokens (docs/design.md, dark values): ink #F2EEF8, ink soft #B9B0C9, mute #8C849C, events sky #8DB6FF,
+       reminders amber #E8C66A, the accent #B9A5FF; true black. Type: the system sans (Roboto; condensed in the narrow slots). -->
   <Scene backgroundColor="#ff000000">
     <DigitalClock x="0" y="10" width="450" height="55">
       <TimeText format="hh:mm" hourFormat="SYNC_TO_DEVICE" align="CENTER" verticalAlign="CENTER" x="0" y="0" width="450" height="55">
-        <Font family="sans-serif-condensed" size="56" weight="BOLD" color="#ffffffff"/>
+        <Font family="sans-serif" size="56" weight="BOLD" color="#fff2eef8"/>
       </TimeText>
     </DigitalClock>
 
     <PartText x="0" y="380" width="450" height="40" name="DateText" alpha="255">
       <Localization calendar="GREGORIAN"/>
       <Text align="CENTER" ellipsis="FALSE">
-        <Font family="sans-serif-condensed" size="18" weight="NORMAL" slant="NORMAL" color="#ffaaaaaa">
+        <Font family="sans-serif" size="18" weight="NORMAL" slant="NORMAL" color="#ffb9b0c9">
           <Template>%s, %s %s<Parameter expression="[DAY_OF_WEEK_S]"/><Parameter expression="[MONTH_SHORT]"/><Parameter expression="[DAY]"/></Template>
         </Font>
       </Text>
@@ -29,14 +31,14 @@
           <Compare expression="is_today">
             <PartText x="5" y="8" width="115" height="44" name="e1rt" alpha="255">
               <Text align="START" ellipsis="TRUE">
-                <Font family="sans-serif-condensed" size="22" weight="BOLD" slant="NORMAL" color="#ff80cbc4">
+                <Font family="sans-serif-condensed" size="22" weight="BOLD" slant="NORMAL" color="#ff8db6ff">
                   <Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template>
                 </Font>
               </Text>
             </PartText>
             <PartText x="125" y="8" width="50" height="44" name="e1rv" alpha="255">
               <Text align="END" ellipsis="TRUE">
-                <Font family="sans-serif-condensed" size="22" weight="NORMAL" slant="NORMAL" color="#ffffffff">
+                <Font family="sans-serif-condensed" size="22" weight="NORMAL" slant="NORMAL" color="#fff2eef8">
                   <Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template>
                 </Font>
               </Text>
@@ -45,14 +47,14 @@
           <Default>
             <PartText x="5" y="8" width="115" height="44" name="e1rft" alpha="255">
               <Text align="START" ellipsis="TRUE">
-                <Font family="sans-serif-condensed" size="22" weight="NORMAL" slant="NORMAL" color="#ff888888">
+                <Font family="sans-serif-condensed" size="22" weight="NORMAL" slant="NORMAL" color="#ff8c849c">
                   <Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template>
                 </Font>
               </Text>
             </PartText>
             <PartText x="125" y="8" width="50" height="44" name="e1rfv" alpha="255">
               <Text align="END" ellipsis="TRUE">
-                <Font family="sans-serif-condensed" size="22" weight="NORMAL" slant="NORMAL" color="#ff888888">
+                <Font family="sans-serif-condensed" size="22" weight="NORMAL" slant="NORMAL" color="#ff8c849c">
                   <Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template>
                 </Font>
               </Text>
@@ -71,12 +73,12 @@
           <Expressions><Expression name="ht"><![CDATA[[COMPLICATION.TITLE] != null]]></Expression></Expressions>
           <Compare expression="ht">
             <PartText x="5" y="8" width="170" height="44" name="t1n" alpha="255">
-              <Text align="START" ellipsis="TRUE"><Font family="sans-serif-condensed" size="22" weight="BOLD" slant="NORMAL" color="#ffffab40"><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Font></Text>
+              <Text align="START" ellipsis="TRUE"><Font family="sans-serif-condensed" size="22" weight="BOLD" slant="NORMAL" color="#ffe8c66a"><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Font></Text>
             </PartText>
           </Compare>
           <Default>
             <PartText x="5" y="8" width="170" height="44" name="t1d" alpha="255">
-              <Text align="START" ellipsis="TRUE"><Font family="sans-serif-condensed" size="22" weight="NORMAL" slant="NORMAL" color="#ffffffff"><Template>%s<Parameter expression="[COMPLICATION.TEXT] != null ? [COMPLICATION.TEXT] : [COMPLICATION.TITLE]"/></Template></Font></Text>
+              <Text align="START" ellipsis="TRUE"><Font family="sans-serif-condensed" size="22" weight="NORMAL" slant="NORMAL" color="#fff2eef8"><Template>%s<Parameter expression="[COMPLICATION.TEXT] != null ? [COMPLICATION.TEXT] : [COMPLICATION.TITLE]"/></Template></Font></Text>
             </PartText>
           </Default>
         </Condition>
@@ -84,7 +86,7 @@
       <Complication type="SMALL_IMAGE"><PartImage x="65" y="5" width="50" height="50" name="t1i" alpha="255"><Image resource="[COMPLICATION.SMALL_IMAGE]"/></PartImage></Complication>
       <Complication type="MONOCHROMATIC_IMAGE"><PartImage x="65" y="5" width="50" height="50" name="t1c" alpha="255"><Image resource="[COMPLICATION.MONOCHROMATIC_IMAGE]"/></PartImage></Complication>
       <Complication type="RANGED_VALUE">
-        <PartText x="5" y="8" width="170" height="44" name="t1rn" alpha="255"><Text align="START" ellipsis="TRUE"><Font family="sans-serif-condensed" size="20" weight="NORMAL" slant="NORMAL" color="#ffaaaaaa"><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Font></Text></PartText>
+        <PartText x="5" y="8" width="170" height="44" name="t1rn" alpha="255"><Text align="START" ellipsis="TRUE"><Font family="sans-serif-condensed" size="20" weight="NORMAL" slant="NORMAL" color="#ffb9b0c9"><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Font></Text></PartText>
       </Complication>
       <Complication type="EMPTY"/>
     </ComplicationSlot>
@@ -101,14 +103,14 @@
           <Compare expression="is_today">
             <PartText x="5" y="8" width="135" height="44" name="e2rt" alpha="255">
               <Text align="START" ellipsis="TRUE">
-                <Font family="sans-serif-condensed" size="22" weight="BOLD" slant="NORMAL" color="#ff80cbc4">
+                <Font family="sans-serif-condensed" size="22" weight="BOLD" slant="NORMAL" color="#ff8db6ff">
                   <Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template>
                 </Font>
               </Text>
             </PartText>
             <PartText x="145" y="8" width="55" height="44" name="e2rv" alpha="255">
               <Text align="END" ellipsis="TRUE">
-                <Font family="sans-serif-condensed" size="22" weight="NORMAL" slant="NORMAL" color="#ffffffff">
+                <Font family="sans-serif-condensed" size="22" weight="NORMAL" slant="NORMAL" color="#fff2eef8">
                   <Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template>
                 </Font>
               </Text>
@@ -117,14 +119,14 @@
           <Default>
             <PartText x="5" y="8" width="135" height="44" name="e2rft" alpha="255">
               <Text align="START" ellipsis="TRUE">
-                <Font family="sans-serif-condensed" size="22" weight="NORMAL" slant="NORMAL" color="#ff888888">
+                <Font family="sans-serif-condensed" size="22" weight="NORMAL" slant="NORMAL" color="#ff8c849c">
                   <Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template>
                 </Font>
               </Text>
             </PartText>
             <PartText x="145" y="8" width="55" height="44" name="e2rfv" alpha="255">
               <Text align="END" ellipsis="TRUE">
-                <Font family="sans-serif-condensed" size="22" weight="NORMAL" slant="NORMAL" color="#ff888888">
+                <Font family="sans-serif-condensed" size="22" weight="NORMAL" slant="NORMAL" color="#ff8c849c">
                   <Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template>
                 </Font>
               </Text>
@@ -143,12 +145,12 @@
           <Expressions><Expression name="ht"><![CDATA[[COMPLICATION.TITLE] != null]]></Expression></Expressions>
           <Compare expression="ht">
             <PartText x="5" y="8" width="195" height="44" name="t2n" alpha="255">
-              <Text align="START" ellipsis="TRUE"><Font family="sans-serif-condensed" size="22" weight="BOLD" slant="NORMAL" color="#ffffab40"><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Font></Text>
+              <Text align="START" ellipsis="TRUE"><Font family="sans-serif-condensed" size="22" weight="BOLD" slant="NORMAL" color="#ffe8c66a"><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Font></Text>
             </PartText>
           </Compare>
           <Default>
             <PartText x="5" y="8" width="195" height="44" name="t2d" alpha="255">
-              <Text align="START" ellipsis="TRUE"><Font family="sans-serif-condensed" size="22" weight="NORMAL" slant="NORMAL" color="#ffffffff"><Template>%s<Parameter expression="[COMPLICATION.TEXT] != null ? [COMPLICATION.TEXT] : [COMPLICATION.TITLE]"/></Template></Font></Text>
+              <Text align="START" ellipsis="TRUE"><Font family="sans-serif-condensed" size="22" weight="NORMAL" slant="NORMAL" color="#fff2eef8"><Template>%s<Parameter expression="[COMPLICATION.TEXT] != null ? [COMPLICATION.TEXT] : [COMPLICATION.TITLE]"/></Template></Font></Text>
             </PartText>
           </Default>
         </Condition>
@@ -156,7 +158,7 @@
       <Complication type="SMALL_IMAGE"><PartImage x="77" y="5" width="50" height="50" name="t2i" alpha="255"><Image resource="[COMPLICATION.SMALL_IMAGE]"/></PartImage></Complication>
       <Complication type="MONOCHROMATIC_IMAGE"><PartImage x="77" y="5" width="50" height="50" name="t2c" alpha="255"><Image resource="[COMPLICATION.MONOCHROMATIC_IMAGE]"/></PartImage></Complication>
       <Complication type="RANGED_VALUE">
-        <PartText x="5" y="8" width="195" height="44" name="t2rn" alpha="255"><Text align="START" ellipsis="TRUE"><Font family="sans-serif-condensed" size="20" weight="NORMAL" slant="NORMAL" color="#ffaaaaaa"><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Font></Text></PartText>
+        <PartText x="5" y="8" width="195" height="44" name="t2rn" alpha="255"><Text align="START" ellipsis="TRUE"><Font family="sans-serif-condensed" size="20" weight="NORMAL" slant="NORMAL" color="#ffb9b0c9"><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Font></Text></PartText>
       </Complication>
       <Complication type="EMPTY"/>
     </ComplicationSlot>
@@ -173,14 +175,14 @@
           <Compare expression="is_today">
             <PartText x="5" y="8" width="135" height="44" name="e3rt" alpha="255">
               <Text align="START" ellipsis="TRUE">
-                <Font family="sans-serif-condensed" size="22" weight="BOLD" slant="NORMAL" color="#ff80cbc4">
+                <Font family="sans-serif-condensed" size="22" weight="BOLD" slant="NORMAL" color="#ff8db6ff">
                   <Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template>
                 </Font>
               </Text>
             </PartText>
             <PartText x="145" y="8" width="55" height="44" name="e3rv" alpha="255">
               <Text align="END" ellipsis="TRUE">
-                <Font family="sans-serif-condensed" size="22" weight="NORMAL" slant="NORMAL" color="#ffffffff">
+                <Font family="sans-serif-condensed" size="22" weight="NORMAL" slant="NORMAL" color="#fff2eef8">
                   <Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template>
                 </Font>
               </Text>
@@ -189,14 +191,14 @@
           <Default>
             <PartText x="5" y="8" width="135" height="44" name="e3rft" alpha="255">
               <Text align="START" ellipsis="TRUE">
-                <Font family="sans-serif-condensed" size="22" weight="NORMAL" slant="NORMAL" color="#ff888888">
+                <Font family="sans-serif-condensed" size="22" weight="NORMAL" slant="NORMAL" color="#ff8c849c">
                   <Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template>
                 </Font>
               </Text>
             </PartText>
             <PartText x="145" y="8" width="55" height="44" name="e3rfv" alpha="255">
               <Text align="END" ellipsis="TRUE">
-                <Font family="sans-serif-condensed" size="22" weight="NORMAL" slant="NORMAL" color="#ff888888">
+                <Font family="sans-serif-condensed" size="22" weight="NORMAL" slant="NORMAL" color="#ff8c849c">
                   <Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template>
                 </Font>
               </Text>
@@ -215,12 +217,12 @@
           <Expressions><Expression name="ht"><![CDATA[[COMPLICATION.TITLE] != null]]></Expression></Expressions>
           <Compare expression="ht">
             <PartText x="5" y="8" width="195" height="44" name="t3n" alpha="255">
-              <Text align="START" ellipsis="TRUE"><Font family="sans-serif-condensed" size="22" weight="BOLD" slant="NORMAL" color="#ffffab40"><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Font></Text>
+              <Text align="START" ellipsis="TRUE"><Font family="sans-serif-condensed" size="22" weight="BOLD" slant="NORMAL" color="#ffe8c66a"><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Font></Text>
             </PartText>
           </Compare>
           <Default>
             <PartText x="5" y="8" width="195" height="44" name="t3d" alpha="255">
-              <Text align="START" ellipsis="TRUE"><Font family="sans-serif-condensed" size="22" weight="NORMAL" slant="NORMAL" color="#ffffffff"><Template>%s<Parameter expression="[COMPLICATION.TEXT] != null ? [COMPLICATION.TEXT] : [COMPLICATION.TITLE]"/></Template></Font></Text>
+              <Text align="START" ellipsis="TRUE"><Font family="sans-serif-condensed" size="22" weight="NORMAL" slant="NORMAL" color="#fff2eef8"><Template>%s<Parameter expression="[COMPLICATION.TEXT] != null ? [COMPLICATION.TEXT] : [COMPLICATION.TITLE]"/></Template></Font></Text>
             </PartText>
           </Default>
         </Condition>
@@ -228,7 +230,7 @@
       <Complication type="SMALL_IMAGE"><PartImage x="77" y="5" width="50" height="50" name="t3i" alpha="255"><Image resource="[COMPLICATION.SMALL_IMAGE]"/></PartImage></Complication>
       <Complication type="MONOCHROMATIC_IMAGE"><PartImage x="77" y="5" width="50" height="50" name="t3c" alpha="255"><Image resource="[COMPLICATION.MONOCHROMATIC_IMAGE]"/></PartImage></Complication>
       <Complication type="RANGED_VALUE">
-        <PartText x="5" y="8" width="195" height="44" name="t3rn" alpha="255"><Text align="START" ellipsis="TRUE"><Font family="sans-serif-condensed" size="20" weight="NORMAL" slant="NORMAL" color="#ffaaaaaa"><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Font></Text></PartText>
+        <PartText x="5" y="8" width="195" height="44" name="t3rn" alpha="255"><Text align="START" ellipsis="TRUE"><Font family="sans-serif-condensed" size="20" weight="NORMAL" slant="NORMAL" color="#ffb9b0c9"><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Font></Text></PartText>
       </Complication>
       <Complication type="EMPTY"/>
     </ComplicationSlot>
@@ -245,14 +247,14 @@
           <Compare expression="is_today">
             <PartText x="5" y="8" width="135" height="44" name="e4rt" alpha="255">
               <Text align="START" ellipsis="TRUE">
-                <Font family="sans-serif-condensed" size="22" weight="BOLD" slant="NORMAL" color="#ff80cbc4">
+                <Font family="sans-serif-condensed" size="22" weight="BOLD" slant="NORMAL" color="#ff8db6ff">
                   <Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template>
                 </Font>
               </Text>
             </PartText>
             <PartText x="145" y="8" width="55" height="44" name="e4rv" alpha="255">
               <Text align="END" ellipsis="TRUE">
-                <Font family="sans-serif-condensed" size="22" weight="NORMAL" slant="NORMAL" color="#ffffffff">
+                <Font family="sans-serif-condensed" size="22" weight="NORMAL" slant="NORMAL" color="#fff2eef8">
                   <Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template>
                 </Font>
               </Text>
@@ -261,14 +263,14 @@
           <Default>
             <PartText x="5" y="8" width="135" height="44" name="e4rft" alpha="255">
               <Text align="START" ellipsis="TRUE">
-                <Font family="sans-serif-condensed" size="22" weight="NORMAL" slant="NORMAL" color="#ff888888">
+                <Font family="sans-serif-condensed" size="22" weight="NORMAL" slant="NORMAL" color="#ff8c849c">
                   <Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template>
                 </Font>
               </Text>
             </PartText>
             <PartText x="145" y="8" width="55" height="44" name="e4rfv" alpha="255">
               <Text align="END" ellipsis="TRUE">
-                <Font family="sans-serif-condensed" size="22" weight="NORMAL" slant="NORMAL" color="#ff888888">
+                <Font family="sans-serif-condensed" size="22" weight="NORMAL" slant="NORMAL" color="#ff8c849c">
                   <Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template>
                 </Font>
               </Text>
@@ -287,12 +289,12 @@
           <Expressions><Expression name="ht"><![CDATA[[COMPLICATION.TITLE] != null]]></Expression></Expressions>
           <Compare expression="ht">
             <PartText x="5" y="8" width="195" height="44" name="t4n" alpha="255">
-              <Text align="START" ellipsis="TRUE"><Font family="sans-serif-condensed" size="22" weight="BOLD" slant="NORMAL" color="#ffffab40"><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Font></Text>
+              <Text align="START" ellipsis="TRUE"><Font family="sans-serif-condensed" size="22" weight="BOLD" slant="NORMAL" color="#ffe8c66a"><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Font></Text>
             </PartText>
           </Compare>
           <Default>
             <PartText x="5" y="8" width="195" height="44" name="t4d" alpha="255">
-              <Text align="START" ellipsis="TRUE"><Font family="sans-serif-condensed" size="22" weight="NORMAL" slant="NORMAL" color="#ffffffff"><Template>%s<Parameter expression="[COMPLICATION.TEXT] != null ? [COMPLICATION.TEXT] : [COMPLICATION.TITLE]"/></Template></Font></Text>
+              <Text align="START" ellipsis="TRUE"><Font family="sans-serif-condensed" size="22" weight="NORMAL" slant="NORMAL" color="#fff2eef8"><Template>%s<Parameter expression="[COMPLICATION.TEXT] != null ? [COMPLICATION.TEXT] : [COMPLICATION.TITLE]"/></Template></Font></Text>
             </PartText>
           </Default>
         </Condition>
@@ -300,7 +302,7 @@
       <Complication type="SMALL_IMAGE"><PartImage x="77" y="5" width="50" height="50" name="t4i" alpha="255"><Image resource="[COMPLICATION.SMALL_IMAGE]"/></PartImage></Complication>
       <Complication type="MONOCHROMATIC_IMAGE"><PartImage x="77" y="5" width="50" height="50" name="t4c" alpha="255"><Image resource="[COMPLICATION.MONOCHROMATIC_IMAGE]"/></PartImage></Complication>
       <Complication type="RANGED_VALUE">
-        <PartText x="5" y="8" width="195" height="44" name="t4rn" alpha="255"><Text align="START" ellipsis="TRUE"><Font family="sans-serif-condensed" size="20" weight="NORMAL" slant="NORMAL" color="#ffaaaaaa"><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Font></Text></PartText>
+        <PartText x="5" y="8" width="195" height="44" name="t4rn" alpha="255"><Text align="START" ellipsis="TRUE"><Font family="sans-serif-condensed" size="20" weight="NORMAL" slant="NORMAL" color="#ffb9b0c9"><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Font></Text></PartText>
       </Complication>
       <Complication type="EMPTY"/>
     </ComplicationSlot>
@@ -311,11 +313,11 @@
       <BoundingBox x="0" y="0" width="370" height="60"/>
       <Complication type="SHORT_TEXT">
         <PartText x="0" y="8" width="370" height="44" name="ha1s" alpha="255">
-          <Text align="CENTER" ellipsis="TRUE"><Font family="sans-serif-condensed" size="20" weight="BOLD" slant="NORMAL" color="#ffffab40"><Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template></Font></Text>
+          <Text align="CENTER" ellipsis="TRUE"><Font family="sans-serif-condensed" size="20" weight="BOLD" slant="NORMAL" color="#ffb9a5ff"><Template>%s<Parameter expression="[COMPLICATION.TEXT]"/></Template></Font></Text>
         </PartText>
       </Complication>
       <Complication type="RANGED_VALUE">
-        <PartText x="0" y="8" width="370" height="44" name="ha1rv" alpha="255"><Text align="CENTER" ellipsis="TRUE"><Font family="sans-serif-condensed" size="18" weight="NORMAL" slant="NORMAL" color="#ffaaaaaa"><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Font></Text></PartText>
+        <PartText x="0" y="8" width="370" height="44" name="ha1rv" alpha="255"><Text align="CENTER" ellipsis="TRUE"><Font family="sans-serif" size="18" weight="NORMAL" slant="NORMAL" color="#ffb9b0c9"><Template>%s<Parameter expression="[COMPLICATION.TITLE]"/></Template></Font></Text></PartText>
       </Complication>
       <Complication type="SMALL_IMAGE"><PartImage x="160" y="5" width="50" height="50" name="ha1i" alpha="255"><Image resource="[COMPLICATION.SMALL_IMAGE]"/></PartImage></Complication>
       <Complication type="MONOCHROMATIC_IMAGE"><PartImage x="160" y="5" width="50" height="50" name="ha1c" alpha="255"><Image resource="[COMPLICATION.MONOCHROMATIC_IMAGE]"/></PartImage></Complication>
