@@ -32,6 +32,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.Switch
+import io.github.ronganam.dana.ui.components.circuit.GroupedSection
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -183,24 +185,101 @@ private fun HomeTileView(t: HomeTile, reachable: Boolean, handlers: HomeHandlers
 }
 
 /**
- * Home controls as a page (Now's "All controls", More's "Home controls"):
- * every pinned tile, "Edit" in the header.
+ * Home controls as a page (Now's "All controls", More's "Home controls"): a
+ * [io.github.ronganam.dana.ui.components.circuit.PageHeader] with "Edit",
+ * then the pinned controls by kind (Lights, Switches, …), each section one
+ * group of one-line rows: the glyph in a circle (filled when on), the name
+ * and its state in words, a switch at the end for what toggles. A tap
+ * toggles (else opens the detail sheet); a long press opens it. One
+ * reading-width column.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomeControlsPage(home: HomeControls?, handlers: HomeHandlers, onBack: (() -> Unit)?) {
     val c = circuitColors
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         io.github.ronganam.dana.ui.components.circuit.PageHeader(
             "Home controls", onBack,
             supporting = home?.let { h -> h.pinned.count { it.isOn == true }.let { n -> if (n == 0) "Everything is off" else "$n on" } },
             actions = { if (home != null) TextAction("Edit", c.accent, handlers.edit) }
         )
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val cols = HomeModel.columns(maxWidth.value - 32f)
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 32.dp)) {
-                if (home == null) GroupSentence("Home Assistant isn't connected.")
-                else HomeSection(home, cols, handlers, header = false)
+        Column(
+            Modifier.widthIn(max = 680.dp).fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp)
+        ) {
+            when {
+                home == null -> GroupedSection { item { GroupSentence("Home Assistant isn't connected.") } }
+                home.pinned.isEmpty() -> GroupedSection { item { GroupSentence("Pin the lights and switches you use most. Edit adds them.") } }
+                else -> {
+                    if (!home.reachable) Text(
+                        "Home Assistant isn't answering",
+                        style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = Modifier.padding(start = 4.dp)
+                    )
+                    home.pinned.groupBy { kindTitle(it.domain) }.forEach { (title, tiles) ->
+                        GroupedSection(title = title, meta = tiles.size.toString(), modifier = Modifier.alpha(if (home.reachable) 1f else 0.5f)) {
+                            tiles.forEach { t -> item(key = t.entityId) { HomeControlRow(t, home.reachable, handlers) } }
+                        }
+                    }
+                }
             }
+        }
+    }
+}
+
+/** A kind of control as a section title: "Lights", "Switches"… */
+private fun kindTitle(domain: String): String = when (domain) {
+    "light" -> "Lights"
+    "switch", "input_boolean" -> "Switches"
+    "fan" -> "Fans"
+    "media_player" -> "Media"
+    "cover" -> "Blinds and covers"
+    "climate" -> "Climate"
+    "automation" -> "Automations"
+    "lock" -> "Locks"
+    "scene" -> "Scenes"
+    "sensor" -> "Sensors"
+    else -> HomeModel.domainName(domain)
+}
+
+/** One control on the page: lead glyph (filled when on), name · state, a switch when it toggles. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun HomeControlRow(t: HomeTile, reachable: Boolean, handlers: HomeHandlers) {
+    val c = circuitColors
+    val on = t.isOn == true
+    val words = HomeModel.stateWords(t)
+    val toggles = t.canToggle && reachable
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 72.dp)
+            .combinedClickable(
+                role = if (toggles) Role.Switch else Role.Button,
+                onClickLabel = if (toggles) (if (on) "Turn off" else "Turn on") else "Details",
+                onLongClickLabel = "Details",
+                onLongClick = { handlers.open(t) },
+                onClick = { if (toggles) handlers.toggle(t) else handlers.open(t) }
+            )
+            .semantics {
+                stateDescription = words
+                if (t.canToggle) toggleableState = ToggleableState(on)
+            }
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconCircle(HomeModel.glyph(t.domain).vector(), if (on) c.accent else c.inkSoft, filled = on, onFilled = c.onAccentFilled)
+        Spacer(Modifier.width(12.dp))
+        ContentTitle(
+            t.name, Modifier.weight(1f),
+            supporting = words,
+            titleColor = c.ink, supportingColor = c.inkSoft,
+            titleLines = 1, supportingLines = 1
+        )
+        if (t.canToggle) {
+            Spacer(Modifier.width(8.dp))
+            // The row is the control; the switch only shows the state.
+            Switch(checked = on, onCheckedChange = null, enabled = reachable)
         }
     }
 }

@@ -12,6 +12,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.People
+import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.NotificationsPaused
@@ -47,6 +51,7 @@ import io.github.ronganam.dana.ui.components.circuit.PageHeader
 import io.github.ronganam.dana.ui.components.content
 import io.github.ronganam.dana.ui.components.contentEdge
 import io.github.ronganam.dana.ui.components.quoted
+import io.github.ronganam.dana.ui.screens.now.IconCircle
 import io.github.ronganam.dana.ui.theme.circuitColors
 import io.github.ronganam.dana.ui.theme.hues
 import io.github.ronganam.dana.ui.viewmodels.MainViewModel
@@ -109,7 +114,7 @@ fun AboutScreen(viewModel: MainViewModel, onBack: (() -> Unit)?, onOpenSetup: ()
                 filled.forEach { section ->
                     GroupedSection(title = section.label, meta = section.facts.size.toString()) {
                         section.facts.forEach { fact ->
-                            item(key = fact.id) { FactRow(fact, onSave = { about.edit(fact, it) }, onForget = { about.remove(fact) }) }
+                            item(key = fact.id) { FactRow(fact, sectionIcon(section.key), onSave = { about.edit(fact, it) }, onForget = { about.remove(fact) }) }
                         }
                     }
                 }
@@ -123,9 +128,9 @@ fun AboutScreen(viewModel: MainViewModel, onBack: (() -> Unit)?, onOpenSetup: ()
             }
 
             GroupedSection(title = "How Dana acts") {
-                item { PlainRow(Icons.Outlined.Undo, "Does things at once and shows Undo") }
-                item { PlainRow(Icons.Outlined.TaskAlt, "Asks first only before sending a message or deleting") }
-                item { PlainRow(Icons.Outlined.NotificationsPaused, "Interrupts only for urgent things; the rest waits in Now") }
+                item { PlainRow(Icons.Outlined.Undo, "Acts at once", "Does things right away and shows Undo") }
+                item { PlainRow(Icons.Outlined.TaskAlt, "Asks first", "Only before sending a message or deleting") }
+                item { PlainRow(Icons.Outlined.NotificationsPaused, "Interrupts only when urgent", "The rest waits in Now") }
             }
 
             val learned = phrases.filter { it.active }
@@ -142,7 +147,7 @@ fun AboutScreen(viewModel: MainViewModel, onBack: (() -> Unit)?, onOpenSetup: ()
                     GroupRow(
                         "Self-check",
                         subtitle = state,
-                        leading = { Icon(if (needs) Icons.Outlined.ErrorOutline else Icons.Outlined.CheckCircle, null, tint = if (needs) c.warm else c.inkSoft, modifier = Modifier.size(24.dp)) },
+                        leading = { IconCircle(if (needs) Icons.Outlined.ErrorOutline else Icons.Outlined.CheckCircle, if (needs) c.warm else c.accent) },
                         trailing = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = c.mute) },
                         onClick = onOpenSetup
                     )
@@ -188,19 +193,29 @@ private fun Note(text: String) {
 }
 
 @Composable
-private fun PlainRow(icon: ImageVector, text: String) {
-    GroupRow(text, leading = { Icon(icon, null, tint = circuitColors.inkSoft, modifier = Modifier.size(24.dp)) }, titleLines = 2)
+private fun PlainRow(icon: ImageVector, title: String, supporting: String) {
+    GroupRow(title, subtitle = supporting, leading = { IconCircle(icon, circuitColors.accent) }, modifier = Modifier.heightIn(min = 72.dp))
+}
+
+/** A section's icon for its facts' rows (the server's section keys; others get the generic one). */
+private fun sectionIcon(key: String): ImageVector = when (key) {
+    "people" -> Icons.Outlined.People
+    "home" -> Icons.Outlined.Home
+    "habits" -> Icons.Outlined.Repeat
+    else -> Icons.Outlined.Info
 }
 
 /** A fact, editable in place: saved when the line is left or on Done; × forgets it. */
 @Composable
-private fun FactRow(fact: AboutFact, onSave: (String) -> Unit, onForget: () -> Unit) {
+private fun FactRow(fact: AboutFact, icon: ImageVector, onSave: (String) -> Unit, onForget: () -> Unit) {
     val c = circuitColors
     var text by rememberSaveable(fact.id, fact.text) { mutableStateOf(fact.text) }
     var focused by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val edge = contentEdge(text)
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconCircle(icon, c.accent)
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             BasicTextField(
                 value = text,
@@ -277,13 +292,13 @@ private fun PhraseRow(p: LearnedPhrase, onRemove: () -> Unit) {
         1 -> "Used once"
         else -> "Used ${p.timesUsed} times"
     }
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Bolt, null, tint = c.inkSoft, modifier = Modifier.size(24.dp)) }
+    Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconCircle(Icons.Outlined.Bolt, c.accent)
         Spacer(Modifier.width(12.dp))
         ContentTitle(
             quoted(p.phrase), Modifier.weight(1f),
             supporting = listOf(p.does, used).filter { it.isNotBlank() }.joinToString(" · "),
-            titleColor = c.ink, supportingColor = c.inkSoft, titleLines = 2, supportingLines = 2
+            titleColor = c.ink, supportingColor = c.inkSoft, titleLines = 1, supportingLines = 1
         )
         IconButton(onClick = onRemove, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Filled.Close, contentDescription = "Send this phrase through Dana again", tint = c.inkSoft, modifier = Modifier.size(20.dp))
@@ -307,7 +322,7 @@ private fun CheckRow(ch: SelfCheck, onIgnore: () -> Unit) {
     }
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = if (ch.failing) 4.dp else 12.dp)) {
         Row(verticalAlignment = Alignment.Top) {
-            Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) { Icon(icon, null, tint = tint, modifier = Modifier.size(24.dp)) }
+            IconCircle(icon, tint)
             Spacer(Modifier.width(12.dp))
             ContentTitle(ch.label, Modifier.weight(1f), supporting = detail.ifBlank { null }, titleColor = c.ink, supportingColor = c.inkSoft, titleLines = 2, supportingLines = 4)
         }
