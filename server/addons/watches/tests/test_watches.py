@@ -679,8 +679,9 @@ async def test_api(client: TestClient) -> None:
     COMPILE_REPLIES[:] = ["no idea", "still no", "nope"]
     r = await client.post("/api/watches", headers=h(BOB), json={"text": "something odd"})
     body = await r.json()
-    check("POST with no valid spec → 400 {error, errors}", r.status == 400 and body["error"] == "invalid"
-          and body["errors"], body)
+    check("POST with no valid spec → 400 {error, errors}: a plain sentence, never the model's mistakes",
+          r.status == 400 and body["error"] == "invalid" and body["errors"] == [compiler.CompileError.MESSAGE]
+          and "JSON" not in json.dumps(body), body)
     admin_w = await make(ADMIN, watch_spec([{"id": "a", "kind": "event", "event_type": "core.user.woke"}],
                                            title="Robin wakes"))
     r = await client.get("/api/watches", headers=h(BOB))

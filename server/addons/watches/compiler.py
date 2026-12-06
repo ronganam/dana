@@ -75,11 +75,15 @@ The JSON schema of the spec:
 
 
 class CompileError(ValueError):
-    """The model gave no valid spec; ``errors`` says what was wrong with its last try."""
+    """The model gave no valid spec; ``errors`` says what was wrong with its last try
+    (for the model and the log), ``message`` the plain sentence a person sees."""
+
+    MESSAGE = "Dana couldn't turn that into a watch. Try saying what to watch for and when to tell you."
 
     def __init__(self, errors: List[str]) -> None:
         super().__init__("; ".join(errors) or "no watch could be built")
         self.errors = errors
+        self.message = self.MESSAGE
 
 
 @dataclass
@@ -256,6 +260,7 @@ async def compile_request(user: User, text: str, *, old: Optional[Mapping[str, A
             return Compiled(spec, load, attempt + 1)
         msgs += [{"role": "assistant", "content": reply},
                  {"role": "user", "content": "Invalid: " + "; ".join(errors) + ". Answer again with the whole spec, fixed."}]
+    logger.warning(f"Watch compile for user {user.id} gave no valid spec after {MAX_ATTEMPTS} tries: {'; '.join(errors)}")
     raise CompileError(errors)
 
 

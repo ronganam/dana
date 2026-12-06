@@ -53,7 +53,8 @@ def state(user: User, *, demo: bool) -> Dict[str, Any]:
         steps.append({"id": step, "status": status if status in STATUSES else "pending",
                       "available": available(user, step, demo=demo)})
     pending = [s["id"] for s in steps if s["available"] and s["status"] == "pending"]
-    return {"steps": steps, "finished": row["finished_at"] is not None, "finished_at": row["finished_at"],
+    # A sample household member (core/demo.py) never goes through the wizard, even one loaded before it was marked.
+    return {"steps": steps, "finished": row["finished_at"] is not None or user.demo, "finished_at": row["finished_at"],
             "next": pending[0] if pending else None}
 
 

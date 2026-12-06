@@ -17,13 +17,15 @@ Events (core/events.py) for the user who acted: ``tasks.task.created``
 ``tasks.task.deleted`` (``task_id``, ``title``).
 """
 
+import datetime
+import json
 import logging
 import re
 import sqlite3
 import uuid
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from core import events, undoable, users, zones
+from core import clock, events, undoable, users, zones
 from core.db import get_db_connection
 from core.undoable import UndoConflict
 from core.users import User
@@ -168,9 +170,64 @@ def public_task(user: User, task: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+# The groups of open reminders, in the order every client lists them (``moment``).
+MOMENTS = ("late", "on_waking", "today", "places", "later", "none")
+
+
+def _local_time(value: Any, tz: Any) -> Optional[datetime.datetime]:
+    """An ISO time (naive = local) or a YYYY-MM-DD date → aware local time; None when unparsable."""
+    if not value:
+        return None
+    try:
+        dt = datetime.datetime.fromisoformat(str(value).strip().replace("Z", "+00:00").replace(" ", "T", 1))
+    except ValueError:
+        return None
+    return (dt if dt.tzinfo else dt.replace(tzinfo=tz)).astimezone(tz)
+
+
+def moment_of(task: Dict[str, Any], now: Optional[datetime.datetime] = None) -> Optional[str]:
+    """The group an open reminder is listed under (one of :data:`MOMENTS`), the
+    same on every client; None for a finished one.
+
+    ``late``: its time passed (its only moment), or with no moment its due date
+    is before today; ``today``: a time later today, or no time but due today
+    (all day); ``on_waking``: a wake trigger; ``places``: a place or the car;
+    ``later``: a time (or, with no moment, a due date) after today; ``none``:
+    no moment and no due date."""
+    if task.get("status") not in (None, "needs_action"):
+        return None
+    now = now or clock.now()
+    tz = now.tzinfo or clock.get_timezone()
+    today = now.date()
+    try:
+        trig = json.loads(task.get("triggers") or "{}") if isinstance(task.get("triggers"), str) else (task.get("triggers") or {})
+    except ValueError:
+        trig = {}
+    trig = trig if isinstance(trig, dict) else {}
+    at = _local_time(trig.get("time"), tz)
+    wake = bool(trig.get("wake"))
+    place = bool(trig.get("location")) or bool(trig.get("car"))
+    due = _local_time(task.get("due_date"), tz)
+    if at is None and not wake and not place:
+        if due is None:
+            return "none"
+        d = due.date()
+        return "late" if d < today else "today" if d == today else "later"
+    if at is not None and at < now and not wake and not place:
+        return "late"
+    if at is not None and at >= now and at.date() == today:
+        return "today"
+    if wake:
+        return "on_waking"
+    if place:
+        return "places"
+    return "late" if at is not None and at < now else "later"
+
+
 def list_tasks(user: User) -> List[Dict[str, Any]]:
     """Every task ``user`` can see with its list's name / emoji / color and
-    its links (the ``GET /api/tasks`` payload), open first, newest first."""
+    its links (the ``GET /api/tasks`` payload), open first, newest first; an
+    open one carries its ``moment`` (:func:`moment_of`), a finished one ``null``."""
     where, args = visible_sql(user)
     with get_db_connection() as conn:
         rows = [dict(r) for r in conn.execute(
@@ -182,10 +239,12 @@ def list_tasks(user: User) -> List[Dict[str, Any]]:
             ORDER BY t.status ASC, t.created_at DESC
             """, args).fetchall()]
     all_links = links.links_for_tasks(user, [t["id"] for t in rows])
+    now = clock.now()
     out = []
     for t in rows:
         item = public_task(user, t)
         item["links"] = all_links.get(t["id"], [])
+        item["moment"] = moment_of(t, now)
         out.append(item)
     return out
 

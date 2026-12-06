@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from core import llm, user_profile
 from core.text import untrusted
-from core.addons import Approval, Connection
+from core.addons import Approval, Connection, isolate
 from core.users import User
 from addons.telegram_account import client as tg
 from addons.telegram_account.addon import addon
@@ -136,8 +136,9 @@ async def read_telegram_chat(conn: Connection, chat: str, limit: int = 20, unrea
 
 
 def _describe_send(user: Optional[User], a: Dict[str, Any]) -> Approval:
-    chat = str((a or {}).get("chat") or "").strip().strip("`") or "a chat"
-    return Approval(f"Send a Telegram message to {chat}", "Telegram message", "✈️", "Send this Telegram message?",
+    chat = isolate(str((a or {}).get("chat") or "").strip().strip("`")) or "a chat"
+    title = f"Send a Telegram message to {chat}"
+    return Approval(title, "Telegram message", "✈️", title + "?", yes="Send", no="Don't send",
                     body_label="Message", body=(a or {}).get("text"))
 
 

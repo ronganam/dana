@@ -604,7 +604,7 @@ async def test_composers() -> None:
           sorted(e["title"] for e in ev_admin or []) == ["Robin review", "Robin standup"]
           and [e["title"] for e in ev_bob or []] == ["Bob dentist"] and ev_carl is None, (ev_admin, ev_bob))
     check("approval card: an event name only from the user's own cache",
-          name_admin == "Delete “Robin standup” from the calendar" and "Robin standup" not in name_bob, (name_admin, name_bob))
+          name_admin == "Delete the event \u2018\u2068Robin standup\u2069\u2019 from the calendar" and "Robin standup" not in name_bob, (name_admin, name_bob))
     keys = {k[0] for k in cal_today._cache}
     check("Now events cache: one entry per connection", keys == {(ADMIN.id, "robin-refresh"), (BOB.id, "bob-refresh")}, keys)
 

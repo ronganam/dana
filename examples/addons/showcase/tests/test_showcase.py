@@ -118,7 +118,7 @@ async def tools_and_manifest() -> None:
           and not registry.needs_confirmation("showcase_water", {"plant_id": fern["id"]}))
     card = get_addon("showcase").tools[[t.name for t in get_addon("showcase").tools].index("showcase_forget")]
     approval = card.describe(ROBIN, {"plant_id": fern["id"]})
-    check("describe: the Approve card names the plant", approval.title == "Forget Fern" and approval.emoji == "🪴", approval)
+    check("describe: the Approve card names the plant", approval.title == "Forget \u2018\u2068Fern\u2069\u2019" and approval.emoji == "🪴", approval)
     store.update(GAL, "showcase", settings={"paused": True})
     paused = await registry.execute(GAL, "showcase_plants", {})
     store.update(GAL, "showcase", settings={"paused": False})

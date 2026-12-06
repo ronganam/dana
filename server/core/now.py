@@ -161,8 +161,13 @@ def _event_start(e: Dict[str, Any]) -> Optional[datetime.datetime]:
 # Core items: approvals, checks, weekly review
 # ---------------------------------------------------------------------------
 
-def _approval_items(now: datetime.datetime, user_id: str) -> List[Dict[str, Any]]:
-    """The chat of ``user_id`` waiting for an answer (approvals are in the conversation core)."""
+def _approval_items(now: datetime.datetime, user: User) -> List[Dict[str, Any]]:
+    """The chat of ``user`` waiting for an answer (approvals are in the conversation core).
+
+    An approval's ``title`` is its card's title (core/approval_text.py: names what it acts on),
+    ``card`` the whole card (question, body, facts, the buttons' ``yes`` / ``no`` words) and
+    ``asked`` the user's own request that led to it (raw, for clients that show it apart)."""
+    user_id = user.id
     try:
         with get_db_connection() as conn:
             rows = conn.execute(
@@ -182,6 +187,7 @@ def _approval_items(now: datetime.datetime, user_id: str) -> List[Dict[str, Any]
         if status not in ("pending_approval", "tool_call", "awaiting_selection"):
             continue
         sid = r["session_id"]
+        card: Optional[Dict[str, Any]] = None
         if status == "awaiting_selection":
             title = cards.clip(p.get("prompt") or "Dana asked you to pick", 120)
             label, blocks = "Pick", []
@@ -189,7 +195,7 @@ def _approval_items(now: datetime.datetime, user_id: str) -> List[Dict[str, Any]
             if opts:
                 blocks.append({"type": "facts", "label": "Options", "items": [cards.clip(o, 80) for o in opts if o]})
         else:
-            d = approval_text.describe(str(p.get("tool_name") or ""), p.get("tool_args"))
+            d = card = approval_text.describe(str(p.get("tool_name") or ""), p.get("tool_args"), user)
             title = cards.clip(d["title"], 160)
             label = "Review"
             blocks = []
@@ -202,11 +208,12 @@ def _approval_items(now: datetime.datetime, user_id: str) -> List[Dict[str, Any]
             "id": f"approval:{sid}", "kind": "approval",
             "source": f"Chat · {r['title'] or 'Dana'}" + (f" · {ago(at, now)}" if at else ""),
             "title": title,
-            **({"why": f"You asked: “{cards.clip(p['user_text'], 100)}”"} if p.get("user_text") else {}),
+            **({"asked": cards.clip(p["user_text"], 300)} if p.get("user_text") else {}),
+            **({"card": card} if card else {}),
             "primary": cards.action("open", label, client=True),
-            "secondary": [] if status == "awaiting_selection" else [
-                cards.action("approve", "Approve", {"call_id": str(p.get("tool_call_id") or "")}),
-                cards.action("deny", "Deny", {"call_id": str(p.get("tool_call_id") or "")})],
+            "secondary": [] if card is None else [
+                cards.action("approve", card.get("yes") or "Approve", {"call_id": str(p.get("tool_call_id") or "")}),
+                cards.action("deny", card.get("no") or "Deny", {"call_id": str(p.get("tool_call_id") or "")})],
             "schedulable": False,
             "ref": {"type": "thread", "id": sid},
             "blocks": blocks,
@@ -266,9 +273,11 @@ def fix_action(fix: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
 
 def _check_items(user: User, now: datetime.datetime, hidden: Dict[str, Any]) -> List[Dict[str, Any]]:
     """``user``'s failing checks (only theirs: core/checks.py ``for_user``):
-    a Reconnect card for each connection that needs it (dismissible for a day),
-    then the other failing checks, leaving out those of an addon that already
-    has a Reconnect card (Settings → Needs attention lists them)."""
+    a Reconnect card for each connection that needs it (dismissible for a day,
+    at most 3), then the other failing checks (``kind`` "check": Dana's own
+    setup, every one), leaving out those of an addon that already has a
+    Reconnect card (Settings → Needs attention lists them). :func:`build`
+    keeps the reconnects in the queue and moves the checks to ``setup``."""
     reconnects: List[Dict[str, Any]] = []
     out: List[Dict[str, Any]] = []
     failing = [c for c in checks.for_user(user, now) if not c["ok"]]
@@ -301,7 +310,7 @@ def _check_items(user: User, now: datetime.datetime, hidden: Dict[str, Any]) -> 
             "ref": {"type": "check", "id": c["key"]},
             "blocks": c.get("blocks") or [{"type": "text", "label": c["label"], "text": c["detail"]}],
         })
-    return reconnects[:3] + out[:3]
+    return reconnects[:3] + out
 
 
 def _budget_items(user: User, now: datetime.datetime, hidden: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -388,13 +397,17 @@ def day_hours(now: datetime.datetime) -> List[int]:
 
 
 def day_slots(user: User, now: datetime.datetime, events: Optional[List[Dict[str, Any]]],
-              ctx: Optional[NowContext] = None) -> List[Dict[str, Any]]:
-    """The day strip of ``user``: hour slots, then "At home" and "On waking"."""
+              ctx: Optional[NowContext] = None,
+              today_out: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+    """The day strip of ``user``: hour slots, then "At home" and "On waking".
+    ``today_out`` (when given) receives today's items without a time: all-day
+    events, then reminders due today with no time (``DayItem(slot="today")``)."""
     hours = day_hours(now)
     first = hours[0] if hours else 24
     slots = {str(h): {"key": str(h), "label": f"{h:02d}:00", "items": []} for h in hours}
     home = {"key": "home", "label": "At home", "items": []}
     waking = {"key": "wake", "label": "On waking", "items": []}
+    today: List[Dict[str, Any]] = []
 
     def slot_for(dt: datetime.datetime) -> Optional[Dict[str, Any]]:
         if dt.date() != now.date() or dt < now or not hours:
@@ -409,11 +422,18 @@ def day_slots(user: User, now: datetime.datetime, events: Optional[List[Dict[str
                                "time": st.strftime("%H:%M"), "event_id": e.get("id")})
     by_slot = {"home": home, "wake": waking}
     for item in _hook_day_items(user, ctx or NowContext(now=now, hidden={}, events=events)):
+        if item.slot == "today":
+            today.append(item.to_json())
+            continue
         target = by_slot.get(item.slot) if item.slot else (slot_for(item.at) if item.at else None)
         if target is not None:
             target["items"].append(item.to_json())
     for s in slots.values():
         s["items"].sort(key=lambda x: x.get("time") or "")
+    if today_out is not None:
+        today_out += [{"title": e.get("title") or "(No title)", "kind": "event", "all_day": True, "event_id": e.get("id")}
+                      for e in events or [] if e.get("all_day")]
+        today_out += sorted(today, key=lambda x: str(x.get("title") or "").lower())
     return [slots[str(h)] for h in hours] + ([home] if has_home(user) else []) + ([waking] if has_wake(user) else [])
 
 
@@ -469,6 +489,22 @@ def fewer(items: List[Dict[str, Any]], kinds: set) -> List[Dict[str, Any]]:
     return out
 
 
+async def _home(user: User) -> Optional[Dict[str, Any]]:
+    """The ``home`` section (pinned home controls) from the ``now_home`` provider of an addon
+    ``user`` has (Home Assistant), None without one; it bounds its own wait."""
+    hook = registry.provider("now_home", user)
+    if hook is None:
+        return None
+    try:
+        res = hook.func(user)
+        if asyncio.iscoroutine(res):
+            res = await res
+        return res if isinstance(res, dict) else None
+    except Exception as e:
+        logger.warning(f"Now home controls of {hook.addon} failed for user {user.id}: {e}", exc_info=True)
+        return None
+
+
 async def build(user: User) -> Dict[str, Any]:
     """The Now screen for ``user``: only their items, from the addons they have connected."""
     with users.acting_as(user):
@@ -477,27 +513,35 @@ async def build(user: User) -> Dict[str, Any]:
         weather = weather_cached(user)
         hidden = await asyncio.to_thread(now_hidden.active, user)
         ctx = NowContext(now=now, hidden=hidden, events=events)
+        home = await _home(user)
 
         def compose() -> Dict[str, Any]:
-            items = [i for i in _approval_items(now, user.id) if i["id"] not in hidden]
+            today: List[Dict[str, Any]] = []
+            items = [i for i in _approval_items(now, user) if i["id"] not in hidden]
             items += _hook_cards(user, ctx)
             items += _budget_items(user, now, hidden)
-            items += _check_items(user, now, hidden)
+            checked = _check_items(user, now, hidden)
+            items += [c for c in checked if c["kind"] != "check"]
             items += _review_items(user, hidden)
-            items = fewer(items, now_hidden.fewer_kinds(user, hidden))
+            fewer_kinds = now_hidden.fewer_kinds(user, hidden)
+            items = fewer(items, fewer_kinds)
+            setup = fewer([c for c in checked if c["kind"] == "check"], fewer_kinds)
             quiet_hook = registry.provider("now_quiet", user)
             quiet, quiet_total = quiet_hook.func(user, now, hidden) if quiet_hook is not None else ([], 0)
-            now_hidden.remember(user, items + list(quiet))
+            now_hidden.remember(user, items + setup + list(quiet))
             counts_hook = registry.provider("notification_counts", user)
             counts = counts_hook.func(user) if counts_hook is not None else {"total": 0, "noise": 0, "needs_you": 0}
             return {
                 "now": now.isoformat(timespec="seconds"),
+                **({"home": home} if home is not None else {}),
                 "lede": _lede(user, now, events, weather, items),
                 "items": items,
+                "setup": setup,
                 "quiet": quiet,
                 "quiet_total": quiet_total,
                 "notifications": {"total": counts["total"], "noise": counts["noise"], "needs_you": counts["needs_you"]},
-                "day": {"slots": day_slots(user, now, events, ctx), "calendar": events is not None},
+                "day": {"slots": day_slots(user, now, events, ctx, today), "today": today,
+                        "calendar": events is not None},
             }
 
         return await asyncio.to_thread(compose)

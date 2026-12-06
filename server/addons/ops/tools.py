@@ -132,7 +132,7 @@ def _compact(data: Dict[str, Any]) -> str:
 
 
 def _describe_kubectl(user: Optional[User], a: Dict[str, Any]) -> Approval:
-    return Approval("Run kubectl on the cluster", "Cluster", "⚙️", "Run this command?",
+    return Approval("Run kubectl on the cluster", "Cluster", "⚙️", "Run this command?", yes="Run", no="Don't run",
                     body_label="Command", body=a.get("command"), facts=[("Namespace", a.get("namespace"))])
 
 
@@ -283,7 +283,8 @@ def _run(code: str, timeout: int) -> str:
 
 
 def _describe_python(user: Optional[User], a: Dict[str, Any]) -> Approval:
-    return Approval("Run Python code", "Code", "🐍", "Run this code?", body_label="Code", body=a.get("code"))
+    return Approval("Run Python code on the server", "Code", "🐍", "Run this code on the server?", yes="Run",
+                    no="Don't run", body_label="Code", body=a.get("code"))
 
 
 @addon.tool(confirm=True, acts_outside=True, describe=_describe_python)

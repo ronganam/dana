@@ -293,7 +293,8 @@ def test_convert_9_0():
                   "knowledge_links",  # knowledge m0003: nothing linked yet
                   "phone_loops",  # phone m0006: no open loops yet
                   "notification_alert_kinds", "phone_held_pushes",  # phone m0007: no alert choices, nothing held
-                  "mcp_servers"):  # mcp m0001: no MCP servers yet
+                  "mcp_servers",  # mcp m0001: no MCP servers yet
+                  "ha_pinned", "ha_entity_use"):  # homeassistant m0002: nothing pinned, no use counted yet
         expected[table] = []
     # core m0012: the thread archive starts empty (its FTS tables keep only their config and empty-index rows).
     for table in [t for t in after if t.startswith(("thread_archive", "thread_conversations"))]:
