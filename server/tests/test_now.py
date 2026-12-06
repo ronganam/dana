@@ -346,7 +346,8 @@ def build_app():
 
 
 def item(payload, item_id):
-    return next((i for i in payload["items"] if i["id"] == item_id), None)
+    """A card of the queue, or of Dana's own setup list (``setup``: the checks)."""
+    return next((i for i in payload["items"] + payload.get("setup", []) if i["id"] == item_id), None)
 
 
 def block(it, type_):
@@ -394,7 +395,10 @@ async def main():
         # --- GET /api/now -------------------------------------------------------------
         p = await get_now()
         kinds = [i["kind"] for i in p["items"]]
-        check("now: top-level shape", {"now", "lede", "items", "quiet", "notifications", "day"} <= set(p), list(p))
+        check("now: top-level shape", {"now", "lede", "items", "setup", "quiet", "notifications", "day"} <= set(p), list(p))
+        check("now: Dana's own checks are in setup, never in the queue",
+              "check" not in kinds and all(i["kind"] == "check" and i["source"] == "Dana check" for i in p["setup"]),
+              (kinds, p["setup"]))
         check("now: kinds in order of urgency",
               kinds == sorted(kinds, key=["approval", "notification", "suggestion", "reminder", "check", "review"].index),
               kinds)
@@ -405,10 +409,13 @@ async def main():
               and [(a["action"], a["args"]) for a in appr["secondary"]] == [("approve", {"call_id": ""}),
                                                                            ("deny", {"call_id": ""})], appr)
         check("approval: the title says the action, the message is in a text block (no JSON)",
-              appr["title"] == "Send a WhatsApp message to Gal"
+              appr["title"] == "Send a WhatsApp message to \u2068Gal\u2069"
+              and appr["card"]["question"] == appr["title"] + "?"
+              and [a["label"] for a in appr["secondary"]] == ["Send", "Don't send"]
               and appr["blocks"] == [{"type": "text", "label": "Message", "text": "on my way"}]
               and "{" not in json.dumps(appr["blocks"], ensure_ascii=False).replace('{"type"', ""), appr)
-        check("approval: why quotes what Robin asked", appr["why"] == "You asked: “tell Gal I'm late”", appr.get("why"))
+        check("approval: the request is apart (asked), never the subtitle",
+              appr["asked"] == "tell Gal I'm late" and "why" not in appr, appr)
         gal = item(p, f"notif:{IDS['n_gal']}")
         check("notification: no triage answers → no why line (no filler)", gal and "why" not in gal, gal.get("why"))
         check("notification: chat title is the newest message", gal and gal["title"] == "מתי אתה מגיע?", gal["title"])
@@ -668,18 +675,21 @@ async def main():
         D = approval_text.describe
         d = D("send_whatsapp_message", {"chat_id": "972501234567@c.us", "text": "בדרך, עשר דקות"})
         check("approval text: a number known in People → the person's name; message as the body",
-              d["title"] == "Send a WhatsApp message to Gal" and d["body_label"] == "Message"
+              d["title"] == "Send a WhatsApp message to \u2068Gal\u2069" and d["body_label"] == "Message"
               and d["body"] == "בדרך, עשר דקות", d)
         check("approval text: unknown number → +number",
               D("send_whatsapp_message", {"chat_id": "972509999999@c.us", "text": "hi"})["title"]
-              == "Send a WhatsApp message to +972509999999")
+              == "Send a WhatsApp message to \u2068+972509999999\u2069")
         check("approval text: delete_task names the reminder, not its id",
-              D("delete_task", {"item": IDS["t_wake"]})["title"] == "Delete the reminder “Take vitamins”")
+              D("delete_task", {"item": IDS["t_wake"]}, OWNER)["title"] == "Delete the reminder \u2018\u2068Take vitamins\u2069\u2019")
+        check("approval text: delete_task by title names the reminder the tool would delete",
+              D("delete_task", {"item": "take vitamins"}, OWNER)["question"]
+              == "Delete the reminder \u2018\u2068Take vitamins\u2069\u2019?")
         tmr = (NOW + datetime.timedelta(days=1)).strftime("%Y-%m-%d")
         d = D("add_event", {"summary": "Dinner", "start_time": f"{tmr}T19:00:00", "end_time": f"{tmr}T20:00:00",
                             "attendees": "noa@example.com"})
         check("approval text: an event with invites, time in words",
-              d["title"] == "Invite noa@example.com to “Dinner”" and ("When", "tomorrow 19:00–20:00") in d["facts"], d)
+              d["title"] == "Invite \u2068noa@example.com\u2069 to \u2018\u2068Dinner\u2069\u2019" and ("When", "tomorrow 19:00–20:00") in d["facts"], d)
         d = D("some_new_tool", {"chat_id": "x", "dry_run": True, "empty": ""})
         check("approval text: unknown tool → its name + 'label: value' facts",
               d["title"] == "Some new tool" and d["facts"] == [("Chat", "x"), ("Dry run", "True")], d)
@@ -690,8 +700,8 @@ async def main():
             conn.commit()
         appr2 = item(await get_now(), "approval:main")
         check("approval card: delete_event names the event (calendar cache); no why without a request",
-              appr2 and appr2["title"] == "Delete “Meeting with Noa” from the calendar" and appr2["blocks"] == []
-              and "why" not in appr2, appr2)
+              appr2 and appr2["title"] == "Delete the event \u2018\u2068Meeting with Noa\u2069\u2019 from the calendar"
+              and appr2["blocks"] == [] and "why" not in appr2 and "asked" not in appr2, appr2)
         with get_db_connection() as conn:
             conn.execute("UPDATE sessions SET pending_approval = ? WHERE session_id = 'main'",
                          (json.dumps({"status": "pending_approval", "tool_name": "send_whatsapp_message",
@@ -701,7 +711,8 @@ async def main():
         from core.telegram_bot import TelegramBot
         tg = TelegramBot._format_confirmation_msg(None, "send_whatsapp_message", {"chat_id": "Gal", "text": "a_b *c*"})
         check("telegram: Approve message uses the same wording, Markdown-escaped",
-              "Send a WhatsApp message to Gal" in tg and "a\\_b \\*c\\*" in tg and tg.endswith("Send this WhatsApp message?"),
+              "Send a WhatsApp message to \u2068Gal\u2069" in tg and "a\\_b \\*c\\*" in tg
+              and tg.endswith("Send a WhatsApp message to \u2068Gal\u2069?"),
               tg)
 
         # --- day strip: the rest of today, night behaviour ---------------------------------
@@ -1003,7 +1014,7 @@ async def main():
         check("checks: calendar failing → not ok", not cs["calendar"]["ok"], cs["calendar"])
         p = await get_now()
         check("checks: failing ones become Now cards", item(p, "check:calendar")
-              and not item(p, "check:wake"), [i["id"] for i in p["items"] if i["kind"] == "check"])
+              and not item(p, "check:wake"), [i["id"] for i in p["setup"]])
         check("checks: the calendar's last events are kept for the day strip",
               p["day"]["calendar"] is True)
         seen["calendar_fail"] = False

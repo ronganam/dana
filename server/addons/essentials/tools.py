@@ -15,8 +15,7 @@ from typing import Any, Dict, List, Optional
 from core import briefing, clock, live, now, sandbox, signal_history, undo, users
 from core.text import untrusted
 from core.users import User
-from core.addons import Approval, Connection, registry, sharing, store
-from core.addons.hooks import clean
+from core.addons import Approval, Connection, isolate, quoted, registry, sharing, store
 from addons.essentials.addon import addon
 
 logger = logging.getLogger(__name__)
@@ -52,6 +51,9 @@ async def whats_up(conn: Connection) -> str:
     day = [{"when": slot["label"], "items": [" ".join(str(x) for x in (i.get("time"), i.get("title")) if x)
                                              for i in slot["items"]]}
            for slot in (screen.get("day") or {}).get("slots") or [] if slot.get("items")]
+    all_day = [str(i.get("title")) for i in (screen.get("day") or {}).get("today") or [] if i.get("title")]
+    if all_day:
+        day.insert(0, {"when": "Today (no set time)", "items": all_day})
     today = briefing.get_today(user)
     out: Dict[str, Any] = {
         "now": screen.get("now"),
@@ -62,6 +64,7 @@ async def whats_up(conn: Connection) -> str:
         "briefing": {"headline": today.get("headline") or "", "points": today.get("points") or []} if today else None,
         "live": [_live_item(a) for a in live.active(user)],
         "notifications_needing_you": (screen.get("notifications") or {}).get("needs_you", 0),
+        "dana_setup": [i.get("title") for i in screen.get("setup") or [] if i.get("title")],
     }
     return json.dumps(out, ensure_ascii=False, default=str)
 
@@ -155,11 +158,13 @@ def _find_user(owner: User, name: str) -> Optional[User]:
 def _describe_share_item(user: Optional[User], a: Dict[str, Any]) -> Approval:
     what = str(a.get("item_type") or "item").replace("_", " ")
     level = str(a.get("level") or "").strip().lower()
-    item = f"“{clean(a.get('item'), 80)}”"
-    who = clean(a.get("user"), 80)
+    item = quoted(a.get("item"))
+    who = isolate(a.get("user")) or "someone"
     if level == "none":
-        return Approval(f"Stop sharing the {what} {item} with {who}", "Stop sharing", "🔒", "Stop sharing it?")
-    return Approval(f"Share the {what} {item} with {who}", "Share", "🤝", "Share it?",
+        title = f"Stop sharing the {what} {item} with {who}"
+        return Approval(title, "Stop sharing", "🔒", title + "?", yes="Stop sharing", no="Keep sharing")
+    title = f"Share the {what} {item} with {who}"
+    return Approval(title, "Share", "🤝", title + "?", yes="Share", no="Don't share",
                     facts=[("They can", {"read": "see it", "edit": "see and change it"}.get(level, level))])
 
 

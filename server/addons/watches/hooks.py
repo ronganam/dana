@@ -133,7 +133,7 @@ async def offer_act(user: User, ref: str, action: str, args: Dict[str, Any], now
     try:
         await offers.answer(user, offer, offers.ACCEPTED)
     except compiler.CompileError as e:
-        raise cards.ActError(f"Could not build the watch: {e}")
+        raise cards.ActError(e.message)
     return cards.result(f"Watching: {offer['title']}")
 
 

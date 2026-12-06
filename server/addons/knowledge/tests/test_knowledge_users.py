@@ -266,7 +266,7 @@ def test_isolation() -> None:
         own = approval_text.describe("delete_knowledge_item", {"item_id": IDS["bob_entry"]})["title"]
         other = approval_text.describe("delete_knowledge_item", {"item_id": "e1"})["title"]
     check("approval text: another user's project / entry is not named", card == "Delete a project"
-          and other == "Delete a note" and own == "Delete the note “Cucumber seeds”", f"{card} | {other} | {own}")
+          and other == "Delete a note" and own == "Delete the note \u2018\u2068Cucumber seeds\u2069\u2019", f"{card} | {other} | {own}")
     with users.acting_as(BOB):
         bob_ctx = call_context.active_projects(BOB)
     with users.acting_as(ADMIN):

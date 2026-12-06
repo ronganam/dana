@@ -11,7 +11,7 @@ from core import outbound, undoable
 from core.db import get_db_connection
 from core.text import escape_markdown
 from core.users import User
-from core.addons import Approval, Connection, sharing
+from core.addons import Approval, Connection, quoted, sharing
 from core.addons.hooks import clean
 from addons.knowledge import entries, files, keep, keeper, links, projects, sections
 from addons.knowledge.entries import ENTRY_COLUMNS
@@ -505,8 +505,8 @@ async def update_project(conn: Connection, project_id: str, title: Optional[str]
 def _describe_delete_project(user: Optional[User], a: Dict[str, Any]) -> Approval:
     project = projects.get_project(user, clean(a.get("project_id"), 200))
     name = (project.get("title") or "") if project else ""
-    return Approval(f"Delete the project “{clean(name, 80)}” and everything in it" if name else "Delete a project",
-                    "Delete project", "❌", "Delete this project?")
+    title = f"Delete the project {quoted(name)} and everything in it" if name else "Delete a project"
+    return Approval(title, "Delete project", "❌", title + "?", yes="Delete", no="Keep it")
 
 
 @addon.tool(is_write=True, confirm=True, describe=_describe_delete_project)
@@ -668,8 +668,8 @@ async def update_knowledge_item(conn: Connection, item_id: str, title: Optional[
 def _describe_delete_item(user: Optional[User], a: Dict[str, Any]) -> Approval:
     entry = entries.entry_row(user, clean(a.get("item_id"), 200))
     name = (entry.get("title") or "") if entry else ""
-    return Approval(f"Delete the note “{clean(name, 80)}”" if name else "Delete a note", "Delete note", "❌",
-                    "Delete this note?")
+    title = f"Delete the note {quoted(name)}" if name else "Delete a note"
+    return Approval(title, "Delete note", "❌", title + "?", yes="Delete", no="Keep it")
 
 
 @addon.tool(is_write=True, confirm=True, describe=_describe_delete_item)
@@ -693,8 +693,8 @@ async def delete_knowledge_item(conn: Connection, item_id: str) -> str:
 def _describe_update_file(user: Optional[User], a: Dict[str, Any]) -> Approval:
     found = _find_file(user, clean(a.get("item_id"), 200), clean(a.get("file"), 200)) if user else None
     name = found["name"] if found else ""
-    return Approval(f"Remove the file “{clean(name, 80)}”" if name else "Remove a file", "Remove file", "❌",
-                    "Remove this file?")
+    title = f"Remove the file {quoted(name)}" if name else "Remove a file"
+    return Approval(title, "Remove file", "❌", title + "?", yes="Remove", no="Keep it")
 
 
 @addon.tool(is_write=True, confirm=lambda a: bool(a.get("remove")), describe=_describe_update_file)
@@ -824,9 +824,9 @@ async def update_section(conn: Connection, section_id: str, title: Optional[str]
 def _describe_delete_section(user: Optional[User], a: Dict[str, Any]) -> Approval:
     section = sections.section_row(user, clean(a.get("section_id"), 200))
     name = (section.get("title") or "") if section else ""
-    what = f"the section “{clean(name, 80)}”" if name else "a section"
-    return Approval(f"Delete {what}" + (" and the entries in it" if a.get("with_entries") else ""),
-                    "Delete section", "❌", "Delete this section?")
+    what = f"the section {quoted(name)}" if name else "a section"
+    title = f"Delete {what}" + (" and the entries in it" if a.get("with_entries") else "")
+    return Approval(title, "Delete section", "❌", title + "?", yes="Delete", no="Keep it")
 
 
 @addon.tool(is_write=True, confirm=True, describe=_describe_delete_section)

@@ -12,7 +12,12 @@ so a client can attach at any time, replay what it missed and keep following:
     text_delta         {iteration, delta}             reply text, streamed
     tool_call          {id, name, iteration}          model decided to call a tool
     tool_start         {id, name, args, iteration}    tool is executing
-    tool_end           {id, name, ok, result, duration_ms, undos}
+    tool_end           {id, name, ok, error?, result, duration_ms, undos}
+                       ok: false when the tool raised or its result reports a
+                       failure (starts with "Error"), a denied approval included;
+                       then error: one short sentence for the step line
+                       ("WhatsApp didn't answer.", "You said no.";
+                       core/tool_failure.py), result keeps the raw text.
                        undos: [{id, label}] — what this call changed and can be
                        reversed with POST /api/undo/{id} (empty list if none).
                        After an approval it also has approved: bool.
@@ -22,7 +27,8 @@ so a client can attach at any time, replay what it missed and keep following:
                                                       without the model (core/shortcuts.py)
     error              {message}
     approval_required  {id, name, args, card, reason?} card: the call in words (core/approval_text.py
-                                                      ``describe``: title, question, body, facts…;
+                                                      ``describe``: title, question, body, facts,
+                                                      yes / no button words…;
                                                       also on GET /api/sessions/{id}'s
                                                       pending_approval)
                                                       reason: "device_screen" when the call asks

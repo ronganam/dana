@@ -40,7 +40,9 @@
           "on my way"
         ]
       ],
-      "question": "Go ahead?"
+      "question": "Go ahead?",
+      "yes": "Approve",
+      "no": "Deny"
     },
     "actions": [
       "approve",
