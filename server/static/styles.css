@@ -388,7 +388,7 @@ body.chat-pane-on .rail-ask { background: var(--surface-high); color: var(--ink-
 /* More's rows (the flyout, the sheet and the More screen) */
 .nav-more-list { display: flex; flex-direction: column; gap: 24px; }
 .nav-row .nav-label { flex: 1; min-width: 0; font-size: var(--fs-row); font-weight: 500; color: var(--ink); text-align: start; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.nav-row .nav-badge { position: static; box-shadow: none; flex-shrink: 0; }
+.nav-row .nav-badge, .dn-item .nav-badge { position: static; box-shadow: none; flex-shrink: 0; }
 .nav-row .nav-badge.dot { width: 8px; height: 8px; }
 .nav-row .nav-row-chev { width: 18px; height: 18px; color: var(--mute); flex-shrink: 0; }
 [dir="rtl"] .nav-row .nav-row-chev { transform: scaleX(-1); }
@@ -1444,30 +1444,30 @@ button.now-day-item:focus-visible { box-shadow: var(--focus-ring); }
   max-width: 85%;
   padding: 12px 16px;
   position: relative;
-  font-size: 14.5px;
+  font-size: 15px;
   line-height: 1.55;
   word-break: break-word;
   transition: var(--t-state);
 }
 
 .chat-bubble.user {
-  background: var(--ink);
-  color: var(--on-primary);
-  border-radius: 18px 18px 4px 18px;
+  background: var(--accent-container);
+  color: var(--on-accent-container);
+  border-radius: 20px 20px 6px 20px;
 }
 .chat-bubble.user a {
-  color: var(--accent-on-ink);
+  color: var(--on-accent-container);
   text-decoration: underline;
 }
 
 .chat-bubble.assistant {
-  background: var(--canvas-soft);
+  background: var(--surface);
   color: var(--ink);
-  border: 1px solid var(--hairline);
-  border-radius: 18px 18px 18px 4px;
+  border: 0;
+  border-radius: 20px 20px 20px 6px;
 }
 .chat-bubble.assistant a {
-  color: var(--sky-text);
+  color: var(--accent);
   text-decoration: underline;
 }
 
@@ -1674,28 +1674,31 @@ button.now-day-item:focus-visible { box-shadow: var(--focus-ring); }
 /* Tool Approval Box */
 .tool-approval-box {
   margin-top: 4px;
-  padding: 12px;
-  background: var(--accent-tint);
-  border: 1px solid rgb(var(--warm-rgb) / 0.35);
-  border-radius: var(--radius-md);
+  padding: 16px;
+  background: var(--warm-surface);
+  border: 0;
+  border-radius: var(--r-24);
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 .tool-approval-title {
-  color: var(--accent-text);
+  color: var(--ink);
   font-weight: 600;
-  font-size: 12.5px;
+  font-size: 16px;
 }
 .tool-approval-msg {
-  font-size: 12px;
-  color: var(--body);
+  font-size: 14px;
+  color: var(--ink-soft);
 }
 .tool-approval-buttons {
   display: flex;
   gap: 8px;
   margin-top: 4px;
 }
+
+/* The session id is debug detail (Debug shows it): not in the conversation's header. */
+#chat-session-badge { display: none; }
 
 /* Selection Prompt Card */
 .selection-card {
@@ -1771,12 +1774,13 @@ button.now-day-item:focus-visible { box-shadow: var(--focus-ring); }
   display: flex;
   align-items: center;
   gap: 8px;
-  background: var(--canvas-soft);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-sheet);
-  padding: 4px 6px 4px 12px;
+  background: var(--surface-high);
+  border: 1px solid transparent;
+  border-radius: var(--r-28);
+  min-height: 56px;
+  padding: 4px 6px 4px 20px;
   position: relative;
-  transition: border-color 0.2s ease;
+  transition: border-color var(--dur-fast) var(--ease-standard);
 }
 .chat-input-wrapper.listening {
   border-color: var(--listening-green);
@@ -1790,7 +1794,7 @@ button.now-day-item:focus-visible { box-shadow: var(--focus-ring); }
   flex: 1;
   background: transparent;
   border: none;
-  font-size: 14px;
+  font-size: 15px;
   color: var(--ink);
   padding: 8px 0;
 }

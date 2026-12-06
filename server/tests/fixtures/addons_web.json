@@ -479,7 +479,7 @@
      ],
      "options": false,
      "pages": [
-      "Tasks"
+      "Reminders"
      ],
      "requires": null,
      "server_settings": [],
@@ -503,7 +503,7 @@
        "id": "tasks",
        "nav": {
         "icon": "check-square",
-        "label": "Tasks",
+        "label": "Reminders",
         "order": 5,
         "primary": true
        },
@@ -945,21 +945,21 @@
      "version": "",
      "web": [
       {
-       "id": "board",
+       "id": "inbox",
        "nav": {
         "icon": "inbox",
         "label": "Inbox",
         "order": 30,
         "primary": true
        },
-       "panel": "/addons/phone/web/board.js",
-       "style": "/addons/phone/web/board.css"
-      },
-      {
-       "id": "inbox",
-       "nav": null,
        "panel": "/addons/phone/web/inbox.js",
        "style": "/addons/phone/web/inbox.css"
+      },
+      {
+       "id": "board",
+       "nav": null,
+       "panel": "/addons/phone/web/board.js",
+       "style": "/addons/phone/web/board.css"
       },
       {
        "id": "loops",
@@ -1945,7 +1945,7 @@
      ],
      "options": false,
      "pages": [
-      "Watches"
+      "Watching"
      ],
      "requires": null,
      "server_settings": [],
@@ -1970,9 +1970,9 @@
        "id": "watches",
        "nav": {
         "icon": "radar",
-        "label": "Watches",
-        "order": 45,
-        "primary": false
+        "label": "Watching",
+        "order": 25,
+        "primary": true
        },
        "panel": "/addons/watches/web/watches.js",
        "style": "/addons/watches/web/watches.css"
@@ -2126,7 +2126,7 @@
      ],
      "options": false,
      "pages": [
-      "Tasks"
+      "Reminders"
      ],
      "requires": null,
      "server_settings": [],
@@ -2951,7 +2951,7 @@
         "icon": "calendar",
         "label": "Calendar",
         "order": 70,
-        "primary": true
+        "primary": false
        },
        "panel": "/addons/calendar/web/calendar.js",
        "style": null
@@ -3460,7 +3460,7 @@
      ],
      "options": false,
      "pages": [
-      "Watches"
+      "Watching"
      ],
      "requires": null,
      "server_settings": [],
@@ -3620,7 +3620,7 @@
      ],
      "options": false,
      "pages": [
-      "Tasks"
+      "Reminders"
      ],
      "requires": null,
      "server_settings": [],
@@ -3644,7 +3644,7 @@
        "id": "tasks",
        "nav": {
         "icon": "check-square",
-        "label": "Tasks",
+        "label": "Reminders",
         "order": 5,
         "primary": true
        },
@@ -4967,7 +4967,7 @@
      ],
      "options": false,
      "pages": [
-      "Watches"
+      "Watching"
      ],
      "requires": null,
      "server_settings": [],
@@ -5127,7 +5127,7 @@
      ],
      "options": false,
      "pages": [
-      "Tasks"
+      "Reminders"
      ],
      "requires": null,
      "server_settings": [],
@@ -5902,7 +5902,7 @@
         "icon": "calendar",
         "label": "Calendar",
         "order": 70,
-        "primary": true
+        "primary": false
        },
        "panel": "/addons/calendar/web/calendar.js",
        "style": null
@@ -6411,7 +6411,7 @@
      ],
      "options": false,
      "pages": [
-      "Watches"
+      "Watching"
      ],
      "requires": null,
      "server_settings": [],
@@ -6575,7 +6575,7 @@
      ],
      "options": false,
      "pages": [
-      "Tasks"
+      "Reminders"
      ],
      "requires": null,
      "server_settings": [],
@@ -7350,7 +7350,7 @@
         "icon": "calendar",
         "label": "Calendar",
         "order": 70,
-        "primary": true
+        "primary": false
        },
        "panel": "/addons/calendar/web/calendar.js",
        "style": null
@@ -7859,7 +7859,7 @@
      ],
      "options": false,
      "pages": [
-      "Watches"
+      "Watching"
      ],
      "requires": null,
      "server_settings": [],
@@ -8023,7 +8023,7 @@
      ],
      "options": false,
      "pages": [
-      "Tasks"
+      "Reminders"
      ],
      "requires": null,
      "server_settings": [],
@@ -9295,7 +9295,7 @@
      ],
      "options": false,
      "pages": [
-      "Watches"
+      "Watching"
      ],
      "requires": null,
      "server_settings": [],

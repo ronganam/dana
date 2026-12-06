@@ -95,7 +95,7 @@ No linter/formatter/typecheck — only `pyrightconfig.json` (points to `.venv`).
 | Doc | Read before touching |
 |---|---|
 | `docs/development.md` | How to work fast: the test loop, the local environment, splitting work across parallel agents and the brief they get, shipping small |
-| `docs/web-design.md` | The web UI's look: tokens (Ink / Paper themes, the named hues and their tints), type (self-hosted Inter / DM Mono / Instrument Serif, the header pattern), rows with one visible action and the shared `Dana.menu`, where colour goes, the navigation, the Now screen, the motion tokens and patterns (`Dana.motion`), the dashboard as a low-power target |
+| `docs/web-design.md` | The web UI's look, after `../docs/design.md`: tokens (dark / light roles, the named hues, the older names as aliases), type (self-hosted Roboto Flex / Noto Sans Hebrew), the components and their classes (place / page header, sections, joined rows, buttons, chips, inputs, dialogs, snackbars, approval card), mixed direction (`Dana.text`, `Dana.bdi`), the navigation (Now, primary places, More, the Settings hub, the chat pane), the Now screen, motion (springs, `Dana.motion`), the dashboard as a low-power target |
 | `docs/watches.md` | Watches: the spec, the engine (events tap, time pass), actions, compiler, API, pipeline; events an addon can be watched on are declared in its `event_types.py` (`EventType`, `Addon(events=)`), core's in `core.events.CORE_EVENTS` |
 | `docs/notifications.md` | Notification ingest/triage/suggestions/summaries/escalation, web Inbox, phone push (`addons/phone/push.py`) |
 | `docs/calls.md` | Call upload/transcription/analysis, suggestions, task links, context chats |

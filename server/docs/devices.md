@@ -164,7 +164,7 @@ POST /api/pair {"code": "k7qm-4xpz", "kind": "tablet", "name": "Lenovo Tab"}
 
 ## The Devices page
 
-A core screen (`devices`, in the navigation's core group and a Settings tile; `/#devices`): the user's devices
+A core screen (`devices`, Settings → Devices; `/#devices`): the user's devices
 with the kind's icon, name, room / role, when last seen ("This device" for the one in use), rename (and room
 and role for a tablet or TV) and remove with a confirmation (removing the device in use signs it out). "Pair
 a device" asks the kind (and for a tablet or TV, who it is for and the room), then shows the QR code (the
