@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Chat
@@ -64,8 +63,9 @@ fun AskDanaButton(onClick: () -> Unit, modifier: Modifier = Modifier, label: Str
 
 /**
  * The conversation with Dana, from a place whose ask bar is not docked
- * (Now): a plain 48dp icon button beside Ask Dana that opens the thread
- * without listening.
+ * (Now): beside Ask Dana, the same tonal 48dp rounded square (the pair
+ * reads as one group), it opens the thread without listening. The mic keeps
+ * the accent; the conversation glyph is in the indicator's own ink.
  */
 @Composable
 fun ConversationButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
@@ -73,11 +73,12 @@ fun ConversationButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     Box(
         modifier
             .size(48.dp)
-            .clip(CircleShape)
+            .clip(RoundedCornerShape(16.dp))
+            .background(c.indicator)
             .clickable(role = Role.Button, onClickLabel = "Open the conversation", onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(Icons.AutoMirrored.Outlined.Chat, contentDescription = "Conversation", tint = c.inkSoft, modifier = Modifier.size(24.dp))
+        Icon(Icons.AutoMirrored.Outlined.Chat, contentDescription = "Conversation", tint = c.onIndicator, modifier = Modifier.size(24.dp))
     }
 }
 
