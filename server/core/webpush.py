@@ -333,14 +333,15 @@ def render(kind: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """What the service worker shows for a message of ``kind`` (None: not for browsers)."""
     d = data or {}
     if kind == "notify":
-        title, body, tag, url = d.get("title") or "Dana", d.get("text") or "", d.get("tag") or "", "/"
+        title, body, tag = d.get("title") or "Dana", d.get("text") or "", d.get("tag") or ""
+        url = "/#briefing/evening" if tag == "briefing-evening" else "/"   # the evening edition (core/briefing.py)
     elif kind == "reminder":
         title, body, tag, url = "Reminder", d.get("task_title") or "", f"reminder-{d.get('task_id') or ''}", "/"
     elif kind == "briefing":
         title, body, tag, url = d.get("headline") or "Your briefing", "\n".join((d.get("points") or [])[:3]), \
-            "briefing", "/"
+            "briefing", "/#briefing"
     elif kind == "weekly_review":
-        title, body, tag, url = "Weekly review", d.get("headline") or "", "weekly-review", "/review"
+        title, body, tag, url = "Weekly review", d.get("headline") or "", "weekly-review", "/#review"
     elif kind == "context_card":
         title = d.get("event_title") or "Coming up"
         body = f"Starts in {d['minutes']} min" if d.get("minutes") is not None else ""

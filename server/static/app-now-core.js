@@ -437,6 +437,25 @@
     return { package: pkg, src: ok ? `/api/phone/app-icons/${pkg}.png` : "", letter: (Array.from(name)[0] || "?").toUpperCase() };
   }
 
+  /** The briefing row under the header (the payload's `briefing`, docs/now.md): {edition, made, title, sub,
+   *  action}, or null without one. Not made yet: the row offers to make it (the full-screen briefing opens on
+   *  "Make today's briefing"). */
+  function briefingRow(payload) {
+    const b = payload && payload.briefing;
+    if (!b || typeof b !== "object") return null;
+    const evening = b.edition === "evening";
+    const head = typeof b.headline === "string" ? b.headline.trim() : "";
+    return { edition: evening ? "evening" : "morning", made: Boolean(head),
+             title: evening ? "Tomorrow's briefing" : "Your morning briefing",
+             sub: head || "Not made yet: Dana writes it in a few seconds", action: head ? "Open" : "Make it" };
+  }
+
+  /** The header's lede, unless it only repeats the briefing row's headline (the row shows it). */
+  function ledeBesides(lede, row) {
+    const plain = (s) => String(s || "").trim().replace(/[.\s]+$/, "");
+    return row && row.made && plain(lede) === plain(row.sub) ? "" : String(lede || "");
+  }
+
   /** A text has right-to-left letters (Hebrew, Arabic). */
   const isRtl = (s) => /[֐-׿؀-ۿיִ-﷿ﹰ-﻿]/.test(String(s || ""));
 
@@ -444,6 +463,6 @@
     KIND_HUES, hueOf, dayHue, parts, dateLine, minutesNow, clock, ledeLine, dayRef, dayCells, greeting, header, calmLine,
     approvalOf, nextRows, tileState, homeView, toggled, toggleReceipt, pinChoices, DOMAIN_ICONS,
     chosen, isChecked, primaryLabel, chosenMessage, actBody, clientTarget, canDo,
-    removeItem, restoreItem, reconcile, notificationsLine, updatedAgo, step, isRtl, appIcon,
+    removeItem, restoreItem, reconcile, notificationsLine, updatedAgo, step, isRtl, appIcon, briefingRow, ledeBesides,
   };
 })();

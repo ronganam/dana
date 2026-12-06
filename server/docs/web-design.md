@@ -198,6 +198,38 @@ its fields and blocks, so an addon's own cards (any `kind`) need nothing here. T
 The pure part is `DanaNow` in `static/app-now-core.js` (`tests/test_web_now.mjs`); the Going on rows' is `DanaLive`
 (`tests/test_web_live.mjs`).
 
+## Moments (`static/moments.js`, `static/moments-core.js`, `static/moments.css`)
+
+The morning briefing (`static/briefing.js`) and the weekly review (`static/review.js`) are **moments**, not
+places: core screens (`briefing`, `review`) drawn full screen over everything, the rail, the bottom bar and the
+conversation pane included (`.screen-panel.moment`, fixed, under menus, snackbars and dialogs). A quiet bar holds
+the moment's name, a "⋯" and the ✕; ✕ or Esc goes back to the screen before (`danaBack`, never to another moment).
+Each has its own hash while open — `#briefing`, `#briefing/evening`, `#review` — which is what the pushes open
+(`core/webpush.py`; a click while Dana is open is routed by `notifications.js`) and what a link or a `hashchange`
+opens. One filled action each.
+
+- **Morning briefing** (`GET /api/briefing/today`, both editions; opens on the evening's once it is made): wide
+  (≥ 1000 px) two columns. Left, sticky: the date, the greeting in display type (44–64 px), the weather as one line
+  with high / low (rain from 20%), Dana's headline as the lead sentence and the points as a short list (paragraphs:
+  they take their own side), the filled "Ask Dana about today" (closes the moment and asks in the conversation), when
+  it was made. Right, the day: the timeline (events and today's timed reminders; past faint, the next in the
+  accent), Needs you (the Inbox's count with Open Inbox, open loops, tasks due / overdue / high priority, dates from
+  calls, watches waiting; each with one tonal button into its page), Suggestions (the live pending ones, Add + "⋯"
+  Dismiss, each with Undo), People (birthdays, who to reach out to, initials on their hue), then Money and any
+  add-on's section drawn from its plain lines (`section_points`). Narrower: one column in the same order. Evening
+  edition: titled for tomorrow. None yet: "Make today's briefing" (`?generate=1`). "⋯": the other edition, Make it
+  again. Now draws a row for it under its header from the payload's `briefing` (`docs/now.md`).
+- **Weekly review** (`docs/people.md`, "Weekly review"): the week in one sentence with counts as words, Dana's take,
+  the filled "Apply N changes"; a proposal is one row (a checkbox, title and why on one line each, the change as one
+  tonal control opening a menu of its actions; dated ones open the date picker, a group move the groups). Wide: the
+  week, Apply and the sections list with progress on the left, the chosen section on the right ("Next: …").
+  Narrower: the sections stack, Apply in a bar at the bottom. Then the finished page (what changed, in the past
+  tense; what couldn't) or "Make one now".
+
+Rows in a moment keep the interface's left edge whatever their language (design.md §4). The pure part (routes, the
+briefing's view, the review's sentence, labels, picks, progress and receipts) is `DanaMoments`
+(`tests/test_web_moments.mjs`).
+
 ## Chat (`static/app-chat.js`, `static/app-stream.js`, `static/app-thread.js`, `static/app-voice.js`)
 
 The shared conversation, as its own screen (`#chat`) and, from 1200 px, as the pane beside every place.
