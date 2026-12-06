@@ -120,12 +120,11 @@ object MorningWords {
     /** An add-on's section key as a heading: "school_run" → "School run". */
     fun sectionTitle(key: String): String = key.replace('_', ' ').trim().replaceFirstChar { it.uppercase() }
 
-    /** The Inbox row's line: "2 need you · 6 waiting". */
-    fun inboxLine(b: MorningBriefing): String =
-        listOfNotNull(
-            if (b.inboxNeedsYou == 1) "1 needs you" else "${b.inboxNeedsYou} need you",
-            b.inboxActive.takeIf { it > b.inboxNeedsYou }?.let { "$it waiting" }
-        ).joinToString(" · ")
+    /** The Inbox row's supporting line: what else waits there besides what needs you. */
+    fun inboxLine(b: MorningBriefing): String {
+        val more = b.inboxActive - b.inboxNeedsYou
+        return if (more > 0) "And $more more waiting in your Inbox" else "In your Inbox"
+    }
 
     fun count(n: Int, one: String, many: String = one + "s") = if (n == 1) "1 $one" else "$n $many"
 }
