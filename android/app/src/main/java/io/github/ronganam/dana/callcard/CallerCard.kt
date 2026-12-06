@@ -216,6 +216,8 @@ object CallerCardOverlay {
         /** The tonal card (surfaceContainerHigh), opaque: it sits over the dialer. */
         val surface = (if (dark) DarkSurfaceHigh else LightSurfaceHigh).toArgb()
         val accent = (if (dark) AccentDark else AccentLight).toArgb()
+        /** The open items' group inside the card (surface highest, one step up). */
+        val group = (if (dark) io.github.ronganam.dana.ui.theme.DarkSurfaceHighest else io.github.ronganam.dana.ui.theme.LightSurfaceHighest).toArgb()
         /** Open loops: a ring in the warm hue (something waits on someone). */
         val open = (if (dark) WarmDark else WarmLight).toArgb()
         private val hues = DanaHues(dark)
@@ -355,11 +357,13 @@ object CallerCardOverlay {
         header.addView(avatar, LinearLayout.LayoutParams(dp(context, 40f), dp(context, 40f)))
         val titles = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(context, 12f), 0, dp(context, 8f), 0) }
         // Chrome in English; the relation (often Hebrew) isolated so the dot stays put.
-        val kicker = (if (incoming) "Calling" else "Calling out") + (card.relation.takeIf { it.isNotBlank() }?.let { " · ${io.github.ronganam.dana.ui.components.isolate(it)}" } ?: "")
-        relation = card.relation
-        titles.addView(text(context, kicker, 13f, c.inkSoft, lines = 1).also { kickerView = it })
-        titles.addView(text(context, card.name, 18f, c.ink, bold = true, lines = 1))
-        titles.addView(text(context, card.headline, 13f, c.inkSoft, lines = 1))
+        // "Calling" in mute, the name (its own direction), then who they are in one line from Dana's memory.
+        val kicker = if (incoming) "Calling" else "Calling out"
+        relation = ""
+        titles.addView(text(context, kicker, 13f, c.mute, lines = 1).also { kickerView = it })
+        titles.addView(text(context, card.name, 20f, c.ink, lines = 1).apply { typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) })
+        val who = listOf(card.relation, card.headline).filter { it.isNotBlank() }.joinToString(" · ") { io.github.ronganam.dana.ui.components.isolate(it) }
+        if (who.isNotBlank()) titles.addView(text(context, who, 14f, c.inkSoft, lines = 1))
         header.addView(titles, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         // A 48dp target, labelled for TalkBack.
         val close = android.widget.ImageView(context).apply {
@@ -372,20 +376,47 @@ object CallerCardOverlay {
         header.addView(close, LinearLayout.LayoutParams(dp(context, 48f), dp(context, 48f)))
         panel.addView(header)
 
-        val body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(context, 10f), 0, 0) }
-        val lines = buildList<Pair<CharSequence, Int>> {
-            card.points.forEach { add(marked(context, it, c.inkSoft, ring = false) to c.ink) }
-            card.open.forEach { add(marked(context, it, c.open, ring = true) to c.ink) }
-            if (card.points.isEmpty() && card.lastCallSummary != null) {
-                add("Last call${card.lastCallAgo?.let { " ($it)" } ?: ""}: ${io.github.ronganam.dana.ui.components.isolate(card.lastCallSummary.orEmpty())}" to c.inkSoft)
+        // Plain text first (what Dana knows, last time you spoke), then what's open between you as rows.
+        val body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(context, 12f), 0, 0) }
+        val plain = buildList<CharSequence> {
+            addAll(card.points.take(2))
+            card.lastCallSummary?.takeIf { card.points.isEmpty() }?.let { summary ->
+                add("Last time you spoke${card.lastCallAgo?.let { " ($it)" } ?: ""}: ${io.github.ronganam.dana.ui.components.isolate(summary)}")
             }
-            card.birthday?.let { add("Birthday: $it" to c.ink) }
+            card.birthday?.let { add("Birthday $it") }
         }
-        lines.take(5).forEach { (s, col) -> body.addView(text(context, s, 14f, col, lines = 2, perLine = true).apply { setPadding(0, dp(context, 2f), 0, dp(context, 2f)) }) }
+        plain.forEach { s -> body.addView(text(context, s, 15f, c.ink, lines = 2, perLine = true).apply { setPadding(0, dp(context, 2f), 0, dp(context, 4f)) }) }
+        if (card.open.isNotEmpty()) {
+            // One tonal group of joined rows (spec §3): a warm ring (something waits) and the item in its own direction.
+            val group = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(context, 8f), 0, 0)
+            }
+            val shown = card.open.take(3)
+            shown.forEachIndexed { i, item ->
+                val row = text(context, marked(context, item, c.open, ring = true), 15f, c.ink, lines = 1, perLine = true).apply {
+                    minHeight = dp(context, 48f)
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(context, 14f), dp(context, 8f), dp(context, 14f), dp(context, 8f))
+                    val big = dp(context, 16f).toFloat()
+                    val small = dp(context, 6f).toFloat()
+                    val top = if (i == 0) big else small
+                    val bottom = if (i == shown.lastIndex) big else small
+                    background = GradientDrawable().apply {
+                        cornerRadii = floatArrayOf(top, top, top, top, bottom, bottom, bottom, bottom)
+                        setColor(c.group)
+                    }
+                }
+                group.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    if (i > 0) topMargin = dp(context, 2f)
+                })
+            }
+            body.addView(group)
+        }
         if (card.pendingSuggestions > 0) {
-            body.addView(text(context, if (card.pendingSuggestions == 1) "1 suggestion from your calls is waiting" else "${card.pendingSuggestions} suggestions from your calls are waiting", 12f, c.mute, lines = 1, perLine = true))
+            body.addView(text(context, if (card.pendingSuggestions == 1) "1 suggestion from your calls is waiting" else "${card.pendingSuggestions} suggestions from your calls are waiting", 13f, c.mute, lines = 1, perLine = true).apply { setPadding(0, dp(context, 8f), 0, 0) })
         }
-        if (lines.isNotEmpty() || card.pendingSuggestions > 0) panel.addView(body)
+        if (plain.isNotEmpty() || card.open.isNotEmpty() || card.pendingSuggestions > 0) panel.addView(body)
         details = body
 
         // Tap opens the person in Dana; drag moves the card.
