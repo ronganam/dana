@@ -1,5 +1,6 @@
-/* The shopping addon's dashboard widget (web/widget.js). */
-.sw-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+/* The shopping addon's dashboard widget (web/widget.js): the count to buy as the big value, the items as rows. */
+.sw-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 8px; }
 .sw-list { columns: 1; }
-.dw-large .sw-list { display: block; columns: 2; column-gap: 18px; }
-.dw-large .sw-list .dw-item { break-inside: avoid; }
+.dw-large .sw-list, .dw-wide .sw-list { display: block; columns: 2; column-gap: 32px; }
+.dw-large .sw-list .dw-item, .dw-wide .sw-list .dw-item { break-inside: avoid; }
+.dw-small .sw-head .dw-big { font-size: 44px; }

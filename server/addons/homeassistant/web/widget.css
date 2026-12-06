@@ -1,22 +1,42 @@
-/* The Home Assistant addon's dashboard widgets (web/widget.js): Climate (the selected mode in ember), Lights,
- * entities, Batteries (sage / amber / rose by level). */
-.hw-climate { display: flex; flex-direction: column; gap: 6px; height: 100%; }
-.hw-temps { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.hw-target { display: flex; align-items: center; gap: 6px; }
-.hw-set { font-size: 20px; font-weight: 600; min-width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
-.hw-modes, .hw-fans { display: flex; flex-wrap: wrap; gap: 4px; }
+/* The Home Assistant addon's dashboard widgets (web/widget.js): Climate (the chosen mode on the accent container),
+ * Lights and entities as tiles with their domain's hue as a 3 px start bar (as on the TV: lights amber, switches
+ * and fans teal, covers sage, locks rose, media plum, the rest sky; full when on, half when off, the hue's tint
+ * filling a tile that is on), Batteries (sage / amber / rose by level). Plain values: older WebViews. */
+.hw-climate { display: flex; flex-direction: column; gap: 12px; height: 100%; }
+.hw-temps { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.hw-cur { font-size: 64px; }
+.hw-target { display: flex; align-items: center; gap: 8px; }
+.hw-target .dw-pill { font-size: 28px; font-weight: 500; padding: 0; }
+.hw-set { font-size: 28px; font-weight: 600; min-width: 72px; text-align: center; font-variant-numeric: tabular-nums; }
+.hw-modes, .hw-fans { display: flex; flex-wrap: wrap; gap: 8px; }
 .hw-missing .hw-temps, .hw-missing .hw-modes, .hw-missing .hw-fans { display: none; }
-.hw-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; margin-top: 6px; overflow: hidden; }
+
+.hw-count { margin-bottom: 12px; }
+.hw-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 8px; overflow: hidden; align-content: start; }
 .hw-tile {
-    display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 8px;
-    border-radius: var(--radius-md); background: var(--canvas-raised); color: var(--body); text-align: left;
-    font-size: 12.5px; min-width: 0; transition: transform var(--dur-fast) var(--ease-standard);
+    position: relative; display: flex; align-items: center; gap: 14px; min-height: 80px; min-width: 0; padding: 12px 16px 12px 20px;
+    border-radius: 16px; background: var(--surface-high); color: var(--ink-soft); text-align: left; overflow: hidden;
+    transition: transform var(--dur-fast) var(--ease-standard);
 }
-.hw-tile span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-.hw-tile svg { width: 16px; height: 16px; }
-.hw-tile small { color: var(--mute); font-size: 11px; }
-.hw-tile.hw-on { background: var(--amber-tint); color: var(--ink); }
-.hw-tile.hw-on svg { color: var(--amber); }
-.hw-batt + .hw-batt { margin-top: 8px; }
-.hw-batt-top { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; margin-bottom: 4px; }
-.hw-batt-top span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hw-tile::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--hw-hue, var(--sky)); opacity: 0.5; }
+.hw-tile.hw-on::before { opacity: 1; }
+.hw-tile svg { width: 26px; height: 26px; flex-shrink: 0; color: var(--mute); }
+.hw-tile.hw-on svg { color: var(--hw-hue, var(--sky)); }
+.hw-tile.hw-on { background: var(--hw-tint, var(--sky-tint)); color: var(--ink); }
+.hw-tile-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.hw-tile-name { font-size: 18px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hw-tile-state { font-size: 16px; color: var(--ink-soft); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hw-tile:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+html[data-tv] .hw-tile:focus { outline: 3px solid var(--accent); transform: scale(1.05); }
+.hw-amber { --hw-hue: var(--amber); --hw-tint: rgba(232, 198, 106, 0.16); }
+.hw-teal { --hw-hue: var(--teal); --hw-tint: rgba(108, 207, 198, 0.16); }
+.hw-sage { --hw-hue: var(--sage); --hw-tint: rgba(127, 211, 162, 0.16); }
+.hw-rose { --hw-hue: var(--rose); --hw-tint: rgba(245, 142, 176, 0.16); }
+.hw-plum { --hw-hue: var(--plum); --hw-tint: rgba(224, 156, 235, 0.16); }
+.hw-sky { --hw-hue: var(--sky); --hw-tint: rgba(141, 182, 255, 0.16); }
+.dw-small .hw-grid { grid-template-columns: 1fr; }
+
+.hw-batt + .hw-batt { margin-top: 14px; }
+.hw-batt-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 18px; margin-bottom: 6px; }
+.hw-batt-top span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-soft); }
+.hw-batt-top b { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }

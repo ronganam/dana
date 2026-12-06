@@ -127,7 +127,7 @@ check("detail: what it adds (the manifest's features)", haDetail.includes("What 
 check("detail: a page it adds is named", C.renderAdds(member.calendar).includes("<strong>Calendar</strong> page"));
 const ilNeeds = C.renderNeeds({ ...fresh.money, name: "money_example", needs: [{ kind: "addon", what: "money", why: "Its accounts", optional: false }] },
                               F.list_new_user.body.addons);
-check("needs: another addon it needs, by its title, required", /Addon<\/span>[\s\S]*<strong dir="auto">Money<\/strong>/.test(ilNeeds)
+check("needs: another addon it needs, by its title, required", /<strong dir="auto">Money<\/strong>[\s\S]*itg-need-kind">Addon</.test(ilNeeds)
       && !/<strong dir="auto">Money<\/strong> <em>optional/.test(ilNeeds));
 const gNeeds = plain(C.needLines(admin.gmail, F.list_admin.body.addons));
 check("needs: required first; an env value as code; optional ones marked; every one with its why",
@@ -136,7 +136,7 @@ check("needs: required first; an env value as code; optional ones marked; every 
       && gNeeds.some((n) => n.kind === "account" && n.what === "A Google account"), JSON.stringify(gNeeds));
 const haNeeds = C.renderNeeds(admin.homeassistant, F.list_admin.body.addons);
 check("detail: Needs and May touch, from the payload",
-      haDetail.includes("<h4>Needs</h4>") && haDetail.includes("<h4>May touch</h4>")
+      haDetail.includes(">Needs</h4>") && haDetail.includes(">May touch</h4>")
       && haNeeds.includes("Connects to your Home Assistant server") && haNeeds.includes("Acts for you outside Dana")
       && haNeeds.includes("Keeps passwords, tokens or sign-ins")
       && C.renderNeeds(admin.tasks, F.list_admin.body.addons).includes("<em>optional</em>"));
@@ -151,7 +151,7 @@ check("detail: once on, its settings with suggestions, Test again and Disconnect
 check("detail: Try asking Dana, with the manifest's examples", haDetail.includes("Try asking Dana")
       && admin.homeassistant.examples.every((e) => haDetail.includes(`data-ask="${C.esc(e)}"`)));
 check("detail: no examples before it's on", !C.renderDetail(fresh.homeassistant, {}).includes("Try asking Dana"));
-check("detail: a back link to the list", haDetail.includes("data-close"));
+check("detail: one back arrow (the page header's), none inside the view", !haDetail.includes("data-close") && !haDetail.includes("arrow-left"));
 const opts = F.options_member.body.settings;
 const haBob = C.renderDetail(member.homeassistant, { options: opts, optionsState: "ok" });
 check("options: the member's own candidates offered (value + label), free text still an input",

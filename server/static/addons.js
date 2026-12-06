@@ -415,26 +415,36 @@
   function dlId(addon, name) { return `itg-dl-${addon}-${name}`; }
 
   // ---------- HTML ----------
+  // The page follows docs/design.md: sections (a sentence-case title, then one group of joined rows), a status word
+  // at a row's end (warm only for what needs the user, the error colour for a failure), one filled action per region.
+
+  /** A section: its title (and a meta in words), an optional supporting line, then its body. */
+  function section(title, body, { attrs = "", meta = "", support = "", tag = "h2" } = {}) {
+    return `<section class="dn-section itg-sec"${attrs}><div class="dn-section-head"><${tag} class="dn-section-title">${esc(title)}</${tag}>${meta ? `<span class="dn-section-meta">${esc(meta)}</span>` : ""}</div>
+      ${support ? `<p class="dn-support itg-support">${support}</p>` : ""}${body}</section>`;
+  }
+
   function renderHeader(s) {
     const me = s.me;
     if (!me) return "";
     const target = (s.users || []).find((u) => u.id === s.target);
     const other = s.target && s.target !== me.id;
     const picker = s.users && s.users.length > 1 ? `
-      <label class="itg-picker"><span>Whose addons</span>
+      <label class="itg-picker"><span>Whose add-ons</span>
         <select class="settings-input" id="itg-user" aria-label="Whose addons">
           ${s.users.map((u) => `<option value="${esc(u.id)}"${u.id === s.target ? " selected" : ""}>${esc(u.name)}${u.id === me.id ? " (you)" : ""} · ${esc(u.access)}</option>`).join("")}
         </select></label>` : "";
     const banner = other ? `
-      <div class="itg-banner" role="status"><i data-lucide="user-cog"></i>
-        <span>You're editing <strong dir="auto">${esc(target ? target.name : s.target)}</strong>'s addons. Changes apply to them right away.</span>
-        <button class="chip" data-mine>Back to mine</button></div>` : "";
+      <div class="dn-group warm itg-banner" role="status"><div class="dn-item"><span class="dn-item-lead itg-lead-warm"><i data-lucide="user-cog"></i></span>
+        <span class="dn-item-text"><span class="itg-banner-text">You're editing <strong dir="auto">${esc(target ? target.name : s.target)}</strong>'s addons. Changes apply to them right away.</span></span>
+        <span class="dn-item-trail"><button class="btn-tonal" data-mine>Back to mine</button></span></div></div>` : "";
     const notice = s.notice ? `<div class="itg-status ${esc(s.notice.tone)}" role="status">${esc(s.notice.text)}</div>` : "";
     return `${picker}${banner}${notice}`;
   }
 
+  /** Where it stands, as a word: plain for on / off, warm for what needs the user, the error colour for a failure. */
   function statusChip(st) {
-    return `<span class="itg-state ${esc(st.key)}"><span class="itg-dot"></span>${esc(st.label)}</span>`;
+    return `<span class="itg-state ${esc(st.key)}">${esc(st.label)}</span>`;
   }
 
   function renderRow(item, ui) {
@@ -442,61 +452,66 @@
     const meta = item.account ? accountText(item.account) : "";
     const badge = sourceLabel(item) ? `<span class="itg-badge ${esc(item.source)}">${esc(sourceLabel(item))}</span>` : "";
     const reason = ["error", "failed", "reconnect"].includes(st.key) ? `<span class="itg-row-reason">${esc(st.reason)}</span>` : "";
-    return `<button class="itg-row" data-open="${esc(item.name)}">
-        <span class="itg-icon"><i data-lucide="${esc(iconOf(item))}"></i></span>
-        <span class="itg-row-text">
-          <span class="itg-row-name">${esc(displayName(item))}${badge}</span>
-          <span class="itg-row-desc" dir="auto">${esc(item.description || "")}</span>
+    return `<button class="dn-item itg-row" data-open="${esc(item.name)}">
+        <span class="dn-item-lead itg-icon"><i data-lucide="${esc(iconOf(item))}"></i></span>
+        <span class="dn-item-text">
+          <span class="dn-item-title itg-row-name">${esc(displayName(item))}${badge}</span>
+          <span class="dn-item-sub itg-row-desc" dir="auto">${esc(item.description || "")}</span>
           ${meta ? `<span class="itg-row-meta" dir="auto">${esc(meta)}</span>` : ""}${reason}
         </span>
-        ${statusChip(st)}<i data-lucide="chevron-right" class="itg-chev"></i></button>`;
+        <span class="dn-item-trail">${statusChip(st)}<i data-lucide="chevron-right" class="itg-chev"></i></span></button>`;
   }
 
   function renderWelcome(model, where) {
     if (!model.show) return "";
-    const rows = model.items.map((i) => `<button class="itg-suggest" data-open="${esc(i.name)}">
-        <span class="itg-icon"><i data-lucide="${esc(iconOf(i))}"></i></span>
-        <span class="itg-row-text"><span class="itg-row-name">${esc(displayName(i))}</span>
-          <span class="itg-row-desc" dir="auto">${esc(i.description || "")}</span></span>
-        <span class="itg-suggest-go">Set up<i data-lucide="chevron-right"></i></span></button>`).join("");
-    const card = `<h3 id="itg-welcome-title">Welcome to Dana</h3>
-      <p>Dana already keeps your tasks, shopping list, projects and the people you talk to. Connect the services you use and she can do more. Each one takes a minute; you can change it any time.</p>
-      <div class="itg-suggests">${rows}</div>
-      <div class="itg-actions end"><button class="btn-secondary" data-welcome-dismiss>${where === "modal" ? "Not now" : "Hide this"}</button></div>`;
-    return where === "modal"
-      ? `<div class="ibx-modal-card itg-welcome" role="dialog" aria-modal="true" aria-labelledby="itg-welcome-title">${card}</div>`
-      : `<section class="itg-card itg-welcome">${card}</section>`;
+    const rows = model.items.map((i) => `<button class="dn-item itg-suggest" data-open="${esc(i.name)}">
+        <span class="dn-item-lead itg-icon"><i data-lucide="${esc(iconOf(i))}"></i></span>
+        <span class="dn-item-text"><span class="dn-item-title">${esc(displayName(i))}</span>
+          <span class="dn-item-sub" dir="auto">${esc(i.description || "")}</span></span>
+        <span class="dn-item-trail itg-suggest-go">Set up<i data-lucide="chevron-right"></i></span></button>`).join("");
+    const intro = "Dana already keeps your tasks, shopping list, projects and the people you talk to. Connect the services you use and she can do more. Each one takes a minute; you can change it any time.";
+    if (where === "modal") {
+      return `<div class="ibx-modal-card itg-welcome" role="dialog" aria-modal="true" aria-labelledby="itg-welcome-title">
+        <h3 id="itg-welcome-title">Welcome to Dana</h3><p>${intro}</p>
+        <div class="dn-group">${rows}</div>
+        <div class="itg-actions end"><button class="btn-text" data-welcome-dismiss>Not now</button></div></div>`;
+    }
+    return `<section class="dn-section itg-sec itg-welcome"><div class="dn-section-head"><h2 class="dn-section-title" id="itg-welcome-title">Welcome to Dana</h2>
+        <button class="btn-text itg-head-act" data-welcome-dismiss>Hide this</button></div>
+      <p class="dn-support itg-support">${intro}</p><div class="dn-group">${rows}</div></section>`;
   }
 
   function renderList(s) {
     if (s.error && !s.items) {
-      return `<div class="itg-card itg-error"><strong>Couldn't load addons</strong><span>${esc(s.error)}</span>
-        <button class="btn-secondary" data-retry><i data-lucide="refresh-cw"></i>Try again</button></div>`;
+      return `<div class="itg-note bad itg-error"><i data-lucide="triangle-alert"></i><span><strong>Couldn't load addons.</strong> ${esc(s.error)}</span>
+        <div class="itg-actions"><button class="btn-tonal" data-retry><i data-lucide="refresh-cw"></i>Try again</button></div></div>`;
     }
     if (!s.items) return `<div class="itg-skel dn-shimmer"></div><div class="itg-skel dn-shimmer short"></div>`;
     const g = groupItems(s.items);
     const ui = s.ui || {};
-    const section = (id, title, sub, items, extra = "") => (items.length || extra) ? `
-      <section class="itg-group" data-group="${id}"><div class="itg-group-head"><span>${esc(title)}</span><em>${esc(sub)}</em></div>
-        ${items.length ? `<div class="itg-card itg-rows">${items.map((i) => renderRow(i, ui[i.name])).join("")}</div>` : ""}${extra}</section>` : "";
+    const group = (id, title, support, items, extra = "") => (items.length || extra)
+      ? section(title, (items.length ? `<div class="dn-group itg-rows">${items.map((i) => renderRow(i, ui[i.name])).join("")}</div>` : "") + extra,
+                { attrs: ` data-group="${id}"`, meta: items.length ? String(items.length) : "", support: esc(support) })
+      : "";
     const welcome = s.welcome || { show: false };
     const again = welcome.dismissed && !welcome.show && s.target === (s.me && s.me.id)
-      ? `<button class="itg-link-btn" data-welcome-again>Show the welcome again</button>` : "";
+      ? `<button class="btn-text itg-again" data-welcome-again>Show the welcome again</button>` : "";
     return renderRestartBanner(s) + renderWelcome(welcome, "page") +
-      section("on", "On", "Working for you now", g.on) +
-      section("available", "Available", "Open one to see what it adds and how to set it up", g.available, again) +
-      section("unavailable", "Not available", "An admin's choice, turned off on this server, or not working", g.unavailable) +
+      group("on", "On", "", g.on) +
+      group("available", "Available", "Open one to see what it adds and how to set it up.", g.available, again) +
+      group("unavailable", "Not available", "An admin's choice, turned off on this server, or not working.", g.unavailable) +
       (s.canManage ? renderCatalog(s) : "");
   }
 
   function renderRestartBanner(s) {
     if (!s.restartNeeded && !s.restarting) return "";
     if (s.restarting) {
-      return `<div class="itg-banner itg-restart" role="status"><i data-lucide="loader"></i><span>Dana is restarting. This page reloads when it's back.</span></div>`;
+      return `<div class="dn-group itg-banner itg-restart" role="status"><div class="dn-item"><span class="dn-item-lead"><i data-lucide="loader"></i></span>
+        <span class="dn-item-text"><span class="dn-item-title">Dana is restarting</span><span class="itg-banner-text">This page reloads when it's back.</span></span></div></div>`;
     }
-    const button = s.canManage ? `<button class="btn-primary" data-restart>Restart now</button>` : "";
-    return `<div class="itg-banner itg-restart" role="status"><i data-lucide="rotate-cw"></i>
-      <span><strong>Restart to finish.</strong> An addon was installed, updated or removed; ${s.canManage ? "restart Dana to load the change (everyone is disconnected for a few seconds)." : "an admin has to restart Dana."}</span>${button}</div>`;
+    const button = s.canManage ? `<span class="dn-item-trail"><button class="btn-primary" data-restart>Restart now</button></span>` : "";
+    return `<div class="dn-group warm itg-banner itg-restart" role="status"><div class="dn-item"><span class="dn-item-lead itg-lead-warm"><i data-lucide="rotate-cw"></i></span>
+      <span class="dn-item-text"><span class="dn-item-title">Restart to finish</span><span class="itg-banner-text">An add-on was installed, updated or removed; ${s.canManage ? "restart Dana to load the change (everyone is disconnected for a few seconds)." : "an admin has to restart Dana."}</span></span>${button}</div></div>`;
   }
 
   function renderField(item, f, ui) {
@@ -555,34 +570,41 @@
         <div class="itg-actions"><button class="btn-primary" data-act="save"${busy ? " disabled" : ""}>${busy === "saving" ? "Connecting…" : busy === "testing" ? "Checking…" : esc(st.label)}</button></div>`;
     };
     const title = (st) => ({ outside: "Before you start", signin: "Sign in", fields: "Enter the details", connect: st.label }[st.kind]);
-    return `<section class="itg-section"><h4>Set it up</h4><ol class="itg-steps">${steps.map((st) =>
-      `<li class="itg-step ${st.kind}"><span class="itg-step-title">${esc(title(st))}</span>${body(st)}</li>`).join("")}</ol></section>`;
+    return section("Set it up", `<ol class="dn-group itg-steps">${steps.map((st, n) =>
+      `<li class="itg-step ${st.kind}"><span class="itg-step-n" aria-hidden="true">${n + 1}</span><div class="itg-step-body"><span class="itg-step-title">${esc(title(st))}</span>${body(st)}</div></li>`).join("")}</ol>`, { tag: "h4" });
   }
 
+  /** A group of plain lines (what it adds, what it may touch), each with a small leading icon. */
+  const lines = (cls, icon, items) => `<ul class="dn-group itg-lines ${cls}">${items.map((l) =>
+    `<li class="itg-line"><i data-lucide="${icon}"></i><span>${l}</span></li>`).join("")}</ul>`;
+
   function renderAdds(item) {
-    const lines = (item.features || []).map((f) => `<li dir="auto">${esc(f)}</li>`);
-    const pages = (item.pages || []).map((p) => `<li>A <strong>${esc(p)}</strong> page in the app</li>`);
-    if (!lines.length && !pages.length) return "";
-    return `<section class="itg-section"><h4>What it adds</h4><ul class="itg-adds">${lines.join("")}${pages.join("")}</ul></section>`;
+    const feats = (item.features || []).map((f) => `<span dir="auto">${esc(f)}</span>`);
+    const pages = (item.pages || []).map((p) => `A <strong>${esc(p)}</strong> page in the app`);
+    if (!feats.length && !pages.length) return "";
+    return section("What it adds", lines("itg-adds", "check", [...feats, ...pages]), { tag: "h4" });
   }
 
   /** "Needs" and "May touch": what running it takes and what it may reach (nothing for an addon that did not load). */
   function renderNeeds(item, items) {
     if (item.state === "failed") return "";
     const needs = needLines(item, items);
-    const rows = needs.length ? `<ul class="itg-needs">${needs.map((n) => `<li><span class="itg-need-kind">${esc(n.label)}</span>
-        <span class="itg-need-text"><strong dir="auto">${n.code ? `<code>${esc(n.what)}</code>` : esc(n.what)}</strong>${n.optional ? ` <em>optional</em>` : ""}
-        <span class="itg-need-why" dir="auto">${esc(n.why)}</span></span></li>`).join("")}</ul>` : `<p class="itg-muted">Nothing beyond Dana itself.</p>`;
+    const rows = needs.length ? `<ul class="dn-group itg-needs">${needs.map((n) => `<li class="dn-item itg-need"><span class="dn-item-text">
+        <span class="dn-item-title"><strong dir="auto">${n.code ? `<code>${esc(n.what)}</code>` : esc(n.what)}</strong>${n.optional ? ` <em>optional</em>` : ""}</span>
+        <span class="itg-need-why"><span class="itg-need-kind">${esc(n.label)}</span>${n.why ? ` · <span dir="auto">${esc(n.why)}</span>` : ""}</span></span></li>`).join("")}</ul>`
+      : `<p class="dn-support itg-support">Nothing beyond Dana itself.</p>`;
     const touches = touchLines(item.touches, items);
-    const note = item.source && item.source !== "official" ? `<p class="itg-muted">${esc(item.title || item.name)} says so itself; ${esc(FULL_ACCESS.charAt(0).toLowerCase() + FULL_ACCESS.slice(1))}</p>` : "";
-    return `<section class="itg-section" data-needs><h4>Needs</h4>${rows}</section>
-      ${touches.length ? `<section class="itg-section" data-touches><h4>May touch</h4><ul class="itg-touches">${touches.map((t) => `<li dir="auto">${esc(t)}</li>`).join("")}</ul>${note}</section>` : ""}`;
+    const note = item.source && item.source !== "official" ? `${esc(item.title || item.name)} says so itself; ${esc(FULL_ACCESS.charAt(0).toLowerCase() + FULL_ACCESS.slice(1))}` : "";
+    return section("Needs", rows, { attrs: " data-needs", tag: "h4" })
+      + (touches.length ? section("May touch", lines("itg-touches", "shield", touches.map((t) => `<span dir="auto">${esc(t)}</span>`))
+          + (note ? `<p class="dn-support itg-support">${note}</p>` : ""), { attrs: " data-touches", tag: "h4" }) : "");
   }
 
   function renderExamples(item) {
     if (!item.connected || !(item.examples || []).length) return "";
-    return `<section class="itg-section"><h4>Try asking Dana</h4><div class="itg-examples">${item.examples.map((e) =>
-      `<button class="itg-example" data-ask="${esc(e)}" dir="auto">“${esc(e)}”</button>`).join("")}</div></section>`;
+    return section("Try asking Dana", `<div class="dn-group itg-examples">${item.examples.map((e) =>
+      `<button class="dn-item itg-example" data-ask="${esc(e)}"><span class="dn-item-lead round"><i data-lucide="message-circle"></i></span>
+        <span class="dn-item-text"><span class="dn-item-title" dir="auto">${esc(e)}</span></span><i data-lucide="arrow-up-right" class="itg-chev"></i></button>`).join("")}</div>`, { tag: "h4" });
   }
 
   /** Admins: the addon's server-wide settings (an env variable that is set wins; a secret is never shown). */
@@ -592,34 +614,36 @@
     const rows = list.map((f) => {
       const id = `itg-ss-${item.name}-${f.name}`;
       const now = f.source === "env" ? `Set by ${f.env} on the server (it wins over this)` : f.source === "stored" ? "Set" : f.source === "default" ? "Default in use" : "Not set";
-      const help = f.help ? `<span class="itg-fhelp" dir="auto">${esc(f.help)}</span>` : "";
+      const help = f.help ? `<span class="itg-help" dir="auto">${esc(f.help)}</span>` : "";
       const value = f.type === "address" ? ` value="${esc(f.value || "")}"` : "";
       return `<label class="itg-field" for="${id}"><span class="itg-flabel">${esc(f.label)}</span>${help}
         <input class="settings-input" id="${id}" ${f.type === "address" ? 'type="url" inputmode="url"' : 'type="password" autocomplete="new-password"'} spellcheck="false" dir="ltr"
           data-server-setting="${esc(f.name)}" data-addon="${esc(item.name)}" placeholder="${esc(f.set && f.type !== "address" ? "•••••• (type to replace)" : f.placeholder || "")}"${value}>
-        <span class="itg-muted">${esc(now)}</span></label>`;
+        <span class="itg-what">${esc(now)}</span></label>`;
     }).join("");
-    return `<section class="itg-section itg-admin" data-server-settings><h4><i data-lucide="server-cog"></i>Server settings</h4>
-      <p class="itg-muted">For everyone on this server.</p><div class="itg-fields">${rows}</div>
-      <div class="itg-actions"><button class="btn-primary" data-act="server-save"${busy ? " disabled" : ""}>${busy === "server-saving" ? "Saving…" : "Save server settings"}</button></div></section>`;
+    return section("Server settings", `<div class="dn-group"><div class="itg-form"><div class="itg-fields">${rows}</div>
+      <div class="itg-actions"><button class="btn-tonal" data-act="server-save"${busy ? " disabled" : ""}>${busy === "server-saving" ? "Saving…" : "Save server settings"}</button></div></div></div>`,
+      { attrs: " data-server-settings", tag: "h4", support: "For everyone on this server." });
   }
 
   /** Where the addon's senders post (a per-connection address carries your own token: keep it private). */
   function renderWebhooks(item) {
     const list = (item.webhooks || []).filter((w) => w.url);
     if (!list.length || !item.connected) return "";
-    return `<section class="itg-section"><h4>Webhook address</h4>${list.map((w) =>
-      `<code class="itg-webhook" dir="ltr">${esc((globalThis.location ? location.origin : "") + w.url)}</code>`).join("")}
-      <p class="itg-muted">${list.some((w) => w.per_connection) ? "This address is yours alone: anyone who has it can post to it." : "The service posts its events here."}</p></section>`;
+    return section("Webhook address", `<div class="dn-group">${list.map((w) =>
+      `<div class="itg-form"><code class="itg-webhook" dir="ltr">${esc((globalThis.location ? location.origin : "") + w.url)}</code></div>`).join("")}</div>`,
+      { tag: "h4", support: list.some((w) => w.per_connection) ? "This address is yours alone: anyone who has it can post to it." : "The service posts its events here." });
   }
 
   function renderServerActions(item, canManage, busy) {
     const acts = serverActions(item, canManage);
     if (!acts.length) return "";
     const record = item.installed && item.installed.commit
-      ? `<span class="itg-installed" dir="ltr">${esc(item.installed.repo || "")} @ ${esc(String(item.installed.commit).slice(0, 12))}</span>` : "";
-    return `<section class="itg-section itg-admin"><h4><i data-lucide="server"></i>On this server</h4>${record}
-      <div class="itg-actions">${acts.map((a) => `<button class="chip${a.act === "remove" ? " itg-danger" : ""}" data-act="${a.act}" data-addon="${esc(item.name)}"${busy ? " disabled" : ""}>${esc(a.label)}</button>`).join("")}</div></section>`;
+      ? `<span class="dn-item-sub itg-installed" dir="ltr">${esc(item.installed.repo || "")} @ ${esc(String(item.installed.commit).slice(0, 12))}</span>` : "";
+    return section("On this server", `<div class="dn-group"><div class="dn-item itg-server-row"><span class="dn-item-lead"><i data-lucide="server"></i></span>
+      <span class="dn-item-text"><span class="dn-item-title">For everyone on this server</span>${record}</span>
+      <span class="dn-item-trail itg-actions">${acts.map((a) => `<button class="${a.act === "remove" ? "btn-ghost-danger" : "btn-text"}" data-act="${a.act}" data-addon="${esc(item.name)}"${busy ? " disabled" : ""}>${esc(a.label)}</button>`).join("")}</span></div></div>`,
+      { tag: "h4" });
   }
 
   function renderDetail(item, ui, canManage, items) {
@@ -630,7 +654,8 @@
     const fixButton = !fix ? "" : fix.kind === "link" ? `<a class="btn-primary" href="${esc(fix.href)}"${fix.href === item.connect_url ? "" : ' target="_blank" rel="noopener"'}>${esc(fix.label)}</a>`
       : fix.kind === "screen" ? `<button class="btn-primary" data-screen="${esc(fix.id)}">${esc(fix.label)}</button>`
       : `<button class="btn-primary" data-act="reconnect">${esc(fix.label)}</button>`;
-    const reason = st.reason ? `<div class="itg-note ${st.key === "locked" ? "" : "warn"}"><i data-lucide="${st.key === "locked" ? "lock" : st.key === "reconnect" ? "plug-zap" : "triangle-alert"}"></i><span>${esc(st.reason)}</span>${fixButton ? `<div class="itg-actions">${fixButton}</div>` : ""}</div>` : "";
+    const tone = st.key === "locked" || st.key === "server-off" ? "" : st.key === "reconnect" ? "warm" : "bad";
+    const reason = st.reason ? `<div class="itg-note ${tone}" role="status"><i data-lucide="${st.key === "locked" ? "lock" : st.key === "reconnect" ? "plug-zap" : st.key === "server-off" ? "power-off" : "triangle-alert"}"></i><span>${esc(st.reason)}</span>${fixButton ? `<div class="itg-actions">${fixButton}</div>` : ""}</div>` : "";
     const status = ui.status ? `<div class="itg-status ${esc(ui.status.tone || "")}" role="status">${esc(ui.status.text)}</div>` : `<div class="itg-status hidden" role="status"></div>`;
     let settings = "";
     if (item.connected && !item.everyone) {
@@ -644,32 +669,26 @@
           : o ? `Couldn't read suggestions (${esc(o)}). Type the values instead.` : ""}</div>`;
       }
       const buttons = [];
-      if (item.connect_url && item.can_change) buttons.push(`<a class="btn-secondary" href="${esc(item.connect_url)}">${esc(item.connect_label ? `${item.connect_label} again` : "Sign in with Google again")}</a>`);
       if (editable) buttons.push(`<button class="btn-primary" data-act="save"${busy ? " disabled" : ""}>${busy === "saving" ? "Saving…" : "Save"}</button>`);
-      if (item.check && st.key !== "server-off") buttons.push(`<button class="btn-secondary" data-act="test"${busy ? " disabled" : ""}><i data-lucide="activity"></i>${busy === "testing" ? "Checking…" : "Test again"}</button>`);
+      if (item.connect_url && item.can_change) buttons.push(`<a class="btn-tonal" href="${esc(item.connect_url)}">${esc(item.connect_label ? `${item.connect_label} again` : "Sign in with Google again")}</a>`);
+      if (item.check && st.key !== "server-off") buttons.push(`<button class="btn-tonal" data-act="test"${busy ? " disabled" : ""}><i data-lucide="activity"></i>${busy === "testing" ? "Checking…" : "Test again"}</button>`);
       const off = disconnectText(item, "");
-      if (item.can_change) buttons.push(`<button class="btn-destructive-outline itg-disconnect" data-act="disconnect"${busy ? " disabled" : ""}>${busy === "disconnecting" ? "…" : esc(off.button)}</button>`);
+      if (item.can_change) buttons.push(`<button class="btn-ghost-danger itg-disconnect" data-act="disconnect"${busy ? " disabled" : ""}>${busy === "disconnecting" ? "…" : esc(off.button)}</button>`);
       const shown = fields.filter((f) => !(item.connect_url && f.group === "credentials"));
-      settings = `<section class="itg-section"><h4>${shown.length ? "Settings" : "Connection"}</h4>
-        ${shown.length ? `<div class="itg-fields">${shown.map((f) => renderField(item, f, ui)).join("")}</div>` : ""}${opts}
-        <div class="itg-actions">${buttons.join("")}</div></section>`;
+      const form = shown.length ? `<div class="dn-group"><div class="itg-form"><div class="itg-fields">${shown.map((f) => renderField(item, f, ui)).join("")}</div>${opts}</div></div>` : opts;
+      settings = section(shown.length ? "Settings" : "Connection", `${form}<div class="itg-actions">${buttons.join("")}</div>`, { tag: "h4" });
     }
     const meta = [item.account ? accountText(item.account) : "", item.version ? `v${item.version}` : "", sourceLabel(item)].filter(Boolean).join(" · ");
     return `<div class="itg-detail" data-detail="${esc(item.name)}">
-      <button class="itg-link-btn itg-back" data-close><i data-lucide="arrow-left"></i>All addons</button>
       <header class="itg-hero">
         <span class="itg-icon big"><i data-lucide="${esc(iconOf(item))}"></i></span>
-        <div class="itg-hero-text"><h3>${esc(displayName(item))}</h3><p dir="auto">${esc(item.description || "")}</p>
-          ${meta ? `<span class="itg-row-meta" dir="auto">${esc(meta)}</span>` : ""}</div>
-        ${statusChip(st)}
+        <div class="itg-hero-text"><p dir="auto">${esc(item.description || "")}</p>
+          <span class="itg-hero-meta">${statusChip(st)}${meta ? `<span class="itg-row-meta" dir="auto">${esc(meta)}</span>` : ""}</span></div>
       </header>
       ${reason}${status}
-      ${renderAdds(item)}
-      ${renderNeeds(item, items)}
-      ${renderSteps(item, ui)}
-      ${settings}
+      ${item.connected ? settings + renderExamples(item) + renderAdds(item) + renderNeeds(item, items)
+        : renderAdds(item) + renderNeeds(item, items) + renderSteps(item, ui)}
       ${renderWebhooks(item)}
-      ${renderExamples(item)}
       ${renderServerSettings(item, busy)}
       ${renderServerActions(item, canManage, busy)}
     </div>`;
@@ -679,58 +698,60 @@
     const st = catalogState(e);
     const busy = ui && ui.busy;
     const meta = [e.author ? `by ${e.author}` : "", ...(e.tags || []), e.installed && e.installed.commit ? `installed @ ${String(e.installed.commit).slice(0, 12)}` : ""].filter(Boolean);
-    const action = st.action ? `<button class="chip itg-connect" data-install="${esc(e.name)}"${busy ? " disabled" : ""}>${busy ? (st.action === "update" ? "Updating…" : "Installing…") : (st.action === "update" ? "Update" : "Install")}</button>` : "";
-    const remove = e.installed ? `<button class="chip itg-danger" data-act="remove" data-addon="${esc(e.name)}"${busy ? " disabled" : ""}>Remove</button>` : "";
+    const action = st.action ? `<button class="dn-pill small itg-connect" data-install="${esc(e.name)}"${busy ? " disabled" : ""}>${busy ? (st.action === "update" ? "Updating…" : "Installing…") : (st.action === "update" ? "Update" : "Install")}</button>` : "";
+    const word = st.action ? "" : `<span class="itg-state ${st.key === "incompatible" ? "server-off" : ""}">${esc(st.key === "installed" ? st.label : st.key === "official" ? "Ships with Dana" : st.key === "present" ? "Already here" : st.label)}</span>`;
+    const remove = e.installed ? `<button class="btn-ghost-danger itg-danger" data-act="remove" data-addon="${esc(e.name)}"${busy ? " disabled" : ""}>Remove</button>` : "";
     const home = e.homepage && /^https?:\/\//.test(e.homepage) ? `<a class="itg-link" href="${esc(e.homepage)}" target="_blank" rel="noopener noreferrer">Homepage</a>` : "";
     const status = ui && ui.status ? `<div class="itg-status ${esc(ui.status.tone || "")} itg-row-status" role="status">${esc(ui.status.text)}</div>` : "";
     const icon = /^[a-z0-9-]+$/.test(e.icon || "") ? e.icon : "package";
     const touches = e.touches ? `<span class="itg-row-touches" dir="auto">May touch: ${esc(touchLines(e.touches).join("; "))}</span>` : "";
-    return `<div class="itg-entry" data-entry="${esc(e.name)}"><div class="itg-entry-head">
-        <span class="itg-icon"><i data-lucide="${esc(icon)}"></i></span>
-        <span class="itg-row-text"><span class="itg-row-name">${esc(e.title || e.name)}</span>
+    return `<div class="itg-entry" data-entry="${esc(e.name)}"><div class="dn-item itg-entry-head">
+        <span class="dn-item-lead itg-icon"><i data-lucide="${esc(icon)}"></i></span>
+        <span class="dn-item-text"><span class="dn-item-title">${esc(e.title || e.name)}</span>
           <span class="itg-row-desc" dir="auto">${esc(e.description || "")}</span>${touches}
-          ${meta.length || home ? `<span class="itg-row-meta">${meta.map((m) => `<span dir="auto">${esc(m)}</span>`).join("")}${home}</span>` : ""}</span>
-        <span class="itg-state ${st.key === "installed" ? "on" : st.key === "update" ? "setup" : ""}"><span class="itg-dot"></span>${esc(st.label)}</span>
-        <span class="itg-entry-actions">${action}${remove}</span></div>${status}</div>`;
+          ${meta.length || home ? `<span class="itg-row-meta">${meta.map((m) => `<span dir="auto">${esc(m)}</span>`).join(" · ")}${home}</span>` : ""}</span>
+        <span class="dn-item-trail itg-entry-actions">${word}${action}${remove}</span></div>${status}</div>`;
   }
 
   /** "Build your own add-on" (admins, under the Catalog): the prompt for a coding agent, its Copy button, the guide. */
   function renderBuild(copied) {
-    return `<div class="itg-card itg-build" data-build>
-      <div class="itg-build-head"><span class="itg-icon"><i data-lucide="hammer"></i></span>
-        <span class="itg-row-text"><span class="itg-row-name">Build your own add-on</span>
+    return `<div class="dn-group itg-build" data-build><div class="itg-form">
+      <div class="itg-build-head"><span class="dn-item-lead itg-icon"><i data-lucide="hammer"></i></span>
+        <span class="dn-item-text"><span class="dn-item-title">Build your own add-on</span>
           <span class="itg-row-desc">Paste this into a coding agent on your computer (Claude Code, Codex, Cursor…). It asks what Dana should do, builds and tests the add-on with you, and installs it on this server.</span></span></div>
       <div class="itg-build-prompt"><code dir="ltr" data-build-prompt>${esc(BUILD_PROMPT)}</code>
-        <button class="btn-secondary" data-copy-prompt>${copied ? "Copied" : "Copy"}</button></div>
+        <button class="btn-tonal" data-copy-prompt>${copied ? "Copied" : "Copy"}</button></div>
       <a class="itg-link" href="${esc(BUILD_GUIDE)}" target="_blank" rel="noopener noreferrer">Read the guide it follows</a>
-    </div>`;
+    </div></div>`;
   }
 
   function renderCatalog(s) {
-    const head = `<div class="itg-group-head"><span>Catalog</span><em>More addons for this server (admins)</em></div>`;
+    const opts = { attrs: ' data-group="catalog"', support: "More add-ons for this server. Only admins see this." };
     const build = renderBuild(s.promptCopied);
     if (s.catalogError) {
-      return `<section class="itg-group" data-group="catalog">${head}<div class="itg-card itg-error"><strong>Couldn't read the catalog</strong><span>${esc(s.catalogError)}</span>
-        <button class="btn-secondary" data-catalog-retry><i data-lucide="refresh-cw"></i>Try again</button></div>${build}</section>`;
+      return section("Catalog", `<div class="itg-note bad itg-error"><i data-lucide="cloud-off"></i><span><strong>Couldn't read the catalog.</strong> ${esc(s.catalogError)}</span>
+        <div class="itg-actions"><button class="btn-tonal" data-catalog-retry><i data-lucide="refresh-cw"></i>Try again</button></div></div>${build}`, opts);
     }
-    if (!s.catalog) return `<section class="itg-group" data-group="catalog">${head}<div class="itg-skel dn-shimmer short"></div>${build}</section>`;
+    if (!s.catalog) return section("Catalog", `<div class="itg-skel dn-shimmer short"></div>${build}`, opts);
     const c = s.catalog, ui = s.catalogUi || {};
-    const entries = c.entries.length ? `<div class="itg-card itg-rows">${c.entries.map((e) => renderCatalogEntry(e, ui[e.name])).join("")}</div>`
-      : `<div class="itg-card itg-empty"><i data-lucide="package"></i><span>The catalog lists no addons yet.</span></div>`;
-    const problems = (c.problems || []).length ? `<details class="itg-note itg-problems"><summary>${c.problems.length} catalog ${c.problems.length === 1 ? "entry was" : "entries were"} skipped</summary>
+    const entries = c.entries.length ? `<div class="dn-group itg-rows">${c.entries.map((e) => renderCatalogEntry(e, ui[e.name])).join("")}</div>`
+      : `<p class="dn-empty">The catalog lists no add-ons yet.</p>`;
+    const problems = (c.problems || []).length ? `<details class="itg-problems"><summary>${c.problems.length} catalog ${c.problems.length === 1 ? "entry was" : "entries were"} skipped</summary>
         <ul>${c.problems.map((p) => `<li>${esc(p)}</li>`).join("")}</ul></details>` : "";
     const form = s.gitForm || {};
     const notice = c.notice ? `<div class="itg-note"><i data-lucide="cloud-off"></i><span>${esc(c.notice)}</span></div>` : "";
-    return `<section class="itg-group" data-group="catalog">${head}${notice}
-      <div class="itg-note warn"><i data-lucide="shield-alert"></i><span>${esc(FULL_ACCESS)}</span></div>
+    return section("Catalog", `${notice}
+      <div class="itg-note warm"><i data-lucide="shield-alert"></i><span>${esc(FULL_ACCESS)}</span></div>
       ${entries}${problems}
-      <details class="itg-card itg-git" data-git${form.repo || form.ref ? " open" : ""}><summary>Install from a git repository</summary>
+      <div class="dn-group"><details class="itg-git" data-git${form.repo || form.ref ? " open" : ""}><summary><span>Install from a git repository</span><i data-lucide="chevron-down"></i></summary>
+          <div class="itg-fields">
           <label class="itg-field"><span class="itg-flabel">Repository</span><input class="settings-input" data-git-field="repo" type="url" inputmode="url" spellcheck="false" autocomplete="off" dir="ltr" placeholder="https://github.com/owner/repo" value="${esc(form.repo || "")}"></label>
           <label class="itg-field"><span class="itg-flabel">Folder <em>optional</em></span><input class="settings-input" data-git-field="path" type="text" spellcheck="false" autocomplete="off" dir="ltr" placeholder="addons/weather" value="${esc(form.path || "")}"></label>
           <label class="itg-field"><span class="itg-flabel">Commit</span><input class="settings-input" data-git-field="ref" type="text" spellcheck="false" autocomplete="off" dir="ltr" placeholder="the full 40-character commit hash" value="${esc(form.ref || "")}"></label>
-          <div class="itg-actions"><button class="btn-secondary" data-git-install${s.gitBusy ? " disabled" : ""}>${s.gitBusy ? "Installing…" : "Install…"}</button></div>
+          </div>
+          <div class="itg-actions"><button class="btn-tonal" data-git-install${s.gitBusy ? " disabled" : ""}>${s.gitBusy ? "Installing…" : "Install…"}</button></div>
           <div class="itg-status ${s.gitStatus ? esc(s.gitStatus.tone || "") : "hidden"}" role="status">${esc(s.gitStatus ? s.gitStatus.text : "")}</div>
-        </details>${build}</section>`;
+        </details></div>${build}`, opts);
   }
 
   /** Everything under the header: the list, or one addon's view. */
@@ -744,17 +765,17 @@
   function renderConfirm(c) {
     const rows = (c.rows || []).length ? `<dl class="itg-facts">${c.rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd dir="ltr">${esc(v)}</dd>`).join("")}</dl>` : "";
     const list = (c.list || []).length ? `<h4>${esc(c.listTitle || "")}</h4><ul class="itg-touches">${c.list.map((l) => `<li dir="auto">${esc(l)}</li>`).join("")}</ul>` : "";
-    const warning = c.warning ? `<div class="itg-note warn"><i data-lucide="shield-alert"></i><span>${esc(c.warning)}</span></div>` : "";
+    const warning = c.warning ? `<div class="itg-note warm"><i data-lucide="shield-alert"></i><span>${esc(c.warning)}</span></div>` : "";
     return `<div class="ibx-modal-card itg-confirm" role="dialog" aria-modal="true" aria-labelledby="itg-confirm-title">
       <h3 id="itg-confirm-title">${esc(c.title)}</h3>${c.body ? `<p>${esc(c.body)}</p>` : ""}${rows}${list}${warning}${c.after ? `<p>${esc(c.after)}</p>` : ""}
-      <div class="itg-actions end"><button class="btn-secondary" data-confirm="no">Cancel</button>
-        <button class="${c.danger ? "btn-destructive-outline" : "btn-primary"}" data-confirm="yes">${esc(c.button || "OK")}</button></div></div>`;
+      <div class="itg-actions end"><button class="btn-text" data-confirm="no">Cancel</button>
+        <button class="${c.danger ? "btn-primary danger" : "btn-primary"}" data-confirm="yes">${esc(c.button || "OK")}</button></div></div>`;
   }
 
   const core = { FULL_ACCESS, KEY_TEXT, BUILD_GUIDE, BUILD_PROMPT, esc, displayName, iconOf, safeUrl, fieldLabel, isService, needsSetup, accountText,
                  statusOf, reconnectText, reconnectAction, groupItems, connectFields, stepsFor, fieldModel, typedValue, buildChanges, path, errorText,
                  checkFailedText, testText, connectedText, disconnectText, welcomeModel, sourceLabel, serverActions,
-                 catalogState, installBody, installConfirm, touchesConfirm, needLines, touchLines, renderHeader, renderRow,
+                 catalogState, installBody, installConfirm, touchesConfirm, needLines, touchLines, renderHeader, renderRow, section,
                  renderWelcome, renderList, renderField, renderSteps, renderAdds, renderNeeds, renderExamples, renderDetail, renderBody, renderRestartBanner,
                  renderCatalog, renderCatalogEntry, renderBuild, renderConfirm };
   (typeof window !== "undefined" ? window : globalThis).DanaAddonsCore = core;
@@ -821,6 +842,12 @@
   function render() {
     const kicker = $("itg-kicker");
     if (kicker) kicker.textContent = whose() ? `Editing ${whose()}` : "";
+    // One back arrow: the header's goes to the list from an addon's view, else to Settings; the title names the view.
+    const item = S.open && itemOf(S.open);
+    const title = $("itg-title");
+    if (title) title.textContent = item ? displayName(item) : "Add-ons";
+    const back = $("itg-back");
+    if (back) { const to = item ? "Back to all add-ons" : "Back to Settings"; back.title = to; back.setAttribute("aria-label", to); }
     $("itg-head").innerHTML = renderHeader(S);
     $("itg-list").innerHTML = renderBody(S);
     icons();

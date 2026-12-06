@@ -119,10 +119,13 @@ The shared thread keeps its newest `THREAD_KEEP_MESSAGES`; older messages move t
 
 ## The About you page (`web/about.js`)
 
-The addon's page (id `memory`, nav "About you"), two views:
+The addon's page (id `memory`, nav "About you"; `web/about.js`, pure part `web/about-core.js` = `DanaAboutCore`, tested by `tests/test_web_about.mjs`): one centred column (at most 720 px) of sections and groups, "Add a fact" (tonal) in the place header. Every change shows a snackbar with Undo.
 
-- **Facts**: "Proposed · N" first (when any): each proposal as a row with its source, **Accept** as the pill and "Edit and accept" / "Dismiss" in its "⋯" menu; then the facts by section (rows with "learned from …", Edit / Remove in "⋯"), the space used, and a folded "Dismissed and removed · N" whose rows have **Restore**. "Add a fact" in the top bar. Every change shows a toast with Undo.
-- **Conversations**: past conversations newest first (the date and time span, the summary as the muted line), a search box (summaries, then messages: the matching words as the line), "Show older conversations"; a conversation opens beside the list (on a phone over it) with its summary and messages. Under the list: "Keep past conversations" (Forever / 1 year / 90 days / 30 days) and "Delete all conversation history…", which opens a confirmation that says what goes (every message on every device and every past conversation; facts stay) and that it cannot be undone.
+- **To check** (when any): each proposal as a row with its source, **Accept** as the pill and "Edit and accept" / "Dismiss" in its "⋯".
+- **The facts by section** (People, Home, Habits, Other): each fact is an editable row — its text is the editor, saved when it loses focus (Enter saves, Escape puts it back) — with "Move to another section" and **Forget** in its "⋯". The supporting line shows only for what Dana learned ("Learned from a chat · 3 Dec", "Saved when you asked · 3 Dec"); what the user added or edited has none. Then the space used (a thin meter and "Using 1,240 of 4,000 characters"), and a folded "Dismissed and removed" whose rows have **Restore**.
+- **Learned phrases** (`GET /api/shortcuts`, `core/shortcuts.py`): each phrase with what it does and how often it ran (or "learning: seen 2 of 3"), **Forget this phrase** in its "⋯"; when there are none, one sentence saying what will be listed.
+- **Past conversations**: a search (summaries, then messages: the matching words as the line), the conversations newest first ("Thu 3 Dec, 09:10–09:42", the summary as the line), "Show older conversations". A conversation opens in the same column under a page header (back to About you, "⋯" Delete this conversation): its Summary and Messages.
+- **Conversation history**: "Keep past conversations" (Forever / 1 year / 90 days / 30 days) as a row with a select, and "Delete all conversation history…" in the error colour, which opens a confirmation that says what goes (every message on every device and every past conversation; facts stay) and that it cannot be undone.
 
 ## HTTP API (`addons/about/api.py`)
 

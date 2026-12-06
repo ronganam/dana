@@ -79,16 +79,22 @@ check("fix: the answers carry a message (done) or an error (refused)",
 const html = A.renderList(items, {});
 check("html: each row has its fix button with the fix's label",
       html.includes('data-fix="reconnect:homeassistant"') && html.includes(">Reconnect</button>"));
-check("html: a reconnect is dismissed for a day (Not today), another check for a week",
-      /data-ignore="reconnect:homeassistant" data-days="1">Not today/.test(html)
-      && A.renderItem({ key: "push", title: "t", why: "", label: "Push", since: "", reconnect: false, target: null }, {}).includes('data-days="7">Ignore for a week'));
+check("html: the fix is the row's one pill; the rest is in its ⋯",
+      (html.match(/class="dn-pill"/g) || []).length === items.filter((i) => i.target).length
+      && (html.match(/class="dn-overflow"/g) || []).length === items.length);
+check("html: a reconnect is dismissed for a day (Not today), another check for a week (the ⋯'s choice)",
+      /data-more="reconnect:homeassistant" data-days="1" data-label="Not today"/.test(html)
+      && A.renderItem({ key: "push", title: "t", why: "", label: "Push", since: "", reconnect: false, target: null }, {}).includes('data-days="7" data-label="Ignore for a week"'));
 check("html: an ignored card can be shown on Now again",
-      A.renderItem({ ...items[0], ignoredUntil: "2026-11-23T10:00:00+02:00" }, {}).includes('data-days="0">Show on Now again'));
+      A.renderItem({ ...items[0], ignoredUntil: "2026-11-23T10:00:00+02:00" }, {}).includes('data-days="0" data-label="Show on Now again"')
+      && A.ignoreChoice({ ignoredUntil: "x" }).days === 0);
+check("html: no uppercase or monospace meta above the title (the meta is the supporting line after why)",
+      html.indexOf("att-meta") > html.indexOf("att-title"));
 check("html: user text is escaped", !A.renderItem({ key: "k", title: "<img src=x>", why: "<b>", label: "l", target: null }, {}).includes("<img"));
 check("html: a fix in progress is disabled; its result shows on its row",
       A.renderItem(items[0], { busy: items[0].key }).includes("disabled")
       && A.renderItem(items[0], { status: { key: items[0].key, tone: "ok", text: "Your phone accepted it" } }).includes("Your phone accepted it"));
-check("html: nothing failing → All clear", A.renderList([], {}).includes("All clear."));
+check("html: nothing failing → one sentence (All clear: …)", A.renderList([], {}).includes("All clear:") && A.renderList([], {}).includes("dn-empty"));
 
 // --- The Addons page's Reconnect ------------------------------------------------------------------------
 const ha = F.addon_reconnect.body.addons[0];
