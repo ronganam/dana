@@ -18,6 +18,7 @@ import io.github.ronganam.dana.DanaCards
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.launch
 import io.github.ronganam.dana.protocol.DanaSnapshot
 import io.github.ronganam.dana.protocol.SnapshotEvent
 import io.github.ronganam.dana.protocol.SnapshotPerson
@@ -34,8 +35,9 @@ import androidx.core.content.edit
  * so widgets render instantly and offline. The Shopping widget draws from
  * `ShoppingSync` itself; its fields here (`data/shopping/ShoppingSnapshot`)
  * are what the watch gets. [WidgetRefreshWorker] rebuilds it
- * every 30 minutes, when the app opens, after a widget action and when a
- * briefing push arrives.
+ * every 30 minutes, when the app opens, after a widget action, when a
+ * briefing push arrives and when the phone is paired anew or unpaired
+ * ([WidgetRefreshWorker.reset]: the old pairing's snapshot is dropped first).
  */
 data class WidgetSnapshot(
     val briefingHeadline: String?, val briefingPoints: List<String>,
@@ -193,6 +195,14 @@ class WidgetRefreshWorker(context: Context, params: WorkerParameters) : Coroutin
                     .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                     .build()
             )
+        }
+
+        /** A new pairing (or none): an empty snapshot drawn at once, then a fresh read when paired. */
+        fun reset(context: Context) {
+            WidgetSnapshot.save(context, DanaSnapshot(), commit = true)
+            ShoppingWidgetSync.changed(context)
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch { DanaWidgetsImpl.updateAll(context) }
+            if (ServerConfig.load(context).isConfigured) refreshNow(context)
         }
 
         fun refreshNow(context: Context) {

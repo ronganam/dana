@@ -15,6 +15,13 @@ object DanaWidgets {
         WidgetRefreshWorker.refreshNow(context.applicationContext)
     }
 
+    /**
+     * Paired anew or unpaired: forget the snapshot of the old pairing (another
+     * account's tasks, people and inbox), redraw at once (empty) and read the
+     * new server. App start already refreshes ([schedule]).
+     */
+    fun pairingChanged(context: Context) = WidgetRefreshWorker.reset(context.applicationContext)
+
     /** The shopping list the phone shows changed: redraw the Shopping widget, update the watch. */
     fun shoppingChanged(context: Context) = ShoppingWidgetSync.changed(context.applicationContext)
 }
