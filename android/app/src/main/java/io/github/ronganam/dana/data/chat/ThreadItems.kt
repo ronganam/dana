@@ -83,7 +83,7 @@ data class ToolStep(val id: String, val label: String, val state: State, val ent
     enum class State { Done, Running, Failed, Skipped }
 
     /** Why a failed step failed, in a line people can read; null when the answer says nothing readable. */
-    val reason: String? get() = if (state == State.Failed) failureWords(entry.response) else null
+    val reason: String? get() = if (state == State.Failed) entry.error.trim().ifEmpty { null } ?: failureWords(entry.response) else null
 
     companion object {
         fun of(id: String, tc: ToolCallEntry): ToolStep {
@@ -281,7 +281,8 @@ fun approvalView(toolName: String, toolArgs: String, card: ApprovalWords?, reaso
         // The outcome verb when the sentence starts with one ("Turn on the light" → "Turn on").
         ApprovalKind.Other -> (outcomeVerb(card?.title.orEmpty()) ?: "Go ahead") to "Don't"
     }
-    return ApprovalView(kind, title, note, body, card?.details.orEmpty(), yes, no)
+    // The server's button words when it sends them (newer servers), else the kind's.
+    return ApprovalView(kind, title, note, body, card?.details.orEmpty(), card?.yes?.trim()?.ifEmpty { null } ?: yes, card?.no?.trim()?.ifEmpty { null } ?: no)
 }
 
 private val OUTCOME_VERBS = setOf(

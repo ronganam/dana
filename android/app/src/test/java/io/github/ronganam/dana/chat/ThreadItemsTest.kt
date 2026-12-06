@@ -139,4 +139,16 @@ class ThreadItemsTest {
         // No title: the server's question, never a generic line.
         assertEquals("Delete this reminder?", approvalView("delete_task", "{}", ApprovalWords(question = "Delete this reminder?"), "").title)
     }
+
+    @Test
+    fun `the server's button words and failure sentence win`() {
+        val v = approvalView("set_light", "{}", ApprovalWords(title = "Dim the light", yes = "Dim it", no = "Leave it"), "")
+        assertEquals("Dim it" to "Leave it", v.yes to v.no)
+        // Already isolated by the server: left as it is.
+        val named = "Delete the reminder \u2018\u2068\u05d7\u05dc\u05d1\u2069\u2019"
+        assertEquals("$named?", approvalView("delete_task", "{}", ApprovalWords(title = named), "").title)
+        val failed = ToolStep.of("x", ToolCallEntry("send_whatsapp_message", "send_whatsapp_message", "{}", response = "Error: boom", succeeded = false, error = "WhatsApp didn't answer."))
+        assertEquals("Couldn't send the WhatsApp message", failed.label)
+        assertEquals("WhatsApp didn't answer.", failed.reason)
+    }
 }

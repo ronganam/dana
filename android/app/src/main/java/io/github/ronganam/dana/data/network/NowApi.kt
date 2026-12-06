@@ -111,6 +111,8 @@ internal data class NowItemWire(
     val source: OptString = null,
     val title: OptString = null,
     val why: OptString = null,
+    /** An approval's own request (newer servers send it instead of `why`). */
+    val asked: OptString = null,
     val primary: NowActionWire? = null,
     val secondary: LenientList<NowActionWire> = emptyList(),
     val schedulable: Boolean = false,
@@ -120,7 +122,8 @@ internal data class NowItemWire(
 ) {
     fun toModel(): NowItem? = id?.let {
         NowItem(
-            id = it, kind = kind ?: it.substringBefore(':'), source = source.orEmpty(), title = title.orEmpty(), why = why.orEmpty(),
+            id = it, kind = kind ?: it.substringBefore(':'), source = source.orEmpty(), title = title.orEmpty(),
+            why = why?.takeIf { it.isNotBlank() } ?: asked?.trim()?.takeIf { it.isNotEmpty() }?.let { "You asked: ${io.github.ronganam.dana.ui.components.quoted(it)}" }.orEmpty(),
             primary = primary?.toModel(), secondary = secondary.mapNotNull { a -> a.toModel() }, schedulable = schedulable,
             ref = ref?.toModel(), notification = notification?.toModel(), blocks = blocks.map { b -> b.toModel() }
         )
@@ -163,12 +166,14 @@ internal data class NowPayloadWire(
     val quiet: LenientList<QuietWire> = emptyList(),
     val quietTotal: Int? = null,
     val notifications: NowNotificationCounts = NowNotificationCounts(),
-    val day: DayWire? = null
+    val day: DayWire? = null,
+    val setup: LenientList<NowItemWire> = emptyList()
 ) {
     fun toModel() = NowPayload(
         now = now, lede = lede, items = items.mapNotNull { it.toModel() }, quiet = quiet.mapNotNull { it.toModel() },
         quietTotal = quietTotal ?: quiet.size, notifications = notifications,
-        daySlots = day?.slots.orEmpty().mapNotNull { it.toModel() }, calendarOk = day?.calendar ?: true
+        daySlots = day?.slots.orEmpty().mapNotNull { it.toModel() }, calendarOk = day?.calendar ?: true,
+        setup = setup.mapNotNull { it.toModel() }
     )
 }
 

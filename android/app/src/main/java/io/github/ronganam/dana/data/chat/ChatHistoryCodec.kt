@@ -44,7 +44,10 @@ object ChatHistoryCodec {
         val isCollapsed: Boolean = true,
         val isRunning: Boolean = false,
         val succeeded: Boolean? = null,
-        val durationMs: Long? = null
+        val durationMs: Long? = null,
+        /** The server's answered outcome (`ok`) and, when false, its sentence (`error`). */
+        val ok: Boolean? = null,
+        val error: String = ""
     )
 
     @Serializable
@@ -91,8 +94,9 @@ object ChatHistoryCodec {
                         isCollapsed = it.isCollapsed,
                         // A cached "running" card can't still be running after a reload.
                         isRunning = false,
-                        succeeded = it.succeeded,
-                        durationMs = it.durationMs
+                        succeeded = it.succeeded ?: it.ok,
+                        durationMs = it.durationMs,
+                        error = it.error
                     )
                 },
                 images = images,
@@ -135,7 +139,7 @@ object ChatHistoryCodec {
         toolCall = msg.toolCall?.let { tc ->
             StoredToolCall(
                 tc.toolName, tc.toolSummary, tc.parameters, tc.response, tc.timestamp, tc.requiresApproval,
-                tc.toolCallId, tc.toolArgs, tc.isCollapsed, tc.isRunning, tc.succeeded, tc.durationMs
+                tc.toolCallId, tc.toolArgs, tc.isCollapsed, tc.isRunning, tc.succeeded, tc.durationMs, error = tc.error
             )
         }
     )

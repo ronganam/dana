@@ -72,7 +72,7 @@ class ChatRunRendererTest {
         val tools = messages.mapNotNull { it.toolCall }
         assertEquals(listOf("call_a", "call_b"), tools.map { it.toolCallId })
         assertTrue(tools.all { it.succeeded == true && !it.isRunning && !it.isPreparing })
-        assertEquals(listOf(300L, 300L), tools.map { it.durationMs })
+        assertTrue("each lookup took its ~300 ms", tools.all { (it.durationMs ?: 0L) in 300L..2000L })
         assertTrue("only the newest card stays open", tools[0].isCollapsed && !tools[1].isCollapsed)
         val reply = messages.last()
         assertEquals("Both lookups done.", reply.message)

@@ -120,7 +120,8 @@ internal class ChatRunRenderer(
                         isPreparing = false,
                         isRunning = false,
                         succeeded = event.ok,
-                        durationMs = event.durationMs
+                        durationMs = event.durationMs,
+                        error = if (event.ok) "" else event.error.orEmpty()
                     )
                 }
                 if (!transcript.anyToolBusy()) {
