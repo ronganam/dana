@@ -13,8 +13,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.ronganam.dana.data.projects.ProjectsCore
 import io.github.ronganam.dana.ui.adaptive.sidePaneWidth
-import io.github.ronganam.dana.ui.components.InkButton
-import io.github.ronganam.dana.ui.components.InkEmphasis
 import io.github.ronganam.dana.ui.components.circuit.PageHeader
 import io.github.ronganam.dana.ui.shell.edgeRule
 import io.github.ronganam.dana.ui.viewmodels.MainViewModel
@@ -39,9 +37,9 @@ fun ProjectsStage(viewModel: MainViewModel, cover: Boolean) {
         projectId == null -> NothingOpen(c, list?.isEmpty() == true)
         its == null -> Column {
             PageHeader(list?.firstOrNull { it.id == projectId }?.title ?: "Project", onBack = if (cover) ({ c.leaveProject() }) else null)
-            Text(error ?: "Loading…", modifier = Modifier.padding(horizontal = 16.dp), style = if (error != null) MaterialTheme.typography.bodyMedium else quietText(20),
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (error != null) InkButton("Try again", modifier = Modifier.padding(start = 16.dp, top = 10.dp)) { c.refresh() }
+            Text(error ?: "Loading…", modifier = Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodyLarge,
+                color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+            if (error != null) ActButton("Try again", modifier = Modifier.padding(start = 8.dp, top = 4.dp)) { c.refresh() }
         }
         else -> ProjectScope(ProjectsCore.langOf(its.project, its.sections)) {
             BackHandler(enabled = !cover && entryId != null) { c.closeEntry() }
@@ -82,6 +80,6 @@ private fun NothingOpen(c: ProjectsController, empty: Boolean) {
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.widthIn(max = 460.dp).padding(top = 8.dp, bottom = 16.dp)
         )
-        InkButton("New project", emphasis = if (empty) InkEmphasis.SOLID else InkEmphasis.PRIMARY) { c.newProject() }
+        ActButton("New project", act = if (empty) Act.FILLED else Act.TONAL) { c.newProject() }
     }
 }
