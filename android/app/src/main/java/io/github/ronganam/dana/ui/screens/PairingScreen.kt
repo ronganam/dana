@@ -19,11 +19,10 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -37,24 +36,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.ronganam.dana.ui.components.FoundServers
-import io.github.ronganam.dana.ui.components.GlassCard
 import io.github.ronganam.dana.ui.components.rememberFoundServers
 import io.github.ronganam.dana.ui.components.circuit.PageHeader
-import io.github.ronganam.dana.ui.components.SectionLabel
-import io.github.ronganam.dana.ui.theme.hues
+import io.github.ronganam.dana.ui.components.circuit.GroupRow
+import io.github.ronganam.dana.ui.components.circuit.GroupedSection
+import io.github.ronganam.dana.ui.theme.circuitColors
 import io.github.ronganam.dana.ui.viewmodels.MainViewModel
 
 /**
  * Pairing this phone with a Dana server: the first screen of an unpaired app,
- * and Settings → "Pair again". Scanning the QR code of the web Devices page
- * with the camera opens its `dana://pair` link here; the form takes the same
- * server address and code typed.
+ * and Settings → "Pair again". One sentence, the server address (with the
+ * servers found on this network), the code, and one filled Pair. Below, one
+ * tonal row says how to scan instead: the web Devices page's QR code opens
+ * its `dana://pair` link here.
  */
 @Composable
 fun PairingScreen(viewModel: MainViewModel) {
@@ -87,77 +86,71 @@ fun PairingScreen(viewModel: MainViewModel) {
                     .navigationBarsPadding()
                     .imePadding()
                     .padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    if (paired) "Pairing with a new code replaces this phone's pairing with ${viewModel.serverConfig.url}."
-                    else "Pair this phone with your Dana server to start.",
-                    style = MaterialTheme.typography.bodyLarge
+                    if (paired) "A new code replaces this phone's pairing with ${viewModel.serverConfig.url}."
+                    else "Type your server's address and a pairing code to start.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = circuitColors.inkSoft,
+                    modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
                 )
-                SectionLabel("Scan", hue = hues.sky)
-                GlassCard(Modifier.fillMaxWidth()) {
-                    Text(
-                        "On Dana's web page, open Devices → Pair a device → Phone, then scan the QR code " +
-                            "with this phone's camera and open the link in Dana.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                OutlinedTextField(
+                    value = state.server,
+                    onValueChange = form::setServer,
+                    label = { Text("Server address") },
+                    placeholder = { Text("dana.example.com") },
+                    singleLine = true,
+                    enabled = !state.busy,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                FoundServers(state.found, state.server, form::pick)
+                OutlinedTextField(
+                    value = state.code,
+                    onValueChange = form::setCode,
+                    label = { Text("Pairing code") },
+                    placeholder = { Text("K7QM 4XPZ") },
+                    supportingText = { Text("Works once, for five minutes. Your server's admin can make one.") },
+                    singleLine = true,
+                    enabled = !state.busy,
+                    textStyle = MaterialTheme.typography.titleMedium,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Characters,
+                        keyboardType = KeyboardType.Ascii,
+                        autoCorrectEnabled = false,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { form.submit() }),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                state.error?.let {
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(start = 4.dp))
                 }
-                SectionLabel("Or type it", hue = hues.sky)
-                GlassCard(Modifier.fillMaxWidth()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        OutlinedTextField(
-                            value = state.server,
-                            onValueChange = form::setServer,
-                            label = { Text("Server address") },
-                            placeholder = { Text("dana.example.com") },
-                            singleLine = true,
-                            enabled = !state.busy,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        FoundServers(state.found, state.server, form::pick)
-                        OutlinedTextField(
-                            value = state.code,
-                            onValueChange = form::setCode,
-                            label = { Text("Pairing code") },
-                            placeholder = { Text("K7QM 4XPZ") },
-                            singleLine = true,
-                            enabled = !state.busy,
-                            textStyle = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
-                            keyboardOptions = KeyboardOptions(
-                                capitalization = KeyboardCapitalization.Characters,
-                                keyboardType = KeyboardType.Ascii,
-                                autoCorrectEnabled = false,
-                                imeAction = ImeAction.Done
-                            ),
-                            keyboardActions = KeyboardActions(onDone = { form.submit() }),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        state.error?.let {
-                            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                Button(
+                    onClick = { form.submit() },
+                    enabled = !state.busy,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                ) {
+                    if (state.busy) {
+                        Box(contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                         }
-                        Button(
-                            onClick = { form.submit() },
-                            enabled = !state.busy,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        ) {
-                            if (state.busy) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                                }
-                            } else {
-                                Text("Pair")
-                            }
-                        }
+                    } else {
+                        Text("Pair", style = MaterialTheme.typography.titleMedium)
                     }
                 }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "A code works once and lasts five minutes. Your server's admin can also make one for you.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Spacer(Modifier.height(12.dp))
+                GroupedSection {
+                    item {
+                        GroupRow(
+                            "Or scan the code",
+                            subtitle = "On Dana's web page: Devices, Pair a device, Phone. Scan it with the camera and open the link in Dana.",
+                            subtitleLines = 3,
+                            leading = { Icon(Icons.Outlined.QrCodeScanner, contentDescription = null, tint = circuitColors.accent, modifier = Modifier.size(24.dp)) }
+                        )
+                    }
+                }
             }
         }
     }
