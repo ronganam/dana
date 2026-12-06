@@ -13,7 +13,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequ
 from core import llm
 from core.undoable import UndoConflict, safe_record
 from core.users import User
-from core.addons import Approval, Connection, NotConnected, store
+from core.addons import Approval, Connection, NotConnected, isolate, store
 from addons.gmail import client, compose, content, seen
 from addons.gmail.client import ME
 from addons.gmail.config import (BODY_MAX_CHARS, ADDON, MAX_BATCH, MAX_RESULTS, RESULT_MAX_CHARS,
@@ -310,8 +310,8 @@ def _recipients(value: Any, field: str) -> str:
 
 def _describe_send_email(user: Optional[User], a: Dict[str, Any]) -> Approval:
     to = _recipients(a.get("to"), "to")
-    return Approval(f"Send an email to {to or 'nobody'}", "Email", "✉️", "Send this email?",
-                    body_label="Message", body=a.get("body"),
+    title = f"Send an email to {isolate(to, _RECIPIENTS_LIMIT) or 'nobody'}"
+    return Approval(title, "Email", "✉️", title + "?", yes="Send", no="Don't send", body_label="Message", body=a.get("body"),
                     facts=[("Subject", content.one_line(a.get("subject")) or "(no subject)"),
                            ("Cc", _recipients(a.get("cc"), "cc")), ("Bcc", _recipients(a.get("bcc"), "bcc"))],
                     fact_limit=_RECIPIENTS_LIMIT)
@@ -327,11 +327,11 @@ def _describe_reply_to_email(user: Optional[User], a: Dict[str, Any]) -> Approva
     except Exception:
         reply = None
     if reply is None:
-        return Approval("Reply to an email" + (" (to everyone on it)" if everyone else ""), "Email reply", "✉️",
-                        "Send this reply?", body_label="Reply", body=a.get("body"),
+        title = "Reply to an email" + (" (to everyone on it)" if everyone else "")
+        return Approval(title, "Email reply", "✉️", title + "?", yes="Send", no="Don't send", body_label="Reply", body=a.get("body"),
                         facts=[("Message", a.get("message_id"))])
-    return Approval(f"Reply to {content.show_all(reply.to, limit=len(reply.to))}", "Email reply", "✉️",
-                    "Send this reply?", body_label="Reply", body=a.get("body"),
+    title = f"Reply to {isolate(content.show_all(reply.to, limit=len(reply.to)), _RECIPIENTS_LIMIT)}"
+    return Approval(title, "Email reply", "✉️", title + "?", yes="Send", no="Don't send", body_label="Reply", body=a.get("body"),
                     facts=[("Subject", reply.subject), ("Cc", content.show_all(reply.cc, limit=len(reply.cc)))],
                     fact_limit=_RECIPIENTS_LIMIT)
 

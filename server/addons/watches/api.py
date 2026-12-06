@@ -51,6 +51,11 @@ def _invalid(errors: List[str], status: int = 400) -> web.Response:
     return web.json_response({"error": "invalid", "errors": errors}, status=status)
 
 
+def _compile_failed(e: "compiler.CompileError") -> web.Response:
+    """400 ``invalid`` with the plain sentence in ``errors`` (what the model got wrong is logged, never shown)."""
+    return _invalid([e.message])
+
+
 def _not_found() -> web.Response:
     return web.json_response({"error": "not_found"}, status=404)
 
@@ -79,7 +84,7 @@ async def create_api(request: web.Request) -> web.Response:
         try:
             row, _ = await service.create_from_text(user, text)
         except compiler.CompileError as e:
-            return _invalid(e.errors)
+            return _compile_failed(e)
         if paused:
             # Made off (the phone's New watch: tried on past days first); no await
             # between storing and pausing, so no event meets it on.
@@ -135,7 +140,7 @@ async def patch_api(request: web.Request) -> web.Response:
         except service.Invalid as e:
             return _invalid(e.errors)
         except compiler.CompileError as e:
-            return _invalid(e.errors)
+            return _compile_failed(e)
     return web.json_response({"watch": service.watch_json(user, row)})
 
 
@@ -210,7 +215,7 @@ async def offer_patch_api(request: web.Request) -> web.Response:
         try:
             offer = await offers.answer(user, offer, status)
         except compiler.CompileError as e:
-            return _invalid(e.errors)
+            return _compile_failed(e)
     return web.json_response({"offer": offer_json(offer)})
 
 

@@ -7,7 +7,7 @@ from typing import Any, Dict, List
 from aiohttp import ClientSession, ClientTimeout
 
 from core import clock, llm, undo
-from core.addons import Approval, Connection
+from core.addons import Approval, Connection, quoted
 from core.users import User
 from addons.showcase import service, store
 from addons.showcase.addon import addon
@@ -55,8 +55,8 @@ def showcase_water(conn: Connection, plant_id: int) -> str:
 def describe_forget(user: User, args: Dict[str, Any]) -> Approval:
     """The Approve card's words for one showcase_forget call."""
     p = store.plant(user, int(args.get("plant_id") or 0))
-    return Approval(title=f"Forget {p['name'] if p else 'a plant'}", heading="Forget a plant", emoji="🪴",
-                    question="Forget it and its watering history?")
+    return Approval(title=f"Forget {quoted(p['name']) if p else 'a plant'}", heading="Forget a plant", emoji="🪴",
+                    question="Forget it and its watering history?", yes="Forget", no="Keep it")
 
 
 @addon.tool(confirm=True, describe=describe_forget)

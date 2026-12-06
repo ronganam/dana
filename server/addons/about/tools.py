@@ -7,8 +7,7 @@ from core.users import User
 from addons.about import facts, legacy, recall as recall_mod
 from addons.about.addon import addon
 from addons.about.values import FACT_MAX_CHARS, clean_text, looks_sensitive, section_for_category
-from core.addons import Approval, Connection
-from core.addons.hooks import clean
+from core.addons import Approval, Connection, quoted
 
 logger = logging.getLogger(__name__)
 
@@ -35,13 +34,15 @@ def _fmt_fact(f: dict) -> str:
 # text on a page must not be able to plant something Dana then "knows".
 def _describe_remember(user: Optional[User], a: Dict[str, Any]) -> Approval:
     what = a.get("fact") or a.get("key")
-    return Approval(f"Remember “{clean(what, 80)}”", "Memory", "🧠", "Save this?",
+    title = f"Remember {quoted(what)}"
+    return Approval(title, "Memory", "🧠", title + "?", yes="Remember", no="Don't",
                     body_label="Value", body=a.get("value"))
 
 
 def _describe_forget(user: Optional[User], a: Dict[str, Any]) -> Approval:
     what = a.get("fact") or a.get("key")
-    return Approval(f"Forget “{clean(what, 80)}”", "Memory", "🧠", "Forget this?")
+    title = f"Forget {quoted(what)}"
+    return Approval(title, "Memory", "🧠", title + "?", yes="Forget", no="Keep it")
 
 
 @addon.tool(acts_outside=True, describe=_describe_remember)

@@ -106,7 +106,7 @@ async def test_logged() -> None:
     e = log[0] if log else {}
     check("outside a turn: a write tool is logged with its words, why background, done and its undo",
           len(log) == 1 and e["kind"] == "action" and e["tool"] == "add_task"
-          and e["title"] == "Add the reminder “Water the plants”" and e["why"] == {"kind": "background"}
+          and e["title"] == "Add the reminder \u2018\u2068Water the plants\u2069\u2019" and e["why"] == {"kind": "background"}
           and e["outcome"] == "done" and e["result"] == str(out)[:300] and e.get("undo", {}).get("id")
           and e["at"].endswith("+02:00"), log)
     check("an outer undo.collect still gets the undo", [u["id"] for u in outer] == [e.get("undo", {}).get("id")],
@@ -151,7 +151,7 @@ async def test_logged() -> None:
     check("a raising call: re-raised and logged failed with the error", raised and e["outcome"] == "failed"
           and e["result"].startswith("Error:"), e)
 
-    first = next(x for x in rows(ROBIN) if x["title"] == "Add the reminder “Water the plants”")
+    first = next(x for x in rows(ROBIN) if x["title"] == "Add the reminder \u2018\u2068Water the plants\u2069\u2019")
     with users.acting_as(ROBIN):
         await undo.run(first["undo"]["id"])
     again = action_log.get(ROBIN, first["id"])
@@ -182,7 +182,7 @@ async def test_approvals() -> None:
     e = action_log.get(ROBIN, pending.get("log_id", "")) or {}
     check("asked in a chat turn: an approval row, asked, why chat with the session",
           e.get("kind") == "approval" and e.get("outcome") == "asked" and e.get("tool") == "add_task"
-          and e.get("title") == "Add the reminder “Call the plumber”"
+          and e.get("title") == "Add the reminder \u2018\u2068Call the plumber\u2069\u2019"
           and e.get("why") == {"kind": "chat", "ref": sid, "label": "Chat"} and "answered_at" not in e, e)
     check("another user cannot answer it", not action_log.approval_answered(GAL, e.get("id"), "approved"))
 
@@ -225,14 +225,14 @@ async def test_api(client) -> None:
     r = await client.get("/api/actions/log", headers=auth(ROBIN))
     body = await r.json()
     check("GET: the caller's rows newest first, the retention, the admin may change it",
-          r.status == 200 and [x["title"] for x in body["entries"]][:2] == ["Add the reminder “Asked”",
-                                                                           "Add the reminder “Bins out”"]
+          r.status == 200 and [x["title"] for x in body["entries"]][:2] == ["Add the reminder \u2018\u2068Asked\u2069\u2019",
+                                                                           "Add the reminder \u2018\u2068Bins out\u2069\u2019"]
           and len(body["entries"]) == 7 and body["next"] is None and body["retention_days"] == 180
           and body["can_change_retention"] is True, body)
     r = await client.get("/api/actions/log", headers=auth(GAL))
     body = await r.json()
     check("GET: Gal sees only hers, and may not change the retention",
-          [x["title"] for x in body["entries"]] == ["Add the reminder “Gal's own”"]
+          [x["title"] for x in body["entries"]] == ["Add the reminder \u2018\u2068Gal's own\u2069\u2019"]
           and body["can_change_retention"] is False, body)
     r = await client.get("/api/actions/log", headers=auth(MAYA))
     check("GET: a user without the tasks addon sees an empty log", (await r.json())["entries"] == [])
@@ -243,15 +243,15 @@ async def test_api(client) -> None:
         return [x["title"] for x in b["entries"]], b["next"]
 
     got, _ = await titles(kind="approval")
-    check("filter kind", got == ["Add the reminder “Asked”"], got)
+    check("filter kind", got == ["Add the reminder \u2018\u2068Asked\u2069\u2019"], got)
     got, _ = await titles(why="job")
-    check("filter why", got == ["Add the reminder “Bins out”"], got)
+    check("filter why", got == ["Add the reminder \u2018\u2068Bins out\u2069\u2019"], got)
     got, _ = await titles(outcome="asked")
-    check("filter outcome", got == ["Add the reminder “Asked”"], got)
+    check("filter outcome", got == ["Add the reminder \u2018\u2068Asked\u2069\u2019"], got)
     got, _ = await titles(q="plants")
     check("search: the why's label too", len(got) == 5, got)
     got, _ = await titles(q="Plant 3")
-    check("search: words in the title", got == ["Add the reminder “Plant 3”"], got)
+    check("search: words in the title", got == ["Add the reminder \u2018\u2068Plant 3\u2069\u2019"], got)
     got, _ = await titles(q="100%_")
     check("search: % and _ are plain characters", got == [], got)
     page1, cursor = await titles(limit=4)

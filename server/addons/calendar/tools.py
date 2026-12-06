@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 from core import clock
 from core.undoable import UndoConflict, safe_record
 from core.users import User
-from core.addons import Approval, Connection, helpers, store
+from core.addons import Approval, Connection, helpers, isolate, quoted, store
 from core.addons.hooks import clean
 from addons.calendar import client, today as calendar_today
 from addons.calendar.config import ADDON
@@ -345,9 +345,10 @@ def _event_title(user: Optional[User], event_id: Any) -> str:
 def _describe_add_event(user: Optional[User], a: Dict[str, Any]) -> Approval:
     name = a.get("summary") or ""
     invites = clean(a.get("attendees"), 300)
-    q = f"“{clean(name or 'an event', 80)}”"
-    title = f"Invite {invites} to {q}" if invites else f"Add {q} to the calendar"
-    return Approval(title, "Calendar event", "📅", "Add this event?", body_label="Description",
+    q = quoted(name) if clean(name) else "an event"
+    title = f"Invite {isolate(invites, 300)} to {q}" if invites else f"Add {q} to the calendar"
+    return Approval(title, "Calendar event", "📅", title + "?", yes="Invite" if invites else "Add",
+                    no="Don't invite" if invites else "Don't add", body_label="Description",
                     body=a.get("description"),
                     facts=[("When", _approval_span(a.get("start_time"), a.get("end_time"))), ("Where", a.get("location"))])
 
@@ -355,10 +356,11 @@ def _describe_add_event(user: Optional[User], a: Dict[str, Any]) -> Approval:
 def _describe_update_event(user: Optional[User], a: Dict[str, Any]) -> Approval:
     name = a.get("summary") or _event_title(user, a.get("event_id")) or ""
     invites = clean(a.get("attendees") or a.get("add_attendees"), 300)
-    title = f"Change “{clean(name, 80)}” in the calendar" if name else "Change a calendar event"
+    title = f"Change {quoted(name)} in the calendar" if name else "Change a calendar event"
     if invites:
-        title += f" and invite {invites}"
-    return Approval(title, "Change calendar event", "📅", "Make this change?", body_label="Description",
+        title += f" and invite {isolate(invites, 300)}"
+    return Approval(title, "Change calendar event", "📅", title + "?", yes="Change", no="Leave it",
+                    body_label="Description",
                     body=a.get("description"),
                     facts=[("When", _approval_span(a.get("start_time"), a.get("end_time"))), ("Where", a.get("location")),
                            ("New title", a.get("summary"))])
@@ -366,8 +368,8 @@ def _describe_update_event(user: Optional[User], a: Dict[str, Any]) -> Approval:
 
 def _describe_delete_event(user: Optional[User], a: Dict[str, Any]) -> Approval:
     name = _event_title(user, a.get("event_id"))
-    return Approval(f"Delete “{clean(name, 80)}” from the calendar" if name else "Delete an event from the calendar",
-                    "Delete calendar event", "❌", "Delete this event?",
+    title = f"Delete the event {quoted(name)} from the calendar" if name else "Delete an event from the calendar"
+    return Approval(title, "Delete calendar event", "❌", title + "?", yes="Delete", no="Keep it",
                     facts=[] if name else [("Event", a.get("event_id"))])
 
 

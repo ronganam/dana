@@ -5,6 +5,10 @@ Assistant for the web UI, the tablet and the TV (docs/dashboard.md).
   (core/zones.py) → ``{added: [zone], skipped: [name]}``; 502 ``unreachable`` when HA fails
 - ``GET /api/ha/state/{entity_id}``, ``GET /api/ha/states?ids=|domains=`` (compact tiles)
 - ``POST /api/ha/service {domain, service, entity_id, service_data?}``
+- ``GET /api/ha/pinned`` → ``{pinned: [tile], custom, reachable}`` (the caller's pinned home
+  controls, or the defaults: addons/homeassistant/pinned.py); ``PUT /api/ha/pinned
+  {entity_ids: [...]}`` pins exactly those, in that order (``{entity_ids: null}`` back to the
+  defaults) → the same payload; ``POST /api/ha/pinned/toggle {entity_id}`` → ``{ok, tile}``
 
 403 ``not_connected`` without ``homeassistant``. Camera proxies are the cameras
 addon's (addons/cameras/api.py).
@@ -17,7 +21,7 @@ from aiohttp import web
 from core import zones
 from core.auth import request_user
 from core.addons import store
-from addons.homeassistant import client as ha_client, config as ha_config
+from addons.homeassistant import client as ha_client, config as ha_config, pinned as ha_pinned
 
 logger = logging.getLogger(__name__)
 
@@ -152,10 +156,54 @@ async def ha_call_service_api(request: web.Request) -> web.Response:
         if r.status_code not in (200, 201):
             return web.json_response({"error": f"HA returned {r.status_code}: {r.text[:200]}"}, status=502)
         ha_client.forget_cached_states(conn)  # the next /api/ha/states poll shows the change
+        ha_pinned.record_use(conn.user, entity_id)
         return web.json_response({"status": "ok"})
     except Exception as e:
         logger.error(f"Error calling HA service {domain}.{service}: {e}", exc_info=True)
         return web.json_response({"error": str(e)}, status=500)
+
+
+async def pinned_get_api(request: web.Request) -> web.Response:
+    """GET /api/ha/pinned — the caller's pinned home controls (or the defaults) with their states."""
+    conn = _ha_conn(request)
+    return web.json_response(await ha_pinned.pinned(conn.user, conn))
+
+
+async def pinned_put_api(request: web.Request) -> web.Response:
+    """PUT /api/ha/pinned {entity_ids: [...] | null} — pin exactly these, in this order (null: the defaults)."""
+    conn = _ha_conn(request)
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"error": "Invalid JSON body"}, status=400)
+    if not isinstance(data, dict) or "entity_ids" not in data:
+        return web.json_response({"error": "entity_ids is required", "field": "entity_ids"}, status=400)
+    if data["entity_ids"] is None:
+        ha_pinned.reset(conn.user)
+    else:
+        try:
+            ids = ha_pinned.clean_ids(data["entity_ids"])
+        except ValueError as e:
+            return web.json_response({"error": str(e), "field": "entity_ids"}, status=400)
+        ha_pinned.save(conn.user, ids)
+    return web.json_response(await ha_pinned.pinned(conn.user, conn))
+
+
+async def pinned_toggle_api(request: web.Request) -> web.Response:
+    """POST /api/ha/pinned/toggle {entity_id} — switch it on / off; its tile afterwards."""
+    conn = _ha_conn(request)
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"error": "Invalid JSON body"}, status=400)
+    entity_id = str((data or {}).get("entity_id") or "").strip() if isinstance(data, dict) else ""
+    try:
+        tile = await ha_pinned.toggle(conn.user, conn, entity_id)
+    except ValueError as e:
+        return web.json_response({"error": str(e), "field": "entity_id"}, status=400)
+    except RuntimeError as e:
+        return web.json_response({"error": "unreachable", "detail": str(e)}, status=502)
+    return web.json_response({"ok": True, "tile": tile})
 
 
 def setup(app: web.Application) -> None:
@@ -164,3 +212,6 @@ def setup(app: web.Application) -> None:
     app.router.add_get("/api/ha/state/{entity_id}", ha_entity_state_api)
     app.router.add_get("/api/ha/states", ha_states_api)
     app.router.add_post("/api/ha/service", ha_call_service_api)
+    app.router.add_get("/api/ha/pinned", pinned_get_api)
+    app.router.add_put("/api/ha/pinned", pinned_put_api)
+    app.router.add_post("/api/ha/pinned/toggle", pinned_toggle_api)

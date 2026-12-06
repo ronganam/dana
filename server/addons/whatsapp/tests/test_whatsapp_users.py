@@ -337,7 +337,7 @@ async def test_read_and_forward() -> None:
         lid_card = approval_text.describe("forward_whatsapp_message",
                                           {"chat_id": "Gal", "message_id": "false_123@lid_3EB0"})
     check("forward: the approval card says to whom, what and from where",
-          card["title"] == "Forward a WhatsApp message to Gal" and card["body"] == "the quote PDF"
+          card["title"] == "Forward a WhatsApp message to \u2068Gal\u2069" and card["body"] == "the quote PDF"
           and card["facts"] == [("From", "+972501234567")], card)
     check("forward: a LID source is not shown as a number", lid_card["facts"] == [], lid_card)
 

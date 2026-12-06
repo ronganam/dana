@@ -201,7 +201,7 @@ def payload(run: Run) -> Optional[Dict[str, Any]]:
                             "created_at": _utc()}
     call_id = ""
     if status in ("pending_approval", "tool_call") and pending.get("tool_name"):
-        card = approval_text.describe(str(pending["tool_name"]), pending.get("tool_args"))
+        card = approval_text.describe(str(pending["tool_name"]), pending.get("tool_args"), user)
         call_id = str(pending.get("tool_call_id") or "")
         body = approval_text.plain(card).split("\n", 1)
         data.update(kind="approval", title=short(card["question"], 120),

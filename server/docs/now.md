@@ -17,10 +17,12 @@ Plain DB reads plus cached values; no model call. Calendar events are the caller
   "now": "2026-11-14T18:40:00+02:00",
   "lede": "Noa at 19:30, rain after nine.",
   "items": [Item],
+  "setup": [Item],
   "quiet": [QuietEntry],
   "quiet_total": 7,
   "notifications": {"total": 17, "noise": 11, "needs_you": 1},
-  "day": {"slots": [Slot], "calendar": true}
+  "day": {"slots": [Slot], "today": [DayItem], "calendar": true},
+  "home": {"pinned": [Tile], "custom": false, "reachable": true}
 }
 ```
 
@@ -28,6 +30,8 @@ Plain DB reads plus cached values; no model call. Calendar events are the caller
 - `quiet`: pending suggestions that never pop up: every suggestion that came from a notification, call suggestions with `confidence` < `NOW_QUIET_CONFIDENCE` (0.7), and call suggestions beyond the queue's cap. At most 20; `quiet_total` is the full count.
 - `notifications`: same numbers as `GET /api/notifications/overview` `counts` (`total` = active, not snoozed; `noise` = `dismiss` bucket + anything from a quiet app; `needs_you`).
 - `day.calendar`: false when the calendar couldn't be read (events are then missing from the slots).
+- `setup`: Dana's own failing self-checks (`kind` "check", `source` "Dana check": no wake signal yet, no briefing today, no phone registered for push…), every one not hidden, in the same Item shape and with the same actions as before; they are **not** in `items` (the queue is what needs the user: approvals, notifications, loops, suggestions, late reminders, money, reconnects, the review). Clients show them after the queue as one row ("Dana needs setup · 3") that opens the list. Connections to reconnect (`kind` "reconnect") stay in `items`. Before this change the checks were the last cards of `items` (at most 3).
+- `home` (only for a user with the `homeassistant` add-on): their pinned home controls, as `GET /api/ha/pinned` gives them (docs/access.md, "Pinned home controls"); Now waits at most 1.5 s for Home Assistant, then shows the last states read (`reachable` false). No `home` key without the add-on.
 
 ### Item
 
@@ -64,7 +68,7 @@ Plain DB reads plus cached values; no model call. Calendar events are the caller
 
 **Action**: `{"action": "accept", "label": "Remind me tomorrow 09:00", "args": {…}, "client": true}`. `args` is optional (send it as `args` to `/api/now/act`, merged with what blocks contribute). `client: true` means the client handles it itself and never posts it: `open` (expand the card's blocks, or open `ref`; for approvals open the thread) and `reply` (notification: reply through the phone's listener; the web shows it disabled).
 
-Order of `items` (each group capped): approval (1, sessions waiting ≤ 48 h, thread `main` first) → needs-you notifications (newest, the same wording from the same app only once, `NOW_MAX_NOTIFICATIONS` 3) → the Open loops section (1, while a loop is open) → call suggestions (newest, `NOW_MAX_SUGGESTIONS` 4) → due reminders (most recent firing first, `NOW_MAX_REMINDERS` 4) → unusual charges of the last 3 days (`money`, 3; `insights.unusual`, docs/money.md) → ways to save (`money_save`, 2: due within 14 days, or a bill increase found in the last 7 days; open or doing) and targets (`money_target`, 2: at 80 % of this month's target, last month's result in a month's first 3 days) (docs/money.md, "Savings") → connections to reconnect (`reconnect`, 3) → failing checks (3; not those of an addon that has a Reconnect card) → weekly review (1). Cards hidden with `snooze` / `schedule` / `ignore` / `dismiss` don't appear until their time.
+Order of `items` (each group capped): approval (1, sessions waiting ≤ 48 h, thread `main` first) → needs-you notifications (newest, the same wording from the same app only once, `NOW_MAX_NOTIFICATIONS` 3) → the Open loops section (1, while a loop is open) → call suggestions (newest, `NOW_MAX_SUGGESTIONS` 4) → due reminders (most recent firing first, `NOW_MAX_REMINDERS` 4) → unusual charges of the last 3 days (`money`, 3; `insights.unusual`, docs/money.md) → ways to save (`money_save`, 2: due within 14 days, or a bill increase found in the last 7 days; open or doing) and targets (`money_target`, 2: at 80 % of this month's target, last month's result in a month's first 3 days) (docs/money.md, "Savings") → connections to reconnect (`reconnect`, 3) → weekly review (1). Failing checks are not in `items` but in `setup` (every one; not those of an addon that has a Reconnect card). Cards hidden with `snooze` / `schedule` / `ignore` / `dismiss` don't appear until their time.
 
 ### Blocks (rendered generically, in order)
 
@@ -82,7 +86,7 @@ Order of `items` (each group capped): approval (1, sessions waiting ≤ 48 h, th
 
 | kind | primary | secondary | blocks |
 |---|---|---|---|
-| `approval` | `open` (client) "Review" / "Pick" | `approve` / `deny` "Approve" / "Deny" with `args.call_id` (the waiting call; not on a pick) | `title` says the action in words ("Send a WhatsApp message to גל", "Delete the reminder “…”", "Invite noa@… to “Dinner”"); `text` block = the content (label "Message" / "Caption" / "New text" / "Description"), `facts` "Details" = other "Label: value" lines; or `facts` Options for a pick. Same wording as the Telegram Approve message (`core/approval_text.py`); an unknown tool gets its name as the title and its arguments as "Label: value". `why` = "You asked: “…”" when the request is known. |
+| `approval` | `open` (client) "Review" / "Pick" | `approve` / `deny` with `args.call_id` (the waiting call; not on a pick), labelled with the card's `yes` / `no` words ("Send" / "Don't send", "Delete" / "Keep it"; "Approve" / "Deny" for a tool without its own) | `title` is the approval card's title, naming what it acts on ("Send a WhatsApp message to ⁨גל⁩", "Delete the reminder ‘⁨…⁩’", "Invite ⁨noa@…⁩ to ‘⁨Dinner⁩’"; names isolated with FSI…PDI); `card` = the whole card (`title`, `question`, `body`, `facts`, `yes`, `no`: docs/agent-actions.md, "The approval card"; not on a pick); `text` block = the content (label "Message" / "Caption" / "New text" / "Description"), `facts` "Details" = other "Label: value" lines; or `facts` Options for a pick. Same wording as the thread's and the Telegram Approve message (`core/approval_text.py`); an unknown tool gets its name as the title and its arguments as "Label: value". `asked` = the user's own request that led to it (raw text, when known), for clients that show it apart — never as the subtitle; there is no `why` (before this change `why` was "You asked: “…”"). |
 | `notification` | `reply` (client) when `can_reply`, else `open` (client) | `snooze {minutes: 60}` "In 1 h", `dismiss` | `chat` for chats, else `text` |
 | `suggestion` task | `accept` "Remind me …" with `args.triggers` = proposed | `dismiss` | `lines` (or `text` summary / quote), `choices` key `triggers`: proposed (selected), Tomorrow 09:00, When I get home, When I wake (no proposed trigger → "No reminder" first) |
 | `suggestion` event | `accept` "Add to calendar · Tue 19:00" | `dismiss` | `lines` / `text` |
@@ -111,6 +115,8 @@ A **due reminder** is an open task whose reminder fired (the caller's `last_trig
                                             {"title": "…", "kind": "reminder", "task_id": "…", "time": "19:45"}]}
 {"key": "home", "label": "At home", "items": [{"title": "Take out the trash", "kind": "reminder", "task_id": "…"}]}
 ```
+
+`day.today`: what is on today without a time — all-day events from the selected calendars (`{title, kind: "event", all_day: true, event_id}`), then open reminders due today with no time trigger (`{title, kind: "reminder", task_id}`, by title; an add-on's `DayItem(slot="today")`). Clients list them as "Today" (no time) in Next, so a reminder due today is never filed under "No moment" (its `moment` on `GET /api/tasks` is `today`: docs/tasks-and-triggers.md, "Moment groups"). One with a wake or place trigger stays in its slot instead.
 
 Hour slots: timed events from the selected calendars (all-day ones left out) and open reminders with a time trigger in that hour; anything between now and the first slot (the rest of this hour, or the night before 06:00) is listed in the first slot with its own `time`. `home`: open reminders triggered by arriving at the home zone. `wake`: open reminders with a wake trigger.
 

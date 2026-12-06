@@ -22,11 +22,12 @@ from core.addons.addon import (ADDRESS, NAME, TELEGRAM_CHAT, TEXT, Field, Addon,
 from core.addons.data import UserTable
 from core.addons.hooks import (Approval, BriefingContext, Card, Check, ContextRequest, DayItem, DemoContext, EventType,
                                Fix, Hit, LearnItem, LlmJob, Nav, Need, NowContext, Page, Section, Touches, WidgetContext, Worker,
-                               credential, hmac_signature, hours, minutes, server_setting, shared_secret, url_token)
+                               credential, hmac_signature, hours, isolate, minutes, quoted, server_setting, shared_secret,
+                               url_token)
 from core.addons.store import Connection, Forbidden, NotConnected
 
 __all__ = ["ADDRESS", "Approval", "BriefingContext", "Card", "Check", "Connection", "ContextRequest", "DayItem", "DemoContext",
            "EventType", "Field", "Fix", "Forbidden", "Addon", "Hit", "InvalidValue", "LearnItem", "LlmJob", "NAME", "Nav", "Need", "NotConnected",
            "NowContext", "Page", "PromptPart", "Section", "TELEGRAM_CHAT", "TEXT", "Tool", "Touches", "UserTable",
-           "WidgetContext", "Worker", "credential", "hmac_signature", "hours", "minutes", "server_setting",
+           "WidgetContext", "Worker", "credential", "hmac_signature", "hours", "isolate", "minutes", "quoted", "server_setting",
            "shared_secret", "url_token"]
