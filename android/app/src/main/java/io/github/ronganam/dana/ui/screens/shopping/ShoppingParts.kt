@@ -48,13 +48,13 @@ import io.github.ronganam.dana.data.shopping.ListPerson
 import io.github.ronganam.dana.data.shopping.ShoppingText
 import io.github.ronganam.dana.data.shopping.ShoppingView
 import io.github.ronganam.dana.data.shopping.Usual
-import io.github.ronganam.dana.ui.components.InkButton
-import io.github.ronganam.dana.ui.components.InkChoice
-import io.github.ronganam.dana.ui.components.InkEmphasis
-import io.github.ronganam.dana.ui.components.MetaLabel
-import io.github.ronganam.dana.ui.components.Rule
 import io.github.ronganam.dana.ui.screens.common.byScript
 import io.github.ronganam.dana.ui.components.content
+import io.github.ronganam.dana.ui.components.MenuEntry
+import io.github.ronganam.dana.ui.components.OverflowMenu
+import io.github.ronganam.dana.ui.components.circuit.SectionHeader
+import io.github.ronganam.dana.ui.components.circuit.groupItemShape
+import io.github.ronganam.dana.ui.theme.tabular
 import io.github.ronganam.dana.ui.components.contentEdge
 import io.github.ronganam.dana.ui.components.circuit.HeaderAction
 import io.github.ronganam.dana.ui.components.circuit.LocalPageBack
@@ -65,9 +65,10 @@ import kotlinx.coroutines.launch
 /*
  * The pieces of Shopping (under More) (`ShoppingDestination` arranges them per
  * window): header, invitation banner, add bar with suggestions and usuals,
- * aisles of rows, Bought, the editor and the Share sheet. Text the user typed
- * is laid out by its own script; the tick stays at the start of a row and the
- * edit button at its end.
+ * aisle sections of joined rows, Bought (folded), the editor and the Share
+ * sheet. Text the user typed is laid out by its own script; the round check
+ * stays at the start of a row, the quantity and ⋯ at its end; a tap on the
+ * row edits it.
  */
 
 /** An aisle's icon (the server's `categories` keys). */
@@ -118,7 +119,8 @@ fun ShoppingHeader(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (model.people.isNotEmpty()) People(model.people)
-            if (syncLine != null) MetaLabel(syncLine, modifier = Modifier.padding(start = if (model.people.isNotEmpty()) 10.dp else 0.dp))
+            if (syncLine != null) Text(syncLine, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = if (model.people.isNotEmpty()) 10.dp else 0.dp))
         }
     }
 }
@@ -169,14 +171,15 @@ private fun ListMenu(menu: List<ShoppingView.MenuEntry>, onMenu: (ShoppingView.M
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             val lists = menu.filter { it.act != "clear" }
-            if (lists.isNotEmpty()) MetaLabel("Lists", modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+            if (lists.isNotEmpty()) Text("Lists", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
             menu.forEach { e ->
                 if (e.act == "clear" && lists.isNotEmpty()) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 DropdownMenuItem(
                     text = {
                         Column {
                             Text(e.label, style = MaterialTheme.typography.bodyLarge.byScript(e.label))
-                            if (e.note.isNotEmpty()) Text(e.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (e.note.isNotEmpty()) Text(e.note, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     },
                     leadingIcon = when {
@@ -220,21 +223,21 @@ fun InviteBanner(
         if (ui == "ask") {
             Text(invite.moveText, style = MaterialTheme.typography.titleSmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                InkButton("Move them", emphasis = InkEmphasis.SOLID, onClick = { onMove(true) })
-                InkButton("Leave them", onClick = { onMove(false) })
+                Button(onClick = { onMove(true) }) { Text("Move them") }
+                TextButton(onClick = { onMove(false) }) { Text("Leave them") }
             }
         } else {
             Row(verticalAlignment = Alignment.Top) {
                 Icon(Icons.Outlined.GroupAdd, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 10.dp, top = 1.dp).size(20.dp))
                 Column {
                     Text(invite.text, style = MaterialTheme.typography.titleSmall)
-                    if (invite.readOnly) Text("View only", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (invite.readOnly) Text("View only", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (invite.canUse) InkButton("Use this list", emphasis = InkEmphasis.SOLID, enabled = !busy, onClick = onUse)
-                else InkButton("Look at it", emphasis = InkEmphasis.PRIMARY, enabled = !busy, onClick = onLook)
-                InkButton("Not now", enabled = !busy, onClick = onNotNow)
+                if (invite.canUse) Button(onClick = onUse, enabled = !busy) { Text("Use this list") }
+                else Button(onClick = onLook, enabled = !busy) { Text("Look at it") }
+                TextButton(onClick = onNotNow, enabled = !busy) { Text("Not now") }
             }
         }
     }
@@ -246,9 +249,10 @@ fun InviteBanner(
 @Composable
 fun UsualsRow(usuals: List<Usual>, onAdd: (String) -> Unit, modifier: Modifier = Modifier, label: Boolean = true) {
     if (usuals.isNotEmpty()) Column(modifier.fillMaxWidth()) {
-        if (label) MetaLabel("Usuals", modifier = Modifier.padding(start = 18.dp, top = 8.dp, bottom = 6.dp))
+        if (label) Text("Usuals", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 6.dp))
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp),
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             usuals.forEach { u -> AddChip(u.name) { onAdd(u.name) } }
@@ -258,12 +262,14 @@ fun UsualsRow(usuals: List<Usual>, onAdd: (String) -> Unit, modifier: Modifier =
 
 @Composable
 private fun AddChip(name: String, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(12.dp)
+    // A tonal chip (no outline): the surface-high of the add field.
     Row(
         Modifier
-            .heightIn(min = 40.dp)
+            .heightIn(min = 48.dp)
+            .padding(vertical = 4.dp)
             .clip(shape)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .clickable(onClickLabel = "Add $name", onClick = onClick)
             .padding(start = 10.dp, end = 14.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -352,23 +358,21 @@ fun SuggestionList(suggestions: List<Usual>, onAdd: (String) -> Unit, onForget: 
 
 // ---------- aisles and rows ----------
 
+/** An aisle's section heading: its name and how many are left to buy (its rows follow, joined). */
 @Composable
+@Suppress("UNUSED_PARAMETER")
 fun AisleHeader(key: String, name: String, count: Int) {
-    Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 8.dp)) {
-            Icon(aisleIcon(key), null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(10.dp))
-            MetaLabel(name, modifier = Modifier.weight(1f))
-            MetaLabel(count.toString())
-        }
-        Rule()
-    }
+    SectionHeader(name, Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp), meta = count.toString())
 }
 
+/** Where row [index] of [count] sits in its aisle's tonal group (16dp margins, 2dp apart). */
+fun Modifier.joinedRow(index: Int, count: Int): Modifier =
+    padding(start = 16.dp, end = 16.dp, top = if (index == 0) 0.dp else 2.dp).clip(groupItemShape(index, count))
+
 /**
- * One item. A tap anywhere ticks it (a light haptic); a long press or the
- * its accessibility action opens the editor; a swipe either way removes it. Read-only lists
- * show the row without any of that.
+ * One item. The round check ticks it (a light haptic); a tap on the row (or a
+ * long press) opens the editor; ⋯ holds tick, edit and remove; a swipe either
+ * way removes it. Read-only lists show the row without any of that.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -416,37 +420,55 @@ fun ItemRow(
         }
     ) {
         val done = row.checked
+        // The row opens its editor; the round check at its start ticks it; ⋯ holds the rest. No pencil on every row.
         val tap = Modifier.combinedClickable(
             enabled = canEdit,
-            role = Role.Checkbox,
-            onClickLabel = if (done) "Put back on the list" else "Mark as bought",
+            onClickLabel = "Edit",
             onLongClickLabel = "Edit",
             onLongClick = {
                 view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                 onEdit()
             },
-            onClick = {
-                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                onTap()
-            }
+            onClick = onEdit
         )
-        Column(Modifier.fillMaxWidth().background(surface)) {
-            Row(
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(surface)
+                .heightIn(min = 56.dp)
+                .then(tap)
+                .padding(start = 4.dp, end = if (canEdit) 0.dp else 16.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
                 Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp)
-                    .then(tap)
-                    .semantics { stateDescription = if (done) "Bought" else "To buy" }
-                    .padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Editing is the long press (and its accessibility action), not a pencil on every row.
-                Tick(done)
-                Spacer(Modifier.width(14.dp))
-                ItemText(row, Modifier.weight(1f))
-                row.by?.let { Initials(it.name, size = 26, modifier = Modifier.padding(start = 8.dp)) }
-            }
-            Rule(Modifier.padding(start = 18.dp, end = 18.dp))
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .clickable(
+                        enabled = canEdit, role = Role.Checkbox,
+                        onClickLabel = if (done) "Put back on the list" else "Mark as bought"
+                    ) {
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        onTap()
+                    }
+                    .semantics { stateDescription = if (done) "Bought" else "To buy"; contentDescription = row.name },
+                contentAlignment = Alignment.Center
+            ) { Tick(done) }
+            Spacer(Modifier.width(8.dp))
+            ItemText(row, Modifier.weight(1f))
+            row.by?.let { Initials(it.name, size = 26, modifier = Modifier.padding(start = 8.dp)) }
+            if (row.quantity.isNotEmpty()) Text(
+                row.quantity,
+                style = MaterialTheme.typography.bodyLarge.byScript(row.quantity).tabular(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                modifier = Modifier.padding(start = 12.dp).alpha(if (done) 0.62f else 1f)
+            )
+            if (canEdit) OverflowMenu(listOf(
+                MenuEntry(if (done) "Put back on the list" else "Mark as bought", onTap),
+                MenuEntry("Edit", onEdit),
+                MenuEntry("Remove", onRemove)
+            ), label = "More for ${row.name}")
         }
     }
 }
@@ -475,23 +497,16 @@ private fun ItemText(row: ShoppingView.Row, modifier: Modifier) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val align = contentEdge(row.name)
     Column(modifier.alpha(if (row.checked) 0.62f else 1f)) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = if (align == TextAlign.Right) Arrangement.End else Arrangement.Start,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                row.name,
-                style = MaterialTheme.typography.bodyLarge.content().let {
-                    if (row.checked) it.copy(textDecoration = TextDecoration.LineThrough) else it
-                },
-                textAlign = align,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
-            )
-            if (row.quantity.isNotEmpty()) QuantityChip(row.quantity, Modifier.padding(start = 8.dp))
-        }
+        Text(
+            row.name,
+            style = MaterialTheme.typography.bodyLarge.content().let {
+                if (row.checked) it.copy(textDecoration = TextDecoration.LineThrough) else it
+            },
+            textAlign = align,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth()
+        )
         if (row.note.isNotEmpty()) Text(
             row.note,
             style = MaterialTheme.typography.bodyMedium.content(),
@@ -504,51 +519,45 @@ private fun ItemText(row: ShoppingView.Row, modifier: Modifier) {
     }
 }
 
-@Composable
-private fun QuantityChip(q: String, modifier: Modifier = Modifier) {
-    Text(
-        q,
-        style = MaterialTheme.typography.labelMedium.byScript(q),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(horizontal = 7.dp, vertical = 2.dp)
-    )
-}
-
 /** The Bought fold's header: the count, open/close, Clear. */
 @Composable
 fun BoughtHeader(count: Int, open: Boolean, canEdit: Boolean, onToggle: () -> Unit, onClear: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(top = 18.dp)) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .clickable(onClickLabel = if (open) "Hide bought items" else "Show bought items", onClick = onToggle)
-                .padding(start = 18.dp, end = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp)
-            )
-            Spacer(Modifier.width(10.dp))
-            MetaLabel("Bought · $count", modifier = Modifier.weight(1f))
-            if (canEdit) InkButton("Clear", emphasis = InkEmphasis.BARE, onClick = onClear)
-        }
-        Rule(Modifier.padding(horizontal = 18.dp))
+    // Folded by default: the section heading opens it; Clear empties it (each change offers Undo).
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 20.dp, bottom = 4.dp)
+            .heightIn(min = 48.dp)
+            .clickable(onClickLabel = if (open) "Hide bought items" else "Show bought items", onClick = onToggle)
+            .padding(start = 16.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            "Bought",
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = androidx.compose.ui.unit.TextUnit(18f, androidx.compose.ui.unit.TextUnitType.Sp)),
+        )
+        Text(
+            count.toString(),
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold).tabular(),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 8.dp)
+        )
+        Icon(
+            if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp).size(20.dp)
+        )
+        Spacer(Modifier.weight(1f))
+        if (canEdit) TextButton(onClick = onClear) { Text("Clear") }
     }
 }
 
-/** Nothing to buy: one serif line and a muted one. */
+/** Nothing to buy: one line and a muted one. */
 @Composable
 fun ShoppingEmpty(canEdit: Boolean, addBelow: Boolean, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().padding(horizontal = 26.dp, vertical = 36.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             "Nothing to buy",
-            style = MaterialTheme.typography.headlineMedium
+            style = MaterialTheme.typography.titleLarge
         )
         Text(
             when {
@@ -583,11 +592,11 @@ fun EditorContent(
     Column(modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Edit item", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            InkButton("Done", emphasis = InkEmphasis.SOLID, onClick = onDone)
+            Button(onClick = onDone) { Text("Done") }
         }
         Field("Name") {
             InkTextField(draft.name, { onDraft(draft.copy(name = it)) }, imeAction = ImeAction.Done, onDone = onDone)
-            if (error != null) Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp))
+            if (error != null) Text(error, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Field("Quantity", Modifier.weight(1f)) { Stepper(draft.quantity, { onDraft(draft.copy(quantity = it)) }, onStep) }
@@ -602,18 +611,10 @@ fun EditorContent(
                 }
             }
         }
-        Row(
-            Modifier
-                .clip(RoundedCornerShape(10.dp))
-                .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
-                .clickable(onClick = onRemove)
-                .heightIn(min = 44.dp)
-                .padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+        TextButton(onClick = onRemove, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+            Icon(Icons.Outlined.Delete, null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Remove", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = MaterialTheme.colorScheme.error)
+            Text("Remove")
         }
     }
 }
@@ -621,7 +622,7 @@ fun EditorContent(
 @Composable
 private fun Field(label: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(modifier) {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
         content()
     }
 }
@@ -664,14 +665,13 @@ private fun InkTextField(
 @Composable
 private fun Stepper(value: String, onValue: (String) -> Unit, onStep: (Int) -> Unit) {
     val count = ShoppingView.isCount(value)
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(12.dp)
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .clip(shape)
-            .background(MaterialTheme.colorScheme.background)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(onClick = { onStep(-1) }, enabled = count && value.isNotBlank()) { Icon(Icons.Outlined.Remove, contentDescription = "Less") }
@@ -697,23 +697,13 @@ private fun Stepper(value: String, onValue: (String) -> Unit, onStep: (Int) -> U
 
 @Composable
 private fun AisleChip(aisle: Aisle, selected: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
-    val accent = MaterialTheme.colorScheme.primary
-    Row(
-        Modifier
-            .heightIn(min = 40.dp)
-            .clip(shape)
-            .then(if (selected) Modifier.background(accent.copy(alpha = 0.12f)) else Modifier)
-            .border(1.dp, if (selected) accent else MaterialTheme.colorScheme.outlineVariant, shape)
-            .clickable(role = Role.RadioButton, onClick = onClick)
-            .semantics { stateDescription = if (selected) "Chosen" else "" }
-            .padding(start = 10.dp, end = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(aisleIcon(aisle.key), null, tint = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(aisle.name, style = MaterialTheme.typography.bodyMedium, color = if (selected) accent else MaterialTheme.colorScheme.onSurface)
-    }
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(aisle.name) },
+        leadingIcon = { Icon(aisleIcon(aisle.key), null, modifier = Modifier.size(18.dp)) },
+        modifier = Modifier.semantics { stateDescription = if (selected) "Chosen" else "" }
+    )
 }
 
 // ---------- sharing ----------
@@ -732,9 +722,9 @@ fun ShareContent(
     Column(modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Share your list", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            InkButton("Done", emphasis = InkEmphasis.SOLID, onClick = onDone)
+            Button(onClick = onDone) { Text("Done") }
         }
-        if (error != null) Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        if (error != null) Text(error, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
         if (model == null) {
             if (error == null) Text("Loading…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else if (model.people.isEmpty()) Text(
@@ -742,7 +732,7 @@ fun ShareContent(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         ) else {
-            MetaLabel("On the list")
+            Text("On the list", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             model.people.forEach { p ->
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 52.dp)) {
@@ -753,22 +743,26 @@ fun ShareContent(
                             Icon(Icons.Outlined.Close, contentDescription = "Take ${p.name} off the list", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(start = 42.dp, bottom = 6.dp)) {
-                        InkChoice("Can edit", selected = p.access == "edit") { if (!busy && p.access != "edit") onLevel(p.id, "edit") }
-                        InkChoice("View only", selected = p.access == "read") { if (!busy && p.access != "read") onLevel(p.id, "read") }
+                    SingleChoiceSegmentedButtonRow(Modifier.padding(start = 42.dp, bottom = 10.dp)) {
+                        listOf("edit" to "Can edit", "read" to "View only").forEachIndexed { i, (level, label) ->
+                            SegmentedButton(
+                                selected = p.access == level,
+                                onClick = { if (!busy && p.access != level) onLevel(p.id, level) },
+                                shape = SegmentedButtonDefaults.itemShape(i, 2)
+                            ) { Text(label) }
+                        }
                     }
-                    Rule()
                 }
             }
         }
         if (model != null && model.others.isNotEmpty()) {
-            MetaLabel("Add someone", modifier = Modifier.padding(top = 4.dp))
+            Text("Add someone", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
             model.others.forEach { u ->
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 52.dp)) {
                     Initials(u.name, size = 30)
                     Spacer(Modifier.width(12.dp))
                     Text(u.name, style = MaterialTheme.typography.bodyLarge.byScript(u.name), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    InkButton("Add", emphasis = InkEmphasis.PRIMARY, enabled = !busy, onClick = { onLevel(u.id, "edit") })
+                    FilledTonalButton(onClick = { onLevel(u.id, "edit") }, enabled = !busy) { Text("Add") }
                 }
             }
         }

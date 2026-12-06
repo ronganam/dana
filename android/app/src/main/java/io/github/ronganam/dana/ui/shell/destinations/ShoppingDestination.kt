@@ -33,6 +33,8 @@ import io.github.ronganam.dana.ui.components.InkEmphasis
 import io.github.ronganam.dana.ui.screens.shopping.AddField
 import io.github.ronganam.dana.ui.screens.shopping.AisleHeader
 import io.github.ronganam.dana.ui.screens.shopping.BoughtHeader
+import io.github.ronganam.dana.ui.screens.shopping.joinedRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import io.github.ronganam.dana.ui.screens.shopping.EditorContent
 import io.github.ronganam.dana.ui.screens.shopping.InviteBanner
 import io.github.ronganam.dana.ui.screens.shopping.ItemRow
@@ -170,7 +172,7 @@ private fun ShoppingSide(viewModel: MainViewModel) {
             if (ui.model.canEdit) UsualsRow(ui.model.usuals, onAdd = sc::addName)
             if (ui.model.bought.isNotEmpty()) {
                 BoughtHeader(ui.model.bought.size, boughtOpen, ui.model.canEdit, sc::toggleBought, sc::clearBought)
-                if (boughtOpen) ui.model.bought.forEach { r -> Row(sc, ui, r, tint) }
+                if (boughtOpen) ui.model.bought.forEachIndexed { i, r -> Box(Modifier.joinedRow(i, ui.model.bought.size)) { Row(sc, ui, r, tint) } }
             }
         }
     }
@@ -258,8 +260,8 @@ private fun LazyListScope.aisles(sc: ShoppingController, ui: ShoppingUi, surface
         item(key = "aisle-" + g.key) {
             AisleHeader(g.key, g.name, g.rows.count { !it.checked })
         }
-        items(g.rows, key = { it.id }) { r ->
-            Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { Row(sc, ui, r, surface) }
+        itemsIndexed(g.rows, key = { _, r -> r.id }) { i, r ->
+            Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null).joinedRow(i, g.rows.size)) { Row(sc, ui, r, surface) }
         }
     }
 }
@@ -271,9 +273,9 @@ private fun LazyListScope.bought(sc: ShoppingController, ui: ShoppingUi, surface
         val open by sc.boughtOpen.collectAsState()
         BoughtHeader(ui.model.bought.size, open, ui.model.canEdit, sc::toggleBought, sc::clearBought)
     }
-    items(ui.model.bought, key = { "b-" + it.id }) { r ->
+    itemsIndexed(ui.model.bought, key = { _, r -> "b-" + r.id }) { i, r ->
         val open by sc.boughtOpen.collectAsState()
-        if (open) Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { Row(sc, ui, r, surface) }
+        if (open) Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null).joinedRow(i, ui.model.bought.size)) { Row(sc, ui, r, surface) }
     }
 }
 
@@ -282,7 +284,7 @@ private fun Row(sc: ShoppingController, ui: ShoppingUi, r: ShoppingView.Row, sur
     ItemRow(
         row = r,
         canEdit = ui.model.canEdit,
-        surface = if (surface == Color.Unspecified) MaterialTheme.colorScheme.background else surface,
+        surface = if (surface == Color.Unspecified) MaterialTheme.colorScheme.surfaceContainerLow else surface,
         onTap = { sc.tap(r) },
         onEdit = { sc.openEditor(r.id) },
         onRemove = { sc.remove(r.id) }
