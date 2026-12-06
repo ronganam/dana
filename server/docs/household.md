@@ -11,8 +11,10 @@ banner on Now). Tests: `bin/test test_household test_demo test_web_household`.
 ## The household
 
 The Household screen (`household`, a core screen: `/#household`, opened from
-Settings → Household, for a user with `manage_users`) lists every member with their level, how many devices
-they have and when one of their devices or tokens was last used. An admin can:
+Settings → Household, for a user with `manage_users`; a page header back to Settings) lists every member as a row:
+their initials on the name's hue (the People hash), the name, and one line (level, how many devices, when one of
+their devices or tokens was last used). For an admin a row ends with **Invite** and the "⋯" menu (change the level,
+remove). An admin can:
 
 - **Add someone**: name, how Dana refers to them (they / she / he), languages (empty: the server's), level
   (member or admin). They get their default addons, as with `bin/dana users add`, and the Invite dialog opens.
