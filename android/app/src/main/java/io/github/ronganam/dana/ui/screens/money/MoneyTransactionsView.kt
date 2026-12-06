@@ -111,7 +111,7 @@ internal fun TransactionsView(money: MoneyController, modifier: Modifier = Modif
         LazyColumn(state = state, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item(key = "tools") { TxnTools(money, filter, month, taxonomy, accounts, panel) }
             when {
-                !list.loaded && list.error == null -> item(key = "loading") { Skeleton() }
+                !list.loaded && list.error == null -> item(key = "loading") { io.github.ronganam.dana.ui.screens.common.LoadingLine() }
                 list.error != null && list.rows.isEmpty() -> item(key = "error") {
                     Column(Modifier.padding(16.dp)) {
                         Text(list.error ?: "", style = MaterialTheme.typography.bodyMedium)
@@ -266,21 +266,6 @@ private fun Amount(t: Txn, tone: String, modifier: Modifier = Modifier) {
 internal fun BadgeRow(badges: List<io.github.ronganam.dana.data.money.BadgeText>, modifier: Modifier = Modifier) {
     FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         badges.forEach { Badge(it.text, it.type) }
-    }
-}
-
-@Composable
-private fun Skeleton() {
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        repeat(6) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(Modifier.fillMaxWidth(0.6f).height(14.dp).clip(RoundedCornerShape(4.dp)).skeleton())
-                    Box(Modifier.fillMaxWidth(0.35f).height(10.dp).clip(RoundedCornerShape(4.dp)).skeleton())
-                }
-                Box(Modifier.width(64.dp).height(14.dp).clip(RoundedCornerShape(4.dp)).skeleton())
-            }
-        }
     }
 }
 
