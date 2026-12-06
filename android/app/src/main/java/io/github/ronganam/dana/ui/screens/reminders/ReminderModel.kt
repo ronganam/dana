@@ -155,6 +155,17 @@ fun quickTimes(now: LocalDateTime): List<Pair<String, LocalDateTime>> {
     return out
 }
 
+/**
+ * The moments offered right after a reminder is added by hand, one tap each:
+ * tonight 20:00 (while still ahead), tomorrow 09:00, on waking, and arriving
+ * home when there is a home place. "More…" (the moment sheet) is the screen's.
+ */
+fun quickMoments(now: LocalDateTime, zones: List<String>): List<Pair<String, RemindWhen>> = buildList {
+    quickTimes(now).take(2).forEach { (label, at) -> add(label to RemindWhen.At(at)) }
+    add("On waking" to RemindWhen.Wake)
+    zones.firstOrNull { isHomeZone(it) }?.let { add("At home" to RemindWhen.Place(it, leave = false)) }
+}
+
 /** What "At a time" starts with when picked from another choice. */
 fun defaultTime(now: LocalDateTime): LocalDateTime = quickTimes(now).first().second
 

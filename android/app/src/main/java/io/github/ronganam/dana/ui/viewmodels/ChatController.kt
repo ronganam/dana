@@ -611,6 +611,14 @@ class ChatController(
      */
     fun sendChatMessage(message: String): Boolean = sendText(message, spoken = false, bubbleId = null)
 
+    /** "Try again" under a failed run: the failed line goes and the last thing said is sent again. */
+    fun retry(failed: ChatMessage) {
+        if (_isStreaming.value) return
+        val last = transcript.value.lastOrNull { it.isUser && it.message.isNotBlank() } ?: return
+        transcript.remove(failed.id)
+        sendChatMessage(last.message)
+    }
+
     /**
      * Send [message] (typed, or [spoken] words recognised on the phone that
      * settle the live bubble [bubbleId]): with the sheet's screen when it is

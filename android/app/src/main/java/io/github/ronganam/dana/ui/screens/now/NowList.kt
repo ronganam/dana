@@ -48,7 +48,9 @@ class NowListState(
     /** Reminders done today, newest first. */
     val done: List<DoneEntry>,
     /** What the owner took off Now (null until loaded). */
-    val hidden: io.github.ronganam.dana.data.models.NowHidden? = null
+    val hidden: io.github.ronganam.dana.data.models.NowHidden? = null,
+    /** The pinned home controls with the taps laid over them (null without Home Assistant). */
+    val home: io.github.ronganam.dana.data.models.HomeControls? = null
 ) {
     /** Dana's own setup checks, shown as one row at the end. */
     val setup: List<NowItem> get() = payload?.setup.orEmpty()
@@ -62,6 +64,8 @@ class NowListActions(
     /** A timeline item tapped (it has a reminder behind it). */
     val openDay: (DayEntry) -> Unit,
     val openDone: (DoneEntry) -> Unit,
+    /** The Home section's tiles and sheets. */
+    val home: HomeHandlers? = null,
     /** "Bring back" on a hidden card. */
     val restoreHidden: (io.github.ronganam.dana.data.models.HiddenCard) -> Unit = {},
     /** "Show all" on a kind seen fewer of. */
@@ -128,7 +132,7 @@ fun NowListPane(state: NowListState, handlers: NowHandlers, live: LiveHandlers, 
                             Celebrations.claim("now-calm-" + state.now.toLocalDate()) || cleared
                         }
                         CalmCard(
-                            calmLine(state.payload?.lede, state.payload?.notifications?.noise ?: 0),
+                            calmLine(state.payload.lede, state.payload.notifications.noise),
                             state.done, slots, state.now.toLocalTime(),
                             Modifier.padding(top = 16.dp),
                             celebrate = party
@@ -181,17 +185,26 @@ fun NowListPane(state: NowListState, handlers: NowHandlers, live: LiveHandlers, 
                     }
                 }
                 if (loaded) {
+                    // Home: the pinned Home Assistant tiles, right under what needs you.
+                    val home = state.home
+                    if (home != null && actions.home != null) item(key = "home") {
+                        HomeSection(
+                            home, HomeModel.columns(maxWidth.value - NOW_GUTTER.value * 2), actions.home,
+                            Modifier.padding(horizontal = NOW_GUTTER).padding(top = 16.dp)
+                        )
+                    }
+                    val today = state.payload.dayToday
                     if (two) item(key = "cols") {
                         Row(Modifier.fillMaxWidth().padding(horizontal = NOW_GUTTER).padding(top = 24.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             if (running.isNotEmpty()) GoingOnSection(running, live, Modifier.weight(1f))
-                            NextSection(slots, state.now.toLocalTime(), calendarOk, actions.openDay, Modifier.weight(1f))
+                            NextSection(slots, today, state.now.toLocalTime(), calendarOk, actions.openDay, Modifier.weight(1f))
                         }
                     } else {
                         if (running.isNotEmpty()) item(key = "going") {
                             GoingOnSection(running, live, Modifier.padding(horizontal = NOW_GUTTER).padding(top = 24.dp))
                         }
                         item(key = "next") {
-                            NextSection(slots, state.now.toLocalTime(), calendarOk, actions.openDay, Modifier.padding(horizontal = NOW_GUTTER).padding(top = 24.dp))
+                            NextSection(slots, today, state.now.toLocalTime(), calendarOk, actions.openDay, Modifier.padding(horizontal = NOW_GUTTER).padding(top = 24.dp))
                         }
                     }
                     if (state.done.isNotEmpty()) item(key = "earlier") {
@@ -200,12 +213,13 @@ fun NowListPane(state: NowListState, handlers: NowHandlers, live: LiveHandlers, 
                     if (state.quiet.isNotEmpty()) item(key = "quiet") {
                         CanWaitSection(state.quiet, state.quietTotal, actions.quietAct, Modifier.padding(horizontal = NOW_GUTTER).padding(top = 24.dp))
                     }
-                    if (state.setup.isNotEmpty()) item(key = "setup") {
-                        SetupSection(state.setup, actions.openSetup, Modifier.padding(horizontal = NOW_GUTTER).padding(top = 24.dp))
-                    }
                     val hidden = state.hidden
                     if (hidden != null && !hidden.isEmpty) item(key = "hidden") {
                         HiddenSection(hidden, state.now, actions.restoreHidden, actions.showAllOf, Modifier.padding(horizontal = NOW_GUTTER).padding(top = 24.dp))
+                    }
+                    // Dana's own setup: always last, one row.
+                    if (state.setup.isNotEmpty()) item(key = "setup") {
+                        SetupSection(state.setup, actions.openSetup, Modifier.padding(horizontal = NOW_GUTTER).padding(top = 24.dp))
                     }
                 }
             }

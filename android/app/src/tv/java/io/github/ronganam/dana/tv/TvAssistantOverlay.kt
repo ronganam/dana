@@ -51,6 +51,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -148,12 +149,12 @@ fun TvAssistantOverlay(vm: MainViewModel, onListen: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 when {
-                    said != null -> Directional(said.message) {
-                        Text(
-                            "“${said.message}”", style = UserText, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = if (said.ignored) Modifier.alpha(io.github.ronganam.dana.ui.screens.chat.IGNORED_ALPHA) else Modifier
-                        )
-                    }
+                    // The words said: their own direction (a Hebrew line on the right), the overlay stays left to right.
+                    said != null -> Text(
+                        io.github.ronganam.dana.ui.components.isolate(said.message), style = UserText.copy(textDirection = TextDirection.Content),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth().then(if (said.ignored) Modifier.alpha(io.github.ronganam.dana.ui.screens.chat.IGNORED_ALPHA) else Modifier)
+                    )
                     recording -> Text("Say something, like “turn off the living room lights”.", style = UserText,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -179,10 +180,14 @@ fun TvAssistantOverlay(vm: MainViewModel, onListen: () -> Unit) {
     }
 }
 
-/** RTL for Hebrew text, LTR otherwise (per message, like the phone). */
+/**
+ * The reply block only (its list bullets follow it): right to left when its
+ * first strong character is, as on the phone. An English reply quoting a
+ * Hebrew name stays left to right; the overlay's chrome never mirrors.
+ */
 @Composable
 private fun Directional(text: String, content: @Composable () -> Unit) {
-    val rtl = remember(text) { text.any { it in '֐'..'׿' } }
+    val rtl = remember(text) { io.github.ronganam.dana.ui.components.isRtlText(text) }
     CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) { content() }
 }
 

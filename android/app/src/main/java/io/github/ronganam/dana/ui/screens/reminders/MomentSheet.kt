@@ -6,7 +6,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -134,11 +140,12 @@ fun MomentSheet(
                         icon = momentIcon(RemindWhen.Place(if (home) "home" else name, false)),
                         title = name.replaceFirstChar { it.titlecase() }
                     ) {
-                        val arriving = here && loc?.leave == false
-                        val leaving = here && loc?.leave == true
+                        val arriving = here && !loc.leave
+                        val leaving = here && loc.leave
                         val arrive = RemindWhen.Place(name, leave = false)
                         val leave = RemindWhen.Place(name, leave = true)
                         Pair2(
+                            group = name.replaceFirstChar { it.titlecase() },
                             "Arrive", arriving,
                             "Leave", leaving,
                             onFirst = { set(if (arriving) t.without(arrive) else t.with(arrive)) },
@@ -158,6 +165,7 @@ fun MomentSheet(
                 val car = whens.filterIsInstance<RemindWhen.Car>().firstOrNull()
                 SheetRow(icon = momentIcon(RemindWhen.Car(false)), title = "Car") {
                     Pair2(
+                        group = "Car",
                         "Get in", car != null && !car.leave,
                         "Get out", car != null && car.leave,
                         onFirst = { set(if (car != null && !car.leave) t.without(car) else t.with(RemindWhen.Car(false))) },
@@ -238,26 +246,32 @@ private fun SheetRow(icon: ImageVector?, title: String, subtitle: String? = null
     }
 }
 
-/** Two joined choices (Arrive | Leave): the chosen one filled with a check; tap it again to clear. */
+/**
+ * Two joined choices (Arrive | Leave, Get in | Get out): the chosen one on
+ * the tonal accent with a check; tap it again to clear. One selectable group
+ * for TalkBack, each half named with its [group] ("Car, Get in, selected").
+ */
 @Composable
-private fun Pair2(first: String, firstOn: Boolean, second: String, secondOn: Boolean, onFirst: () -> Unit, onSecond: () -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        Half(first, firstOn, RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 6.dp, bottomEnd = 6.dp), onFirst)
-        Half(second, secondOn, RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 20.dp, bottomEnd = 20.dp), onSecond)
+private fun Pair2(group: String, first: String, firstOn: Boolean, second: String, secondOn: Boolean, onFirst: () -> Unit, onSecond: () -> Unit) {
+    Row(Modifier.selectableGroup().semantics { contentDescription = group }, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        Half("$group, $first", first, firstOn, RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 6.dp, bottomEnd = 6.dp), onFirst)
+        Half("$group, $second", second, secondOn, RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 20.dp, bottomEnd = 20.dp), onSecond)
     }
 }
 
 @Composable
-private fun Half(label: String, on: Boolean, shape: RoundedCornerShape, onClick: () -> Unit) {
+private fun Half(spoken: String, label: String, on: Boolean, shape: RoundedCornerShape, onClick: () -> Unit) {
     val c = circuitColors
     Row(
-        Modifier.clip(shape).background(if (on) c.accentFilled else MaterialTheme.colorScheme.surfaceContainerHighest)
-            .clickable(role = Role.RadioButton, onClick = onClick).heightIn(min = 48.dp).widthIn(min = 72.dp).padding(horizontal = 12.dp),
+        Modifier.clip(shape).background(if (on) c.indicator else MaterialTheme.colorScheme.surfaceContainerHighest)
+            .selectable(selected = on, role = Role.RadioButton, onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = spoken }
+            .heightIn(min = 48.dp).widthIn(min = 72.dp).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
-        if (on) Icon(Icons.Outlined.Check, contentDescription = null, tint = c.onAccentFilled, modifier = Modifier.size(16.dp).padding(end = 2.dp))
-        Text(label, style = MaterialTheme.typography.labelLarge, color = if (on) c.onAccentFilled else c.ink, maxLines = 1)
+        if (on) Icon(Icons.Outlined.Check, contentDescription = null, tint = c.onIndicator, modifier = Modifier.size(16.dp).padding(end = 2.dp))
+        Text(label, style = MaterialTheme.typography.labelLarge, color = if (on) c.onIndicator else c.ink, maxLines = 1)
     }
 }
 
@@ -272,17 +286,19 @@ private fun MomentSwitch(on: Boolean) {
     )
 }
 
+/** One of the quick times: an M3 choice chip, the picked one on the tonal accent. */
 @Composable
 private fun TimeChoice(label: String, on: Boolean, onClick: () -> Unit) {
     val c = circuitColors
-    Text(
-        label,
-        style = MaterialTheme.typography.labelLarge,
-        color = if (on) c.onAccentFilled else c.ink,
-        modifier = Modifier.clip(RoundedCornerShape(12.dp))
-            .background(if (on) c.accentFilled else MaterialTheme.colorScheme.surfaceContainerHighest)
-            .clickable(onClick = onClick)
-            .heightIn(min = 40.dp)
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+    FilterChip(
+        selected = on,
+        onClick = onClick,
+        label = { Text(label, maxLines = 1) },
+        leadingIcon = if (on) ({ Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }) else null,
+        colors = FilterChipDefaults.filterChipColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest, labelColor = c.ink,
+            selectedContainerColor = c.indicator, selectedLabelColor = c.onIndicator, selectedLeadingIconColor = c.onIndicator
+        ),
+        border = null
     )
 }

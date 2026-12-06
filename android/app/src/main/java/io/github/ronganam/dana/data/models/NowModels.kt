@@ -18,7 +18,11 @@ data class NowPayload(
     val daySlots: List<DaySlotInfo>,
     val calendarOk: Boolean,
     /** Dana's own setup checks (`setup`, newer servers): one "Dana needs setup" row at the end of Now. */
-    val setup: List<NowItem> = emptyList()
+    val setup: List<NowItem> = emptyList(),
+    /** What is on today without a time (`day.today`: all-day events, reminders due today): "Today" at the top of Next. */
+    val dayToday: List<DaySlotItem> = emptyList(),
+    /** The owner's pinned home controls (`home`, only with the `homeassistant` addon; null without it). */
+    val home: HomeControls? = null
 )
 
 @kotlinx.serialization.Serializable
@@ -149,7 +153,8 @@ data class FewerKind(val kind: String, val label: String, val since: String?)
 /** One cell of the server's day strip (`day.slots`): an hour ("19"), "home" or "wake". */
 data class DaySlotInfo(val key: String, val label: String, val items: List<DaySlotItem>)
 
-data class DaySlotItem(val title: String, val kind: String, val time: String?, val taskId: String?, val eventId: String?)
+/** One thing on the day: [allDay] for an all-day event in `day.today`. */
+data class DaySlotItem(val title: String, val kind: String, val time: String?, val taskId: String?, val eventId: String?, val allDay: Boolean = false)
 
 /** `POST /api/now/act` (and the clearing endpoints): what to show and how to undo it. */
 data class ActResult(

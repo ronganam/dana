@@ -28,18 +28,47 @@ enum class MomentGroup(val title: String) {
 /** How many snoozes make Dana suggest another moment (the server's review uses the same, `REVIEW_SNOOZE_MIN`). */
 const val SNOOZE_SUGGEST_MIN = 3
 
+/** The server's `moment` (docs/tasks-and-triggers.md, "Moment groups") as a group; null when absent or unknown. */
+fun serverMomentGroup(moment: String?): MomentGroup? = when (moment) {
+    "late" -> MomentGroup.LATE
+    "on_waking" -> MomentGroup.WAKING
+    "today" -> MomentGroup.TODAY
+    "places" -> MomentGroup.PLACES
+    "later" -> MomentGroup.LATER
+    "none" -> MomentGroup.NONE
+    else -> null
+}
+
 /**
- * Which group a reminder is in: Late when its time has passed (or, with no
- * moment, its due date has); else the moment that reaches you first — a time
- * today, then waking, then a place or the car, then a later time; no moment
- * at all is No moment.
+ * Which group a reminder is in: the server's `moment` when it sent one (a
+ * time that has passed since makes a Today one Late here too), else the
+ * same rule worked out here ([localMomentGroup]).
  */
 fun momentGroupOf(task: Task, now: LocalDateTime): MomentGroup {
+    val local = localMomentGroup(task, now)
+    val server = serverMomentGroup(task.moment) ?: return local
+    return if (server == MomentGroup.TODAY && local == MomentGroup.LATE) local else server
+}
+
+/**
+ * The server's rule, for a reminder changed on the phone or an older server:
+ * Late when its only moment is a time that has passed (or, with no moment,
+ * its due date has); else the moment that reaches you first — a time today,
+ * then waking, then a place or the car, then a later time. With no moment a
+ * due date decides: due today is Today (all day), later is Later; nothing at
+ * all is No moment.
+ */
+fun localMomentGroup(task: Task, now: LocalDateTime): MomentGroup {
     val whens = remindWhens(task)
     val at = whens.filterIsInstance<RemindWhen.At>().firstOrNull()
     if (whens.isEmpty()) {
-        val due = parseTriggerTime(task.dueDate)?.toLocalDate()
-        return if (due != null && due.isBefore(now.toLocalDate())) MomentGroup.LATE else MomentGroup.NONE
+        val due = parseTriggerTime(task.dueDate)?.toLocalDate() ?: return MomentGroup.NONE
+        val today = now.toLocalDate()
+        return when {
+            due.isBefore(today) -> MomentGroup.LATE
+            due == today -> MomentGroup.TODAY
+            else -> MomentGroup.LATER
+        }
     }
     if (at != null && at.time.isBefore(now) && whens.size == 1) return MomentGroup.LATE
     return when {

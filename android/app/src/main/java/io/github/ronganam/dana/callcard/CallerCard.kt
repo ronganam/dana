@@ -8,13 +8,13 @@ import io.github.ronganam.dana.ui.theme.AccentLight
 import io.github.ronganam.dana.ui.theme.DarkInk
 import io.github.ronganam.dana.ui.theme.DarkInkSoft
 import io.github.ronganam.dana.ui.theme.DarkMute
-import io.github.ronganam.dana.ui.theme.DarkOutlineSoft
-import io.github.ronganam.dana.ui.theme.DarkSurface
+import io.github.ronganam.dana.ui.theme.DarkSurfaceHigh
+import io.github.ronganam.dana.ui.theme.WarmDark
+import io.github.ronganam.dana.ui.theme.WarmLight
 import io.github.ronganam.dana.ui.theme.LightInk
 import io.github.ronganam.dana.ui.theme.LightInkSoft
 import io.github.ronganam.dana.ui.theme.LightMute
-import io.github.ronganam.dana.ui.theme.LightOutlineSoft
-import io.github.ronganam.dana.ui.theme.LightSurface
+import io.github.ronganam.dana.ui.theme.LightSurfaceHigh
 import io.github.ronganam.dana.ui.theme.ThemeMode
 import io.github.ronganam.dana.ui.theme.ThemeSettings
 import io.github.ronganam.dana.ui.theme.DanaHues
@@ -32,7 +32,6 @@ import android.telephony.TelephonyManager
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.TextUtils
-import android.text.style.ForegroundColorSpan
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
@@ -214,10 +213,11 @@ object CallerCardOverlay {
         val ink = (if (dark) DarkInk else LightInk).toArgb()
         val inkSoft = (if (dark) DarkInkSoft else LightInkSoft).toArgb()
         val mute = (if (dark) DarkMute else LightMute).toArgb()
-        val surface = (if (dark) DarkSurface else LightSurface).copy(alpha = 0.96f).toArgb()
-        val outline = (if (dark) DarkOutlineSoft else LightOutlineSoft).toArgb()
+        /** The tonal card (surfaceContainerHigh), opaque: it sits over the dialer. */
+        val surface = (if (dark) DarkSurfaceHigh else LightSurfaceHigh).toArgb()
         val accent = (if (dark) AccentDark else AccentLight).toArgb()
-        val open = (if (dark) AccentDark else AccentLight).toArgb()
+        /** Open loops: a ring in the warm hue (something waits on someone). */
+        val open = (if (dark) WarmDark else WarmLight).toArgb()
         private val hues = DanaHues(dark)
         /** The person's hue (as in People): its tint behind the initials, the letters in it. */
         fun personTint(key: String) = hues.tint(hues.forName(key)).toArgb()
@@ -294,10 +294,39 @@ object CallerCardOverlay {
             textAlignment = if (perLine) View.TEXT_ALIGNMENT_TEXT_START else View.TEXT_ALIGNMENT_VIEW_START
         }
 
-    /** "○ text": the ring in the warning hue, the words in ink so they read on Paper too. */
-    private fun openLine(s: String, ring: Int): CharSequence = SpannableString("○  $s").apply {
-        setSpan(ForegroundColorSpan(ring), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    /**
+     * A drawn marker in the line's leading margin: a dot (a fact) or a ring
+     * (an open loop). It sits at the start of the line's own direction, so a
+     * Hebrew line has it on the right; no "•" or "○" characters in the text.
+     */
+    private class Marker(private val color: Int, private val ring: Boolean, private val size: Int, private val gap: Int) :
+        android.text.style.LeadingMarginSpan {
+        override fun getLeadingMargin(first: Boolean) = size + gap
+        override fun drawLeadingMargin(
+            c: android.graphics.Canvas, p: android.graphics.Paint, x: Int, dir: Int, top: Int, baseline: Int, bottom: Int,
+            text: CharSequence, start: Int, end: Int, first: Boolean, layout: android.text.Layout?
+        ) {
+            if (!first || (text as? Spanned)?.getSpanStart(this) != start) return
+            val style = p.style
+            val col = p.color
+            val stroke = p.strokeWidth
+            p.color = color
+            p.isAntiAlias = true
+            p.style = if (ring) android.graphics.Paint.Style.STROKE else android.graphics.Paint.Style.FILL
+            p.strokeWidth = size / 4f
+            val r = size / 2f - (if (ring) p.strokeWidth / 2 else 0f)
+            // x is the paragraph's start edge; dir < 0 is a right-to-left line.
+            val cx = x + dir * size / 2f
+            val cy = (top + bottom) / 2f
+            c.drawCircle(cx, cy, r, p)
+            p.style = style
+            p.color = col
+            p.strokeWidth = stroke
+        }
     }
+
+    private fun marked(context: Context, s: CharSequence, color: Int, ring: Boolean): CharSequence =
+        SpannableString(s).apply { setSpan(Marker(color, ring, dp(context, 7f), dp(context, 10f)), 0, length, Spanned.SPAN_INCLUSIVE_EXCLUSIVE) }
 
     @SuppressLint("ClickableViewAccessibility", "SetTextI18n")
     private fun build(context: Context, card: PersonCard, incoming: Boolean): View {
@@ -333,21 +362,20 @@ object CallerCardOverlay {
         titles.addView(text(context, card.headline, 13f, c.inkSoft, lines = 1))
         header.addView(titles, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         // A 48dp target, labelled for TalkBack.
-        val close = text(context, "✕", 18f, c.inkSoft).apply {
-            gravity = Gravity.CENTER
-            textAlignment = View.TEXT_ALIGNMENT_CENTER
-            minWidth = dp(context, 48f)
-            minHeight = dp(context, 48f)
+        val close = android.widget.ImageView(context).apply {
+            setImageResource(io.github.ronganam.dana.R.drawable.ic_close)
+            setColorFilter(c.inkSoft)
+            scaleType = android.widget.ImageView.ScaleType.CENTER
             contentDescription = "Close"
             setOnClickListener { hide() }
         }
-        header.addView(close)
+        header.addView(close, LinearLayout.LayoutParams(dp(context, 48f), dp(context, 48f)))
         panel.addView(header)
 
         val body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(context, 10f), 0, 0) }
         val lines = buildList<Pair<CharSequence, Int>> {
-            card.points.forEach { add("•  $it" to c.ink) }
-            card.open.forEach { add(openLine(it, c.open) to c.ink) }
+            card.points.forEach { add(marked(context, it, c.inkSoft, ring = false) to c.ink) }
+            card.open.forEach { add(marked(context, it, c.open, ring = true) to c.ink) }
             if (card.points.isEmpty() && card.lastCallSummary != null) {
                 add("Last call${card.lastCallAgo?.let { " ($it)" } ?: ""}: ${io.github.ronganam.dana.ui.components.isolate(card.lastCallSummary.orEmpty())}" to c.inkSoft)
             }

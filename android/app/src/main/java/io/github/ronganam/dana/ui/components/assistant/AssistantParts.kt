@@ -103,36 +103,14 @@ internal fun AssistantHeader(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                // Pulse through the layer's alpha: a redraw per frame, no recomposition.
-                val pulse = if (live) {
-                    rememberInfiniteTransition(label = "dot").animateFloat(
-                        initialValue = 0.35f,
-                        targetValue = 1f,
-                        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
-                        label = "dot_a"
-                    )
-                } else null
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .graphicsLayer { alpha = pulse?.value ?: 1f }
-                        .clip(CircleShape)
-                        .background(
-                            if (live) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                        )
-                )
-                Spacer(Modifier.width(8.dp))
-                MetaLabel(stateLabel, color = if (live) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            // "Dana" and what it is doing, in words: no status dot (the dial moves while listening).
+            Text("Dana", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            MetaLabel(stateLabel, color = if (live) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
             if (sessionId.isNotEmpty()) {
                 MetaLabel(
                     "#${sessionId.take(8)}",
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                    modifier = Modifier
-                        .padding(start = 15.dp)
-                        .clickable { onCopySession() }
+                    modifier = Modifier.clickable { onCopySession() }
                 )
             }
         }
@@ -225,7 +203,8 @@ internal fun AssistantTurn(
     modifier: Modifier = Modifier,
     bare: Boolean = false
 ) {
-    val isHebrew = remember(msg.message) { msg.message.any { it in '֐'..'׿' } }
+    // The first strong character decides, as in the thread.
+    val isHebrew = remember(msg.message) { io.github.ronganam.dana.ui.components.isRtlText(msg.message) }
     val direction = if (isHebrew) LayoutDirection.Rtl else LayoutDirection.Ltr
     val isUser = msg.isUser
     val c = io.github.ronganam.dana.ui.theme.circuitColors
@@ -336,20 +315,15 @@ internal fun ScreenCaption(msg: ChatMessage, modifier: Modifier = Modifier) {
     )
 }
 
-/** One-tap starters. Items with [prefill] drop text into the field for completion; others send right away. */
-internal data class QuickAction(val label: String, val send: String? = null, val prefill: String? = null)
-
-internal val DefaultQuickActions = listOf(
-    QuickAction("What's on today?", send = "What's on my agenda today?"),
-    QuickAction("Remind me…", prefill = "Remind me to "),
-    QuickAction("Remember…", prefill = "Remember that "),
-    QuickAction("Last call summary", send = "Summarise my last call")
-)
-
+/**
+ * One-tap starters before the first exchange: the same contextual
+ * [io.github.ronganam.dana.ui.screens.chat.Suggestions] as the empty thread
+ * (a question sends, "Remind me…" drops text into the field), 48dp tall.
+ */
 @Composable
 internal fun QuickActionRow(
-    actions: List<QuickAction>,
-    onAction: (QuickAction) -> Unit,
+    actions: List<io.github.ronganam.dana.ui.screens.chat.Suggestion>,
+    onAction: (io.github.ronganam.dana.ui.screens.chat.Suggestion) -> Unit,
     modifier: Modifier = Modifier
 ) {
     LazyRow(
@@ -362,14 +336,16 @@ internal fun QuickActionRow(
                 onClick = { onAction(action) },
                 shape = RoundedCornerShape(50),
                 color = Color.Transparent,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
+                modifier = Modifier.heightIn(min = 48.dp)
             ) {
-                Text(
-                    text = action.label,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
-                )
+                Box(Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = action.label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             }
         }
     }

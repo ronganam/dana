@@ -14,6 +14,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.ronganam.dana.ui.theme.circuitColors
 
+/**
+ * Under Dana's plain line saying a run failed ("Dana couldn't finish that."):
+ * sends the last thing said again. The thread and the power-button sheet use it.
+ */
+@Composable
+fun TryAgainButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    TextButton(onClick = onClick, modifier = modifier.heightIn(min = 48.dp)) {
+        Text("Try again", style = MaterialTheme.typography.labelLarge, color = circuitColors.accent)
+    }
+}
+
 /** How much a user bubble the speech check doubted is faded (it never ran). */
 const val IGNORED_ALPHA = 0.5f
 

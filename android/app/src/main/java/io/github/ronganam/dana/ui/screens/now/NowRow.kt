@@ -246,7 +246,8 @@ fun NeedsRow(
 private fun OpenCard(item: NowItem, draft: ItemDraft?, actions: RowActions, handlers: NowHandlers, warm: Boolean) {
     val c = circuitColors
     Column(Modifier.fillMaxWidth().padding(start = 16.dp + 32.dp + 12.dp, end = 16.dp, bottom = 8.dp)) {
-        item.blocks.filterNot { it.isDecide() }.forEach { EvidenceBlock(it) }
+        // Evidence that only repeats the row's title (a one-message chat bubble) is left out.
+        NowModel.evidence(item).forEach { EvidenceBlock(it) }
         item.blocks.filter { it.isDecide() }.forEach { b ->
             DecideBlock(b, draft, { k, i -> handlers.choice(item, k, i) }, { k, i -> handlers.check(item, k, i) })
         }
@@ -348,8 +349,9 @@ private fun RowAppIcon(lead: RowLead.App) {
         if (value == null) value = withContext(Dispatchers.IO) { AppIcons.load(ctx, lead.pkg) }?.asImageBitmap()
     }
     val bmp = icon
+    // Until the app's icon is saved, the notification glyph (a letter in a circle reads as a person).
     if (bmp != null) Image(bmp, contentDescription = null, modifier = Modifier.size(ROW_ICON).clip(CircleShape))
-    else Text(lead.letter, style = MaterialTheme.typography.labelLarge, color = circuitColors.inkSoft)
+    else androidx.compose.material3.Icon(NowGlyph.NOTIFICATION.vector(), contentDescription = null, tint = circuitColors.inkSoft, modifier = Modifier.size(ROW_ICON))
 }
 
 /** The filled button of a card (44dp, the accent fill). */
