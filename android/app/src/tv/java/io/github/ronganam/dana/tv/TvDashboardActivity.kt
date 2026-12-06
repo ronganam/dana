@@ -288,7 +288,7 @@ private fun StatusOverlay(status: Status, onRetry: () -> Unit, onBack: () -> Uni
                 Text("Opening the dashboard…", style = TvType.value, color = MaterialTheme.colorScheme.onSurface)
             } else {
                 Icon(Icons.Rounded.CloudOff, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.error)
-                Text("Can't open the dashboard", style = TvType.value, color = MaterialTheme.colorScheme.onSurface)
+                Text("Couldn’t open the dashboard", style = TvType.value, color = MaterialTheme.colorScheme.onSurface)
                 Text(status.why, style = TvType.body, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                 Text("Trying again every 15 seconds.", style = TvType.small, color = MaterialTheme.colorScheme.outline)
                 Spacer(Modifier.height(4.dp))

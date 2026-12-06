@@ -78,7 +78,8 @@ class ConversationReceiver : BroadcastReceiver() {
         val conv = ConversationStore.get(context, sessionId)?.takeIf { it.approvalOpen } ?: return
         val ok = send(context, sessionId) { ServerConfig.load(context).api().followup.answer(ConversationModel.answerBody(conv, approve)) }
         if (ok) {
-            val label = context.getString(if (approve) R.string.conversation_approved else R.string.conversation_denied)
+            // The user's line is the button they chose ("Send" / "Don't send"), else Approved / Denied.
+            val label = ConversationModel.buttonWords(conv, approve, context.getString(if (approve) R.string.conversation_approved else R.string.conversation_denied))
             DanaConversation.update(context, sessionId) { it?.let { c -> ConversationModel.onAnswered(c, label, System.currentTimeMillis()) } }
         }
     }

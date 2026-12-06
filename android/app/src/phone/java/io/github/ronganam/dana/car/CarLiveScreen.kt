@@ -75,7 +75,7 @@ class CarLiveScreen(carContext: CarContext) : Screen(carContext) {
                 .onSuccess { rows = it }
                 .onFailure { e ->
                     Log.w(TAG, "Couldn't load live activities", e)
-                    error = carContext.getString(R.string.car_failed, e.message ?: carContext.getString(R.string.conversation_offline))
+                    error = carContext.getString(R.string.car_couldnt_load, e.message ?: carContext.getString(R.string.conversation_offline))
                 }
             loading = false
             invalidate()
@@ -141,7 +141,7 @@ class CarPermissionScreen(
                 .onFailure { e ->
                     Log.w(TAG, "Permission action $actionId failed", e)
                     acting = false
-                    CarUi.toast(carContext, carContext.getString(R.string.car_failed, e.message.orEmpty()))
+                    CarUi.toast(carContext, carContext.getString(R.string.car_couldnt_act, "answer", e.message.orEmpty()))
                     invalidate()
                 }
         }
@@ -188,7 +188,7 @@ class CarLiveActionScreen(carContext: CarContext, private val item: LiveRow) : S
                 .onFailure { e ->
                     Log.w(TAG, "Live action $actionId failed", e)
                     acting = false
-                    CarUi.toast(carContext, carContext.getString(R.string.car_failed, e.message.orEmpty()))
+                    CarUi.toast(carContext, carContext.getString(R.string.car_couldnt_act, "do that", e.message.orEmpty()))
                     invalidate()
                 }
         }

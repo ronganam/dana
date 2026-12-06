@@ -57,12 +57,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.ronganam.dana.ui.screens.MarkdownText
 import io.github.ronganam.dana.ui.theme.DanaSans
+import io.github.ronganam.dana.ui.theme.circuitColors
 import io.github.ronganam.dana.ui.viewmodels.MainViewModel
 import io.github.ronganam.dana.wake.MicHub
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Delete
 import kotlinx.coroutines.launch
 
-private val UserText = TextStyle(fontFamily = DanaSans, fontSize = 19.sp, lineHeight = 25.sp)
-private val ReplyText = TextStyle(fontFamily = DanaSans, fontSize = 18.sp, lineHeight = 26.sp)
+// Read from the couch: larger than the phone's 16sp body.
+private val UserText = TextStyle(fontFamily = DanaSans, fontSize = 22.sp, lineHeight = 30.sp)
+private val ReplyText = TextStyle(fontFamily = DanaSans, fontSize = 21.sp, lineHeight = 30.sp)
 
 /**
  * Dana over whatever is playing, made for the TV: one panel low on the screen
@@ -114,9 +119,9 @@ fun TvAssistantOverlay(vm: MainViewModel, onListen: () -> Unit) {
             .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f)))))
 
         Column(
-            Modifier.align(Alignment.BottomCenter).padding(bottom = 28.dp).widthIn(max = 760.dp).fillMaxWidth(0.8f)
-                .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(24.dp))
-                .padding(horizontal = 24.dp, vertical = 18.dp)
+            Modifier.align(Alignment.BottomCenter).padding(bottom = TvSafe.y).widthIn(max = 760.dp).fillMaxWidth(0.8f)
+                .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(28.dp))
+                .padding(horizontal = 28.dp, vertical = 20.dp)
                 .onKeyEvent { ev ->
                     // OK anywhere the panel doesn't use it: talk again.
                     if (ev.type == KeyEventType.KeyUp && (ev.key == Key.DirectionCenter || ev.key == Key.Enter) && !prompt) {
@@ -216,20 +221,48 @@ private fun StatusOrb(recording: Boolean, thinking: Boolean, offline: Boolean) {
 }
 
 /**
- * A tool that asks first, in the same words as the phone's approval card
- * ([io.github.ronganam.dana.data.chat.approvalView]): the question naming the
- * target, the words it would send, then the outcome verb (focused) and the no.
+ * A tool that asks first: the approval card of every surface (`docs/design.md`,
+ * "Approval card"), in the phone's words ([io.github.ronganam.dana.data.chat.approvalView]).
+ * Warm surface, an icon square, the question naming the target, one line why it
+ * asks, the exact words on a raised warm surface, label · value facts, then the
+ * outcome verb (filled, focused) and the no.
  */
 @Composable
 private fun ApprovalRow(view: io.github.ronganam.dana.data.chat.ApprovalView, onAnswer: (Boolean) -> Unit) {
     val allow = remember { FocusRequester() }
     LaunchedEffect(view.title) { runCatching { allow.requestFocus() } }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(view.title, style = TvType.body.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
-            color = MaterialTheme.colorScheme.onSurface)
+    val c = circuitColors
+    val content = TvType.body.copy(textDirection = TextDirection.Content)
+    Column(
+        Modifier.fillMaxWidth().background(c.warmSurface, RoundedCornerShape(20.dp)).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(40.dp).background(c.warm, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                Icon(
+                    when (view.kind) {
+                        io.github.ronganam.dana.data.chat.ApprovalKind.Send -> Icons.AutoMirrored.Rounded.Send
+                        io.github.ronganam.dana.data.chat.ApprovalKind.Delete -> Icons.Rounded.Delete
+                        io.github.ronganam.dana.data.chat.ApprovalKind.Other -> Icons.Rounded.Bolt
+                    }, null, Modifier.size(22.dp), tint = c.onWarm
+                )
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(view.title, style = TvType.name.copy(fontSize = 20.sp, textDirection = TextDirection.Content), color = c.ink)
+                Text(view.note, style = TvType.small, color = c.inkSoft)
+            }
+        }
         view.body?.let { body ->
-            Text(body, style = TvType.body.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4)
+            Text(body, style = content, color = c.ink, maxLines = 4, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth().background(c.warmSurfaceHigh, RoundedCornerShape(12.dp)).padding(horizontal = 16.dp, vertical = 12.dp))
+        }
+        view.details.take(3).forEach { (label, value) ->
+            Row {
+                Text(label, style = TvType.small, color = c.inkSoft, modifier = Modifier.width(120.dp), maxLines = 1)
+                Text(value, style = TvType.small.copy(textDirection = TextDirection.Content), color = c.ink, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+            }
         }
         ChipRow {
             TvButton(view.yes, primary = true, focusRequester = allow) { onAnswer(true) }

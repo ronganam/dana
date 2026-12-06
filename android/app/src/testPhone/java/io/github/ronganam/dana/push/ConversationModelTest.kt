@@ -21,6 +21,7 @@ class ConversationModelTest {
         callId: String = "",
         actions: List<String> = listOf("reply"),
         options: List<String> = emptyList(),
+        card: io.github.ronganam.dana.data.models.ApprovalWords? = null,
     ) = DanaReply(
         kind = kind,
         runId = "run_1",
@@ -31,7 +32,7 @@ class ConversationModelTest {
         text = text,
         asked = asked,
         callId = callId,
-        card = null,
+        card = card,
         options = options,
         actions = actions,
         actionToken = "tok_123",
@@ -144,5 +145,22 @@ class ConversationModelTest {
             options = listOf("17:46", "18:02"),
         )
         assertEquals("Which one? Pick a train\n1. 17:46\n2. 18:02", ConversationModel.danaText(pick))
+    }
+
+    @Test
+    fun approvalWithCardUsesTheCardsWordsEverywhere() {
+        val card = io.github.ronganam.dana.data.models.ApprovalWords(
+            title = "Send a WhatsApp to Maya", question = "Go ahead?", body = "On my way",
+            facts = listOf(listOf("To", "Maya")), yes = "Send", no = "Don't send",
+        )
+        val push = sampleReply(kind = "approval", title = "Go ahead?", text = "ignored", callId = "call_2",
+            actions = listOf("approve", "deny", "reply"), card = card)
+        // The question naming the target, then the exact words and the facts.
+        assertEquals("Send a WhatsApp to Maya? On my way To: Maya", ConversationModel.danaText(push))
+        val conv = ConversationModel.onReply(null, push, now = 1L)!!
+        assertEquals("Send", ConversationModel.buttonWords(conv, approve = true, fallback = "Approve"))
+        assertEquals("Don't send", ConversationModel.buttonWords(conv, approve = false, fallback = "Deny"))
+        // An older server without button words: the fallback.
+        assertEquals("Approve", ConversationModel.buttonWords(conv.copy(yes = ""), approve = true, fallback = "Approve"))
     }
 }

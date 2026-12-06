@@ -256,4 +256,65 @@ class CarModelsTest {
         assertTrue(col.hasOutcome)
         assertEquals("open garage", col.heard)
     }
+
+    @Test
+    fun approvalsUseTheCardsWordsAndOfferOnlyNoWhenCut() {
+        val card = io.github.ronganam.dana.data.models.ApprovalWords(
+            title = "Send a WhatsApp to Gal", question = "Go ahead?", body = "On my way, 10 minutes",
+            facts = listOf(listOf("To", "Gal")), yes = "Send", no = "Don't send",
+        )
+        val a = CarApprovals.from("send_whatsapp", "{}", card)
+        assertEquals("Send a WhatsApp to Gal?", a.title)
+        assertEquals("On my way, 10 minutes\nTo: Gal", a.message)
+        assertEquals("Send" to "Don't send", a.yes to a.no)
+        assertTrue(a.checkable)
+        assertEquals("Send a WhatsApp to Gal? On my way, 10 minutes\nTo: Gal", a.spoken)
+
+        // Words too long to read whole while driving (or cut by the server): no only.
+        assertFalse(CarApprovals.from("send_whatsapp", "{}", card.copy(body = "x".repeat(300))).checkable)
+        assertFalse(CarApprovals.from("send_whatsapp", "{}", card.copy(body = "See you at…")).checkable)
+
+        // An older server without a card: words from the tool's name and arguments.
+        val old = CarApprovals.from("delete_reminder", "{}", null)
+        assertEquals("Delete" to "Keep it", old.yes to old.no)
+
+        // Through the collector: the approval state carries the same words.
+        val col = RunCollector()
+        col.onEvent(RunEvent(type = "approval_required", id = "call_1", name = "send_whatsapp", card = card), null)
+        val state = col.pendingApproval()
+        assertTrue(state is CarAskState.Approval)
+        assertEquals("Send", (state as CarAskState.Approval).words.yes)
+        assertEquals("call_1", state.callId)
+    }
+
+    @Test
+    fun failedStepsSayCouldntWithTheButtonsVerb() {
+        assertEquals("send", CarWords.failedVerb("Send"))
+        assertEquals("turn on", CarWords.failedVerb("Turn on"))
+        assertEquals("answer", CarWords.failedVerb("Don't send"))
+        assertEquals("answer", CarWords.failedVerb("Keep it"))
+        assertEquals("answer", CarWords.failedVerb("Deny"))
+        assertEquals("answer", CarWords.failedVerb(""))
+    }
+
+    @Test
+    fun homeControlsArePinnedTilesWithToggleOnlyWhenTheyCanSwitch() {
+        fun tile(id: String, name: String, state: String, on: Boolean?, toggle: Boolean) =
+            io.github.ronganam.dana.data.models.HomeTile(id, name, id.substringBefore('.'), state, on, toggle)
+        val home = io.github.ronganam.dana.data.models.HomeControls(
+            listOf(
+                tile("light.kitchen", "Kitchen", "on", true, true),
+                tile("climate.ac", "AC", "cool", null, false),
+                tile("cover.garage", "Garage", "closed", false, true),
+            ),
+            custom = true, reachable = true,
+        )
+        val rows = CarHome.controls(home, max = 2)
+        assertEquals(listOf("Kitchen", "AC"), rows.map { it.name })
+        assertTrue(rows[0].toggle && rows[0].on)
+        assertFalse(rows[1].toggle)
+        // Home Assistant not answering: the last states show, nothing toggles.
+        assertTrue(CarHome.controls(home.copy(reachable = false)).none { it.toggle })
+        assertTrue(CarHome.controls(null).isEmpty())
+    }
 }

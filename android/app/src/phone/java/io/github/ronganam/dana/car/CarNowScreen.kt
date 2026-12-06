@@ -63,7 +63,7 @@ class CarNowScreen(carContext: CarContext) : Screen(carContext) {
                 .onSuccess { rows = it }
                 .onFailure { e ->
                     Log.w(TAG, "Couldn't load Now", e)
-                    error = carContext.getString(R.string.car_failed, e.message ?: carContext.getString(R.string.conversation_offline))
+                    error = carContext.getString(R.string.car_couldnt_load, e.message ?: carContext.getString(R.string.conversation_offline))
                 }
             loading = false
             invalidate()
@@ -109,7 +109,7 @@ class CarNowDetailScreen(carContext: CarContext, private val item: NowRow) : Scr
                 .onFailure { e ->
                     Log.w(TAG, "Now action ${act.action} failed", e)
                     acting = false
-                    CarUi.toast(carContext, carContext.getString(R.string.car_failed, e.message.orEmpty()))
+                    CarUi.toast(carContext, carContext.getString(R.string.car_couldnt_act, CarWords.failedVerb(act.label), e.message.orEmpty()))
                     invalidate()
                 }
         }

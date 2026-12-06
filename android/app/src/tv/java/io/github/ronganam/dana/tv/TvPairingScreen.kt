@@ -44,7 +44,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.ronganam.dana.data.discovery.DiscoveredServer
 import io.github.ronganam.dana.data.pairing.PairingFlow
 import io.github.ronganam.dana.ui.components.foundServerLabel
@@ -69,7 +68,7 @@ fun TvPairingScreen(flow: PairingFlow) {
 
     Row(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-            .padding(horizontal = 48.dp, vertical = 27.dp)
+            .padding(horizontal = TvSafe.x, vertical = TvSafe.y)
             .onPreviewKeyEvent { e ->
                 if (typing || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 val c = e.utf16CodePoint.toChar().uppercaseChar()
@@ -82,7 +81,6 @@ fun TvPairingScreen(flow: PairingFlow) {
         horizontalArrangement = Arrangement.spacedBy(32.dp),
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            TvMono("Dana TV", color = MaterialTheme.colorScheme.primary)
             Text("Pair this TV", style = TvType.title, color = MaterialTheme.colorScheme.onSurface)
             Text("On Dana's web app open Devices → Pair a device → TV, choose its room and role, and enter the code.",
                 style = TvType.body, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -92,10 +90,10 @@ fun TvPairingScreen(flow: PairingFlow) {
             Keypad(firstKey, onKey = flow::type, onBackspace = flow::backspace)
         }
         Column(Modifier.width(330.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Spacer(Modifier.height(70.dp))
+            Spacer(Modifier.height(50.dp))
             TvSection("Server")
             if (state.found.isEmpty()) {
-                Text("No Dana server found on this network yet. Type its address.", style = TvType.small,
+                Text("No Dana server found on this network yet. Type its address.", style = TvType.body,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             state.found.forEach { server -> FoundServerChip(server, selected = server.url == state.server) { flow.pick(server) } }
@@ -119,7 +117,7 @@ fun TvPairingScreen(flow: PairingFlow) {
             )
             state.error?.let { Text(it, style = TvType.body, color = MaterialTheme.colorScheme.error) }
             ChipRow {
-                TvChip(if (state.busy) "Pairing…" else "Pair", selected = state.canSubmit, onClick = flow::submit)
+                TvButton(if (state.busy) "Pairing…" else "Pair", primary = state.canSubmit, onClick = flow::submit)
             }
         }
     }
@@ -133,13 +131,13 @@ private fun CodeSlots(code: String) {
             if (i == 4) Spacer(Modifier.width(10.dp))
             val next = i == code.length
             Box(
-                Modifier.size(width = 42.dp, height = 54.dp)
-                    .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(8.dp))
+                Modifier.size(width = 44.dp, height = 56.dp)
+                    .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(12.dp))
                     .border(if (next) 2.dp else 1.dp,
-                        if (next) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp)),
+                        if (next) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(code.getOrNull(i)?.toString().orEmpty(), style = TvType.value.copy(fontSize = 28.sp),
+                Text(code.getOrNull(i)?.toString().orEmpty(), style = TvType.code,
                     color = MaterialTheme.colorScheme.onSurface)
             }
         }
@@ -154,7 +152,7 @@ private fun Keypad(firstKey: FocusRequester, onKey: (Char) -> Unit, onBackspace:
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 letters.forEachIndexed { i, c ->
                     FocusTile(
-                        Modifier.size(width = 40.dp, height = 34.dp),
+                        Modifier.size(width = 44.dp, height = 40.dp),
                         shape = RoundedCornerShape(8.dp),
                         focusRequester = if (row == 0 && i == 0) firstKey else null,
                         onClick = { onKey(c) },
@@ -163,7 +161,7 @@ private fun Keypad(firstKey: FocusRequester, onKey: (Char) -> Unit, onBackspace:
                     }
                 }
                 if (row == 0) {
-                    FocusTile(Modifier.size(width = 40.dp, height = 34.dp), shape = RoundedCornerShape(8.dp), onClick = onBackspace) { _ ->
+                    FocusTile(Modifier.size(width = 44.dp, height = 40.dp), shape = RoundedCornerShape(8.dp), onClick = onBackspace) { _ ->
                         Text("⌫", Modifier.align(Alignment.Center).semantics { contentDescription = "Delete" }, style = TvType.name, color = MaterialTheme.colorScheme.onSurface)
                     }
                 }

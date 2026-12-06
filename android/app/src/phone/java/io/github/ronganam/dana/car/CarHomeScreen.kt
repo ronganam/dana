@@ -39,7 +39,7 @@ class CarHomeScreen(carContext: CarContext) : Screen(carContext) {
                 screenManager.push(CarAskScreen(carContext))
             })
             .addItem(tile(carContext.getString(R.string.car_home), R.drawable.ic_live_house) {
-                screenManager.push(CarPhrasesScreen(carContext))
+                screenManager.push(CarHomeControlsScreen(carContext))
             })
             .addItem(tile(nowTitle, R.drawable.ic_live_bell) {
                 screenManager.push(CarNowScreen(carContext))
