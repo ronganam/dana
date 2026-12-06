@@ -166,7 +166,7 @@ class TodayWidget : GlanceAppWidget() {
                 LazyColumn(GlanceModifier.fillMaxSize()) {
                     s.briefingHeadline?.let { h ->
                         item {
-                            Column(GlanceModifier.fillMaxWidth().padding(bottom = 6.dp).clickable(actionStartActivity(screen(context, "tasks")))) {
+                            Column(GlanceModifier.fillMaxWidth().padding(bottom = 6.dp).clickable(actionStartActivity(screen(context, "briefing")))) {
                                 Text(h, style = style(W.ink, 15, bold = true), maxLines = 2)
                                 s.briefingPoints.take(2).forEach { Text(it, style = style(W.inkSoft, 14), maxLines = 2) }
                             }

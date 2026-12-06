@@ -208,7 +208,7 @@ private fun DaySections(
                     onClick = h.inbox
                 )
             }
-            (dueToday + late).take(6).forEach { t ->
+            (dueToday.take(3) + late.take(3)).forEach { t ->
                 item(key = "t_" + t.id + t.title) {
                     NowRowLayout(
                         title = t.title,
@@ -219,8 +219,9 @@ private fun DaySections(
                     )
                 }
             }
-            if (b.due.size > 6) item(key = "t_more") {
-                Sentence("And ${b.due.size - 6} more in Reminders.")
+            val hiddenDue = b.due.size - dueToday.take(3).size - late.take(3).size
+            if (hiddenDue > 0) item(key = "t_more") {
+                Sentence("And $hiddenDue more in Reminders.")
             }
             b.loops.take(4).forEachIndexed { i, l ->
                 item(key = "loop$i") {

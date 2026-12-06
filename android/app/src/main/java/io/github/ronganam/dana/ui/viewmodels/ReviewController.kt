@@ -136,7 +136,8 @@ class ReviewController(private val ctx: ControllerContext, private val today: ()
                 } else {
                     // Show the finished state at once from the answer; the reload confirms it.
                     _review.value = r.copy(status = "applied", result = done)
-                    ctx.load("Review") { ctx.api.people.latestReview() }?.takeIf { it.id == r.id }?.let { _review.value = it }
+                    // Servers up to 10.10 send `result: null` for an applied review: keep the one the apply answered.
+                    ctx.load("Review") { ctx.api.people.latestReview() }?.takeIf { it.id == r.id }?.let { _review.value = if (it.result == null) it.copy(result = done) else it }
                     onDone()
                 }
             } finally {

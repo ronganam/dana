@@ -95,7 +95,7 @@ fun ReviewScreen(viewModel: MainViewModel, onClose: () -> Unit) {
         when {
             r == null && !loaded -> LoadingLine()
             r == null -> NoReview(layout, busy) { c.generate() }
-            r.status == "applied" -> Finished(r, layout, onClose)
+            r.status == "applied" -> Finished(r, items, layout, onClose)
             r.status != "pending" -> Skipped(r, layout, busy, onAgain = { c.generate() }, onClose = onClose)
             items.isEmpty() -> MomentColumn(layout) {
                 WeekHero(r)
@@ -142,7 +142,7 @@ internal fun PointLine(text: String) {
         Box(Modifier.padding(top = 9.dp).size(6.dp).clip(CircleShape).background(c.accent))
         Text(
             text,
-            style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
+            style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content, textAlign = TextAlign.Left),
             color = c.ink,
             modifier = Modifier.padding(start = 14.dp).weight(1f)
         )
@@ -219,7 +219,7 @@ private fun ReviewRow(item: ReviewItem, listGroups: List<String>, c: ReviewContr
     ) {
         Checkbox(
             checked = item.changes,
-            onCheckedChange = if (keep) null else ({ c.toggle(item.ref) }),
+            onCheckedChange = { c.toggle(item.ref) },
             enabled = !keep,
             colors = CheckboxDefaults.colors(checkedColor = cc.accent, checkmarkColor = MaterialTheme.colorScheme.onPrimary, uncheckedColor = cc.mute)
         )
@@ -233,7 +233,7 @@ private fun ReviewRow(item: ReviewItem, listGroups: List<String>, c: ReviewContr
                 modifier = Modifier.fillMaxWidth()
             )
             val (why, slipped) = ReviewWords.why(item)
-            val more = item.reason.trim().ifEmpty { item.facts.firstOrNull().orEmpty() }
+            val more = ReviewWords.detail(item)
             if (why.isNotBlank() || more.isNotBlank()) Text(
                 buildAnnotatedString {
                     if (why.isNotBlank()) withStyle(SpanStyle(color = if (slipped) cc.warm else cc.inkSoft)) { append(why) }
@@ -382,7 +382,7 @@ private fun WideReview(r: WeeklyReview, groups: List<ReviewGroup>, changes: Int,
                 GroupBlock(current, r.groups, c)
                 val next = groups.getOrNull(groups.indexOf(current) + 1)
                 Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.End) {
-                    if (next != null) TonalAction("Next: ${next.title}") { pick(next.key) }
+                    if (next != null) TonalAction("Next section") { pick(next.key) }
                     else if (current.key !in seen) TonalAction("Looks right") { seen = seen + current.key }
                 }
             }
@@ -430,11 +430,13 @@ private fun NoReview(layout: MomentLayout, busy: Boolean, onMake: () -> Unit) {
 
 /** Applied: "Done — 7 changes made", what changed (and what couldn't), Close. */
 @Composable
-private fun Finished(r: WeeklyReview, layout: MomentLayout, onClose: () -> Unit) {
+private fun Finished(r: WeeklyReview, chosen: List<ReviewItem>, layout: MomentLayout, onClose: () -> Unit) {
+    val today = LocalDate.now()
     val outcomes = r.result?.items.orEmpty()
     val title: @Composable () -> Unit = {
         MomentHeading(ReviewWords.doneTitle(r), ReviewWords.doneLine(r).ifBlank { null })
         if (r.headline.isNotBlank()) Text(r.headline, style = MomentLead, color = circuitColors.inkSoft, modifier = Modifier.padding(top = 24.dp))
+        if (outcomes.isEmpty()) Text("Your choices are in your lists. Dana makes the next review on Saturday evening.", style = MaterialTheme.typography.bodyLarge, color = circuitColors.inkSoft, modifier = Modifier.padding(top = 16.dp))
         Box(Modifier.padding(top = 28.dp)) { FilledAction("Close", onClose) }
     }
     val list: @Composable (Modifier) -> Unit = { m ->
@@ -446,7 +448,7 @@ private fun Finished(r: WeeklyReview, layout: MomentLayout, onClose: () -> Unit)
                         val name = r.items.firstOrNull { it.ref == o.ref }?.title ?: "An item"
                         io.github.ronganam.dana.ui.screens.now.NowRowLayout(
                             title = name,
-                            supporting = if (o.ok) o.result ?: ReviewWords.menuLabel(o.action.orEmpty()) else "Couldn't: ${o.error ?: "it failed"}",
+                            supporting = ReviewWords.outcomeLine(o, chosen.firstOrNull { it.ref == o.ref }, today),
                             supportingColor = if (o.ok) circuitColors.inkSoft else MaterialTheme.colorScheme.error,
                             leading = {
                                 if (o.ok) IconCircle(Icons.Outlined.Check, hues.sage)

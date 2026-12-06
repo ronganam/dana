@@ -32,13 +32,16 @@ object ReviewWords {
 
     private fun day(iso: String?): LocalDate? = iso?.take(10)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
 
-    /** A date in words relative to [today]: "Tomorrow", "Mon 14 Dec". */
+    private val WEEKDAY = DateTimeFormatter.ofPattern("EEEE", Locale.ENGLISH)
+
+    /** A date in words relative to [today], short for a control: "Tomorrow", "Wednesday" (this week), "14 Dec". */
     fun dateWords(iso: String?, today: LocalDate): String? {
         val d = day(iso) ?: return null
-        return when (d) {
-            today -> "Today"
-            today.plusDays(1) -> "Tomorrow"
-            else -> d.format(SHORT)
+        return when {
+            d == today -> "Today"
+            d == today.plusDays(1) -> "Tomorrow"
+            d.isAfter(today) && d.isBefore(today.plusDays(7)) -> d.format(WEEKDAY)
+            else -> d.format(RANGE)
         }
     }
 
@@ -68,10 +71,14 @@ object ReviewWords {
         else -> item.why.replace('_', ' ').replaceFirstChar { it.uppercase() } to false
     }
 
+    /** Dana's reason, else the item's first fact that reads as words (a raw date like "due 2026-12-06" doesn't). */
+    fun detail(item: ReviewItem): String =
+        item.reason.trim().ifEmpty { item.facts.firstOrNull { !Regex("""\d{4}-\d{2}-\d{2}""").containsMatchIn(it) }.orEmpty() }
+
     /** The row's one supporting line: why it's here, then Dana's reason (or the item's first fact). */
     fun supporting(item: ReviewItem): String {
         val (why, _) = why(item)
-        val more = item.reason.trim().ifEmpty { item.facts.firstOrNull().orEmpty() }
+        val more = detail(item)
         return listOf(why, more).filter { it.isNotBlank() }.joinToString(" · ")
     }
 
@@ -117,6 +124,28 @@ object ReviewWords {
         0 -> "Nothing to apply"
         1 -> "Apply 1 change"
         else -> "Apply $changes changes"
+    }
+
+    /**
+     * What a made change did, in words, from the choice the user applied ([chosen], with its date / list):
+     * "Marked done", "Moved to Sunday", "Snoozed until 21 Dec"; the server's own words for an action this doesn't know.
+     */
+    fun outcomeLine(o: io.github.ronganam.dana.data.models.ReviewOutcome, chosen: ReviewItem?, today: LocalDate): String {
+        if (!o.ok) return "Couldn't: " + (o.error?.trim()?.trimEnd('.') ?: "it failed")
+        val date = dateWords(chosen?.dueDate, today)
+        return when (o.action ?: chosen?.action) {
+            "complete" -> "Marked done"
+            "delete" -> "Deleted"
+            "reschedule" -> date?.let { "Moved to $it" } ?: "Given a new date"
+            "snooze" -> date?.let { "Snoozed until $it" } ?: "Snoozed"
+            "reach_out" -> date?.let { "Reminder to reach out $it" } ?: "Reminder to reach out"
+            "move_group" -> chosen?.group?.let { "Moved to ${isolate(it)}" } ?: "Moved to another list"
+            "accept" -> "Accepted"
+            "dismiss" -> "Dismissed"
+            "remind_at_moment" -> "Dana reminds you at a good moment"
+            "to_project" -> "Made a project note"
+            else -> o.result?.takeIf { it.isNotBlank() } ?: "Done"
+        }
     }
 
     /** "Done — 7 changes made" (or what happened when nothing or something failed). */

@@ -27,7 +27,7 @@ const val EXTRA_OPEN_SESSION = "io.github.ronganam.dana.OPEN_SESSION"
 
 /**
  * Server pushes for the newer cards (server docs/people.md):
- * - `briefing`      → the morning briefing as an expandable notification, on the watch, in the widgets
+ * - `briefing`      → the morning briefing as an expandable notification (a tap opens the Morning page), on the watch, in the widgets
  * - `context_card`  → a person's card before a meeting with them
  * - `weekly_review` → "Weekly review is ready" opening the review screen
  */
@@ -90,7 +90,7 @@ object DanaCards {
             .setStyle(style)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)
-            .setContentIntent(openApp(context, 7101) { putExtra(EXTRA_OPEN_INBOX, false) }))
+            .setContentIntent(openApp(context, 7101) { putExtra(EXTRA_OPEN_SCREEN, "briefing") }))
         WearCards.send(context, "briefing", "☀️ ${b.headline}", b.nextEvent.orEmpty(), b.points)
     }
 
