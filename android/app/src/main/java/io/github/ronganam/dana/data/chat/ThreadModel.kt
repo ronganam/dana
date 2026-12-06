@@ -117,8 +117,8 @@ object ThreadModel {
     }
 
     const val MEMORY_KEY = "memory_line"
-    const val REMEMBERS_FROM_HERE = "Dana remembers from here"
-    const val STARTS_FRESH = "New topic — Dana starts fresh"
+    const val REMEMBERS_FROM_HERE = "New topic"
+    const val STARTS_FRESH = "New topic"
 
     /**
      * Which thread messages Dana still has in mind (the server's

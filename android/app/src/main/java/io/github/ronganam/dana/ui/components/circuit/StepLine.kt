@@ -1,8 +1,24 @@
 package io.github.ronganam.dana.ui.components.circuit
 
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -119,6 +135,60 @@ fun StepLineMini(done: Int, total: Int, modifier: Modifier = Modifier, width: Dp
                 }
             }
     )
+}
+
+/**
+ * One step of a conversation turn on its own compact line (docs/design.md
+ * §3 Step line): a 16dp glyph (a spinner while it runs, a check when done, a
+ * cross in the error colour when it failed, a hollow ring when it never
+ * ran) and the words in their tense: "Checking the calendar…", "Checked the
+ * calendar", "Couldn't check the calendar" in the error colour. A failed
+ * step's [reason] on the next line and [onRetry] as a text button.
+ */
+@Composable
+fun StepRow(
+    label: String,
+    state: StepState,
+    modifier: Modifier = Modifier,
+    reason: String? = null,
+    onRetry: (() -> Unit)? = null
+) {
+    val c = circuitColors
+    val error = MaterialTheme.colorScheme.error
+    val words = if (state == StepState.Current && !label.endsWith("…")) "$label…" else label
+    Column(modifier) {
+        Row(Modifier.heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                when (state) {
+                    StepState.Current -> CircularProgressIndicator(Modifier.size(13.dp), color = c.accent, strokeWidth = 2.dp)
+                    StepState.Done -> Icon(Icons.Filled.Check, contentDescription = null, tint = c.mute, modifier = Modifier.size(16.dp))
+                    StepState.Failed -> Icon(Icons.Filled.Close, contentDescription = null, tint = error, modifier = Modifier.size(16.dp))
+                    StepState.Next -> Box(Modifier.size(10.dp).border(1.5.dp, c.node, CircleShape))
+                }
+            }
+            Text(
+                words,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                color = when (state) {
+                    StepState.Failed -> error
+                    StepState.Current -> c.ink
+                    else -> c.inkSoft
+                },
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 10.dp)
+            )
+        }
+        if (reason != null) Text(
+            reason,
+            style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
+            color = c.inkSoft,
+            modifier = Modifier.padding(start = 26.dp)
+        )
+        if (onRetry != null) TextButton(onClick = onRetry, modifier = Modifier.padding(start = 14.dp).heightIn(min = 40.dp)) {
+            Text("Retry", style = MaterialTheme.typography.labelLarge, color = c.accent)
+        }
+    }
 }
 
 private fun stepsDescription(steps: List<Step>): String {
