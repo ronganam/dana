@@ -1,5 +1,8 @@
 package io.github.ronganam.dana.ui.screens.signals
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+
 import android.Manifest
 import android.app.TimePickerDialog
 import android.content.Intent
@@ -176,8 +179,8 @@ private fun SourceRow(source: SignalSource) {
         source.label,
         subtitle = sourceLine(source),
         leading = {
-            if (source.active) Icon(Icons.Outlined.CheckCircle, contentDescription = "In use", tint = hues.sage, modifier = Modifier.size(24.dp))
-            else Icon(Icons.Outlined.RadioButtonUnchecked, contentDescription = null, tint = c.mute, modifier = Modifier.size(24.dp))
+            if (source.active) io.github.ronganam.dana.ui.screens.now.IconCircle(Icons.Outlined.CheckCircle, hues.sage, Modifier.semantics { contentDescription = "In use" })
+            else io.github.ronganam.dana.ui.screens.now.IconCircle(Icons.Outlined.RadioButtonUnchecked, c.mute)
         }
     )
 }
@@ -218,6 +221,7 @@ private fun WakeWindowRows(window: WakeWindow?, controller: SignalsController) {
         val m = WakeWindow.minutes(current) ?: 0
         TimePickerDialog(context, { _, h, min -> onPicked(WakeWindow.hhmm(h * 60 + min)) }, m / 60, m % 60, android.text.format.DateFormat.is24HourFormat(context)).show()
     }
+    Column(Modifier.fillMaxWidth()) {
     ValueRow(
         "Wake window · ${w.start} to ${w.end}",
         if (w.learned) "Learned from your mornings. A wake outside it is ignored." else "Set by you. A wake outside it is ignored.",
@@ -230,6 +234,7 @@ private fun WakeWindowRows(window: WakeWindow?, controller: SignalsController) {
     )
     if (!w.learned) Column(Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 4.dp)) {
         QuietAction("Use the learned one", onClick = { controller.resetWakeWindow() })
+    }
     }
 }
 

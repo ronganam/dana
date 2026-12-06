@@ -87,12 +87,16 @@ fun ActionLogScreen(viewModel: MainViewModel, onBack: (() -> Unit)?) {
             }) else null
         )
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            ActionView.entries.forEach { v ->
-                FilterChip(selected = v == s.view && s.why == null, onClick = { c.setView(v) }, label = { Text(v.label) })
-            }
+            // The views as one connected group (the Inbox's), the selected one tonal.
+            io.github.ronganam.dana.ui.components.circuit.SegmentedTabs(
+                segments = ActionView.entries.map { io.github.ronganam.dana.ui.components.circuit.Segment(it.label) },
+                selected = if (s.why == null) ActionView.entries.indexOf(s.view) else -1,
+                onPick = { c.setView(ActionView.entries[it]) },
+                modifier = Modifier.weight(1f, fill = false)
+            )
             s.why?.let { w ->
                 InputChip(
                     selected = true, onClick = { c.setWhy(null) },
@@ -105,18 +109,17 @@ fun ActionLogScreen(viewModel: MainViewModel, onBack: (() -> Unit)?) {
 
         val entries = s.entries
         when {
-            entries == null -> Text("Looking…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(16.dp))
+            entries == null -> io.github.ronganam.dana.ui.screens.common.LoadingLine()
             entries.isEmpty() && s.failed -> QuietEmptyState("Can't reach Dana.", "What Dana did shows here once the server answers.", actionLabel = "Try again", onAction = { c.fetch() })
             entries.isEmpty() -> QuietEmptyState(
                 if (s.filtered) "Nothing here." else "Nothing yet.",
-                if (s.filtered) "Nothing matches this view. Try All, or other words."
-                else "What Dana does on its own and every approval you give show up here.",
+                if (s.filtered) "Try All, or other words."
+                else "What Dana does on its own and your approvals show up here.",
                 hue = hues.sky
             )
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp)) {
                 ActionLogText.days(entries, today).forEach { (day, rows) ->
-                    item(key = "d_$day") { SectionHeader(day, Modifier.padding(top = 16.dp), meta = rows.size.toString()) }
+                    item(key = "d_$day") { io.github.ronganam.dana.ui.screens.now.NowSectionHeader(day, Modifier.padding(top = 12.dp), meta = rows.size.toString()) }
                     rows.forEachIndexed { i, e ->
                         item(key = e.id) {
                             EntryRow(e, i, rows.size) { openId = e.id }
@@ -184,8 +187,8 @@ private fun EntryRow(e: ActionLogEntry, index: Int, count: Int, onOpen: () -> Un
         GroupRow(
             e.title,
             subtitle = ActionLogText.rowLine(e),
-            titleLines = 2,
-            leading = { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp)) },
+            titleLines = 1,
+            leading = { io.github.ronganam.dana.ui.screens.now.IconCircle(icon, tint) },
             trailing = {
                 Text(
                     ActionLogText.outcomeWord(e), style = MaterialTheme.typography.bodyMedium,
