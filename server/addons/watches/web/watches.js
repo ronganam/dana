@@ -43,6 +43,10 @@
     creating: "", createError: "",
     suggest: null,        // "Watch this": {from: {event_type, id, label}, busy, error, event, items: [{watch, dry_run}]}
     offers: [],           // GET /api/watches/offers
+    fresh: null,          // the id of a watch just made from words, stored paused until "Turn on"
+    freshDry: null,       // its dry run: {state: "busy"|"done"|"error", triggers}
+    editOpen: false,      // "Edit the details" unfolded
+    missedAll: false,     // every "Didn't match" check shown, not only the latest
   };
   const $ = (id) => root.querySelector(`#${id}`);
   const esc = (s) => A.esc(s == null ? "" : String(s));
@@ -52,26 +56,26 @@
   const TEMPLATE = `
     <header class="top-bar wch-top">
       <div class="ibx-titles">
-        <span class="top-bar-title">Watching</span>
+        <h1 class="top-bar-title">Watching</h1>
         <span class="ibx-kicker" id="wch-kicker" aria-live="polite"></span>
       </div>
       <div class="top-bar-actions">
-        <div class="wch-switch" role="tablist" aria-label="View">
-          <button type="button" role="tab" data-view="list" id="wch-tab-list">${icon("list")}<span>Watches</span></button>
-          <button type="button" role="tab" data-view="live" id="wch-tab-live"><span class="wch-live-dot" aria-hidden="true"></span><span>Live</span></button>
+        <div class="dn-seg wch-views" role="group" aria-label="View">
+          <button type="button" class="dn-seg-btn" data-view="list" aria-pressed="true">Watches</button>
+          <button type="button" class="dn-seg-btn" data-view="live" aria-pressed="false">Live</button>
         </div>
       </div>
     </header>
-    <div class="ibx wch-list-view" id="wch-list-view">
-      <div class="ibx-list-pane">
-        <div class="ibx-toolbar wch-toolbar">
+    <div class="ibx wch-list-view wch-solo" id="wch-list-view">
+      <div class="ibx-list-pane wch-list-pane">
+        <div class="wch-toolbar">
           <form class="wch-new" id="wch-new" autocomplete="off">
-            <span class="wch-new-ico">${icon("plus")}</span>
-            <textarea id="wch-new-text" rows="1" dir="auto" placeholder="Watch for something, or remind me…" aria-label="New watch, in your words"></textarea>
-            <button type="submit" class="dn-pill small" id="wch-new-go">Add</button>
+            <span class="wch-new-ico" aria-hidden="true">${icon("plus")}</span>
+            <textarea id="wch-new-text" rows="1" dir="auto" placeholder="What should Dana watch for?" aria-label="What should Dana watch for?"></textarea>
+            <button type="submit" class="dn-pill small hidden" id="wch-new-go">Next</button>
           </form>
           <div class="wch-new-err hidden" id="wch-new-err" role="alert"></div>
-          <label class="ibx-search">${icon("search")}<input id="wch-q" type="search" placeholder="Search watches" aria-label="Search watches"></label>
+          <label class="ibx-search hidden" id="wch-search">${icon("search")}<input id="wch-q" type="search" placeholder="Search watches" aria-label="Search watches"></label>
         </div>
         <div class="ibx-scroll" id="wch-list"></div>
       </div>
@@ -80,7 +84,7 @@
     <div class="wch-live hidden" id="wch-live-view">
       <div class="wch-live-head">
         <span class="wch-live-state" id="wch-live-state"><span class="wch-live-dot" aria-hidden="true"></span><span id="wch-live-status">Connecting…</span></span>
-        <span class="dn-eyebrow" id="wch-live-since"></span>
+        <span class="dn-support" id="wch-live-since"></span>
       </div>
       <div class="wch-live-main">
         <div class="wch-stage" id="wch-stage" role="img" aria-label="The watch pipeline, live">
@@ -89,10 +93,10 @@
         </div>
         <aside class="wch-feed" aria-label="Latest steps">
           <div class="wch-feed-head">
-            <span class="dn-eyebrow">Latest</span>
+            <h2 class="dn-section-title">Latest</h2>
             <div class="wch-feed-filter" role="group" aria-label="Show">
-              <button type="button" class="chip active" data-feed="all">Everything</button>
-              <button type="button" class="chip" data-feed="matches">Matches</button>
+              <button type="button" class="chip active" data-feed="all" aria-pressed="true">Everything</button>
+              <button type="button" class="chip" data-feed="matches" aria-pressed="false">Matches</button>
             </div>
           </div>
           <ol class="wch-feed-list" id="wch-feed" aria-live="polite"></ol>
@@ -165,63 +169,81 @@
     if (k) k.textContent = S.loaded ? C.kicker(S.watches) : "";
   }
 
-  function chipHtml(c) {
-    return `<span class="wch-chip hue-${esc(c.hue)}" title="${esc(c.title)}">${icon(c.icon)}<span dir="auto">${esc(c.label)}</span></span>`
-      + (c.ai ? `<span class="wch-chip hue-plum" title="A small model checks each match">✦ AI check</span>` : "");
+  /** The lead icon of a watch: its first trigger's source (the clock for a time). */
+  function leadIcon(w) {
+    const t = ((w.spec && w.spec.triggers) || [])[0];
+    if (!t || t.kind === "time") return "clock";
+    return C.laneOf(t.event_type).icon;
   }
 
+  const switchHtml = (w, extra = "") => {
+    const on = w.status === "active";
+    const name = w.title || "this watch";
+    return `<button type="button" class="wch-switch${extra}" role="switch" aria-checked="${on}" data-toggle="${esc(w.id)}" aria-label="${on ? "On" : "Paused"}: ${esc(name)}" title="${on ? "On: tap to pause" : "Paused: tap to turn on"}"><span class="wch-switch-track" aria-hidden="true"><span class="wch-switch-thumb"></span></span></button>`;
+  };
+
+  /** A watch as a row: its source icon · its title with what it does in words · the last or next time and
+   *  the On / Paused switch. The whole row opens it. */
   function rowHtml(w) {
     const now = new Date();
-    const trig = C.triggerChips(w.spec, now).map(chipHtml).join("");
-    const acts = C.actionChips(w.spec).map((a) => `<span class="wch-chip quiet${a.ai ? " hue-plum" : ""}" title="${esc(a.title)}">${esc(a.label)}</span>`).join("");
     const sel = w.id === S.selected;
+    const when = C.rowWhen(w, now);
+    const line = C.rowLine(w.spec, now);
+    const canToggle = w.status === "active" || w.status === "paused";
     return `
-      <div class="wch-row dn-row${sel ? " selected" : ""}${w.status !== "active" ? " is-quiet" : ""}" data-id="${esc(w.id)}">
-        <button type="button" class="wch-row-main" data-open="${esc(w.id)}"${sel ? ' aria-current="true"' : ""}>
-          <span class="wch-dot hue-${C.rowHue(w)}" aria-hidden="true"></span>
-          <span class="wch-row-text">
-            <span class="wch-row-line"><span class="wch-row-title" dir="auto">${esc(w.title || (w.spec && w.spec.title) || "Untitled")}</span><span class="wch-row-end">${esc(C.rowStatus(w, now))}</span></span>
-            ${w.request ? `<span class="wch-row-said" dir="auto">${esc(w.request)}</span>` : ""}
-            <span class="wch-chips">${trig}${acts ? `<span class="wch-then" aria-label="then">→</span>${acts}` : ""}</span>
+      <div class="dn-item wch-row${sel ? " selected" : ""}${w.status !== "active" ? " is-quiet" : ""}" data-id="${esc(w.id)}"${sel ? ' aria-current="true"' : ""}>
+        <button type="button" class="wch-row-main" data-open="${esc(w.id)}">
+          <span class="dn-item-lead" aria-hidden="true">${icon(leadIcon(w))}</span>
+          <span class="dn-item-text">
+            <span class="dn-item-title" dir="auto">${esc(w.title || (w.spec && w.spec.title) || "Untitled")}</span>
+            <span class="dn-item-sub"><span dir="auto">${esc(line)}</span>${when ? `<span class="wch-sub-when"> · ${esc(when)}</span>` : ""}</span>
           </span>
         </button>
-        <button type="button" class="dn-overflow" data-menu="${esc(w.id)}" aria-haspopup="menu" aria-expanded="false" aria-label="More for ${esc(w.title || "this watch")}">${icon("more-horizontal")}</button>
+        <span class="dn-item-trail wch-trail">
+          ${when ? `<span class="wch-when">${esc(when)}</span>` : ""}
+          ${canToggle ? switchHtml(w) : ""}
+        </span>
       </div>`;
   }
 
   const EXAMPLES = [
-    "Tell me when a transfer of about 2,000 ₪ from a person arrives",
-    "Remind me at 20:30 to call Maya, and 30 minutes before",
-    "When Gal sends a date on WhatsApp, put it in my calendar",
+    { text: "Tell me when a transfer of about 2,000 from a person arrives", icon: "wallet" },
+    { text: "Remind me at 20:30 to call Maya, and 30 minutes before", icon: "clock" },
+    { text: "When Gal sends a date on WhatsApp, put it in my calendar", icon: "message-circle" },
   ];
+
+  const sectionHtml = (title, meta, body, key = "") => `
+    <section class="dn-section wch-sec-list"${key ? ` data-group="${esc(key)}"` : ""}>
+      <div class="dn-section-head"><h2 class="dn-section-title">${esc(title)}</h2>${meta !== "" ? `<span class="dn-section-meta">${esc(meta)}</span>` : ""}</div>
+      ${body}
+    </section>`;
 
   function renderList() {
     const list = $("wch-list");
     if (!list) return;
+    $("wch-search").classList.toggle("hidden", S.watches.length < 7 && !S.q);
     const pending = S.creating ? `
-      <div class="wch-row wch-pending dn-shimmer" aria-live="polite">
-        <span class="wch-row-main"><span class="wch-dot hue-ember" aria-hidden="true"></span>
-        <span class="wch-row-text"><span class="wch-row-title" dir="auto">${esc(S.creating)}</span><span class="wch-row-said">Building the watch…</span></span></span>
-      </div>` : "";
-    if (!S.loaded) { list.innerHTML = `<div class="wch-skel dn-shimmer"></div><div class="wch-skel dn-shimmer"></div><div class="wch-skel dn-shimmer"></div>`; return; }
-    if (S.loadError) { list.innerHTML = `<div class="ibx-empty">${icon("eye-off")}<strong>${esc(S.loadError)}</strong></div>`; A.icons(); return; }
+      <div class="dn-group"><div class="dn-item wch-pending dn-shimmer" aria-live="polite">
+        <span class="dn-item-lead" aria-hidden="true">${icon("sparkles")}</span>
+        <span class="dn-item-text"><span class="dn-item-title" dir="auto">${esc(S.creating)}</span><span class="dn-item-sub">Turning it into a watch…</span></span>
+      </div></div>` : "";
+    if (!S.loaded) { list.innerHTML = `<div class="wch-list-body"><div class="wch-skel dn-shimmer"></div><div class="wch-skel dn-shimmer"></div><div class="wch-skel dn-shimmer"></div></div>`; return; }
+    if (S.loadError) { list.innerHTML = `<div class="wch-list-body"><p class="dn-empty">${esc(S.loadError)}</p></div>`; return; }
     const groups = C.groupWatches(S.watches, S.q);
     if (!groups.length && !S.creating) {
-      list.innerHTML = S.q
-        ? `<div class="ibx-empty">${icon("search-x")}<strong>No watches match.</strong></div>`
-        : `<div class="wch-empty">
-             <p class="wch-empty-title">Nothing watched yet.</p>
-             <p class="wch-empty-line">Say what to look out for, in your words. Dana turns it into triggers, checks and actions.</p>
-             <div class="wch-examples">${EXAMPLES.map((x) => `<button type="button" class="wch-example" data-example="${esc(x)}" dir="auto">${esc(x)}</button>`).join("")}</div>
-           </div>`;
+      list.innerHTML = `<div class="wch-list-body">${S.q
+        ? `<p class="dn-empty">No watches match “<bdi>${esc(S.q)}</bdi>”.</p>`
+        : `<p class="dn-empty">Dana keeps an eye on what comes in (messages, mail, money, calls, the clock) and tells you, or acts, when something you asked about happens.</p>
+           ${sectionHtml("Try one", "", `<div class="dn-group">${EXAMPLES.map((x) => `
+             <button type="button" class="dn-item wch-example" data-example="${esc(x.text)}">
+               <span class="dn-item-lead" aria-hidden="true">${icon(x.icon)}</span>
+               <span class="dn-item-text"><span class="dn-item-title" dir="auto">${esc(x.text)}</span></span>
+               <span class="dn-item-trail" aria-hidden="true">${icon("arrow-up")}</span>
+             </button>`).join("")}</div>`)}`}${offersHtml()}</div>`;
       A.icons();
       return;
     }
-    list.innerHTML = pending + groups.map((g) => `
-      <section class="wch-group" aria-label="${esc(g.title)}">
-        <h3 class="wch-group-head dn-eyebrow">${esc(g.title)} · ${g.items.length}</h3>
-        ${g.items.map(rowHtml).join("")}
-      </section>`).join("") + offersHtml();
+    list.innerHTML = `<div class="wch-list-body">${pending}${groups.map((g) => sectionHtml(g.title, g.items.length, `<div class="dn-group">${g.items.map(rowHtml).join("")}</div>`, g.key)).join("")}${offersHtml()}</div>`;
     A.icons();
   }
 
@@ -231,21 +253,17 @@
   function offersHtml() {
     const shown = S.q ? S.offers.filter((o) => `${o.title} ${o.request}`.toLowerCase().includes(S.q.toLowerCase())) : S.offers;
     if (!shown.length) return "";
-    return `
-      <section class="wch-group" aria-label="Asked often">
-        <h3 class="wch-group-head dn-eyebrow">Asked often · ${shown.length}</h3>
-        ${shown.map((o) => `
-          <div class="wch-row dn-row${o.status === "declined" ? " is-quiet" : ""}" data-offer="${esc(o.id)}">
-            <span class="wch-row-main">
-              <span class="wch-dot hue-${o.status === "accepted" ? "teal" : o.status === "declined" ? "mute" : "plum"}" aria-hidden="true"></span>
-              <span class="wch-row-text">
-                <span class="wch-row-line"><span class="wch-row-title" dir="auto">${esc(o.title)}</span><span class="wch-row-end">${esc(OFFER_WORDS[o.status] || o.status)}</span></span>
-                <span class="wch-row-said" dir="auto">Asked ${esc(String(o.times))} times in two weeks, usually around ${esc(o.hour)}</span>
-              </span>
-            </span>
-            <button type="button" class="dn-overflow" data-offer-menu="${esc(o.id)}" aria-haspopup="menu" aria-expanded="false" aria-label="Answer for ${esc(o.title)}">${icon("more-horizontal")}</button>
-          </div>`).join("")}
-      </section>`;
+    return sectionHtml("Asked often", shown.length, `<div class="dn-group">${shown.map((o) => `
+      <div class="dn-item wch-row${o.status === "declined" ? " is-quiet" : ""}" data-offer="${esc(o.id)}">
+        <span class="wch-row-main">
+          <span class="dn-item-lead" aria-hidden="true">${icon("repeat")}</span>
+          <span class="dn-item-text">
+            <span class="dn-item-title" dir="auto">${esc(o.title)}</span>
+            <span class="dn-item-sub">${esc(OFFER_WORDS[o.status] || o.status)} · asked ${esc(String(o.times))} times in two weeks, around ${esc(o.hour)}</span>
+          </span>
+        </span>
+        <span class="dn-item-trail wch-trail"><button type="button" class="dn-overflow" data-offer-menu="${esc(o.id)}" aria-haspopup="menu" aria-expanded="false" aria-label="Answer for ${esc(o.title)}" title="Answer">${icon("more-horizontal")}</button></span>
+      </div>`).join("")}</div>`, "offers");
   }
 
   function offerMenu(btn) {
@@ -269,17 +287,9 @@
 
   const rowEl = (id) => $("wch-list") && $("wch-list").querySelector(`.wch-row[data-id="${CSS.escape(id)}"]`);
 
-  function openRowMenu(btn) {
-    const w = watchOf(btn.dataset.menu);
-    if (!w) return;
-    const active = w.status === "active";
-    const canToggle = w.status === "active" || w.status === "paused";
-    A.menu(btn, [
-      { label: "Open", icon: "pencil", onSelect: () => select(w.id) },
-      canToggle ? { label: active ? "Pause" : "Resume", icon: active ? "pause" : "play", onSelect: () => setStatus(w.id, active ? "paused" : "active") } : null,
-      null,
-      { label: "Delete", icon: "trash-2", danger: true, onSelect: () => remove(w.id) },
-    ].filter((x, i, xs) => x !== null || (i > 0 && xs[i - 1] !== null)), { label: `More for ${w.title}` });
+  /** Wide, the list uses the width until a watch (or "Watch this") opens beside it. */
+  function paneMode() {
+    $("wch-list-view").classList.toggle("wch-solo", !S.selected && !S.suggest);
   }
 
   async function createFromWords(text) {
@@ -288,7 +298,9 @@
     S.creating = t; S.createError = "";
     renderNewError();
     renderList();
-    const r = await A.json("POST", "/api/watches", { text: t });
+    // Stored paused: the preview shows what Dana understood and how it would have done on past days; "Turn on"
+    // makes it active (docs/watches.md, API: POST {text, status: "paused"}).
+    const r = await A.json("POST", "/api/watches", { text: t, status: "paused" });
     S.creating = "";
     if ((r.status === 201 || r.status === 200) && r.body && r.body.watch) {
       $("wch-new-text").value = "";
@@ -296,7 +308,9 @@
       replaceWatch(r.body.watch);
       renderKicker();
       renderList();
+      S.fresh = r.body.watch.id;
       select(r.body.watch.id, { force: true });
+      runFreshDry(r.body.watch);
       A.motion.flash(rowEl(r.body.watch.id));
     } else {
       const errs = C.normalizeErrors(r.body);
@@ -310,17 +324,32 @@
     el.textContent = S.createError;
     el.classList.toggle("hidden", !S.createError);
     $("wch-new-go").disabled = Boolean(S.creating);
-    $("wch-new-go").textContent = S.creating ? "Adding…" : "Add";
+    $("wch-new-go").textContent = S.creating ? "Reading it…" : "Next";
+    $("wch-new-go").classList.toggle("hidden", !S.creating && !$("wch-new-text").value.trim());
+  }
+
+  /** The new watch on past days (two weeks of the events it listens to); a time-only watch has none. */
+  async function runFreshDry(w) {
+    const hasEvent = ((w.spec && w.spec.triggers) || []).some((t) => t.kind === "event");
+    if (!hasEvent) { S.freshDry = null; return; }
+    S.freshDry = { state: "busy", triggers: {} };
+    renderDetail();
+    const r = await A.json("POST", "/api/watches/dry-run", { spec: w.spec, days: 14 });
+    if (S.fresh !== w.id) return;
+    S.freshDry = r.status === 200 && r.body && r.body.triggers ? { state: "done", triggers: r.body.triggers } : { state: "error", triggers: {} };
+    renderDetail();
   }
   function autosize(ta) { if (!ta) return; ta.style.height = "auto"; ta.style.height = `${Math.min(ta.scrollHeight, 120)}px`; }
 
   async function setStatus(id, status) {
     const r = await A.json("PATCH", `/api/watches/${encodeURIComponent(id)}`, { status });
     if (r.status === 200 && r.body && r.body.watch) {
+      const wasFresh = S.fresh === id;
+      if (wasFresh && status === "active") { S.fresh = null; S.freshDry = null; }
       replaceWatch(r.body.watch, { keepDraft: true });
       renderKicker(); renderList(); if (S.selected === id) renderDetail();
       A.motion.flash(rowEl(id));
-      toast(status === "paused" ? "Paused" : "Watching again");
+      toast(status === "paused" ? `Paused “${r.body.watch.title || "watch"}”` : wasFresh ? `Watching for “${r.body.watch.title || "it"}”` : `“${r.body.watch.title || "Watch"}” is on again`);
     } else toast(C.normalizeErrors(r.body)[0]?.message || "Couldn't change it");
   }
 
@@ -351,7 +380,8 @@
     const el = $("wch-toast");
     if (!el) return;
     clearTimeout(toastTimer);
-    el.innerHTML = `<span dir="auto">${esc(text)}</span>${undoId ? `<button type="button" data-undo="${esc(undoId)}">Undo</button>` : ""}`;
+    // A title inside the sentence is isolated, so its quotes land on the right sides (docs/design.md, section 4).
+    el.innerHTML = `<span>${esc(text).replace(/“([^”]*)”/g, "“<bdi>$1</bdi>”")}</span>${undoId ? `<button type="button" data-undo="${esc(undoId)}">Undo</button>` : ""}`;
     el.classList.remove("hidden");
     toastTimer = setTimeout(() => el.classList.add("hidden"), undoId ? 8000 : 3500);
   }
@@ -368,12 +398,14 @@
     S.draft = w ? C.clone(w.spec) : null;
     S.orig = w ? C.clone(w.spec) : null;
     S.errors = []; S.dry = {}; S.dryState = ""; S.fires = null; S.trace = null; S.changeError = ""; S.openSamples = new Set();
+    S.editOpen = false; S.missedAll = false;
+    if (S.fresh && S.fresh !== id) { S.fresh = null; S.freshDry = null; }
     $("wch-list-view").classList.toggle("detail-open", Boolean(id));
-    root.querySelectorAll(".wch-row").forEach((r) => {
+    paneMode();
+    root.querySelectorAll(".wch-row[data-id]").forEach((r) => {
       const on = r.dataset.id === id;
       r.classList.toggle("selected", on);
-      const b = r.querySelector(".wch-row-main");
-      if (b) { if (on) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current"); }
+      if (on) r.setAttribute("aria-current", "true"); else r.removeAttribute("aria-current");
     });
     renderDetail();
     if (id) { loadFires(id); loadTrace(id); $("wch-detail").scrollTop = 0; }
@@ -497,7 +529,7 @@
           <span class="wch-mute">${from ? "" : "any time"}</span>
         </div>${errHtml(`${p}.during`)}
         <div class="wch-ai">
-          <label class="wch-ai-label" for="wch-sem-${i}">✦ AI check</label>
+          <label class="wch-ai-label" for="wch-sem-${i}">AI check</label>
           <textarea class="form-control wch-in" id="wch-sem-${i}" rows="2" dir="auto" data-path="${p}.semantic" placeholder="Optional: a yes / no question a small model answers for each event that passes the filters">${esc(t.semantic || "")}</textarea>
         </div>
         <div class="wch-load-wrap" data-load="${esc(t.id)}">${loadHtml(t)}</div>
@@ -507,14 +539,14 @@
   function actionHtml(a, i, list) {
     const p = `${list}.${i}`;
     const autonomy = (a.type === "agent" || a.type === "tool") ? `
-      <div class="segmented-control wch-seg" role="group" aria-label="Before it acts">
-        ${[["ask_first", "Ask me first"], ["act_and_tell", "Just do it"]].map(([k, l]) => `<button type="button" class="segmented-btn${(a.autonomy || "ask_first") === k ? " active" : ""}" data-set="${p}.autonomy" data-value="${k}" aria-pressed="${(a.autonomy || "ask_first") === k}">${l}</button>`).join("")}
+      <div class="dn-seg wch-seg" role="group" aria-label="Before it acts">
+        ${[["ask_first", "Ask me first"], ["act_and_tell", "Just do it"]].map(([k, l]) => `<button type="button" class="dn-seg-btn${(a.autonomy || "ask_first") === k ? " active" : ""}" data-set="${p}.autonomy" data-value="${k}" aria-pressed="${(a.autonomy || "ask_first") === k}">${l}</button>`).join("")}
       </div>` : "";
     let body = "";
     if (a.type === "notify") {
       body = `<textarea class="form-control wch-in" rows="2" dir="auto" data-path="${p}.text" placeholder="What to tell you"${bad(`${p}.text`)}>${esc(a.text || "")}</textarea>${errHtml(`${p}.text`)}
-        <div class="segmented-control wch-seg" role="group" aria-label="How urgent">
-          ${Object.entries(C.URGENCY_WORDS).map(([k, l]) => `<button type="button" class="segmented-btn${(a.urgency || "now") === k ? " active" : ""}" data-set="${p}.urgency" data-value="${k}" aria-pressed="${(a.urgency || "now") === k}">${l}</button>`).join("")}
+        <div class="dn-seg wch-seg" role="group" aria-label="How urgent">
+          ${Object.entries(C.URGENCY_WORDS).map(([k, l]) => `<button type="button" class="dn-seg-btn${(a.urgency || "now") === k ? " active" : ""}" data-set="${p}.urgency" data-value="${k}" aria-pressed="${(a.urgency || "now") === k}">${l}</button>`).join("")}
         </div>`;
     } else if (a.type === "tool") {
       body = `<input class="form-control wch-in" list="wch-tools" data-path="${p}.tool" value="${esc(a.tool || "")}" placeholder="A Dana tool"${bad(`${p}.tool`)}>${errHtml(`${p}.tool`)}
@@ -545,7 +577,7 @@
     const on = new Set(s.evidence_event_types || []);
     return `
       <section class="wch-sec">
-        <h3 class="wch-sec-head dn-eyebrow">Done by itself?</h3>
+        <h3 class="wch-ed-head">Done by itself?</h3>
         <p class="wch-mute">Dana looks for signs the task got done and offers to close it. It never closes it alone.</p>
         <div class="wch-evtypes">${types.map((e) => {
           const lane = C.laneOf(e.name);
@@ -557,50 +589,93 @@
           <input class="wch-kw-in" data-kw="evidence" dir="auto" placeholder="a word, then Enter" aria-label="Add an evidence keyword">
         </div>
         <div class="wch-ai">
-          <label class="wch-ai-label" for="wch-evq">✦ AI check</label>
+          <label class="wch-ai-label" for="wch-evq">AI check</label>
           <textarea class="form-control wch-in" id="wch-evq" rows="2" dir="auto" data-path="evidence_question" placeholder="Was it done? (asks whether it happened, not whether it was mentioned)">${esc(s.evidence_question || "")}</textarea>
         </div>
       </section>`;
   }
 
+  // ---------- the detail: a watch as a page ----------
+
+  /** The circuit as a labelled step line: When → Rule → AI check → Then, each step a small node with its words. */
+  function stepsHtml(spec, w) {
+    const st = C.steps(spec || {});
+    const s = spec || {};
+    const win = s.window_end ? `Runs until ${C.whenWords(s.window_end)}` : "";
+    const rep = (s.kind || "watch") === "reminder" ? "" : (s.repeat || "once") === "each"
+      ? `every time${Number(s.cooldown_minutes) ? `, at most once every ${s.cooldown_minutes} min` : ""}` : "the first time only";
+    const foot = [win, rep].filter(Boolean).join(" · ");
+    return `
+      <div class="wch-steps-box">
+        <ol class="wch-steps">${st.map((x) => `
+          <li class="wch-step is-${x.key}">
+            <span class="wch-step-node" aria-hidden="true">${icon(x.icon)}</span>
+            <div class="wch-step-text">
+              <span class="wch-step-label">${esc(x.label)}</span>
+              ${x.lines.map((l) => `<span class="wch-step-line" dir="auto">${esc(l)}</span>`).join("")}
+            </div>
+          </li>`).join("")}
+        </ol>
+        ${foot ? `<p class="wch-steps-foot">${esc(cap(foot))}</p>` : ""}
+        ${s.unsupported ? `<p class="wch-steps-note">${icon("info")}<span dir="auto">${esc(s.unsupported)}</span></p>` : ""}
+      </div>`;
+  }
+  const cap = (x) => (x ? x.charAt(0).toUpperCase() + x.slice(1) : x);
+
+  /** What it did: each fire, what happened and what its actions did (waiting for you in warm, failed in error). */
   function historyHtml() {
     if (S.fires === null) return `<div class="wch-skel dn-shimmer"></div>`;
-    if (!S.fires.length) return `<p class="wch-mute">It hasn't fired yet.</p>`;
+    if (!S.fires.length) return `<p class="wch-quiet-line">It hasn't fired yet.</p>`;
     const spec = S.draft || {};
-    return `<ol class="wch-fires">${S.fires.map((f) => {
+    return `<div class="dn-group">${S.fires.map((f) => {
       const t = (spec.triggers || []).find((x) => x.id === f.trigger_id);
-      const what = f.event_type ? C.eventSummary(f.event_type, f.event) : (t ? C.triggerWords(t, spec) : (f.trigger_id === "deadline" ? "Deadline passed" : "Time"));
-      const lane = C.laneOf(f.event_type);
+      const what = f.event_type ? C.eventSummary(f.event_type, f.event) : (t ? C.triggerWords(t, spec) : (f.trigger_id === "deadline" ? "The window ended with nothing" : "Its time came"));
+      const acts = C.fireActions(f);
+      const session = acts.find((a) => a.session_id || a.run_id);
+      const tone = acts.some((a) => a.status === "failed") ? "is-failed" : acts.some((a) => a.status === "held") ? "is-held" : "";
+      const sub = acts.map((a) => `${a.label}: ${a.statusLabel.toLowerCase()}${a.detail ? ` · ${a.detail}` : ""}`).join(" · ");
       return `
-        <li class="wch-fire">
-          <span class="wch-dot hue-${lane.hue}" aria-hidden="true"></span>
-          <div class="wch-fire-text">
-            <div class="wch-fire-line"><span class="wch-fire-what" dir="auto">${esc(what)}</span><span class="wch-fire-when">${esc(C.whenWords(f.at))}</span></div>
-            <div class="wch-fire-acts">${C.fireActions(f).map((a) => `
-              <span class="wch-status hue-${a.hue}" title="${esc(a.detail)}">${esc(a.label)} · ${esc(a.statusLabel)}</span>
-              ${a.session_id || a.run_id ? `<button type="button" class="ibx-link" data-act="run" data-session="${esc(a.session_id || a.run_id)}">Open the agent's chat</button>` : ""}`).join("")}</div>
-          </div>
-        </li>`;
-    }).join("")}</ol>`;
+        <div class="dn-item wch-fire ${tone}">
+          <span class="dn-item-lead" aria-hidden="true">${icon(C.laneOf(f.event_type).icon)}</span>
+          <span class="dn-item-text">
+            <span class="dn-item-title" dir="auto">${esc(what)}</span>
+            ${sub ? `<span class="dn-item-sub wch-fire-sub" dir="auto">${esc(sub)}</span>` : ""}
+          </span>
+          <span class="dn-item-trail">${session ? `<button type="button" class="dn-pill small" data-act="run" data-session="${esc(session.session_id || session.run_id)}">Open chat</button>` : `<span class="wch-when">${esc(C.agoWords(f.at))}</span>`}</span>
+        </div>`;
+    }).join("")}</div>`;
   }
+
+  /** Recent checks, grouped by what came of them: Fired, Couldn't check, Held back, Didn't match (the misses
+   *  folded to the latest three). Each row: the event, why, when; its data behind a disclosure. */
   function traceHtml() {
-    const filters = `<div class="segmented-control wch-seg" role="group" aria-label="Which checks">${C.TRACE_FILTERS.map(([k, l]) => `<button type="button" class="segmented-btn${S.traceFilter === k ? " active" : ""}" data-act="trace-filter" data-value="${k}" aria-pressed="${S.traceFilter === k}">${l}</button>`).join("")}</div>`;
-    if (S.trace === null) return `${filters}<div class="wch-skel dn-shimmer"></div>`;
-    const more = S.traceUnstored ? `<p class="wch-mute">${S.traceUnstored} more checks this hour were not stored (far misses over the hourly cap).</p>` : "";
-    if (!S.trace.length) return `${filters}<p class="wch-mute">${S.traceFilter === "all" ? "No events of the kinds it watches have come in yet." : "None yet."}</p>${more}`;
-    return `${filters}<ol class="wch-fires wch-checks">${S.trace.map((row) => {
-      const v = C.traceWords(row);
-      const lines = C.traceDataLines(row.data);
+    if (S.trace === null) return `<div class="wch-skel dn-shimmer"></div>`;
+    const more = S.traceUnstored ? `<p class="wch-quiet-line">${S.traceUnstored} more checks this hour weren't kept (far misses over the hourly cap).</p>` : "";
+    if (!S.trace.length) return `<p class="wch-quiet-line">Nothing of the kinds it listens to has come in yet.</p>${more}`;
+    const row = (r) => {
+      const v = C.traceWords(r);
+      const lines = C.traceDataLines(r.data);
+      const why = r.outcome === "fired" ? "" : v.reason || v.outcome;
       return `
-        <li class="wch-fire">
-          <span class="wch-dot hue-${v.hue}" aria-hidden="true"></span>
-          <div class="wch-fire-text">
-            <div class="wch-fire-line"><span class="wch-fire-what" dir="auto">${esc(v.what || row.event_type || "")}</span><span class="wch-fire-when">${esc(C.whenWords(row.at))}</span></div>
-            <div class="wch-fire-acts"><span class="wch-status hue-${v.hue}">${esc(v.outcome)}</span>${v.trigger ? `<span class="wch-mute">${esc(v.trigger)}</span>` : ""}${v.reason ? `<span class="wch-check-why" dir="auto">${esc(v.reason)}</span>` : ""}</div>
+        <div class="dn-item wch-check is-${esc(r.outcome)}">
+          <span class="dn-item-text">
+            <span class="dn-item-title" dir="auto">${esc(v.what || C.eventLabel(r.event_type))}</span>
+            ${why ? `<span class="dn-item-sub wch-check-why" dir="auto">${esc(why)}</span>` : ""}
             ${lines.length ? `<details class="wch-check-data"><summary>Event data</summary><dl>${lines.map(([k, val]) => `<dt>${esc(k)}</dt><dd dir="auto">${esc(val)}</dd>`).join("")}</dl></details>` : ""}
-          </div>
-        </li>`;
-    }).join("")}</ol>${more}`;
+          </span>
+          <span class="dn-item-trail"><span class="wch-when">${esc(C.agoWords(r.at))}</span></span>
+        </div>`;
+    };
+    return C.checkGroups(S.trace).map((g) => {
+      const fold = g.key === "missed" && !S.missedAll && g.items.length > 3;
+      const items = fold ? g.items.slice(0, 3) : g.items;
+      return `
+        <div class="wch-checkgroup is-${g.key}">
+          <h4 class="wch-checkgroup-head"><span>${esc(g.title)}</span><span class="wch-checkgroup-n">${g.items.length}</span></h4>
+          <div class="dn-group">${items.map(row).join("")}</div>
+          ${fold ? `<button type="button" class="btn-text wch-more" data-act="missed-all">Show all ${g.items.length}</button>` : ""}
+        </div>`;
+    }).join("") + more;
   }
   function renderTrace() {
     const el = $("wch-trace");
@@ -611,56 +686,40 @@
     if (el) { el.innerHTML = historyHtml(); A.icons(); }
   }
 
-  function introHtml() {
-    return `
-      <div class="wch-intro">
-        <p class="dn-eyebrow">How a watch works</p>
-        <p class="wch-intro-title">Something happens. Dana checks. You hear about it.</p>
-        <ol class="wch-intro-steps">
-          <li><span class="wch-ico hue-teal">${icon("radio")}</span><span><strong>Events</strong> come in: notifications, email, money, calls, places, the clock.</span></li>
-          <li><span class="wch-ico hue-sky">${icon("filter")}</span><span><strong>The filter</strong> checks each against your watches' conditions, in microseconds.</span></li>
-          <li><span class="wch-ico hue-plum">${icon("sparkles")}</span><span><strong>An AI check</strong> answers a yes / no question when words alone can't tell.</span></li>
-          <li><span class="wch-ico hue-ember">${icon("zap")}</span><span><strong>It fires</strong>: Dana tells you, runs a tool, or asks an agent to act.</span></li>
-        </ol>
-        <button type="button" class="dn-pill small" data-view="live">See it live</button>
-      </div>`;
-  }
+  const pageHeader = (title, extra = "", back = "close") => `
+    <header class="top-bar page-header wch-d-header">
+      <button type="button" class="icon-btn dn-back wch-back" data-act="${back}" aria-label="Back to Watching" title="Back to Watching">${icon("arrow-left")}</button>
+      <h2 class="top-bar-title">${A.bdi(title)}</h2>
+      ${extra ? `<div class="top-bar-actions">${extra}</div>` : ""}
+    </header>`;
 
   /** "Watch this": the follow-ups proposed from one event, each with its dry run and a "Turn on". */
   function suggestHtml() {
     const g = S.suggest;
-    const head = `
-      <div class="wch-d-bar">
-        <button type="button" class="icon-btn ibx-close" data-act="close-suggest" aria-label="Back to the list">${icon("arrow-left")}</button>
-        <span class="dn-eyebrow">Watch this</span>
-      </div>
-      <p class="wch-intro-title" dir="auto">${esc((g.event && g.event.summary) || g.from.label || "Follow-ups for this")}</p>`;
-    if (g.busy) return `<div class="wch-d wch-suggest">${head}<div class="wch-skel dn-shimmer"></div><div class="wch-skel dn-shimmer"></div><p class="wch-row-said">Looking for useful follow-ups…</p></div>`;
-    if (g.error) return `<div class="wch-d wch-suggest">${head}<div class="ibx-empty">${icon("eye-off")}<strong>${esc(g.error)}</strong></div></div>`;
-    if (!g.items.length) return `<div class="wch-d wch-suggest">${head}<div class="ibx-empty">${icon("search-x")}<strong>Nothing worth watching came out of this one.</strong></div></div>`;
+    const head = `${pageHeader("Watch this", "", "close-suggest")}
+      <p class="wch-d-said" dir="auto">${esc((g.event && g.event.summary) || g.from.label || "Follow-ups for this")}</p>`;
+    if (g.busy) return `${head}<div class="wch-d"><div class="wch-skel dn-shimmer"></div><div class="wch-skel dn-shimmer"></div><p class="wch-quiet-line">Looking for useful follow-ups…</p></div>`;
+    if (g.error) return `${head}<div class="wch-d"><p class="dn-empty wch-error-line">${esc(g.error)}</p></div>`;
+    if (!g.items.length) return `${head}<div class="wch-d"><p class="dn-empty">Nothing worth watching came out of this one.</p></div>`;
     const card = (it) => {
       const w = it.watch;
       const on = w.status === "active";
-      const runs = Object.values(it.dry_run || {});
-      const matches = runs.reduce((n, r) => n + (r.matches || 0), 0);
-      const perDay = runs.reduce((n, r) => n + (r.per_day || 0), 0);
-      const dry = runs.length ? `Would have matched ${matches} time${matches === 1 ? "" : "s"} in the last two weeks${perDay ? ` (about ${perDay < 1 ? perDay.toFixed(1) : Math.round(perDay)} a day)` : ""}` : "";
+      const dry = C.dryWords(it.dry_run || {});
       return `
-        <div class="wch-row dn-row${on ? "" : " is-quiet"}" data-id="${esc(w.id)}">
+        <div class="dn-item wch-row${on ? "" : " is-quiet"}" data-id="${esc(w.id)}">
           <span class="wch-row-main">
-            <span class="wch-dot hue-${on ? "teal" : "plum"}" aria-hidden="true"></span>
-            <span class="wch-row-text">
-              <span class="wch-row-line"><span class="wch-row-title" dir="auto">${esc(w.title)}</span></span>
-              ${w.request ? `<span class="wch-row-said" dir="auto">${esc(w.request)}</span>` : ""}
-              ${dry ? `<span class="wch-row-said">${esc(dry)}</span>` : ""}
+            <span class="dn-item-lead" aria-hidden="true">${icon(leadIcon(w))}</span>
+            <span class="dn-item-text">
+              <span class="dn-item-title" dir="auto">${esc(w.title)}</span>
+              <span class="dn-item-sub" dir="auto">${esc([C.rowLine(w.spec), dry].filter(Boolean).join(" · "))}</span>
             </span>
           </span>
-          ${on ? `<button type="button" class="dn-pill small" data-open="${esc(w.id)}">Open</button>`
-               : `<button type="button" class="dn-pill small" data-act="turn-on" data-id="${esc(w.id)}">Turn on</button>`}
+          <span class="dn-item-trail wch-trail">${on ? `<button type="button" class="dn-pill small" data-open="${esc(w.id)}">Open</button>`
+            : `<button type="button" class="dn-pill small" data-act="turn-on" data-id="${esc(w.id)}">Turn on</button>`}</span>
         </div>`;
     };
-    return `<div class="wch-d wch-suggest">${head}${g.items.map(card).join("")}
-      <p class="wch-row-said">The ones you don't turn on are dropped tomorrow.</p></div>`;
+    return `${head}<div class="wch-d"><div class="dn-group">${g.items.map(card).join("")}</div>
+      <p class="wch-quiet-line">The ones you don't turn on are dropped tomorrow.</p></div>`;
   }
 
   async function watchThis(from) {
@@ -681,102 +740,143 @@
       replaceWatch(r.body.watch, { keepDraft: true });
       renderKicker(); renderList(); renderDetail();
       A.motion.flash(rowEl(id));
-      toast("Watching");
+      toast(`Watching for “${r.body.watch.title || "it"}”`);
     } else toast(C.normalizeErrors(r.body)[0]?.message || "Couldn't turn it on");
+  }
+
+  /** A new watch's preview: what Dana understood, how it would have done on past days, then Turn on. */
+  function freshHtml(w) {
+    const d = S.freshDry;
+    let past = "";
+    if (d) {
+      const samples = Object.values(d.triggers || {}).flatMap((r) => r.sample || []).slice(-5).reverse();
+      const line = d.state === "busy" ? "Trying it on the last 2 weeks…" : d.state === "error" ? "Couldn't try it on past days." : C.dryWords(d.triggers);
+      past = `
+        <section class="dn-section">
+          <div class="dn-section-head"><h3 class="dn-section-title">On past days</h3></div>
+          <p class="wch-quiet-line${d.state === "busy" ? " dn-shimmer" : ""}">${esc(line)}</p>
+          ${samples.length ? `<div class="dn-group">${samples.map((x) => `
+            <div class="dn-item wch-check">
+              <span class="dn-item-text"><span class="dn-item-title" dir="auto">${esc(x.summary || C.eventSummary(x.event_type, x.data))}</span></span>
+              <span class="dn-item-trail"><span class="wch-when">${esc(C.agoWords(x.at))}</span></span>
+            </div>`).join("")}</div>` : ""}
+        </section>`;
+    }
+    return `
+      <p class="wch-fresh-lead">Check what Dana understood, then turn it on.</p>
+      <section class="dn-section">
+        <div class="dn-section-head"><h3 class="dn-section-title">What it does</h3></div>
+        ${stepsHtml(S.draft, w)}
+      </section>
+      ${past}
+      <div class="wch-fresh-acts">
+        <button type="button" class="btn-primary" data-act="fresh-on">${icon("eye")}Turn on</button>
+        <button type="button" class="btn-ghost-danger" data-act="fresh-drop">Discard</button>
+      </div>`;
   }
 
   function renderDetail() {
     const pane = $("wch-detail");
+    paneMode();
     const w = S.selected ? watchOf(S.selected) : null;
     if (!w && S.suggest) { pane.innerHTML = suggestHtml(); A.icons(); return; }
-    if (!w || !S.draft) { pane.innerHTML = S.loaded && !S.loadError ? introHtml() : ""; A.icons(); return; }
+    if (!w || !S.draft) { pane.innerHTML = ""; return; }
     keepFocus(() => {
       const s = S.draft;
       const kind = s.kind || w.kind || "watch";
       const placed = ["title", "window_start", "window_end", "triggers", "on_match", "on_deadline", "evidence_question"];
       const loose = C.errorsElsewhere(S.errors, placed);
       const active = w.status === "active";
-      const meta = [
-        w.created_at ? `Made ${C.agoWords(w.created_at)}` : "",
-        w.fires_count ? `fired ${w.fires_count} time${w.fires_count === 1 ? "" : "s"}` : "not fired yet",
-        w.last_fired_at ? `last ${C.agoWords(w.last_fired_at)}` : "",
-        w.next_time && active ? `next ${C.whenWords(w.next_time)}` : "",
-      ].filter(Boolean).join(" · ");
+      const canToggle = w.status === "active" || w.status === "paused";
+      const fresh = S.fresh === w.id;
       const trig = (s.triggers || []).map((t, i) => triggerHtml(t, i, s)).join(`<div class="wch-or" aria-hidden="true"><span>or</span></div>`);
-      pane.innerHTML = `
-        <div class="wch-d">
-          <div class="wch-d-head">
-            <div class="wch-d-bar">
-              <button type="button" class="icon-btn ibx-close" data-act="close" aria-label="Back to the list">${icon("arrow-left")}</button>
-              <span class="dn-eyebrow">${esc(kind === "reminder" ? "Reminder" : "Watch")} · ${esc(C.STATUS_WORDS[w.status] || w.status)}</span>
-              <span class="wch-grow"></span>
-              ${w.status === "active" || w.status === "paused" ? `<button type="button" class="dn-pill small" data-act="toggle">${active ? "Pause" : "Resume"}</button>` : ""}
-              <button type="button" class="dn-overflow" data-act="more" aria-haspopup="menu" aria-expanded="false" aria-label="More">${icon("more-horizontal")}</button>
-            </div>
-            <input class="wch-d-title" dir="auto" data-path="title" value="${esc(s.title || "")}" aria-label="Title"${bad("title")}>
-            ${errHtml("title", true)}
-            ${w.request ? `<p class="wch-d-said">You said <q dir="auto">${esc(w.request)}</q></p>` : ""}
-            <p class="wch-d-meta">${esc(meta)}</p>
-            ${s.unsupported ? `<div class="wch-warn tone-amber">${icon("info")}<span dir="auto">${esc(s.unsupported)}</span></div>` : ""}
+      const editor = `
+        <div class="wch-editor">
+          <label class="wch-field"><span>Title</span><input class="dn-input wch-in" dir="auto" data-path="title" value="${esc(s.title || "")}"${bad("title")}></label>
+          ${errHtml("title", true)}
+          <h4 class="wch-ed-head">When</h4>
+          <div class="wch-window">
+            <label class="wch-field"><span>From</span><input class="form-control wch-in" type="datetime-local" data-path="window_start" value="${esc(C.toInput(s.window_start))}"></label>
+            <label class="wch-field"><span>Until</span><input class="form-control wch-in" type="datetime-local" data-path="window_end" value="${esc(C.toInput(s.window_end))}"${bad("window_end")}></label>
           </div>
-
-          <section class="wch-sec">
-            <h3 class="wch-sec-head dn-eyebrow">When</h3>
-            <div class="wch-window">
-              <label class="wch-field"><span>From</span><input class="form-control wch-in" type="datetime-local" data-path="window_start" value="${esc(C.toInput(s.window_start))}"></label>
-              <label class="wch-field"><span>Until</span><input class="form-control wch-in" type="datetime-local" data-path="window_end" value="${esc(C.toInput(s.window_end))}"${bad("window_end")}></label>
+          ${errHtml("window_end", true)}
+          ${kind !== "reminder" ? `
+          <div class="wch-line wch-repeat">
+            <div class="dn-seg wch-seg" role="group" aria-label="How often">
+              ${[["once", "First time only"], ["each", "Every time"]].map(([k, l]) => `<button type="button" class="dn-seg-btn${(s.repeat || "once") === k ? " active" : ""}" data-set="repeat" data-value="${k}" aria-pressed="${(s.repeat || "once") === k}">${l}</button>`).join("")}
             </div>
-            ${errHtml("window_end", true)}
-            ${kind !== "reminder" ? `
-            <div class="wch-line wch-repeat">
-              <div class="segmented-control wch-seg" role="group" aria-label="How often">
-                ${[["once", "First time only"], ["each", "Every time"]].map(([k, l]) => `<button type="button" class="segmented-btn${(s.repeat || "once") === k ? " active" : ""}" data-set="repeat" data-value="${k}" aria-pressed="${(s.repeat || "once") === k}">${l}</button>`).join("")}
-              </div>
-              ${(s.repeat || "once") === "each" ? `<label class="wch-mute wch-cool">at most once every <input class="form-control wch-in wch-num" type="number" min="0" data-path="cooldown_minutes" value="${esc(s.cooldown_minutes == null ? 10 : s.cooldown_minutes)}"> min per source</label>` : ""}
-            </div>` : ""}
-            <div class="wch-trigs">${trig || `<div class="wch-none">No triggers yet</div>`}</div>
-            ${S.errors.some((e) => e.path === "triggers") ? errHtml("triggers", true) : ""}
-            <button type="button" class="ibx-link wch-add" data-act="add-trig" aria-haspopup="menu" aria-expanded="false">${icon("plus")}Add a trigger</button>
-          </section>
-
-          <section class="wch-sec">
-            <h3 class="wch-sec-head dn-eyebrow">Then</h3>
-            <div class="wch-acts">${(s.on_match || []).map((a, i) => actionHtml(a, i, "on_match")).join("") || `<div class="wch-none">Nothing to do yet</div>`}</div>
-            ${S.errors.some((e) => e.path === "on_match") ? errHtml("on_match", true) : ""}
-            <button type="button" class="ibx-link wch-add" data-act="add-act" data-list="on_match">${icon("plus")}Add an action</button>
-          </section>
-
-          <section class="wch-sec">
-            <h3 class="wch-sec-head dn-eyebrow">If nothing happens by the end</h3>
-            <div class="wch-acts">${(s.on_deadline || []).map((a, i) => actionHtml(a, i, "on_deadline")).join("") || `<div class="wch-none">Nothing — it just ends</div>`}</div>
-            <button type="button" class="ibx-link wch-add" data-act="add-act" data-list="on_deadline">${icon("plus")}Add an action</button>
-          </section>
-
+            ${(s.repeat || "once") === "each" ? `<label class="wch-mute wch-cool">at most once every <input class="form-control wch-in wch-num" type="number" min="0" data-path="cooldown_minutes" value="${esc(s.cooldown_minutes == null ? 10 : s.cooldown_minutes)}"> min per source</label>` : ""}
+          </div>` : ""}
+          <div class="wch-trigs">${trig || `<div class="wch-none">No triggers yet</div>`}</div>
+          ${S.errors.some((e) => e.path === "triggers") ? errHtml("triggers", true) : ""}
+          <button type="button" class="btn-text wch-add" data-act="add-trig" aria-haspopup="menu" aria-expanded="false">${icon("plus")}Add a trigger</button>
+          <h4 class="wch-ed-head">Then</h4>
+          <div class="wch-acts">${(s.on_match || []).map((a, i) => actionHtml(a, i, "on_match")).join("") || `<div class="wch-none">Nothing to do yet</div>`}</div>
+          ${S.errors.some((e) => e.path === "on_match") ? errHtml("on_match", true) : ""}
+          <button type="button" class="btn-text wch-add" data-act="add-act" data-list="on_match">${icon("plus")}Add an action</button>
+          <h4 class="wch-ed-head">If nothing happens by the end</h4>
+          <div class="wch-acts">${(s.on_deadline || []).map((a, i) => actionHtml(a, i, "on_deadline")).join("") || `<div class="wch-none">Nothing: it just ends</div>`}</div>
+          <button type="button" class="btn-text wch-add" data-act="add-act" data-list="on_deadline">${icon("plus")}Add an action</button>
           ${kind === "reminder" ? evidenceHtml(s) : ""}
+          <datalist id="wch-tools">${(S.catalog.tools || []).map((t) => `<option value="${esc(t)}">`).join("")}</datalist>
+        </div>`;
+      pane.innerHTML = `
+        ${pageHeader(w.title || s.title || "Untitled", `<button type="button" class="dn-overflow" data-act="more" aria-haspopup="menu" aria-expanded="false" aria-label="More" title="More">${icon("more-horizontal")}</button>`)}
+        <div class="wch-d">
+          ${w.request ? `<p class="wch-d-said">You said “<bdi>${esc(w.request)}</bdi>”</p>` : ""}
+          ${fresh ? freshHtml(w) : `
+          ${canToggle ? `
+          <div class="dn-group">
+            <div class="dn-item wch-state${active ? "" : " is-off"}">
+              <span class="dn-item-text">
+                <span class="dn-item-title">${active ? (kind === "reminder" ? "On" : "Watching") : "Paused"}</span>
+                <span class="dn-item-sub">${esc(C.detailLine(w))}</span>
+              </span>
+              <span class="dn-item-trail">${switchHtml(w)}</span>
+            </div>
+          </div>` : `<p class="wch-quiet-line">${esc(C.detailLine(w))}</p>`}
 
-          <section class="wch-sec">
-            <h3 class="wch-sec-head dn-eyebrow">Change in words</h3>
+          <section class="dn-section">
+            <div class="dn-section-head"><h3 class="dn-section-title">What it does</h3></div>
+            ${stepsHtml(s, w)}
+          </section>`}
+
+          <section class="dn-section">
+            <div class="dn-section-head"><h3 class="dn-section-title">Change it in words</h3></div>
             <form class="wch-change" data-form="change" autocomplete="off">
-              <input class="form-control" id="wch-change-text" dir="auto" placeholder="e.g. also on weekends, and only above 1,000 ₪" aria-label="What to change"${S.changing ? " disabled" : ""}>
-              <button type="submit" class="dn-pill small"${S.changing ? " disabled" : ""}>${S.changing ? "Changing…" : "Change"}</button>
+              <input class="dn-input" id="wch-change-text" dir="auto" placeholder="Also on weekends, and only above 1,000" aria-label="What to change"${S.changing ? " disabled" : ""}>
+              <button type="submit" class="btn-tonal"${S.changing ? " disabled" : ""}>${S.changing ? "Changing…" : "Change"}</button>
             </form>
             ${S.changeError ? `<div class="wch-err" role="alert">${esc(S.changeError)}</div>` : ""}
           </section>
 
-          <section class="wch-sec">
-            <h3 class="wch-sec-head dn-eyebrow">History</h3>
+          ${fresh ? "" : `
+          <section class="dn-section">
+            <div class="dn-section-head"><h3 class="dn-section-title">What it did</h3>${w.fires_count ? `<span class="dn-section-meta">${esc(String(w.fires_count))}</span>` : ""}</div>
             <div id="wch-history">${historyHtml()}</div>
           </section>
 
-          <section class="wch-sec">
-            <h3 class="wch-sec-head dn-eyebrow">Recent checks</h3>
+          <section class="dn-section">
+            <div class="dn-section-head"><h3 class="dn-section-title">Recent checks</h3></div>
             <div id="wch-trace">${traceHtml()}</div>
+          </section>`}
+
+          <section class="dn-section">
+            <div class="dn-group">
+              <button type="button" class="dn-item wch-edit-toggle" data-act="edit-toggle" aria-expanded="${S.editOpen}">
+                <span class="dn-item-lead" aria-hidden="true">${icon("sliders-horizontal")}</span>
+                <span class="dn-item-text"><span class="dn-item-title">Edit the details</span><span class="dn-item-sub">Title, dates, triggers, conditions, keywords, hours and actions</span></span>
+                <span class="dn-item-trail" aria-hidden="true">${icon(S.editOpen ? "chevron-up" : "chevron-down")}</span>
+              </button>
+              ${S.editOpen ? `<div class="wch-editor-wrap">${editor}</div>` : ""}
+            </div>
           </section>
-          <datalist id="wch-tools">${(S.catalog.tools || []).map((t) => `<option value="${esc(t)}">`).join("")}</datalist>
+
+          ${fresh ? "" : `<div class="wch-foot"><button type="button" class="btn-ghost-danger" data-act="delete">${icon("trash-2")}Delete ${kind === "reminder" ? "reminder" : "watch"}</button></div>`}
         </div>
         <div class="wch-savebar${dirty() || S.errors.length ? "" : " hidden"}" id="wch-savebar">
           <div class="wch-savebar-text">${loose.length ? `<span class="wch-err-inline" role="alert">${esc(loose.map((e) => e.message).join(" · "))}</span>` : S.errors.length ? `<span class="wch-err-inline" role="alert">Fix the marked fields</span>` : "<span>Unsaved changes</span>"}</div>
-          <button type="button" class="btn-secondary" data-act="discard">Discard</button>
+          <button type="button" class="btn-text" data-act="discard">Discard</button>
           <button type="button" class="btn-primary" data-act="save"${S.saving ? " disabled" : ""}>${S.saving ? "Saving…" : "Save"}</button>
         </div>`;
     });
@@ -1219,11 +1319,7 @@
     A.store.set("dana_watches_view", S.view);
     $("wch-list-view").classList.toggle("hidden", S.view !== "list");
     $("wch-live-view").classList.toggle("hidden", S.view !== "live");
-    for (const b of root.querySelectorAll(".wch-switch [data-view]")) {
-      const on = b.dataset.view === S.view;
-      b.classList.toggle("active", on);
-      b.setAttribute("aria-selected", String(on));
-    }
+    for (const b of root.querySelectorAll(".wch-views [data-view]")) b.setAttribute("aria-pressed", String(b.dataset.view === S.view));
     if (S.view === "live") { startLive(); requestAnimationFrame(() => layoutStage(true)); }
     else stopLive();
   }
@@ -1234,14 +1330,22 @@
       let n;
       if ((n = t.closest("[data-view]"))) { setView(n.dataset.view); return; }
       if ((n = t.closest("[data-undo]"))) { undo(n.dataset.undo); return; }
-      if ((n = t.closest("[data-example]"))) { const ta = $("wch-new-text"); ta.value = n.dataset.example; autosize(ta); ta.focus(); return; }
+      if ((n = t.closest("[data-example]"))) { const ta = $("wch-new-text"); ta.value = n.dataset.example; autosize(ta); renderNewError(); ta.focus(); return; }
       if ((n = t.closest("[data-feed]"))) {
         L.feed = n.dataset.feed;
-        root.querySelectorAll("[data-feed]").forEach((b) => b.classList.toggle("active", b === n));
+        root.querySelectorAll("[data-feed]").forEach((b) => { b.classList.toggle("active", b === n); b.setAttribute("aria-pressed", String(b === n)); });
         paintFeed(true);
         return;
       }
-      if ((n = t.closest("[data-menu]"))) { openRowMenu(n); return; }
+      if ((n = t.closest("[data-toggle]"))) {
+        const w = watchOf(n.dataset.toggle);
+        if (w) {
+          const on = w.status !== "active";
+          n.setAttribute("aria-checked", String(on));   // the switch moves at once; the answer confirms it
+          setStatus(w.id, on ? "active" : "paused");
+        }
+        return;
+      }
       if ((n = t.closest("[data-offer-menu]"))) { offerMenu(n); return; }
       if ((n = t.closest("[data-open]"))) { if (n.dataset.open !== S.selected) select(n.dataset.open); else if (narrow()) $("wch-list-view").classList.add("detail-open"); return; }
       if ((n = t.closest("[data-set]"))) {
@@ -1273,9 +1377,11 @@
           break;
         }
         case "run": A.openSession(n.dataset.session); break;
-        case "trace-filter":
-          if (S.selected && n.dataset.value !== S.traceFilter) { S.traceFilter = n.dataset.value; S.trace = null; renderTrace(); loadTrace(S.selected); }
-          break;
+        case "missed-all": S.missedAll = true; renderTrace(); break;
+        case "edit-toggle": S.editOpen = !S.editOpen; renderDetail(); if (S.editOpen) scheduleDry(); break;
+        case "delete": if (S.selected) remove(S.selected); break;
+        case "fresh-on": if (S.selected) setStatus(S.selected, "active"); break;
+        case "fresh-drop": if (S.selected) { const id = S.selected; S.fresh = null; S.freshDry = null; remove(id); } break;
         case "save": save(); break;
         case "discard": discard(); break;
         default: break;
@@ -1285,7 +1391,7 @@
     root.addEventListener("input", (ev) => {
       const el = ev.target;
       if (el.id === "wch-q") { S.q = el.value; renderList(); return; }
-      if (el.id === "wch-new-text") { autosize(el); if (S.createError) { S.createError = ""; renderNewError(); } return; }
+      if (el.id === "wch-new-text") { autosize(el); S.createError = ""; renderNewError(); return; }
       if (!el.dataset.path || !S.draft || el.tagName === "SELECT") return;
       S.draft = applyField(el);
       edited();

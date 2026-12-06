@@ -247,14 +247,14 @@
     return [w.title, w.request, JSON.stringify(w.spec || {})].some((x) => String(x || "").toLowerCase().includes(s));
   }
 
-  /** The list's groups, empty ones left out: Active reminders (next first), Active watches (newest first),
+  /** The list's groups, empty ones left out: Reminders (active, next first), Watches (active, newest first),
    *  Paused, Done and expired (latest fire first). [{key, title, items}] */
   function groupWatches(watches, q = "") {
     const xs = (watches || []).filter((w) => matchesQuery(w, q));
     const t = (s) => { const d = parseWhen(s); return d ? d.getTime() : 0; };
     const out = [
-      { key: "reminders", title: "Active reminders", items: xs.filter((w) => isActive(w) && kindOf(w) === "reminder").sort((a, b) => (t(a.next_time) || Infinity) - (t(b.next_time) || Infinity)) },
-      { key: "watches", title: "Active watches", items: xs.filter((w) => isActive(w) && kindOf(w) !== "reminder").sort((a, b) => t(b.created_at) - t(a.created_at)) },
+      { key: "reminders", title: "Reminders", items: xs.filter((w) => isActive(w) && kindOf(w) === "reminder").sort((a, b) => (t(a.next_time) || Infinity) - (t(b.next_time) || Infinity)) },
+      { key: "watches", title: "Watches", items: xs.filter((w) => isActive(w) && kindOf(w) !== "reminder").sort((a, b) => t(b.created_at) - t(a.created_at)) },
       { key: "paused", title: "Paused", items: xs.filter((w) => w.status === "paused").sort((a, b) => t(b.created_at) - t(a.created_at)) },
       { key: "done", title: "Done and expired", items: xs.filter((w) => w.status === "done" || w.status === "expired").sort((a, b) => (t(b.last_fired_at) || t(b.created_at)) - (t(a.last_fired_at) || t(a.created_at))) },
     ];
@@ -283,6 +283,140 @@
     const xs = watches || [];
     const a = xs.filter(isActive).length, p = xs.filter((w) => w.status === "paused").length;
     return [a ? `${a} active` : "none active", p ? `${p} paused` : ""].filter(Boolean).join(" · ");
+  }
+
+  // ---------- a watch in one line, its steps, its checks (the page's rows and detail) ----------
+
+  const SOURCE_FIELDS = ["app", "sender", "from", "from_name", "from_email", "person", "counterparty", "chat", "name", "zone", "place"];
+
+  /** Where a trigger listens, short: "WhatsApp", "Email from Gal", "Money over 500", "Every day at 20:30". */
+  function sourceWords(t, spec, now = new Date()) {
+    if (!t) return "";
+    if (t.kind === "time") return cap(triggerWords(t, spec, now));
+    const where = Array.isArray(t.where) ? t.where : [];
+    const firstVal = (c) => String(c.value == null ? "" : c.value).split("|")[0].trim();
+    const app = where.find((c) => c.field === "app" && (c.op === "eq" || c.op === "contains") && firstVal(c));
+    const who = where.find((c) => c.field !== "app" && SOURCE_FIELDS.includes(c.field) && ["eq", "contains", "in", "contains_any"].includes(c.op) && firstVal(c));
+    const amount = where.find((c) => c.field === "amount" && NUMERIC_OPS.has(c.op) && num(c.value) !== null);
+    let out = app ? firstVal(app) : eventLabel(t.event_type);
+    if (who) out += ` from ${firstVal(who)}`;
+    if (amount) {
+      const op = amount.op === "approx" ? "of about" : (amount.op === "lt" || amount.op === "lte") ? "under" : amount.op === "between" ? "between" : "over";
+      out += ` ${op} ${fmtNum(amount.value)}${amount.op === "between" && amount.value2 ? ` and ${fmtNum(amount.value2)}` : ""}`;
+    }
+    return out;
+  }
+
+  /** An action, short, for the row's line: "Tell you", "Agent asks first", "Run calendar_add_event". */
+  function actionShort(a) {
+    if (!a) return "";
+    const asks = (a.autonomy || "ask_first") === "ask_first";
+    switch (a.type) {
+      case "notify": return "Tell you";
+      case "agent": return asks ? "Agent asks first" : "Agent acts";
+      case "tool": return `Run ${a.tool || "a tool"}`;
+      case "create_task": return "Add a task";
+      case "complete_task": return "Close the task";
+      case "suggest_complete": return "Offer to close the task";
+      default: return ACTION_WORDS[a.type] || cap(words(a.type));
+    }
+  }
+
+  const uniq = (xs) => xs.filter((x, i) => x && xs.indexOf(x) === i);
+
+  /** The row's one line: what it listens to · AI check · what it does ("WhatsApp · AI check · Agent asks first"). */
+  function rowLine(spec, now = new Date()) {
+    const trigs = triggersOf(spec);
+    const src = uniq(trigs.map((t) => sourceWords(t, spec, now)));
+    const parts = [];
+    if (src.length) parts.push(src.length > 2 ? `${src.slice(0, 2).join(" or ")} +${src.length - 2}` : src.join(" or "));
+    if (trigs.some((t) => String(t.semantic || "").trim())) parts.push("AI check");
+    const acts = uniq(actionsOf(spec).map(actionShort));
+    if (acts.length) parts.push(acts.join(", "));
+    return parts.join(" · ");
+  }
+
+  /** The row's trailing time: "Next today 20:30", "Fired 2 h ago", "Expired"; "" when there is nothing to say. */
+  function rowWhen(w, now = new Date()) {
+    if (!w) return "";
+    if (w.status === "expired") return "Expired";
+    if (w.status === "done") return w.last_fired_at ? `Done ${agoWords(w.last_fired_at, now)}` : "Done";
+    if (w.status !== "paused" && w.next_time) return `Next ${whenWords(w.next_time, now)}`;
+    if (w.last_fired_at) return `Fired ${agoWords(w.last_fired_at, now)}`;
+    return "";
+  }
+
+  /** The detail's supporting line: "Watching since 3 Dec · fired 4 times · last 2 h ago" (paused: "Paused · …"). */
+  function detailLine(w, now = new Date()) {
+    if (!w) return "";
+    const made = parseWhen(w.created_at);
+    const head = w.status === "paused" ? "Paused" : w.status === "done" ? "Done" : w.status === "expired" ? "Expired"
+      : (made ? `${kindOf(w) === "reminder" ? "Set" : "Watching since"} ${made.getDate()} ${MONTHS[made.getMonth()]}` : "Watching");
+    const n = Number(w.fires_count) || 0;
+    return [
+      head,
+      n ? `fired ${n === 1 ? "once" : `${n} times`}` : "not fired yet",
+      w.last_fired_at ? `last ${agoWords(w.last_fired_at, now)}` : "",
+      w.next_time && w.status === "active" ? `next ${whenWords(w.next_time, now)}` : "",
+    ].filter(Boolean).join(" · ");
+  }
+
+  /** The circuit as labelled steps: When → Rule → AI check → Then (→ If nothing happens by the end). Each step
+   *  {key, label, icon, lines: [text]}; Rule, AI check and the deadline step only when they say something. */
+  function steps(spec, now = new Date()) {
+    const trigs = triggersOf(spec);
+    const out = [];
+    const when = trigs.map((t) => sourceWords(t, spec, now));
+    const allTime = trigs.length && trigs.every((t) => t.kind === "time");
+    out.push({ key: "when", label: "When", icon: allTime ? "clock" : (trigs[0] ? laneOf(trigs[0].event_type).icon : "radio"), lines: when.length ? when : ["Nothing yet"] });
+    const rules = [];
+    for (const t of trigs) {
+      if (t.kind === "time") continue;
+      const conds = (t.where || []).map(conditionWords).filter(Boolean);
+      const kw = (t.keywords || []).filter((k) => String(k).trim());
+      const bits = [];
+      if (conds.length) bits.push(cap(conds.join(", ")));
+      if (kw.length) bits.push(`${bits.length ? "mentions" : "Mentions"} ${kw.map(quote).join(" or ")}`);
+      const [a, b] = splitDuring(t.during);
+      if (a) bits.push(`${bits.length ? "between" : "Between"} ${a} and ${b}`);
+      if (bits.length) rules.push(bits.join(" · "));
+    }
+    if (rules.length) out.push({ key: "rule", label: "Rule", icon: "filter", lines: rules });
+    const sem = trigs.map((t) => String(t.semantic || "").trim()).filter(Boolean);
+    if (sem.length) out.push({ key: "ai", label: "AI check", icon: "sparkles", lines: sem });
+    const then = actionsOf(spec).map(actionWords);
+    out.push({ key: "then", label: "Then", icon: "zap", lines: then.length ? then : ["Nothing to do yet"] });
+    const dl = actionsOf(spec, "on_deadline").map(actionWords);
+    if (dl.length) out.push({ key: "deadline", label: "If nothing happens by the end", icon: "hourglass", lines: dl });
+    return out;
+  }
+
+  const CHECK_GROUPS = [
+    { key: "fired", title: "Fired", outcomes: ["fired", "semantic_yes"] },
+    { key: "failed", title: "Couldn't check", outcomes: ["semantic_failed"] },
+    { key: "held", title: "Held back", outcomes: ["cooldown", "skipped"] },
+    { key: "missed", title: "Didn't match", outcomes: ["drop", "during", "outside_window", "semantic_no", "unstored"] },
+  ];
+  /** The recent checks grouped by outcome, newest first in each, empty groups left out:
+   *  [{key, title, items}] (Fired, Couldn't check, Held back, Didn't match; an unknown outcome counts as a miss). */
+  function checkGroups(trace) {
+    const t = (r) => { const d = parseWhen(r && r.at); return d ? d.getTime() : 0; };
+    const rows = (Array.isArray(trace) ? trace : []).map((r, i) => [r, i]).sort((a, b) => (t(b[0]) - t(a[0])) || (a[1] - b[1])).map(([r]) => r);
+    const known = new Set(CHECK_GROUPS.flatMap((g) => g.outcomes));
+    return CHECK_GROUPS.map((g) => ({
+      key: g.key, title: g.title,
+      items: rows.filter((r) => g.outcomes.includes(r.outcome) || (g.key === "missed" && !known.has(r.outcome))),
+    })).filter((g) => g.items.length);
+  }
+
+  /** A dry run in words for a new watch's preview: "Would have matched 3 times in the last 2 weeks". */
+  function dryWords(triggers, days = 14) {
+    const runs = Object.values(triggers || {});
+    if (!runs.length) return "";
+    const n = runs.reduce((s, r) => s + (Number(r.matches) || 0), 0);
+    const span = days === 14 ? "the last 2 weeks" : `the last ${days} days`;
+    if (!n) return `Wouldn't have matched anything in ${span}`;
+    return `Would have matched ${n === 1 ? "once" : `${n} times`} in ${span}`;
   }
 
   // ---------- editing (each returns a new spec) ----------
@@ -931,6 +1065,7 @@
     laneOf, eventLabel, fieldWords, conditionWords, triggerWords, actionWords, triggerChips, actionChips,
     parseWhen, whenWords, agoWords, toInput, fromInput, splitDuring, joinDuring,
     matchesQuery, groupWatches, rowStatus, rowHue, kicker,
+    sourceWords, actionShort, rowLine, rowWhen, detailLine, steps, CHECK_GROUPS, checkGroups, dryWords,
     clone, same, nextTriggerId, fieldsOf, addTrigger, removeTrigger, setTrigger, addCondition, removeCondition, setCondition,
     addKeyword, removeKeyword, toggleEvidenceType, addAction, removeAction, setAction, setSpec,
     validate, normalizeErrors, errorsAt, errorsElsewhere, loadWords, eventSummary, money, fireActions,
