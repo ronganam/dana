@@ -117,7 +117,7 @@ fun MemoryScreen(viewModel: MainViewModel, onBack: (() -> Unit)? = null) {
                 ) {
                     sections.forEach { section ->
                         item(key = "l_${section.letter}") {
-                            io.github.ronganam.dana.ui.screens.now.NowSectionHeader(section.letter, Modifier.padding(horizontal = 16.dp).padding(top = 12.dp), meta = section.items.size.toString())
+                            io.github.ronganam.dana.ui.components.circuit.SectionHeader(section.letter, Modifier.padding(horizontal = 16.dp).padding(top = 12.dp), meta = section.items.size.toString())
                         }
                         itemsIndexed(section.items, key = { _, m -> "m_${m.key}" }) { i, memory ->
                             MemoryRow(

@@ -264,7 +264,7 @@ internal fun <T> Joined(
 /** A section heading of a project page: Now's section header with room above it. */
 @Composable
 internal fun PageSection(title: String, meta: String? = null, modifier: Modifier = Modifier) {
-    io.github.ronganam.dana.ui.screens.now.NowSectionHeader(title, modifier.padding(top = 16.dp), meta = meta)
+    io.github.ronganam.dana.ui.components.circuit.SectionHeader(title, modifier.padding(top = 16.dp), meta = meta)
 }
 
 /** How loud an [ActButton] is: one FILLED action per region, TONAL for a row's main action, TEXT for the rest. */

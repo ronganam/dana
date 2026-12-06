@@ -32,6 +32,7 @@ import io.github.ronganam.dana.data.models.NowPayload
 import io.github.ronganam.dana.data.models.QuietEntry
 import io.github.ronganam.dana.ui.components.arrive
 import io.github.ronganam.dana.ui.components.circuit.HeaderSlot
+import io.github.ronganam.dana.ui.components.circuit.SectionHeader
 import io.github.ronganam.dana.ui.components.circuit.groupItemShape
 import io.github.ronganam.dana.ui.components.riseIn
 import io.github.ronganam.dana.ui.theme.PlaceTitle
@@ -180,8 +181,7 @@ private fun NeedsSection(state: NowListState, handlers: NowHandlers, live: LiveH
     val waiting = state.live.filter { it.waiting }
     val count = waiting.size + state.items.size
     Column(Modifier.fillMaxWidth().padding(top = 16.dp)) {
-        NowSectionHeader("Needs you", meta = count.takeIf { it > 0 }?.toString(), metaColor = c.warm)
-        Spacer(Modifier.height(4.dp))
+        SectionHeader("Needs you", meta = count.takeIf { it > 0 }?.toString(), metaColor = c.warm)
         Column(Modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             if (count == 0) {
                 val sentence = when {

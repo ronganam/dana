@@ -42,7 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.ronganam.dana.ui.screens.now.IconCircle
 import io.github.ronganam.dana.ui.screens.now.NowRowLayout
-import io.github.ronganam.dana.ui.screens.now.NowSectionHeader
+import io.github.ronganam.dana.ui.components.circuit.SectionHeader
 import io.github.ronganam.dana.ui.components.circuit.GroupRow
 import io.github.ronganam.dana.ui.components.circuit.GroupedSection
 import io.github.ronganam.dana.ui.components.circuit.GroupedSectionScope
@@ -81,7 +81,7 @@ internal fun SettingsPageFrame(title: String, onBack: (() -> Unit)?, supporting:
 @Composable
 internal fun SettingsGroup(title: String? = null, content: GroupedSectionScope.() -> Unit) {
     Column(Modifier.fillMaxWidth()) {
-        if (title != null) NowSectionHeader(title)
+        if (title != null) SectionHeader(title)
         GroupedSection(content = content)
     }
 }

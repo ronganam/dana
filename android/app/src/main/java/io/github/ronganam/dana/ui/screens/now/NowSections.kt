@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.sp
 import io.github.ronganam.dana.data.models.DaySlotInfo
 import io.github.ronganam.dana.data.models.NowItem
 import io.github.ronganam.dana.ui.components.circuit.GroupedSection
+import io.github.ronganam.dana.ui.components.circuit.SectionHeader
 import io.github.ronganam.dana.ui.components.circuit.StepLineMini
 import io.github.ronganam.dana.ui.theme.circuitColors
 import io.github.ronganam.dana.ui.theme.tabular
@@ -35,30 +36,6 @@ import java.time.format.DateTimeFormatter
  * done), Can wait, Hidden and Dana's own setup. Each is an 18sp title and
  * one tonal group of joined rows; an empty one says so in one sentence.
  */
-
-/** A section's title row: the name (18/600), an optional word or count, and an optional text button at the end ("Edit"). */
-@Composable
-internal fun NowSectionHeader(title: String, modifier: Modifier = Modifier, meta: String? = null, metaColor: Color = Color.Unspecified, action: (@Composable () -> Unit)? = null) {
-    val c = circuitColors
-    Row(modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            title,
-            style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold),
-            color = c.ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        if (meta != null) Text(
-            meta,
-            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold).tabular(),
-            color = if (metaColor == Color.Unspecified) c.inkSoft else metaColor,
-            maxLines = 1,
-            modifier = Modifier.padding(start = 10.dp)
-        )
-        Spacer(Modifier.weight(1f))
-        action?.invoke()
-    }
-}
 
 /** One plain sentence inside a section's group (its empty or calm state). */
 @Composable
@@ -82,8 +59,7 @@ internal fun NowSection(
     content: io.github.ronganam.dana.ui.components.circuit.GroupedSectionScope.() -> Unit
 ) {
     Column(modifier.fillMaxWidth()) {
-        NowSectionHeader(title, meta = meta, metaColor = metaColor, action = action)
-        Spacer(Modifier.height(4.dp))
+        SectionHeader(title, meta = meta, metaColor = metaColor, action = action)
         GroupedSection(content = content)
     }
 }

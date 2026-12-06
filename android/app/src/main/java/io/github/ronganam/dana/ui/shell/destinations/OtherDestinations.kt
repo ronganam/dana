@@ -25,7 +25,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Home
 import io.github.ronganam.dana.ui.screens.now.IconCircle
 import io.github.ronganam.dana.ui.screens.now.NowRowLayout
-import io.github.ronganam.dana.ui.screens.now.NowSectionHeader
+import io.github.ronganam.dana.ui.components.circuit.SectionHeader
 import androidx.compose.ui.graphics.vector.ImageVector
 import io.github.ronganam.dana.ui.components.circuit.LocalPageBack
 import androidx.compose.material3.Icon
@@ -206,7 +206,7 @@ private fun MoreList(viewModel: MainViewModel, selected: MoreItem?) {
 private fun MoreGroup(title: String, rows: List<MoreRow>, selected: MoreItem?, wide: Boolean, arriveFrom: Int, modifier: Modifier = Modifier, onSelect: (MoreItem) -> Unit) {
     val c = circuitColors
     Column(modifier.fillMaxWidth()) {
-        NowSectionHeader(title)
+        SectionHeader(title)
         Spacer(Modifier.height(4.dp))
         GroupedSection {
             rows.forEachIndexed { index, r ->

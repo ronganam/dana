@@ -89,7 +89,7 @@ fun HomeSection(
 ) {
     val c = circuitColors
     Column(modifier.fillMaxWidth()) {
-        if (header) NowSectionHeader("Home", action = { TextAction("Edit", c.accent, handlers.edit) })
+        if (header) SectionHeader("Home", action = { TextAction("Edit", c.accent, handlers.edit) })
         if (!home.reachable) Text(
             "Home Assistant isn't answering",
             style = MaterialTheme.typography.bodyMedium,
