@@ -26,6 +26,27 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ShoppingCart
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import io.github.ronganam.dana.ui.components.isolate
+import io.github.ronganam.dana.ui.components.circuit.GroupedSection
+import io.github.ronganam.dana.ui.components.circuit.GroupedSectionScope
+import io.github.ronganam.dana.ui.components.circuit.groupItemShape
+import io.github.ronganam.dana.ui.screens.common.LoadingLine
+import io.github.ronganam.dana.ui.screens.common.EmptyNote
+import io.github.ronganam.dana.ui.screens.now.IconCircle
+import io.github.ronganam.dana.ui.screens.now.NowRowLayout
+import io.github.ronganam.dana.ui.screens.now.NowSectionHeader
+import io.github.ronganam.dana.ui.screens.now.TextAction
+import io.github.ronganam.dana.ui.screens.shopping.aisleIcon
+import io.github.ronganam.dana.ui.theme.circuitColors
+import io.github.ronganam.dana.ui.theme.tabular
 import io.github.ronganam.dana.data.shopping.ShoppingScreen
 import io.github.ronganam.dana.data.shopping.ShoppingView
 import io.github.ronganam.dana.ui.components.InkButton
@@ -66,6 +87,9 @@ fun rememberShoppingDestination(viewModel: MainViewModel): Destination {
     val shell = viewModel.shellController
     val wide = LocalShellLayout.current != ShellLayout.STACKED
     val viewing by sc.viewing.collectAsState()
+    // The stage's list, scrolled to an aisle when the side's aisle row is tapped.
+    val stageList = rememberLazyListState()
+    val scope = rememberCoroutineScope()
 
     // Shown on a counter in the kitchen: keep the screen on while the list is here.
     val view = LocalView.current
@@ -101,8 +125,11 @@ fun rememberShoppingDestination(viewModel: MainViewModel): Destination {
         place = Place.MORE,
         picked = false,
         onBack = {},
-        list = { if (wide) ShoppingSide(viewModel) else ShoppingCover(viewModel) },
-        stage = if (wide) ({ ShoppingStage(viewModel) }) else null,
+        list = {
+            if (wide) ShoppingSide(viewModel, onAisle = { index -> scope.launch { stageList.animateScrollToItem(index) } })
+            else ShoppingCover(viewModel)
+        },
+        stage = if (wide) ({ ShoppingStage(viewModel, stageList) }) else null,
         title = "Shopping"
     )
 }
@@ -149,14 +176,18 @@ private fun ShoppingCover(viewModel: MainViewModel) {
 
 // ---------- unfolded ----------
 
+/**
+ * The side pane, unfolded: the header, then named sections of joined rows —
+ * the aisles (a tap scrolls the stage to one), the usuals (a tap adds one),
+ * the other lists, and what was bought (Clear at its heading).
+ */
 @Composable
-private fun ShoppingSide(viewModel: MainViewModel) {
+private fun ShoppingSide(viewModel: MainViewModel, onAisle: (Int) -> Unit) {
     val sc = viewModel.shoppingController
     val ui = rememberShoppingUi(sc)
     val editor by sc.editor.collectAsState()
-    val boughtOpen by sc.boughtOpen.collectAsState()
-    val tint = MaterialTheme.colorScheme.surfaceContainerLow
     val e = editor
+    val c = circuitColors
     when {
         ui == null -> Loading(sc)
         e != null -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 16.dp, bottom = 24.dp)) {
@@ -166,26 +197,99 @@ private fun ShoppingSide(viewModel: MainViewModel) {
                 onRemove = { sc.remove(e.draft.itemId) }
             )
         }
-        else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
-            Header(sc, ui)
+        else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            Header(sc, ui, menu = false)
             Invites(sc, ui)
-            if (ui.model.canEdit) UsualsRow(ui.model.usuals, onAdd = sc::addName)
-            if (ui.model.bought.isNotEmpty()) {
-                BoughtHeader(ui.model.bought.size, boughtOpen, ui.model.canEdit, sc::toggleBought, sc::clearBought)
-                if (boughtOpen) ui.model.bought.forEachIndexed { i, r -> Box(Modifier.joinedRow(i, ui.model.bought.size)) { Row(sc, ui, r, tint) } }
+            val sections = Modifier.padding(start = 12.dp, end = 12.dp, top = 16.dp)
+            if (ui.model.groups.isNotEmpty()) {
+                // The stage's item index of each aisle's heading: one spacer, then each aisle's heading and rows.
+                var index = 1
+                val starts = ui.model.groups.map { g -> index.also { index += 1 + g.rows.size } }
+                SideSection("Aisles", sections) {
+                    ui.model.groups.forEachIndexed { i, g ->
+                        item(key = "aisle-" + g.key) {
+                            NowRowLayout(
+                                title = g.name,
+                                supporting = g.rows.filter { !it.checked }.take(4).joinToString(", ") { isolate(it.name) },
+                                leading = { IconCircle(aisleIcon(g.key), c.accent) },
+                                trailing = { Count(g.rows.count { !it.checked }) },
+                                onClick = { onAisle(starts[i]) }
+                            )
+                        }
+                    }
+                }
+            }
+            if (ui.model.canEdit && ui.model.usuals.isNotEmpty()) SideSection("Usuals", sections) {
+                ui.model.usuals.take(8).forEach { u ->
+                    item(key = "usual-" + u.name) {
+                        NowRowLayout(
+                            title = u.name,
+                            leading = { IconCircle(Icons.Outlined.Add, c.accent) },
+                            onClickLabel = "Add ${u.name}",
+                            onClick = { sc.addName(u.name) }
+                        )
+                    }
+                }
+            }
+            val lists = remember(ui.screen) { ShoppingView.menuItems(ui.screen).filter { it.act != "clear" } }
+            if (lists.isNotEmpty()) SideSection("Lists", sections) {
+                lists.forEach { l ->
+                    item(key = "list-" + l.listId) {
+                        NowRowLayout(
+                            title = l.label,
+                            supporting = l.note.ifBlank { null },
+                            leading = { IconCircle(Icons.Outlined.ShoppingCart, c.accent) },
+                            selected = l.current,
+                            onClick = { if (l.act == "view") sc.lookAt(l.listId) else sc.switchTo(l.listId, "edit") }
+                        )
+                    }
+                }
+            }
+            if (ui.model.bought.isNotEmpty()) Column(sections) {
+                NowSectionHeader(
+                    "Bought", meta = ui.model.bought.size.toString(),
+                    action = if (ui.model.canEdit) ({ TextAction("Clear", c.accent, sc::clearBought) }) else null
+                )
+                Spacer(Modifier.height(4.dp))
+                ui.model.bought.forEachIndexed { i, r ->
+                    Box(Modifier.padding(top = if (i == 0) 0.dp else 2.dp).clip(groupItemShape(i, ui.model.bought.size))) {
+                        Row(sc, ui, r, MaterialTheme.colorScheme.surfaceContainerLow)
+                    }
+                }
             }
         }
     }
     ShareSheet(sc)
 }
 
+/** A section of the side pane: an 18sp heading and one group of joined rows. */
+@Composable
+private fun SideSection(title: String, modifier: Modifier, content: GroupedSectionScope.() -> Unit) {
+    Column(modifier) {
+        NowSectionHeader(title)
+        Spacer(Modifier.height(4.dp))
+        GroupedSection(content = content)
+    }
+}
+
+/** A plain count at a row's end. */
+@Composable
+private fun Count(n: Int) {
+    Text(
+        n.toString(),
+        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium).tabular(),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(end = 4.dp)
+    )
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ShoppingStage(viewModel: MainViewModel) {
+private fun ShoppingStage(viewModel: MainViewModel, listState: LazyListState) {
     val sc = viewModel.shoppingController
     val ui = rememberShoppingUi(sc)
     if (ui != null) Column(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().widthIn(max = 760.dp)) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().widthIn(max = 760.dp), state = listState) {
             item(key = "top") { Spacer(Modifier.height(4.dp)) }
             aisles(sc, ui, Color.Unspecified)
             if (ui.model.empty) item(key = "empty") { ShoppingEmpty(ui.model.canEdit, addBelow = true) }
@@ -198,7 +302,7 @@ private fun ShoppingStage(viewModel: MainViewModel) {
 // ---------- shared pieces ----------
 
 @Composable
-private fun Header(sc: ShoppingController, ui: ShoppingUi) {
+private fun Header(sc: ShoppingController, ui: ShoppingUi, menu: Boolean = true) {
     val viewing by sc.viewing.collectAsState()
     val waiting by sc.waiting.collectAsState()
     val failed by sc.failed.collectAsState()
@@ -212,7 +316,7 @@ private fun Header(sc: ShoppingController, ui: ShoppingUi) {
     }
     ShoppingHeader(
         model = ui.model,
-        menu = remember(ui.screen) { ShoppingView.menuItems(ui.screen) },
+        menu = remember(ui.screen, menu) { if (menu) ShoppingView.menuItems(ui.screen) else emptyList() },
         viewing = viewing != null,
         canShare = canShare,
         syncLine = syncLine,
@@ -377,16 +481,8 @@ private fun ShareSheet(sc: ShoppingController) {
 private fun Loading(sc: ShoppingController) {
     val failed by sc.failed.collectAsState()
     Column(Modifier.fillMaxWidth()) {
-    io.github.ronganam.dana.ui.components.circuit.PageHeader("Shopping", onBack = io.github.ronganam.dana.ui.components.circuit.LocalPageBack.current)
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            if (failed) "Couldn't load the list" else "Loading…",
-            style = MaterialTheme.typography.titleMedium
-        )
-        if (failed) {
-            Text("The server can't be reached right now.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            InkButton("Try again", emphasis = InkEmphasis.PRIMARY, onClick = sc::refresh)
-        }
-    }
+        io.github.ronganam.dana.ui.components.circuit.PageHeader("Shopping", onBack = io.github.ronganam.dana.ui.components.circuit.LocalPageBack.current)
+        if (failed) EmptyNote("Couldn't load the list: the server can't be reached.", actionLabel = "Try again", onAction = sc::refresh)
+        else LoadingLine()
     }
 }
