@@ -103,7 +103,7 @@ internal fun ProjectTile(icon: String, color: String, size: Dp = 32.dp) {
 
 /** A section's own icon (an emoji its owner picked) or its kind's glyph: scales for a decision, notes otherwise. */
 @Composable
-internal fun SectionGlyph(icon: String, options: Boolean, size: Dp = 20.dp, modifier: Modifier = Modifier) {
+internal fun SectionGlyph(icon: String, options: Boolean, modifier: Modifier = Modifier, size: Dp = 20.dp) {
     if (icon.isBlank()) androidx.compose.material3.Icon(
         if (options) androidx.compose.material.icons.Icons.Outlined.Balance else androidx.compose.material.icons.Icons.AutoMirrored.Outlined.Notes,
         contentDescription = null,
