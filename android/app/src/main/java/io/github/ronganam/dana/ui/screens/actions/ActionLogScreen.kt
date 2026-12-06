@@ -91,14 +91,13 @@ fun ActionLogScreen(viewModel: MainViewModel, onBack: (() -> Unit)?) {
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             ActionView.entries.forEach { v ->
-                FilterChip(selected = v == s.view && s.why == null, onClick = { c.setView(v) }, label = { Text(v.label) }, modifier = Modifier.heightIn(min = 48.dp))
+                FilterChip(selected = v == s.view && s.why == null, onClick = { c.setView(v) }, label = { Text(v.label) })
             }
             s.why?.let { w ->
                 InputChip(
                     selected = true, onClick = { c.setWhy(null) },
                     label = { Text("Only ${(ActionLogText.WHY_WORDS[w] ?: w).lowercase()}") },
-                    trailingIcon = { Icon(Icons.Filled.Close, contentDescription = "Show all", modifier = Modifier.size(18.dp)) },
-                    modifier = Modifier.heightIn(min = 48.dp)
+                    trailingIcon = { Icon(Icons.Filled.Close, contentDescription = "Show all", modifier = Modifier.size(18.dp)) }
                 )
             }
         }

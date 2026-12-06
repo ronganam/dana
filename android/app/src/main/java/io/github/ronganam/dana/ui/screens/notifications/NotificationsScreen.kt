@@ -326,21 +326,35 @@ private fun Lead(icon: ImageVector, tint: Color = circuitColors.inkSoft) {
     Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp)) }
 }
 
-/** Notification access is off: one warm row with the one thing to do. */
+/**
+ * Notification access is off: one warm row with the one thing to do. Allow
+ * sits beside the words where there is room, else under them (the narrow
+ * list pane unfolded), so the title never shortens.
+ */
 @Composable
 private fun AccessRow(onAllow: () -> Unit) {
     val c = circuitColors
     GroupedSection {
         item(color = c.warmSurface) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Lead(Icons.Outlined.NotificationsOff, c.warm)
-                Spacer(Modifier.width(12.dp))
-                ContentTitle(
-                    "Notification access is off", Modifier.weight(1f),
-                    supporting = "Nothing new reaches Dana until you allow it.", titleColor = c.ink, supportingColor = c.inkSoft, supportingLines = 2
-                )
-                Spacer(Modifier.width(8.dp))
-                FilledButton("Allow", onClick = onAllow)
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val beside = maxWidth >= 440.dp
+                Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp)) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Lead(Icons.Outlined.NotificationsOff, c.warm)
+                        Spacer(Modifier.width(12.dp))
+                        ContentTitle(
+                            "Notification access is off", Modifier.weight(1f),
+                            supporting = "Nothing new reaches Dana until you allow it.", titleColor = c.ink, supportingColor = c.inkSoft, supportingLines = 3
+                        )
+                        if (beside) {
+                            Spacer(Modifier.width(8.dp))
+                            FilledButton("Allow", onClick = onAllow)
+                        }
+                    }
+                    if (!beside) Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
+                        FilledButton("Allow", onClick = onAllow)
+                    }
+                }
             }
         }
     }
