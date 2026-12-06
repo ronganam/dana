@@ -57,7 +57,6 @@ fun rememberNotificationsDestination(viewModel: MainViewModel): Destination {
     val loopsOpen by shell.notifLoopsOpen.collectAsState()
     val addons by viewModel.addons.collectAsState()
     val loopCounts by viewModel.loopsController.counts.collectAsState()
-    val wide = LocalShellLayout.current != ShellLayout.STACKED
 
     LaunchedEffect(addons) {
         if ("phone" in addons) viewModel.loopsController.fetch()
@@ -93,21 +92,6 @@ fun rememberNotificationsDestination(viewModel: MainViewModel): Destination {
         val id = pick?.id ?: return@LaunchedEffect
         if (picked == null && loadedOnce && pick?.auto == false) nc.loadOne(id)
     }
-    // When the open one leaves the view (done, snoozed): unfolded the next row takes its place; folded, back to the list.
-    var lastOrder by remember { mutableStateOf<List<String>>(emptyList()) }
-    LaunchedEffect(order.map { it.id }, wide, loopsOpen) {
-        val ids = order.map { it.id }
-        val cur = pick
-        if (!loopsOpen && cur != null && cur.id !in ids && cur.id in lastOrder) {
-            val i = lastOrder.indexOf(cur.id)
-            val next = lastOrder.drop(i + 1).firstOrNull { it in ids } ?: lastOrder.take(i).lastOrNull { it in ids }
-            if (wide && next != null) shell.selectNotifItem(next, auto = true) else shell.clearPick(Place.INBOX)
-        } else if (wide && !loopsOpen && (cur == null || (cur.auto && cur.id !in ids)) && ids.isNotEmpty()) {
-            shell.selectNotifItem(ids.first(), auto = true)
-        }
-        lastOrder = ids
-    }
-
     val actions = remember(viewModel, addons) {
         fun ask(n: PhoneNotification) = shell.openThread(ThreadContext("notification", n.id, InboxModel.rowText(n).title))
         InboxActions(
@@ -151,6 +135,9 @@ fun rememberNotificationsDestination(viewModel: MainViewModel): Destination {
         picked = loopsOpen || (userPicked && picked != null),
         onBack = { shell.clearPick(Place.INBOX) },
         list = {
+            // Only inside the pane does the layout say whether the stage is beside the list.
+            val wide = LocalShellLayout.current != ShellLayout.STACKED
+            InboxAutoPick(viewModel, order.map { it.id }, wide, loopsOpen)
             InboxListPane(
                 state, if (wide && !loopsOpen) pick?.id else null, loading, actions,
                 headerAsk = if (!wide) ({ HeaderAsk(viewModel, conversation = true) }) else null,
@@ -159,6 +146,7 @@ fun rememberNotificationsDestination(viewModel: MainViewModel): Destination {
         },
         askSlot = false,
         stage = {
+            val wide = LocalShellLayout.current != ShellLayout.STACKED
             val n = picked
             when {
                 loopsOpen -> io.github.ronganam.dana.ui.screens.loops.LoopsScreen(viewModel, onBack = if (wide) null else ({ shell.clearPick(Place.INBOX) }))
@@ -180,4 +168,28 @@ fun rememberNotificationsDestination(viewModel: MainViewModel): Destination {
             }
         }
     )
+}
+
+/**
+ * Unfolded the first row is in the detail; when the open one leaves the view
+ * (done, snoozed) the next row takes its place. Folded, back to the list.
+ */
+@Composable
+private fun InboxAutoPick(viewModel: MainViewModel, ids: List<String>, wide: Boolean, loopsOpen: Boolean) {
+    val shell = viewModel.shellController
+    val pick by shell.notifItem.collectAsState()
+    var lastOrder by remember { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(ids, wide, loopsOpen) {
+        val cur = pick
+        if (!loopsOpen && cur != null && cur.id !in ids && cur.id in lastOrder) {
+            val i = lastOrder.indexOf(cur.id)
+            val next = lastOrder.drop(i + 1).firstOrNull { it in ids } ?: lastOrder.take(i).lastOrNull { it in ids }
+            if (wide && next != null) shell.selectNotifItem(next, auto = true) else shell.clearPick(Place.INBOX)
+        } else if (wide && !loopsOpen && (cur == null || (cur.auto && cur.id !in ids)) && ids.isNotEmpty()) {
+            shell.selectNotifItem(ids.first(), auto = true)
+        } else if (!wide && cur?.auto == true) {
+            shell.selectNotifItem(null)
+        }
+        lastOrder = ids
+    }
 }
