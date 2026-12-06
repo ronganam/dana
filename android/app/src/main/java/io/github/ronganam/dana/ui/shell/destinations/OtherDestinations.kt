@@ -73,7 +73,7 @@ import io.github.ronganam.dana.ui.viewmodels.Place
 /**
  * More: Shopping, Money and Projects (each only with its addon: `shopping`,
  * `money`, `knowledge`), Calls, People, What Dana did, About you and
- * Settings (Open loops live in the Inbox). Shopping, Money and
+ * Settings (Open loops live in the Inbox). Shopping, Money, People and
  * Projects take over the place with their own list and stage, under a
  * "← More" link; the others open their screen in the stage
  * (full screen with "← More" on the cover). Settings opens from About you, the
@@ -96,6 +96,7 @@ fun rememberMoreDestination(viewModel: MainViewModel): Destination {
         MoreItem.SHOPPING -> takeOver(rememberShoppingDestination(viewModel), toMore)
         MoreItem.MONEY -> takeOver(rememberMoneyDestination(viewModel), toMore)
         MoreItem.PROJECTS -> takeOver(rememberProjectsDestination(viewModel), toMore)
+        MoreItem.PEOPLE -> takeOver(rememberPeopleDestination(viewModel), toMore)
         else -> Destination(
             place = Place.MORE,
             picked = item != null,
@@ -302,9 +303,8 @@ private fun MoreItemStage(viewModel: MainViewModel, item: MoreItem, stacked: Boo
         PaneWindow(Modifier.fillMaxSize()) {
             when (item) {
                 MoreItem.CALLS -> CallsScreen(viewModel)
-                MoreItem.PEOPLE -> PeopleScreen(viewModel, onBack = coverBack)
                 // They take over the place (rememberMoreDestination); never shown in this stage.
-                MoreItem.SHOPPING, MoreItem.MONEY, MoreItem.PROJECTS -> Unit
+                MoreItem.SHOPPING, MoreItem.MONEY, MoreItem.PROJECTS, MoreItem.PEOPLE -> Unit
                 MoreItem.MEMORY -> MemoryScreen(viewModel, onBack = back)
                 MoreItem.ABOUT -> AboutScreen(viewModel, onBack = coverBack, onOpenSetup = { shell.openSetupFromAbout() })
                 // From About you (Back returns there) or Now's "Dana needs setup" row.

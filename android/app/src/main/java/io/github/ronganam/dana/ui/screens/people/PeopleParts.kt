@@ -182,7 +182,7 @@ fun Person.rowLine(attention: Boolean): String = when {
 fun Person.contactSentence(): String {
     val s = stats
     val first = if (s.lastContactAt == null) "No contact yet"
-    else "Last in touch " + shortWhen(s.lastContactAt).let { w -> if (w.firstOrNull()?.isDigit() == true || w.length <= 3) "on $w" else w.replaceFirstChar { it.lowercaseChar() } } +
+    else "Last in touch " + shortWhen(s.lastContactAt).let { w -> if (w.contains(":")) "today at $w" else if (w.firstOrNull()?.isDigit() == true || w.length <= 3) "on $w" else w.replaceFirstChar { it.lowercaseChar() } } +
         when (s.lastContactKind) { "call" -> " by call"; "message" -> " by message"; else -> "" }
     val rhythm = rhythmLabel(s.typicalGapDays)?.let { ", usually ${it.lowercase()}" } ?: ""
     val together = listOfNotNull(
@@ -207,7 +207,9 @@ fun sectionsFor(people: List<Person>, sort: String, searching: Boolean): List<Pe
         "drifting" -> listOf(PeopleSection("drifting", "Longest since last contact", people))
         else -> {
             val needs = people.filter { it.needsYou() }.take(6)
-            val rest = people - needs.toSet()
+            // Pinned people lead (once: not again in their time section).
+            val pinned = people.filter { it.pinned } - needs.toSet()
+            val rest = people - needs.toSet() - pinned.toSet()
             fun bucket(p: Person): Int = when (val d = p.stats.daysSince) {
                 null -> 3
                 in 0..6 -> 0
@@ -217,6 +219,7 @@ fun sectionsFor(people: List<Person>, sort: String, searching: Boolean): List<Pe
             val byBucket = rest.groupBy(::bucket)
             buildList {
                 if (needs.isNotEmpty()) add(PeopleSection("needs", "Needs you", needs, accent = true))
+                if (pinned.isNotEmpty()) add(PeopleSection("pinned", "Pinned", pinned))
                 byBucket[0]?.let { add(PeopleSection("week", "This week", it)) }
                 byBucket[1]?.let { add(PeopleSection("month", "This month", it)) }
                 byBucket[2]?.let { add(PeopleSection("earlier", "Earlier", it)) }
