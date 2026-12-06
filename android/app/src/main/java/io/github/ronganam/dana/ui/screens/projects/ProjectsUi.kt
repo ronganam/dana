@@ -84,13 +84,13 @@ internal fun Kicker(text: String, modifier: Modifier = Modifier, color: Color = 
     )
 }
 
-/** A project's own icon (the emoji its owner picked) or a folder glyph, on a tile tinted with its colour. */
+/** A project's own icon (the emoji its owner picked) or a folder glyph, in a circle tinted with its colour (the 40dp lead of a row). */
 @Composable
-internal fun ProjectTile(icon: String, color: String, size: Dp = 32.dp) {
+internal fun ProjectTile(icon: String, color: String, size: Dp = 40.dp) {
     // The project's colour in this theme's value when it is one of the hues; its tint behind the icon.
     val tint = hues.fromHex(color) ?: MaterialTheme.colorScheme.primary
     Box(
-        Modifier.size(size).clip(RoundedCornerShape(8.dp)).background(hues.tint(tint)),
+        Modifier.size(size).clip(androidx.compose.foundation.shape.CircleShape).background(hues.tint(tint)),
         contentAlignment = Alignment.Center
     ) {
         if (icon.isBlank()) androidx.compose.material3.Icon(
@@ -109,6 +109,23 @@ internal fun SectionGlyph(icon: String, options: Boolean, modifier: Modifier = M
         tint = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier.size(size)
     ) else Text(icon, fontSize = (size.value * 0.85f).sp, modifier = modifier)
+}
+
+/** A section's glyph as a row's lead: its emoji or kind glyph in a 40dp tonal circle, a check on the decided colour when decided. */
+@Composable
+internal fun SectionLead(icon: String, options: Boolean, decided: Boolean = false) {
+    val tint = if (decided) decisionColor("chosen") else MaterialTheme.colorScheme.primary
+    Box(
+        Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape).background(hues.tint(tint)),
+        contentAlignment = Alignment.Center
+    ) {
+        if (decided) androidx.compose.material3.Icon(
+            androidx.compose.material.icons.Icons.Filled.Check, contentDescription = "Decided", tint = tint, modifier = Modifier.size(22.dp)
+        ) else if (icon.isBlank()) androidx.compose.material3.Icon(
+            if (options) androidx.compose.material.icons.Icons.Outlined.Balance else androidx.compose.material.icons.Icons.AutoMirrored.Outlined.Notes,
+            contentDescription = null, tint = tint, modifier = Modifier.size(22.dp)
+        ) else Text(icon, fontSize = 20.sp)
+    }
 }
 
 /** How far a project's decisions are: a ring that fills with the decided share. */
@@ -244,10 +261,10 @@ internal fun <T> Joined(
     }
 }
 
-/** A section heading of a project page: [SectionHeader] with room above it. */
+/** A section heading of a project page: Now's section header with room above it. */
 @Composable
 internal fun PageSection(title: String, meta: String? = null, modifier: Modifier = Modifier) {
-    io.github.ronganam.dana.ui.components.circuit.SectionHeader(title, modifier.padding(top = 20.dp), meta = meta)
+    io.github.ronganam.dana.ui.screens.now.NowSectionHeader(title, modifier.padding(top = 16.dp), meta = meta)
 }
 
 /** How loud an [ActButton] is: one FILLED action per region, TONAL for a row's main action, TEXT for the rest. */
