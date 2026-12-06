@@ -36,9 +36,9 @@ import androidx.compose.ui.unit.dp
  * isolates (FSI … PDI) keep a Hebrew name from pulling the neighbouring
  * " · 2" into its right-to-left run (which rendered as "2 · אמאh ago").
  */
-fun isolate(s: String) = "⁨$s⁩"
+fun isolate(s: String) = "\u2068$s\u2069"
 
-/** A title quoted inside a chrome sentence: ‘⁨לשלם ארנונה⁩’, so the quotes land on the right sides. */
+/** A title quoted inside a chrome sentence (‘ + FSI + title + PDI + ’), so the quotes land on the right sides. */
 fun quoted(s: String) = "‘${isolate(s)}’"
 
 private val RTL_RUN = Regex("[\\u0590-\\u08FF\\uFB1D-\\uFDFF\\uFE70-\\uFEFF][\\u0590-\\u08FF\\uFB1D-\\uFDFF\\uFE70-\\uFEFF\\s\\d.,'\"־-]*[\\u0590-\\u08FF\\uFB1D-\\uFDFF\\uFE70-\\uFEFF]|[\\u0590-\\u08FF\\uFB1D-\\uFDFF\\uFE70-\\uFEFF]")
@@ -116,7 +116,7 @@ fun ContentTitle(
             onTextLayout = { onTitleLayout?.invoke(it) },
             modifier = titleModifier.fillMaxWidth()
         )
-        if (!supporting.isNullOrEmpty()) SupportingLine(supporting, edge, supportingStyle, supportingColor, supportingLines, supportingIcon)
+        if (!supporting.isNullOrEmpty()) SupportingLine(supporting, edge, style = supportingStyle, color = supportingColor, maxLines = supportingLines, icon = supportingIcon)
     }
 }
 
@@ -125,11 +125,11 @@ fun ContentTitle(
 fun SupportingLine(
     text: String,
     edge: TextAlign,
+    modifier: Modifier = Modifier,
     style: TextStyle = MaterialTheme.typography.bodyMedium,
     color: Color = Color.Unspecified,
     maxLines: Int = 1,
-    icon: ImageVector? = null,
-    modifier: Modifier = Modifier
+    icon: ImageVector? = null
 ) {
     val words = @Composable { m: Modifier ->
         Text(
