@@ -282,7 +282,9 @@
     $("shp-scrim").classList.remove("hidden");
     sheet.classList.remove("hidden");
     requestAnimationFrame(() => sheet.classList.add("open"));
-    const first = kind === "editor" && hoverDevice() ? sheet.querySelector("#shp-ed-name") : sheet.querySelector("button, input");
+    // With a keyboard: the name field (the editor) or the first control. On touch: the sheet itself, so no
+    // keyboard pops up and no button shows a focus ring it was never given.
+    const first = !hoverDevice() ? sheet : kind === "editor" ? sheet.querySelector("#shp-ed-name") : sheet.querySelector("button, input");
     first?.focus({ preventScroll: true });
   }
 
@@ -726,7 +728,7 @@
     </div>
     <div class="shp-snack hidden" id="shp-snack" role="status" aria-live="polite"></div>
     <div class="shp-scrim hidden" id="shp-scrim"></div>
-    <div class="shp-sheet hidden" id="shp-sheet" role="dialog" aria-modal="true"></div>
+    <div class="shp-sheet hidden" id="shp-sheet" role="dialog" aria-modal="true" tabindex="-1"></div>
   `;
 
   Dana.panel({

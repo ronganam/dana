@@ -188,7 +188,7 @@ button.shp-check:active .shp-ring { transform: scale(.88); }
 .shp-step:hover:not([disabled]) { color: var(--ink); background: rgb(var(--ink-rgb) / .08); }
 .shp-step[disabled] { opacity: .35; cursor: default; }
 .shp-aisles { display: flex; flex-wrap: wrap; gap: 8px; }
-.shp-aisle-chip.on { background: var(--accent-container); color: var(--on-accent-container); border-color: transparent; }
+.shp-aisle-chip.on { background: var(--accent); color: var(--canvas); border-color: transparent; }  /* the accent container would vanish on the sheet in light */
 .shp-aisle-chip.on svg { color: inherit; }
 .shp-ed-error { font-size: var(--fs-support); color: var(--error); line-height: 1.4; margin-top: -8px; }
 .shp-sheet-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 4px; }
@@ -225,3 +225,4 @@ button.shp-check:active .shp-ring { transform: scale(.88); }
   .shp-snack, .shp-fresh::after, .shp-suggs, .shp-scrim { animation: none; }
   .shp-sheet, .shp-ring, .shp-ring svg, .shp-chev, .shp-name, .shp-leaving, .shp-add-field, .shp-usual { transition: none; }
 }
+#panel-shopping .shp-sheet:focus, #panel-shopping .shp-sheet:focus-visible { outline: none; box-shadow: var(--shadow); }
