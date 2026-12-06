@@ -332,7 +332,6 @@ private fun Choice(label: String, selected: Boolean, icon: Boolean = false, onCl
         selected = selected,
         onClick = onClick,
         label = { Text(label) },
-        leadingIcon = if (icon) ({ Icon(Icons.Filled.Event, null, Modifier.size(18.dp)) }) else null,
-        modifier = Modifier.heightIn(min = 48.dp)
+        leadingIcon = if (icon) ({ Icon(Icons.Filled.Event, null, Modifier.size(18.dp)) }) else null
     )
 }

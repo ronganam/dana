@@ -81,8 +81,7 @@ fun LoopsScreen(viewModel: MainViewModel, onBack: (() -> Unit)?) {
                 val n = v.count(counts)
                 FilterChip(
                     selected = v == view, onClick = { c.select(v) },
-                    label = { Text(if (n > 0) "${v.label} · $n" else v.label) },
-                    modifier = Modifier.heightIn(min = 48.dp)
+                    label = { Text(if (n > 0) "${v.label} · $n" else v.label) }
                 )
             }
         }
