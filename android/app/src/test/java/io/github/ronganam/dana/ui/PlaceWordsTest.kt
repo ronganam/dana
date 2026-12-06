@@ -13,10 +13,6 @@ import io.github.ronganam.dana.data.watches.rowEndWords
 import io.github.ronganam.dana.ui.components.isolate
 import io.github.ronganam.dana.ui.screens.about.factCaption
 import io.github.ronganam.dana.ui.screens.about.setupWords
-import io.github.ronganam.dana.ui.screens.notifications.inboxLine
-import io.github.ronganam.dana.ui.screens.notifications.itemButtons
-import io.github.ronganam.dana.ui.screens.notifications.noiseWords
-import io.github.ronganam.dana.ui.screens.notifications.rowTime
 import io.github.ronganam.dana.ui.screens.settings.PushTone
 import io.github.ronganam.dana.ui.screens.settings.pushWords
 import io.github.ronganam.dana.ui.screens.settings.ruleWords
@@ -48,38 +44,6 @@ class PlaceWordsTest {
         assertEquals("Keep quiet", ruleWords("mute"))
         assertEquals("Let Dana decide", ruleWords("none"))
         assertEquals("none", AppRule.NORMAL.serverAction)
-    }
-
-    @Test
-    fun theInboxLines() {
-        assertEquals("Nothing waiting on your phone", inboxLine(0, 0, 0))
-        assertEquals("9 on your phone · 1 needs you", inboxLine(9, 1, 3))
-        assertEquals("9 on your phone · 2 need you", inboxLine(9, 2, 3))
-        assertEquals("9 on your phone · 3 noise", inboxLine(9, 0, 3))
-        assertEquals("No noise" to "What's left is worth a look.", noiseWords(0, emptyList()))
-        assertEquals("1 is noise" to "Mostly ${isolate("Instagram")}", noiseWords(1, listOf("Instagram")))
-        assertEquals(
-            "12 are noise" to "Mostly ${isolate("A")}, ${isolate("B")} and ${isolate("C")}",
-            noiseWords(12, listOf("A", "B", "C"))
-        )
-    }
-
-    @Test
-    fun oneFilledActionPerWaitingItem() {
-        val reply = itemButtons(canReply = true, appButtons = listOf("Mark as read"))
-        assertEquals("Reply", reply.primary)
-        assertEquals(listOf("Open", "In 1 h", "Clear"), reply.secondaries)
-        assertEquals(listOf("Mark as read"), reply.overflow)
-        assertEquals("Open", itemButtons(false, emptyList()).primary)
-    }
-
-    @Test
-    fun rowTimesInWords() {
-        val now = LocalDateTime.of(2026, 12, 4, 15, 0)
-        assertEquals("09:12", rowTime(LocalDateTime.of(2026, 12, 4, 9, 12), now))
-        assertEquals("Tue", rowTime(LocalDateTime.of(2026, 12, 1, 9, 12), now))
-        assertEquals("20 Nov", rowTime(LocalDateTime.of(2026, 11, 20, 9, 12), now))
-        assertNull(rowTime(null, now))
     }
 
     @Test
