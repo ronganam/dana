@@ -4,10 +4,12 @@ Dana's own code is under the [GNU AGPL v3.0](LICENSE) (the example add-ons and t
 
 | Files | What | License |
 |---|---|---|
-| `android/app/src/main/res/font/inter_*.ttf`, `server/static/vendor/fonts/inter-*.woff2` | [Inter](https://github.com/rsms/inter) | SIL Open Font License 1.1 |
-| `android/*/src/main/res/font/dm_mono_regular.ttf`, `server/static/vendor/fonts/dm-mono-regular.woff2` | [DM Mono](https://github.com/googlefonts/dm-mono) | SIL Open Font License 1.1 |
+| `android/app/src/main/res/font/inter_*.ttf` | [Inter](https://github.com/rsms/inter) | SIL Open Font License 1.1 |
+| `android/*/src/main/res/font/dm_mono_regular.ttf` | [DM Mono](https://github.com/googlefonts/dm-mono) | SIL Open Font License 1.1 |
 | `android/watchface/src/main/res/font/wfs_bebasneue_*.ttf` | [Bebas Neue](https://github.com/dharmatype/Bebas-Neue) | SIL Open Font License 1.1 |
-| `android/*/src/main/res/font/instrument_serif_*.ttf`, `server/static/vendor/fonts/instrument-serif-*.woff2` | [Instrument Serif](https://github.com/Instrument/instrument-serif) | SIL Open Font License 1.1 |
+| `android/*/src/main/res/font/instrument_serif_*.ttf` | [Instrument Serif](https://github.com/Instrument/instrument-serif) | SIL Open Font License 1.1 |
+| `server/static/vendor/fonts/roboto-flex-*.woff2` | [Roboto Flex](https://github.com/googlefonts/roboto-flex) (the web app's typeface) | SIL Open Font License 1.1 |
+| `server/static/vendor/fonts/noto-sans-hebrew.woff2` | [Noto Sans Hebrew](https://github.com/notofonts/hebrew) (the web app's Hebrew) | SIL Open Font License 1.1 |
 | `server/static/vendor/lucide.min.js` | [Lucide](https://github.com/lucide-icons/lucide) icons, v0.460.0 | ISC |
 | `android/app/src/main/res/drawable/ic_live_*.xml` | [Lucide](https://github.com/lucide-icons/lucide) icons (v0.460.0), converted to Android vector drawables | ISC |
 | `server/static/vendor/marked.min.js` | [marked](https://github.com/markedjs/marked) Markdown parser, v12.0.2 | MIT |

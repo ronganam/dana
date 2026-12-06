@@ -692,7 +692,7 @@ async function sendSelectionChoice(card, indices) {
 // ── Chats sidebar: the shared conversation pinned on top, then recent chats ──
 
 const SIDEBAR_HIDDEN_KEY = "dana_chat_sidebar_hidden";
-const isPhoneWidth = () => window.matchMedia("(max-width: 900px)").matches;
+const isPhoneWidth = () => window.matchMedia("(max-width: 900px)").matches || document.body.classList.contains("chat-pane-on");
 
 try {
     if (localStorage.getItem(SIDEBAR_HIDDEN_KEY) === "1") chatLayout?.classList.add("sidebar-hidden");

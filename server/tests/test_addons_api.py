@@ -227,11 +227,11 @@ async def test_me_and_list(client: TestClient) -> None:
           ess["everyone"] is True and ess["state"] == "on" and ess["connected"] is True
           and ess["can_change"] is False and ess["why_not"] == "Every user has it", ess)
     phone_pages = addons["phone"]["web"]
-    check("list: an addon's pages, each with its id, file URLs and navigation entry (phone: the Board as the Inbox, primary, the list and Loops without a navigation entry, and Calls)",
+    check("list: an addon's pages, each with its id, file URLs and navigation entry (phone: the Inbox, primary; its Board view and Loops without a navigation entry; and Calls)",
           phone_pages == [
-              {"id": "board", "panel": "/addons/phone/web/board.js", "style": "/addons/phone/web/board.css",
+              {"id": "inbox", "panel": "/addons/phone/web/inbox.js", "style": "/addons/phone/web/inbox.css",
                "nav": {"label": "Inbox", "icon": "inbox", "order": 30, "primary": True}},
-              {"id": "inbox", "panel": "/addons/phone/web/inbox.js", "style": "/addons/phone/web/inbox.css", "nav": None},
+              {"id": "board", "panel": "/addons/phone/web/board.js", "style": "/addons/phone/web/board.css", "nav": None},
               {"id": "loops", "panel": "/addons/phone/web/loops.js", "style": "/addons/phone/web/loops.css", "nav": None},
               {"id": "calls", "panel": "/addons/phone/web/calls.js", "style": "/addons/phone/web/calls.css",
                "nav": {"label": "Calls", "icon": "phone", "order": 90, "primary": False}}]
