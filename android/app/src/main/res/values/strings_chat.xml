@@ -16,7 +16,8 @@
     <string name="chat_writing">Writing…</string>
     <string name="chat_retrying">Connection hiccup — retrying…</string>
     <string name="chat_reading_results">Reading the results…</string>
-    <string name="chat_error">Error: %1$s</string>
+    <string name="chat_error">Dana couldn\'t finish that.</string>
+    <string name="chat_try_again">Try again</string>
     <string name="chat_waiting_approval">Waiting for your approval</string>
     <string name="chat_waiting_choice">Waiting for your choice</string>
     <string name="chat_step_limit">Step limit reached</string>
@@ -59,6 +60,6 @@
     <string name="voice_didnt_catch">Didn\'t catch that — try again</string>
     <string name="voice_transcribing">Transcribing…</string>
     <string name="voice_mic_error">Microphone error</string>
-    <string name="voice_failed">Voice failed: %1$s</string>
+    <string name="voice_failed">Your voice didn\'t reach Dana: %1$s. Try again.</string>
     <string name="voice_connection_lost">connection lost</string>
 </resources>

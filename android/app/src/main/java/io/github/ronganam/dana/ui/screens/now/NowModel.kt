@@ -237,6 +237,32 @@ object NowModel {
         }
     }
 
+    /**
+     * The evidence an opened row shows (not choices / checks): a block that
+     * only repeats the title — a chat of one message, a text or one line with
+     * the title's words — adds nothing and is left out.
+     */
+    fun evidence(item: NowItem): List<NowBlock> {
+        val title = norm(item.title)
+        // The same words, or the title with a sender's name before them ("Maya: …").
+        fun repeats(s: String): Boolean {
+            val n = norm(s)
+            return title.isNotEmpty() && n.isNotEmpty() && (n == title || (title.contains(n) && n.length * 10 >= title.length * 6))
+        }
+        return item.blocks.filter { b ->
+            when (b) {
+                is NowBlock.Choices, is NowBlock.Checks -> false
+                is NowBlock.Chat -> !(b.messages.size == 1 && repeats(b.messages[0].text))
+                is NowBlock.Lines -> !(b.lines.size == 1 && repeats(b.lines[0].text))
+                is NowBlock.Text -> !repeats(b.text)
+                else -> true
+            }
+        }
+    }
+
+    /** Words only, lower case, for comparing a block with the title (quotes, dots and spaces don't count). */
+    private fun norm(s: String): String = s.lowercase().filter { it.isLetterOrDigit() }
+
     fun choiceBlocks(item: NowItem): List<NowBlock.Choices> = item.blocks.filterIsInstance<NowBlock.Choices>()
     fun checkBlocks(item: NowItem): List<NowBlock.Checks> = item.blocks.filterIsInstance<NowBlock.Checks>()
 

@@ -6,7 +6,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -120,9 +123,16 @@ internal fun placeLabel(e: DayEntry): String = when (e.placeKey) {
  * with a reminder behind it opens it. [calendarOk] false adds a note.
  */
 @Composable
-fun NextSection(slots: List<DaySlotInfo>, now: LocalTime, calendarOk: Boolean, onOpen: (DayEntry) -> Unit, modifier: Modifier = Modifier) {
+fun NextSection(
+    slots: List<DaySlotInfo>,
+    today: List<io.github.ronganam.dana.data.models.DaySlotItem>,
+    now: LocalTime,
+    calendarOk: Boolean,
+    onOpen: (DayEntry) -> Unit,
+    modifier: Modifier = Modifier
+) {
     val c = circuitColors
-    val upcoming = remember(slots, now.hour, now.minute) { NowDay.upcoming(slots, now) }
+    val upcoming = remember(slots, today, now.hour, now.minute) { NowDay.next(slots, today, now) }
     Column(modifier.fillMaxWidth()) {
         SectionHeader("Next", meta = "Today")
         if (upcoming.isEmpty()) Text(
@@ -132,14 +142,20 @@ fun NextSection(slots: List<DaySlotInfo>, now: LocalTime, calendarOk: Boolean, o
             modifier = Modifier.padding(vertical = 4.dp)
         )
         upcoming.forEachIndexed { i, e ->
-            val place = e.place != null
-            val icon = when (e.placeKey) {
-                "wake" -> Icons.Outlined.WbSunny
-                "home" -> Icons.Outlined.Home
+            val place = e.place != null || e.today
+            val icon = when {
+                e.today -> if (e.kind == "event") Icons.Outlined.Event else Icons.Outlined.NotificationsNone
+                e.placeKey == "wake" -> Icons.Outlined.WbSunny
+                e.placeKey == "home" -> Icons.Outlined.Home
                 else -> null
             }
             TimelineRow(
-                time = if (place) placeLabel(e) else e.time,
+                // "Today" once, over the untimed ones at the top.
+                time = when {
+                    e.today -> if (i == 0) "Today" else null
+                    place -> placeLabel(e)
+                    else -> e.time
+                },
                 node = LineNode(NodeShape.Circle, NodeState.Idle, icon = icon),
                 title = e.title,
                 timeIsPlace = place,
@@ -275,9 +291,9 @@ fun SetupSection(setup: List<NowItem>, open: () -> Unit, modifier: Modifier = Mo
     GroupedSection(modifier) {
         item(key = "setup") {
             GroupRow(
-                title = "Dana needs setup",
+                title = "Dana needs setup · ${setup.size}",
                 subtitle = setupLine(setup),
-                trailing = { Text(setup.size.toString(), style = MaterialTheme.typography.bodyMedium, color = circuitColors.inkSoft) },
+                trailing = { androidx.compose.material3.Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = circuitColors.inkSoft) },
                 onClick = open
             )
         }

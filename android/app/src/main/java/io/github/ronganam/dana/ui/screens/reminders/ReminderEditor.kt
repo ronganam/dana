@@ -43,7 +43,16 @@ import io.github.ronganam.dana.data.models.Task
 import io.github.ronganam.dana.ui.components.celebrate
 import io.github.ronganam.dana.ui.components.celebrationHues
 import io.github.ronganam.dana.data.models.TaskGroup
-import io.github.ronganam.dana.ui.components.InkChoice
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.ui.draw.clip
 import io.github.ronganam.dana.ui.components.MetaLabel
 import io.github.ronganam.dana.ui.components.Rule
 import io.github.ronganam.dana.ui.components.friendlyDateTime
@@ -174,30 +183,59 @@ fun ReminderEditor(
             if (task.snoozeCount > 0) Text(
                 "Snoozed ${task.snoozeCount}×", style = MaterialTheme.typography.bodyMedium, color = muted, modifier = Modifier.padding(top = 4.dp)
             )
-            FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                InkChoice(if (whens.isEmpty()) "Pick a moment" else "Change moments", solid = whens.isEmpty()) { onMoments() }
+            FilledTonalButton(onClick = onMoments, modifier = Modifier.padding(top = 10.dp).heightIn(min = 48.dp)) {
+                Text(if (whens.isEmpty()) "Pick a moment" else "Change moments")
             }
         }
 
+        // The list: a menu (one choice out of the owner's lists), not a wall of chips.
         if (groups.isNotEmpty()) Field("List") {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                groups.sortedBy { it.sortOrder }.forEach { g ->
-                    InkChoice(g.name, g.id == task.groupId) {
-                        tasks.edit(task.id, TaskChanges(groupId = g.id)) {
-                            it.copy(groupId = g.id, groupName = g.name, groupEmoji = g.emoji, groupColor = g.color)
-                        }
+            val sorted = groups.sortedBy { it.sortOrder }
+            val current = sorted.firstOrNull { it.id == task.groupId }
+            var open by remember { mutableStateOf(false) }
+            Box {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .clickable(onClickLabel = "Change the list") { open = true }
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(reminderHue(task)))
+                    Spacer(Modifier.width(12.dp))
+                    Text(current?.name ?: task.groupName ?: "No list", style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content), color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                    Icon(Icons.Outlined.ArrowDropDown, contentDescription = null, tint = muted)
+                }
+                DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    sorted.forEach { g ->
+                        DropdownMenuItem(
+                            text = { Text(g.name, style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content)) },
+                            trailingIcon = if (g.id == task.groupId) ({ Icon(Icons.Outlined.Check, contentDescription = "Current list") }) else null,
+                            onClick = {
+                                open = false
+                                tasks.edit(task.id, TaskChanges(groupId = g.id)) {
+                                    it.copy(groupId = g.id, groupName = g.name, groupEmoji = g.emoji, groupColor = g.color)
+                                }
+                            }
+                        )
                     }
                 }
             }
         }
 
+        // Priority: three segments, one selected.
         Field("Priority") {
             val p = task.priority.lowercase()
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("low" to "Low", "medium" to "Normal", "high" to "Important").forEach { (value, label) ->
-                    InkChoice(label, p == value || (value == "medium" && p !in setOf("low", "high"))) {
-                        tasks.edit(task.id, TaskChanges(priority = value)) { it.copy(priority = value) }
-                    }
+            val options = listOf("low" to "Low", "medium" to "Normal", "high" to "Important")
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                options.forEachIndexed { i, (value, label) ->
+                    SegmentedButton(
+                        selected = p == value || (value == "medium" && p !in setOf("low", "high")),
+                        onClick = { tasks.edit(task.id, TaskChanges(priority = value)) { it.copy(priority = value) } },
+                        shape = SegmentedButtonDefaults.itemShape(i, options.size),
+                        colors = SegmentedButtonDefaults.colors(activeContainerColor = circuitColors.indicator, activeContentColor = circuitColors.onIndicator),
+                        label = { Text(label, maxLines = 1) }
+                    )
                 }
             }
         }

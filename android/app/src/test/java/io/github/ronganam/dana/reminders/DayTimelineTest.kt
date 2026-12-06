@@ -63,4 +63,19 @@ class DayTimelineTest {
         assertEquals(18, trackHours(4000f))
         assertEquals(10, trackHours(640f))
     }
+
+    @Test
+    fun theTrackRunsToTheEndOfTodayOnEveryWidth() {
+        val morning = LocalDateTime.of(2026, 11, 14, 9, 15)
+        assertEquals(LocalDateTime.of(2026, 11, 15, 0, 0), io.github.ronganam.dana.ui.screens.reminders.trackEnd(morning))
+        // Late in the evening: the next 12 hours, into tomorrow morning.
+        val late = LocalDateTime.of(2026, 11, 14, 20, 30)
+        assertEquals(LocalDateTime.of(2026, 11, 15, 8, 30), io.github.ronganam.dana.ui.screens.reminders.trackEnd(late))
+        // Tonight's 20:00 and 21:00 reminders are on a morning track.
+        val tasks = listOf(
+            Task("a", "A", triggers = Triggers.of(io.github.ronganam.dana.data.network.ApiJson.parseToJsonElement("""{"time":"2026-11-14T20:00:00"}"""))),
+            Task("b", "B", triggers = Triggers.of(io.github.ronganam.dana.data.network.ApiJson.parseToJsonElement("""{"time":"2026-11-14T21:00:00"}""")))
+        )
+        assertEquals(2, dayTrack(emptyList(), tasks, morning, io.github.ronganam.dana.ui.screens.reminders.trackEnd(morning)).items.size)
+    }
 }

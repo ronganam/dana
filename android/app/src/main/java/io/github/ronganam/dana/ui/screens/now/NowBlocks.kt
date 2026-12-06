@@ -1,8 +1,12 @@
 package io.github.ronganam.dana.ui.screens.now
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
@@ -23,7 +27,6 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.ronganam.dana.data.models.NowBlock
-import io.github.ronganam.dana.ui.components.InkChoice
 import io.github.ronganam.dana.ui.components.MetaLabel
 import io.github.ronganam.dana.ui.components.Rule
 import io.github.ronganam.dana.ui.theme.Warning
@@ -147,7 +150,7 @@ private fun WeekBlock(b: NowBlock.Week, modifier: Modifier) {
             b.cells.forEach { c ->
                 val shape = RoundedCornerShape(10.dp)
                 Column(
-                    Modifier.weight(1f).border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape).padding(vertical = 8.dp),
+                    Modifier.weight(1f).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     MetaLabel(c.label)
@@ -169,7 +172,6 @@ private fun WeekBlock(b: NowBlock.Week, modifier: Modifier) {
 }
 
 /** Choices (pick one: changes the primary) and checks (tick several: sent with the primary). */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DecideBlock(
     block: NowBlock,
@@ -182,9 +184,21 @@ fun DecideBlock(
         is NowBlock.Choices -> Column(modifier.fillMaxWidth()) {
             BlockLabel(block.label)
             val chosen = NowModel.chosenIndex(block, draft)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // One choice: radio rows (the whole row is the target), never a wall of chips.
+            Column(Modifier.fillMaxWidth().selectableGroup()) {
                 block.options.forEachIndexed { i, o ->
-                    InkChoice(o.label, selected = i == chosen) { onChoice(block.key, i) }
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
+                            .selectable(selected = i == chosen, role = Role.RadioButton) { onChoice(block.key, i) },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = i == chosen, onClick = null,
+                            colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.primary),
+                            modifier = Modifier.padding(horizontal = 12.dp)
+                        )
+                        Text(o.label, style = bodyStyle, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                    }
                 }
             }
         }

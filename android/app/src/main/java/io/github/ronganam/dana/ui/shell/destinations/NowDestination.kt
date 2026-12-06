@@ -12,6 +12,10 @@ import io.github.ronganam.dana.data.models.NowItem
 import io.github.ronganam.dana.data.network.ServerConfig
 import io.github.ronganam.dana.data.notifications.PhoneNotificationActions
 import io.github.ronganam.dana.push.LiveActivities
+import androidx.compose.runtime.saveable.rememberSaveable
+import io.github.ronganam.dana.ui.screens.now.HomeDetailSheet
+import io.github.ronganam.dana.ui.screens.now.HomeEditSheet
+import io.github.ronganam.dana.ui.screens.now.HomeHandlers
 import io.github.ronganam.dana.ui.screens.now.LiveHandlers
 import io.github.ronganam.dana.ui.screens.now.NowDay
 import io.github.ronganam.dana.ui.screens.now.NowHandlers
@@ -70,6 +74,32 @@ fun rememberNowDestination(viewModel: MainViewModel): Destination {
     val quietTotal = (payload?.quietTotal ?: 0) - (payload?.quiet.orEmpty().size - quiet.size)
     val live = remember(liveList) { NowLive.rows(liveList) }
     val done = remember(tasks, now.toLocalDate()) { NowDay.doneToday(tasks, now.toLocalDate()) }
+
+    // Home: Now's `home` with what was just saved and the taps laid over it.
+    val hc = viewModel.homeController
+    val homeOverrides by hc.overrides.collectAsState()
+    val homeSaved by hc.saved.collectAsState()
+    val home = remember(payload?.home, homeOverrides, homeSaved) { hc.shown(payload?.home) }
+    LaunchedEffect(payload) { hc.payloadArrived() }
+    var homeDetail by rememberSaveable { mutableStateOf<String?>(null) }
+    var homeEdit by rememberSaveable { mutableStateOf(false) }
+    val homeHandlers = remember(viewModel) {
+        HomeHandlers(
+            toggle = { t -> hc.toggle(t) },
+            open = { t -> homeDetail = t.entityId; hc.loadDetail(t.entityId) },
+            edit = { homeEdit = true; hc.loadEntities() }
+        )
+    }
+    val detailTile = home?.pinned?.firstOrNull { it.entityId == homeDetail }
+    if (detailTile != null) {
+        val detail by hc.detail.collectAsState()
+        HomeDetailSheet(detailTile, detail?.takeIf { it.entityId == detailTile.entityId }, { hc.toggle(it) }, { t, p -> hc.setBrightness(t, p) }) { homeDetail = null }
+    }
+    if (homeEdit && home != null) {
+        val entities by hc.entities.collectAsState()
+        val entitiesFailed by hc.entitiesFailed.collectAsState()
+        HomeEditSheet(home, entities, entitiesFailed, { ids -> hc.savePinned(ids) }, { hc.loadEntities() }) { homeEdit = false }
+    }
 
     // Fresh while on screen: on open / resume and every 60 s, stopped in the background (plus pushes and actions, see MainViewModel).
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -150,7 +180,8 @@ fun rememberNowDestination(viewModel: MainViewModel): Destination {
         now = now,
         updatedAt = updatedAt,
         done = done,
-        hidden = hiddenCards
+        hidden = hiddenCards,
+        home = home
     )
     val listActions = remember(viewModel) {
         NowListActions(
@@ -159,6 +190,7 @@ fun rememberNowDestination(viewModel: MainViewModel): Destination {
             quietAct = { q -> q.primary?.let { nc.actQuiet(q, it) } },
             openDay = { e -> e.taskId?.let { shell.openReminder(it) } },
             openDone = { d -> shell.openReminder(d.taskId) },
+            home = homeHandlers,
             restoreHidden = { h -> nc.restoreHidden(h) },
             showAllOf = { f -> nc.fewer(f.kind, false) },
             openSetup = { shell.openRoute("about") }

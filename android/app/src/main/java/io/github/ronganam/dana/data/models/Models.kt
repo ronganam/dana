@@ -26,6 +26,13 @@ data class Task(
     val groupColor: OptString = null,
     /** How many times it was snoozed (Now's snooze, `POST /api/tasks/{id}/snooze`). */
     val snoozeCount: Int = 0,
+    /**
+     * The group the server files an open reminder under (server
+     * docs/tasks-and-triggers.md, "Moment groups"): late | on_waking | today |
+     * places | later | none; null when finished, from an older server, or
+     * changed on the phone since it was fetched.
+     */
+    val moment: OptString = null,
     /** Where the task came from / what it relates to (calls, chats…). */
     val links: LenientList<TaskLink> = emptyList()
 )
@@ -147,7 +154,9 @@ data class ChatMessage(
      * A spoken message the server judged not meant for Dana: nothing ran.
      * Shown muted with "Run it anyway" (`POST /api/assistant/run_anyway` with [seq]).
      */
-    val ignored: Boolean = false
+    val ignored: Boolean = false,
+    /** Dana's line saying a run failed (live only): the thread offers "Try again" under it. */
+    val failed: Boolean = false
 )
 
 /** One entry of the server's chat model catalog (`GET /api/assistant/models`). */

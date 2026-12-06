@@ -79,7 +79,8 @@ fun ChatBubble(
     val context = LocalContext.current
     val copy = rememberCopyText()
     val isUser = msg.isUser
-    val isHebrew = remember(msg.message) { msg.message.any { it in '\u0590'..'\u05FF' } }
+    // The first strong character decides, as everywhere (an English sentence quoting a Hebrew name stays LTR).
+    val isHebrew = remember(msg.message) { io.github.ronganam.dana.ui.components.isRtlText(msg.message) }
     val layoutDirection = if (isHebrew) LayoutDirection.Rtl else LayoutDirection.Ltr
     val userColor = userBubbleColor()
     val cardColor = MaterialTheme.colorScheme.surfaceContainerLow

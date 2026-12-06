@@ -146,17 +146,24 @@ internal data class QuietWire(
 }
 
 @Serializable
-internal data class SlotItemWire(val title: String = "", val kind: String = "", val time: OptString = null, val taskId: OptString = null, val eventId: OptString = null)
-
-@Serializable
-internal data class SlotWire(val key: OptString = null, val label: OptString = null, val items: LenientList<SlotItemWire> = emptyList()) {
-    fun toModel(): DaySlotInfo? = key?.let { k ->
-        DaySlotInfo(k, label ?: k, items.map { DaySlotItem(it.title, it.kind, it.time, it.taskId, it.eventId) })
-    }
+internal data class SlotItemWire(
+    val title: String = "",
+    val kind: String = "",
+    val time: OptString = null,
+    val taskId: OptString = null,
+    val eventId: OptString = null,
+    val allDay: Boolean = false
+) {
+    fun toModel() = DaySlotItem(title, kind, time, taskId, eventId, allDay)
 }
 
 @Serializable
-internal data class DayWire(val slots: LenientList<SlotWire> = emptyList(), val calendar: Boolean = true)
+internal data class SlotWire(val key: OptString = null, val label: OptString = null, val items: LenientList<SlotItemWire> = emptyList()) {
+    fun toModel(): DaySlotInfo? = key?.let { k -> DaySlotInfo(k, label ?: k, items.map { it.toModel() }) }
+}
+
+@Serializable
+internal data class DayWire(val slots: LenientList<SlotWire> = emptyList(), val today: LenientList<SlotItemWire> = emptyList(), val calendar: Boolean = true)
 
 @Serializable
 internal data class NowPayloadWire(
@@ -167,13 +174,16 @@ internal data class NowPayloadWire(
     val quietTotal: Int? = null,
     val notifications: NowNotificationCounts = NowNotificationCounts(),
     val day: DayWire? = null,
-    val setup: LenientList<NowItemWire> = emptyList()
+    val setup: LenientList<NowItemWire> = emptyList(),
+    val home: HomeWire? = null
 ) {
     fun toModel() = NowPayload(
         now = now, lede = lede, items = items.mapNotNull { it.toModel() }, quiet = quiet.mapNotNull { it.toModel() },
         quietTotal = quietTotal ?: quiet.size, notifications = notifications,
         daySlots = day?.slots.orEmpty().mapNotNull { it.toModel() }, calendarOk = day?.calendar ?: true,
-        setup = setup.mapNotNull { it.toModel() }
+        setup = setup.mapNotNull { it.toModel() },
+        dayToday = day?.today.orEmpty().filter { it.title.isNotBlank() }.map { it.toModel() },
+        home = home?.toModel()
     )
 }
 
