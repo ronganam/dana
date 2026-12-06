@@ -28,15 +28,16 @@ import androidx.compose.ui.draw.clip
 import io.github.ronganam.dana.data.models.CallSuggestion
 import io.github.ronganam.dana.data.models.PhoneCall
 import io.github.ronganam.dana.ui.components.LabelChips
-import io.github.ronganam.dana.ui.components.MetaChips
-import io.github.ronganam.dana.ui.components.MetaLabel
-import io.github.ronganam.dana.ui.components.Rule
-import io.github.ronganam.dana.ui.components.SuggestionRow
+import io.github.ronganam.dana.ui.components.MenuEntry
+import io.github.ronganam.dana.ui.components.OverflowMenu
+import io.github.ronganam.dana.ui.components.circuit.SectionHeader
+import androidx.compose.material.icons.outlined.Lock
 import io.github.ronganam.dana.ui.theme.Danger
 
 /**
- * The call "document": serif title, optional player, summary, key points and an editorial
- * dialogue transcript. [showPlayer]/[showKeyPoints] are false when the actions pane carries them.
+ * The call page: its title and when, Ask Dana and Debrief (⋯ for labels,
+ * regenerate, delete), the player, Suggestions (one primary action and ⋯
+ * each), Summary, key facts and the transcript's turns. [showPlayer]/[showKeyPoints] are false when the actions pane carries them.
  */
 @Composable
 internal fun CallDetailPane(
@@ -67,60 +68,49 @@ internal fun CallDetailPane(
     ) {
         item(key = "head") {
             Column(Modifier.fillMaxWidth()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    MetaLabel(
-                        text = buildString {
-                            append(call.fullDateLabel())
-                            if (call.durationSeconds > 0) append(" · ").append(formatDuration(call.durationSeconds))
-                        },
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(onClick = onReanalyze) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "Regenerate summary", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.Top) {
+                    Column(Modifier.weight(1f).padding(top = 4.dp)) {
+                        RtlSupportingText(
+                            text = call.displayTitle(),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.headlineSmall
+                        )
+                        Text(
+                            buildString {
+                                append(call.fullDateLabel())
+                                if (call.durationSeconds > 0) append(" · ").append(formatDuration(call.durationSeconds))
+                                call.direction?.let { append(" · ").append(it) }
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
                     }
-                    IconButton(onClick = onDelete) {
-                        Icon(Icons.Filled.Delete, contentDescription = "Delete call", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    OverflowMenu(listOf(
+                        MenuEntry("Edit labels", onEditLabels),
+                        MenuEntry("Regenerate summary", onReanalyze),
+                        MenuEntry("Delete call", onDelete)
+                    ), label = "More for this call")
                 }
-                RtlSupportingText(
-                    text = call.displayTitle(),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    style = MaterialTheme.typography.headlineLarge
-                )
-                Spacer(Modifier.height(6.dp))
-                MetaLabel(buildString {
-                    append("${call.caller}  →  ${call.receiver}")
-                    call.direction?.let { append(" · ").append(it) }
-                })
-                Spacer(Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (call.labels.isEmpty()) MetaLabel("No labels", modifier = Modifier.padding(end = 4.dp))
-                    LabelChips(call.labels, Modifier.weight(1f, fill = false))
-                    IconButton(onClick = onEditLabels) {
-                        Icon(Icons.Outlined.Edit, contentDescription = "Edit labels",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-                    }
-                }
-                Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onAsk) {
-                        Icon(Icons.AutoMirrored.Outlined.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Ask about it")
+                if (call.labels.isNotEmpty()) LabelChips(call.labels, Modifier.padding(top = 10.dp))
+                Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(onClick = onAsk) {
+                        Icon(Icons.AutoMirrored.Outlined.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Ask Dana")
                     }
                     TextButton(onClick = onOpenDebrief) { Text("Debrief") }
                 }
-                Spacer(Modifier.height(12.dp))
             }
         }
 
         call.securityAlert?.let { alert ->
             item(key = "alert") {
                 Row(
-                    Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(10.dp))
-                        .background(Danger.copy(alpha = 0.12f)).padding(14.dp)
+                    Modifier.fillMaxWidth().padding(top = 16.dp).clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.errorContainer).padding(16.dp)
                 ) {
-                    Text("🔐", fontSize = 18.sp)
+                    Icon(Icons.Outlined.Lock, contentDescription = "Security", tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(10.dp))
                     RtlSupportingText(alert, color = MaterialTheme.colorScheme.onSurface)
                 }
@@ -139,16 +129,15 @@ internal fun CallDetailPane(
         val pending = suggestions.filter { it.status == "pending" }
         if (pending.isNotEmpty()) {
             item(key = "suggestions") {
-                SectionHead("Suggested · ${pending.size}")
-                pending.forEach { s ->
-                    SuggestionRow(
-                        suggestion = s,
+                CallSection("Suggestions", pending.size.toString())
+                JoinedRows(pending) { s ->
+                    CallSuggestionRow(
+                        s = s,
                         busy = s.id in busySuggestions,
                         onAccept = { onAccept(s) },
                         onAsk = { onAskSuggestion(s) },
                         onDismiss = { onDismiss(s) },
-                        onOpen = onOpenDebrief,
-                        showSource = false
+                        onEdit = onOpenDebrief
                     )
                 }
             }
@@ -156,12 +145,12 @@ internal fun CallDetailPane(
 
         if (showPlayer) {
             item(key = "player") {
-                CallPlayer(call, player, Modifier.padding(bottom = 8.dp))
+                CallPlayer(call, player, Modifier.padding(top = 16.dp))
             }
         }
 
         item(key = "summary") {
-            SectionHead("Summary")
+            CallSection("Summary")
             if (summary != null) {
                 RtlSupportingText(
                     text = summary,
@@ -175,18 +164,18 @@ internal fun CallDetailPane(
 
         if (showKeyPoints && call.keyFacts.isNotEmpty()) {
             item(key = "facts") {
-                SectionHead("Key facts")
-                MetaChips(call.keyFacts.map { it.text })
+                CallSection("Key facts")
+                JoinedRows(call.keyFacts.map { it.text }) { LineRow(it) }
             }
         } else if (showKeyPoints && keyPoints.isNotEmpty()) {
             item(key = "points") {
-                SectionHead("Follow-ups")
+                CallSection("Follow-ups")
                 FollowUpList(keyPoints)
             }
         }
 
         item(key = "transcript_head") {
-            SectionHead(if (turns.isEmpty()) "Transcript" else "Transcript · ${turns.size} ${if (turns.size == 1) "turn" else "turns"}")
+            CallSection("Transcript", if (turns.isEmpty()) null else "${turns.size} ${if (turns.size == 1) "turn" else "turns"}")
             if (call.transcript == null) PendingNote("No transcript yet.")
         }
         items(turns.size, key = { "turn_$it" }) { i ->
@@ -206,42 +195,29 @@ internal fun CallActionsPane(call: PhoneCall, player: CallAudioPlayer, modifier:
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 18.dp, vertical = 16.dp)
     ) {
-        MetaLabel("Playback", color = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.height(12.dp))
+        SectionHeader("Recording")
         CallPlayer(call, player)
-
-        Spacer(Modifier.height(28.dp))
         if (call.keyFacts.isNotEmpty()) {
-            SectionHead("Key facts")
-            MetaChips(call.keyFacts.map { it.text })
+            CallSection("Key facts")
+            JoinedRows(call.keyFacts.map { it.text }) { LineRow(it) }
         } else {
-            SectionHead("Follow-ups")
+            CallSection("Follow-ups")
             if (keyPoints.isNotEmpty()) FollowUpList(keyPoints)
             else PendingNote("No action items in this summary.")
         }
         if (call.participants.isNotEmpty()) {
-            Spacer(Modifier.height(28.dp))
-            SectionHead("People")
-            call.participants.forEach { p -> Fact(p.role.ifBlank { "Participant" }, p.name) }
+            CallSection("People")
+            JoinedRows(call.participants) { p -> FactRow(p.role.ifBlank { "Participant" }, p.name) }
         }
-
-        Spacer(Modifier.height(28.dp))
-        SectionHead("Details")
-        Fact("With", call.contactName)
-        Fact("Caller", call.caller)
-        Fact("Receiver", call.receiver)
-        Fact("Date", call.fullDateLabel())
-        if (call.durationSeconds > 0) Fact("Length", formatDuration(call.durationSeconds))
-        Fact("File", call.filename)
-    }
-}
-
-@Composable
-private fun SectionHead(text: String) {
-    Column(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 10.dp)) {
-        MetaLabel(text, color = MaterialTheme.colorScheme.onSurface)
-        Spacer(Modifier.height(6.dp))
-        Rule()
+        CallSection("Details")
+        JoinedRows(listOfNotNull(
+            "With" to call.contactName,
+            "Caller" to call.caller,
+            "Receiver" to call.receiver,
+            "Date" to call.fullDateLabel(),
+            if (call.durationSeconds > 0) "Length" to formatDuration(call.durationSeconds) else null,
+            "File" to call.filename
+        )) { (l, v) -> FactRow(l, v) }
     }
 }
 
@@ -250,39 +226,18 @@ private fun PendingNote(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.bodyMedium,
-        fontStyle = FontStyle.Italic,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(vertical = 4.dp)
     )
 }
 
+/** The summary's action items as joined rows, each in its own direction. */
 @Composable
 internal fun FollowUpList(points: List<String>) {
-    Column(Modifier.fillMaxWidth()) {
-        points.forEachIndexed { i, p ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.Top) {
-                MetaLabel((i + 1).toString().padStart(2, '0'), color = MaterialTheme.colorScheme.primary, modifier = Modifier.width(30.dp).padding(top = 3.dp))
-                RtlSupportingText(
-                    text = p,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 21.sp)
-                )
-            }
-            if (i < points.lastIndex) Rule()
-        }
-    }
+    JoinedRows(points) { LineRow(it) }
 }
 
-@Composable
-private fun Fact(label: String, value: String) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
-        MetaLabel(label)
-        Spacer(Modifier.height(2.dp))
-        Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-    }
-}
-
-/** One dialogue turn: mono speaker label, hairline spine (vermilion for the first speaker). */
+/** One dialogue turn: the speaker's name, then their words in their own direction; a spine in the accent for the first speaker. */
 @Composable
 private fun TurnRow(turn: TranscriptTurn, speakerIndex: Int) {
     val spine = if (speakerIndex == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
@@ -291,13 +246,14 @@ private fun TurnRow(turn: TranscriptTurn, speakerIndex: Int) {
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             if (turn.speaker != null) {
-                MetaLabel(turn.speaker, color = if (speakerIndex == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(turn.speaker, style = MaterialTheme.typography.titleSmall.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
+                    color = if (speakerIndex == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(3.dp))
             }
             RtlSupportingText(
                 text = turn.text,
                 color = MaterialTheme.colorScheme.onSurface,
-                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp, fontSize = 15.sp)
+                style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp)
             )
         }
     }
