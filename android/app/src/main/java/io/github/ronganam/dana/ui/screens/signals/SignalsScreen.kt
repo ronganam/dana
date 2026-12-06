@@ -165,7 +165,7 @@ internal fun lastLine(source: SignalSource, now: java.time.ZonedDateTime = java.
 /** A source's state in words: "In use · last 07:12 · unlock", or just "Last …" / "Nothing yet". */
 internal fun sourceLine(source: SignalSource, now: java.time.ZonedDateTime = java.time.ZonedDateTime.now()): String {
     val last = lastLine(source, now)
-    return if (source.active) "In use · " + last.replaceFirstChar { it.lowercase() } else last
+    return if (source.active) "In use · " + last.replaceFirst("Last · ", "last ").replaceFirstChar { it.lowercase() } else last
 }
 
 /** A source: its name and its state in words; the one in use leads with a done check. */

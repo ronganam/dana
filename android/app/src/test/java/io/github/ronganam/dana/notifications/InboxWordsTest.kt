@@ -11,7 +11,7 @@ class InboxWordsTest {
     @Test
     fun anAppsLine() {
         val a = OverviewApp("com.whatsapp", "WhatsApp", "alert", null, count = 3, needsYou = 1, noise = 0, summary = emptyList(), summarySource = null, latestAt = null)
-        assertEquals(listOf("3 waiting" to false, "1 needs you" to true, "Interrupts" to false), appWaitingWords(a))
+        assertEquals(listOf("3 waiting" to false, "1 needs you" to true, "Always tells you" to false), appWaitingWords(a))
     }
 
     @Test
