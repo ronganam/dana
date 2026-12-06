@@ -213,24 +213,25 @@
     </plurals>
 
     <!-- Tiles -->
-    <string name="tile_shopping">SHOPPING</string>
-    <string name="tile_shopping_count">SHOPPING · %1$d</string>
+    <string name="tile_shopping">Shopping</string>
+    <string name="tile_shopping_count">Shopping · %1$d</string>
     <string name="tile_nothing_to_buy">Nothing to buy</string>
     <string name="tile_more">+%1$d more</string>
-    <string name="tile_view_only">view only</string>
-    <string name="tile_today">TODAY</string>
-    <string name="tile_tomorrow">TOMORROW</string>
+    <string name="tile_view_only">View only</string>
+    <string name="tile_today">Today</string>
+    <string name="tile_tomorrow">Tomorrow</string>
     <string name="tile_no_events">"  No events"</string>
     <string name="tile_more_indented">"  +%1$d more"</string>
-    <string name="tile_nothing_due">Nothing due. Enjoy.</string>
-    <string name="tile_waiting">WAITING ON YOU</string>
-    <string name="tile_waiting_count">WAITING ON YOU · %1$d</string>
-    <string name="tile_nothing_waiting">Nothing waiting ✓</string>
+    <string name="tile_nothing_due">Nothing due today.</string>
+    <string name="tile_waiting">Waiting on you</string>
+    <string name="tile_waiting_count">Waiting on you · %1$d</string>
+    <string name="tile_nothing_waiting">Nothing waiting on you.</string>
+    <string name="tile_accept">Accept</string>
     <string name="tile_tap_to_review">Tap to review</string>
     <string name="tile_from_notification">from a notification</string>
     <string name="tile_from_call">from a call</string>
-    <string name="tile_tasks_count">TASKS (%1$d)</string>
-    <string name="tile_all_clear">All clear!</string>
+    <string name="tile_tasks_count">Reminders · %1$d</string>
+    <string name="tile_all_clear">No open reminders.</string>
 
     <!-- Complication previews in the watch-face editor -->
     <string name="preview_event_standup">Standup</string>

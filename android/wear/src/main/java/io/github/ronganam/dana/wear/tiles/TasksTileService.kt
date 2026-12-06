@@ -92,17 +92,16 @@ class TasksTileService : TileService() {
 
         var row = 0
 
-        column.addContent(buildPaddedText(getString(R.string.tile_tasks_count, tasks.size), COLOR_AMBER, 12f, true, row++, totalRows))
+        column.addContent(buildPaddedText(getString(R.string.tile_tasks_count, tasks.size), COLOR_ACCENT, TILE_TITLE_SP, true, row++, totalRows))
         column.addContent(Spacer.Builder().setHeight(DimensionBuilders.dp(3f)).build())
 
         if (tasks.isEmpty()) {
-            column.addContent(buildPaddedText(getString(R.string.tile_all_clear), COLOR_INK_SOFT, 12f, false, row++, totalRows))
+            column.addContent(buildPaddedText(getString(R.string.tile_all_clear), COLOR_INK_SOFT, TILE_LINE_SP, false, row++, totalRows))
         } else {
             var displayed = 0
             for ((group, groupTasks) in visibleGroups) {
                 if (group.isNotEmpty()) {
-                    val emoji = groupTasks.first().groupEmoji?.let { "$it " } ?: ""
-                    column.addContent(buildPaddedText("$emoji$group", COLOR_INK_SOFT, 10f, true, row++, totalRows))
+                    column.addContent(buildPaddedText("\u2068$group\u2069", COLOR_INK_SOFT, TILE_SMALL_SP, true, row++, totalRows))
                 }
                 for (task in groupTasks) {
                     column.addContent(buildTaskRow(task, row++, totalRows))
@@ -112,7 +111,7 @@ class TasksTileService : TileService() {
             if (tasks.size > MAX_TASKS) {
                 column.addContent(buildPaddedText(
                     getString(R.string.tile_more, tasks.size - MAX_TASKS),
-                    COLOR_INK_SOFT, 10f, false, row++, totalRows
+                    COLOR_INK_SOFT, TILE_SMALL_SP, false, row++, totalRows
                 ))
             }
         }
@@ -165,7 +164,7 @@ class TasksTileService : TileService() {
         val style = LayoutElementBuilders.FontStyle.Builder()
             .setSize(DimensionBuilders.sp(sizeSp))
             .setColor(ColorBuilders.argb(color))
-        if (bold) style.setWeight(LayoutElementBuilders.FONT_WEIGHT_BOLD)
+        if (bold) style.setWeight(LayoutElementBuilders.FONT_WEIGHT_MEDIUM)
         return LayoutElementBuilders.Text.Builder()
             .setText(text)
             .setModifiers(rowPadding(row, total))
@@ -189,9 +188,8 @@ class TasksTileService : TileService() {
                     .setText("\u200E\u25CF")
                     .setFontStyle(
                         LayoutElementBuilders.FontStyle.Builder()
-                            .setSize(DimensionBuilders.sp(11f))
+                            .setSize(DimensionBuilders.sp(TILE_SMALL_SP))
                             .setColor(ColorBuilders.argb(priorityColor))
-                            .setWeight(LayoutElementBuilders.FONT_WEIGHT_BOLD)
                             .build()
                     )
                     .build()
@@ -207,7 +205,7 @@ class TasksTileService : TileService() {
                     .setText("\u2066$cleanTitle\u2069")
                     .setFontStyle(
                         LayoutElementBuilders.FontStyle.Builder()
-                            .setSize(DimensionBuilders.sp(12f))
+                            .setSize(DimensionBuilders.sp(TILE_SMALL_SP))
                             .setColor(ColorBuilders.argb(COLOR_INK))
                             .build()
                     )
@@ -223,7 +221,7 @@ class TasksTileService : TileService() {
                     .setText(emoji ?: "")
                     .setFontStyle(
                         LayoutElementBuilders.FontStyle.Builder()
-                            .setSize(DimensionBuilders.sp(11f))
+                            .setSize(DimensionBuilders.sp(TILE_SMALL_SP))
                             .build()
                     )
                     .build()
@@ -278,9 +276,8 @@ class TasksTileService : TileService() {
 
     private fun priorityColor(priority: String): Int {
         return when (priority.lowercase()) {
-            "high", "urgent", "critical" -> COLOR_EMBER
-            "medium", "normal" -> COLOR_AMBER
-            "low" -> COLOR_SAGE
+            "high", "urgent", "critical" -> COLOR_WARM
+            "low" -> COLOR_MUTE
             else -> COLOR_AMBER
         }
     }
