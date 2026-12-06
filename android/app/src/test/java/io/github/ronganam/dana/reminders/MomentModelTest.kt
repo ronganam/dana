@@ -17,6 +17,7 @@ import io.github.ronganam.dana.ui.screens.reminders.rowLine
 import io.github.ronganam.dana.ui.screens.reminders.snoozeWords
 import io.github.ronganam.dana.ui.screens.reminders.snoozeSuggestion
 import io.github.ronganam.dana.ui.screens.reminders.whenLine
+import io.github.ronganam.dana.ui.screens.reminders.whenTitle
 import io.github.ronganam.dana.ui.screens.reminders.tasksFor
 import io.github.ronganam.dana.ui.screens.reminders.with
 import io.github.ronganam.dana.ui.screens.reminders.without
@@ -178,5 +179,13 @@ class MomentModelTest {
         assertEquals(emptyList<Task>(), tasksFor(RemindWhen.Place("Office", leave = false), listOf(office)))
         assertEquals("Set to arriving at Office", dropPhrase(RemindWhen.Place("office", false), now))
         assertEquals("Moment cleared", dropPhrase(RemindWhen.None, now))
+    }
+
+    @Test
+    fun theEditorsWhenRowInPlainWords() {
+        assertEquals("Was due Mon 2 Nov", whenTitle("Dana will not remind you. It was due Mon 2 Nov."))
+        assertEquals("Due Fri 11 Dec", whenTitle("Dana will not remind you. It is due Fri 11 Dec."))
+        assertEquals("No moment set", whenTitle("Dana will not remind you. Pick a moment so it reaches you."))
+        assertEquals("At 21:00 today", whenTitle("Dana reminds you at 21:00 today."))
     }
 }

@@ -205,8 +205,12 @@ fun ReminderEditor(
             item {
                 DetailRow(
                     icon = momentIcon(remindWhen(task)) ?: Icons.Outlined.Schedule,
-                    title = sentence(task, now).removePrefix("Dana reminds you ").removeSuffix(".").replaceFirstChar { it.uppercase() },
-                    supporting = if (late) "Late" else if (whens.isEmpty()) "Pick a moment so it reaches you" else "When it reaches you",
+                    title = whenTitle(sentence(task, now)),
+                    supporting = when {
+                        whens.isEmpty() -> if (late) "Late · no moment set" else if (task.dueDate.isNullOrBlank()) "Pick one so it reaches you" else "No moment set · pick one"
+                        late -> "Late"
+                        else -> "When it reaches you"
+                    },
                     supportingColor = if (late) c.warm else c.inkSoft,
                     onClick = onMoments,
                 )
@@ -302,6 +306,20 @@ fun ReminderEditor(
         Text("Saved as you change it.", style = MaterialTheme.typography.bodyMedium, color = muted, modifier = Modifier.padding(top = 12.dp, bottom = 24.dp))
     }
     }
+}
+
+/** The editor's When row from the sentence: "At 21:00 today", "Was due Mon 2 Nov" (not "Dana will not remind you. It was …"). */
+internal fun whenTitle(sentence: String): String {
+    val quiet = "Dana will not remind you."
+    val s = if (!sentence.startsWith(quiet)) sentence.removePrefix("Dana reminds you ")
+    else sentence.removePrefix(quiet).trim().let { r ->
+        when {
+            r.startsWith("It was ") -> r.removePrefix("It ")
+            r.startsWith("It is ") -> r.removePrefix("It is ")
+            else -> "No moment set"
+        }
+    }
+    return s.removeSuffix(".").replaceFirstChar { it.uppercase() }
 }
 
 /** A row of the detail's group: a glyph (or the list's dot), the value, one supporting line; a tap changes it. */
