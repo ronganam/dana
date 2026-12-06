@@ -29,7 +29,10 @@ import io.github.ronganam.dana.data.network.ApiService
 import io.github.ronganam.dana.data.network.ChatApi
 import io.github.ronganam.dana.data.network.RunAction
 import io.github.ronganam.dana.data.network.RunEvent
+import io.github.ronganam.dana.data.models.ApprovalWords
 import io.github.ronganam.dana.data.models.ChatMessage
+import io.github.ronganam.dana.data.chat.ToolStep
+import io.github.ronganam.dana.data.chat.toolStepWords
 import io.github.ronganam.dana.data.models.SelectionOption
 import io.github.ronganam.dana.data.models.SelectionRequest
 import io.github.ronganam.dana.data.sync.SubmitResult
@@ -64,6 +67,8 @@ class WearMessageListenerService : WearableListenerService() {
         const val MAX_RESPONSE_CHARS = 1500
         const val MAX_SELECTION_OPTIONS = 6
         const val MAX_OPTION_CHARS = 80
+        /** An approval's exact words on the watch; longer ones are cut and answered on the phone. */
+        const val MAX_APPROVAL_BODY_CHARS = 600
 
         /** Byte budget safely under the 4 KB data-layer message envelope. */
         const val MAX_PAYLOAD_BYTES = 3800
@@ -95,6 +100,21 @@ class WearMessageListenerService : WearableListenerService() {
     private fun clampOptions(options: List<SelectionOption>): List<WearOption> =
         options.take(MAX_SELECTION_OPTIONS).map { WearOption(clamp(it.label, MAX_OPTION_CHARS), clamp(it.value, MAX_OPTION_CHARS)) }
 
+    /**
+     * The waiting call with its approval card in words (server `docs/agent-actions.md` → "The approval card"), the
+     * same words as every surface. A body too long for the watch is cut and marked, so the watch offers only "no".
+     */
+    private fun approvalFor(toolName: String, callId: String, card: ApprovalWords?): WearApprovalPrompt {
+        val body = card?.body.orEmpty()
+        val cut = body.length > MAX_APPROVAL_BODY_CHARS || body.endsWith("…")
+        return WearApprovalPrompt(
+            toolName = toolName, toolCallId = callId,
+            title = clamp(card?.title.orEmpty(), MAX_OPTION_CHARS * 2), bodyLabel = clamp(card?.bodyLabel.orEmpty(), MAX_OPTION_CHARS),
+            body = clamp(body, MAX_APPROVAL_BODY_CHARS), yes = clamp(card?.yes.orEmpty(), 24), no = clamp(card?.no.orEmpty(), 24),
+            cut = cut,
+        )
+    }
+
     private fun selectionFor(sel: SelectionRequest) =
         WearSelection(prompt = clamp(sel.prompt, MAX_OPTION_CHARS * 2), multiple = sel.multiple, options = clampOptions(sel.options))
 
@@ -119,6 +139,7 @@ class WearMessageListenerService : WearableListenerService() {
      */
     private inner class WearReplyFolder {
         private val toolNames = ArrayList<WearToolCall>()
+        private val toolIds = ArrayList<String>()
         private var response = ""
         private var status = "completed"
         private var transcription: String? = null
@@ -131,7 +152,17 @@ class WearMessageListenerService : WearableListenerService() {
                 "transcription" -> transcription = event.text
                 // Capped so a long run cannot overflow the 4 KB message limit.
                 "tool_start" -> if (toolNames.size < MAX_WEAR_TOOL_CALLS) {
-                    toolNames += WearToolCall(toolName = event.name)
+                    toolNames += WearToolCall(toolName = event.name, label = toolStepWords(event.name, ToolStep.State.Running))
+                    toolIds += event.id
+                }
+                // The step in the state's words: done in the past, failed as "Couldn't …" with why.
+                "tool_end" -> toolIds.lastIndexOf(event.id).takeIf { it >= 0 }?.let { i ->
+                    val name = toolNames[i].toolName.orEmpty()
+                    toolNames[i] = if (event.ok) toolNames[i].copy(label = toolStepWords(name, ToolStep.State.Done))
+                    else toolNames[i].copy(
+                        label = toolStepWords(name, ToolStep.State.Failed), failed = true,
+                        error = clamp(event.error.orEmpty(), MAX_OPTION_CHARS),
+                    )
                 }
                 "final" -> response = clamp(event.content, MAX_RESPONSE_CHARS)
                 "error" -> {
@@ -142,7 +173,7 @@ class WearMessageListenerService : WearableListenerService() {
                 "cancelled" -> response = "Stopped."
                 "approval_required" -> {
                     status = "pending_approval"
-                    pendingApproval = WearApprovalPrompt(toolName = event.name, toolCallId = event.id)
+                    pendingApproval = approvalFor(event.name, event.id, event.card)
                 }
                 "selection_required" -> event.selection?.let {
                     status = "awaiting_selection"
@@ -160,7 +191,7 @@ class WearMessageListenerService : WearableListenerService() {
                     // A prompt we missed on the event stream still reaches the watch.
                     st.pendingApproval?.let { pa ->
                         status = "pending_approval"
-                        pendingApproval = WearApprovalPrompt(toolName = pa.toolName ?: "Tool Execution", toolCallId = pa.toolCallId)
+                        pendingApproval = approvalFor(pa.toolName ?: "Tool Execution", pa.toolCallId, pa.card)
                     }
                     st.selection?.let { sel ->
                         status = "awaiting_selection"
@@ -267,6 +298,10 @@ class WearMessageListenerService : WearableListenerService() {
             keep -= 80
             payload = payload.copy(response = clamp(response, keep.coerceAtLeast(0)))
         }
+        // Last: an approval's words, marked cut so the watch answers it only with "no".
+        payload.pendingApproval?.takeIf { payload.byteSize() > MAX_PAYLOAD_BYTES && it.body.isNotEmpty() }?.let { pa ->
+            payload = payload.copy(pendingApproval = pa.copy(body = clamp(pa.body, 160), cut = true))
+        }
         if (payload.byteSize() > MAX_PAYLOAD_BYTES) {
             Log.w(TAG, "Assistant payload still over budget after trimming: ${payload.byteSize()}B")
         }
@@ -284,7 +319,13 @@ class WearMessageListenerService : WearableListenerService() {
                 id = m.id,
                 isUser = m.isUser,
                 message = clamp(m.message, MAX_THREAD_MESSAGE_CHARS),
-                toolCall = m.toolCall?.let { WearToolCall(toolName = it.toolName) }
+                toolCall = m.toolCall?.let {
+                    val step = ToolStep.of(m.id, it)
+                    WearToolCall(
+                        toolName = it.toolName, label = step.label, failed = step.state == ToolStep.State.Failed,
+                        error = clamp(step.reason.orEmpty(), MAX_OPTION_CHARS),
+                    )
+                }
             )
         }
         fun build() = WearReply(sessionId = THREAD, messages = slim.toList())

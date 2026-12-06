@@ -88,8 +88,14 @@ class WearPayloadsTest {
         val folded = WearReply(
             status = "completed",
             response = "Done.",
-            toolCalls = listOf(WearToolCall("add_task")),
-            pendingApproval = WearApprovalPrompt(toolName = "send_email", toolCallId = "c1"),
+            toolCalls = listOf(
+                WearToolCall("add_task"),
+                WearToolCall("send_whatsapp_message", "Couldn't send the WhatsApp message", failed = true, error = "WhatsApp isn't connected."),
+            ),
+            pendingApproval = WearApprovalPrompt(
+                toolName = "send_whatsapp_message", toolCallId = "c1", title = "Send a WhatsApp to Gal",
+                bodyLabel = "Message", body = "On my way", yes = "Send", no = "Don't send",
+            ),
             selection = WearSelection(prompt = "Which?", options = listOf(WearOption("A", "a"))),
         )
         assertEquals(folded, WearReply.decode(folded.encode()))
@@ -102,6 +108,9 @@ class WearPayloadsTest {
         assertNull(noPrompt.selection!!.prompt)
         assertEquals("", noPrompt.selection!!.options.single().value)
         assertNull(WearReply.decode("[]"))
+        val older = WearReply.decode("""{"tool_calls": [{"tool_name": "add_task"}], "pending_approval": {"tool_name": "send_email", "tool_call_id": "c1"}}""")!!
+        assertEquals(WearToolCall("add_task"), older.toolCalls!!.single())
+        assertEquals("an older phone sends no card", "", older.pendingApproval!!.title + older.pendingApproval!!.yes)
 
         val select = WearRunAction(sessionId = "main", action = "select", selection = listOf(0, 2))
         assertEquals("""{"session_id":"main","action":"select","selection":[0,2]}""", select.encode())

@@ -64,7 +64,7 @@ data class WatchLive(
  * Now item (`approval:<session id>`), [callId] the waiting call, [title] the
  * action in words, [detail] exactly what it will do (the message, the
  * details). [cut]: [detail] was too long to show in full, so the watch offers
- * only Deny (approve it where it can be read).
+ * only the no (approve it where it can be read).
  */
 @Serializable
 data class WatchApproval(
@@ -75,6 +75,9 @@ data class WatchApproval(
     val detail: String = "",
     val why: String = "",
     val cut: Boolean = false,
+    /** The card's buttons in words: the outcome verb ("Send") and the no ("Don't send"); empty from an older phone. */
+    val yes: String = "",
+    val no: String = "",
 )
 
 /** The live part of the snapshot; [rev] changes exactly when what the watch shows of it changes. */
