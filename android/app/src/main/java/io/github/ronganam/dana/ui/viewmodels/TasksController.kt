@@ -183,6 +183,18 @@ class TasksController(private val ctx: ControllerContext, private val appContext
         }
     }
 
+    /**
+     * Snooze for [minutes] (`POST /api/tasks/{id}/snooze`, queued offline): the
+     * reminder comes back then, its snoozes counted; "Snoozed until 21:40".
+     */
+    fun snooze(taskId: String, minutes: Int = 60) {
+        val at = java.time.LocalDateTime.now().plusMinutes(minutes.toLong()).withSecond(0).withNano(0)
+        val triggers = Triggers(time = io.github.ronganam.dana.ui.screens.reminders.formatTrigger(at))
+        applyLocal(taskId) { it.copy(triggers = triggers, snoozeCount = it.snoozeCount + 1, updatedAt = nowStamp(), moment = null) }
+        ctx.scope.launch { report(TaskActionQueue.snooze(appContext, taskId, io.github.ronganam.dana.data.network.TaskSnooze(minutes = minutes)), "Couldn't snooze the reminder") }
+        ctx.messages.post("Snoozed until ${at.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))}")
+    }
+
     /** Set the reminder's triggers; [undoLabel] shows "Moved to …" with Undo (drops on the day strip). */
     fun setTriggers(taskId: String, triggers: Triggers, undoLabel: String? = null) {
         val before = _tasks.value.firstOrNull { it.id == taskId }?.triggers ?: Triggers()
