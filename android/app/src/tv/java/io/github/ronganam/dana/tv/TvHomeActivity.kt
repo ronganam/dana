@@ -73,7 +73,7 @@ class HomeModel(val context: Context, private val scope: CoroutineScope) {
             .onFailure {
                 // Polling stops when the screen pauses; that cancellation isn't "offline".
                 if (it is kotlinx.coroutines.CancellationException) throw it
-                haError = "offline"; Log.w(TAG, "HA states failed: ${it.message}")
+                haError = "Home Assistant isn’t answering"; Log.w(TAG, "HA states failed: ${it.message}")
             }
     }
 
@@ -92,7 +92,7 @@ class HomeModel(val context: Context, private val scope: CoroutineScope) {
 
     fun call(id: String, domain: String, service: String, data: JSONObject = JSONObject()) = scope.launch {
         runCatching { HaClient.call(context, domain, service, id, data) }
-            .onFailure { haError = "action failed"; Log.w(TAG, "$domain.$service failed", it) }
+            .onFailure { haError = "Couldn’t switch it: Home Assistant refused"; Log.w(TAG, "$domain.$service failed", it) }
         delay(600)
         refreshEntities()
     }

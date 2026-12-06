@@ -19,7 +19,6 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.core.content.res.ResourcesCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -106,9 +105,9 @@ object CameraPip {
                 Corner.BOTTOM_LEFT -> Gravity.BOTTOM or Gravity.START
                 Corner.BOTTOM_RIGHT -> Gravity.BOTTOM or Gravity.END
             }
-            // TV safe area: 48 dp sides, 27 dp top/bottom.
-            x = (48 * dp).toInt()
-            y = (32 * dp).toInt()
+            // TV safe area (TvSafe): 58 dp sides, 28 dp top/bottom.
+            x = (58 * dp).toInt()
+            y = (28 * dp).toInt()
             title = "Dana camera"
         }
         try {
@@ -145,36 +144,35 @@ object CameraPip {
     }
 
     private fun buildView(ctx: Context, name: String, dp: Float): View {
-        val mono = runCatching { ResourcesCompat.getFont(ctx, R.font.dm_mono_regular) }.getOrNull()
+        // Roboto Flex is a downloadable font (Compose only); the system sans reads the same at this size.
+        val sans = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
         val root = FrameLayout(ctx).apply {
             background = GradientDrawable().apply {
-                setColor(0xFF13100E.toInt())          // DarkCanvas
-                setStroke((1.5f * dp).toInt(), 0xFF766B5E.toInt()) // DarkOutline hairline
-                cornerRadius = 10 * dp
+                setColor(0xFF14101C.toInt())          // DarkCanvas
+                setStroke((2 * dp).toInt(), 0xFF3A3249.toInt()) // DarkOutlineSoft hairline
+                cornerRadius = 16 * dp
             }
             val pad = (2 * dp).toInt()
             setPadding(pad, pad, pad, pad)
         }
         root.addView(SurfaceView(ctx).apply { tag = "surface" }, FrameLayout.LayoutParams(-1, -1))
         status = TextView(ctx).apply {
-            text = "CONNECTING…"
-            typeface = mono
-            setTextColor(0xFFCBBFAD.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            letterSpacing = 0.08f
+            text = "Connecting…"
+            typeface = sans
+            setTextColor(0xFFB9B0C9.toInt()) // DarkInkSoft
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
         }
         root.addView(status, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         root.addView(TextView(ctx).apply {
-            text = "●  " + name.uppercase()
-            typeface = mono
-            setTextColor(0xFFF2EBDD.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            letterSpacing = 0.08f
+            text = name
+            typeface = sans
+            setTextColor(0xFFF2EEF8.toInt()) // DarkInk
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             val p = (6 * dp).toInt()
             setPadding(p + p / 2, p / 2, p + p / 2, p / 2)
             background = GradientDrawable().apply {
-                setColor(0xB313100E.toInt())
-                cornerRadius = 6 * dp
+                setColor(0xFF14101C.toInt()) // opaque: no alpha layer over the picture
+                cornerRadius = 8 * dp
             }
         }, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply {
             val m = (8 * dp).toInt(); setMargins(m, m, m, m)
@@ -250,7 +248,7 @@ object CameraPip {
             override fun onPlayerError(error: PlaybackException) {
                 Log.w(TAG, "${camera.id}: ${error.errorCodeName}", error)
                 main.post {
-                    status?.apply { visibility = View.VISIBLE; text = "CAMERA UNAVAILABLE · RETRYING" }
+                    status?.apply { visibility = View.VISIBLE; text = "Couldn’t reach the camera · trying again" }
                     val delay = (2000L shl retries.coerceAtMost(3)).coerceAtMost(15_000L)
                     retries++
                     pipHandler.postDelayed({

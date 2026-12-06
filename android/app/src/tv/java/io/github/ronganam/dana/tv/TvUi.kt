@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -48,6 +49,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -60,58 +62,76 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import io.github.ronganam.dana.ui.components.accentFill
 import io.github.ronganam.dana.ui.theme.DanaSans
-import io.github.ronganam.dana.ui.theme.DmMono
-import io.github.ronganam.dana.ui.theme.DanaSerif
+import io.github.ronganam.dana.ui.theme.circuitColors
+import io.github.ronganam.dana.ui.theme.tabular
 
 /**
- * The TV's type at ten feet: the phone's fonts, larger sizes.
- * The screen is 960×540 dp; keep content inside the 48/27 dp safe area.
+ * The TV's layout numbers (`docs/design.md` §5; Android TV layouts): the screen is
+ * 960×540 dp, and text and controls stay inside the overscan-safe area, 58 dp at the
+ * sides and 28 dp at the top and bottom. Backgrounds bleed to the edges.
+ */
+object TvSafe {
+    val x = 58.dp
+    val y = 28.dp
+    /** Between tiles in a row. */
+    val gap = 16.dp
+}
+
+/**
+ * The TV's type at ten feet: Roboto Flex only (no serif, no monospace, no
+ * uppercase), at sizes read from a couch about 3 m away. Nothing smaller than
+ * [small] (15sp at 960×540: M3's body-large-and-up rule for TV).
  */
 object TvType {
-    val clock = TextStyle(fontFamily = DanaSerif, fontSize = 60.sp, lineHeight = 60.sp)
-    val value = TextStyle(fontFamily = DanaSerif, fontSize = 30.sp, lineHeight = 32.sp)
-    val title = TextStyle(fontFamily = DanaSerif, fontSize = 34.sp, lineHeight = 38.sp)
-    val heading = TextStyle(fontFamily = DanaSans, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
-    val name = TextStyle(fontFamily = DanaSans, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium)
-    val body = TextStyle(fontFamily = DanaSans, fontSize = 15.sp, lineHeight = 21.sp)
-    val small = TextStyle(fontFamily = DanaSans, fontSize = 13.sp, lineHeight = 17.sp)
-    val mono = TextStyle(fontFamily = DmMono, fontSize = 12.sp, letterSpacing = 1.2.sp)
+    /** The home screen's clock: the brand moment, in the sans display. */
+    val clock = TextStyle(fontFamily = DanaSans, fontWeight = FontWeight.SemiBold, fontSize = 64.sp, lineHeight = 68.sp, letterSpacing = (-1.5).sp).tabular()
+    /** A place's title ("Settings", "All apps", "Pair this TV"). */
+    val title = TextStyle(fontFamily = DanaSans, fontWeight = FontWeight.SemiBold, fontSize = 34.sp, lineHeight = 40.sp, letterSpacing = (-0.75).sp)
+    /** A dialog's title, a big state ("24°"). */
+    val value = TextStyle(fontFamily = DanaSans, fontWeight = FontWeight.Medium, fontSize = 26.sp, lineHeight = 32.sp).tabular()
+    /** A section's title ("Home", "Cameras"). */
+    val heading = TextStyle(fontFamily = DanaSans, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, lineHeight = 26.sp)
+    /** A tile's or a row's title, a button's label. */
+    val name = TextStyle(fontFamily = DanaSans, fontWeight = FontWeight.Medium, fontSize = 18.sp, lineHeight = 24.sp)
+    val body = TextStyle(fontFamily = DanaSans, fontSize = 18.sp, lineHeight = 26.sp)
+    /** Supporting lines and meta. */
+    val small = TextStyle(fontFamily = DanaSans, fontSize = 15.sp, lineHeight = 20.sp).tabular()
+    /** A pairing code's characters. */
+    val code = TextStyle(fontFamily = DanaSans, fontWeight = FontWeight.Medium, fontSize = 30.sp, lineHeight = 36.sp).tabular()
 }
 
-/** Mono uppercase kicker (kept for the few places that show ids or versions). */
+/** A section's title (ink, sentence case) with an optional meta in words after it ([warn]: the error colour). */
 @Composable
-fun TvMono(text: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
-    Text(text.uppercase(), modifier, color = color, style = TvType.mono, maxLines = 1, overflow = TextOverflow.Ellipsis)
-}
-
-/** A group's heading: plain words in the accent, above its rows. */
-@Composable
-fun TvSection(text: String, modifier: Modifier = Modifier, trailing: String? = null) {
-    Row(modifier.padding(top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.Bottom) {
-        Text(text, style = TvType.heading, color = MaterialTheme.colorScheme.primary)
+fun TvSection(text: String, modifier: Modifier = Modifier, trailing: String? = null, warn: Boolean = false) {
+    Row(modifier.padding(top = 6.dp, bottom = 4.dp), verticalAlignment = Alignment.Bottom) {
+        Text(text, style = TvType.heading, color = MaterialTheme.colorScheme.onSurface)
         if (trailing != null) {
-            Spacer(Modifier.width(12.dp))
-            Text(trailing, style = TvType.small, color = MaterialTheme.colorScheme.outline, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.width(14.dp))
+            Text(trailing, style = TvType.small, color = if (warn) MaterialTheme.colorScheme.error else circuitColors.inkSoft,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
 /**
- * A D-pad focusable surface: hairline at rest; focused it scales up a little in
- * 150ms and takes an accent outline (no glow, no shadow) — on the TV focus IS the
- * motion. The scale is read in the layer, so a focus move redraws two tiles and
- * recomposes only for the outline. OK / Enter clicks.
+ * A D-pad focusable surface: tonal at rest (no border); focused it scales to 1.05
+ * in 150ms and takes a 2dp accent outline (no glow, no shadow): on the TV focus IS
+ * the motion. The scale is read in the layer, so a focus move redraws two tiles and
+ * recomposes only for the outline. OK / Enter clicks. [fill] (a static brush: the
+ * filled button's gradient) draws instead of [background].
  */
 @Composable
 fun FocusTile(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(10.dp),
+    shape: Shape = RoundedCornerShape(16.dp),
     focusRequester: FocusRequester? = null,
     background: Color = MaterialTheme.colorScheme.surfaceContainer,
     focusedBackground: Color = background,
+    fill: Brush? = null,
     focusScale: Float = Motion.FOCUS_SCALE,
-    hairline: Boolean = true,
+    hairline: Boolean = false,
     enabled: Boolean = true,
     onFocus: (Boolean) -> Unit = {},
     onClick: () -> Unit,
@@ -127,46 +147,56 @@ fun FocusTile(
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged { focused = it.isFocused; onFocus(it.isFocused) }
             .clip(shape)
-            .background(if (focused) focusedBackground else background)
+            .then(if (fill != null) Modifier.background(fill) else Modifier.background(if (focused) focusedBackground else background))
             .border(if (focused) 2.dp else 1.dp, if (focused) accent else rest, shape)
             .clickable(remember { MutableInteractionSource() }, indication = null, enabled = enabled, onClick = onClick)
     ) { content(focused) }
 }
 
-/** A button: [primary] filled with the accent, otherwise tonal. */
+/**
+ * A button, fully rounded, 48dp tall: [primary] is the filled one (the static
+ * violet gradient, dark text; one per region), otherwise tonal (the accent
+ * container). [danger]: a destructive action's words in the error colour.
+ */
 @Composable
 fun TvButton(
     text: String,
     modifier: Modifier = Modifier,
     primary: Boolean = false,
+    danger: Boolean = false,
     icon: ImageVector? = null,
     focusRequester: FocusRequester? = null,
     onClick: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
+    val c = circuitColors
     FocusTile(
-        modifier = modifier.heightIn(min = 40.dp),
-        shape = RoundedCornerShape(20.dp),
+        modifier = modifier.heightIn(min = 48.dp),
+        shape = RoundedCornerShape(24.dp),
         focusRequester = focusRequester,
-        background = if (primary) cs.primary else cs.surfaceContainerHighest,
-        hairline = false,
+        background = cs.primaryContainer,
+        fill = if (primary) accentFill() else null,
         onClick = onClick,
     ) { _ ->
         Row(
-            Modifier.align(Alignment.Center).padding(horizontal = 20.dp, vertical = 9.dp),
+            Modifier.align(Alignment.Center).padding(horizontal = 24.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val color = if (primary) cs.onPrimary else cs.onSurface
+            val color = when {
+                primary -> c.onAccentFilled
+                danger -> cs.error
+                else -> cs.onPrimaryContainer
+            }
             if (icon != null) {
-                Icon(icon, null, Modifier.size(18.dp), tint = color)
-                Spacer(Modifier.width(8.dp))
+                Icon(icon, null, Modifier.size(20.dp), tint = color)
+                Spacer(Modifier.width(10.dp))
             }
             Text(text, style = TvType.name, color = color, maxLines = 1)
         }
     }
 }
 
-/** Kept for the climate dialog and the binding flow: a small option ([selected] = the current one). */
+/** A small option ([selected] = the current one): the climate dialog and the binding flow. */
 @Composable
 fun TvChip(
     text: String,
@@ -176,15 +206,15 @@ fun TvChip(
     onClick: () -> Unit,
 ) {
     FocusTile(
-        modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
+        modifier = modifier.heightIn(min = 48.dp),
+        shape = RoundedCornerShape(24.dp),
         focusRequester = focusRequester,
-        background = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+        background = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
         onClick = onClick,
     ) { focused ->
         Text(
             text,
-            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            Modifier.align(Alignment.Center).padding(horizontal = 20.dp, vertical = 11.dp),
             style = TvType.body,
             color = when {
                 selected -> MaterialTheme.colorScheme.onPrimaryContainer
@@ -199,12 +229,13 @@ fun TvChip(
 /** Row of buttons with even spacing. */
 @Composable
 fun ChipRow(content: @Composable () -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) { content() }
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) { content() }
 }
 
 /**
  * One settings row, the whole width focusable: an optional icon, a title and a
- * second line, and on the right a value, a switch or a chevron. OK runs [onClick].
+ * second line, and at the end a value, a switch or a chevron. OK runs [onClick].
+ * Focused it lifts to the highest surface and takes the accent outline.
  */
 @Composable
 fun TvRow(
@@ -222,23 +253,22 @@ fun TvRow(
 ) {
     val cs = MaterialTheme.colorScheme
     FocusTile(
-        modifier.fillMaxWidth().heightIn(min = if (subtitle != null) 60.dp else 50.dp),
+        modifier.fillMaxWidth().heightIn(min = if (subtitle != null) 68.dp else 56.dp),
         shape = RoundedCornerShape(12.dp),
         focusRequester = focusRequester,
         background = cs.surfaceContainerLow,
         focusedBackground = cs.surfaceContainerHighest,
         focusScale = 1.015f,
-        hairline = false,
         onFocus = onFocus,
         onClick = onClick,
     ) { focused ->
         Row(
-            Modifier.align(Alignment.CenterStart).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            Modifier.align(Alignment.CenterStart).fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (icon != null) {
-                Icon(icon, null, Modifier.size(22.dp), tint = if (danger) cs.error else if (focused) cs.primary else cs.onSurfaceVariant)
-                Spacer(Modifier.width(14.dp))
+                Icon(icon, null, Modifier.size(24.dp), tint = if (danger) cs.error else if (focused) cs.primary else cs.onSurfaceVariant)
+                Spacer(Modifier.width(16.dp))
             }
             Column(Modifier.weight(1f)) {
                 Text(title, style = TvType.name, color = if (danger) cs.error else cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -257,7 +287,7 @@ fun TvRow(
             }
             if (chevron) {
                 Spacer(Modifier.width(6.dp))
-                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(20.dp), tint = cs.outline)
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(22.dp), tint = cs.outline)
             }
         }
     }
@@ -285,21 +315,21 @@ fun TvSwitchRow(
         onClick = { onChange(!checked) })
 }
 
-/** A dialog panel: title, optional message, then [content]. Back closes it. */
+/** A dialog panel (28dp corners): title, optional message, then [content]. Back closes it. */
 @Composable
 fun TvDialog(
     title: String,
     onDismiss: () -> Unit,
     message: String? = null,
-    width: Dp = 520.dp,
+    width: Dp = 560.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.width(width).heightIn(max = 480.dp)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(20.dp))
-                .padding(horizontal = 24.dp, vertical = 22.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            Modifier.width(width).heightIn(max = 484.dp)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(28.dp))
+                .padding(horizontal = 28.dp, vertical = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(title, style = TvType.value, color = MaterialTheme.colorScheme.onSurface)
             if (message != null) Text(message, style = TvType.body, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -343,17 +373,20 @@ fun TvMenuDialog(title: String, items: List<TvMenuItem>, onDismiss: () -> Unit, 
 
 @Composable
 fun SelectedMark() {
-    Icon(Icons.Rounded.Check, "Selected", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+    Icon(Icons.Rounded.Check, "Selected", Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
 }
 
-/** Asks before something that can't be undone. */
+/**
+ * Asks before something that can't be undone: the safe answer has focus, the
+ * destructive one is the filled button only here, in the confirm step.
+ */
 @Composable
 fun TvConfirmDialog(title: String, message: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     val cancel = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { cancel.requestFocus() } }
     TvDialog(title, onDismiss, message) {
         Spacer(Modifier.height(6.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) {
             TvButton("Cancel", focusRequester = cancel, onClick = onDismiss)
             TvButton(confirm, primary = true) { onDismiss(); onConfirm() }
         }
@@ -378,11 +411,11 @@ fun TvTextDialog(
     TvDialog(title, onDismiss, message) {
         OutlinedTextField(
             text, { text = it }, Modifier.fillMaxWidth().focusRequester(field),
-            label = { Text(label) }, singleLine = true,
+            label = { Text(label) }, singleLine = true, textStyle = TvType.body,
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = androidx.compose.ui.text.input.ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { save() }),
         )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) {
             TvButton("Cancel", onClick = onDismiss)
             TvButton("Save", primary = true, onClick = save)
         }
@@ -395,9 +428,9 @@ fun TvNote(text: String, modifier: Modifier = Modifier, color: Color = MaterialT
     Text(text, modifier.padding(vertical = 4.dp), style = TvType.body, color = color)
 }
 
-/** A small round status light (green = working). */
+/** A small round status light, beside words that say the same (green = working, rose = not). */
 @Composable
 fun StatusLight(on: Boolean, modifier: Modifier = Modifier) {
-    Box(modifier.size(10.dp).clip(RoundedCornerShape(5.dp))
+    Box(modifier.size(12.dp).clip(CircleShape)
         .background(if (on) io.github.ronganam.dana.ui.theme.Success else MaterialTheme.colorScheme.error))
 }
