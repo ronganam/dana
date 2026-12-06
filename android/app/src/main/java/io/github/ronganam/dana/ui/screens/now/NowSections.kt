@@ -1,21 +1,12 @@
 package io.github.ronganam.dana.ui.screens.now
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.Event
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.NotificationsNone
-import androidx.compose.material.icons.outlined.WbSunny
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import io.github.ronganam.dana.data.models.NowItem
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -23,30 +14,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.ronganam.dana.data.models.DaySlotInfo
-import io.github.ronganam.dana.ui.components.celebrate
-import io.github.ronganam.dana.ui.components.celebrationHues
-import io.github.ronganam.dana.ui.components.heroBrush
-import io.github.ronganam.dana.ui.components.popIn
-import io.github.ronganam.dana.ui.components.circuit.CircuitNode
-import io.github.ronganam.dana.ui.components.circuit.GroupRow
+import io.github.ronganam.dana.data.models.NowItem
 import io.github.ronganam.dana.ui.components.circuit.GroupedSection
-import io.github.ronganam.dana.ui.components.circuit.LineNode
-import io.github.ronganam.dana.ui.components.circuit.LocalNodeSurface
-import io.github.ronganam.dana.ui.components.circuit.NodeLine
-import io.github.ronganam.dana.ui.components.circuit.NodeShape
-import io.github.ronganam.dana.ui.components.circuit.NodeSize
-import io.github.ronganam.dana.ui.components.circuit.NodeState
-import io.github.ronganam.dana.ui.components.circuit.SectionHeader
-import io.github.ronganam.dana.ui.components.circuit.SegmentStyle
 import io.github.ronganam.dana.ui.components.circuit.StepLineMini
-import io.github.ronganam.dana.ui.components.circuit.TimelineRow
 import io.github.ronganam.dana.ui.theme.circuitColors
 import io.github.ronganam.dana.ui.theme.tabular
 import kotlinx.coroutines.delay
@@ -54,25 +30,77 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
 /*
- * Now's sections besides "Needs you": Going on (live activities), Next (the
- * rest of today as a timeline), Earlier today (reminders done), and the calm
- * card that stands in for "Needs you" when nothing does.
+ * Now's sections besides "Needs you" and "Home": Today (the rest of the day
+ * as a timeline group), Going on (live activities), Earlier today (reminders
+ * done), Can wait, Hidden and Dana's own setup. Each is an 18sp title and
+ * one tonal group of joined rows; an empty one says so in one sentence.
  */
 
-/** "Going on": each running live activity as a row of one group: its node, what it is and does now, its steps / timer / time. */
+/** A section's title row: the name (18/600), an optional word or count, and an optional text button at the end ("Edit"). */
+@Composable
+internal fun NowSectionHeader(title: String, modifier: Modifier = Modifier, meta: String? = null, metaColor: Color = Color.Unspecified, action: (@Composable () -> Unit)? = null) {
+    val c = circuitColors
+    Row(modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold),
+            color = c.ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (meta != null) Text(
+            meta,
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold).tabular(),
+            color = if (metaColor == Color.Unspecified) c.inkSoft else metaColor,
+            maxLines = 1,
+            modifier = Modifier.padding(start = 10.dp)
+        )
+        Spacer(Modifier.weight(1f))
+        action?.invoke()
+    }
+}
+
+/** One plain sentence inside a section's group (its empty or calm state). */
+@Composable
+internal fun GroupSentence(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyLarge,
+        color = circuitColors.inkSoft,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 22.dp)
+    )
+}
+
+/** A section: its header, then one tonal group. */
+@Composable
+internal fun NowSection(
+    title: String,
+    modifier: Modifier = Modifier,
+    meta: String? = null,
+    metaColor: Color = Color.Unspecified,
+    action: (@Composable () -> Unit)? = null,
+    content: io.github.ronganam.dana.ui.components.circuit.GroupedSectionScope.() -> Unit
+) {
+    Column(modifier.fillMaxWidth()) {
+        NowSectionHeader(title, meta = meta, metaColor = metaColor, action = action)
+        Spacer(Modifier.height(4.dp))
+        GroupedSection(content = content)
+    }
+}
+
+/** "Going on": each running live activity as a row: its glyph in a violet circle, what it is, what it does in words, its steps / time at the end. */
 @Composable
 fun GoingOnSection(rows: List<NowLiveRow>, handlers: LiveHandlers, modifier: Modifier = Modifier) {
     val c = circuitColors
     val nowMs = rememberMinuteClock()
-    GroupedSection(modifier, title = "Going on") {
+    NowSection("Going on", modifier) {
+        if (rows.isEmpty()) item(key = "none") { GroupSentence("Nothing running.") }
         rows.forEach { r ->
             item(key = r.id) {
-                GroupRow(
+                NowRowLayout(
                     title = r.title,
-                    subtitle = r.line.ifBlank { null },
-                    leading = {
-                        CircuitNode(NodeShape.Circle, NodeState.Idle, size = NodeSize.Leading, icon = r.glyph.vector(), strokeColor = c.accent, glyphColor = c.inkSoft)
-                    },
+                    supporting = NowLive.friendlyLine(r.line).ifBlank { null },
+                    leading = { IconCircle(r.glyph.vector(), c.accent) },
                     trailing = { LiveTrailingView(r.trailing, nowMs) },
                     onClick = { handlers.open(r) }
                 )
@@ -87,9 +115,8 @@ private fun LiveTrailingView(t: LiveTrailing, nowMs: Long) {
     val style = MaterialTheme.typography.bodyMedium.tabular()
     when (t) {
         is LiveTrailing.Steps -> Column(horizontalAlignment = Alignment.End) {
-            // Steps done, as the server writes them in its line ("step 2/4").
-            Text("${t.done}/${t.total}", style = style, color = c.inkSoft)
-            StepLineMini(t.done, t.total, Modifier.padding(top = 2.dp), width = (14 * t.total).coerceIn(40, 72).dp)
+            Text("${t.done} of ${t.total}", style = style, color = c.inkSoft)
+            StepLineMini(t.done, t.total, Modifier.padding(top = 4.dp), width = (14 * t.total).coerceIn(40, 72).dp)
         }
         is LiveTrailing.Since -> Text(NowLive.elapsed(t.sinceMs, nowMs), style = style, color = c.inkSoft)
         is LiveTrailing.At -> Text(NowLive.clock(t.toMs), style = MaterialTheme.typography.titleMedium.tabular(), color = c.ink)
@@ -117,13 +144,30 @@ internal fun placeLabel(e: DayEntry): String = when (e.placeKey) {
     else -> e.place.orEmpty()
 }
 
+/** A day row's supporting line: what it is and, for a place moment, when ("Reminder · when you get home"). */
+internal fun dayLine(e: DayEntry): String {
+    val kind = when (e.kind) {
+        "event" -> "Calendar"
+        "reminder" -> "Reminder"
+        else -> e.kind.replaceFirstChar { it.uppercase() }
+    }
+    val at = when (e.placeKey) {
+        "wake" -> "when you wake up"
+        "home" -> "when you get home"
+        null -> null
+        else -> e.place?.lowercase()
+    }
+    return listOfNotNull(kind, at).joinToString(" · ")
+}
+
 /**
- * "Next": what is left today as a timeline (time | node | title), timed
- * ones first, then the place moments (wake, home) with their glyph. A row
- * with a reminder behind it opens it. [calendarOk] false adds a note.
+ * "Today": what is left today as a timeline group: the time in tabular
+ * figures in the leading column ("All day", "Wake", "Home" for the untimed
+ * and the place moments), the title, what it is. The next one's time is in
+ * the accent. A row with a reminder behind it opens it.
  */
 @Composable
-fun NextSection(
+fun TodaySection(
     slots: List<DaySlotInfo>,
     today: List<io.github.ronganam.dana.data.models.DaySlotItem>,
     now: LocalTime,
@@ -134,59 +178,54 @@ fun NextSection(
     val c = circuitColors
     val upcoming = remember(slots, today, now.hour, now.minute) { NowDay.next(slots, today, now) }
     Column(modifier.fillMaxWidth()) {
-        SectionHeader("Next", meta = "Today")
-        if (upcoming.isEmpty()) Text(
-            "Nothing else today.",
-            style = MaterialTheme.typography.bodyLarge,
-            color = c.inkSoft,
-            modifier = Modifier.padding(vertical = 4.dp)
-        )
-        upcoming.forEachIndexed { i, e ->
-            val place = e.place != null || e.today
-            val icon = when {
-                e.today -> if (e.kind == "event") Icons.Outlined.Event else Icons.Outlined.NotificationsNone
-                e.placeKey == "wake" -> Icons.Outlined.WbSunny
-                e.placeKey == "home" -> Icons.Outlined.Home
-                else -> null
+        NowSection("Today", meta = upcoming.size.takeIf { it > 0 }?.let { if (it == 1) "1 left" else "$it left" }) {
+            if (upcoming.isEmpty()) item(key = "none") { GroupSentence("Nothing else today.") }
+            upcoming.forEachIndexed { i, e ->
+                item(key = "d_$i") {
+                    val time = when {
+                        e.today -> "All day"
+                        e.place != null -> placeLabel(e)
+                        else -> e.time.orEmpty()
+                    }
+                    NowRowLayout(
+                        title = e.title,
+                        supporting = dayLine(e),
+                        leadWidth = 64.dp,
+                        leading = {
+                            Text(
+                                time,
+                                style = (if (e.today || e.place != null) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium).tabular(),
+                                color = if (e.next) c.accent else if (e.today || e.place != null) c.inkSoft else c.ink,
+                                maxLines = 1
+                            )
+                        },
+                        onClick = e.taskId?.let { { onOpen(e) } }
+                    )
+                }
             }
-            TimelineRow(
-                // "Today" once, over the untimed ones at the top.
-                time = when {
-                    e.today -> if (i == 0) "Today" else null
-                    place -> placeLabel(e)
-                    else -> e.time
-                },
-                node = LineNode(NodeShape.Circle, NodeState.Idle, icon = icon),
-                title = e.title,
-                timeIsPlace = place,
-                first = i == 0,
-                last = i == upcoming.lastIndex,
-                timeColumn = 52.dp,
-                onClick = e.taskId?.let { { onOpen(e) } }
-            )
         }
         if (!calendarOk) Text(
             "Your calendar couldn't be read.",
             style = MaterialTheme.typography.bodyMedium,
             color = c.inkSoft,
-            modifier = Modifier.padding(top = 4.dp)
+            modifier = Modifier.padding(start = 4.dp, top = 8.dp)
         )
     }
 }
 
 private val HM = DateTimeFormatter.ofPattern("HH:mm")
 
-/** "Earlier today": the reminders done today, a done node each, the time at the end. */
+/** "Earlier today": the reminders done today, a done check each, the time at the end. */
 @Composable
 fun EarlierSection(done: List<DoneEntry>, onOpen: (DoneEntry) -> Unit, modifier: Modifier = Modifier) {
     val c = circuitColors
-    GroupedSection(modifier, title = "Earlier today") {
+    NowSection("Earlier today", modifier, meta = done.size.toString()) {
         done.forEach { d ->
             item(key = d.taskId) {
-                GroupRow(
+                NowRowLayout(
                     title = d.title,
-                    subtitle = "Done",
-                    leading = { CircuitNode(NodeShape.RoundedSquare, NodeState.Done, size = NodeSize.Leading, icon = Icons.Outlined.Check) },
+                    supporting = "Done",
+                    leading = { IconCircle(Icons.Outlined.Check, io.github.ronganam.dana.ui.theme.hues.sage) },
                     trailing = { Text(d.at.format(HM), style = MaterialTheme.typography.bodyMedium.tabular(), color = c.inkSoft) },
                     onClick = { onOpen(d) }
                 )
@@ -195,85 +234,21 @@ fun EarlierSection(done: List<DoneEntry>, onOpen: (DoneEntry) -> Unit, modifier:
     }
 }
 
-/**
- * Nothing needs you: a card that says so, one line from what the server
- * knows ([line]: its lede, else what Dana keeps quiet), and the day as a
- * line: reminders done today (squares), now, and what is still ahead
- * today (circles), by time. Only real points; no line when there are none.
- */
-@Composable
-fun CalmCard(line: String?, done: List<DoneEntry>, slots: List<DaySlotInfo>, now: LocalTime, modifier: Modifier = Modifier, celebrate: Boolean = false) {
-    val c = circuitColors
-    val surface = MaterialTheme.colorScheme.surfaceContainerLow
-    val nowMin = now.hour * 60 + now.minute
-    val ahead = remember(slots, now.hour, now.minute) {
-        NowDay.upcoming(slots, now).mapNotNull { NowDay.minutesOf(it.time) }
-    }
-    val doneMin = done.map { it.at.hour * 60 + it.at.minute }
-    val nodes = remember(doneMin, ahead, nowMin) { NowDay.dayLine(doneMin, ahead, nowMin) }
-    Column(
-        // A soft violet wash at the card's top (static): the calm state is the hero of Now.
-        modifier.fillMaxWidth().padding(horizontal = NOW_GUTTER).clip(RoundedCornerShape(24.dp)).background(heroBrush(surface))
-            .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 16.dp)
-    ) {
-        CompositionLocalProvider(LocalNodeSurface provides surface) {
-            Row(verticalAlignment = Alignment.Top) {
-                // When calm has just come: the check pops in and a few hue dots fly off it, once.
-                CircuitNode(
-                    NodeShape.RoundedSquare, NodeState.Done, size = NodeSize.Leading, icon = Icons.Outlined.Check,
-                    modifier = Modifier.padding(top = 2.dp).celebrate(celebrate, celebrationHues()).popIn(celebrate)
-                )
-                Spacer(Modifier.width(16.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Nothing needs you", style = MaterialTheme.typography.titleLarge, color = c.ink)
-                    if (line != null) Text(
-                        line,
-                        style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
-                        color = c.inkSoft,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
-                }
-            }
-            if (nodes.isNotEmpty()) BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 20.dp)) {
-                val pad = 18.dp
-                val span = maxWidth - pad * 2
-                val nowIndex = nodes.indexOfFirst { it.kind == DayLineNode.Kind.NOW }
-                NodeLine(
-                    nodes = nodes.map { n ->
-                        when (n.kind) {
-                            DayLineNode.Kind.START -> LineNode(NodeShape.Circle, NodeState.Passed, n.label, description = "From ${n.label ?: ""}".trim())
-                            DayLineNode.Kind.DONE -> LineNode(NodeShape.RoundedSquare, NodeState.Passed, n.label, description = "Done at ${n.label ?: ""}".trim())
-                            DayLineNode.Kind.NOW -> LineNode(NodeShape.Circle, NodeState.Done, n.label, description = "Now")
-                            DayLineNode.Kind.NEXT -> LineNode(NodeShape.Circle, NodeState.Idle, n.label, description = "Later today")
-                        }
-                    },
-                    positions = nodes.map { pad + span * it.fraction },
-                    segments = nodes.indices.drop(1).map { i -> if (i > nowIndex) SegmentStyle.Dashed else SegmentStyle.Auto },
-                    pulseSegment = null,
-                    size = NodeSize.Step,
-                    labelStyle = MaterialTheme.typography.bodySmall.tabular(),
-                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Today: ${done.size} done, ${ahead.count { it >= nowMin }} still ahead" }
-                )
-            }
-        }
-    }
-}
-
-/** The calm card's line: the server's lede, else how many notifications Dana keeps quiet; null when neither. */
+/** The calm line: the server's lede, else how many notifications Dana keeps quiet; null when neither. */
 fun calmLine(lede: String?, noise: Int): String? =
     lede?.trim()?.takeIf { it.isNotEmpty() }
         ?: if (noise > 0) "Dana is keeping $noise notification${if (noise == 1) "" else "s"} quiet." else null
 
-/** "Can wait": the quieter suggestions, one group; each row's primary at its end. */
+/** "Can wait": the quieter suggestions, one group; each row's primary as a text button at its end. */
 @Composable
 fun CanWaitSection(quiet: List<io.github.ronganam.dana.data.models.QuietEntry>, total: Int, act: (io.github.ronganam.dana.data.models.QuietEntry) -> Unit, modifier: Modifier = Modifier) {
     val c = circuitColors
-    GroupedSection(modifier, title = "Can wait", meta = total.toString()) {
+    NowSection("Can wait", modifier, meta = total.toString()) {
         quiet.forEach { q ->
             item(key = q.id) {
-                GroupRow(
+                NowRowLayout(
                     title = q.title,
-                    subtitle = q.source.ifBlank { null },
+                    supporting = q.source.split(" · ").map { NowModel.shortWhen(it.trim()) }.filter { it.isNotEmpty() && !NowModel.looksLikePhone(it) }.joinToString(" · ").ifBlank { null },
                     trailing = q.primary?.let { p -> { TextAction(p.label, c.accent) { act(q) } } }
                 )
             }
@@ -288,12 +263,13 @@ fun CanWaitSection(quiet: List<io.github.ronganam.dana.data.models.QuietEntry>, 
  */
 @Composable
 fun SetupSection(setup: List<NowItem>, open: () -> Unit, modifier: Modifier = Modifier) {
+    val c = circuitColors
     GroupedSection(modifier) {
         item(key = "setup") {
-            GroupRow(
-                title = "Dana needs setup · ${setup.size}",
-                subtitle = setupLine(setup),
-                trailing = { androidx.compose.material3.Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = circuitColors.inkSoft) },
+            NowRowLayout(
+                title = "Dana needs setup",
+                supporting = setupLine(setup),
+                leading = { IconCircle(Icons.Outlined.Settings, c.accent) },
                 onClick = open
             )
         }
@@ -327,25 +303,25 @@ fun HiddenSection(
     var expanded by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     val shown = if (expanded) hidden.items else hidden.items.take(HIDDEN_SHOWN)
     val more = hidden.items.size - shown.size
-    GroupedSection(modifier, title = "Hidden", meta = (hidden.items.size + hidden.fewer.size).toString()) {
+    NowSection("Hidden", modifier, meta = (hidden.items.size + hidden.fewer.size).toString()) {
         shown.forEach { h ->
             item(key = "h_" + h.id) {
-                GroupRow(
+                NowRowLayout(
                     title = h.title,
-                    subtitle = NowModel.hiddenLine(h, now).ifBlank { null },
+                    supporting = NowModel.hiddenLine(h, now).ifBlank { null },
                     titleColor = c.inkSoft,
                     trailing = { TextAction("Bring back", c.accent) { restore(h) } }
                 )
             }
         }
         if (more > 0) item(key = "h_more") {
-            GroupRow(title = "Show $more more", titleColor = c.accent, onClick = { expanded = true })
+            NowRowLayout(title = "Show $more more", titleColor = c.accent, onClick = { expanded = true })
         }
         hidden.fewer.forEach { f ->
             item(key = "f_" + f.kind) {
-                GroupRow(
+                NowRowLayout(
                     title = f.label,
-                    subtitle = NowModel.fewerLine(f, now),
+                    supporting = NowModel.fewerLine(f, now),
                     titleColor = c.inkSoft,
                     trailing = { TextAction("Show all", c.accent) { showAll(f) } }
                 )

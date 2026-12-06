@@ -1,9 +1,17 @@
 package io.github.ronganam.dana.ui.screens.now
 
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -12,17 +20,21 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.ronganam.dana.data.models.NowItem
 import io.github.ronganam.dana.data.models.NowPayload
 import io.github.ronganam.dana.data.models.QuietEntry
-import io.github.ronganam.dana.ui.components.Celebrations
 import io.github.ronganam.dana.ui.components.arrive
-import io.github.ronganam.dana.ui.components.circuit.PlaceHeader
-import io.github.ronganam.dana.ui.components.circuit.SectionHeader
+import io.github.ronganam.dana.ui.components.circuit.HeaderSlot
 import io.github.ronganam.dana.ui.components.circuit.groupItemShape
 import io.github.ronganam.dana.ui.components.riseIn
-import io.github.ronganam.dana.ui.theme.Motion
+import io.github.ronganam.dana.ui.theme.PlaceTitle
 import io.github.ronganam.dana.ui.theme.circuitColors
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -37,11 +49,10 @@ class NowListState(
     val quiet: List<QuietEntry>,
     val quietTotal: Int,
     val drafts: Map<String, ItemDraft>,
-    /** The row the owner opened. */
+    /** The item open in the stage (its row is marked while the stage is beside the list). */
     val openId: String?,
     val loading: Boolean,
     val failed: Boolean,
-    val quietOpen: Boolean,
     val now: LocalDateTime,
     /** When the shown answer came from the server (epoch ms; null = never). */
     val updatedAt: Long?,
@@ -59,54 +70,55 @@ class NowListState(
 /** What the list does besides the cards. */
 class NowListActions(
     val refresh: () -> Unit,
-    val toggleQuiet: () -> Unit,
     val quietAct: (QuietEntry) -> Unit,
     /** A timeline item tapped (it has a reminder behind it). */
     val openDay: (DayEntry) -> Unit,
     val openDone: (DoneEntry) -> Unit,
     /** The Home section's tiles and sheets. */
     val home: HomeHandlers? = null,
+    /** "All controls": the Home controls page. */
+    val allHome: () -> Unit = {},
     /** "Bring back" on a hidden card. */
     val restoreHidden: (io.github.ronganam.dana.data.models.HiddenCard) -> Unit = {},
     /** "Show all" on a kind seen fewer of. */
     val showAllOf: (io.github.ronganam.dana.data.models.FewerKind) -> Unit = {},
     /** "Dana needs setup": where the checks are listed (About you). */
-    val openSetup: () -> Unit = {}
+    val openSetup: () -> Unit = {},
+    /** The ask field tapped: the conversation with the keyboard. */
+    val ask: () -> Unit = {},
+    /** The ask field's mic: start (or stop) listening. */
+    val talk: () -> Unit = {}
 )
 
-/** Two columns (Going on | Next) from this content width up. */
-private val TWO_COLUMNS = 440.dp
+/** Two columns from this pane width up (the inner screen in landscape). */
+private val TWO_COLUMNS = 800.dp
+
+/** The widest a column of Now reads at. */
+private val COLUMN_MAX = 640.dp
 
 /**
- * Now, top to bottom: the greeting with the date (and the server's lede);
- * "Needs you" (a waiting run first, then the queue: the first card open when
- * it is an approval, the rest compact; each opens in place and swipes), or
- * the calm card when nothing needs you; "Going on" (live activities); "Next"
- * (the rest of today as a timeline); "Earlier today" (reminders done);
- * "Can wait"; "Hidden" (what the owner took off Now, each to bring back). Wide content puts Going on and Next side by side. Pull to
- * refresh. Only the first load's rows arrive staggered; later only new rows
- * rise in, and a row acted on fades out while the others close the gap.
+ * Now: the greeting and the day in one line; the ask field (chat and voice
+ * at the centre); then Needs you, Home, Today, Going on and the quieter
+ * sections, each a title and one tonal group. One column folded and on a
+ * narrow pane; from 800dp two (Needs you + Today | Home + Going on), each
+ * capped at a reading width. Pull to refresh. Only the first load's rows
+ * arrive staggered; later only new rows rise in.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NowListPane(state: NowListState, handlers: NowHandlers, live: LiveHandlers, actions: NowListActions, headerAsk: (@Composable () -> Unit)? = null) {
+fun NowListPane(
+    state: NowListState,
+    handlers: NowHandlers,
+    live: LiveHandlers,
+    actions: NowListActions,
+    headerAsk: (@Composable () -> Unit)? = null,
+    /** The stage is beside the list: the open item's row is marked. */
+    markOpen: Boolean = false,
+    listening: Boolean = false
+) {
     val pull = rememberPullToRefreshState()
     var pullRefreshing by remember { mutableStateOf(false) }
     LaunchedEffect(state.loading) { if (!state.loading) pullRefreshing = false }
-    val newCards = remember { NewCards() }
-    val ids = state.items.map { it.id }
-    val fresh = remember(ids) { newCards.fresh(ids) }
-    val loaded = state.payload != null
-    val waiting = state.live.filter { it.waiting }
-    val running = state.live.filter { !it.waiting }
-    val needsCount = waiting.size + state.items.size
-    val calm = loaded && needsCount == 0
-    val slots = state.payload?.daySlots.orEmpty()
-    val calendarOk = state.payload?.calendarOk ?: true
-    val c = circuitColors
-    // Calm that has just come (the last needs-you row went while Now was open), or the day's first calm in this process, gets one small celebration.
-    val sawNeeds = remember { booleanArrayOf(false) }
-    if (needsCount > 0) sawNeeds[0] = true
 
     PullToRefreshBox(
         isRefreshing = pullRefreshing, onRefresh = { pullRefreshing = true; actions.refresh() }, state = pull, modifier = Modifier.fillMaxSize(),
@@ -118,132 +130,202 @@ fun NowListPane(state: NowListState, handlers: NowHandlers, live: LiveHandlers, 
         }
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            // Side by side only unfolded (a wide cover screen keeps one column).
-            val two = maxWidth >= TWO_COLUMNS && io.github.ronganam.dana.ui.shell.LocalShellLayout.current != io.github.ronganam.dana.ui.shell.ShellLayout.STACKED
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
-                // Calm, the lede goes in the calm card instead.
-                item(key = "head") { Header(state, showLede = !calm, headerAsk) }
-                when {
-                    calm -> item(key = "calm") {
-                        // Decided once as the card appears (scrolling it back into view doesn't replay it).
-                        val party = remember {
-                            val cleared = sawNeeds[0]
-                            sawNeeds[0] = false
-                            Celebrations.claim("now-calm-" + state.now.toLocalDate()) || cleared
-                        }
-                        CalmCard(
-                            calmLine(state.payload.lede, state.payload.notifications.noise),
-                            state.done, slots, state.now.toLocalTime(),
-                            Modifier.padding(top = 16.dp),
-                            celebrate = party
-                        )
-                    }
-                    needsCount > 0 -> {
-                        item(key = "needs") {
-                            SectionHeader(
-                                "Needs you", meta = needsCount.toString(), metaColor = c.warm,
-                                modifier = Modifier.padding(horizontal = NOW_GUTTER).padding(top = 16.dp)
-                            )
-                        }
-                        waiting.forEachIndexed { i, r ->
-                            item(key = "w_" + r.id) {
-                                LiveWaitingCard(r, groupItemShape(i, needsCount), live, Modifier.padding(bottom = 2.dp))
-                            }
-                        }
-                        state.items.forEachIndexed { j, item ->
-                            val index = waiting.size + j
-                            item(key = "i_" + item.id) {
-                                NeedsRow(
-                                    item = item,
-                                    draft = state.drafts[item.id],
-                                    expanded = state.openId == item.id,
-                                    // The waiting one first: an approval at the top is open.
-                                    featured = index == 0 && item.kind == "approval",
-                                    shape = groupItemShape(index, needsCount),
-                                    handlers = handlers,
-                                    modifier = Modifier
-                                        .animateItem(fadeInSpec = null, placementSpec = tween(Motion.BASE, easing = Motion.Standard), fadeOutSpec = tween(Motion.COMPLETE - Motion.BASE, easing = Motion.Accelerate))
-                                        .arrive("now", index)
-                                        .riseIn(item.id in fresh)
-                                        .padding(bottom = 2.dp)
-                                )
-                            }
-                        }
-                    }
-                    state.failed -> item(key = "unreachable") {
-                        Text(
-                            "Can't reach Dana. Pull to try again.",
-                            style = MaterialTheme.typography.bodyLarge, color = c.inkSoft,
-                            modifier = Modifier.padding(horizontal = NOW_GUTTER, vertical = 16.dp)
-                        )
-                    }
-                    else -> item(key = "loading") {
-                        Text(
-                            "Looking…", style = MaterialTheme.typography.bodyLarge, color = c.inkSoft,
-                            modifier = Modifier.padding(horizontal = NOW_GUTTER, vertical = 16.dp)
-                        )
-                    }
+            val folded = io.github.ronganam.dana.ui.shell.LocalShellLayout.current == io.github.ronganam.dana.ui.shell.ShellLayout.STACKED &&
+                !io.github.ronganam.dana.ui.shell.LocalRailShown.current
+            val paneWidth = maxWidth
+            val two = paneWidth >= TWO_COLUMNS && !folded
+            val gutter = if (paneWidth >= 600.dp) 24.dp else NOW_GUTTER
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                val capped = Modifier.fillMaxWidth().widthIn(max = if (two) COLUMN_MAX * 2 + 24.dp + gutter * 2 else COLUMN_MAX + gutter * 2).padding(horizontal = gutter)
+                Column(capped) {
+                    Header(state, headerAsk)
+                    AskField(actions.ask, actions.talk, listening, Modifier.padding(top = 16.dp))
                 }
-                if (loaded) {
-                    // Home: the pinned Home Assistant tiles, right under what needs you.
-                    val home = state.home
-                    if (home != null && actions.home != null) item(key = "home") {
-                        HomeSection(
-                            home, HomeModel.columns(maxWidth.value - NOW_GUTTER.value * 2), actions.home,
-                            Modifier.padding(horizontal = NOW_GUTTER).padding(top = 16.dp)
-                        )
+                if (two) Row(capped.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        NeedsSection(state, handlers, live, markOpen)
+                        TodayBlock(state, actions)
+                        QuietBlocks(state, actions)
                     }
-                    val today = state.payload.dayToday
-                    if (two) item(key = "cols") {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = NOW_GUTTER).padding(top = 24.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            if (running.isNotEmpty()) GoingOnSection(running, live, Modifier.weight(1f))
-                            NextSection(slots, today, state.now.toLocalTime(), calendarOk, actions.openDay, Modifier.weight(1f))
-                        }
-                    } else {
-                        if (running.isNotEmpty()) item(key = "going") {
-                            GoingOnSection(running, live, Modifier.padding(horizontal = NOW_GUTTER).padding(top = 24.dp))
-                        }
-                        item(key = "next") {
-                            NextSection(slots, today, state.now.toLocalTime(), calendarOk, actions.openDay, Modifier.padding(horizontal = NOW_GUTTER).padding(top = 24.dp))
-                        }
+                    Column(Modifier.weight(1f)) {
+                        HomeBlock(state, actions, columnsWidth = (minOf(paneWidth, COLUMN_MAX * 2 + 24.dp + gutter * 2) - gutter * 2 - 24.dp) / 2)
+                        GoingOnBlock(state, live)
+                        EarlierBlock(state, actions)
                     }
-                    if (state.done.isNotEmpty()) item(key = "earlier") {
-                        EarlierSection(state.done, actions.openDone, Modifier.padding(horizontal = NOW_GUTTER).padding(top = 24.dp))
-                    }
-                    if (state.quiet.isNotEmpty()) item(key = "quiet") {
-                        CanWaitSection(state.quiet, state.quietTotal, actions.quietAct, Modifier.padding(horizontal = NOW_GUTTER).padding(top = 24.dp))
-                    }
-                    val hidden = state.hidden
-                    if (hidden != null && !hidden.isEmpty) item(key = "hidden") {
-                        HiddenSection(hidden, state.now, actions.restoreHidden, actions.showAllOf, Modifier.padding(horizontal = NOW_GUTTER).padding(top = 24.dp))
-                    }
-                    // Dana's own setup: always last, one row.
-                    if (state.setup.isNotEmpty()) item(key = "setup") {
-                        SetupSection(state.setup, actions.openSetup, Modifier.padding(horizontal = NOW_GUTTER).padding(top = 24.dp))
-                    }
+                } else Column(capped.padding(top = 8.dp)) {
+                    NeedsSection(state, handlers, live, markOpen)
+                    HomeBlock(state, actions, columnsWidth = minOf(paneWidth, COLUMN_MAX + gutter * 2) - gutter * 2)
+                    TodayBlock(state, actions)
+                    GoingOnBlock(state, live)
+                    EarlierBlock(state, actions)
+                    QuietBlocks(state, actions)
                 }
             }
         }
     }
 }
 
+private val SECTION_GAP = 24.dp
+
+/** "Needs you": a waiting run first, then the queue; one sentence when nothing does (or while loading / unreachable). */
+@Composable
+private fun NeedsSection(state: NowListState, handlers: NowHandlers, live: LiveHandlers, markOpen: Boolean) {
+    val c = circuitColors
+    val newCards = remember { NewCards() }
+    val ids = state.items.map { it.id }
+    val fresh = remember(ids) { newCards.fresh(ids) }
+    val waiting = state.live.filter { it.waiting }
+    val count = waiting.size + state.items.size
+    Column(Modifier.fillMaxWidth().padding(top = 16.dp)) {
+        NowSectionHeader("Needs you", meta = count.takeIf { it > 0 }?.toString(), metaColor = c.warm)
+        Spacer(Modifier.height(4.dp))
+        Column(Modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (count == 0) {
+                val sentence = when {
+                    state.payload != null -> "Nothing needs you."
+                    state.failed -> "Can't reach Dana. Pull to try again."
+                    else -> "Looking…"
+                }
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow)) {
+                    GroupSentence(sentence)
+                }
+            }
+            waiting.forEachIndexed { i, r ->
+                key("w_" + r.id) {
+                    LiveWaitingRow(r, markOpen && state.openId == "live:" + r.id, groupItemShape(i, count), live)
+                }
+            }
+            state.items.forEachIndexed { j, item ->
+                val index = waiting.size + j
+                key("i_" + item.id) {
+                    NeedsRow(
+                        item = item,
+                        draft = state.drafts[item.id],
+                        selected = markOpen && state.openId == item.id,
+                        shape = groupItemShape(index, count),
+                        handlers = handlers,
+                        modifier = Modifier.arrive("now", index).riseIn(item.id in fresh)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeBlock(state: NowListState, actions: NowListActions, columnsWidth: androidx.compose.ui.unit.Dp) {
+    val home = state.home ?: return
+    val h = actions.home ?: return
+    if (state.payload == null) return
+    HomeSection(
+        home, HomeModel.columns(columnsWidth.value), h,
+        Modifier.padding(top = SECTION_GAP),
+        maxRows = 2, onAll = actions.allHome
+    )
+}
+
+@Composable
+private fun TodayBlock(state: NowListState, actions: NowListActions) {
+    val p = state.payload ?: return
+    TodaySection(p.daySlots, p.dayToday, state.now.toLocalTime(), p.calendarOk, actions.openDay, Modifier.padding(top = SECTION_GAP))
+}
+
+@Composable
+private fun GoingOnBlock(state: NowListState, live: LiveHandlers) {
+    val running = state.live.filter { !it.waiting }
+    if (running.isEmpty()) return
+    GoingOnSection(running, live, Modifier.padding(top = SECTION_GAP))
+}
+
+@Composable
+private fun EarlierBlock(state: NowListState, actions: NowListActions) {
+    if (state.done.isEmpty()) return
+    EarlierSection(state.done, actions.openDone, Modifier.padding(top = SECTION_GAP))
+}
+
+/** Can wait, Hidden, and Dana's own setup (always last). */
+@Composable
+private fun QuietBlocks(state: NowListState, actions: NowListActions) {
+    if (state.payload == null) return
+    if (state.quiet.isNotEmpty()) CanWaitSection(state.quiet, state.quietTotal, actions.quietAct, Modifier.padding(top = SECTION_GAP))
+    val hidden = state.hidden
+    if (hidden != null && !hidden.isEmpty) HiddenSection(hidden, state.now, actions.restoreHidden, actions.showAllOf, Modifier.padding(top = SECTION_GAP))
+    if (state.setup.isNotEmpty()) SetupSection(state.setup, actions.openSetup, Modifier.padding(top = SECTION_GAP))
+}
+
 private val DATE = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH)
 
-/** The greeting in the header row (beside Ask Dana), the date and the server's lede under it, and how old the data is when the last refresh failed. */
+/**
+ * The greeting (the place title, 34sp) and one line under it: the date and
+ * the server's lede (the weather and the day in words), one line; how old
+ * the data is when the last refresh failed. Folded, Ask Dana and the
+ * conversation button sit at its end.
+ */
 @Composable
-private fun Header(state: NowListState, showLede: Boolean, trailing: (@Composable () -> Unit)?) {
-    val lede = state.payload?.lede?.trim()?.trimEnd('.')?.takeIf { it.isNotEmpty() && showLede }
+private fun Header(state: NowListState, trailing: (@Composable () -> Unit)?) {
+    val c = circuitColors
+    val lede = state.payload?.lede?.trim()?.trimEnd('.')?.takeIf { it.isNotEmpty() }
     val date = state.now.format(DATE)
-    PlaceHeader(
-        NowModel.greeting(state.now.hour),
-        supporting = if (lede != null) "$date · $lede" else date,
-        trailing = trailing
-    )
     val at = state.updatedAt
-    if (state.payload != null && state.failed && at != null) Text(
-        NowModel.updatedAgo(at, System.currentTimeMillis()),
-        style = MaterialTheme.typography.bodyMedium,
-        color = circuitColors.mute,
-        modifier = Modifier.padding(horizontal = NOW_GUTTER).padding(top = 4.dp)
-    )
+    val stale = if (state.payload != null && state.failed && at != null) NowModel.updatedAgo(at, System.currentTimeMillis()) else null
+    Column(Modifier.fillMaxWidth().padding(top = HeaderSlot.top + 8.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = HeaderSlot.row), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                NowModel.greeting(state.now.hour),
+                style = PlaceTitle,
+                color = c.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).semantics { heading() }
+            )
+            if (trailing != null) Row(Modifier.padding(start = HeaderSlot.gap), verticalAlignment = Alignment.CenterVertically) { trailing() }
+        }
+        Text(
+            listOfNotNull(date, lede, stale).joinToString(" · "),
+            style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
+            color = c.inkSoft,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 2.dp)
+        )
+    }
+}
+
+/**
+ * "Ask Dana anything": a 56dp tonal field with the mic at its end. The field
+ * opens the conversation with the keyboard; the mic starts listening (and
+ * stops it while listening).
+ */
+@Composable
+private fun AskField(onAsk: () -> Unit, onTalk: () -> Unit, listening: Boolean, modifier: Modifier = Modifier) {
+    val c = circuitColors
+    Row(
+        modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .clip(RoundedCornerShape(28.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clickable(role = Role.Button, onClickLabel = "Ask Dana", onClick = onAsk)
+            .padding(start = 20.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            if (listening) "Listening…" else "Ask Dana anything",
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (listening) c.accent else c.mute,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        IconButton(onClick = onTalk, modifier = Modifier.size(48.dp)) {
+            Icon(
+                Icons.Outlined.Mic,
+                contentDescription = if (listening) "Stop listening" else "Talk to Dana",
+                tint = c.accent
+            )
+        }
+    }
 }

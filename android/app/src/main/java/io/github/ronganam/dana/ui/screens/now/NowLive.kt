@@ -94,6 +94,33 @@ object NowLive {
         return LiveTrailing.None
     }
 
+    /**
+     * A live row's line in words: what the server says it does, unless that
+     * is a raw command or a path ("Running cd /tmp/… && npm test") — then
+     * the step name when the line has one before a colon ("Tests: npm test"
+     * → "Tests"), else "Working". Never a path on screen.
+     */
+    fun friendlyLine(line: String): String {
+        val t = line.trim()
+        if (t.isEmpty()) return ""
+        if (!looksRaw(t)) return t
+        val step = t.substringBefore(':', "").trim()
+        return if (step.isNotEmpty() && step.length <= 40 && !looksRaw(step)) step else "Working"
+    }
+
+    private val SHELL_WORDS = setOf(
+        "cd", "ls", "cat", "grep", "rg", "find", "git", "npm", "npx", "pnpm", "yarn", "node", "python", "python3", "pip", "bash", "sh",
+        "make", "gradle", "./gradlew", "adb", "kubectl", "docker", "curl", "sed", "awk", "echo", "rm", "mv", "cp", "mkdir", "sudo", "uv", "cargo", "go"
+    )
+
+    /** A command line or a file path, not words for people. */
+    fun looksRaw(s: String): Boolean {
+        val body = s.removePrefix("Running ").removePrefix("Run ").trim()
+        val first = body.substringBefore(' ').lowercase()
+        return first in SHELL_WORDS || body.startsWith("/") || body.startsWith("./") || body.startsWith("~/") ||
+            Regex("""(^|\s)(/|~/)[\w.\-]+/""").containsMatchIn(body) || "&&" in body || " | " in body || Regex("""\s--?\w""").containsMatchIn(body)
+    }
+
     /** "now", "14 min", "2 h 5 min". */
     fun elapsed(sinceMs: Long, nowMs: Long): String {
         val min = ((nowMs - sinceMs).coerceAtLeast(0) / 60_000).toInt()

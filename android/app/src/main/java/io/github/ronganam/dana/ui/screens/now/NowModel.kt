@@ -188,6 +188,46 @@ object NowModel {
     fun metaLine(item: NowItem, open: Boolean): String =
         if (item.kind == "approval" && !open) metaLine(item.source, "") else metaLine(item.source, item.why)
 
+    /**
+     * A Needs-you row's one supporting line: who / where · when, short and
+     * without repeats. From the server's `source` ("WhatsApp · +972 50… · 29
+     * min ago"): "ago" goes, a phone number goes (the detail has it), a part
+     * the title already says goes, a part said twice shows once. Nothing
+     * left (a source that is only a kind word) → the why, when it is short.
+     */
+    fun shortMeta(item: NowItem): String {
+        val title = item.title.lowercase()
+        val parts = item.source.split(" · ").map { shortWhen(it.trim()) }
+            .filter { it.isNotEmpty() && !looksLikePhone(it) && !(it.length > 3 && title.contains(it.lowercase())) }
+            .distinctBy { it.lowercase() }
+        val kept = if (parts.size == 1 && parts[0].lowercase() in NON_APP_SOURCES && item.why.isNotBlank()) emptyList() else parts
+        if (kept.isNotEmpty()) return kept.joinToString(" · ")
+        return item.why.trim().takeIf { it.length <= 48 && !looksLikePhone(it) }.orEmpty()
+    }
+
+    /** "29 min ago" → "29 min", "2 h ago" → "2 h"; anything else as it is. */
+    fun shortWhen(s: String): String = s.removeSuffix(" ago").trim()
+
+    /** A phone number or a masked one ("+972 50-123 4567", "+97250…", "050 123 4567"): digits, spaces, dashes, a plus, an ellipsis. */
+    fun looksLikePhone(s: String): Boolean {
+        val t = s.trim()
+        val digits = t.count { it.isDigit() }
+        return digits >= 5 && t.all { it.isDigit() || it in " +-()…." }
+    }
+
+    /**
+     * The word on a Needs-you row's one tonal button: the primary's own label
+     * when it is short ("Reply", "Done", "Apply"), else its first word
+     * ("Remind me in the car" → "Remind"); an approval says "Review" (its
+     * exact words are on its page, never sent from a list row).
+     */
+    fun rowVerb(item: NowItem, action: NowAction, draft: ItemDraft?): String {
+        if (item.kind == "approval") return "Review"
+        val label = primaryLabel(item, action, draft).trim()
+        if (label.length <= 12 || ' ' !in label) return label
+        return label.substringBefore(' ')
+    }
+
     /** Only an approval's primary is filled (ember); every other is a quiet pill. */
     fun solidPrimary(item: NowItem): Boolean = item.kind == "approval"
 

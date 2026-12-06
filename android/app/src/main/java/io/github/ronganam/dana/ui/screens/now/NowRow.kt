@@ -1,12 +1,10 @@
 package io.github.ronganam.dana.ui.screens.now
 
-import io.github.ronganam.dana.ui.components.ContentTitle
-import io.github.ronganam.dana.ui.components.contentEdge
-import io.github.ronganam.dana.ui.components.isolateRtlRuns
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -24,6 +22,7 @@ import androidx.compose.material.icons.outlined.Laptop
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Train
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -32,13 +31,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -51,28 +49,33 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.github.ronganam.dana.data.models.NowAction
 import io.github.ronganam.dana.data.models.NowItem
-import io.github.ronganam.dana.data.notifications.AppIcons
 import io.github.ronganam.dana.data.notifications.PhoneNotificationActions
-import io.github.ronganam.dana.ui.components.MenuEntry
-import io.github.ronganam.dana.ui.components.OverflowMenu
+import io.github.ronganam.dana.ui.components.ContentTitle
 import io.github.ronganam.dana.ui.components.circuit.CircuitNode
 import io.github.ronganam.dana.ui.components.circuit.LocalNodeSurface
 import io.github.ronganam.dana.ui.components.circuit.NodeShape
 import io.github.ronganam.dana.ui.components.circuit.NodeSize
 import io.github.ronganam.dana.ui.components.circuit.NodeState
-import io.github.ronganam.dana.ui.screens.common.isolatedParts
+import io.github.ronganam.dana.ui.components.isolateRtlRuns
 import io.github.ronganam.dana.ui.shell.DaySlot
 import io.github.ronganam.dana.ui.theme.Motion
 import io.github.ronganam.dana.ui.theme.circuitColors
-import kotlinx.coroutines.Dispatchers
+import io.github.ronganam.dana.ui.theme.hues
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
+
+/*
+ * Now's rows: the shared row (leading 40dp · title + one line · one trailing
+ * thing, 72dp), a Needs-you row (its app icon or a warm icon circle, what it
+ * is, who · when, ONE tonal verb; swipes dismiss / snooze), a waiting run,
+ * and the buttons and the reply box the item's page uses.
+ */
 
 internal val NOW_GUTTER = 16.dp
 
@@ -80,8 +83,8 @@ internal val NOW_GUTTER = 16.dp
 class NowHandlers(
     /** Run an action (server or client) on a card. */
     val perform: (item: NowItem, action: NowAction, isPrimary: Boolean) -> Unit,
-    /** Row tapped: open / close it in place. */
-    val toggle: (NowItem) -> Unit,
+    /** Row tapped: open the item's page (the stage beside the list, or drilled into). */
+    val open: (NowItem) -> Unit,
     /** "Ask Dana about this". */
     val ask: (NowItem) -> Unit,
     /** Send a reply to a notification item through the shade. */
@@ -99,28 +102,111 @@ class LiveHandlers(
     /** A `server` button (Approve / Deny). */
     val act: (NowLiveRow, String) -> Unit,
     /** The row tapped: where its `open` leads. */
-    val open: (NowLiveRow) -> Unit
+    val open: (NowLiveRow) -> Unit,
+    /** A waiting run tapped: its page (what it wants, its buttons). Null: [open]. */
+    val review: ((NowLiveRow) -> Unit)? = null
 )
 
-/** Whether a kind is something that waits on the owner (its node wears the warm ring). */
+/** Whether a kind is something that waits on the owner (warm lead). */
 internal fun needsRing(item: NowItem): Boolean = item.kind in setOf("approval", "notification", "reminder")
 
+/** The leading slot of every Now row. */
+internal val LEAD = 40.dp
+
 /**
- * A row of "Needs you", one of a tonal group (its [shape] joins it to the
- * rows around it). Folded or [featured]: a card on the warm surface with
- * the evidence and a button row (the primary filled, two more as text, the
- * rest and "Ask Dana about this" under ⋯). Otherwise a compact row: the
- * node, the title and one line, its primary as a text action at the end; a
- * tap opens it into the card. Swipes: towards the start = dismiss, towards
- * the end = the card's own snooze (each only when the card offers it; both
- * answer with Undo). Swipe, open and the actions are accessibility actions too.
+ * The shared row: [leading] in a 40dp slot, the title (16/500, one line) and
+ * one supporting line (14, ink soft) on one left edge, [trailing] at the end.
+ * 72dp at least, 16dp padding. [selected]: the accent tint with a 3dp bar at
+ * the start (the item open in the stage beside the list).
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun NowRowLayout(
+    title: String,
+    modifier: Modifier = Modifier,
+    supporting: String? = null,
+    leading: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    titleColor: Color = Color.Unspecified,
+    supportingColor: Color = Color.Unspecified,
+    selected: Boolean = false,
+    leadWidth: Dp = LEAD,
+    onClickLabel: String? = null,
+    onLongClick: (() -> Unit)? = null,
+    onClick: (() -> Unit)? = null
+) {
+    val c = circuitColors
+    val accent = c.accent
+    Row(
+        modifier
+            .fillMaxWidth()
+            .then(if (selected) Modifier.background(hues.tint(accent)).drawBehind {
+                drawLine(accent, Offset(1.5.dp.toPx(), 0f), Offset(1.5.dp.toPx(), size.height), 3.dp.toPx())
+            } else Modifier)
+            .then(
+                if (onClick != null) Modifier.combinedClickable(onClickLabel = onClickLabel, onLongClick = onLongClick, onClick = onClick)
+                else Modifier
+            )
+            .heightIn(min = 72.dp)
+            .padding(start = 16.dp, end = if (trailing != null) 12.dp else 16.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (leading != null) {
+            Box(Modifier.width(leadWidth).heightIn(min = LEAD), contentAlignment = if (leadWidth == LEAD) Alignment.Center else Alignment.CenterStart) { leading() }
+            Spacer(Modifier.width(16.dp))
+        }
+        ContentTitle(
+            title,
+            Modifier.weight(1f),
+            supporting = supporting?.takeIf { it.isNotBlank() },
+            titleStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
+            supportingStyle = MaterialTheme.typography.bodyMedium,
+            titleColor = if (titleColor == Color.Unspecified) c.ink else titleColor,
+            supportingColor = if (supportingColor == Color.Unspecified) c.inkSoft else supportingColor,
+            titleModifier = Modifier.semantics { heading() }
+        )
+        if (trailing != null) {
+            Spacer(Modifier.width(12.dp))
+            trailing()
+        }
+    }
+}
+
+/** A tonal icon circle (40dp): the icon in [tint] on its own 14% wash. */
+@Composable
+internal fun IconCircle(icon: ImageVector, tint: Color, modifier: Modifier = Modifier, size: Dp = LEAD, filled: Boolean = false, onFilled: Color = Color.Unspecified) {
+    Box(
+        modifier.size(size).clip(CircleShape).background(if (filled) tint else hues.tint(tint)),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, contentDescription = null, tint = if (filled) onFilled else tint, modifier = Modifier.size(size * 0.55f))
+    }
+}
+
+/** A Needs-you row's lead: the app's own icon (a circle), else the kind's glyph in a warm circle (something waits on you) or a violet one. */
+@Composable
+internal fun ItemLead(item: NowItem) {
+    val c = circuitColors
+    val visual = remember(item) { NowModel.visual(item) }
+    when (visual) {
+        is NowVisual.App -> NowTile(visual, size = LEAD, modifier = Modifier.clip(CircleShape))
+        is NowVisual.Glyph -> IconCircle(visual.glyph.vector(), if (needsRing(item) || item.kind == "loops") c.warm else c.accent)
+    }
+}
+
+/**
+ * One row of "Needs you", in a group ([shape] joins it to the rows around
+ * it): the lead, what it is (one line), who · when (one short line), and ONE
+ * tonal button with the verb. A tap opens the item's page. Swipes: towards
+ * the start = dismiss, towards the end = the card's own snooze (each only
+ * when the card offers it; both answer with Undo). Swipe, open and the
+ * actions are accessibility actions too.
  */
 @Composable
 fun NeedsRow(
     item: NowItem,
     draft: ItemDraft?,
-    expanded: Boolean,
-    featured: Boolean,
+    selected: Boolean,
     shape: Shape,
     handlers: NowHandlers,
     modifier: Modifier = Modifier
@@ -133,8 +219,7 @@ fun NeedsRow(
     val threshold = with(density) { 96.dp.toPx() }
     val offset = remember(item.id) { Animatable(0f) }
     val scope = rememberCoroutineScope()
-    val open = expanded || featured
-    val surface = if (featured && needsRing(item)) c.warmSurface else MaterialTheme.colorScheme.surfaceContainerLow
+    val surface = MaterialTheme.colorScheme.surfaceContainerLow
 
     fun swipeOut(action: NowAction, direction: Float, width: Float) {
         scope.launch {
@@ -145,23 +230,15 @@ fun NeedsRow(
         }
     }
 
-    BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = NOW_GUTTER).clipToBounds()) {
+    BoxWithConstraints(modifier.fillMaxWidth().clip(shape).clipToBounds()) {
         val width = constraints.maxWidth.toFloat()
         // What a swipe will do, revealed beside the row as it moves.
-        if (offset.value != 0f) Row(Modifier.matchParentSize().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (offset.value > 0f && snooze != null) Text(
-                "Snooze · " + snooze.label,
-                style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Content),
-                color = c.accent
-            )
+        if (offset.value != 0f) Row(Modifier.matchParentSize().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (offset.value > 0f && snooze != null) Text("Snooze · " + snooze.label, style = MaterialTheme.typography.labelLarge, color = c.accent)
             Spacer(Modifier.weight(1f))
-            if (offset.value < 0f && dismiss != null) Text(
-                dismiss.label,
-                style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Content),
-                color = c.inkSoft
-            )
+            if (offset.value < 0f && dismiss != null) Text(dismiss.label, style = MaterialTheme.typography.labelLarge, color = c.inkSoft)
         }
-        Column(
+        Box(
             Modifier
                 .fillMaxWidth()
                 .offset { IntOffset(offset.value.roundToInt(), 0) }
@@ -189,98 +266,59 @@ fun NeedsRow(
                 .semantics {
                     isTraversalGroup = true
                     customActions = buildList {
-                        if (!featured) add(CustomAccessibilityAction(if (expanded) "Less" else "More") { handlers.toggle(item); true })
                         if (snooze != null) add(CustomAccessibilityAction("Snooze · ${snooze.label}") { handlers.perform(item, snooze, false); true })
                         if (dismiss != null) add(CustomAccessibilityAction(dismiss.label) { handlers.perform(item, dismiss, dismiss === item.primary); true })
                     }
                 }
         ) {
             CompositionLocalProvider(LocalNodeSurface provides surface) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .then(if (featured) Modifier else Modifier.clickable(onClickLabel = if (expanded) "Less" else "More") { handlers.toggle(item) })
-                        .heightIn(min = 56.dp)
-                        .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    ItemNode(item)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
-                        // Title and meta share the title's edge (a Hebrew title puts both on the right).
-                        val edge = contentEdge(item.title)
-                        Text(
-                            if (item.kind == "approval") isolateRtlRuns(item.title) else item.title,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = if (open) FontWeight.SemiBold else FontWeight.Medium, textDirection = TextDirection.Content,
-                                textAlign = edge
-                            ),
-                            color = c.ink,
-                            maxLines = if (open) 3 else 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth().semantics { heading() }
-                        )
-                        val meta = remember(item, open) { NowModel.metaLine(item, open) }
-                        if (meta.isNotEmpty()) Text(
-                            isolatedParts(meta),
-                            style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content, textAlign = edge),
-                            color = c.inkSoft,
-                            maxLines = if (open) 3 else 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                NowRowLayout(
+                    title = if (item.kind == "approval") isolateRtlRuns(item.title) else item.title,
+                    supporting = remember(item) { NowModel.shortMeta(item) },
+                    leading = { ItemLead(item) },
+                    selected = selected,
+                    onClickLabel = "Open",
+                    onClick = { handlers.open(item) },
+                    trailing = actions.primary?.let { p ->
+                        {
+                            val verb = NowModel.rowVerb(item, p, draft)
+                            TonalAction(verb) {
+                                // An approval's row never sends: its page shows the exact words first.
+                                if (item.kind == "approval") handlers.open(item) else handlers.perform(item, p, true)
+                            }
+                        }
                     }
-                    if (!open) actions.primary?.let { p ->
-                        Spacer(Modifier.width(4.dp))
-                        TextAction(NowModel.primaryLabel(item, p, draft), c.accent) { handlers.perform(item, p, true) }
-                    } ?: Spacer(Modifier.width(12.dp))
-                }
-                if (open) OpenCard(item, draft, actions, handlers, warm = surface == c.warmSurface)
+                )
             }
-        }
-    }
-}
-
-/** The open part of a card, under its title row, indented to the text: evidence, decisions, reply, the button row. */
-@Composable
-private fun OpenCard(item: NowItem, draft: ItemDraft?, actions: RowActions, handlers: NowHandlers, warm: Boolean) {
-    val c = circuitColors
-    Column(Modifier.fillMaxWidth().padding(start = 16.dp + 32.dp + 12.dp, end = 16.dp, bottom = 8.dp)) {
-        // Evidence that only repeats the row's title (a one-message chat bubble) is left out.
-        NowModel.evidence(item).forEach { EvidenceBlock(it) }
-        item.blocks.filter { it.isDecide() }.forEach { b ->
-            DecideBlock(b, draft, { k, i -> handlers.choice(item, k, i) }, { k, i -> handlers.check(item, k, i) })
-        }
-        // The chosen option's confirmation, so the primary says what will happen.
-        NowModel.choiceBlocks(item).firstNotNullOfOrNull { b -> b.options.getOrNull(NowModel.chosenIndex(b, draft))?.message }?.let {
-            Text(it, style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = Modifier.padding(top = 8.dp))
-        }
-        ReplyBox(item, handlers)
-        val textColor = if (warm) c.warm else c.accent
-        val shown = actions.overflow.take(2)
-        val rest = actions.overflow.drop(2)
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp).offset(x = (-4).dp), verticalAlignment = Alignment.CenterVertically) {
-            actions.primary?.let { p ->
-                FilledAction(NowModel.primaryLabel(item, p, draft)) { handlers.perform(item, p, true) }
-            }
-            shown.forEach { a -> TextAction(a.label, textColor) { handlers.perform(item, a, false) } }
-            Spacer(Modifier.weight(1f))
-            OverflowMenu(
-                rest.map { a -> MenuEntry(a.label) { handlers.perform(item, a, false) } } +
-                    listOfNotNull(
-                        MenuEntry("Fewer like this") { handlers.fewer(item) }.takeIf { NowModel.canFewer(item) },
-                        MenuEntry("Ask Dana about this") { handlers.ask(item) }
-                    ),
-                divideBefore = rest.size
-            )
         }
     }
 }
 
 /**
- * A waiting run (a live activity that needs your OK): the card on the warm
- * surface with the waiting node breathing, what it wants to do, and its
- * buttons (the first filled, the second as text); Open leads to its conversation.
+ * A run waiting for your OK, as a Needs-you row: the warm lead, what it is,
+ * what it wants in words, and "Review" (its page has the buttons).
+ */
+@Composable
+fun LiveWaitingRow(row: NowLiveRow, selected: Boolean, shape: Shape, handlers: LiveHandlers, modifier: Modifier = Modifier) {
+    val c = circuitColors
+    val review = handlers.review ?: handlers.open
+    Box(modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surfaceContainerLow)) {
+        NowRowLayout(
+            title = row.title,
+            supporting = NowLive.friendlyLine(row.line),
+            leading = { IconCircle(row.glyph.vector(), c.warm) },
+            selected = selected,
+            onClickLabel = "Open",
+            onClick = { review(row) },
+            trailing = { TonalAction("Review") { review(row) } }
+        )
+    }
+}
+
+/**
+ * A waiting run as a card on the warm surface (the tabletop frame): what it
+ * wants to do and its buttons (the first filled, the second as text); Open
+ * leads to its conversation.
  */
 @Composable
 fun LiveWaitingCard(row: NowLiveRow, shape: Shape, handlers: LiveHandlers, modifier: Modifier = Modifier) {
@@ -297,7 +335,7 @@ fun LiveWaitingCard(row: NowLiveRow, shape: Shape, handlers: LiveHandlers, modif
                 ContentTitle(
                     row.title,
                     Modifier.weight(1f),
-                    supporting = row.line.takeIf { it.isNotBlank() },
+                    supporting = NowLive.friendlyLine(row.line).takeIf { it.isNotBlank() },
                     titleStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                     titleColor = c.ink,
                     supportingColor = c.inkSoft,
@@ -320,41 +358,7 @@ fun LiveWaitingCard(row: NowLiveRow, shape: Shape, handlers: LiveHandlers, modif
     }
 }
 
-/** A row's leading node: a ring (warm for something waiting on you) with the kind's glyph, or the app's icon in it. */
-@Composable
-internal fun ItemNode(item: NowItem) {
-    val c = circuitColors
-    val lead = remember(item) { NowModel.rowLead(item) }
-    val visual = remember(item) { NowModel.visual(item) }
-    val ring = if (needsRing(item)) c.warm else Color.Unspecified
-    Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
-        if (lead is RowLead.App) {
-            CircuitNode(NodeShape.Circle, NodeState.Idle, size = NodeSize.Leading, strokeColor = ring)
-            RowAppIcon(lead)
-        } else {
-            val glyph = (visual as? NowVisual.Glyph)?.glyph ?: NowGlyph.NOTIFICATION
-            CircuitNode(NodeShape.Circle, NodeState.Idle, size = NodeSize.Leading, icon = glyph.vector(), strokeColor = ring, glyphColor = c.inkSoft)
-        }
-    }
-}
-
-/** A row's lead is this big when it is an app icon. */
-internal val ROW_ICON = 18.dp
-
-/** A notification item's app icon (saved by [AppIcons]) inside its ring; until there is one, the app's letter. Decorative. */
-@Composable
-private fun RowAppIcon(lead: RowLead.App) {
-    val ctx = LocalContext.current.applicationContext
-    val icon by produceState<ImageBitmap?>(AppIcons.cached(lead.pkg)?.asImageBitmap(), lead.pkg) {
-        if (value == null) value = withContext(Dispatchers.IO) { AppIcons.load(ctx, lead.pkg) }?.asImageBitmap()
-    }
-    val bmp = icon
-    // Until the app's icon is saved, the notification glyph (a letter in a circle reads as a person).
-    if (bmp != null) Image(bmp, contentDescription = null, modifier = Modifier.size(ROW_ICON).clip(CircleShape))
-    else androidx.compose.material3.Icon(NowGlyph.NOTIFICATION.vector(), contentDescription = null, tint = circuitColors.inkSoft, modifier = Modifier.size(ROW_ICON))
-}
-
-/** The filled button of a card (44dp, the accent fill). */
+/** The filled button of a region (48dp, the accent fill). */
 @Composable
 internal fun FilledAction(text: String, onClick: () -> Unit) {
     val c = circuitColors
@@ -364,14 +368,45 @@ internal fun FilledAction(text: String, onClick: () -> Unit) {
             .clip(RoundedCornerShape(24.dp))
             .background(io.github.ronganam.dana.ui.components.accentFill())
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .padding(horizontal = 24.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(text, style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Content), color = c.onAccentFilled, maxLines = 1)
     }
 }
 
-/** A text button (44dp touch), a row's trailing action or a card's other actions. */
+/** A tonal button (the accent container): a row's one trailing verb. 40dp tall inside a 48dp touch target. */
+@Composable
+internal fun TonalAction(text: String, onClick: () -> Unit) {
+    val c = circuitColors
+    Box(
+        Modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            Modifier
+                .heightIn(min = 40.dp)
+                .widthIn(max = 148.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(c.accentTonal.copy(alpha = if (hues.dark) 0.85f else 1f))
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text,
+                style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Content),
+                color = c.onAccentTonal,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+/** A text button (48dp touch): a page's other actions, a section's "Edit". */
 @Composable
 internal fun TextAction(text: String, color: Color, onClick: () -> Unit) {
     Box(
@@ -408,7 +443,7 @@ fun ReplyBox(item: NowItem, handlers: NowHandlers) {
     val quick = remember(key, item) { if (button == null) emptyList() else PhoneNotificationActions.quickReplies(key) }
     var text by rememberSaveable(item.id) { mutableStateOf("") }
     if (n != null && button != null) {
-        Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Column(Modifier.fillMaxWidth().padding(top = 16.dp)) {
             if (quick.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 quick.forEach { q -> TextAction(q, c.accent) { text = q } }
             }
@@ -424,19 +459,22 @@ fun ReplyBox(item: NowItem, handlers: NowHandlers) {
                     modifier = Modifier.weight(1f),
                     decorationBox = { inner ->
                         Box(
-                            Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(16.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(horizontal = 14.dp, vertical = 10.dp),
+                            Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(28.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 20.dp, vertical = 14.dp),
                             contentAlignment = Alignment.CenterStart
                         ) {
                             if (text.isEmpty()) Text("Write a reply", style = MaterialTheme.typography.bodyLarge, color = c.mute)
                             // The field fills its box, so typed Hebrew starts at the right.
-                            androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { inner() }
+                            Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { inner() }
                         }
                     }
                 )
-                if (text.isNotBlank()) TextAction("Send", c.accent) {
-                    handlers.reply(item, text.trim())
-                    text = ""
+                if (text.isNotBlank()) {
+                    Spacer(Modifier.width(8.dp))
+                    FilledAction("Send") {
+                        handlers.reply(item, text.trim())
+                        text = ""
+                    }
                 }
             }
         }

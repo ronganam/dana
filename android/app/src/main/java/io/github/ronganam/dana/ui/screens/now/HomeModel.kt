@@ -112,8 +112,8 @@ object HomeModel {
     /** The line when a tap failed: "Couldn't switch Hall: Home Assistant didn't answer." */
     fun failure(t: HomeTile, reason: String): String = "Couldn't switch ${isolate(t.name)}: $reason"
 
-    /** Tiles per row: 2 on a phone or the cover, more on a wide screen (≈ 200dp each, at most 6). */
-    fun columns(widthDp: Float): Int = (widthDp / 200f).toInt().coerceIn(2, 6)
+    /** Tiles per row: as many as keep each at least 180dp wide (8dp between), 2 at least (a phone, the cover), 6 at most. */
+    fun columns(widthDp: Float): Int = ((widthDp + 8f) / 188f).toInt().coerceIn(2, 6)
 
     /** The payload with the tiles a tap changed laid over it (by entity id). */
     fun merged(base: HomeControls?, overrides: Map<String, HomeTile>): HomeControls? =

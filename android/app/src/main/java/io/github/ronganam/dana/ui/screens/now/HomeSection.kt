@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
@@ -69,38 +71,50 @@ class HomeHandlers(
 )
 
 /**
- * "Home" with "Edit" at its end, then the tiles in [columns] columns. When
- * Home Assistant didn't answer ([HomeControls.reachable] false) the last
- * states show dimmed with one line saying so, and taps wait.
+ * "Home" with "Edit" at its end, then compact tiles in [columns] columns.
+ * [maxRows]: on Now at most this many rows show, with "All controls" under
+ * them when there are more ([onAll]). When Home Assistant didn't answer
+ * ([HomeControls.reachable] false) the last states show dimmed with one line
+ * saying so, and taps wait.
  */
 @Composable
-fun HomeSection(home: HomeControls, columns: Int, handlers: HomeHandlers, modifier: Modifier = Modifier) {
+fun HomeSection(
+    home: HomeControls,
+    columns: Int,
+    handlers: HomeHandlers,
+    modifier: Modifier = Modifier,
+    maxRows: Int? = null,
+    onAll: (() -> Unit)? = null,
+    header: Boolean = true
+) {
     val c = circuitColors
     Column(modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            SectionHeader("Home", modifier = Modifier.weight(1f).padding(top = 8.dp))
-            TextAction("Edit", c.accent, handlers.edit)
-        }
+        if (header) NowSectionHeader("Home", action = { TextAction("Edit", c.accent, handlers.edit) })
         if (!home.reachable) Text(
             "Home Assistant isn't answering",
             style = MaterialTheme.typography.bodyMedium,
             color = c.inkSoft,
-            modifier = Modifier.padding(bottom = 8.dp)
+            modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
         )
-        if (home.pinned.isEmpty()) Text(
-            "Pin the lights and switches you use most. They show here.",
-            style = MaterialTheme.typography.bodyLarge,
-            color = c.inkSoft,
-            modifier = Modifier.padding(vertical = 4.dp)
-        )
-        val rows = home.pinned.chunked(columns)
+        if (home.pinned.isEmpty()) {
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow)) {
+                GroupSentence("Pin the lights and switches you use most. They show here.")
+            }
+            return@Column
+        }
+        val limit = maxRows?.let { it * columns } ?: Int.MAX_VALUE
+        val shown = home.pinned.take(limit)
+        val rows = shown.chunked(columns)
         Column(Modifier.fillMaxWidth().alpha(if (home.reachable) 1f else 0.5f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             rows.forEach { row ->
-                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { t -> HomeTileView(t, home.reachable, handlers, Modifier.weight(1f).fillMaxHeight()) }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { t -> HomeTileView(t, home.reachable, handlers, Modifier.weight(1f)) }
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
+        }
+        if (home.pinned.size > shown.size && onAll != null) Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
+            TextAction("All ${home.pinned.size} controls", c.accent, onAll)
         }
     }
 }
@@ -121,9 +135,10 @@ internal fun HomeGlyph.vector(): ImageVector = when (this) {
 }
 
 /**
- * One tile: the domain's glyph, the name (its own direction) and the state
- * in words. On = the accent container with the glyph in the accent. A tap
- * toggles what can toggle (else opens the sheet); a long press opens it.
+ * One tile, 64dp: the domain's glyph in a 40dp circle (accent-filled when
+ * on), the name on ONE line (its own direction, ellipsized) and the state in
+ * words under it. On = the accent container. A tap toggles what can toggle
+ * (else opens the sheet); a long press opens it.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -134,7 +149,7 @@ private fun HomeTileView(t: HomeTile, reachable: Boolean, handlers: HomeHandlers
     val toggles = t.canToggle && reachable
     Row(
         modifier
-            .heightIn(min = 72.dp)
+            .height(64.dp)
             .clip(RoundedCornerShape(20.dp))
             .background(if (on) c.accentTonal else MaterialTheme.colorScheme.surfaceContainerLow)
             .combinedClickable(
@@ -148,24 +163,45 @@ private fun HomeTileView(t: HomeTile, reachable: Boolean, handlers: HomeHandlers
                 stateDescription = words
                 if (t.canToggle) toggleableState = ToggleableState(on)
             }
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(start = 12.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            HomeModel.glyph(t.domain).vector(), contentDescription = null,
-            tint = if (on) c.accent else c.inkSoft, modifier = Modifier.size(24.dp)
-        )
+        IconCircle(HomeModel.glyph(t.domain).vector(), if (on) c.accent else c.inkSoft, filled = on, onFilled = c.onAccentFilled)
         Spacer(Modifier.width(12.dp))
         ContentTitle(
             t.name,
             Modifier.weight(1f),
             supporting = words,
-            titleStyle = MaterialTheme.typography.titleMedium,
-            titleColor = c.ink,
-            supportingColor = if (on) c.accent else c.inkSoft,
-            titleLines = 2,
+            titleStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
+            supportingStyle = MaterialTheme.typography.bodyMedium,
+            titleColor = if (on) c.onAccentTonal else c.ink,
+            supportingColor = if (on) c.onAccentTonal.copy(alpha = 0.8f) else c.inkSoft,
+            titleLines = 1,
             supportingLines = 1
         )
+    }
+}
+
+/**
+ * Home controls as a page (Now's "All controls", More's "Home controls"):
+ * every pinned tile, "Edit" in the header.
+ */
+@Composable
+fun HomeControlsPage(home: HomeControls?, handlers: HomeHandlers, onBack: (() -> Unit)?) {
+    val c = circuitColors
+    Column(Modifier.fillMaxSize()) {
+        io.github.ronganam.dana.ui.components.circuit.PageHeader(
+            "Home controls", onBack,
+            supporting = home?.let { h -> h.pinned.count { it.isOn == true }.let { n -> if (n == 0) "Everything is off" else "$n on" } },
+            actions = { if (home != null) TextAction("Edit", c.accent, handlers.edit) }
+        )
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val cols = HomeModel.columns(maxWidth.value - 32f)
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 32.dp)) {
+                if (home == null) GroupSentence("Home Assistant isn't connected.")
+                else HomeSection(home, cols, handlers, header = false)
+            }
+        }
     }
 }
 
