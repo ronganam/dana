@@ -3,7 +3,6 @@ package io.github.ronganam.dana.ui.screens.review
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -13,8 +12,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -22,7 +19,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import io.github.ronganam.dana.data.models.ReviewItem
 import io.github.ronganam.dana.data.models.WeeklyReview
@@ -32,13 +28,13 @@ import io.github.ronganam.dana.ui.adaptive.WindowTier
 import io.github.ronganam.dana.ui.adaptive.sidePaneWidth
 import io.github.ronganam.dana.ui.adaptive.windowTier
 import io.github.ronganam.dana.ui.components.MetaLabel
-import io.github.ronganam.dana.ui.components.Rule
 import io.github.ronganam.dana.ui.components.circuit.PageHeader
+import io.github.ronganam.dana.ui.components.circuit.SectionHeader
+import io.github.ronganam.dana.ui.components.circuit.groupItemShape
+import io.github.ronganam.dana.ui.theme.circuitColors
 import io.github.ronganam.dana.ui.screens.common.QuietEmptyState
 import io.github.ronganam.dana.ui.screens.people.DirText
-import io.github.ronganam.dana.ui.screens.people.Tag
 import io.github.ronganam.dana.ui.theme.Space
-import io.github.ronganam.dana.ui.theme.Warning
 import io.github.ronganam.dana.ui.viewmodels.MainViewModel
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
@@ -157,7 +153,7 @@ fun ReviewScreen(viewModel: MainViewModel, onBack: () -> Unit) {
                                     ) {
                                         Text(label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                                         val picked = items.count { it.type == type && it.enabled && it.action != "keep" }
-                                        MetaLabel(if (picked > 0) "$picked/$n" else "$n")
+                                        Text(if (picked > 0) "$picked of $n" else "$n", style = MaterialTheme.typography.bodyMedium, color = circuitColors.inkSoft)
                                     }
                                 }
                             }
@@ -187,9 +183,10 @@ private fun Intro(r: WeeklyReview, items: List<ReviewItem>, changes: Int) {
             DirText(it, MaterialTheme.typography.bodyMedium, Modifier.padding(top = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.height(Space.md))
-        MetaLabel(
+        Text(
             "${items.size} to go through · " + if (changes == 0) "no changes yet" else if (changes == 1) "1 change" else "$changes changes",
-            color = MaterialTheme.colorScheme.primary
+            style = MaterialTheme.typography.bodyMedium,
+            color = circuitColors.inkSoft
         )
     }
 }
@@ -221,7 +218,7 @@ private fun LazyListScope.reviewItems(
     items: List<ReviewItem>, groups: List<String>, edit: (String, (ReviewItem) -> ReviewItem) -> Unit, firstHeaderTop: Boolean = true,
 ) {
     if (items.isEmpty()) item(key = "none") {
-        Text("Nothing slipped this week. 🎉", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = Space.xl))
+        Text("Nothing slipped this week.", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = Space.xl))
     }
     var first = true
     SECTIONS.forEach { (type, label) ->
@@ -230,15 +227,15 @@ private fun LazyListScope.reviewItems(
         val top = if (first && !firstHeaderTop) Space.lg else Space.xl
         first = false
         item(key = "h-$type") {
-            Row(Modifier.fillMaxWidth().padding(top = top, bottom = Space.xs), verticalAlignment = Alignment.CenterVertically) {
-                MetaLabel(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
-                MetaLabel(list.size.toString())
-            }
+            SectionHeader(label, Modifier.padding(top = top), meta = list.size.toString())
         }
+        // Each section one tonal group: every item a joined tile.
         list.forEachIndexed { i, it ->
             item(key = it.ref) {
-                ReviewRow(it, groups) { f -> edit(it.ref, f) }
-                if (i < list.lastIndex) Rule()
+                Box(
+                    Modifier.fillMaxWidth().padding(bottom = if (i < list.lastIndex) 2.dp else 0.dp)
+                        .clip(groupItemShape(i, list.size)).background(MaterialTheme.colorScheme.surfaceContainerLow)
+                ) { ReviewRow(it, groups) { f -> edit(it.ref, f) } }
             }
         }
     }
@@ -258,14 +255,14 @@ private fun ReviewRow(item: ReviewItem, groups: List<String>, edit: ((ReviewItem
             )
         }
     }
-    Column(Modifier.fillMaxWidth().animateContentSize().padding(vertical = Space.md)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            val (why, warn) = whyLabel(item.why)
-            Tag(why, if (warn) Warning else MaterialTheme.colorScheme.onSurfaceVariant)
-            item.group?.takeIf { it.isNotBlank() && item.type == "task" }?.let {
-                Spacer(Modifier.width(Space.sm)); MetaLabel(it)
-            }
-        }
+    Column(Modifier.fillMaxWidth().animateContentSize().padding(horizontal = 16.dp, vertical = 14.dp)) {
+        // Why it's here, in words (warm when it slipped), and its list.
+        val (why, warn) = whyLabel(item.why)
+        Text(
+            listOfNotNull(why, item.group?.takeIf { it.isNotBlank() && item.type == "task" }).joinToString(" · "),
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (warn) circuitColors.warm else circuitColors.inkSoft
+        )
         Column(Modifier.alpha(if (leaving) 0.62f else 1f)) {
             DirText(item.title, MaterialTheme.typography.titleMedium, Modifier.padding(top = Space.sm), color = MaterialTheme.colorScheme.onSurface, maxLines = 3)
             val facts = item.facts.filter { it.isNotBlank() }
@@ -273,14 +270,11 @@ private fun ReviewRow(item: ReviewItem, groups: List<String>, edit: ((ReviewItem
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
         }
         if (item.reason.isNotBlank()) {
-            Row(Modifier.padding(top = Space.sm)) {
-                Text("Dana: ", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                Text(item.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
-            }
+            DirText(item.reason, MaterialTheme.typography.bodyMedium, Modifier.padding(top = Space.sm), color = MaterialTheme.colorScheme.onSurface)
         }
         FlowRow(Modifier.padding(top = Space.md), horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             ReviewItem.ACTIONS[item.type].orEmpty().filter { it != "move_group" || groups.isNotEmpty() }.forEach { a ->
-                Choice(CHOICE[a] ?: a, selected = item.action == a, danger = a == "delete") { choose(a) }
+                Choice(CHOICE[a] ?: a, selected = item.action == a) { choose(a) }
             }
         }
         if (item.action == "reschedule" || item.action == "reach_out") {
@@ -290,10 +284,10 @@ private fun ReviewRow(item: ReviewItem, groups: List<String>, edit: ((ReviewItem
             val current = item.dueDate?.take(10)
             FlowRow(Modifier.padding(top = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                 picks.forEach { (label, d) ->
-                    Choice(label, selected = current == d.toString(), subtle = true) { edit { it.copy(dueDate = d.toString()) } }
+                    Choice(label, selected = current == d.toString()) { edit { it.copy(dueDate = d.toString()) } }
                 }
                 val custom = current != null && picks.none { it.second.toString() == current }
-                Choice(if (custom) niceDate(current) ?: "Pick a date" else "Pick a date…", selected = custom, subtle = true, icon = true) { picking = true }
+                Choice(if (custom) niceDate(current) ?: "Pick a date" else "Pick a date…", selected = custom, icon = true) { picking = true }
             }
             niceDate(current)?.let {
                 MetaLabel((if (item.action == "reach_out") "Reminder on " else "Moves to ") + it, Modifier.padding(top = Space.sm))
@@ -301,7 +295,7 @@ private fun ReviewRow(item: ReviewItem, groups: List<String>, edit: ((ReviewItem
         }
         if (item.action == "move_group" && groups.isNotEmpty()) {
             FlowRow(Modifier.padding(top = Space.sm), horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                groups.forEach { g -> Choice(g, selected = item.group == g, subtle = true) { edit { it.copy(group = g) } } }
+                groups.forEach { g -> Choice(g, selected = item.group == g) { edit { it.copy(group = g) } } }
             }
         }
     }
@@ -331,25 +325,13 @@ private fun ReviewRow(item: ReviewItem, groups: List<String>, edit: ((ReviewItem
     }
 }
 
-/** One choice pill. Primary choices fill with the accent; date/group picks use a quieter outline. */
+/** One choice: an M3 filter chip (single choice within its row; the chosen one stays visible). */
 @Composable
-private fun Choice(label: String, selected: Boolean, subtle: Boolean = false, danger: Boolean = false, icon: Boolean = false, onClick: () -> Unit) {
-    val accent = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-    val bg = when {
-        selected && !subtle -> accent.copy(alpha = 0.18f)
-        selected -> MaterialTheme.colorScheme.surfaceContainerHighest
-        else -> Color.Transparent
-    }
-    val border = if (selected) accent else MaterialTheme.colorScheme.outlineVariant
-    Row(
-        Modifier.heightIn(min = 36.dp).clip(RoundedCornerShape(10.dp)).background(bg)
-            .border(1.dp, border, RoundedCornerShape(10.dp)).clickable(onClick = onClick)
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (selected && !subtle) { Icon(Icons.Filled.Check, null, Modifier.size(16.dp), tint = accent); Spacer(Modifier.width(6.dp)) }
-        if (icon) { Icon(Icons.Filled.Event, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant); Spacer(Modifier.width(6.dp)) }
-        Text(label, style = MaterialTheme.typography.labelLarge,
-            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+private fun Choice(label: String, selected: Boolean, icon: Boolean = false, onClick: () -> Unit) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label) },
+        leadingIcon = if (icon) ({ Icon(Icons.Filled.Event, null, Modifier.size(18.dp)) }) else null
+    )
 }

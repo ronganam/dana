@@ -140,10 +140,9 @@ fun WatchingList(
 
         if (loaded && watches.isEmpty()) EmptyWatching(onNew)
         if (watches.isNotEmpty()) {
+        // Columns only where they really exist: unfolded, today's track and the circuit line up under it.
         if (tracks) TrackHeader(Modifier.padding(top = 20.dp, bottom = 8.dp))
-        else CircuitColumnHeader(Modifier.padding(top = 16.dp, bottom = 8.dp), columns = LocalCircuitColumns.current,
-            labels = if (LocalCircuitColumns.current === CircuitColumns.Default) listOf("When", "Rule", "AI check", "Then") else listOf("When", "Rule", "AI", "Then"),
-            startInset = 16.dp, endInset = 16.dp)
+        else Spacer(Modifier.height(8.dp))
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             withRuns.forEachIndexed { i, w ->
@@ -166,7 +165,7 @@ fun WatchingList(
                     }
                 }
             }
-            if (rest.isNotEmpty()) GroupedSection {
+            if (rest.isNotEmpty()) GroupedSection(Modifier.padding(top = if (withRuns.isNotEmpty()) 8.dp else 0.dp)) {
                 rest.forEachIndexed { j, w -> item(key = w.id, modifier = Modifier.arrive("watching", withRuns.size + j)) {
                     val rows = today[w.id].orEmpty()
                     val live = watchLive(w, null, rows.any { it.outcome == "fired" }, (pulses[w.id]?.let { now - it < PULSE_MS }) == true)
@@ -197,27 +196,25 @@ private fun todayWords(rows: List<io.github.ronganam.dana.data.watches.TraceRow>
     return " Today: ${counts.checks} ${if (counts.checks == 1) "check" else "checks"}, $ai reached an AI check, ${counts.fired} fired."
 }
 
-/** One watch as a row: its circuit (and, unfolded, today's track before it). */
+/**
+ * One watch as a row. Folded (and beside an open watch) a row in words
+ * ([WatchRow]); unfolded with the list across the width, today's track runs
+ * into its circuit under the column header, its last fire in the last column.
+ */
 @Composable
 private fun WatchLine(w: Watch, live: WatchLive, rows: List<io.github.ronganam.dana.data.watches.TraceRow>, tracks: Boolean, now: ZonedDateTime, onClick: () -> Unit) {
     val circuit = remember(w.spec) { circuitOf(w.parsed) }
-    val nodes = circuitNodes(circuit, live)
-    // The row says what its time is ("Fired 14:02"), so no column header has to.
-    val time = w.lastFiredMs?.let { "Fired " + whenWords(it, now) }
-    val state = stateWord(live, if (live == WatchLive.Idle || live == WatchLive.FiredToday) quietUntil(w.parsed, now) else null)
+    val end = io.github.ronganam.dana.data.watches.rowEndWords(
+        paused = live == WatchLive.Off, closed = live == WatchLive.Closed, waiting = live == WatchLive.Waiting, running = live == WatchLive.Running,
+        lastFired = w.lastFiredMs?.let { whenWords(it, now) },
+        quietUntil = if (live == WatchLive.Idle || live == WatchLive.FiredToday) quietUntil(w.parsed, now) else null,
+    )
     if (tracks) {
-        TrackedRow(w.title, time, nodes, state, rows, now, dimmed = live == WatchLive.Off || live == WatchLive.Closed, onClick = onClick)
-    } else {
-        CircuitRow(
-            title = w.title,
-            source = nodes.source, rule = nodes.rule, ai = nodes.ai, action = nodes.action,
-            time = if (narrowRow() && state.text != "On" && live != WatchLive.FiredToday && live != WatchLive.Idle) state.text else time,
-            state = if (narrowRow()) null else state.text, stateColor = state.color,
-            dimmed = live == WatchLive.Off || live == WatchLive.Closed,
-            columns = LocalCircuitColumns.current,
-            onClick = onClick,
-        )
-    }
+        val nodes = circuitNodes(circuit, live)
+        val state = stateWord(live, null)
+        TrackedRow(w.title, io.github.ronganam.dana.data.watches.circuitLine(circuit), nodes, state.copy(text = end?.removePrefix("Fired ") ?: "Not yet"), rows, now,
+            dimmed = live == WatchLive.Off || live == WatchLive.Closed, onClick = onClick)
+    } else WatchRow(w.title, circuit, live, end, onClick)
 }
 
 @Composable

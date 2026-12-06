@@ -122,7 +122,7 @@ private fun SettingsHub(viewModel: MainViewModel, onBack: (() -> Unit)?, onOpenS
                 val u = update
                 LinkRow(
                     SettingsPage.UPDATE.title,
-                    if (u != null) "Update available: ${u.versionName}" else "Version ${BuildConfig.VERSION_NAME}",
+                    if (u != null) "Version ${io.github.ronganam.dana.ui.screens.settings.shortVersion(u.versionName)} is ready to install" else "Version ${io.github.ronganam.dana.ui.screens.settings.shortVersion(BuildConfig.VERSION_NAME)}",
                     Icons.Outlined.SystemUpdate
                 ) { shell.openSettingsPage(SettingsPage.UPDATE) }
             }

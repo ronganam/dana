@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.unit.dp
 import io.github.ronganam.dana.data.watches.WatchRun
 import io.github.ronganam.dana.ui.screens.watching.NewWatchPage
 import io.github.ronganam.dana.ui.screens.watching.WatchDetailPage
@@ -32,6 +33,8 @@ fun rememberWatchingDestination(viewModel: MainViewModel): Destination {
     val selected by c.selected.collectAsState()
     val newWatch by c.newWatch.collectAsState()
     val stacked = LocalShellLayout.current == ShellLayout.STACKED
+    // Unfolded beside an open watch the list keeps rows in words readable: wider than the side pane.
+    val listWidth = if (io.github.ronganam.dana.ui.adaptive.windowWidthDp() >= 960) 380.dp else 340.dp
 
     DisposableEffect(c) {
         c.start()
@@ -70,6 +73,7 @@ fun rememberWatchingDestination(viewModel: MainViewModel): Destination {
             }
         },
         wide = true,
+        listWidth = listWidth,
         // Its header has the buttons (PlaceHeader's trailing slot).
         askSlot = false,
     )

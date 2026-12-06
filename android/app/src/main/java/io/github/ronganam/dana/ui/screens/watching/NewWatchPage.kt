@@ -93,13 +93,23 @@ fun NewWatchPage(controller: WatchingController, showBack: Boolean, onBack: () -
                         Text("Dana is making the rule…", style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = Modifier.padding(start = 12.dp))
                     }
                     // Only sentences written for people; a server's internals ("the answer was not a JSON spec") never show.
-                    is NewWatchPhase.Refused -> Column(Modifier.padding(top = 20.dp)) {
-                        Text("Dana couldn't turn that into a watch. Try saying it another way.", style = MaterialTheme.typography.titleMedium, color = c.ink)
-                        userFacingErrors(p.errors).take(3).forEach {
-                            Text(it, style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content), color = c.inkSoft, modifier = Modifier.padding(top = 4.dp))
-                        }
-                        TextButton(onClick = controller::compileNew, enabled = s.text.isNotBlank(), modifier = Modifier.padding(top = 4.dp).heightIn(min = 48.dp)) {
-                            Text("Try again", style = MaterialTheme.typography.titleMedium, color = c.accent)
+                    is NewWatchPhase.Refused -> GroupedSection(Modifier.padding(top = 20.dp)) {
+                        item {
+                            Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 4.dp)) {
+                                Text(
+                                    if (p.unreachable) "Dana didn't answer. Check the connection, then try again."
+                                    else "Dana couldn't turn that into a watch. Try saying it another way.",
+                                    style = MaterialTheme.typography.titleMedium, color = c.ink
+                                )
+                                userFacingErrors(p.errors).take(3).forEach {
+                                    Text(it, style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content), color = c.inkSoft, modifier = Modifier.padding(top = 4.dp))
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End) {
+                                    TextButton(onClick = controller::compileNew, enabled = s.text.isNotBlank(), modifier = Modifier.heightIn(min = 48.dp)) {
+                                        Text("Try again", style = MaterialTheme.typography.titleMedium, color = c.accent)
+                                    }
+                                }
+                            }
                         }
                     }
                     else -> Examples { controller.setNewText(it) }
