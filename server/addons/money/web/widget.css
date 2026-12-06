@@ -1,5 +1,5 @@
 /* The money addon's dashboard widget (web/widget.js): money out / over in rose, on track in sage. */
-.mw-spent { margin: 2px 0 4px; }
+.mw-spent { margin: 4px 0 8px; }
 .mw-over { color: var(--rose); }
 .mw-ok { color: var(--sage); }
-.mw-bank { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--hairline); }
+.mw-bank { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--hairline); display: flex; flex-direction: column; gap: 4px; }

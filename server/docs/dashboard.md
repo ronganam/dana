@@ -141,7 +141,13 @@ page's: `size`, `settings`, `refresh()`, `night()`, `kiosk` (`window.DanaKiosk` 
 - **Screensaver**: `?screensaver=1` (the kiosk's or TV's idle mode): low power, the layout dimmed and drifting slowly
   (up to 18 px, once a minute) against burn-in, widgets read half as often. A tap or key leaves it
   (`DanaKiosk.exitScreensaver()` in the app, else the page without the parameter).
-- **Look**: `docs/web-design.md`, "Dashboards".
+- **Look** (`docs/web-design.md`, "Dashboards"): the web tokens at room scale, dark only. A widget's title line is
+  18 px in sentence case; rows 20 px (`.dw-item`, at least 56 px tall); values 56 px (`.dw-big`) and the clock up to
+  96 px (168 px large); every press (an action pill, a mode, a Home Assistant tile, the calendar's switch) at least
+  64 px. Home Assistant's lights and entities are tiles with their domain's hue as a 3 px start bar, as on the TV
+  (lights amber, switches and fans teal, covers sage, locks and alarms rose, media plum, the rest sky; full when on,
+  half when off, the hue's tint filling a tile that is on). Today in the calendar is the accent; late in the warm
+  role; a camera's badge says Live / Connecting / Frozen in words, with a still dot (no pulse).
 
 ## Cameras
 

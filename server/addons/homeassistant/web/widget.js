@@ -68,20 +68,46 @@
     unmount(el) { clearTimeout(el._send); },
   });
 
+  // A control's hue by its domain, as on the TV (docs/design.md: a kind the user can learn): lights amber,
+  // switches and fans teal, covers sage, locks and alarms rose, media plum, the rest (climate, sensors) sky.
+  const DOMAIN_HUES = { light: "amber", switch: "teal", fan: "teal", input_boolean: "teal", script: "teal", scene: "teal",
+    automation: "teal", cover: "sage", valve: "sage", vacuum: "sage", lock: "rose", alarm_control_panel: "rose", siren: "rose",
+    media_player: "plum", remote: "plum" };
+  const hueOf = (entityId) => DOMAIN_HUES[String(entityId || "").split(".")[0]] || "sky";
+  const DOMAIN_ICONS = { light: "lightbulb", switch: "toggle-right", fan: "fan", cover: "blinds", lock: "lock", media_player: "tv",
+    climate: "thermometer", sensor: "gauge", binary_sensor: "radio", input_boolean: "toggle-right", vacuum: "bot" };
+  const iconOf = (entityId) => DOMAIN_ICONS[String(entityId || "").split(".")[0]] || "circle-dot";
+
+  /** One tile: a 3 px start bar in the domain's hue (full when on, half when off), the name, the state under it. */
+  function tile(api, { entity_id, name, state, on, press }) {
+    const tag = press ? "button" : "div";
+    return `<${tag} class="hw-tile hw-${hueOf(entity_id)}${on ? " hw-on" : ""}${press ? " dw-press" : ""}"${press ? ` data-entity="${api.esc(entity_id)}" aria-pressed="${on}"` : ""}>`
+      + `<i data-lucide="${iconOf(entity_id)}"></i><span class="hw-tile-text"><span class="hw-tile-name">${api.esc(name)}</span>`
+      + `<span class="hw-tile-state">${api.esc(state)}</span></span></${tag}>`;
+  }
+
+  /** A tap toggles at once (optimistic) and asks Home Assistant; the widget reads again after. */
+  function wireToggles(el, api) {
+    el.querySelectorAll("[data-entity]").forEach((b) => b.addEventListener("click", () => {
+      const now = !b.classList.contains("hw-on");
+      b.classList.toggle("hw-on", now);
+      b.setAttribute("aria-pressed", String(now));
+      b.querySelector(".hw-tile-state").textContent = now ? "On" : "Off";
+      service(api, b.dataset.entity.split(".")[0], "toggle", b.dataset.entity);
+    }));
+  }
+
   Dana.widget("ha_lights", {
     style: "widget.css",
     mount(el, w, api) {
       const lights = (w.data && w.data.lights) || [];
-      if (!lights.length) { el.innerHTML = `<div class="dw-empty">No lights</div>`; return; }
+      if (!lights.length) { el.innerHTML = `<div class="dw-empty">No lights in Home Assistant</div>`; return; }
       const on = lights.filter((l) => l.on).length;
-      el.innerHTML = `<div class="dw-sub dw-mute">${on ? `${on} on` : "All off"}</div><div class="hw-grid">`
-        + lights.map((l) => `<button class="hw-tile dw-press${l.on ? " hw-on" : ""}" data-entity="${api.esc(l.entity_id)}">`
-          + `<i data-lucide="lightbulb"></i><span>${api.esc(l.name)}</span>`
-          + (l.on && l.brightness != null ? `<small>${l.brightness}%</small>` : "") + `</button>`).join("") + `</div>`;
-      el.querySelectorAll("[data-entity]").forEach((b) => b.addEventListener("click", () => {
-        b.classList.toggle("hw-on");
-        service(api, "light", "toggle", b.dataset.entity);
-      }));
+      el.innerHTML = `<div class="dw-sub hw-count">${on ? `${on} of ${lights.length} on` : "All off"}</div><div class="hw-grid">`
+        + lights.map((l) => tile(api, { entity_id: l.entity_id, name: l.name, on: l.on, press: true,
+          state: l.on ? (l.brightness != null ? `On · ${l.brightness}%` : "On") : "Off" })).join("") + `</div>`;
+      api.icons();
+      wireToggles(el, api);
     },
   });
 
@@ -89,14 +115,14 @@
     style: "widget.css",
     mount(el, w, api) {
       const list = (w.data && w.data.entities) || [];
-      if (!list.length) { el.innerHTML = `<div class="dw-empty">Choose entities in the dashboard editor</div>`; return; }
-      el.innerHTML = `<ul class="dw-list">${list.map((e) => `<li class="dw-item">`
-        + `<span class="dw-grow">${api.esc(e.name)}</span>`
-        + (e.toggles
-          ? `<button class="dw-pill${e.state === "on" ? " active" : ""}" data-entity="${api.esc(e.entity_id)}">${e.state === "on" ? "On" : "Off"}</button>`
-          : `<span class="dw-end">${api.esc(e.state)}${e.unit ? " " + api.esc(e.unit) : ""}</span>`) + `</li>`).join("")}</ul>`;
-      el.querySelectorAll("[data-entity]").forEach((b) => b.addEventListener("click", () =>
-        service(api, b.dataset.entity.split(".")[0], "toggle", b.dataset.entity)));
+      if (!list.length) { el.innerHTML = `<div class="dw-empty">Choose what to show in the dashboard editor</div>`; return; }
+      const cap = (s) => String(s ?? "").charAt(0).toUpperCase() + String(s ?? "").slice(1).replace(/_/g, " ");
+      const word = (e) => (e.toggles ? (e.state === "on" ? "On" : "Off") : `${cap(e.state)}${e.unit ? " " + e.unit : ""}`);
+      const lit = (e) => (e.toggles ? e.state === "on" : !["off", "unavailable", "unknown", "closed", "locked", "idle"].includes(String(e.state)));
+      el.innerHTML = `<div class="hw-grid">${list.map((e) => tile(api, { entity_id: e.entity_id, name: e.name, state: word(e),
+        on: lit(e), press: Boolean(e.toggles) })).join("")}</div>`;
+      api.icons();
+      wireToggles(el, api);
     },
   });
 
@@ -106,11 +132,12 @@
     mount(el, w, api) {
       const list = (w.data && w.data.batteries) || [];
       if (!list.length) { el.innerHTML = `<div class="dw-empty">Choose battery sensors in the dashboard editor</div>`; return; }
+      list.sort((a, b) => (a.level ?? 101) - (b.level ?? 101));   // the emptiest first
       el.innerHTML = list.map((b) => {
         const pct = b.level;
         const color = pct == null ? "var(--mute)" : battColor(pct);
         return `<div class="hw-batt"><div class="hw-batt-top"><span>${api.esc(b.name)}</span>`
-          + `<b style="color:${color}">${pct == null ? "--" : pct}%</b></div>`
+          + `<b style="color:${pct != null && pct <= 50 ? color : "var(--ink)"}">${pct == null ? "--" : pct}%</b></div>`
           + `<div class="dw-bar"><span style="width:${pct || 0}%;background:${color}"></span></div></div>`;
       }).join("");
     },
