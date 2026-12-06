@@ -41,13 +41,14 @@ import java.util.Locale
 @ReadOnlyComposable
 fun personHue(id: String): Color = hues.forName(id)
 
+/** A person's initials on their name's hue (the same name, the same hue everywhere: Calls, the caller card). */
 @Composable
 fun PersonAvatar(person: Person, size: Dp = 44.dp, ring: Boolean = false) =
-    PersonAvatar(person.id, person.initials, size, ring)
+    PersonAvatar(person.name, person.initials, size, ring)
 
 @Composable
-fun PersonAvatar(id: String, initials: String, size: Dp = 44.dp, ring: Boolean = false) {
-    val hue = personHue(id)
+fun PersonAvatar(name: String, initials: String, size: Dp = 44.dp, ring: Boolean = false) {
+    val hue = personHue(name)
     Box(
         Modifier.size(size).clip(CircleShape).background(hues.tint(hue))
             .then(if (ring) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier),
@@ -160,11 +161,36 @@ data class PeopleSection(val key: String, val title: String, val people: List<Pe
 
 fun Person.needsYou(): Boolean = openTasks > 0 || stats.drifting || (birthdayInDays ?: 99) in 0..7
 
-/** Why this person is in "Needs you" (short, for a tag). */
+/** Why this person is in "Needs you", in words ("Birthday in 3 days", "2 open", "Quiet for 40 days"). */
 fun Person.attentionTags(): List<String> = buildList {
-    birthdayInDays?.takeIf { it in 0..14 }?.let { add(if (it == 0) "Birthday today" else "Birthday in $it d") }
+    birthdayInDays?.takeIf { it in 0..14 }?.let { add(if (it == 0) "Birthday today" else if (it == 1) "Birthday tomorrow" else "Birthday in $it days") }
     if (openTasks > 0) add("$openTasks open")
-    if (stats.drifting) add(stats.daysSince?.let { "Quiet ${it}d" } ?: "Been a while")
+    if (stats.drifting) add(stats.daysSince?.let { "Quiet for $it days" } ?: "Been a while")
+}
+
+/** A list row's one supporting line: why they need you (needs-you rows), else the relation and the brief's first point. */
+fun Person.rowLine(attention: Boolean): String = when {
+    attention && attentionTags().isNotEmpty() -> attentionTags().joinToString(" · ")
+    else -> listOfNotNull(relation.takeIf { it.isNotBlank() }, brief?.points?.firstOrNull()?.takeIf { it.isNotBlank() }).joinToString(" · ")
+}
+
+/**
+ * The person page's one sentence in place of a stat strip: when you were last
+ * in touch and how, the usual rhythm, and what is behind you.
+ * "Last in touch yesterday by call, usually weekly. 12 calls and 3 chats so far."
+ */
+fun Person.contactSentence(): String {
+    val s = stats
+    val first = if (s.lastContactAt == null) "No contact yet"
+    else "Last in touch " + shortWhen(s.lastContactAt).let { w -> if (w.firstOrNull()?.isDigit() == true || w.length <= 3) "on $w" else w.replaceFirstChar { it.lowercaseChar() } } +
+        when (s.lastContactKind) { "call" -> " by call"; "message" -> " by message"; else -> "" }
+    val rhythm = rhythmLabel(s.typicalGapDays)?.let { ", usually ${it.lowercase()}" } ?: ""
+    val together = listOfNotNull(
+        s.calls.takeIf { it > 0 }?.let { if (it == 1) "1 call" else "$it calls" },
+        s.messages.takeIf { it > 0 }?.let { if (it == 1) "1 chat" else "$it chats" },
+    )
+    val behind = if (together.isEmpty()) "" else " " + together.joinToString(" and ") + " so far."
+    return "$first$rhythm.$behind"
 }
 
 /**
