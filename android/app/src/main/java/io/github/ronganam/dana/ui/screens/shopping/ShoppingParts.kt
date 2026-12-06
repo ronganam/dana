@@ -435,7 +435,7 @@ fun ItemRow(
             Modifier
                 .fillMaxWidth()
                 .background(surface)
-                .heightIn(min = 56.dp)
+                .heightIn(min = 60.dp)
                 .then(tap)
                 .padding(start = 4.dp, end = if (canEdit) 0.dp else 16.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -503,7 +503,7 @@ private fun ItemText(row: ShoppingView.Row, modifier: Modifier) {
                 if (row.checked) it.copy(textDecoration = TextDecoration.LineThrough) else it
             },
             textAlign = align,
-            maxLines = 2,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth()
         )
@@ -513,7 +513,7 @@ private fun ItemText(row: ShoppingView.Row, modifier: Modifier) {
             textAlign = align,
             modifier = Modifier.fillMaxWidth(),
             color = muted,
-            maxLines = 2,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
     }
@@ -551,24 +551,17 @@ fun BoughtHeader(count: Int, open: Boolean, canEdit: Boolean, onToggle: () -> Un
     }
 }
 
-/** Nothing to buy: one line and a muted one. */
+/** Nothing to buy: one sentence. */
 @Composable
 fun ShoppingEmpty(canEdit: Boolean, addBelow: Boolean, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth().padding(horizontal = 26.dp, vertical = 36.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            "Nothing to buy",
-            style = MaterialTheme.typography.titleLarge
-        )
-        Text(
-            when {
-                !canEdit -> "Nothing on this list right now."
-                addBelow -> "Add what you need below, or tell Dana."
-                else -> "Add what you need above, or tell Dana."
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
+    io.github.ronganam.dana.ui.screens.common.EmptyNote(
+        when {
+            !canEdit -> "Nothing on this list right now."
+            addBelow -> "Nothing to buy. Add what you need below, or tell Dana."
+            else -> "Nothing to buy. Add what you need above, or tell Dana."
+        },
+        modifier
+    )
 }
 
 // ---------- the editor ----------
