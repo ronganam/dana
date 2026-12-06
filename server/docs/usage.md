@@ -2,7 +2,7 @@
 
 What every model and decision-model call costs, where it came from, and what it was for. Web screen **Usage** (Settings → Usage; deep link `/#usage`).
 
-Code: `core/usage.py` (capture, storage, roll-up, reads), `core/budget.py` (the monthly budget), `core/usage_api.py` (routes), `static/usage.js` + `usage.css`. Tests: `bin/test test_usage`, `bin/test test_budget`, `bin/test test_multi_user_core` (scoping).
+Code: `core/usage.py` (capture, storage, roll-up, reads), `core/budget.py` (the monthly budget), `core/usage_api.py` (routes), `static/usage.js` + `usage.css`. Tests: `bin/test test_usage`, `bin/test test_web_usage` (the screen's pure part), `bin/test test_budget`, `bin/test test_multi_user_core` (scoping).
 
 ## What is tracked
 
@@ -73,7 +73,7 @@ A server-wide ceiling on what the models cost a month, in USD (`core/budget.py`)
 
 ## Screen
 
-Range chips, headline cost with the change against the previous period, token / cache / latency stats, **this month** (admins: spent, forecast and the budget with a meter marked at 80 %, its state, and Set / Change / Remove; members see it only when the budget is nearly used or paused, without amounts), cost per day (per week past 100 days), a breakdown by what for / source / model / type (click a row to filter the whole screen by it), and the individual calls (recent or most expensive) with links to the chat, call or person that caused them. Prices that are unknown are called out, not hidden.
+A centred column (`static/usage.js`, `usage.css`; the design system of `docs/web-design.md`): one **headline sentence** ("$17.13 in the last 30 days", then "About $0.57 a day · 3,464 calls · 3 didn't work · 14% more than the 30 days before") with the range as one select (Today, Last 7 / 30 / 90 days, Last year, All time) and the active filters as chips with ×; then sections. **Cost per day** (per week past 100 days): a bar chart in one colour, the accent (the bar's height is the cost, a 2 px gap between bars, 4 px rounded tops on the baseline), three gridlines with 12 px labels, about seven dates, a tooltip per bar, the tallest bar in words as the section's meta, and a table for screen readers. **This month** (admins: spent of the budget, the forecast, a meter marked at 80 %, its state in words, Set a budget / Change as the row's pill and Remove in its "⋯"; members see it only when the budget is nearly used or paused, without amounts). **Where it goes**: a bar list by what for / source / model / type (a segmented control); each row the name, its cost and share, a bar whose length is the cost against the largest, and one line of calls and tokens; a row filters the whole screen by it. **Calls** (Recent | Most expensive): rows with the purpose, when · source · model · tokens · time, the cost or "Didn't work" in the error colour with the error, and a link to the chat, call or person that caused it. Prices that are unknown are called out, not hidden. The pure part (money, the headline, the bars, the chart's geometry, the bar list) is `DanaUsageCore`, tested by `tests/test_web_usage.mjs`.
 
 ## Not covered
 

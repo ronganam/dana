@@ -247,7 +247,7 @@ Who records it: Google (`google_account`'s `oauth.failed`: a refused refresh tok
 
 ### Needs attention
 
-Settings → Needs attention on the web (`static/attention.js`, `docs/web-design.md`) lists every failing check of the caller from `GET /api/checks`, reconnects first, with its why, since when, whether its card is ignored, its fix button and Ignore / Not today; "All clear." when nothing fails. A check's Now card opens it on that check; the navigation's Needs attention place shows the count of failing checks not ignored.
+Settings → Needs attention on the web (`static/attention.js`, `docs/web-design.md`) lists every failing check of the caller from `GET /api/checks`, reconnects first, as one section of joined rows (a warm icon tile, the title, its why, then what it concerns · since when · whether its card is hidden as the supporting line), its fix as the row's one pill and "Not today" / "Ignore for a week" / "Show on Now again" in its "⋯"; one sentence ("All clear: …") when nothing fails. A check's Now card opens it on that check; the navigation's Needs attention place shows the count of failing checks not ignored.
 
 | key | ok when | source of the timestamp |
 |---|---|---|
