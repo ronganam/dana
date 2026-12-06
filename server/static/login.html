@@ -3,73 +3,38 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="theme-color" content="#2b2622">
+    <meta name="theme-color" content="#14101C" media="(prefers-color-scheme: dark)">
+    <meta name="theme-color" content="#F7F4FC" media="(prefers-color-scheme: light)">
+    <script>try { var dt = localStorage.getItem("dana_theme"); if (dt === "light" || dt === "dark") document.documentElement.dataset.theme = dt; } catch (e) {}</script>
     <title>Sign in · Dana</title>
     <link rel="icon" type="image/png" href="/static/favicon.png">
+    <link rel="preload" href="/static/vendor/fonts/roboto-flex-latin.woff2" as="font" type="font/woff2" crossorigin>
+    <!-- The app's tokens and components (server/docs/web-design.md): the same look as the rest of Dana -->
+    <link rel="stylesheet" href="/static/styles.css">
     <style>
-        :root {
-            --canvas: #2b2622;
-            --canvas-soft: #383330;
-            --hairline-strong: #4a443f;
-            --primary: #f7f5f0;
-            --on-primary: #2b2622;
-            --body: #c9c0ad;
-            --mute: #aea69c;
-            --destructive: #ff453a;
-        }
-        * { box-sizing: border-box; }
-        body {
-            margin: 0;
-            min-height: 100vh;
-            display: grid;
-            place-items: center;
-            padding: 16px;
-            background: var(--canvas);
-            color: var(--primary);
-            font: 15px/1.5 Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
-        }
-        form {
-            width: 100%;
-            max-width: 360px;
-            display: flex;
-            flex-direction: column;
-            gap: 12px;
-        }
-        h1 { margin: 0 0 4px; font-size: 20px; font-weight: 600; }
-        p { margin: 0 0 8px; color: var(--mute); font-size: 14px; }
-        input {
-            width: 100%;
-            padding: 10px 12px;
-            border-radius: 6px;
-            border: 1px solid var(--hairline-strong);
-            background: var(--canvas-soft);
-            color: var(--primary);
-            font: inherit;
-        }
-        input:focus { outline: 2px solid var(--body); outline-offset: 1px; }
-        button {
-            padding: 10px 12px;
-            border: 0;
-            border-radius: 6px;
-            background: var(--primary);
-            color: var(--on-primary);
-            font: inherit;
-            font-weight: 600;
-            cursor: pointer;
-        }
-        .error { color: var(--destructive); font-size: 14px; }
-        .error[hidden] { display: none; }
+        html, body { height: auto; min-height: 100%; overflow: auto; }
+        .login { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px 16px; }
+        .login-card { width: 100%; max-width: 400px; display: flex; flex-direction: column; gap: 16px; }
+        .login-mark { width: 56px; height: 56px; border-radius: var(--r-16); margin-bottom: 8px; }
+        .login-title { font-size: var(--fs-place); font-weight: 600; letter-spacing: -0.75px; line-height: 1.15; margin: 0; }
+        .login-lede { color: var(--ink-soft); font-size: 15px; line-height: 1.5; margin: 0 0 8px; }
+        .login-error { color: var(--error); background: var(--error-tint); border-radius: var(--r-12); padding: 12px 16px; font-size: 14px; }
+        .login-card .btn-primary { min-height: 48px; margin-top: 4px; }
     </style>
 </head>
 <body>
-    <form method="post" action="/login">
-        <h1>Dana</h1>
-        <p>Type the pairing code from a device that is signed in (Settings → Devices → Pair a device → Browser), or a token.</p>
-        <div class="error" id="error" role="alert" hidden></div>
-        <input type="password" name="token" placeholder="Pairing code or token" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required autofocus>
-        <input type="hidden" name="next" id="next" value="/">
-        <button type="submit">Sign in</button>
-    </form>
+    <main class="login">
+        <form class="login-card" method="post" action="/login">
+            <img class="login-mark" src="/static/icons/dana-mark.svg" alt="" width="56" height="56">
+            <h1 class="login-title">Sign in to Dana</h1>
+            <p class="login-lede">Type the pairing code from a device that is signed in (Settings → Devices → Pair a device → Browser), or a token.</p>
+            <div class="login-error" id="error" role="alert" hidden></div>
+            <label class="nav-sr-only" for="token">Pairing code or token</label>
+            <input class="dn-input" id="token" type="password" name="token" placeholder="Pairing code or token" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" dir="auto" required autofocus>
+            <input type="hidden" name="next" id="next" value="/">
+            <button class="btn-primary" type="submit">Sign in</button>
+        </form>
+    </main>
     <script>
         const params = new URLSearchParams(location.search);
         document.getElementById("next").value = params.get("next") || "/";

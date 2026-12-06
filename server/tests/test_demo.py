@@ -23,7 +23,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
 import addons  # noqa: F401  (loads the addons and their demo data)
-from core import db, demo, demo_api, now_api, users
+from core import db, demo, demo_api, now_api, users, wizard
 from core.addons import registry, scheduler, sharing, store
 from core.auth import DEMO_VIEW_COOKIE, request_user, setup_auth
 from core.db import get_db_connection
@@ -156,6 +156,8 @@ async def run(c: TestClient) -> None:
     check("the demo users own their rows in every table the hooks wrote",
           {"people", "person_phones", "phone_calls", "call_suggestions", "notifications", "tasks", "task_groups",
            "shopping_lists", "money_accounts", "money_transactions", "about_facts", "connections"} <= set(got), got)
+    check("the demo users start with the first-run wizard finished (viewing the demo opens Now, not /setup)",
+          all(wizard.state(u, demo=True)["finished"] for u in demo_users))
     sam = demo_users[0]
     with get_db_connection() as conn:
         items = conn.execute("SELECT COUNT(*) FROM shopping_items i JOIN shopping_lists l ON l.id = i.list_id "

@@ -1,76 +1,84 @@
-/* Self-hosted fonts (static/vendor/fonts) — no external font CDN at runtime: Inter (variable, 400-700), DM Mono
-   for the eyebrows, Instrument Serif for big values (Latin only). */
+/* Self-hosted fonts (static/vendor/fonts) — no external font CDN at runtime: Roboto Flex, Noto Sans Hebrew for
+   Hebrew (the same files as styles.css). */
 @font-face {
-    font-family: 'Inter'; font-style: normal; font-weight: 400 700; font-display: swap;
-    src: url('/static/vendor/fonts/inter-latin-ext.woff2') format('woff2');
+    font-family: 'Roboto Flex'; font-style: normal; font-weight: 100 1000; font-display: swap;
+    src: url('/static/vendor/fonts/roboto-flex-latin-ext.woff2') format('woff2');
     unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 @font-face {
-    font-family: 'Inter'; font-style: normal; font-weight: 400 700; font-display: swap;
-    src: url('/static/vendor/fonts/inter-latin.woff2') format('woff2');
+    font-family: 'Roboto Flex'; font-style: normal; font-weight: 100 1000; font-display: swap;
+    src: url('/static/vendor/fonts/roboto-flex-latin.woff2') format('woff2');
     unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 @font-face {
-    font-family: 'DM Mono'; font-style: normal; font-weight: 300 500; font-display: swap;
-    src: url('/static/vendor/fonts/dm-mono-regular.woff2') format('woff2');
-}
-@font-face {
-    font-family: 'Instrument Serif'; font-style: normal; font-weight: 400; font-display: swap;
-    src: url('/static/vendor/fonts/instrument-serif-regular.woff2') format('woff2');
+    font-family: 'Noto Sans Hebrew'; font-style: normal; font-weight: 100 900; font-display: swap;
+    src: url('/static/vendor/fonts/noto-sans-hebrew.woff2') format('woff2');
+    unicode-range: U+0307-0308, U+0590-05FF, U+200C-2010, U+20AA, U+25CC, U+FB1D-FB4F;
 }
 
 /* ==========================================================================
    DANA — THE DASHBOARD OF A TABLET OR TV (/dashboard; server/docs/web-design.md, docs/dashboard.md)
-   The Ink tokens and named hues of static/styles.css, Ink only (a bedroom at night). Kiosk-first layout:
-   fills the viewport exactly (100dvh), never scrolls the page. A low-power target (a 2018 tablet's
-   WebView): colour yes; motion only for presses and values that change (.dash-changed), no entrance,
-   stagger, shimmer or glow. Plain hex / rgba values here, no rgb(var() / a), for older WebViews.
-   The widgets' shared pieces (.dw-*) are here; a widget's own look is in its addon's web/ folder.
+   The web tokens (../docs/design.md) at a larger scale, dark only (a bedroom at night): readable from 2–3 m,
+   tiles and presses at least 64 px, no hover. Kiosk-first layout: fills the viewport exactly (100dvh), never
+   scrolls the page. A low-power target (a 2018 tablet's WebView): colour yes; motion only for presses and
+   values that change (.dash-changed), no entrance, stagger, shimmer or glow. Plain hex / rgba values here, no
+   rgb(var() / a), for older WebViews. The widgets' shared pieces (.dw-*) are here; a widget's own look is in its
+   addon's web/ folder.
    ========================================================================== */
 
-/* --- Design Tokens (the Ink values of styles.css) --- */
+/* --- Design tokens (the dark values of styles.css) --- */
 :root {
-    --canvas: #2b2521;
-    --canvas-soft: #38302b;
-    --canvas-raised: #423933;
-    --hairline: #423a34;
-    --hairline-strong: #4f463f;
+    --canvas: #14101C;
+    --canvas-soft: #1C1726;          /* surface: a widget */
+    --canvas-raised: #241E30;        /* surface high: a pill, a row's room */
+    --surface: #1C1726;
+    --surface-high: #241E30;
+    --surface-highest: #2E2740;
+    --hairline: #3A3249;
+    --hairline-strong: #4A4160;
 
-    --ink: #f7f5f0;
-    --on-primary: #2b2521;
-    --body-strong: #dad2c1;
-    --body: #c9c0ad;
-    --mute: #aea69c;
+    --ink: #F2EEF8;
+    --on-primary: #14101C;
+    --body-strong: #DCD5E8;
+    --body: #B9B0C9;
+    --ink-soft: #B9B0C9;
+    --mute: #8C849C;
 
-    /* Hues (dark values) and their 14% tints */
-    --ember: #ff6a3d;  --ember-tint: rgba(255, 106, 61, 0.14);  --ember-text: #fd9371;  --on-accent: #1f0a02;
-    --amber: #f2a93b;  --amber-tint: rgba(242, 169, 59, 0.14);
-    --sage: #5fbf8a;   --sage-tint: rgba(95, 191, 138, 0.14);
-    --teal: #3dbfb3;   --teal-tint: rgba(61, 191, 179, 0.14);
-    --sky: #5aa7f0;    --sky-tint: rgba(90, 167, 240, 0.14);
-    --plum: #b892f2;   --plum-tint: rgba(184, 146, 242, 0.14);
-    --rose: #f0709a;   --rose-tint: rgba(240, 112, 154, 0.14);
+    --accent: #B9A5FF;  --accent-tint: rgba(185, 165, 255, 0.14);  --accent-container: #3A2F55;  --on-accent-container: #E9E1FF;
+    --warm: #FFB27A;    --warm-tint: rgba(255, 178, 122, 0.14);    --warm-surface: #2A1F27;
+    --error: #F58EB0;   --done: #7FD3A2;
+    --on-accent: #1C1726;
+
+    /* Hues (dark values) and their 14% tints. "ember" is the warm role now (needs you, late). */
+    --ember: #FFB27A;  --ember-tint: rgba(255, 178, 122, 0.14);  --ember-text: #FFB27A;
+    --amber: #E8C66A;  --amber-tint: rgba(232, 198, 106, 0.14);
+    --sage: #7FD3A2;   --sage-tint: rgba(127, 211, 162, 0.14);
+    --teal: #6CCFC6;   --teal-tint: rgba(108, 207, 198, 0.14);
+    --sky: #8DB6FF;    --sky-tint: rgba(141, 182, 255, 0.14);
+    --plum: #E09CEB;   --plum-tint: rgba(224, 156, 235, 0.14);
+    --rose: #F58EB0;   --rose-tint: rgba(245, 142, 176, 0.14);
 
     --listening-green: var(--sage);
     --connecting-amber: var(--amber);
     --destructive: var(--rose);
 
     --prio-high: var(--rose);
-    --prio-medium: var(--amber);
+    --prio-medium: var(--warm);
     --prio-low: var(--sky);
 
     --dur-fast: 120ms;
     --dur-base: 200ms;
     --ease-standard: cubic-bezier(.2, 0, 0, 1);
 
-    --font-inter: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    --font-mono: 'DM Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-    --font-serif: 'Instrument Serif', Georgia, serif;
+    --font-sans: 'Roboto Flex', 'Noto Sans Hebrew', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    --font-inter: var(--font-sans);   /* older names: no serif, no monospace on a dashboard */
+    --font-mono: var(--font-sans);
+    --font-serif: var(--font-sans);
 
-    --radius-sm: 3px;
-    --radius-md: 4px;
-    --radius-lg: 6px;
-    --radius-card: 8px;
+    --radius-sm: 8px;
+    --radius-md: 12px;
+    --radius-lg: 16px;
+    --radius-card: 24px;
     --radius-full: 9999px;
 }
 
@@ -83,16 +91,18 @@ body {
     position: relative;
     background-color: var(--canvas);
     color: var(--ink);
-    font-family: var(--font-inter);
+    font-family: var(--font-sans);
+    font-size: 17px;
     zoom: var(--zoom-scale);
     width: calc(100vw / var(--zoom-scale));
     height: calc(100dvh / var(--zoom-scale));
     -webkit-font-smoothing: antialiased;
 }
 
-h1, h2, h3, h4 { font-weight: 600; letter-spacing: -0.2px; }
+h1, h2, h3, h4 { font-weight: 600; letter-spacing: 0; }
 button { font-family: inherit; cursor: pointer; border: none; background: none; color: inherit; }
 a { color: inherit; text-decoration: none; }
+[dir="auto"], bdi { unicode-bidi: isolate; }
 
 /* --- The grid ---
    Four columns (two on a narrow screen), rows sharing the height. small = 1 column x 1 row, medium = 1 x 2,
@@ -104,13 +114,13 @@ a { color: inherit; text-decoration: none; }
     grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
     grid-auto-rows: minmax(0, 1fr);
     grid-auto-flow: row dense;
-    gap: 10px;
-    padding: 10px 14px;
+    gap: 16px;
+    padding: 16px 20px;
     height: 100%;
 }
 .dash-grid[hidden] { display: none; }
 /* A TV: inside the overscan area, more air between widgets. */
-html[data-tv] .dash-grid { gap: 14px; padding: 22px 30px; }
+html[data-tv] .dash-grid { gap: 20px; padding: 28px 58px; }
 html[data-layout="narrow"] .dash-grid { --cols: 2; overflow-y: auto; grid-auto-rows: minmax(90px, auto); height: auto; max-height: 100%; }
 .dw-small { grid-column: span 1; grid-row: span 1; }
 .dw-medium { grid-column: span 1; grid-row: span 2; }
@@ -120,68 +130,75 @@ html[data-layout="narrow"] .dash-grid { --cols: 2; overflow-y: auto; grid-auto-r
 /* --- A widget --- */
 .dw {
     display: flex; flex-direction: column; min-width: 0; min-height: 0;
-    background: var(--canvas-soft);
-    border: 1px solid var(--hairline);
+    background: var(--surface);
+    border: 0;
     border-radius: var(--radius-card);
     overflow: hidden;
 }
 /* The title line: the widget's name, plain and quiet. */
 .dw-head {
     flex: 0 0 auto;
-    padding: 10px 12px 0;
-    font-size: 13px; font-weight: 600; letter-spacing: 0;
-    color: var(--body);
+    padding: 16px 20px 0;
+    font-size: 16px; font-weight: 600; letter-spacing: 0;
+    color: var(--ink-soft);
 }
-.dw-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding: 6px 12px 10px; overflow: hidden; }
+.dw-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding: 8px 20px 16px; overflow: hidden; }
 .dw-quiet .dw-body { justify-content: center; }
 .dw-stale .dw-body { opacity: 0.45; }
-.dw-note { font-size: 12.5px; color: var(--mute); line-height: 1.4; }
+.dw-note { font-size: 15px; color: var(--ink-soft); line-height: 1.4; }
 
 /* Shared pieces a widget script may use. */
-.dw-big { font-family: var(--font-serif); font-size: 36px; font-weight: 400; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; line-height: 1.05; }
-.dw-sub { font-size: 12.5px; color: var(--body); line-height: 1.35; }
+.dw-big { font-family: var(--font-sans); font-size: 44px; font-weight: 600; letter-spacing: -1px; font-variant-numeric: tabular-nums; line-height: 1.05; }
+.dw-sub { font-size: 15px; color: var(--ink-soft); line-height: 1.35; }
 .dw-mute { color: var(--mute); }
-.dw-list { list-style: none; display: flex; flex-direction: column; gap: 4px; min-height: 0; overflow: hidden; }
+.dw-list { list-style: none; display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow: hidden; }
 .dw-item {
-    display: flex; align-items: center; gap: 8px; min-width: 0;
-    font-size: 13.5px; line-height: 1.3; padding: 3px 0;
+    display: flex; align-items: center; gap: 12px; min-width: 0;
+    font-size: 17px; line-height: 1.3; padding: 8px 0;
     border-bottom: 1px solid var(--hairline);
 }
 .dw-item:last-child { border-bottom: none; }
 .dw-item .dw-grow { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dw-item .dw-end { flex: 0 0 auto; font-size: 12px; color: var(--mute); font-variant-numeric: tabular-nums; }
-.dw-dot { flex: 0 0 auto; width: 7px; height: 7px; border-radius: var(--radius-full); background: var(--mute); }
-.dw-empty { font-size: 12.5px; color: var(--mute); padding: 4px 0; }
+.dw-item .dw-end { flex: 0 0 auto; font-size: 15px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.dw-dot { flex: 0 0 auto; width: 10px; height: 10px; border-radius: var(--radius-full); background: var(--mute); }
+.dw-empty { font-size: 15px; color: var(--ink-soft); padding: 4px 0; }
 .dw-rtl { direction: rtl; text-align: right; }
 .dw-pill {
     display: inline-flex; align-items: center; justify-content: center; gap: 4px;
-    min-width: 34px; height: 30px; padding: 0 8px;
-    border-radius: var(--radius-md);
-    background: var(--canvas-raised); color: var(--body-strong);
-    font-size: 12px; font-weight: 600;
+    min-width: 48px; min-height: 48px; padding: 0 16px;
+    border-radius: var(--radius-full);
+    background: var(--surface-high); color: var(--body-strong);
+    font-size: 15px; font-weight: 600;
     transition: transform var(--dur-fast) var(--ease-standard);
 }
-.dw-pill svg { width: 15px; height: 15px; }
-.dw-pill.active { background: var(--ember-tint); color: var(--ember-text); }
+.dw-pill svg { width: 20px; height: 20px; }
+.dw-pill.active { background: var(--accent-container); color: var(--on-accent-container); }
 .dw-pill:active, .dw-press:active { transform: scale(0.97); }
-.dw-bar { height: 5px; border-radius: var(--radius-full); background: var(--canvas-raised); overflow: hidden; }
+.dw-bar { height: 6px; border-radius: var(--radius-full); background: var(--surface-highest); overflow: hidden; }
 .dw-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--mute); }
 
 /* --- No dashboard to show: a message or the user's tablets and TVs --- */
 .dash-message {
-    position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center;
-    max-width: 520px; margin: 0 auto; padding: 24px; gap: 10px;
+    position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: stretch;
+    width: min(560px, calc(100% - 32px)); margin: 0 auto; padding: 24px 0; gap: 12px;
 }
 .dash-message[hidden] { display: none; }
-.dash-message h1 { font-family: var(--font-serif); font-size: 34px; font-weight: 400; letter-spacing: -0.01em; }
-.dash-message p { color: var(--body); font-size: 14px; }
-.dash-message a { color: var(--ember-text); }
-.dash-message ul { list-style: none; display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
-.dash-message li a {
-    display: flex; justify-content: space-between; gap: 12px; padding: 12px 14px; color: var(--ink);
-    background: var(--canvas-soft); border: 1px solid var(--hairline); border-radius: var(--radius-card);
+.dash-message::before {
+    content: ""; display: block; width: 56px; height: 56px; margin-bottom: 12px; border-radius: 16px;
+    background: url('/static/icons/dana-mark.svg') center / contain no-repeat;
 }
-.dash-message li span { color: var(--mute); text-transform: capitalize; }
+.dash-message h1 { font-family: var(--font-sans); font-size: 36px; font-weight: 600; letter-spacing: -0.75px; line-height: 1.15; }
+.dash-message p { color: var(--ink-soft); font-size: 17px; line-height: 1.5; }
+.dash-message a { color: var(--accent); }
+.dash-message ul { list-style: none; display: flex; flex-direction: column; gap: 2px; margin-top: 12px; border-radius: var(--radius-card); overflow: hidden; }
+.dash-message li a {
+    display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 64px; padding: 12px 20px; color: var(--ink);
+    background: var(--surface); border-radius: 8px; font-size: 17px; font-weight: 500;
+}
+.dash-message li:first-child a { border-radius: var(--radius-card) var(--radius-card) 8px 8px; }
+.dash-message li:last-child a { border-radius: 8px 8px var(--radius-card) var(--radius-card); }
+.dash-message li:only-child a { border-radius: var(--radius-card); }
+.dash-message li span { color: var(--ink-soft); font-weight: 400; }
 
 /* --- Night mode ---
    The widgets keep running (a bedside glance); the page is dimmed (the kiosk dims the real backlight instead),
@@ -198,34 +215,37 @@ html[data-night] #night-dim { opacity: var(--night-dim, 0.55); }
 .dash-glance { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.45); }
 .dash-glance[hidden] { display: none; }
 .dash-glance-card {
-    max-width: min(560px, 86vw); padding: 22px 24px; display: flex; flex-direction: column; gap: 10px;
-    background: var(--canvas-raised); border: 1px solid var(--hairline-strong); border-radius: var(--radius-card);
+    max-width: min(600px, 86vw); padding: 28px; display: flex; flex-direction: column; gap: 12px;
+    background: var(--surface-high); border: 0; border-radius: 28px;
 }
-.dash-glance-title { font-family: var(--font-serif); font-size: 34px; line-height: 1.1; color: var(--ink); }
-.dash-glance-body { font-size: 16px; color: var(--body-strong); line-height: 1.4; white-space: pre-line; }
-.dash-glance-ok { align-self: flex-end; min-width: 72px; height: 38px; font-size: 14px; }
-.dash-glance-ok:focus { outline: 2px solid var(--ember); }
+.dash-glance-title { font-family: var(--font-sans); font-size: 34px; font-weight: 600; letter-spacing: -0.5px; line-height: 1.15; color: var(--ink); }
+.dash-glance-body { font-size: 19px; color: var(--body-strong); line-height: 1.45; white-space: pre-line; }
+.dash-glance-ok {
+    align-self: flex-end; min-width: 112px; min-height: 64px; padding: 0 28px; font-size: 18px; font-weight: 600;
+    border-radius: 9999px; background: linear-gradient(90deg, #C9B8FF, #DDB6F4); color: #1C1726;
+}
+.dash-glance-ok:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 
 /* --- Screensaver (?screensaver=1): black, dimmed widgets, the grid drifting slowly against burn-in --- */
 html[data-screensaver], html[data-screensaver] body { background: #000; }
 html[data-screensaver] .dash-grid { transition: left 20s linear, top 20s linear; opacity: 0.78; }
-html[data-screensaver] .dw { background: #0d0b0a; border-color: #1c1815; }
+html[data-screensaver] .dw { background: #0c0a10; }
 html[data-screensaver] .ask-dana { display: none; }
 @media (prefers-reduced-motion: reduce) { html[data-screensaver] .dash-grid { transition: none; } }
 
 /* --- Ask Dana (the Dana Kiosk app only: window.DanaKiosk) --- */
 .ask-dana {
     position: fixed; right: 18px; bottom: 18px; z-index: 50;
-    width: 56px; height: 56px;
-    border-radius: var(--radius-full);
-    background: var(--canvas-raised);
-    border: 1px solid var(--hairline-strong);
-    color: var(--ink);
+    width: 72px; height: 72px;
+    border-radius: 20px;
+    background: var(--accent-container);
+    border: 0;
+    color: var(--on-accent-container);
     display: flex; align-items: center; justify-content: center;
 }
 .ask-dana[hidden] { display: none; }
-.ask-dana svg { width: 26px; height: 26px; }
-.ask-dana:active { background: var(--canvas-soft); }
+.ask-dana svg { width: 30px; height: 30px; }
+.ask-dana:active { transform: scale(0.97); }
 
 /* --- Spinner, scrollbars --- */
 .spinner-sm {

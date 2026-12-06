@@ -25,7 +25,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any, Dict, List, Tuple
 
-from core import clock, users
+from core import clock, users, wizard
 from core.addons import registry, state, store
 from core.addons.addon import all_addons
 from core.addons.hooks import DemoContext
@@ -94,8 +94,10 @@ def _fill(user: User, ctx: DemoContext) -> Dict[str, int]:
 def _load() -> Status:
     existing = users.demo_users()
     if existing:
+        _skip_wizard(existing)
         return Status(loaded=True, users=tuple(existing), rows={})
     made = [users.create(name, demo=True, profile=profile) for name, profile in PEOPLE]
+    _skip_wizard(made)
     now = clock.now()
     rows: Dict[str, int] = {}
     for i, user in enumerate(made):
@@ -104,6 +106,14 @@ def _load() -> Status:
     logger.info(f"Demo household loaded: {', '.join(u.name for u in made)} "
                 f"({', '.join(f'{k} {v}' for k, v in sorted(rows.items())) or 'no rows'})")
     return Status(loaded=True, users=tuple(made), rows=rows)
+
+
+def _skip_wizard(people) -> None:
+    """Demo users start with the first-run wizard finished: an admin viewing the demo lands on its Now, not
+    on /setup (static/app.js sends an unfinished user there)."""
+    for user in people:
+        if not wizard.state(user, demo=True)["finished"]:
+            wizard.finish(user)
 
 
 _lock = asyncio.Lock()

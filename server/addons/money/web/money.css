@@ -71,7 +71,7 @@
 /* ---- cards ---- */
 .mny-card { border: 1px solid var(--hairline); border-radius: var(--radius-card); padding: 14px 16px; background: var(--canvas); min-width: 0; }
 .mny-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; flex-wrap: wrap;
-  font-size: 12px; font-weight: 600; color: var(--body-strong); text-transform: uppercase; letter-spacing: .5px; font-family: var(--font-mono); }
+  font-size: 12px; font-weight: 600; color: var(--body-strong); letter-spacing: 0; font-family: var(--font-sans); font-variant-numeric: tabular-nums; }
 .mny-head-num { font-family: var(--font-inter); font-size: 14px; letter-spacing: 0; text-transform: none; color: var(--ink); }
 .mny-head-num em, .mny-tv em, .mny-sub-amt em { font-style: normal; font-weight: 400; font-size: .8em; color: var(--mute); margin-left: 2px; }
 .mny-head-hint { font-family: var(--font-inter); font-weight: 400; text-transform: none; letter-spacing: 0; font-size: 12px; color: var(--mute); }
@@ -112,7 +112,7 @@
 .mny-countdown { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; color: var(--ink); font-variant-numeric: tabular-nums; font-weight: 600; }
 .mny-countdown svg { width: 13px; height: 13px; }
 .mny-code { display: flex; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
-.mny-code input { width: 140px; font-family: var(--font-mono); font-size: 16px; letter-spacing: 3px; padding: 7px 12px; }
+.mny-code input { width: 140px; font-family: var(--font-code); font-size: 16px; letter-spacing: 3px; padding: 7px 12px; }
 .mny-err { color: var(--rose-text); font-size: 12.5px; }
 .mny-err:empty { display: none; }
 
@@ -123,7 +123,7 @@
 button.mny-tile { cursor: pointer; transition: border-color .15s, background .15s; }
 button.mny-tile:hover { border-color: var(--hairline-strong); background: rgb(var(--ink-rgb) / .045); }
 button.mny-tile:focus-visible { outline: 2px solid var(--hairline-strong); outline-offset: 1px; }
-.mny-tl { display: inline-flex; align-items: center; gap: 5px; font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .6px; text-transform: uppercase; color: var(--mute); }
+.mny-tl { display: inline-flex; align-items: center; gap: 5px; font-family: var(--font-sans); font-variant-numeric: tabular-nums; font-size: 13px; letter-spacing: 0; color: var(--mute); }
 .mny-tv { font-size: 24px; line-height: 1.2; font-weight: 600; color: var(--ink); letter-spacing: -.4px; font-variant-numeric: tabular-nums; margin-bottom: 2px; }
 .mny-tv em { font-style: normal; font-weight: 400; font-size: .55em; color: var(--mute); margin-left: 4px; letter-spacing: 0; }
 .mny-tv.in { color: var(--mny-in); }
@@ -173,7 +173,7 @@ button.mny-ins:hover { background: var(--canvas-soft); }
 .mny-up-low { font-size: 12px; color: var(--mute); }
 .mny-up-spark { margin: 4px 0 2px; }
 .mny-up-list { display: flex; flex-direction: column; }
-.mny-up-day { padding: 10px 0 2px; font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .6px; text-transform: uppercase; color: var(--mute); }
+.mny-up-day { padding: 10px 0 2px; font-family: var(--font-sans); font-variant-numeric: tabular-nums; font-size: 13px; letter-spacing: 0; color: var(--mute); }
 .mny-up-main { display: flex; align-items: center; gap: 10px; width: calc(100% + 16px); margin: 0 -8px; padding: 6px 8px; text-align: left; color: inherit; font: inherit; border-radius: var(--radius-md); }
 button.mny-up-main { cursor: pointer; }
 button.mny-up-main:hover, .mny-up-row.open > .mny-up-main { background: var(--canvas-soft); }
@@ -188,7 +188,7 @@ button.mny-up-main:hover, .mny-up-row.open > .mny-up-main { background: var(--ca
 .mny-about { font-size: 11.5px; font-weight: 400; color: var(--mute); margin-right: 4px; }
 .mny-up-chev { width: 14px; height: 14px; color: var(--mute); flex-shrink: 0; }
 .mny-up-parts { display: flex; flex-direction: column; gap: 4px; padding: 6px 0 10px 38px; font-size: 12.5px; }
-.mny-up-items-h { margin-top: 4px; font-family: var(--font-mono); font-size: 10px; letter-spacing: .6px; text-transform: uppercase; color: var(--mute); }
+.mny-up-items-h { margin-top: 4px; font-family: var(--font-sans); font-variant-numeric: tabular-nums; font-size: 13px; letter-spacing: 0; color: var(--mute); }
 .mny-up-note { margin-top: 2px; font-size: 11.5px; color: var(--mute); }
 
 /* ---- charts ---- */
@@ -317,7 +317,7 @@ button.mny-up-main:hover, .mny-up-row.open > .mny-up-main { background: var(--ca
 .mny-flag.up { background: rgb(var(--amber-rgb) / .12); color: var(--amber-text); }
 .mny-flag.down { background: rgb(var(--sage-rgb) / .12); color: var(--mny-in); }
 .mny-sub-label:first-of-type { margin-top: 2px; }
-.mny-sub-label { margin: 14px 0 4px; font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .6px; text-transform: uppercase; color: var(--mute); }
+.mny-sub-label { margin: 14px 0 4px; font-family: var(--font-sans); font-variant-numeric: tabular-nums; font-size: 13px; letter-spacing: 0; color: var(--mute); }
 
 /* ---- transactions ---- */
 .mny-tx { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); align-items: start; }
@@ -328,7 +328,7 @@ button.mny-up-main:hover, .mny-up-row.open > .mny-up-main { background: var(--ca
 .mny-search:focus-within { border-color: var(--hairline-strong); }
 .mny-search > svg { width: 15px; height: 15px; color: var(--mute); flex-shrink: 0; }
 .mny-search input { flex: 1; background: none; border: 0; outline: none; color: var(--ink); font-size: 13.5px; min-width: 0; height: 100%; }
-.mny-search kbd { font-family: var(--font-mono); font-size: 11px; color: var(--mute); border: 1px solid var(--hairline-strong); border-radius: 4px; padding: 0 5px; }
+.mny-search kbd { font-family: var(--font-code); font-size: 11px; color: var(--mute); border: 1px solid var(--hairline-strong); border-radius: 4px; padding: 0 5px; }
 .mny-search.in-sheet { margin-top: 10px; background: var(--canvas); }
 .mny-fchips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .mny-seg { display: inline-flex; border: 1px solid var(--hairline); border-radius: var(--radius-md); overflow: hidden; background: var(--canvas-soft); }
@@ -414,7 +414,7 @@ button.mny-catchip:hover { color: var(--ink); border-color: var(--hairline-stron
 .mny-d-explain { display: flex; gap: 8px; padding: 10px 12px; border-radius: var(--radius-card); background: var(--canvas-soft); font-size: 12.5px; color: var(--body); line-height: 1.45; }
 .mny-d-explain svg { width: 15px; height: 15px; flex-shrink: 0; margin-top: 1px; color: var(--mute); }
 .mny-d-section { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
-.mny-d-label { font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .6px; text-transform: uppercase; color: var(--mute); }
+.mny-d-label { font-family: var(--font-sans); font-variant-numeric: tabular-nums; font-size: 13px; letter-spacing: 0; color: var(--mute); }
 .mny-d-cat { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .mny-counts { gap: 10px; padding-top: 12px; border-top: 1px solid var(--hairline); }
 .mny-d-row { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
@@ -451,7 +451,7 @@ button.mny-catchip:hover { color: var(--ink); border-color: var(--hairline-stron
 .mny-hint svg { width: 15px; height: 15px; flex-shrink: 0; margin-top: 1px; }
 .mny-pick-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
 .mny-pick-group { display: flex; flex-direction: column; }
-.mny-pick-ghead { display: flex; align-items: center; gap: 8px; padding: 6px 10px 2px; font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .6px; text-transform: uppercase; color: var(--mute); }
+.mny-pick-ghead { display: flex; align-items: center; gap: 8px; padding: 6px 10px 2px; font-family: var(--font-sans); font-variant-numeric: tabular-nums; font-size: 13px; letter-spacing: 0; color: var(--mute); }
 .mny-pick-ghead .mny-pick-he { font-family: var(--font-inter); letter-spacing: 0; text-transform: none; margin-left: auto; }
 .mny-pick { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border-radius: var(--radius-md); text-align: left; font-size: 14px; color: var(--ink); }
 .mny-pick:hover, .mny-pick:focus-visible { background: var(--canvas-raised); outline: none; }
@@ -578,7 +578,7 @@ button.mny-catchip:hover { color: var(--ink); border-color: var(--hairline-stron
 .mny-fl-groups:empty { display: none; }
 .mny-fl-groups { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
 .mny-fl-gsec.dim { opacity: .5; }
-.mny-fl-gh { display: flex; align-items: center; gap: 8px; padding: 8px 0 2px; font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .6px; text-transform: uppercase; color: var(--mute); }
+.mny-fl-gh { display: flex; align-items: center; gap: 8px; padding: 8px 0 2px; font-family: var(--font-sans); font-variant-numeric: tabular-nums; font-size: 13px; letter-spacing: 0; color: var(--mute); }
 .mny-fl-gh .t { flex: 1; min-width: 0; }
 .mny-fl-gh .mny-amt { font-family: var(--font-inter); letter-spacing: 0; color: var(--body-strong); font-size: 12px; }
 .mny-fl-g { display: flex; align-items: center; gap: 8px; width: calc(100% + 16px); margin: 0 -8px; padding: 7px 8px; border-radius: var(--radius-md); text-align: left; color: var(--ink); font: inherit; font-size: 13.5px; }
@@ -591,7 +591,7 @@ button.mny-catchip:hover { color: var(--ink); border-color: var(--hairline-stron
 /* ---- Plan: what you pay for, can I afford it ---- */
 .mny-bl-secs { display: flex; flex-direction: column; gap: 6px; }
 .mny-bl-head { display: flex; align-items: center; gap: 6px; width: 100%; padding: 8px 2px 4px 0; border-radius: var(--radius-md); text-align: left; color: var(--mute); font: inherit;
-  font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .6px; text-transform: uppercase; cursor: pointer; }
+  font-family: var(--font-sans); font-variant-numeric: tabular-nums; font-size: 13px; letter-spacing: 0; cursor: pointer; }
 .mny-bl-head:hover { color: var(--body-strong); }
 .mny-bl-head:focus-visible { outline: 2px solid var(--hairline-strong); outline-offset: 1px; }
 .mny-bl-head svg { width: 13px; height: 13px; flex-shrink: 0; }
@@ -733,11 +733,10 @@ button.mny-catchip:hover { color: var(--ink); border-color: var(--hairline-stron
 .mny-sv-source .mny-ts-i { margin-top: 1px; flex-shrink: 0; }
 .mny-cols.sv { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
 .mny-sv-part { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.mny-sv-part-head { display: flex; align-items: baseline; gap: 10px; margin: 0; font-size: 12px; font-weight: 600; color: var(--body-strong);
-  text-transform: uppercase; letter-spacing: .5px; font-family: var(--font-mono); }
+.mny-sv-part-head { display: flex; align-items: baseline; gap: 10px; margin: 0; font-size: 12px; font-weight: 600; color: var(--body-strong); letter-spacing: 0; font-family: var(--font-sans); font-variant-numeric: tabular-nums; }
 .mny-sv-sec-wrap { display: flex; flex-direction: column; gap: 8px; }
 .mny-sv-sec-head { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 6px 8px 2px 0; border-radius: var(--radius-md);
-  font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .6px; text-transform: uppercase; color: var(--mute); }
+  font-family: var(--font-sans); font-variant-numeric: tabular-nums; font-size: 13px; letter-spacing: 0; color: var(--mute); }
 .mny-sv-sec-head:hover { color: var(--body-strong); }
 .mny-sv-sec-head:focus-visible { outline: 2px solid var(--hairline-strong); outline-offset: 1px; }
 .mny-sv-sec-head svg { width: 13px; height: 13px; }
@@ -813,7 +812,7 @@ button.mny-catchip:hover { color: var(--ink); border-color: var(--hairline-stron
 .mny-sv-check svg { width: 14px; height: 14px; }
 .mny-sv-offers { overflow-x: auto; border: 1px solid var(--hairline); border-radius: var(--radius-md); }
 .mny-sv-offers table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.mny-sv-offers th { text-align: left; font-family: var(--font-mono); font-size: 10px; font-weight: 500; letter-spacing: .5px; text-transform: uppercase; color: var(--mute);
+.mny-sv-offers th { text-align: left; font-family: var(--font-sans); font-variant-numeric: tabular-nums; font-size: 13px; font-weight: 500; letter-spacing: 0; color: var(--mute);
   padding: 7px 10px; border-bottom: 1px solid var(--hairline); white-space: nowrap; background: rgb(var(--ink-rgb) / .02); }
 .mny-sv-offers td { text-align: left; vertical-align: top; padding: 8px 10px; color: var(--body-strong); border-bottom: 1px solid var(--hairline); font-variant-numeric: tabular-nums; }
 .mny-sv-offers tr:last-child td { border-bottom: 0; }

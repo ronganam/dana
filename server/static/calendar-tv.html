@@ -4,36 +4,50 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Dana — Calendar</title>
-    <meta name="theme-color" content="#2b2622">
+    <meta name="theme-color" content="#14101C">
     <link rel="icon" type="image/png" href="/static/favicon.png">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="preload" href="/static/vendor/fonts/roboto-flex-latin.woff2" as="font" type="font/woff2" crossorigin>
     <script src="/static/vendor/lucide.min.js"></script>
     <style>
         /* ==========================================================================
-           Design tokens — the same as static/dashboard.css (WARP design system):
-           warm near-charcoal canvas, Inter only, hairline borders, no glows.
+           The web tokens (../docs/design.md) at a TV's scale, dark only, as plain values: night violet,
+           Roboto Flex (self-hosted, as in styles.css), tonal surfaces, no glows.
            ========================================================================== */
+        @font-face {
+            font-family: 'Roboto Flex'; font-style: normal; font-weight: 100 1000; font-display: swap;
+            src: url('/static/vendor/fonts/roboto-flex-latin.woff2') format('woff2');
+            unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+        }
+        @font-face {
+            font-family: 'Roboto Flex'; font-style: normal; font-weight: 100 1000; font-display: swap;
+            src: url('/static/vendor/fonts/roboto-flex-latin-ext.woff2') format('woff2');
+            unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+        }
+        @font-face {
+            font-family: 'Noto Sans Hebrew'; font-style: normal; font-weight: 100 900; font-display: swap;
+            src: url('/static/vendor/fonts/noto-sans-hebrew.woff2') format('woff2');
+            unicode-range: U+0307-0308, U+0590-05FF, U+200C-2010, U+20AA, U+25CC, U+FB1D-FB4F;
+        }
         :root {
-            --canvas: #2b2622;
-            --canvas-soft: #383330;
-            --canvas-raised: #403a36;
-            --hairline: #3f3a36;
-            --hairline-strong: #4a443f;
+            --canvas: #14101C;
+            --canvas-soft: #1C1726;
+            --canvas-raised: #241E30;
+            --hairline: #3A3249;
+            --hairline-strong: #4A4160;
 
-            --ink: #f7f5f0;
-            --on-primary: #2b2622;
-            --body-strong: #dad2c1;
-            --body: #c9c0ad;
-            --mute: #aea69c;
+            --ink: #F2EEF8;
+            --on-primary: #14101C;
+            --body-strong: #DCD5E8;
+            --body: #B9B0C9;
+            --mute: #8C849C;
+            --accent: #B9A5FF;
 
-            --font-inter: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            --font-inter: 'Roboto Flex', 'Noto Sans Hebrew', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 
-            --radius-sm: 3px;
-            --radius-md: 4px;
-            --radius-lg: 6px;
-            --radius-card: 8px;
+            --radius-sm: 8px;
+            --radius-md: 8px;
+            --radius-lg: 12px;
+            --radius-card: 16px;
             --radius-full: 9999px;
         }
         * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -44,7 +58,7 @@
         }
         body {
             background-color: var(--canvas);
-            background-image: radial-gradient(circle at 50% 42%, rgba(247, 245, 240, 0.025) 0%, transparent 90%);
+
             background-attachment: fixed;
             color: var(--ink);
             font-family: var(--font-inter);
@@ -180,11 +194,9 @@
             min-height: 0;
         }
         .tv-week-label {
-            font-size: 10px;
-            font-weight: 600;
-            color: var(--mute);
-            text-transform: uppercase;
-            letter-spacing: 0.06em;
+            font-size: 13px;
+            font-weight: 500;
+            color: var(--body);
             padding: 0 2px;
             flex-shrink: 0;
         }
@@ -196,8 +208,8 @@
             min-height: 0;
         }
         .tv-day {
-            background: var(--canvas);
-            border: 1px solid var(--hairline);
+            background: var(--canvas-soft);
+            border: 0;
             border-radius: var(--radius-card);
             display: flex;
             flex-direction: column;
@@ -206,8 +218,8 @@
             transition: opacity 0.2s ease;
         }
         .tv-day.today {
-            border-color: var(--hairline-strong);
             background: var(--canvas-raised);
+            box-shadow: inset 0 0 0 2px var(--accent);
         }
         .tv-day-header {
             padding: 7px 9px;
@@ -218,11 +230,9 @@
             flex-shrink: 0;
         }
         .tv-day-header .day-name {
-            font-size: 10.5px;
-            font-weight: 600;
-            color: var(--mute);
-            text-transform: uppercase;
-            letter-spacing: 0.04em;
+            font-size: 13px;
+            font-weight: 500;
+            color: var(--body);
         }
         .tv-day-header .day-number {
             font-size: 15px;
@@ -371,9 +381,8 @@
 
         // The translucent calendar palette (the dashboards' calendar widget draws sources on the hues).
         const CALENDAR_COLORS = [
-            'rgba(255,45,85,0.28)', 'rgba(0,122,255,0.28)', 'rgba(52,199,89,0.28)',
-            'rgba(175,82,222,0.28)', 'rgba(255,149,0,0.28)', 'rgba(90,200,250,0.28)',
-            'rgba(255,59,48,0.28)', 'rgba(255,204,0,0.28)'
+            'rgba(141,182,255,0.24)', 'rgba(127,211,162,0.24)', 'rgba(224,156,235,0.24)',
+            'rgba(108,207,198,0.24)', 'rgba(232,198,106,0.24)', 'rgba(245,142,176,0.24)'
         ];
 
         function getCalendarColor(calendarId) {

@@ -3,51 +3,29 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="theme-color" content="#2b2622">
+    <meta name="theme-color" content="#14101C" media="(prefers-color-scheme: dark)">
+    <meta name="theme-color" content="#F7F4FC" media="(prefers-color-scheme: light)">
+    <script>try { var dt = localStorage.getItem("dana_theme"); if (dt === "light" || dt === "dark") document.documentElement.dataset.theme = dt; } catch (e) {}</script>
     <title>Connect Telegram · Dana</title>
     <link rel="icon" type="image/png" href="/static/favicon.png">
+    <!-- The app's tokens and components (server/docs/web-design.md) -->
+    <link rel="stylesheet" href="/static/styles.css">
     <style>
-        :root {
-            --canvas: #2b2622;
-            --canvas-soft: #383330;
-            --hairline-strong: #4a443f;
-            --primary: #f7f5f0;
-            --on-primary: #2b2622;
-            --body: #c9c0ad;
-            --mute: #aea69c;
-            --destructive: #ff453a;
-            --ok: #30d158;
-        }
-        * { box-sizing: border-box; }
-        body {
-            margin: 0;
-            min-height: 100vh;
-            display: grid;
-            place-items: center;
-            padding: 16px;
-            background: var(--canvas);
-            color: var(--primary);
-            font: 15px/1.5 Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
-        }
-        main { width: 100%; max-width: 380px; display: flex; flex-direction: column; gap: 12px; }
-        h1 { margin: 0; font-size: 20px; font-weight: 600; }
-        p, ol { margin: 0; color: var(--body); font-size: 14px; }
-        ol { padding-left: 20px; }
-        .muted { color: var(--mute); font-size: 13px; }
-        .qr { background: #fff; border-radius: 8px; padding: 12px; width: 260px; height: 260px; align-self: center; }
+        html, body { height: auto; min-height: 100%; overflow: auto; }
+        body { min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; }
+        main { width: 100%; max-width: 400px; display: flex; flex-direction: column; gap: 16px; }
+        main > section, main > form { display: flex; flex-direction: column; gap: 12px; }
+        main > section[hidden], main > form[hidden] { display: none; }
+        h1 { margin: 0; font-size: var(--fs-place); font-weight: 600; letter-spacing: -0.75px; line-height: 1.15; }
+        p, ol { margin: 0; color: var(--ink-soft); font-size: 15px; line-height: 1.5; }
+        ol { padding-inline-start: 20px; }
+        .muted { color: var(--mute); font-size: 14px; }
+        .qr { background: #fff; border-radius: var(--r-16); padding: 12px; width: 260px; height: 260px; align-self: center; }
         .qr svg { width: 100%; height: 100%; display: block; }
-        input {
-            width: 100%; padding: 10px 12px; border-radius: 6px; border: 1px solid var(--hairline-strong);
-            background: var(--canvas-soft); color: var(--primary); font: inherit;
-        }
-        button, a.btn {
-            padding: 10px 12px; border: 0; border-radius: 6px; background: var(--primary); color: var(--on-primary);
-            font: inherit; font-weight: 600; cursor: pointer; text-align: center; text-decoration: none;
-        }
-        button.secondary, a.secondary { background: transparent; color: var(--primary); border: 1px solid var(--hairline-strong); }
-        .error { color: var(--destructive); font-size: 14px; }
-        .ok { color: var(--ok); font-weight: 600; }
-        [hidden] { display: none !important; }
+        main input { width: 100%; }
+        main button, main a.btn { min-height: 48px; }
+        .error { color: var(--error); font-size: 14px; }
+        .ok { color: var(--done); font-weight: 600; }
     </style>
 </head>
 <body>
@@ -67,8 +45,8 @@
 
     <form id="password-step" hidden>
         <p>Your account has two-step verification. Enter its password to finish.</p>
-        <input type="password" id="password" placeholder="Telegram password" autocomplete="current-password" required>
-        <button type="submit">Finish</button>
+        <input class="dn-input" type="password" id="password" placeholder="Telegram password" autocomplete="current-password" required>
+        <button class="btn-primary" type="submit">Finish</button>
     </form>
 
     <section id="done-step" hidden>
@@ -77,8 +55,8 @@
     </section>
 
     <p class="error" id="error" hidden></p>
-    <button id="start" hidden>Show a QR code</button>
-    <a class="btn secondary" href="/#addons">Back to Addons</a>
+    <button class="btn-primary" id="start" hidden>Show a QR code</button>
+    <a class="btn btn-tonal" href="/#addons">Back to Addons</a>
 </main>
 <script>
     const $ = (id) => document.getElementById(id);

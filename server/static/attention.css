@@ -8,7 +8,7 @@
 .att-dot { width: 8px; height: 8px; margin-top: 23px; border-radius: var(--radius-full); background: var(--rose); }
 .att-row.ignored .att-dot { background: var(--hairline-strong); }
 .att-text { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.att-meta { font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .15em; text-transform: uppercase; color: var(--mute); }
+.att-meta { font-family: var(--font-sans); font-variant-numeric: tabular-nums; font-size: 13px; letter-spacing: 0; color: var(--mute); }
 .att-title { margin: 0; font-size: 16px; font-weight: 500; line-height: 1.4; color: var(--ink); }
 .att-why { margin: 0; font-size: 13.5px; color: var(--mute); line-height: 1.45; }
 .att-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 10px; }

@@ -1,24 +1,29 @@
 /* The web app — navigation (static/app.js says how the app's scripts fit together).
  *
- * The rail (wide) and the bottom bar (narrow), drawn from the places (app-places.js: which are primary,
- * the rest, the core group, what fits): the phone bar holds the primary places and More; the rail the
- * primary places, the rest while they fit, More when they do not, and the core group at its foot. More
- * opens #nav-more, a dialog (a bottom sheet on a phone, a flyout beside the rail) with the places under it
- * and Edit, where the user pins, unpins and orders the primary places (kept per browser and user with
- * Dana.store). Then switchTab (which screen shows, each core screen's load, the addon pages' mount /
- * unmount through app-panels.js) and the hooks the self-contained core screens call:
- * window.danaSwitchTab (a core screen or an addon page by id), window.danaBack (the screen before) and
- * window.danaOpenSession. Addon pages reach the same through their Dana api (static/dana.js).
- * server/docs/web-design.md, "Navigation".
+ * The phone's places (docs/design.md; server/docs/web-design.md, "Navigation"), drawn from app-places.js: the
+ * rail from 840 px (Ask Dana, the primary places, More; Settings at its foot) and the bottom bar below it (the
+ * primary places and More). More lists the rest and Settings as grouped rows: a flyout beside the rail, its own
+ * screen (#more) on a phone; Edit there pins, unpins and orders the primary places (kept per browser and user
+ * with Dana.store). Settings is a hub: the admin screens are reached from it and show Settings as current.
+ * From 1200 px the shared conversation is a pane at the end (body.chat-pane-on), hidden or shown again from its
+ * header or any place's conversation button; below that the button opens Chat (#chat).
+ * Then switchTab (which screen shows, each core screen's load, the addon pages' mount / unmount through
+ * app-panels.js) and the hooks the self-contained core screens call: window.danaSwitchTab (a core screen or an
+ * addon page by id), window.danaBack (the screen before) and window.danaOpenSession. Addon pages reach the same
+ * through their Dana api (static/dana.js).
  */
 
 // ══════════════════════════════════════════════════════════════════════
-// NAVIGATION CONTROLLER (Rail + Bottom Nav + More)
+// NAVIGATION CONTROLLER (Rail + Bottom bar + More + the conversation pane)
 // ══════════════════════════════════════════════════════════════════════
 
 // The shell's own screens (core/addons/hooks.py, CORE_SCREENS: no addon page may take one of these ids);
 // every other screen is an addon's page (app-panels.js).
-const CORE_SCREENS = ["now", "chat", "settings", "attention", "actions", "addons", "devices", "household", "usage", "debug", "review"];
+const CORE_SCREENS = ["now", "chat", "settings", "attention", "actions", "addons", "devices", "household", "usage", "debug", "review", "more"];
+
+// Screens that are no place, and the place each shows as current: the admin screens live in Settings.
+const SETTINGS_SCREENS = ["attention", "actions", "addons", "devices", "household", "usage", "debug"];
+const SCREEN_OWNERS = Object.fromEntries([...SETTINGS_SCREENS.map(id => [id, "settings"]), ["review", "now"]]);
 
 // Core pieces an addon page can host in an element of its own (api.piece(name, el), static/dana.js).
 const CORE_PIECES = {
@@ -29,68 +34,54 @@ const CORE_PIECES = {
 let previousTab = null;
 const visitedScreens = new Set();   // screens opened once: their rows rise in only the first time
 
-// The lead places (Now, the screen the app opens on, then Chat), and the core group (the shell's screens
-// and the dashboard link), quieter, last.
-const NAV_LEAD = [{ id: "now", label: "Now", icon: "sunrise", order: -2 }, { id: "chat", label: "Chat", icon: "message-square", order: -1 }];
-function coreNavPlaces(me) {
-    const can = (c) => Boolean(me && Array.isArray(me.capabilities) && me.capabilities.includes(c));
-    return [
-        { id: "settings", label: "Settings", icon: "settings" },
-        { id: "attention", label: "Needs attention", icon: "life-buoy" },
-        { id: "addons", label: "Addons", icon: "plug" },
-        { id: "devices", label: "Devices", icon: "smartphone" },
-        ...(can("manage_users") ? [{ id: "household", label: "Household", icon: "users" }] : []),
-        { id: "usage", label: "Usage", icon: "receipt" },
-        ...(can("manage_server") ? [{ id: "debug", label: "Debug", icon: "terminal" }] : []),
-        { id: "dash", label: "Dash", icon: "layout-dashboard", href: "/dashboard" },
-    ];
-}
-
-// Rail row heights in px, as styles.css draws them (a row with its gap, a core row, More, Edit, the
-// divider, the line between the primary places and the rest).
-const RAIL_SIZE = { item: 56, coreItem: 44, more: 56, edit: 40, divider: 21, sep: 9 };
+// The lead place (Now, the screen the app opens on) and the core group (Settings, at the rail's foot).
+const NAV_LEAD = [{ id: "now", label: "Now", icon: "sunrise", order: -2 }];
+const NAV_CORE = [{ id: "settings", label: "Settings", icon: "settings" }];
+// A badge another place's badge stands in for: Settings shows Needs attention's count.
+const BADGE_ALIAS = { settings: "attention" };
 
 const nav = {
     me: null,
-    places: navPlaces(NAV_LEAD, [], coreNavPlaces(null)),
+    entries: [],
+    places: navPlaces(NAV_LEAD, [], NAV_CORE),
     primary: [],                      // the primary ids
     layout: { primary: [], rest: [], core: [] },
-    plan: { rest: 0, core: true, more: false },
-    hidden: { phone: [], rail: [] },  // the ids under each More button
+    more: [],                         // the ids More lists
+    owners: { ...SCREEN_OWNERS },     // screen → the place it shows as current
+    current: "now",                   // the place shown as current
     order: [],                        // every id in navigation order (the direction a screen slides in)
-    sheet: null,                      // the open More dialog: {mode: "phone" | "rail", editing, opener}
+    sheet: null,                      // the open More flyout: {editing, opener}
+    editing: false,                   // the More screen in Edit
 };
 
-const navChoiceKey = () => "dana_nav_places" + (nav.me && nav.me.id ? `_${nav.me.id}` : "");
-// A choice saved before Now was a place gets Now in front once (its last place moves to the rest when the
-// bar is full); removed again afterwards, it stays removed.
-function savedNavChoice() {
-    const ids = parseChoice(window.Dana.store.get(navChoiceKey()));
-    const met = navChoiceKey() + "_now";
-    if (!ids || ids.includes("now") || window.Dana.store.get(met)) return ids;
-    const next = ["now", ...ids].slice(0, NAV_MAX_PRIMARY);
-    window.Dana.store.set(navChoiceKey(), JSON.stringify(next));
-    window.Dana.store.set(met, "1");
-    return next;
-}
+const navChoiceKey = () => "dana_nav_places_v2" + (nav.me && nav.me.id ? `_${nav.me.id}` : "");
+const savedNavChoice = () => parseChoice(window.Dana.store.get(navChoiceKey()));
 function saveNavChoice(ids) {
-    if (ids) { window.Dana.store.set(navChoiceKey(), JSON.stringify(ids)); window.Dana.store.set(navChoiceKey() + "_now", "1"); }
+    if (ids) window.Dana.store.set(navChoiceKey(), JSON.stringify(ids));
     else window.Dana.store.remove(navChoiceKey());
 }
 
 /** The places change (the user's pages, who they are): draw the navigation again. */
 function setNavPlaces(entries, me) {
     if (me) nav.me = me;
-    nav.places = navPlaces(NAV_LEAD, entries, coreNavPlaces(nav.me));
+    nav.entries = entries || [];
+    nav.places = navPlaces(NAV_LEAD, nav.entries, NAV_CORE);
+    // A page without a navigation entry (a view of another, like a board of a list) shows its addon's first place.
+    const firstPlace = new Map();
+    for (const e of nav.entries) if (e.nav && !firstPlace.has(e.addon)) firstPlace.set(e.addon, e.id);
+    nav.owners = { ...SCREEN_OWNERS };
+    for (const e of nav.entries) if (!e.nav && firstPlace.has(e.addon)) nav.owners[e.id] = firstPlace.get(e.addon);
     renderNav();
 }
 
 function renderNav() {
     nav.primary = applyChoice(nav.places.main, savedNavChoice());
     nav.layout = navLayout(nav.places, nav.primary);
-    nav.order = [...nav.layout.primary, ...nav.layout.rest, ...nav.layout.core].map(p => p.id);
+    nav.more = morePlaces(nav.layout);
+    nav.order = [...nav.layout.primary.map(p => p.id), "more", ...nav.layout.rest.map(p => p.id), ...nav.layout.core.map(p => p.id)];
     renderBottomNav();
     renderRail();
+    renderMoreScreen();
     if (nav.sheet) renderNavSheet();
     afterNavDrawn();
 }
@@ -106,7 +97,6 @@ function navButton(place, cls) {
     el.className = cls;
     if (place.href) el.href = place.href;
     else { el.type = "button"; el.dataset.tab = place.id; }
-    el.title = place.label;
     el.innerHTML = `<i data-lucide="${escapeHtml(place.icon)}" aria-hidden="true"></i>`
         + `<span class="nav-label">${escapeHtml(place.label)}</span>`
         + `<span class="nav-badge hidden" data-badge="${escapeHtml(place.id)}"></span>`;
@@ -118,13 +108,14 @@ function moreButton(cls, mode) {
     b.type = "button";
     b.className = `${cls} nav-more-btn`;
     b.id = mode === "phone" ? "bottom-more" : "rail-more";
-    b.title = "More places";
-    b.setAttribute("aria-haspopup", "dialog");
-    b.setAttribute("aria-controls", "nav-more");
-    b.setAttribute("aria-expanded", String(Boolean(nav.sheet && nav.sheet.mode === mode)));
+    if (mode === "rail") {
+        b.setAttribute("aria-haspopup", "dialog");
+        b.setAttribute("aria-controls", "nav-more");
+        b.setAttribute("aria-expanded", String(Boolean(nav.sheet)));
+    }
     b.innerHTML = `<i data-lucide="layout-grid" aria-hidden="true"></i><span class="nav-label">More</span>`
         + `<span class="nav-badge hidden" data-more-badge></span>`;
-    b.addEventListener("click", () => openNavSheet(mode, false));
+    b.addEventListener("click", () => (mode === "phone" ? openScreen("more") : openNavSheet(false)));
     return b;
 }
 
@@ -134,97 +125,46 @@ function renderBottomNav() {
     bar.replaceChildren(...nav.layout.primary.map(p => navButton(p, "bottom-nav-btn")), moreButton("bottom-nav-btn", "phone"));
 }
 
-/** The rail's height for places below the brand, or null while it is not shown (a phone). */
-function railSpace() {
-    const rail = document.getElementById("nav-rail");
-    const list = document.getElementById("rail-places");
-    if (!rail || !list || !rail.clientHeight || getComputedStyle(rail).display === "none") return null;
-    return rail.clientHeight - list.offsetTop - parseFloat(getComputedStyle(rail).paddingBottom || "0") - RAIL_SIZE.sep;
-}
-
-/** Draws the rail; with `onlyIfChanged`, only when what fits changed. True when it drew. */
-function renderRail(onlyIfChanged = false) {
+function renderRail() {
     const list = document.getElementById("rail-places");
     const core = document.getElementById("rail-core");
-    if (!list || !core) return false;
-    const L = nav.layout;
-    const avail = railSpace();
-    const plan = avail === null ? { rest: L.rest.length, core: true, more: false }
-        : railPlan({ primary: L.primary.length, rest: L.rest.length, core: L.core.length }, avail, RAIL_SIZE);
-    if (onlyIfChanged && JSON.stringify(plan) === JSON.stringify(nav.plan)) return false;
-    nav.plan = plan;
-    nav.hidden = hiddenPlaces(L, nav.plan);
-    const items = L.primary.map(p => navButton(p, "rail-btn"));
-    const rest = L.rest.slice(0, nav.plan.rest);
-    if (items.length && (rest.length || nav.plan.more)) {
-        const sep = document.createElement("div");
-        sep.className = "rail-sep";
-        items.push(sep);
-    }
-    items.push(...rest.map(p => navButton(p, "rail-btn")));
-    if (nav.plan.more) items.push(moreButton("rail-btn", "rail"));
-    else {
-        const edit = document.createElement("button");
-        edit.type = "button";
-        edit.className = "rail-btn rail-edit";
-        edit.id = "rail-edit";
-        edit.title = "Edit places";
-        edit.setAttribute("aria-label", "Edit places");
-        edit.setAttribute("aria-haspopup", "dialog");
-        edit.setAttribute("aria-controls", "nav-more");
-        edit.setAttribute("aria-expanded", String(Boolean(nav.sheet && nav.sheet.mode === "rail")));
-        edit.innerHTML = `<i data-lucide="sliders-horizontal" aria-hidden="true"></i>`;
-        edit.addEventListener("click", () => openNavSheet("rail", true));
-        items.push(edit);
-    }
+    if (!list || !core) return;
+    const items = nav.layout.primary.map(p => navButton(p, "rail-btn"));
+    if (nav.layout.rest.length) items.push(moreButton("rail-btn", "rail"));
     list.replaceChildren(...items);
-    core.replaceChildren(...(nav.plan.core ? L.core.map(p => navButton(p, "rail-btn rail-core-btn")) : []));
-    core.hidden = !nav.plan.core;
-    const divider = document.querySelector("#nav-rail .rail-divider");
-    if (divider) divider.hidden = !nav.plan.core;
-    return true;
+    core.replaceChildren(...nav.layout.core.map(p => navButton(p, "rail-btn")));
 }
-
-// The rail fits its places again when its height changes (a window resized, phone ↔ wide).
-(() => {
-    const rail = document.getElementById("nav-rail");
-    if (!rail || typeof ResizeObserver !== "function") return;
-    let pending = false, lastHeight = -1;
-    new ResizeObserver(() => {
-        if (pending || rail.clientHeight === lastHeight) return;
-        pending = true;
-        requestAnimationFrame(() => {
-            pending = false;
-            lastHeight = rail.clientHeight;
-            if (!renderRail(true)) return;
-            if (nav.sheet && nav.sheet.mode === "rail") closeNavSheet(false);
-            afterNavDrawn();
-        });
-    }).observe(rail);
-})();
 
 /** A screen's place in the navigation; -1 when it has none. */
 function navIndex(tabId) {
-    return nav.order.indexOf(tabId);
+    const at = nav.order.indexOf(tabId);
+    return at >= 0 ? at : nav.order.indexOf(nav.owners[tabId] || "");
 }
 
 function highlightNav(tabId) {
-    document.querySelectorAll("#nav-rail [data-tab], #bottom-nav [data-tab], #nav-more [data-tab]").forEach(btn => {
-        const on = btn.getAttribute("data-tab") === tabId;
+    const found = placeOf(tabId, nav.layout, nav.owners);
+    if (found) nav.current = found.id;
+    const id = nav.current;
+    document.querySelectorAll("#nav-rail [data-tab], #bottom-nav [data-tab], #nav-more [data-tab], #panel-more [data-tab]").forEach(btn => {
+        const on = btn.getAttribute("data-tab") === id;
         btn.classList.toggle("active", on);
         if (on) btn.setAttribute("aria-current", "page"); else btn.removeAttribute("aria-current");
     });
-    // The current place lives under More: More shows it.
-    document.getElementById("bottom-more")?.classList.toggle("active", nav.hidden.phone.includes(tabId));
-    document.getElementById("rail-more")?.classList.toggle("active", nav.hidden.rail.includes(tabId));
+    // The current place is listed under More: More shows it (on the rail Settings has its own row).
+    const phone = placeOf(id, nav.layout, nav.owners, false);
+    const rail = placeOf(id, nav.layout, nav.owners, true);
+    document.getElementById("bottom-more")?.classList.toggle("active", Boolean(phone && phone.more));
+    document.getElementById("rail-more")?.classList.toggle("active", Boolean(rail && rail.more));
 }
 
 /** The More buttons' badges: the badges of the places under each (`panelBadges`, app-panels.js). */
 function paintMoreBadges(badges) {
-    for (const [id, ids] of [["bottom-more", nav.hidden.phone], ["rail-more", nav.hidden.rail]]) {
+    const read = (id) => badges.get(id) || badges.get(BADGE_ALIAS[id]);
+    const lookup = { get: read };
+    for (const [id, ids] of [["bottom-more", nav.more], ["rail-more", nav.layout.rest.map(p => p.id)]]) {
         const el = document.getElementById(id)?.querySelector("[data-more-badge]");
         if (!el) continue;
-        const m = moreBadge(ids, badges);
+        const m = moreBadge(ids, lookup);
         window.Dana.motion.number(el, m.text);
         el.dataset.tone = m.tone;
         el.classList.toggle("dot", m.dot);
@@ -232,22 +172,64 @@ function paintMoreBadges(badges) {
     }
 }
 
-// ── More: the sheet / flyout and Edit ──────────────────────────────────
+// ── More: its rows (the flyout and the More screen) and Edit ───────────
+
+/** More's rows: the places, then Settings, as tonal groups (or Edit's lists). */
+function moreListHtml(editing, where) {
+    const row = (p) => `<button type="button" class="dn-item nav-row" data-tab="${escapeHtml(p.id)}">`
+        + `<span class="dn-item-lead"><i data-lucide="${escapeHtml(p.icon)}" aria-hidden="true"></i></span>`
+        + `<span class="nav-label">${escapeHtml(p.label)}</span>`
+        + `<span class="nav-badge hidden" data-badge="${escapeHtml(p.id)}"></span>`
+        + `<i data-lucide="chevron-right" class="nav-row-chev" aria-hidden="true"></i></button>`;
+    if (!editing) {
+        const rest = nav.layout.rest;
+        return `<div class="nav-more-list">`
+            + (rest.length ? `<section class="dn-section" aria-label="Places"><div class="dn-group">${rest.map(row).join("")}</div></section>` : "")
+            + `<section class="dn-section" aria-label="Settings"><div class="dn-group">${nav.layout.core.map(row).join("")}</div></section>`
+            + `</div>`;
+    }
+    const primary = nav.layout.primary;
+    const full = primary.length >= NAV_MAX_PRIMARY;
+    const place = where === "bar" ? "the bar" : "the rail";
+    const edRow = (p, buttons) => `<li class="dn-item nav-edit-row" data-id="${escapeHtml(p.id)}">`
+        + `<span class="dn-item-lead"><i data-lucide="${escapeHtml(p.icon)}" aria-hidden="true"></i></span><span class="nav-edit-label">${escapeHtml(p.label)}</span>`
+        + `<span class="nav-edit-acts">${buttons}</span></li>`;
+    const act = (name, icon, label, disabled) =>
+        `<button type="button" class="icon-btn" data-act="${name}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}"${disabled ? " disabled" : ""}>`
+        + `<i data-lucide="${icon}" aria-hidden="true"></i></button>`;
+    return `<p class="nav-edit-hint">Up to ${NAV_MAX_PRIMARY} places sit in ${place}; the others are listed in More.</p>`
+        + `<div class="nav-more-list"><section class="dn-section"><h3 class="dn-section-head" id="nav-edit-primary-${where}"><span class="dn-section-title">In ${place}</span><span class="dn-section-meta">${primary.length} of ${NAV_MAX_PRIMARY}</span></h3>`
+        + `<ol class="dn-group nav-edit-list" aria-labelledby="nav-edit-primary-${where}">${primary.map((p, i) => edRow(p,
+            act("up", "chevron-up", `Move ${p.label} up`, i === 0)
+            + act("down", "chevron-down", `Move ${p.label} down`, i === primary.length - 1)
+            + act("unpin", "circle-minus", `Remove ${p.label} from ${place}`, primary.length <= 1))).join("")}</ol></section>`
+        + (nav.layout.rest.length ? `<section class="dn-section"><h3 class="dn-section-head" id="nav-edit-rest-${where}"><span class="dn-section-title">Other places</span></h3>`
+            + `<ul class="dn-group nav-edit-list" aria-labelledby="nav-edit-rest-${where}">${nav.layout.rest.map(p => edRow(p,
+                act("pin", "circle-plus", full ? `${p.label}: ${place} is full` : `Add ${p.label} to ${place}`, full))).join("")}</ul></section>`
+            : "")
+        + `</div><button type="button" class="btn-text nav-edit-reset" data-act="reset"><i data-lucide="rotate-ccw" aria-hidden="true"></i>Default places</button>`;
+}
+
+function renderMoreScreen() {
+    const body = document.getElementById("more-body");
+    if (!body) return;
+    body.innerHTML = moreListHtml(nav.editing, "bar");
+    const edit = document.getElementById("more-edit");
+    if (edit) { edit.textContent = nav.editing ? "Done" : "Edit"; edit.setAttribute("aria-pressed", String(nav.editing)); }
+}
 
 const navSheetEl = () => document.getElementById("nav-more");
-const navOpenerOf = (mode) => mode === "phone" ? document.getElementById("bottom-more")
-    : (document.getElementById("rail-more") || document.getElementById("rail-edit"));
+const navOpener = () => document.getElementById("rail-more");
 
-function openNavSheet(mode, editing) {
+function openNavSheet(editing) {
     const dlg = navSheetEl();
     if (!dlg) return;
-    if (nav.sheet && nav.sheet.mode === mode && !editing) { closeNavSheet(); return; }
-    nav.sheet = { mode, editing };
+    if (nav.sheet && !editing) { closeNavSheet(); return; }
+    nav.sheet = { editing };
     dlg.hidden = false;
     dlg.classList.remove("closing");
-    dlg.classList.toggle("pop", mode === "rail");
-    const opener = navOpenerOf(mode);
-    opener?.setAttribute("aria-expanded", "true");
+    dlg.classList.add("pop");
+    navOpener()?.setAttribute("aria-expanded", "true");
     renderNavSheet();
     afterNavDrawn();
     const first = dlg.querySelector("#nav-more-body [aria-current='page']")
@@ -256,12 +238,11 @@ function openNavSheet(mode, editing) {
     first?.focus();
 }
 
-/** The flyout beside the rail: its foot level with the button that opened it, moved up as far as it
- *  must to stay on screen (Edit is taller than the grid). */
+/** The flyout beside the rail: its foot level with More, moved up as far as it must to stay on screen. */
 function placeNavPop() {
     const dlg = navSheetEl();
     const card = dlg && dlg.querySelector(".nav-sheet-card");
-    const opener = nav.sheet && nav.sheet.mode === "rail" ? navOpenerOf("rail") : null;
+    const opener = navOpener();
     if (!card || !opener) return;
     const wanted = Math.max(8, Math.round(window.innerHeight - opener.getBoundingClientRect().bottom));
     const room = window.innerHeight - card.offsetHeight - 8;
@@ -269,89 +250,30 @@ function placeNavPop() {
 }
 
 function closeNavSheet(restoreFocus = true) {
-    const s = nav.sheet;
     const dlg = navSheetEl();
-    if (!s || !dlg) return;
+    if (!nav.sheet || !dlg) return;
     nav.sheet = null;
     dlg.classList.add("closing");
-    const opener = navOpenerOf(s.mode);
-    opener?.setAttribute("aria-expanded", "false");
+    navOpener()?.setAttribute("aria-expanded", "false");
     setTimeout(() => { if (!nav.sheet) { dlg.hidden = true; dlg.classList.remove("closing"); } },
-        window.Dana.motion.reduced() ? 0 : 200);
-    if (restoreFocus) opener?.focus();
-}
-
-function navSheetTile(place, quiet) {
-    const el = navButton(place, quiet ? "nav-tile quiet" : "nav-tile");
-    el.removeAttribute("title");
-    return el;
+        window.Dana.motion.reduced() ? 0 : 160);
+    if (restoreFocus) navOpener()?.focus();
 }
 
 function renderNavSheet() {
     const s = nav.sheet;
     const body = document.getElementById("nav-more-body");
-    const title = document.getElementById("nav-more-title");
-    const edit = document.getElementById("nav-more-edit");
     if (!s || !body) return;
-    const where = s.mode === "phone" ? "bar" : "rail";
-    title.textContent = s.editing ? "Edit places" : "More";
+    document.getElementById("nav-more-title").textContent = s.editing ? "Edit places" : "More";
+    const edit = document.getElementById("nav-more-edit");
     edit.textContent = s.editing ? "Done" : "Edit";
     edit.setAttribute("aria-pressed", String(s.editing));
-    if (!s.editing) {
-        const hidden = new Set(nav.hidden[s.mode]);
-        const main = nav.layout.rest.filter(p => hidden.has(p.id));
-        const core = nav.layout.core.filter(p => hidden.has(p.id));
-        const parts = [];
-        if (main.length) {
-            const grid = document.createElement("div");
-            grid.className = "nav-grid";
-            grid.setAttribute("role", "group");
-            grid.setAttribute("aria-label", "Places");
-            grid.append(...main.map(p => navSheetTile(p, false)));
-            parts.push(grid);
-        }
-        if (core.length) {
-            const label = document.createElement("div");
-            label.className = "nav-group-label";
-            label.id = "nav-more-core-label";
-            label.textContent = "Settings and tools";
-            const grid = document.createElement("div");
-            grid.className = "nav-grid quiet";
-            grid.setAttribute("role", "group");
-            grid.setAttribute("aria-labelledby", label.id);
-            grid.append(...core.map(p => navSheetTile(p, true)));
-            parts.push(label, grid);
-        }
-        body.replaceChildren(...parts);
-        placeNavPop();
-        return;
-    }
-    const primary = nav.layout.primary;
-    const rest = nav.layout.rest;
-    const full = primary.length >= NAV_MAX_PRIMARY;
-    const row = (p, buttons) => `<li class="nav-edit-row" data-id="${escapeHtml(p.id)}">`
-        + `<i data-lucide="${escapeHtml(p.icon)}" aria-hidden="true"></i><span class="nav-edit-label">${escapeHtml(p.label)}</span>`
-        + `<span class="nav-edit-acts">${buttons}</span></li>`;
-    const act = (name, icon, label, disabled) =>
-        `<button type="button" class="icon-btn" data-act="${name}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}"${disabled ? " disabled" : ""}>`
-        + `<i data-lucide="${icon}" aria-hidden="true"></i></button>`;
-    body.innerHTML = `<p class="nav-edit-hint">${s.mode === "phone"
-            ? `Up to ${NAV_MAX_PRIMARY} places sit in the bar; the others stay under More.`
-            : `Up to ${NAV_MAX_PRIMARY} places sit at the top of the rail; the others follow, under More when the rail is full.`}</p>`
-        + `<div class="nav-group-label" id="nav-edit-primary">${where === "bar" ? "In the bar" : "At the top"} · ${primary.length} of ${NAV_MAX_PRIMARY}</div>`
-        + `<ol class="nav-edit-list" aria-labelledby="nav-edit-primary">${primary.map((p, i) => row(p,
-            act("up", "chevron-up", `Move ${p.label} up`, i === 0)
-            + act("down", "chevron-down", `Move ${p.label} down`, i === primary.length - 1)
-            + act("unpin", "circle-minus", `Remove ${p.label} from the ${where === "bar" ? "bar" : "top"}`, primary.length <= 1))).join("")}</ol>`
-        + (rest.length ? `<div class="nav-group-label" id="nav-edit-rest">Other places</div>`
-            + `<ul class="nav-edit-list" aria-labelledby="nav-edit-rest">${rest.map(p => row(p,
-                act("pin", "circle-plus", full ? `${p.label}: the ${where === "bar" ? "bar" : "top"} is full` : `Add ${p.label} to the ${where === "bar" ? "bar" : "top"}`, full))).join("")}</ul>`
-            : "")
-        + `<button type="button" class="chip nav-edit-reset" data-act="reset"><i data-lucide="rotate-ccw" aria-hidden="true"></i>Default places</button>`;
+    body.innerHTML = moreListHtml(s.editing, "rail");
+    refreshIcons();
     placeNavPop();
 }
 
-function navEditAction(act, id) {
+function navEditAction(act, id, container) {
     let ids = nav.primary.slice();
     const label = (nav.places.main.find(p => p.id === id) || {}).label || "";
     let said = "";
@@ -365,49 +287,136 @@ function navEditAction(act, id) {
     const status = document.getElementById("nav-more-status");
     if (status) status.textContent = said;
     // Keep the keyboard where it was: the same button on the row, else another one of the row.
-    const body = document.getElementById("nav-more-body");
+    const body = document.getElementById(container);
+    if (!body) return;
     const rowEl = id ? body.querySelector(`.nav-edit-row[data-id="${CSS.escape(id)}"]`) : null;
     const target = (rowEl && (rowEl.querySelector(`[data-act="${act}"]:not(:disabled)`) || rowEl.querySelector("button:not(:disabled)")))
-        || body.querySelector(`[data-act="${act}"]`) || document.getElementById("nav-more-edit");
+        || body.querySelector(`[data-act="${act}"]`);
     target?.focus();
 }
 
 (() => {
     const dlg = navSheetEl();
-    if (!dlg) return;
-    dlg.addEventListener("click", (e) => {
-        if (e.target.closest("[data-close]")) { closeNavSheet(); return; }
+    if (dlg) {
+        dlg.addEventListener("click", (e) => {
+            if (e.target.closest("[data-close]")) { closeNavSheet(); return; }
+            const place = e.target.closest("[data-tab]");
+            if (place) { closeNavSheet(false); openScreen(place.dataset.tab); return; }
+            const actBtn = e.target.closest("[data-act]");
+            if (actBtn && !actBtn.disabled) navEditAction(actBtn.dataset.act, actBtn.closest(".nav-edit-row")?.dataset.id || "", "nav-more-body");
+        });
+        document.getElementById("nav-more-close")?.addEventListener("click", () => closeNavSheet());
+        document.getElementById("nav-more-edit")?.addEventListener("click", () => {
+            if (!nav.sheet) return;
+            nav.sheet.editing = !nav.sheet.editing;
+            renderNavSheet();
+            afterNavDrawn();
+            document.getElementById("nav-more-edit")?.focus();
+        });
+        dlg.addEventListener("keydown", (e) => {
+            if (e.key === "Escape") { e.preventDefault(); closeNavSheet(); return; }
+            if (e.key !== "Tab") return;
+            // Focus stays in the flyout.
+            const items = [...dlg.querySelectorAll(".nav-sheet-card button:not(:disabled), .nav-sheet-card a[href]")]
+                .filter(el => el.offsetParent !== null);
+            if (!items.length) return;
+            const first = items[0], last = items[items.length - 1];
+            if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+            else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+        });
+    }
+    // The More screen (a phone): the same rows, Edit in its header.
+    const panel = document.getElementById("panel-more");
+    panel?.addEventListener("click", (e) => {
         const place = e.target.closest("[data-tab]");
-        if (place) { closeNavSheet(); openScreen(place.dataset.tab); return; }
+        if (place) { openScreen(place.dataset.tab); return; }
         const actBtn = e.target.closest("[data-act]");
-        if (actBtn && !actBtn.disabled) navEditAction(actBtn.dataset.act, actBtn.closest(".nav-edit-row")?.dataset.id || "");
+        if (actBtn && !actBtn.disabled) navEditAction(actBtn.dataset.act, actBtn.closest(".nav-edit-row")?.dataset.id || "", "more-body");
     });
-    document.getElementById("nav-more-close")?.addEventListener("click", () => closeNavSheet());
-    document.getElementById("nav-more-edit")?.addEventListener("click", () => {
-        if (!nav.sheet) return;
-        nav.sheet.editing = !nav.sheet.editing;
-        // Done with nothing under More (a rail with room for everything): there is no grid to go back to.
-        if (!nav.sheet.editing && !nav.hidden[nav.sheet.mode].length) { closeNavSheet(); return; }
-        renderNavSheet();
+    document.getElementById("more-edit")?.addEventListener("click", () => {
+        nav.editing = !nav.editing;
+        renderMoreScreen();
         afterNavDrawn();
-        document.getElementById("nav-more-edit")?.focus();
     });
-    dlg.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") { e.preventDefault(); closeNavSheet(); return; }
-        if (e.key !== "Tab") return;
-        // Focus stays in the dialog.
-        const items = [...dlg.querySelectorAll(".nav-sheet-card button:not(:disabled), .nav-sheet-card a[href]")]
-            .filter(el => el.offsetParent !== null);
-        if (!items.length) return;
-        const first = items[0], last = items[items.length - 1];
-        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-    });
+})();
+
+// ── The conversation: a pane from 1200 px, else the Chat screen ────────
+
+const CHAT_PANE_KEY = "dana_chat_pane";
+const chatPaneWide = window.matchMedia("(min-width: 1200px)");
+/** Whether the shared conversation shows as the pane beside the current place. */
+const chatPaneOn = () => chatPaneWide.matches && window.Dana.store.get(CHAT_PANE_KEY) !== "off";
+
+function applyChatPane(starting = false) {
+    const on = chatPaneOn();
+    const was = document.body.classList.contains("chat-pane-on");
+    document.body.classList.toggle("chat-pane-on", on);
+    // The pane opened while Chat was the screen: the place before it comes back beside the pane.
+    if (on && !starting && activeTab === "chat") switchTab(previousTab && previousTab !== "chat" ? previousTab : "now");
+    if (on && !was) {
+        const list = document.getElementById("chat-messages");
+        if (list) list.scrollTop = list.scrollHeight;
+    }
+    document.querySelectorAll(".dn-convo-btn").forEach(b => b.setAttribute("aria-expanded", String(on)));
+}
+chatPaneWide.addEventListener?.("change", () => applyChatPane());
+
+/** Opens the conversation: shows the pane (wide) and puts the cursor in its field, or opens Chat. */
+function openConversation() {
+    if (chatPaneWide.matches) {
+        window.Dana.store.remove(CHAT_PANE_KEY);
+        applyChatPane();
+        document.getElementById("chat-text-input")?.focus();
+        return;
+    }
+    openScreen("chat");
+}
+function hideChatPane() {
+    window.Dana.store.set(CHAT_PANE_KEY, "off");
+    applyChatPane();
+}
+
+/** Every place's header carries the conversation button (docs/design.md, "Place header"); a page header
+ *  (a drill-down with its back arrow) and Chat itself do not. */
+function ensureConvoButton(panel) {
+    if (!panel || panel.id === "panel-chat") return;
+    const head = panel.querySelector(".now-head-acts") || panel.querySelector(".top-bar");
+    if (!head || head.closest(".page-header") || head.matches(".page-header")) return;
+    if (head.matches(".top-bar") && head.querySelector(":scope > .dn-back:not([hidden]), :scope > button:first-child [data-lucide='arrow-left'], :scope > button:first-child svg.lucide-arrow-left")) return;
+    if (head.querySelector(".dn-convo-btn")) return;
+    let acts = head.matches(".top-bar") ? head.querySelector(":scope > .top-bar-actions") : head;
+    if (!acts) { acts = document.createElement("div"); acts.className = "top-bar-actions"; head.appendChild(acts); }
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn-tonal dn-convo-btn";
+    b.title = "Ask Dana: the conversation";
+    b.setAttribute("aria-label", "Ask Dana");
+    b.setAttribute("aria-expanded", String(chatPaneOn()));
+    b.innerHTML = `<i data-lucide="message-circle" aria-hidden="true"></i><span class="dn-convo-label">Ask Dana</span>`;
+    b.addEventListener("click", openConversation);
+    acts.appendChild(b);
+    refreshIcons();
+}
+(() => {
+    const vp = document.getElementById("main-viewport");
+    if (!vp || typeof MutationObserver !== "function") return;
+    let pending = false;
+    new MutationObserver(() => {
+        if (pending) return;
+        pending = true;
+        requestAnimationFrame(() => { pending = false; ensureConvoButton(document.getElementById(`panel-${activeTab}`)); });
+    }).observe(vp, { childList: true, subtree: true });
 })();
 
 // ── Switching screens ──────────────────────────────────────────────────
 
 function switchTab(tabId, arg = null) {
+    // With the pane open the conversation is beside every place: Chat is never the screen.
+    if (tabId === "chat" && chatPaneOn()) {
+        if (activeTab === "chat") switchTab(previousTab && previousTab !== "chat" ? previousTab : "now");
+        openConversation();
+        return;
+    }
     // The screen arriving slides in from the side it lies on in the navigation (styles.css, Motion).
     const dir = navIndex(tabId) < navIndex(activeTab) ? -1 : 1;
     if (tabId !== activeTab) previousTab = activeTab;
@@ -433,14 +442,15 @@ function switchTab(tabId, arg = null) {
     if (tabId === "addons") window.DanaAddons?.show(); else window.DanaAddons?.hide();
     if (tabId === "devices") window.DanaDevices?.show(); else window.DanaDevices?.hide();
     if (tabId === "household") window.DanaHousehold?.show(); else window.DanaHousehold?.hide();
+    if (tabId === "settings") showSettings(arg);
+    if (tabId === "more") { nav.editing = false; renderMoreScreen(); afterNavDrawn(); }
     if (tabId === "now") { showNow(); window.DanaDemo?.refresh(); } else hideNow();
     if (tabId === "debug") { loadDebugData(); startDebugPolling(); }
     else if (tabId === "chat") {
-        // Scroll to bottom of chat
         const chatMessagesEl = document.getElementById("chat-messages");
         if (chatMessagesEl) chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
     }
-
+    ensureConvoButton(document.getElementById(`panel-${tabId}`));
     refreshIcons();
 }
 
@@ -452,8 +462,8 @@ function openScreen(id, arg = null) {
     return openPanelById(id, arg);
 }
 
-// A chat about something (a notification, a person, a review) opens here.
-window.danaOpenSession = (sid) => { switchTab("chat"); loadSession(sid); };
+// A chat about something (a notification, a person, a review) opens here: in the pane when it shows.
+window.danaOpenSession = (sid) => { if (chatPaneOn()) openConversation(); else switchTab("chat"); loadSession(sid); };
 window.danaSwitchTab = openScreen;
 // Back to the screen shown before this one (the weekly review's back button).
 window.danaBack = () => openScreen(previousTab && previousTab !== activeTab ? previousTab : "now");
@@ -465,14 +475,18 @@ for (const id of ["nav-rail", "bottom-nav"]) {
         if (btn) openScreen(btn.getAttribute("data-tab"));
     });
 }
+// A page header's back arrow that names where it goes (data-back="settings").
+document.addEventListener("click", (e) => {
+    const back = e.target.closest("[data-back]");
+    if (back && back.dataset.back) openScreen(back.dataset.back);
+});
 
 document.getElementById("rail-brand")?.addEventListener("click", () => switchTab("now"));
-document.getElementById("btn-open-debug-tab")?.addEventListener("click", () => switchTab("debug"));
-document.getElementById("btn-open-usage-tab")?.addEventListener("click", () => switchTab("usage"));
-document.getElementById("btn-open-attention-tab")?.addEventListener("click", () => switchTab("attention"));
-document.getElementById("btn-open-actions-tab")?.addEventListener("click", () => switchTab("actions"));
-document.getElementById("btn-open-addons-tab")?.addEventListener("click", () => switchTab("addons"));
-document.getElementById("btn-open-devices-tab")?.addEventListener("click", () => switchTab("devices"));
-document.getElementById("btn-open-household-tab")?.addEventListener("click", () => switchTab("household"));
+document.getElementById("rail-ask")?.addEventListener("click", () => {
+    if (chatPaneOn()) { hideChatPane(); return; }
+    openConversation();
+});
+document.getElementById("btn-chat-pane-hide")?.addEventListener("click", hideChatPane);
 
+applyChatPane(true);
 renderNav();

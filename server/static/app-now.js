@@ -5,7 +5,7 @@
  * track and the day's items), the needs-you rows (a dot in the kind's hue, or a notification's app icon with
  * its letter tile as the fallback, the title, one muted line, the one
  * visible primary and every other action in the row's "⋯" menu, details folded, acted on optimistically with
- * Undo), "Can wait", the notifications line, All clear (centred). Refreshed when it
+ * Undo), "Can wait", the notifications line, "Nothing needs you". Refreshed when it
  * opens, when the window comes back, and every minute while it is on screen (never in the background);
  * a refresh keeps the cards on screen as they are and only new ones rise in. The Live strip on top is
  * static/app-live.js. "Hidden" at the end lists the cards hidden from Now and the kinds turned down with
@@ -114,7 +114,7 @@ function nowFailedFirst() {
 }
 
 /** The screen's frame, drawn once; each refresh fills its parts. With nothing waiting the header centres
- *  (`.clear`): the date, the italic "All clear." over a sage dot, the track, the lede as a quiet line. */
+ *  (`.clear`): "Nothing needs you" as the title, the date, the track, the lede as a quiet line. */
 function nowFrame() {
     const root = nowEl("now-root");
     if (root.dataset.state === "ready") return root;
@@ -125,10 +125,12 @@ function nowFrame() {
             <div class="now-date-row">
                 <span class="now-date" id="now-date"></span>
                 <span class="now-stale" id="now-stale" hidden></span>
+            </div>
+            <div class="now-head-acts top-bar-actions">
                 <button type="button" class="icon-btn now-refresh" id="now-refresh" aria-label="Refresh" title="Refresh"><i data-lucide="rotate-cw" aria-hidden="true"></i></button>
             </div>
             <h1 class="now-lede" id="now-lede"></h1>
-            <p class="now-allclear" id="now-clear" hidden>All clear.</p>
+            <h1 class="now-allclear" id="now-clear" hidden>Nothing needs you</h1>
             <div class="now-track" id="now-track" aria-hidden="true"></div>
             <p class="now-tomorrow" id="now-tomorrow" hidden></p>
         </header>
@@ -171,7 +173,6 @@ function drawNow() {
     if (ledeEl.textContent !== lede) {
         ledeEl.textContent = lede;
         ledeEl.setAttribute("dir", "auto");
-        ledeEl.classList.toggle("script", C.isRtl(lede));   // the serif is Latin only: Hebrew / Arabic in Inter
         if (!first) window.Dana.motion.flash(ledeEl);
     }
     // All clear: the lede (when the server wrote one) becomes the quiet line under the track.
@@ -335,6 +336,7 @@ function cardEl(item) {
         + (C.appIcon(item) ? " has-icon" : "");
     el.id = dom;
     el.dataset.id = item.id;
+    if (item.kind) el.dataset.kind = item.kind;
     el.tabIndex = -1;
     el.setAttribute("role", "region");
     el.setAttribute("aria-labelledby", `${dom}-t`);
@@ -387,7 +389,7 @@ function drawCards(rec, first) {
 
 function paintNeedsCount() {
     const n = nowState.items.length;
-    window.Dana.motion.number(nowEl("now-count"), n ? `· ${n}` : "");
+    window.Dana.motion.number(nowEl("now-count"), n ? String(n) : "");
     const clear = !n && Boolean(nowState.data);
     nowEl("now-needs").hidden = !n;
     nowEl("now-clear").hidden = !clear;

@@ -35,10 +35,11 @@ for page in sorted(STATIC.glob("*.html")):
             remote.append(f"{page.name}: {src}")
 check("pages: every <script src> is the server's own (no CDN)", not remote, remote)
 
-font_cdn = [p.name for p in sorted(STATIC.glob("*.html")) if "fonts.googleapis" in p.read_text(encoding="utf-8")
-            and p.name != "calendar-tv.html"]
+font_cdn = [p.name for p in sorted(STATIC.glob("*.html")) if "fonts.googleapis" in p.read_text(encoding="utf-8")]
 check("pages: the app's fonts are self-hosted (static/vendor/fonts), no font CDN", not font_cdn, font_cdn)
-for font in ("inter-latin", "dm-mono-regular", "instrument-serif-regular", "instrument-serif-italic"):
+gone = [f.name for f in (STATIC / "vendor" / "fonts").glob("*.woff2") if f.name.split("-")[0] in ("inter", "dm", "instrument")]
+check("vendor/fonts: no serif or monospace face of the old design is left (Roboto Flex everywhere)", not gone, gone)
+for font in ("roboto-flex-latin", "roboto-flex-latin-ext", "noto-sans-hebrew"):
     check(f"vendor/fonts/{font}.woff2: present, declared in styles.css and precached",
           (STATIC / "vendor" / "fonts" / f"{font}.woff2").is_file()
           and f"/static/vendor/fonts/{font}.woff2" in (STATIC / "styles.css").read_text(encoding="utf-8")
