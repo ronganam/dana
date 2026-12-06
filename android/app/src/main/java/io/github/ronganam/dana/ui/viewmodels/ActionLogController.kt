@@ -189,6 +189,20 @@ object ActionLogText {
         }
     }
 
+    /** The outcome as one word or two, beside its icon ("Done", "Didn't work", "Approved"). */
+    fun outcomeWord(e: ActionLogEntry): String = when (e.outcome) {
+        "done" -> "Done"
+        "failed" -> "Didn't work"
+        "asked" -> "Waiting"
+        "approved" -> "Approved"
+        "denied" -> "Denied"
+        "no_answer" -> "Not answered"
+        else -> e.outcome.replace('_', ' ').replaceFirstChar { it.uppercase() }
+    }
+
+    /** The row's line under the title: why · the time (the outcome sits at the row's end). */
+    fun rowLine(e: ActionLogEntry): String = listOf(whyText(e), time(e.at)).filter { it.isNotBlank() }.joinToString(" · ")
+
     /** `HH:MM` of an ISO time as written (the server's zone). */
     fun time(iso: String): String = Regex("""T(\d{2}:\d{2})""").find(iso)?.groupValues?.get(1).orEmpty()
 
