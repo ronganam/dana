@@ -3,7 +3,7 @@
 One archive file holds everything a Dana server keeps; an admin chooses when one is made, where it goes and how many
 stay, downloads one in the browser, and restores one with `bin/dana backups restore`. Code: `core/backups.py` (making,
 listing, pruning, the schedule, restoring), `core/backups_api.py` (the API), `cli/backups.py` (the CLI),
-`static/backups.js` (Settings → Backups), the `backups` self-check in `core/checks.py`.
+`static/backups.js` (Settings → Backups: the last backup as a row with its outcome in words, Back up now as the page's filled action and Download beside it; the schedule's form in a group; the archives on the server as rows with a download each), the `backups` self-check in `core/checks.py`.
 
 ## What an archive holds
 

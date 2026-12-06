@@ -1,32 +1,38 @@
-/* What Dana did (static/actions.js). Tokens from styles.css: rows on the canvas grouped under a day's mono
-   eyebrow, an 8 px dot in the outcome's hue, Undo as the quiet pill and the row's "⋯", the details inline. */
-.act-toolbar { display: flex; flex-direction: column; gap: 10px; margin: 0 0 8px; }
-.act-day { margin: 22px 0 4px; }
-.act-day:first-child { margin-top: 4px; }
-.act-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.act-row { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; column-gap: 16px; padding: 14px 4px; align-items: start; }
-.act-row + .act-row { border-top: 1px solid var(--hairline); }
-.act-row:hover { background: rgb(var(--ink-rgb) / .03); }
-.act-dot { width: 8px; height: 8px; margin-top: 8px; border-radius: var(--radius-full); }
-.act-text { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.act-title { margin: 0; font-size: 15px; font-weight: 500; line-height: 1.4; color: var(--ink); overflow-wrap: anywhere; }
-.act-meta { margin: 0; font-size: 13px; color: var(--mute); line-height: 1.45; }
-.act-end { display: flex; align-items: center; gap: 4px; }
+/* What Dana did (static/actions.js; server/docs/web-design.md, "What Dana did"). A centred column: the views as
+   filter chips and a search, then a section per day with a group of joined rows: the outcome's icon tile (done,
+   a failure in the error colour, a waiting approval warm, the rest neutral), the title, one supporting line,
+   Undo as the row's one pill while possible and the "⋯"; the details open inside the row. */
+.act-scroll { flex: 1; overflow-y: auto; }
+.act-intro { margin: 0; padding-inline: 4px; }
+.act-toolbar { display: flex; flex-direction: column; gap: 12px; }
+.act-toolbar .ibx-views { flex-wrap: wrap; overflow: visible; }
+#act-list { display: flex; flex-direction: column; gap: 28px; }
+
+.act-row { align-items: flex-start; }
+.act-lead.done { background: rgb(var(--done-rgb) / var(--tint-a)); color: var(--done); }
+.act-lead.error { background: var(--error-tint); color: var(--error); }
+.act-lead.warm { background: var(--warm-surface-high); color: var(--warm); }
+.act-text { padding-top: 1px; }
+.act-title { margin: 0; }
+.act-meta { margin: 0; white-space: normal; }
+.act-outcome.error { color: var(--error); font-weight: 500; }
+.act-outcome.warm { color: var(--warm); font-weight: 500; }
+.act-end { align-self: center; }
 .act-end .dn-pill[disabled] { opacity: .55; cursor: default; }
-.act-details { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
-.act-detail { margin: 0; font-size: 13.5px; color: var(--body); white-space: pre-wrap; overflow-wrap: anywhere; }
-.act-result { margin: 0; font-size: 13px; color: var(--mute); overflow-wrap: anywhere; }
-.act-result span { color: var(--body-strong); }
-.act-tool { margin: 0; font-family: var(--font-sans); font-variant-numeric: tabular-nums; font-size: 11px; color: var(--mute); }
-.act-status { margin: 4px 0 0; font-size: 13px; }
-.act-status.ok { color: var(--sage-text); }
-.act-status.bad { color: var(--rose-text); }
-.act-older { align-self: center; margin: 18px auto 0; display: block; height: 36px; padding: 0 16px; border-radius: var(--radius-full);
-  font-size: 13.5px; color: var(--body-strong); background: rgb(var(--ink-rgb) / .06); transition: var(--t-state); }
-.act-older:hover { background: rgb(var(--ink-rgb) / .1); }
-.act-empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px; padding: 48px 0 8px; }
-.act-empty-title { margin: 0; font-family: var(--font-sans); font-size: 22px; color: var(--ink); font-weight: 600; }
-.act-muted { color: var(--mute); font-size: 13.5px; margin: 0; max-width: 420px; }
-@media (max-width: 767px) {
-  .act-row { grid-template-columns: 8px minmax(0, 1fr) auto; column-gap: 12px; }
+.act-row[data-tone="error"] .act-title { color: var(--ink); }
+
+.act-details { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: var(--r-12); background: var(--surface-high); }
+.act-detail { margin: 0; font-size: var(--fs-support); line-height: 1.5; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.act-result { margin: 0; font-size: var(--fs-support); color: var(--ink-soft); overflow-wrap: anywhere; }
+.act-result span { color: var(--ink); font-weight: 500; }
+.act-tool { margin: 0; font-family: var(--font-code); font-size: 12px; color: var(--mute); }
+.act-status { margin: 4px 0 0; font-size: var(--fs-support); }
+.act-status.ok { color: var(--done); }
+.act-status.bad { color: var(--error); }
+.act-older { align-self: center; }
+.act-skel { height: 220px; border-radius: var(--radius-group); background: var(--surface); }
+@media (max-width: 599px) {
+  .act-toolbar .ibx-views { gap: 6px; }
+  .act-toolbar .chip { padding: 0 11px; }
+  .act-row { padding-inline-end: 8px; gap: 12px; }
 }

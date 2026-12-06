@@ -56,55 +56,74 @@
   const item = (it) => ({ ...it, ...(R.edits[it.ref] || {}) });
   const today = () => new Date().toISOString().slice(0, 10);
 
+  /** One proposal as a row of its section's group: the checkbox in the leading slot, the title, one supporting line
+   *  (facts · why), and the change it would make (with its date or group) at the end; under the text on a phone. */
   function itemHtml(raw) {
     const it = item(raw);
     const acts = it.actions && it.actions.length ? it.actions : ["keep"];
+    const id = `rv-${String(it.ref).replace(/[^a-zA-Z0-9_-]/g, "_")}`;
     const dateCtl = DATED.includes(it.action)
-      ? `<input type="date" data-f="due_date" value="${esc(it.due_date || "")}" min="${today()}">` : "";
+      ? `<input class="dn-input rv-ctl" type="date" data-f="due_date" value="${esc(it.due_date || "")}" min="${today()}" aria-label="Date for ${esc(it.title)}">` : "";
     const groupCtl = it.action === "move_group"
-      ? `<select data-f="group">${(R.review.groups || []).map((g) => `<option ${g === it.group ? "selected" : ""}>${esc(g)}</option>`).join("")}</select>` : "";
-    return `<div class="rv-item ${it.enabled ? "" : "off"}" data-ref="${esc(it.ref)}">
-      <input type="checkbox" data-f="enabled" ${it.enabled ? "checked" : ""} aria-label="Apply this change">
-      <span class="t"${rtl(it.title)}>${esc(it.title)}</span>
-      <span class="ctl"><select data-f="action">${acts.map((a) => `<option value="${esc(a)}" ${a === it.action ? "selected" : ""}>${esc(label(a))}</option>`).join("")}</select>${dateCtl}${groupCtl}</span>
-      <span class="f">${esc((it.facts || []).join(" · "))}</span>
-      ${it.reason ? `<span class="r"${rtl(it.reason)}>${esc(it.reason)}</span>` : ""}
-    </div>`;
+      ? `<select class="settings-input rv-ctl" data-f="group" aria-label="Group for ${esc(it.title)}">${(R.review.groups || []).map((g) => `<option ${g === it.group ? "selected" : ""}>${esc(g)}</option>`).join("")}</select>` : "";
+    const line = [(it.facts || []).join(" · "), it.reason].filter(Boolean);
+    return `<li class="dn-item rv-item${it.enabled ? "" : " off"}" data-ref="${esc(it.ref)}">
+      <span class="dn-item-lead rv-check"><input type="checkbox" id="${esc(id)}" data-f="enabled" ${it.enabled ? "checked" : ""} aria-label="Apply this change to ${esc(it.title)}"></span>
+      <label class="dn-item-text" for="${esc(id)}">
+        <span class="dn-item-title" dir="auto">${esc(it.title)}</span>
+        ${line.length ? `<span class="dn-item-sub rv-line">${line.map((x) => `<bdi>${esc(x)}</bdi>`).join(" · ")}</span>` : ""}
+      </label>
+      <span class="dn-item-trail rv-ctls"><select class="settings-input rv-ctl" data-f="action" aria-label="What to do with ${esc(it.title)}">${acts.map((a) => `<option value="${esc(a)}" ${a === it.action ? "selected" : ""}>${esc(label(a))}</option>`).join("")}</select>${dateCtl}${groupCtl}</span>
+    </li>`;
   }
+
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : (many || one + "s")}`;
 
   function render() {
     const rv = R.review;
     if (!rv) {
       $r.kicker.textContent = "";
-      $r.root.innerHTML = `<div class="rv-wrap"><div class="rv-done"><strong>No review yet</strong>
-        Dana makes one every Saturday evening.<br><br><button class="btn-primary" data-generate>Make one now</button></div></div>`;
+      $r.root.innerHTML = `<div class="dn-place"><div class="dn-empty">No review yet. Dana makes one every Saturday evening.
+        <button type="button" class="btn-primary" data-generate>Make one now</button></div></div>`;
       return;
     }
-    $r.kicker.textContent = `${rv.week} · ${rv.status}`;
+    const wk = /^(\d{4})-W(\d{1,2})$/.exec(rv.week || "");
+    $r.kicker.textContent = wk ? `Week ${Number(wk[2])}` : (rv.week || "");
     if (rv.status !== "pending") {
       const res = rv.result;
-      $r.root.innerHTML = `<div class="rv-wrap"><div class="rv-done"><strong>${rv.status === "applied" ? "Review applied ✓" : "Review dismissed"}</strong>
-        ${esc(rv.headline)}
-        ${res ? `<div class="rv-result">${res.applied} change(s) made${res.failed ? `, <span class="bad">${res.failed} failed</span>` : ""}.
-          ${(res.items || []).filter((x) => !x.ok).map((x) => `<div class="bad">${esc(x.ref)}: ${esc(x.error)}</div>`).join("")}</div>` : ""}
-        <br><button class="btn-secondary" data-generate>Make a new one</button></div></div>`;
+      const failed = res ? (res.items || []).filter((x) => !x.ok) : [];
+      $r.root.innerHTML = `<div class="dn-place">
+        <section class="dn-section">
+          <div class="dn-section-head"><h2 class="dn-section-title">${rv.status === "applied" ? "Applied" : "Skipped this week"}</h2></div>
+          <p class="dn-support rv-headline" dir="auto">${esc(rv.headline)}</p>
+          ${res ? `<p class="dn-support">${plural(res.applied, "change")} made${res.failed ? `, <span class="rv-bad">${plural(res.failed, "change")} couldn't be made</span>` : ""}.</p>` : ""}
+          ${failed.length ? `<ul class="dn-group">${failed.map((x) => `<li class="dn-item"><span class="dn-item-lead rv-lead-bad"><i data-lucide="circle-x"></i></span>
+            <span class="dn-item-text"><span class="dn-item-title" dir="auto">${esc(x.title || x.ref)}</span><span class="dn-item-sub rv-bad rv-line" dir="auto">Couldn't: ${esc(x.error)}</span></span></li>`).join("")}</ul>` : ""}
+          <div><button type="button" class="btn-tonal" data-generate>Make a new one</button></div>
+        </section></div>`;
+      icons();
       return;
     }
     const groups = sectionsOf(rv);
     const on = rv.items.map(item).filter((i) => i.enabled && i.action !== "keep").length;
     const st = rv.stats || {};
     const nw = rv.next_week;
-    $r.root.innerHTML = `<div class="rv-wrap">
-      <div class="rv-hero"><h2>${esc(rv.headline)}</h2>
-        <ul>${(rv.summary || []).map((s) => `<li${rtl(s)}>${esc(s)}</li>`).join("")}
-          ${nw && nw.busiest ? `<li>Next week: ${nw.events} events, busiest ${esc(nw.busiest.weekday)} (${nw.busiest.count})</li>` : ""}
-          ${st.done_titles && st.done_titles.length ? `<li${rtl(st.done_titles.join(" "))}>Done: ${st.done_titles.slice(0, 5).map(esc).join(", ")}${st.done > 5 ? "…" : ""}</li>` : ""}</ul></div>
-      ${rv.items.length ? groups.map((g) => `<div class="rv-section">${esc(g.title)} <span>${g.items.length}${g.more ? ` of ${g.items.length + g.more}` : ""}</span></div>${g.items.map(itemHtml).join("")}`).join("")
-        : `<div class="rv-done"><strong>Nothing to decide</strong>Your list is in good shape.</div>`}
-    </div>
-    ${rv.items.length ? `<div class="rv-bar"><span class="grow">${on} change${on === 1 ? "" : "s"} selected</span>
-      <button class="btn-secondary" data-dismiss>Skip this week</button>
-      <button class="btn-primary" data-apply ${R.busy || !on ? "disabled" : ""}>${R.busy ? "Applying…" : `Apply ${on}`}</button></div>` : ""}`;
+    const points = [...(rv.summary || []),
+      ...(nw && nw.busiest ? [`Next week: ${nw.events} events, busiest ${nw.busiest.weekday} (${nw.busiest.count})`] : []),
+      ...(st.done_titles && st.done_titles.length ? [`Done: ${st.done_titles.slice(0, 5).join(", ")}${st.done > 5 ? "…" : ""}`] : [])];
+    $r.root.innerHTML = `<div class="dn-place rv-place">
+      <div class="rv-hero">
+        <h2 class="rv-headline-big" dir="auto">${esc(rv.headline)}</h2>
+        ${points.length ? `<ul class="rv-points">${points.map((x) => `<li dir="auto">${esc(x)}</li>`).join("")}</ul>` : ""}
+      </div>
+      ${rv.items.length ? groups.map((g, i) => `<section class="dn-section" aria-labelledby="rv-s${i}">
+          <div class="dn-section-head"><h2 class="dn-section-title" id="rv-s${i}">${esc(g.title)}</h2><span class="dn-section-meta">${g.items.length}${g.more ? ` of ${g.items.length + g.more}` : ""}</span></div>
+          <ul class="dn-group">${g.items.map(itemHtml).join("")}</ul></section>`).join("")
+        : `<p class="dn-empty">Nothing to decide: your list is in good shape.</p>`}
+      ${rv.items.length ? `<div class="rv-bar" role="region" aria-label="Apply the review"><span class="rv-bar-count" aria-live="polite">${plural(on, "change")} selected</span>
+        <button type="button" class="btn-text" data-dismiss>Skip this week</button>
+        <button type="button" class="btn-primary" data-apply ${R.busy || !on ? "disabled" : ""}>${R.busy ? "Applying…" : `Apply ${on}`}</button></div>` : ""}
+    </div>`;
     icons();
   }
 
@@ -117,7 +136,7 @@
   }
 
   async function generate() {
-    $r.root.innerHTML = `<div class="rv-wrap"><div class="rv-done"><strong>Looking at your week…</strong>This takes a few seconds.</div></div>`;
+    $r.root.innerHTML = `<div class="dn-place"><p class="dn-empty" role="status">Looking at your week… This takes a few seconds.</p></div>`;
     try {
       R.review = (await api("/api/review/generate", { body: {} })).review;
       R.edits = {};
@@ -173,7 +192,11 @@
       }
     });
     document.getElementById("rv-back")?.addEventListener("click", () => window.danaBack?.());
-    document.getElementById("rv-generate")?.addEventListener("click", () => { if (confirm("Make a fresh review now? Unapplied choices are replaced.")) generate(); });
+    document.getElementById("rv-more")?.addEventListener("click", (ev) => {
+      window.Dana?.menu(ev.currentTarget, [
+        { label: "Make a fresh review", icon: "refresh-cw", onSelect: () => { if (!R.review || R.review.status !== "pending" || confirm("Make a fresh review now? Unapplied choices are replaced.")) generate(); } },
+      ], { label: "More for the review" });
+    });
     document.getElementById("rv-ask")?.addEventListener("click", async () => {
       if (!R.review) return;
       try { window.danaOpenSession?.((await api("/api/chat/context", { body: { kind: "review", id: R.review.id } })).session_id); }

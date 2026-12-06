@@ -4,7 +4,7 @@ Dana speaks the [Model Context Protocol](https://modelcontextprotocol.io) both w
 
 ## MCP servers as Dana's tools (the `mcp` addon)
 
-Turn on **MCP servers** on the Addons page; its page (**MCP servers** in the navigation, `addons/mcp/web/panel.js`) lists your servers and adds one:
+Turn on **MCP servers** on the Addons page; its page (**MCP servers** in the navigation, `addons/mcp/web/panel.js`) has three sections: your servers (a row each: its tool count, its address, an error in the error colour; Reconnect as its action, Remove in "⋯"), the form that adds one (Add, the page's filled action), and "Use Dana from other apps" (the tokens, below). A server can be:
 
 - **A streamable HTTP server**: its address and, optionally, a token (sent as `Authorization: Bearer …`) or headers (`POST /api/mcp/servers {name, url, token?, headers?}`). Anyone may add an `https://` address of a public host, or an origin listed for `mcp` in `MEMBER_ALLOWED_ORIGINS` (docs/configuration.md); an admin (`manage_users`) any `http(s)` address, the server's own network included.
 - **A command run on the server** (stdio): admins with `manage_server` only (`{name, command: [program, args…], env?}`), since it runs with the server's access.

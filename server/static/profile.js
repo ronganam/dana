@@ -3,6 +3,9 @@
  *   GET /api/profile   {languages, currency, own: {languages, currency}, defaults: {languages, currency}}
  *   PUT /api/profile   {languages: "he, en" | [], currency: "ILS" | ""}  ("" / []: back to the server's)
  * Server side: core/profile_api.py, core/user_locale.py (docs/access.md → User). Self-contained.
+ *
+ * Codes are shown in words: the languages' names under the field ("English, Hebrew"), and the currency as a list of
+ * names with their code (Intl.DisplayNames; the code alone where the browser has no name for it).
  */
 (() => {
   "use strict";
@@ -30,15 +33,32 @@
     el.classList.toggle("bad", !!bad);
   }
 
+  const names = (type) => { try { return new Intl.DisplayNames([navigator.language || "en", "en"], { type }); } catch (_) { return null; } };
+  const LANG = names("language"), CUR = names("currency");
+  const langName = (code) => { try { return (LANG && LANG.of(code)) || code; } catch (_) { return code; } };
+  const curName = (code) => { try { const n = CUR && CUR.of(code); return n && n !== code ? `${n} · ${code}` : code; } catch (_) { return code; } };
+  const COMMON = ["ILS", "USD", "EUR", "GBP", "CAD", "AUD", "CHF", "JPY", "INR", "BRL"];
+
+  /** The currency choices: the server's default first, the common ones, then every other the browser knows. */
+  function currencyOptions(p) {
+    let all = [];
+    try { all = Intl.supportedValuesOf("currency"); } catch (_) { all = []; }
+    const own = p.own.currency || "";
+    const rest = [...new Set([...all, own].filter((c) => c && !COMMON.includes(c)))].sort((a, b) => curName(a).localeCompare(curName(b)));
+    const opt = (c) => `<option value="${c}"${c === own ? " selected" : ""}>${curName(c)}</option>`;
+    return `<option value=""${own ? "" : " selected"}>The server's (${curName(p.defaults.currency)})</option>`
+      + `<optgroup label="Common">${COMMON.map(opt).join("")}</optgroup>`
+      + (rest.length ? `<optgroup label="Every currency">${rest.map(opt).join("")}</optgroup>` : "");
+  }
+
   function fill(p) {
     $("profile-languages").value = (p.own.languages || []).join(", ");
-    $("profile-languages").placeholder = (p.defaults.languages || []).join(", ");
-    $("profile-currency").value = p.own.currency || "";
-    $("profile-currency").placeholder = p.defaults.currency || "";
+    $("profile-languages").placeholder = `Empty: the server's (${(p.defaults.languages || []).join(", ")})`;
+    $("profile-currency").innerHTML = currencyOptions(p);
+    const spoken = p.languages.map(langName);
     $("profile-languages-hint").textContent =
-      `Dana answers in ${p.languages.join(", ")}; the first is the default. Empty: the server's (${p.defaults.languages.join(", ")}).`;
-    $("profile-currency-hint").textContent =
-      `Money values mean ${p.currency} where nothing else says. Empty: the server's (${p.defaults.currency}).`;
+      `Dana answers in ${spoken.join(", ")}${spoken.length > 1 ? `; ${spoken[0]} first` : ""}. Language codes, separated by commas (en, he, ar…).`;
+    $("profile-currency-hint").textContent = `Money means ${curName(p.currency)} where nothing else says.`;
   }
 
   async function load() {

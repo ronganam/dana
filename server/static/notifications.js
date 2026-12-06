@@ -95,10 +95,15 @@
     draw();
   }
 
+  /** A group of the kinds, one row each with its switch at the end (a checkbox; the change saves at once). */
   function kindChecks(name, chosen) {
-    return `<div class="nt-kinds" data-pref="${name}">${(info.kinds || []).map((k) =>
-      `<label class="nt-kind"><input type="checkbox" value="${esc(k.kind)}"${chosen.includes(k.kind) ? " checked" : ""}> ${esc(k.label)}</label>`).join("")}</div>`;
+    return `<div class="dn-group nt-kinds" data-pref="${name}">${(info.kinds || []).map((k) =>
+      `<label class="dn-item nt-kind"><span class="dn-item-text"><span class="dn-item-title">${esc(k.label)}</span></span>
+        <input type="checkbox" class="nt-switch" value="${esc(k.kind)}"${chosen.includes(k.kind) ? " checked" : ""}></label>`).join("")}</div>`;
   }
+
+  const section = (title, body, support = "") => `<section class="dn-section"><div class="dn-section-head"><h2 class="dn-section-title">${esc(title)}</h2></div>
+    ${support ? `<p class="profile-hint set-support">${support}</p>` : ""}${body}</section>`;
 
   async function draw() {
     const box = $("notify-box");
@@ -106,28 +111,29 @@
     const can = state();
     const sub = can === "ok" ? await current() : null;
     const where = info.phone ? "your phone" : (info.telegram ? "Telegram" : "");
+    const row = (icon, title, sub2, trail) => `<div class="dn-group"><div class="dn-item nt-row"><span class="dn-item-lead"><i data-lucide="${icon}"></i></span>
+      <span class="dn-item-text"><span class="dn-item-title">${title}</span>${sub2 ? `<span class="dn-item-sub nt-wrap">${sub2}</span>` : ""}</span>${trail ? `<span class="dn-item-trail">${trail}</span>` : ""}</div></div>`;
     let browser;
     if (can === "ios_home_screen") {
-      browser = `<p class="profile-hint">On an iPhone or iPad, Dana can notify you once it is on your Home Screen: tap Share, then `
-        + `<strong>Add to Home Screen</strong>, open Dana from that icon and come back here.</p>`;
+      browser = row("smartphone", "Add Dana to the Home Screen first", `On an iPhone or iPad, Dana can notify you once it is on your Home Screen: tap Share, then <strong>Add to Home Screen</strong>, open Dana from that icon and come back here.`);
     } else if (can === "insecure") {
-      browser = `<p class="profile-hint">Notifications need Dana opened over https.</p>`;
+      browser = row("lock", "Not available here", "Notifications need Dana opened over https.");
     } else if (can === "unsupported") {
-      browser = `<p class="profile-hint">This browser cannot show Dana's notifications.</p>`;
+      browser = row("bell-off", "Not available here", "This browser cannot show Dana's notifications.");
     } else if (sub) {
-      browser = `<div class="nt-row"><span>This browser gets Dana's messages.</span>`
-        + `<button type="button" class="btn-secondary" id="notify-test">Send a test</button>`
-        + `<button type="button" class="btn-secondary" id="notify-off">Turn off</button></div>`;
+      browser = row("bell-ring", "On", "This browser gets Dana's messages.",
+        `<button type="button" class="dn-pill small" id="notify-test">Send a test</button>
+         <button type="button" class="dn-overflow" id="notify-more" title="More" aria-label="More for this browser" aria-haspopup="menu"><i data-lucide="more-horizontal"></i></button>`);
     } else {
-      browser = `<div class="nt-row"><span>Get Dana's answers, reminders and briefings on this browser.</span>`
-        + `<button type="button" class="btn-primary" id="notify-on">Turn on</button></div>`;
+      browser = row("bell", "Off", "Get Dana's answers, reminders and briefings on this browser.", `<button type="button" class="btn-primary" id="notify-on">Turn on</button>`);
     }
-    box.innerHTML = `<p class="profile-hint">${where ? `Dana reaches you on ${esc(where)}.` : "Nothing reaches you yet: turn this browser on, or pair your phone."}</p>`
-      + browser
-      + (sub && info.phone ? `<span class="settings-label">Also on this browser</span>${kindChecks("webpush_kinds", info.prefs.webpush_kinds)}` : "")
-      + `<span class="settings-label">On tablets and TVs</span>${kindChecks("glance_kinds", info.prefs.glance_kinds)}`;
+    box.innerHTML = section("This browser", browser,
+        where ? `Dana reaches you on ${esc(where)}${sub || can !== "ok" ? "" : "; this browser can get them too"}.` : "Nothing reaches you yet: turn this browser on, or pair your phone.")
+      + (sub && info.phone ? section("Also on this browser", kindChecks("webpush_kinds", info.prefs.webpush_kinds), "Besides your phone, these come here too.") : "")
+      + section("On tablets and TVs", kindChecks("glance_kinds", info.prefs.glance_kinds), "What the room screens show, for everyone in the room to see.");
+    try { window.lucide?.createIcons(); } catch (_) { /* ignore */ }
+    $("notify-more")?.addEventListener("click", (e) => window.Dana.menu(e.currentTarget, [{ label: "Turn off for this browser", icon: "bell-off", onSelect: disable }], { label: "More for this browser" }));
     $("notify-on")?.addEventListener("click", enable);
-    $("notify-off")?.addEventListener("click", disable);
     $("notify-test")?.addEventListener("click", async () => {
       const r = await call("POST", "/api/notify/test");
       status(r.body && r.body.ok ? "Sent. It should show in a moment." : "The browser's push service did not take it.");

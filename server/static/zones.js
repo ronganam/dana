@@ -149,20 +149,18 @@
   function render() {
     const el = $("zones-list");
     $("zones-import").classList.toggle("hidden", !S.ha);
-    if (S.error) { el.innerHTML = `<p class="profile-hint bad">Zones could not be loaded: ${esc(S.error)}</p>`; return; }
+    if (S.error) { el.innerHTML = `<p class="profile-hint bad set-support">Zones could not be loaded: ${esc(S.error)}</p>`; return; }
     if (!S.zones.length) {
-      el.innerHTML = `<p class="profile-hint">No zones yet. Add Home and the places you go to, for reminders when you arrive or leave.</p>`;
+      el.innerHTML = `<p class="dn-empty">No zones yet. Add Home and the places you go to, for reminders when you arrive or leave.</p>`;
       return;
     }
-    el.innerHTML = S.zones.map((z) => `
-      <div class="zn-row" data-id="${esc(z.id)}">
-        <span class="zn-icon"><i data-lucide="${z.is_home ? "house" : "map-pin"}"></i></span>
-        <div class="zn-text"><div class="zn-name">${esc(z.name)}</div><div class="zn-meta">${esc(metaLine(z))}</div></div>
-        <div class="zn-acts">
-          <button class="icon-btn" data-act="edit" title="Edit" aria-label="Edit ${esc(z.name)}"><i data-lucide="pencil"></i></button>
-          <button class="icon-btn destructive" data-act="remove" title="Remove" aria-label="Remove ${esc(z.name)}"><i data-lucide="trash-2"></i></button>
-        </div>
-      </div>`).join("");
+    // A row opens its editor; "⋯" has Edit and Remove.
+    el.innerHTML = `<div class="dn-group">${S.zones.map((z) => `
+      <div class="dn-item clickable zn-row" data-id="${esc(z.id)}" data-act="edit" role="button" tabindex="0" aria-label="Edit ${esc(z.name)}">
+        <span class="dn-item-lead"><i data-lucide="${z.is_home ? "house" : "map-pin"}"></i></span>
+        <span class="dn-item-text"><span class="dn-item-title" dir="auto">${esc(z.name)}</span><span class="dn-item-sub">${esc(metaLine(z))}</span></span>
+        <span class="dn-item-trail"><button class="dn-overflow" data-act="more" title="More for ${esc(z.name)}" aria-label="More for ${esc(z.name)}" aria-haspopup="menu"><i data-lucide="more-horizontal"></i></button></span>
+      </div>`).join("")}</div>`;
     icons();
   }
 
@@ -199,7 +197,7 @@
         </div>
         <label class="zn-check"><input type="checkbox" id="zn-home" ${z.is_home ? "checked" : ""}> This is my Home</label>
         <div class="dev-error" role="alert"></div>
-        <div class="ibx-btns dev-end"><button type="button" class="btn-secondary" data-close>Cancel</button>
+        <div class="ibx-btns dev-end"><button type="button" class="btn-text" data-close>Cancel</button>
           <button type="submit" class="btn-primary">Save</button></div>
       </form></div>`);
     mountPicker($("zn-picker"), (p) => {
@@ -228,8 +226,8 @@
     openModal(`<div class="ibx-modal-card zn-dialog" role="alertdialog" aria-modal="true" aria-labelledby="zn-rm-title">
       <h3 id="zn-rm-title">Remove ${esc(z.name)}?</h3>
       <p class="dev-note">Reminders for arriving at or leaving ${esc(z.name)} stop firing until a zone has that name again.</p>
-      <div class="ibx-btns dev-end"><button type="button" class="btn-secondary" data-close autofocus>Cancel</button>
-        <button type="button" class="btn-primary dev-danger" data-confirm>Remove</button></div></div>`);
+      <div class="ibx-btns dev-end"><button type="button" class="btn-text" data-close autofocus>Cancel</button>
+        <button type="button" class="btn-primary danger" data-confirm>Remove</button></div></div>`);
     $("zones-modal").querySelector("[data-confirm]").addEventListener("click", async () => {
       try {
         await api("DELETE", `/api/zones/${encodeURIComponent(z.id)}`);
@@ -262,7 +260,13 @@
     const row = e.target.closest("[data-id]");
     const z = row && S.zones.find((x) => x.id === row.dataset.id);
     if (!b || !z) return;
-    if (b.dataset.act === "edit") editor(z); else remove(z);
+    if (b.dataset.act === "more") {
+      window.Dana.menu(b, [{ label: "Edit…", icon: "pencil", onSelect: () => editor(z) }, null,
+        { label: "Remove", icon: "trash-2", danger: true, onSelect: () => remove(z) }], { label: `More for ${z.name}` });
+    } else editor(z);
+  });
+  $("zones-list").addEventListener("keydown", (e) => {
+    if ((e.key === "Enter" || e.key === " ") && e.target.matches(".zn-row")) { e.preventDefault(); e.target.click(); }
   });
   $("zones-modal").addEventListener("click", (e) => {
     if (e.target.id === "zones-modal" || e.target.closest("[data-close]")) closeModal();

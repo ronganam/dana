@@ -1,10 +1,11 @@
-/* The tasks addon's dashboard widget (web/widget.js): Reminders. */
-.tw-brief { padding: 6px 8px; margin-bottom: 6px; border-radius: var(--radius-md); background: var(--amber-tint); }
-.tw-brief-head { font-size: 13px; font-weight: 600; color: #f6c477; margin-bottom: 2px; }
+/* The tasks addon's dashboard widget (web/widget.js): Reminders. Late in the warm role (docs/design.md), the
+   priorities on their hues, the morning briefing on a quiet raised surface. */
+.tw-brief { padding: 14px 16px; margin-bottom: 12px; border-radius: 16px; background: var(--surface-high); }
+.tw-brief-head { font-size: 20px; font-weight: 600; color: var(--ink); margin-bottom: 4px; line-height: 1.3; }
 .tw-timed { background: var(--amber); }
-.tw-overdue { background: var(--rose); }
+.tw-overdue { background: var(--warm); }
 .tw-high { background: var(--rose); }
 .tw-medium { background: var(--amber); }
 .tw-low { background: var(--sky); }
-.tw-end-overdue { color: var(--rose); }
-.tw-end-timed { color: #f6c477; }
+.tw-end-overdue { color: var(--warm) !important; font-weight: 500 !important; }
+.tw-end-timed { color: var(--ink) !important; }

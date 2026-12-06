@@ -58,7 +58,7 @@
     function setState(s) {
       state = s;
       badge.className = "cw-live " + (s === "live" ? "live" : s === "connecting" ? "connecting" : "frozen");
-      badgeText.textContent = s === "live" ? "LIVE" : s === "connecting" ? "CONNECTING" : s === "frozen" ? "FROZEN" : "OFFLINE";
+      badgeText.textContent = s === "live" ? "Live" : s === "connecting" ? "Connecting" : s === "frozen" ? "Frozen" : "Offline";
       frozen.classList.toggle("visible", s === "frozen" || s === "offline");
     }
     function alive() {

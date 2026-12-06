@@ -1,22 +1,29 @@
-/* Usage — what Dana costs, from the web.
+/* Usage — what Dana costs, from the web (Settings → Usage).
  *
  *   GET /api/usage?range=&kind=&purpose=&source=&model=     totals, per day, breakdowns, previous period
  *   GET /api/usage/events?range=&sort=&limit=&before=&…     individual calls (kept USAGE_RAW_DAYS)
  *   PUT /api/usage/budget {limit}                           the monthly budget (whoever may manage the server)
- * Clicking a breakdown row filters the whole screen by it; the budget card shows this month's spend, its
- * forecast and the budget (`budget` of /api/usage). Exposes window.DanaUsage = {show, hide};
- * app-nav.js calls show/hide on tab switches. Server side: core/usage.py, docs/usage.md.
+ *
+ * One headline sentence ("$4.20 in the last 30 days", then "About $0.14 a day · 312 calls · 12% more than the 30
+ * days before"), the range as one select, then sections of the design system (server/docs/web-design.md): Cost per
+ * day (a bar chart in one colour: the bar's height is the cost; per week past 100 days), This month (the budget),
+ * Where it goes (a bar list: what for / source / model / type; a row filters the whole screen by it) and Calls.
+ * Server side: core/usage.py, docs/usage.md.
+ *
+ * Two parts: DanaUsageCore (pure: money, the headline, the bars, the chart's scale; tested by
+ * tests/test_web_usage.mjs) and the controller (window.DanaUsage = {show, hide}; app-nav.js calls them on tab
+ * switches).
  */
 (() => {
   "use strict";
 
   const RANGES = [
-    { id: "today", label: "Today", prev: "yesterday" },
-    { id: "7d", label: "7 days", prev: "the 7 days before" },
-    { id: "30d", label: "30 days", prev: "the 30 days before" },
-    { id: "90d", label: "90 days", prev: "the 90 days before" },
-    { id: "1y", label: "1 year", prev: "the year before" },
-    { id: "all", label: "All time", prev: "" },
+    { id: "today", label: "Today", phrase: "today", prev: "yesterday", days: 1 },
+    { id: "7d", label: "Last 7 days", phrase: "in the last 7 days", prev: "the 7 days before", days: 7 },
+    { id: "30d", label: "Last 30 days", phrase: "in the last 30 days", prev: "the 30 days before", days: 30 },
+    { id: "90d", label: "Last 90 days", phrase: "in the last 90 days", prev: "the 90 days before", days: 90 },
+    { id: "1y", label: "Last year", phrase: "in the last year", prev: "the year before", days: 365 },
+    { id: "all", label: "All time", phrase: "in all", prev: "", days: 0 },
   ];
   const TABS = [
     { id: "purpose", label: "What for" },
@@ -26,40 +33,138 @@
   ];
   const SOURCE_NAMES = { app: "App / web", phone: "Phone", telegram: "Telegram", whatsapp: "WhatsApp", background: "Background",
                          watch: "Watch", tablet: "Tablet", tv: "TV", mac: "Mac", desktop: "Desktop", web: "Web" };
-  const PAGE = 30;
-  const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (_) { return null; } };
-
-  const S = { range: store("usg.range") || "30d", tab: store("usg.tab") || "purpose", sort: "recent", filters: {},
-              data: null, events: [], next: null, visible: false, loading: false, error: "",
-              budgetEditing: false, budgetSaving: false, budgetError: "" };
-  let timer = null;
-  let seq = 0;
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const WDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const icons = () => { try { window.lucide?.createIcons(); } catch (_) { /* ignore */ } };
-  const $ = (id) => document.getElementById(id);
 
+  /** "$4.20"; under a cent with four places; from $100 whole dollars (the headline keeps cents). */
   function money(v, hero = false) {
     v = Number(v) || 0;
     if (v === 0) return "$0.00";
     if (v < 0.01) return "$" + v.toFixed(4);
     if (v < 100 || hero) return "$" + v.toFixed(2);
-    return "$" + Math.round(v).toLocaleString();
+    return "$" + Math.round(v).toLocaleString("en-US");
   }
+  /** 1.2k, 34k, 1.5M. */
   function compact(n) {
     n = Number(n) || 0;
     if (n >= 1e6) return (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M";
     if (n >= 1e3) return (n / 1e3).toFixed(n >= 1e4 ? 0 : 1) + "k";
     return String(n);
   }
-  const sourceName = (k) => SOURCE_NAMES[k] || k || "—";
+  const plural = (n, one, many) => `${Number(n).toLocaleString("en-US")} ${n === 1 ? one : (many || one + "s")}`;
+  const sourceName = (k) => SOURCE_NAMES[k] || k || "Unknown";
   const labelOf = (dim, item) => (dim === "source" ? sourceName(item.key) : item.label);
-  const fmtDay = (iso) => new Date(iso + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+  const rangeOf = (id) => RANGES.find((r) => r.id === id) || RANGES[2];
+  /** "Tue 3 Dec" for "2026-12-03" (no time zone involved: the server's day). */
+  function dayText(iso) {
+    const d = new Date(String(iso) + "T12:00:00Z");
+    if (isNaN(d)) return String(iso || "");
+    return `${WDAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
+  }
+  const shortDay = (iso) => { const d = new Date(String(iso) + "T12:00:00Z"); return isNaN(d) ? "" : `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`; };
+
+  /** The headline: {amount, phrase, line} — "$4.20" "in the last 30 days", and the supporting line (about $x a
+   *  day · calls · failures · the change against the period before). */
+  function headline(data, rangeId) {
+    const t = (data && data.totals) || {};
+    const r = rangeOf(rangeId);
+    const days = r.days || ((data && data.by_day) || []).length || 0;
+    const bits = [];
+    if (days > 1 && t.cost > 0) bits.push(`About ${money(t.cost / days)} a day`);
+    bits.push(plural(t.calls || 0, "call"));
+    if (t.failures) bits.push(`${Number(t.failures).toLocaleString("en-US")} didn't work`);
+    const prev = data && data.previous;
+    if (r.prev && prev && prev.cost > 0) {
+      const pct = Math.round(((t.cost - prev.cost) / prev.cost) * 100);
+      bits.push(pct === 0 ? `the same as ${r.prev}` : `${Math.abs(pct)}% ${pct > 0 ? "more" : "less"} than ${r.prev}`);
+    }
+    return { amount: money(t.cost, true), phrase: r.phrase, line: bits.join(" · ") };
+  }
+
+  /** Per-day bars; past 100 days summed per week so bars stay readable. */
+  function barsFor(days) {
+    days = days || [];
+    if (days.length <= 100) return days.map((d) => ({ from: d.day, to: d.day, cost: d.cost || 0, calls: d.calls || 0 }));
+    const out = [];
+    for (let i = 0; i < days.length; i += 7) {
+      const chunk = days.slice(i, i + 7);
+      out.push({ from: chunk[0].day, to: chunk[chunk.length - 1].day, cost: chunk.reduce((a, c) => a + (c.cost || 0), 0),
+                 calls: chunk.reduce((a, c) => a + (c.calls || 0), 0) });
+    }
+    return out;
+  }
+
+  /** The axis's top: 1, 2 or 5 times a power of ten at or above the largest value. */
+  function niceMax(v) {
+    if (!(v > 0)) return 1;
+    const p = Math.pow(10, Math.floor(Math.log10(v)));
+    const n = v / p;
+    return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p;
+  }
+
+  /** The chart's geometry for a width: the bars ({x, y, w, h}, a 2 px gap between neighbours, the height is the
+   *  value), the y ticks (0, half, top) and which bars carry a date under them (about seven). */
+  function chartGeometry(bars, width, height) {
+    const W = Math.max(240, width || 640), H = height || 200, L = 48, R = 4, T = 10, B = 26;
+    const max = niceMax(Math.max(0, ...bars.map((b) => b.cost)));
+    const plotW = W - L - R, plotH = H - T - B;
+    const slot = bars.length ? plotW / bars.length : plotW;
+    const bw = Math.max(1, Math.min(32, slot - 2));
+    const y = (v) => T + plotH - (v / max) * plotH;
+    const every = Math.max(1, Math.ceil(bars.length / 7));
+    return {
+      W, H, L, R, T, B, max, plotW, plotH, slot,
+      ticks: [0, 0.5, 1].map((f) => ({ value: max * f, y: y(max * f) })),
+      bars: bars.map((b, i) => {
+        const h = b.cost > 0 ? Math.max(2, (b.cost / max) * plotH) : 0;
+        return { i, x: L + i * slot + (slot - bw) / 2, w: bw, h, y: T + plotH - h, labelled: i % every === 0 };
+      }),
+    };
+  }
+
+  /** The tallest bar in words: "Most on Tue 3 Dec: $0.80" ("" when nothing cost anything). */
+  function peakText(bars, weekly) {
+    let best = null;
+    for (const b of bars || []) if (b.cost > 0 && (!best || b.cost > best.cost)) best = b;
+    if (!best) return "";
+    return `Most ${weekly ? `in the week of ${dayText(best.from)}` : `on ${dayText(best.from)}`}: ${money(best.cost)}`;
+  }
+
+  /** A breakdown's rows: {key, name, cost, share (%), width (% of the largest, the bar's length), line}. */
+  function breakdownRows(data, dim) {
+    const items = ((data && data.breakdown) || {})[dim] || [];
+    const max = Math.max(0, ...items.map((i) => i.cost || 0));
+    const total = (data && data.totals && data.totals.cost) || 0;
+    return items.map((i) => {
+      const bits = [plural(i.calls || 0, "call"), `${compact(i.input_tokens)} in · ${compact(i.output_tokens)} out`];
+      if (i.failures) bits.push(`${i.failures} didn't work`);
+      if (i.unpriced) bits.push(`${i.unpriced} without a price`);
+      return { key: i.key, name: labelOf(dim, i), cost: i.cost || 0, share: total > 0 ? Math.round(((i.cost || 0) / total) * 100) : 0,
+               width: max > 0 ? Math.max((i.cost || 0) > 0 ? 1 : 0, ((i.cost || 0) / max) * 100) : 0, line: bits.join(" · ") };
+    });
+  }
+
+  const core = { RANGES, money, compact, dayText, headline, barsFor, niceMax, chartGeometry, peakText, breakdownRows, sourceName };
+  (typeof window !== "undefined" ? window : globalThis).DanaUsageCore = core;
+  if (typeof document === "undefined") return;
+
+  // ---------- controller ----------
+  const PAGE = 30;
+  const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (_) { return null; } };
+  const S = { range: store("usg.range") || "30d", tab: store("usg.tab") || "purpose", sort: "recent", filters: {},
+              data: null, events: [], next: null, visible: false, loading: false, error: "",
+              budgetEditing: false, budgetSaving: false, budgetError: "" };
+  if (!RANGES.some((r) => r.id === S.range)) S.range = "30d";
+  let timer = null;
+  let seq = 0;
+  const icons = () => { try { window.lucide?.createIcons(); } catch (_) { /* ignore */ } };
+  const $ = (id) => document.getElementById(id);
   function fmtWhen(ts) {
     const d = new Date(ts * 1000);
-    const today = new Date();
-    const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    return d.toDateString() === today.toDateString() ? time : d.toLocaleDateString(undefined, { day: "numeric", month: "short" }) + " " + time;
+    const time = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    return d.toDateString() === new Date().toDateString() ? time : `${d.getDate()} ${MONTHS[d.getMonth()]} ${time}`;
   }
   const ms = (v) => (v >= 1000 ? (v / 1000).toFixed(1) + " s" : v + " ms");
 
@@ -72,11 +177,10 @@
   }
   const query = (extra = {}) => new URLSearchParams({ range: S.range, ...S.filters, ...extra });
 
-  // ---------- data ----------
   async function load({ more = false } = {}) {
     const mine = ++seq;
     S.loading = !more;
-    if (!more) { S.error = ""; renderHero(); }
+    if (!more) { S.error = ""; if (!S.data) renderHero(); }
     try {
       if (more) {
         const page = await api(`/api/usage/events?${query({ sort: S.sort, limit: PAGE, before: S.next })}`);
@@ -103,9 +207,9 @@
     load();
   }
 
-  // ---------- render ----------
   function render() {
-    renderRanges();
+    const sel = $("usg-range");
+    if (sel && sel.value !== S.range) sel.value = S.range;
     renderHero();
     renderBudget();
     renderChart();
@@ -114,43 +218,24 @@
     icons();
   }
 
-  function renderRanges() {
-    $("usg-ranges").innerHTML = RANGES.map((r) =>
-      `<button class="chip${r.id === S.range ? " active" : ""}" data-range="${r.id}">${r.label}</button>`).join("");
-  }
-
   function renderHero() {
     const el = $("usg-hero");
-    if (S.error && !S.data) { el.innerHTML = `<div class="usg-error"><strong>Couldn't load usage</strong><span>${esc(S.error)}</span></div>`; return; }
+    if (S.error && !S.data) { el.innerHTML = `<p class="dn-empty">Couldn't load usage: ${esc(S.error)}</p>`; return; }
     const d = S.data;
     if (!d) { el.innerHTML = `<div class="usg-skel dn-shimmer"></div>`; return; }
-    const t = d.totals;
-    const range = RANGES.find((r) => r.id === S.range) || RANGES[2];
-    let delta = "";
-    if (d.previous && d.previous.cost > 0) {
-      const pct = Math.round(((t.cost - d.previous.cost) / d.previous.cost) * 100);
-      delta = `<span class="usg-delta">${pct === 0 ? "same as" : (pct > 0 ? "▲ " : "▼ ") + Math.abs(pct) + "% vs"} ${esc(range.prev)} (${money(d.previous.cost)})</span>`;
-    }
+    const h = headline(d, S.range);
     const filters = Object.entries(S.filters).map(([dim, key]) => {
       const item = (d.breakdown[dim] || []).find((i) => i.key === key);
-      const name = dim === "source" ? sourceName(key) : (item ? item.label : key || "—");
-      return `<button class="chip active usg-filter" data-clear="${esc(dim)}" title="Remove filter">${esc(name)} <i data-lucide="x"></i></button>`;
+      const name = dim === "source" ? sourceName(key) : (item ? item.label : key || "Unknown");
+      return `<button type="button" class="chip active usg-filter" data-clear="${esc(dim)}" aria-label="Remove the filter ${esc(name)}" title="Remove the filter">${esc(name)} <i data-lucide="x"></i></button>`;
     }).join("");
+    const t = d.totals;
     const unpriced = t.unpriced
-      ? `<div class="usg-note"><i data-lucide="circle-help"></i><span>${t.unpriced.toLocaleString()} call${t.unpriced === 1 ? "" : "s"} ha${t.unpriced === 1 ? "s" : "ve"} no known price, so ${t.unpriced === 1 ? "it isn't" : "they aren't"} in the total (LiteLLM has no price for that model).</span></div>` : "";
+      ? `<p class="usg-note"><i data-lucide="info"></i><span>${plural(t.unpriced, "call")} ha${t.unpriced === 1 ? "s" : "ve"} no known price, so ${t.unpriced === 1 ? "it isn't" : "they aren't"} in the total (LiteLLM has no price for that model).</span></p>` : "";
     el.innerHTML = `
-      <div class="usg-hero-main">
-        <div class="usg-total">${money(t.cost, true)}</div>
-        <div class="usg-sub">${esc(range.label.toLowerCase())}${Object.keys(S.filters).length ? " · filtered" : ""} · ${t.calls.toLocaleString()} calls${t.failures ? ` · ${t.failures.toLocaleString()} failed` : ""}</div>
-        ${delta}
-      </div>
-      <div class="usg-stats">
-        <div class="usg-stat"><span class="v">${compact(t.input_tokens)}</span><span class="l">tokens in</span></div>
-        <div class="usg-stat"><span class="v">${compact(t.output_tokens)}</span><span class="l">tokens out</span></div>
-        <div class="usg-stat"><span class="v">${t.input_tokens ? Math.round((t.cached_tokens / t.input_tokens) * 100) : 0}%</span><span class="l">from cache</span></div>
-        <div class="usg-stat"><span class="v">${t.calls ? ms(t.avg_ms) : "—"}</span><span class="l">avg call</span></div>
-      </div>
-      ${filters ? `<div class="usg-filters">${filters}</div>` : ""}
+      <h2 class="usg-headline"><span class="usg-amount">${esc(h.amount)}</span> ${esc(h.phrase)}${Object.keys(S.filters).length ? ", filtered" : ""}</h2>
+      <p class="usg-line">${esc(h.line)}</p>
+      ${filters ? `<div class="usg-filters" role="group" aria-label="Filters">${filters}</div>` : ""}
       ${unpriced}`;
   }
 
@@ -164,38 +249,38 @@
     const b = S.data && S.data.budget;
     if (!b || (!b.can_edit && b.state === "ok")) { el.classList.add("hidden"); el.innerHTML = ""; return; }
     el.classList.remove("hidden");
-    const resets = b.resets ? new Date(b.resets + "T12:00:00").toLocaleDateString(undefined, { day: "numeric", month: "long" }) : "";
+    const resets = b.resets ? `${new Date(b.resets + "T12:00:00Z").getUTCDate()} ${MONTHS[new Date(b.resets + "T12:00:00Z").getUTCMonth()]}` : "";
+    const head = `<div class="dn-section-head"><h2 class="dn-section-title">This month</h2>${b.limit || !b.can_edit ? `<span class="dn-section-meta${b.state === "ok" ? "" : " warm"}">${BUDGET_STATES[b.state] || ""}</span>` : ""}</div>`;
     if (!b.can_edit) {
-      el.innerHTML = `<div class="usg-card-head"><span>This month</span></div>
-        <div class="usg-budget-note ${b.state}">${b.state === "paused"
+      el.innerHTML = `${head}<div class="dn-group"><div class="dn-item"><span class="dn-item-lead"><i data-lucide="wallet"></i></span><div class="dn-item-text">
+        <p class="usg-budget-note">${b.state === "paused"
           ? "This month's model budget is spent: background work (triage, briefs, learning, summaries) waits until the month ends. Chat and voice keep working."
-          : "This month's model budget is nearly used."}</div>`;
+          : "This month's model budget is nearly used."}</p></div></div></div>`;
       return;
     }
     const pct = b.limit ? Math.min(100, (b.spent / b.limit) * 100) : 0;
     const fpct = b.limit ? Math.min(100, (b.forecast / b.limit) * 100) : 0;
-    const meter = b.limit ? `<div class="usg-budget-meter ${b.state}" role="img" aria-label="${Math.round(pct)}% of the budget used">
-        <span class="fore" style="width:${fpct}%"></span><span class="used" style="width:${pct}%"></span><i style="left:80%"></i></div>` : "";
-    const stateLine = b.limit ? `<span class="usg-budget-state ${b.state}">${BUDGET_STATES[b.state] || b.state}</span>` : "";
+    const meter = b.limit ? `<div class="usg-meter-budget ${esc(b.state)}" role="img" aria-label="${Math.round(pct)}% of the budget used, ${Math.round(fpct)}% forecast">
+        <span class="fore" style="width:${fpct}%"></span><span class="used" style="width:${pct}%"></span><i style="inset-inline-start:80%"></i></div>` : "";
     const note = b.state === "paused"
-      ? `<div class="usg-budget-note paused">Background work (triage, briefs, learning, summaries) is paused until ${esc(resets)} or until you raise the budget. Chat, voice and anything you start keep working.</div>`
-      : b.state === "warn" ? `<div class="usg-budget-note warn">Past 80%: at 100% background work pauses until ${esc(resets)}.</div>` : "";
-    const control = S.budgetEditing
-      ? `<form class="usg-budget-form" data-budget-form>
-          <label>Monthly budget (USD) <input type="number" min="0" step="1" inputmode="decimal" name="limit" value="${S.budgetDraft !== undefined ? (S.budgetDraft ?? "") : (b.limit ?? "")}" placeholder="No budget" autofocus></label>
-          <button class="chip active" type="submit"${S.budgetSaving ? " disabled" : ""}>Save</button>
-          <button class="chip" type="button" data-budget-cancel>Cancel</button>
-          ${S.budgetError ? `<span class="usg-bad">${esc(S.budgetError)}</span>` : ""}</form>`
-      : `<div class="usg-budget-actions"><button class="chip" data-budget-edit>${b.limit ? "Change budget" : "Set a budget"}</button>
-          ${b.limit ? `<button class="chip" data-budget-remove>Remove</button>` : ""}</div>`;
-    el.innerHTML = `
-      <div class="usg-card-head"><span>This month</span>${stateLine}</div>
-      <div class="usg-budget-nums">
-        <div class="usg-stat"><span class="v">${money(b.spent, true)}</span><span class="l">spent</span></div>
-        <div class="usg-stat"><span class="v">${money(b.forecast, true)}</span><span class="l">forecast</span></div>
-        <div class="usg-stat"><span class="v">${b.limit ? money(b.limit, true) : "—"}</span><span class="l">budget</span></div>
-      </div>
-      ${meter}${note}${control}`;
+      ? `<p class="usg-budget-note warm">Background work (triage, briefs, learning, summaries) is paused until ${esc(resets)} or until you raise the budget. Chat, voice and anything you start keep working.</p>`
+      : b.state === "warn" ? `<p class="usg-budget-note warm">Past 80%: at 100% background work pauses until ${esc(resets)}.</p>` : "";
+    const title = b.limit ? `${money(b.spent, true)} of ${money(b.limit, true)}` : `${money(b.spent, true)} so far`;
+    const sub = b.limit ? `Forecast ${money(b.forecast, true)} by the end of the month` : `Forecast ${money(b.forecast, true)} · no budget set`;
+    const form = S.budgetEditing ? `<form class="dn-item usg-budget-form" data-budget-form>
+          <label class="usg-budget-label" for="usg-budget-limit">Monthly budget in US dollars</label>
+          <div class="usg-budget-fields">
+            <input class="dn-input" id="usg-budget-limit" type="number" min="0" step="1" inputmode="decimal" name="limit" value="${S.budgetDraft !== undefined ? (S.budgetDraft ?? "") : (b.limit ?? "")}" placeholder="No budget" autofocus>
+            <button class="btn-primary" type="submit"${S.budgetSaving ? " disabled" : ""}>${S.budgetSaving ? "Saving…" : "Save"}</button>
+            <button class="btn-text" type="button" data-budget-cancel>Cancel</button>
+          </div>
+          ${S.budgetError ? `<p class="usg-bad" role="alert">${esc(S.budgetError)}</p>` : ""}</form>` : "";
+    const trail = S.budgetEditing ? "" : `<div class="dn-item-trail"><button type="button" class="dn-pill small" data-budget-edit>${b.limit ? "Change" : "Set a budget"}</button>
+        ${b.limit ? `<button type="button" class="dn-overflow" data-budget-more aria-haspopup="menu" aria-expanded="false" aria-label="More for the budget" title="More"><i data-lucide="more-horizontal"></i></button>` : ""}</div>`;
+    el.innerHTML = `${head}<div class="dn-group">
+        <div class="dn-item usg-budget-row"><span class="dn-item-lead"><i data-lucide="wallet"></i></span>
+          <div class="dn-item-text"><span class="dn-item-title usg-num">${esc(title)}</span><span class="dn-item-sub usg-num usg-wrap">${esc(sub)}</span>${meter}${note}</div>
+          ${trail}</div>${form}</div>`;
   }
 
   async function saveBudget(limit) {
@@ -211,24 +296,7 @@
     }
     S.budgetSaving = false;
     renderBudget(true);
-  }
-
-  // Per-day bars; long ranges are summed per week so bars stay readable.
-  function barsFor(days) {
-    if (days.length <= 100) return days.map((d) => ({ from: d.day, to: d.day, cost: d.cost, calls: d.calls }));
-    const out = [];
-    for (let i = 0; i < days.length; i += 7) {
-      const chunk = days.slice(i, i + 7);
-      out.push({ from: chunk[0].day, to: chunk[chunk.length - 1].day, cost: chunk.reduce((a, c) => a + c.cost, 0), calls: chunk.reduce((a, c) => a + c.calls, 0) });
-    }
-    return out;
-  }
-
-  function niceMax(v) {
-    if (v <= 0) return 1;
-    const p = Math.pow(10, Math.floor(Math.log10(v)));
-    const n = v / p;
-    return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p;
+    icons();
   }
 
   function renderChart() {
@@ -237,90 +305,75 @@
     if (!d) { el.innerHTML = ""; return; }
     const bars = barsFor(d.by_day);
     const weekly = d.by_day.length > 100;
+    const unit = weekly ? "week" : "day";
+    const head = `<div class="dn-section-head"><h2 class="dn-section-title">Cost per ${unit}</h2><span class="dn-section-meta">${esc(peakText(bars, weekly))}</span></div>`;
     if (!bars.length || !bars.some((b) => b.cost > 0 || b.calls > 0)) {
-      el.innerHTML = `<div class="usg-empty">Nothing recorded in this range yet.</div>`;
+      el.innerHTML = `${head}<p class="dn-empty">Nothing recorded in this range yet.</p>`;
       return;
     }
-    const W = Math.max(280, Math.round((el.clientWidth || 720) - 34)), H = 180, L = 44, R = 6, T = 8, B = 22;
-    const max = niceMax(Math.max(...bars.map((b) => b.cost)));
-    const plotW = W - L - R, plotH = H - T - B;
-    const slot = plotW / bars.length;
-    const bw = Math.max(2, Math.min(28, slot - 2));
-    const y = (v) => T + plotH - (v / max) * plotH;
-    const grid = [0, 0.5, 1].map((f) => {
-      const v = max * f;
-      return `<line class="usg-grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/>` +
-             `<text class="usg-axis" x="${L - 6}" y="${y(v) + 3.5}" text-anchor="end">${money(v)}</text>`;
-    }).join("");
-    const every = Math.max(1, Math.ceil(bars.length / 7));
-    const rects = bars.map((b, i) => {
-      const x = L + i * slot + (slot - bw) / 2;
-      const h = Math.max(b.cost > 0 ? 2 : 0, (b.cost / max) * plotH);
-      const hit = `<rect class="usg-hit" x="${L + i * slot}" y="${T}" width="${slot}" height="${plotH + B}" data-i="${i}"/>`;
-      const r = Math.min(3, bw / 2, h), base = T + plotH, top = base - h;
-      const bar = h > 0 ? `<path class="usg-bar" data-bar="${i}" d="M${x},${base} V${top + r} Q${x},${top} ${x + r},${top} H${x + bw - r} Q${x + bw},${top} ${x + bw},${top + r} V${base} Z"/>` : "";
-      const label = i % every === 0
-        ? `<text class="usg-axis" x="${x + bw / 2}" y="${H - 6}" text-anchor="middle">${new Date(b.from + "T12:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short" })}</text>` : "";
+    const box = el.querySelector(".usg-chart-box");
+    const width = Math.round((box ? box.clientWidth : el.clientWidth) - 32) || 640;
+    const g = chartGeometry(bars, width, 200);
+    const grid = g.ticks.map((t) => `<line class="usg-grid${t.value === 0 ? " base" : ""}" x1="${g.L}" x2="${g.W - g.R}" y1="${t.y}" y2="${t.y}"/>`
+      + `<text class="usg-axis" x="${g.L - 8}" y="${t.y + 4}" text-anchor="end">${money(t.value)}</text>`).join("");
+    const marks = g.bars.map((b) => {
+      const r = Math.min(4, b.w / 2, b.h), base = b.y + b.h, top = b.y, x = b.x, w = b.w;
+      const bar = b.h > 0 ? `<path class="usg-bar" data-bar="${b.i}" d="M${x},${base} V${top + r} Q${x},${top} ${x + r},${top} H${x + w - r} Q${x + w},${top} ${x + w},${top + r} V${base} Z"/>` : "";
+      const hit = `<rect class="usg-hit" x="${g.L + b.i * g.slot}" y="${g.T}" width="${g.slot}" height="${g.plotH + g.B}" data-i="${b.i}"/>`;
+      const label = b.labelled ? `<text class="usg-axis" x="${x + w / 2}" y="${g.H - 6}" text-anchor="middle">${esc(shortDay(bars[b.i].from))}</text>` : "";
       return bar + hit + label;
     }).join("");
-    el.innerHTML = `
-      <div class="usg-card-head"><span>Cost per ${weekly ? "week" : "day"}</span></div>
-      <div class="usg-chart-wrap">
-        <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Cost per ${weekly ? "week" : "day"}">${grid}${rects}</svg>
-        <div class="usg-tip hidden" id="usg-tip"></div>
-      </div>`;
-    const wrap = el.querySelector(".usg-chart-wrap");
+    const table = `<table class="nav-sr-only"><caption>Cost per ${unit}</caption><tr><th>${weekly ? "Week of" : "Day"}</th><th>Cost</th><th>Calls</th></tr>${
+      bars.map((b) => `<tr><td>${esc(dayText(b.from))}</td><td>${money(b.cost)}</td><td>${b.calls}</td></tr>`).join("")}</table>`;
+    el.innerHTML = `${head}
+      <div class="dn-group"><div class="usg-chart-box">
+        <svg viewBox="0 0 ${g.W} ${g.H}" width="${g.W}" height="${g.H}" aria-hidden="true">${grid}${marks}</svg>
+        <div class="usg-tip hidden" id="usg-tip" role="presentation"></div>${table}
+      </div></div>`;
+    const wrap = el.querySelector(".usg-chart-box");
     const tip = $("usg-tip");
+    const clear = () => { tip.classList.add("hidden"); el.querySelectorAll(".usg-bar.on").forEach((n) => n.classList.remove("on")); wrap.classList.remove("hovering"); };
     wrap.addEventListener("pointermove", (ev) => {
       const hit = ev.target.closest(".usg-hit");
       el.querySelectorAll(".usg-bar.on").forEach((n) => n.classList.remove("on"));
-      if (!hit) { tip.classList.add("hidden"); return; }
+      if (!hit) { clear(); return; }
       const i = +hit.dataset.i, b = bars[i];
       el.querySelector(`[data-bar="${i}"]`)?.classList.add("on");
-      tip.innerHTML = `<strong>${weekly ? `${fmtDay(b.from)} – ${fmtDay(b.to)}` : fmtDay(b.from)}</strong><span>${money(b.cost)} · ${b.calls.toLocaleString()} calls</span>`;
+      wrap.classList.add("hovering");
+      tip.innerHTML = `<strong>${weekly ? `${esc(dayText(b.from))} – ${esc(dayText(b.to))}` : esc(dayText(b.from))}</strong><span>${money(b.cost)} · ${plural(b.calls, "call")}</span>`;
       tip.classList.remove("hidden");
-      const box = wrap.getBoundingClientRect();
-      const px = ev.clientX - box.left;
-      tip.style.left = Math.min(Math.max(px, tip.offsetWidth / 2), box.width - tip.offsetWidth / 2) + "px";
+      const rect = wrap.getBoundingClientRect();
+      const px = g.bars[i].x + g.bars[i].w / 2;
+      tip.style.left = Math.min(Math.max(px, tip.offsetWidth / 2 + 4), rect.width - tip.offsetWidth / 2 - 4) + "px";
+      tip.style.top = Math.max(0, g.bars[i].y - 8) + "px";
     });
-    wrap.addEventListener("pointerleave", () => {
-      tip.classList.add("hidden");
-      el.querySelectorAll(".usg-bar.on").forEach((n) => n.classList.remove("on"));
-    });
+    wrap.addEventListener("pointerleave", clear);
   }
 
   function renderBreakdown() {
     const el = $("usg-breakdown");
     const d = S.data;
     if (!d) { el.innerHTML = ""; return; }
-    const tabs = TABS.map((t) => `<button class="chip${t.id === S.tab ? " active" : ""}" data-tab="${t.id}">${t.label}</button>`).join("");
-    const items = d.breakdown[S.tab] || [];
-    const max = Math.max(...items.map((i) => i.cost), 0.0000001);
-    const total = d.totals.cost || 0;
-    const rows = items.map((i) => {
-      const on = S.filters[S.tab] === i.key;
-      const share = total > 0 ? Math.round((i.cost / total) * 100) : 0;
-      const bits = [`${i.calls.toLocaleString()} call${i.calls === 1 ? "" : "s"}`, `${compact(i.input_tokens)} in · ${compact(i.output_tokens)} out`];
-      if (i.failures) bits.push(`${i.failures} failed`);
-      if (i.unpriced) bits.push(`${i.unpriced} unpriced`);
-      return `<button class="usg-row${on ? " on" : ""}" data-pick="${esc(i.key)}" title="${on ? "Remove filter" : "Filter the screen by this"}">
-        <span class="usg-row-top"><span class="usg-row-name">${esc(labelOf(S.tab, i))}</span>
-          <span class="usg-row-cost">${money(i.cost)}${total > 0 ? `<em>${share}%</em>` : ""}</span></span>
-        <span class="usg-meter"><span style="width:${Math.max(i.cost > 0 ? 1.5 : 0, (i.cost / max) * 100)}%"></span></span>
-        <span class="usg-row-meta">${esc(bits.join(" · "))}</span></button>`;
+    const seg = `<div class="dn-seg usg-seg" role="group" aria-label="Group by">${TABS.map((t) =>
+      `<button type="button" class="dn-seg-btn" data-tab="${t.id}" aria-pressed="${t.id === S.tab}">${t.label}</button>`).join("")}</div>`;
+    const rows = breakdownRows(d, S.tab).map((r) => {
+      const on = S.filters[S.tab] === r.key;
+      return `<button type="button" class="dn-item usg-row${on ? " selected" : ""}" data-pick="${esc(r.key)}" aria-pressed="${on}" title="${on ? "Remove the filter" : "Show only this"}">
+        <span class="dn-item-text">
+          <span class="usg-row-top"><span class="dn-item-title usg-row-name" dir="auto">${esc(r.name)}</span><span class="usg-row-cost usg-num">${money(r.cost)}<em>${r.share}%</em></span></span>
+          <span class="usg-track" aria-hidden="true"><span style="width:${r.width}%"></span></span>
+          <span class="dn-item-sub usg-num">${esc(r.line)}</span>
+        </span></button>`;
     }).join("");
-    el.innerHTML = `
-      <div class="usg-card-head"><span>Where it goes</span><div class="usg-tabs">${tabs}</div></div>
-      <div class="usg-rows">${rows || `<div class="usg-empty">Nothing here.</div>`}</div>`;
+    el.innerHTML = `<div class="dn-section-head usg-head-seg"><h2 class="dn-section-title">Where it goes</h2>${seg}</div>
+      ${rows ? `<div class="dn-group">${rows}</div>` : `<p class="dn-empty">Nothing here.</p>`}`;
   }
 
   function refLink(ref) {
     if (!ref) return "";
-    const [kind, id] = [ref.slice(0, ref.indexOf(":")), ref.slice(ref.indexOf(":") + 1)];
-    const label = kind === "session" ? (id === "main" ? "main chat" : "chat " + id.slice(0, 12))
-      : kind === "call" ? "call" : kind === "notification" ? "notification" : kind === "person" ? "person" : ref;
-    const opens = ["session", "call", "person"].includes(kind);
-    return opens ? `<button class="usg-ref" data-ref="${esc(ref)}">${esc(label)}</button>` : `<span class="usg-ref plain">${esc(label)}</span>`;
+    const kind = ref.slice(0, ref.indexOf(":"));
+    const label = kind === "session" ? "Open the chat" : kind === "call" ? "Open the call" : kind === "person" ? "Open the person" : "";
+    return label ? `<button type="button" class="btn-text usg-ref" data-ref="${esc(ref)}">${label}</button>` : "";
   }
 
   function renderEvents() {
@@ -329,26 +382,26 @@
     const raw = S.data.raw_days;
     const rows = S.events.map((e) => {
       const tokens = e.kind === "decision" ? `~${compact(e.input_tokens)} in` : e.kind === "transcribe" && !e.input_tokens ? "" : `${compact(e.input_tokens)} in · ${compact(e.output_tokens)} out`;
-      const cost = !e.ok ? `<span class="usg-bad">failed</span>` : e.cost == null ? `<span class="usg-nop" title="No known price for this model">no price</span>` : money(e.cost);
-      const meta = [fmtWhen(e.ts), sourceName(e.source), e.model, tokens, ms(e.ms)].filter(Boolean).map(esc).join(" · ");
-      return `<div class="usg-event${e.ok ? "" : " fail"}">
-        <div class="usg-event-main"><span class="usg-event-name">${esc(e.purpose_label)}</span>${refLink(e.ref)}</div>
-        <div class="usg-event-cost">${cost}</div>
-        <div class="usg-event-meta">${meta}</div>
-        ${!e.ok && e.error ? `<div class="usg-event-err">${esc(e.error)}</div>` : ""}</div>`;
+      const cost = !e.ok ? `<span class="usg-bad">Didn't work</span>` : e.cost == null ? `<span class="usg-nop" title="No known price for this model">No price</span>` : money(e.cost);
+      const meta = [fmtWhen(e.ts), sourceName(e.source), e.model, tokens, ms(e.ms)].filter(Boolean).map((m) => `<bdi>${esc(m)}</bdi>`).join(" · ");
+      return `<div class="dn-item usg-event${e.ok ? "" : " fail"}">
+        <div class="dn-item-text">
+          <span class="dn-item-title">${esc(e.purpose_label)}</span>
+          <span class="dn-item-sub usg-num usg-wrap">${meta}</span>
+          ${!e.ok && e.error ? `<span class="usg-event-err" dir="auto">${esc(e.error)}</span>` : ""}
+          ${refLink(e.ref)}
+        </div>
+        <div class="dn-item-trail usg-event-cost usg-num">${cost}</div></div>`;
     }).join("");
-    el.innerHTML = `
-      <div class="usg-card-head"><span>Calls</span>
-        <div class="usg-tabs">
-          <button class="chip${S.sort === "recent" ? " active" : ""}" data-sort="recent">Recent</button>
-          <button class="chip${S.sort === "cost" ? " active" : ""}" data-sort="cost">Most expensive</button>
-        </div></div>
-      <div class="usg-events">${rows || `<div class="usg-empty">No calls in this range.</div>`}</div>
-      ${S.next ? `<button class="chip usg-more" data-more>Show more</button>` : ""}
-      <p class="usg-foot">Individual calls are kept for ${raw} days; daily totals are kept for good.</p>`;
+    const seg = `<div class="dn-seg usg-seg" role="group" aria-label="Order">
+        <button type="button" class="dn-seg-btn" data-sort="recent" aria-pressed="${S.sort === "recent"}">Recent</button>
+        <button type="button" class="dn-seg-btn" data-sort="cost" aria-pressed="${S.sort === "cost"}">Most expensive</button></div>`;
+    el.innerHTML = `<div class="dn-section-head usg-head-seg"><h2 class="dn-section-title">Calls</h2>${seg}</div>
+      ${rows ? `<div class="dn-group">${rows}</div>` : `<p class="dn-empty">No calls in this range.</p>`}
+      ${S.next ? `<button type="button" class="btn-text usg-more" data-more>Show more</button>` : ""}
+      <p class="dn-support usg-foot">Each call is kept for ${raw} days; the daily totals are kept for good.</p>`;
   }
 
-  // ---------- events ----------
   function openRef(ref) {
     const i = ref.indexOf(":");
     const kind = ref.slice(0, i), id = ref.slice(i + 1);
@@ -362,16 +415,17 @@
     root.addEventListener("click", (ev) => {
       const t = ev.target;
       let n;
-      if ((n = t.closest("[data-range]"))) { S.range = n.dataset.range; store("usg.range", S.range); load(); }
-      else if ((n = t.closest("[data-tab]"))) { S.tab = n.dataset.tab; store("usg.tab", S.tab); renderBreakdown(); }
+      if ((n = t.closest("[data-tab]"))) { S.tab = n.dataset.tab; store("usg.tab", S.tab); renderBreakdown(); }
       else if ((n = t.closest("[data-pick]"))) setFilter(S.tab, n.dataset.pick);
       else if ((n = t.closest("[data-clear]"))) { delete S.filters[n.dataset.clear]; load(); }
       else if ((n = t.closest("[data-sort]"))) { S.sort = n.dataset.sort; load(); }
       else if (t.closest("[data-more]")) load({ more: true });
       else if ((n = t.closest("[data-ref]"))) openRef(n.dataset.ref);
-      else if (t.closest("[data-budget-edit]")) { S.budgetEditing = true; S.budgetError = ""; renderBudget(true); }
-      else if (t.closest("[data-budget-cancel]")) { S.budgetEditing = false; S.budgetDraft = undefined; renderBudget(true); }
-      else if (t.closest("[data-budget-remove]")) saveBudget(null);
+      else if (t.closest("[data-budget-edit]")) { S.budgetEditing = true; S.budgetError = ""; renderBudget(true); icons(); }
+      else if (t.closest("[data-budget-cancel]")) { S.budgetEditing = false; S.budgetDraft = undefined; renderBudget(true); icons(); }
+      else if ((n = t.closest("[data-budget-more]"))) {
+        window.Dana?.menu(n, [{ label: "Remove the budget", icon: "trash-2", danger: true, onSelect: () => saveBudget(null) }], { label: "More for the budget" });
+      }
     });
     root.addEventListener("submit", (ev) => {
       const form = ev.target.closest("[data-budget-form]");
@@ -380,6 +434,12 @@
       const raw = form.elements.limit.value.trim();
       saveBudget(raw === "" ? null : Number(raw));
     });
+    const sel = $("usg-range");
+    if (sel) {
+      sel.innerHTML = RANGES.map((r) => `<option value="${r.id}">${r.label}</option>`).join("");
+      sel.value = S.range;
+      sel.addEventListener("change", () => { S.range = sel.value; store("usg.range", S.range); load(); });
+    }
     $("usg-refresh")?.addEventListener("click", () => load());
     let resizeTimer = null;
     window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (S.visible) renderChart(); }, 150); });

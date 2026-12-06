@@ -1,6 +1,9 @@
 /* The web app — the Debug screen (static/app.js says how the app's scripts fit together).
  *
- * Server logs (polled while the screen is open), the sessions list and one session's history.
+ * Server logs (polled while the screen is open), the sessions list and one session's history. A dense tool in the
+ * design system's tokens (server/docs/web-design.md): the page header back to Settings (refresh, and "⋯" with
+ * Clear the log and Delete this session), the sessions as a group of compact rows, Server log | Session as a
+ * segmented control; logs and JSON in the code face.
  */
 
 // ── Debug & Logs controller state ──
@@ -26,8 +29,8 @@ function startDebugPolling() {
 function setDebugView(view) {
     debugView = view;
     const toggle = document.getElementById("debug-view-toggle");
-    toggle?.querySelectorAll(".segmented-btn").forEach(btn => {
-        btn.classList.toggle("active", btn.getAttribute("data-view") === view);
+    toggle?.querySelectorAll(".dn-seg-btn").forEach(btn => {
+        btn.setAttribute("aria-pressed", String(btn.getAttribute("data-view") === view));
     });
     const liveView = document.getElementById("debug-live-logs-view");
     const sessionView = document.getElementById("debug-session-view");
@@ -36,7 +39,7 @@ function setDebugView(view) {
     refreshIcons();
 }
 
-document.querySelectorAll("#debug-view-toggle .segmented-btn").forEach(btn => {
+document.querySelectorAll("#debug-view-toggle .dn-seg-btn").forEach(btn => {
     btn.addEventListener("click", () => setDebugView(btn.getAttribute("data-view")));
 });
 
@@ -54,7 +57,7 @@ async function loadDebugLogs() {
         logsEl.textContent = lines.join("\n");
         if (nearBottom) logsEl.scrollTop = logsEl.scrollHeight;
         const indicator = document.getElementById("debug-live-indicator");
-        if (indicator) indicator.textContent = "live · " + lines.length + " lines";
+        if (indicator) indicator.textContent = `Live · ${lines.length} lines`;
     } catch (e) {
         console.error(e);
     }
@@ -80,31 +83,20 @@ function renderDebugSessionsList() {
     if (!sessList) return;
 
     if (debugSessionCache.length === 0) {
-        sessList.innerHTML = `
-                <div class="pane-empty-state">
-                    <i data-lucide="terminal" style="width:36px;height:36px;opacity:0.4;"></i>
-                    <span>No sessions recorded yet.</span>
-                </div>
-            `;
-        refreshIcons();
+        sessList.innerHTML = `<p class="dn-empty dbg-empty">No sessions recorded yet.</p>`;
         return;
     }
 
     sessList.innerHTML = debugSessionCache.map(s => {
         const isActive = s.session_id === selectedDebugSessionId;
+        const n = s.history_length ?? 0;
         return `
-                <div class="memory-row-item ${isActive ? "active" : ""}" data-sid="${escapeHtml(s.session_id)}">
-                    <div style="flex:1;overflow:hidden;min-width:0;">
-                        <strong style="font-size:12px;font-family:var(--font-code);color:var(--ink);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-                            ${escapeHtml(s.session_id)}
-                        </strong>
-                        <div style="display:flex;gap:8px;font-size:10.5px;color:var(--mute);margin-top:2px;align-items:center;">
-                            <span>${s.history_length ?? 0} msgs</span>
-                            ${s.has_pending_approval ? `<span style="color:var(--connecting-amber);">⏸ pending</span>` : ""}
-                            <span style="font-variant-numeric:tabular-nums;margin-inline-start:auto;">${escapeHtml(formatTime(s.updated_at))}</span>
-                        </div>
-                    </div>
-                </div>
+                <button type="button" class="dn-item dbg-sess${isActive ? " selected" : ""}" data-sid="${escapeHtml(s.session_id)}"${isActive ? ' aria-current="true"' : ""}>
+                    <span class="dn-item-text">
+                        <span class="dbg-sess-id">${escapeHtml(s.session_id)}</span>
+                        <span class="dn-item-sub">${n} message${n === 1 ? "" : "s"}${s.has_pending_approval ? ` · <span class="dbg-warm">waiting for an OK</span>` : ""} · ${escapeHtml(formatTime(s.updated_at))}</span>
+                    </span>
+                </button>
             `;
     }).join("");
 
@@ -121,7 +113,7 @@ async function selectDebugSession(sid) {
 
     const detailEl = document.getElementById("debug-session-detail");
     if (!detailEl) return;
-    detailEl.innerHTML = `<span style="font-size:12px;color:var(--mute);">Loading session…</span>`;
+    detailEl.innerHTML = `<p class="dn-empty dbg-empty">Loading the session…</p>`;
 
     try {
         const res = await fetch(`/api/debug/sessions/${encodeURIComponent(sid)}`);
@@ -130,12 +122,7 @@ async function selectDebugSession(sid) {
         renderDebugSessionDetail();
     } catch (e) {
         activeDebugSessionData = null;
-        detailEl.innerHTML = `
-                <div class="pane-empty-state" style="height:auto;">
-                    <i data-lucide="alert-circle" style="width:36px;height:36px;opacity:0.4;"></i>
-                    <span>Failed to load session.</span>
-                </div>
-            `;
+        detailEl.innerHTML = `<p class="dn-empty dbg-empty dbg-bad">Couldn't load this session.</p>`;
     }
     refreshIcons();
 }
@@ -164,10 +151,10 @@ function historyEntryHtml(entry, idx) {
             const fn = tc.function || {};
             body += `
                     <div class="dbg-toolcall" data-tc="${idx}_${ti}">
-                        <div class="dbg-toolcall-head">
-                            <span style="font-family:var(--font-code);">${escapeHtml(fn.name || "tool_call")}</span>
+                        <button type="button" class="dbg-toolcall-head" aria-expanded="false">
+                            <span>${escapeHtml(fn.name || "tool_call")}</span>
                             <i data-lucide="chevron-down" class="dbg-chevron"></i>
-                        </div>
+                        </button>
                         <pre class="dbg-toolcall-args hidden">${escapeHtml(JSON.stringify(fn.arguments == null ? tc.arguments : fn.arguments, null, 2))}</pre>
                     </div>
                 `;
@@ -199,12 +186,8 @@ function renderDebugSessionDetail() {
             <div class="dbg-session-head">
                 <div>
                     <div class="dbg-sid">${escapeHtml(d.session_id || selectedDebugSessionId)}</div>
-                    <div class="dbg-meta-row">
-                        <span class="badge-tag">${escapeHtml(d.agent_model || "unknown model")}</span>
-                        <span class="badge-tag">${history.length} messages</span>
-                        ${d.pending_approval ? `<span class="badge-tag" style="background:var(--amber-tint);color:var(--amber-text);">pending approval</span>` : ""}
-                        ${lastUpdated ? `<span class="badge-tag">${escapeHtml(formatTime(lastUpdated))}</span>` : ""}
-                    </div>
+                    <p class="dbg-meta">${[escapeHtml(d.agent_model || "Unknown model"), `${history.length} message${history.length === 1 ? "" : "s"}`,
+                        d.pending_approval ? `<span class="dbg-warm">waiting for an OK</span>` : "", lastUpdated ? escapeHtml(formatTime(lastUpdated)) : ""].filter(Boolean).join(" · ")}</p>
                 </div>
             </div>
         `;
@@ -212,7 +195,7 @@ function renderDebugSessionDetail() {
     if (d.error_context) {
         html += `
                 <div class="dbg-error-box">
-                    <span class="filter-sidebar-title">Error Context</span>
+                    <h3 class="dbg-h">Error</h3>
                     <pre>${escapeHtml(d.error_context)}</pre>
                 </div>
             `;
@@ -221,7 +204,7 @@ function renderDebugSessionDetail() {
     if (d.pending_approval) {
         html += `
                 <div class="dbg-box">
-                    <span class="filter-sidebar-title">Pending Approval</span>
+                    <h3 class="dbg-h">Waiting for an OK</h3>
                     <pre>${escapeHtml(JSON.stringify(d.pending_approval, null, 2))}</pre>
                 </div>
             `;
@@ -229,10 +212,8 @@ function renderDebugSessionDetail() {
 
     html += `
             <div class="dbg-box">
-                <div class="dbg-box-head">
-                    <span class="filter-sidebar-title">History</span>
-                </div>
-                ${history.length ? history.map(historyEntryHtml).join("") : `<span style="font-size:12px;color:var(--mute);">No messages in history.</span>`}
+                <h3 class="dbg-h">History</h3>
+                ${history.length ? history.map(historyEntryHtml).join("") : `<p class="dn-support">No messages in the history.</p>`}
             </div>
         `;
 
@@ -243,9 +224,9 @@ function renderDebugSessionDetail() {
             .join("");
         html += `
                 <div class="dbg-box">
-                    <span class="filter-sidebar-title">Environment Variables</span>
+                    <h3 class="dbg-h">Environment variables</h3>
                     <table class="dbg-env-table">
-                        <tbody>${envRows || '<tr><td style="color:var(--mute);">None</td></tr>'}</tbody>
+                        <tbody>${envRows || "<tr><td>None</td></tr>"}</tbody>
                     </table>
                 </div>
             `;
@@ -253,8 +234,8 @@ function renderDebugSessionDetail() {
 
     html += `
             <div class="dbg-box">
-                <span class="filter-sidebar-title">Raw JSON</span>
-                <div class="tool-json-box dbg-raw-json">${escapeHtml(JSON.stringify(d, null, 2))}</div>
+                <h3 class="dbg-h">Raw JSON</h3>
+                <pre class="dbg-raw-json">${escapeHtml(JSON.stringify(d, null, 2))}</pre>
             </div>
         `;
 
@@ -264,6 +245,7 @@ function renderDebugSessionDetail() {
     detailEl.querySelectorAll(".dbg-toolcall-head").forEach(head => {
         head.addEventListener("click", () => {
             const isOpen = head.parentElement.classList.toggle("open");
+            head.setAttribute("aria-expanded", String(isOpen));
             head.querySelector(".dbg-chevron")?.classList.toggle("open", isOpen);
             head.parentElement.querySelector(".dbg-toolcall-args")?.classList.toggle("hidden", !isOpen);
         });
@@ -272,19 +254,23 @@ function renderDebugSessionDetail() {
 }
 
 document.getElementById("btn-refresh-debug")?.addEventListener("click", loadDebugData);
-document.getElementById("btn-clear-logs")?.addEventListener("click", async () => {
-    if (confirm("Clear live logs?")) {
-        await fetch("/api/debug/logs", { method: "DELETE" });
-        loadDebugData();
-    }
-});
-document.getElementById("btn-debug-delete-session")?.addEventListener("click", async () => {
+async function clearDebugLogs() {
+    if (!confirm("Clear the server log?")) return;
+    await fetch("/api/debug/logs", { method: "DELETE" });
+    loadDebugData();
+}
+async function deleteDebugSession() {
     if (!selectedDebugSessionId) return;
-    if (confirm(`Delete debug session ${selectedDebugSessionId}?`)) {
-        await fetch(`/api/debug/sessions/${encodeURIComponent(selectedDebugSessionId)}`, { method: "DELETE" });
-        selectedDebugSessionId = null;
-        activeDebugSessionData = null;
-        setDebugView("logs");
-        loadDebugData();
-    }
+    if (!confirm(`Delete the debug session ${selectedDebugSessionId}?`)) return;
+    await fetch(`/api/debug/sessions/${encodeURIComponent(selectedDebugSessionId)}`, { method: "DELETE" });
+    selectedDebugSessionId = null;
+    activeDebugSessionData = null;
+    setDebugView("logs");
+    loadDebugData();
+}
+document.getElementById("btn-debug-more")?.addEventListener("click", (e) => {
+    window.Dana?.menu(e.currentTarget, [
+        { label: "Clear the server log", icon: "eraser", danger: true, onSelect: clearDebugLogs },
+        { label: "Delete this session", icon: "trash-2", danger: true, disabled: !selectedDebugSessionId, onSelect: deleteDebugSession },
+    ], { label: "More for Debug" });
 });

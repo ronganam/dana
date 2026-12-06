@@ -1,49 +1,49 @@
 /* The calendar addon's dashboard widget (web/widget.js): the week grid with its 1W / 2W switch, the full-screen
-   calendar, and the today / tomorrow list of a narrow widget. Calendars on the hues; today in ember. Plain hex /
+   calendar, and the today / tomorrow list of a narrow widget. Calendars on the hues; today in the accent. Plain hex /
    rgba (older WebViews); no motion but presses. Classes are cal-* (cw-* is the camera widget's, on the same page). */
-.cal-body { padding-top: 8px; }
+.cal-body { padding-top: 16px; }
 
 /* --- Header: title, the dates shown, the switch --- */
-.cal-top { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; min-height: 34px; margin-bottom: 6px; }
-.cal-title { font-size: 13px; font-weight: 600; color: var(--body); }
-.cal-range { font-size: 13px; color: var(--mute); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.cal-top { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; min-height: 48px; margin-bottom: 10px; }
+.cal-title { font-size: 18px; font-weight: 600; color: var(--ink-soft); }
+.cal-range { font-size: 16px; color: var(--mute); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .cal-switch {
     margin-left: auto; flex: 0 0 auto; display: inline-flex; padding: 3px; gap: 2px;
-    background: var(--canvas); border: 1px solid var(--hairline); border-radius: var(--radius-full);
+    background: var(--canvas); border: 0; border-radius: var(--radius-full);
 }
 .cal-sw {
-    min-width: 48px; height: 30px; padding: 0 12px; border-radius: var(--radius-full);
-    font-size: 13px; font-weight: 600; color: var(--mute); letter-spacing: 0.02em;
+    min-width: 64px; height: 48px; padding: 0 16px; border-radius: var(--radius-full);
+    font-size: 17px; font-weight: 600; color: var(--ink-soft); letter-spacing: 0;
     transition: transform var(--dur-fast) var(--ease-standard);
 }
-.cal-sw.active { background: var(--ember-tint); color: var(--ember-text); }
+.cal-sw.active { background: var(--accent-container); color: var(--on-accent-container); }
 .cal-sw:active { transform: scale(0.97); }
-.cal-sw:focus-visible, .cal-col:focus-visible, .cal-close:focus-visible { outline: 2px solid var(--ember); outline-offset: 1px; }
-.cal-open { margin-left: auto; width: 15px; height: 15px; color: var(--mute); }
+.cal-sw:focus-visible, .cal-col:focus-visible, .cal-close:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+.cal-open { margin-left: auto; width: 22px; height: 22px; color: var(--mute); }
 
 /* --- The grid: one row per week, one column per day --- */
-.cal-cal { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; --cal-fs: 14px; }
+.cal-cal { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; --cal-fs: 16px; }
 .cal-weeks { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
 .cal-week { flex: 1 1 0; min-height: 0; display: grid; gap: 5px; }
 .cal-cal[data-weeks="1"] .cal-next { display: none; }
 
 .cal-col {
     display: flex; flex-direction: column; min-width: 0; min-height: 0;
-    padding: 6px 6px 5px; border-radius: var(--radius-md);
-    background: var(--canvas); border: 1px solid transparent;
+    padding: 8px 8px 6px; border-radius: var(--radius-md);
+    background: var(--canvas); border: 0;
     cursor: pointer; outline: none;
 }
-.cal-col.cal-is-today { background: var(--canvas-raised); border-color: var(--hairline-strong); }
+.cal-col.cal-is-today { background: var(--surface-high); box-shadow: inset 0 0 0 2px var(--accent-container); }
 .cal-col.cal-gone { opacity: 0.45; }
 .cal-dh { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; margin-bottom: 5px; min-width: 0; overflow: hidden; white-space: nowrap; }
-.cal-dn { font-size: 13px; font-weight: 600; color: var(--mute); letter-spacing: 0; }
-.cal-dd { font-size: 19px; font-weight: 600; color: var(--body-strong); line-height: 1; font-variant-numeric: tabular-nums; }
+.cal-dn { font-size: 14px; font-weight: 600; color: var(--ink-soft); letter-spacing: 0; }
+.cal-dd { font-size: 20px; font-weight: 600; color: var(--body-strong); line-height: 1; font-variant-numeric: tabular-nums; }
 .cal-is-today .cal-dd {
-    display: inline-flex; align-items: center; justify-content: center; min-width: 27px; height: 27px; padding: 0 4px;
-    border-radius: var(--radius-full); background: var(--ember); color: var(--on-accent); font-size: 16px;
+    display: inline-flex; align-items: center; justify-content: center; min-width: 30px; height: 30px; padding: 0 5px;
+    border-radius: var(--radius-full); background: var(--accent); color: var(--on-accent); font-size: 17px;
 }
-.cal-is-today .cal-dn { color: var(--ember-text); }
-.cal-mo { font-size: 13px; font-weight: 600; color: var(--ember-text); letter-spacing: 0; }
+.cal-is-today .cal-dn { color: var(--accent); }
+.cal-mo { font-size: 15px; font-weight: 600; color: var(--accent); letter-spacing: 0; }
 .cal-gone .cal-dh { margin-bottom: 3px; }
 
 .cal-evs { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 3px; overflow: hidden; }
@@ -65,51 +65,51 @@
 .cal-ev.cal-compact { flex-wrap: nowrap; font-size: calc(var(--cal-fs) * 0.82); padding-top: 2px; padding-bottom: 2px; }
 .cal-ev.cal-compact .cal-en { display: block; white-space: nowrap; text-overflow: ellipsis; }
 .cal-ev[hidden], .cal-more[hidden] { display: none; }
-.cal-more { flex: 0 0 auto; font-size: 12px; font-weight: 600; color: var(--mute); padding: 1px 2px; }
-.cal-free { font-size: 12.5px; color: var(--mute); opacity: 0.6; padding: 2px 1px; }
+.cal-more { flex: 0 0 auto; font-size: 14px; font-weight: 600; color: var(--mute); padding: 1px 2px; }
+.cal-free { font-size: 15px; color: var(--mute); padding: 2px 1px; }
 /* Now, between what is over and what is next in today's column. */
-.cal-now { flex: 0 0 auto; position: relative; height: 2px; margin: 2px 0 2px 4px; background: var(--ember); border-radius: 1px; }
-.cal-now::before { content: ""; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--ember); }
+.cal-now { flex: 0 0 auto; position: relative; height: 2px; margin: 2px 0 2px 4px; background: var(--accent); border-radius: 1px; }
+.cal-now::before { content: ""; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 
 /* The hues of the calendars: a bar and a ~24% tint. */
-.cal-ev.cal-sky { --cal-hue: var(--sky); --cal-tint: rgba(90, 167, 240, 0.22); }
-.cal-ev.cal-plum { --cal-hue: var(--plum); --cal-tint: rgba(184, 146, 242, 0.22); }
-.cal-ev.cal-teal { --cal-hue: var(--teal); --cal-tint: rgba(61, 191, 179, 0.22); }
-.cal-ev.cal-sage { --cal-hue: var(--sage); --cal-tint: rgba(95, 191, 138, 0.22); }
-.cal-ev.cal-amber { --cal-hue: var(--amber); --cal-tint: rgba(242, 169, 59, 0.22); }
-.cal-ev.cal-rose { --cal-hue: var(--rose); --cal-tint: rgba(240, 112, 154, 0.22); }
+.cal-ev.cal-sky { --cal-hue: var(--sky); --cal-tint: rgba(141, 182, 255, 0.22); }
+.cal-ev.cal-plum { --cal-hue: var(--plum); --cal-tint: rgba(224, 156, 235, 0.22); }
+.cal-ev.cal-teal { --cal-hue: var(--teal); --cal-tint: rgba(108, 207, 198, 0.22); }
+.cal-ev.cal-sage { --cal-hue: var(--sage); --cal-tint: rgba(127, 211, 162, 0.22); }
+.cal-ev.cal-amber { --cal-hue: var(--amber); --cal-tint: rgba(232, 198, 106, 0.22); }
+.cal-ev.cal-rose { --cal-hue: var(--rose); --cal-tint: rgba(245, 142, 176, 0.22); }
 
 /* --- The full-screen calendar, over the dashboard (below the night dimmer) --- */
-.cal-overlay { position: fixed; inset: 0; z-index: 80; background: rgba(20, 17, 15, 0.6); display: flex; padding: 10px 14px; }
+.cal-overlay { position: fixed; inset: 0; z-index: 80; background: rgba(8, 5, 14, 0.62); display: flex; padding: 10px 14px; }
 html[data-tv] .cal-overlay { padding: 22px 30px; }
 .cal-sheet {
     flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; padding: 12px 14px 14px;
-    background: var(--canvas-soft); border: 1px solid var(--hairline-strong); border-radius: var(--radius-card);
+    background: var(--surface); border: 0; border-radius: 28px;
 }
 .cal-sheet .cal-cal { --cal-fs: clamp(16px, 1.2vw, 22px); }
 .cal-sheet .cal-cal[data-weeks="1"] { --cal-fs: clamp(17px, 1.45vw, 26px); }
 .cal-sheet .cal-top { min-height: 42px; margin-bottom: 10px; }
-.cal-sheet .cal-title { font-size: 16px; }
-.cal-sheet .cal-range { font-size: 15px; }
-.cal-sheet .cal-sw { min-width: 60px; height: 38px; font-size: 15px; }
+.cal-sheet .cal-title { font-size: 22px; }
+.cal-sheet .cal-range { font-size: 18px; }
+.cal-sheet .cal-sw { min-width: 72px; height: 56px; font-size: 18px; }
 .cal-sheet .cal-dd { font-size: 23px; }
 .cal-sheet .cal-is-today .cal-dd { min-width: 32px; height: 32px; font-size: 19px; }
-.cal-sheet .cal-dn { font-size: 13px; }
+.cal-sheet .cal-dn { font-size: 16px; }
 .cal-sheet .cal-col { cursor: default; padding: 8px 8px 6px; }
 .cal-close {
-    flex: 0 0 auto; width: 42px; height: 42px; border-radius: var(--radius-full);
+    flex: 0 0 auto; width: 64px; height: 64px; border-radius: var(--radius-full);
     display: inline-flex; align-items: center; justify-content: center; color: var(--body-strong);
     background: var(--canvas-raised); transition: transform var(--dur-fast) var(--ease-standard);
 }
-.cal-close svg { width: 20px; height: 20px; }
+.cal-close svg { width: 26px; height: 26px; }
 .cal-close:active { transform: scale(0.97); }
 
 /* --- A narrow widget: today and tomorrow --- */
 .cal-list { display: flex; flex-direction: column; min-height: 0; cursor: pointer; }
 .cal-list .cal-top { min-height: 0; margin-bottom: 4px; }
-.cal-day + .cal-day { margin-top: 8px; }
-.cal-label { font-size: 12px; font-weight: 600; color: var(--body); margin-bottom: 2px; }
-.cal-label.cal-today { color: var(--ember-text); }
+.cal-day + .cal-day { margin-top: 14px; }
+.cal-label { font-size: 17px; font-weight: 600; color: var(--ink-soft); margin-bottom: 2px; }
+.cal-label.cal-today { color: var(--accent); }
 .cal-past { opacity: 0.5; }
 .dw-dot.cal-sky { background: var(--sky); }
 .dw-dot.cal-plum { background: var(--plum); }

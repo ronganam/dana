@@ -6,7 +6,8 @@
  * Live row its buttons (POST /api/live/{id}/act, DELETE /api/live/{id}). After an action the widget reads again. */
 (() => {
   "use strict";
-  const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   const pad = (n) => String(n).padStart(2, "0");
   const rtl = (text) => /[֐-׿؀-ۿ]/.test(text || "");
 
@@ -28,7 +29,8 @@
       const date = el.querySelector(".ew-date"), time = el.querySelector(".ew-time");
       const tick = () => {
         const now = new Date();
-        date.textContent = `${DAYS[now.getDay()]}, ${pad(now.getDate())}/${pad(now.getMonth() + 1)}`;
+        date.textContent = w.size === "small" ? `${DAYS[now.getDay()].slice(0, 3)} ${now.getDate()} ${MONTHS[now.getMonth()].slice(0, 3)}`
+          : `${DAYS[now.getDay()]} ${now.getDate()} ${MONTHS[now.getMonth()]}`;
         const hm = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
         time.textContent = api.night() || w.size === "small" ? hm : `${hm}:${pad(now.getSeconds())}`;
       };
@@ -50,8 +52,8 @@
       : "";
     return `<li class="ew-row${open ? " open" : ""}"><button type="button" class="dw-item ew-press${rtl(i.title) ? " dw-rtl" : ""}"`
       + ` data-id="${api.esc(i.id)}" aria-expanded="${open}"${acts.length ? "" : " aria-disabled=\"true\""}>`
-      + `<span class="dw-dot ew-kind-${api.esc(i.kind)}"></span><span class="dw-grow">${api.esc(i.title)}</span>`
-      + `<span class="dw-end">${api.esc(i.source || "")}</span></button>${strip}</li>`;
+      + `<span class="dw-dot ew-kind-${api.esc(i.kind)}"></span><span class="ew-text"><span class="ew-title">${api.esc(i.title)}</span>`
+      + (i.source ? `<span class="ew-source">${api.esc(i.source)}</span>` : "") + `</span></button>${strip}</li>`;
   }
 
   /** Arrow keys move the focus between a widget's buttons (a TV remote's D-pad). */

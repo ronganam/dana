@@ -3,7 +3,8 @@
  * Settings is a hub (server/docs/web-design.md, "Settings"): its first screen lists the settings pages (Profile &
  * zones, Notifications, Theme & display, Model, Backups) and the admin screens (Add-ons, Devices, Household,
  * Usage, Needs attention, What Dana did, Debug) as grouped rows. A settings page (#settings/<page>) shows its
- * cards under the page header with the back arrow to the hub; the admin screens are screens of their own.
+ * cards under the page header with the back arrow to the hub, each card as sections (a title, then one group:
+ * zones.css, "Settings pages"); the admin screens are screens of their own.
  *
  * The theme of this browser: System (the default: the device's light or dark), Dark or
  * Light (`dana_theme`; index.html applies it before the first paint). The browser signs in with its session
