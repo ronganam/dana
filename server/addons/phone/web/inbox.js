@@ -505,7 +505,7 @@
       $.detail.innerHTML = `<div class="ibx-empty" style="padding-top:18vh"><i data-lucide="mouse-pointer-click"></i>
         <strong>Pick a notification</strong>
         ${c.active ? `${c.active} active${c.needs_you ? `, ${c.needs_you} need you` : ""}.` : ""}
-        <span style="margin-top:6px">Press <kbd style="font-family:var(--font-mono)">?</kbd> for keyboard shortcuts</span></div>`;
+        <span style="margin-top:6px">Press <kbd style="font-family:var(--font-code)">?</kbd> for keyboard shortcuts</span></div>`;
       icons();
       return;
     }
@@ -1081,12 +1081,13 @@
             <span class="top-bar-title">Inbox</span>
             <span class="ibx-kicker" id="ibx-kicker"></span>
         </div>
+        <div class="dn-seg ibx-viewswitch" role="group" aria-label="View">
+            <button class="dn-seg-btn" type="button" aria-pressed="true">List</button>
+            <button class="dn-seg-btn" type="button" id="ibx-board" aria-pressed="false" title="Every notification in columns, for clearing fast">Board</button>
+        </div>
         <div class="top-bar-actions">
             <button class="chip" id="ibx-group-toggle" title="Group by app (g)">
                 <i data-lucide="layers" style="width:14px;height:14px;"></i><span>By app</span>
-            </button>
-            <button class="chip" id="ibx-board" title="Every notification in columns, for clearing fast">
-                <i data-lucide="square-kanban" style="width:14px;height:14px;"></i><span>Board</span>
             </button>
             <button class="icon-btn" id="ibx-help-btn" title="Keyboard shortcuts (?)"><i data-lucide="keyboard"></i></button>
             <button class="icon-btn" id="ibx-refresh" title="Refresh (r)"><i data-lucide="refresh-cw"></i></button>
@@ -1112,7 +1113,7 @@
   `;
 
   Dana.panel({
-    start(api) { A = api; },
+    start(api) { A = api; pollBadge(); setInterval(pollBadge, 60000); },
     mount(el) {
       if (!el.firstChild) { el.innerHTML = TEMPLATE; init(); }
       show();

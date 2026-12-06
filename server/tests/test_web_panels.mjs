@@ -47,15 +47,15 @@ for (const key of ["list_member", "list_admin", "list_admin_for_member", "list_m
     check(`${key}: in Nav order`, got.every((e, i) => i === 0 || got[i - 1].order <= e.order), got.map(e => e.order));
 }
 const admin = panelEntries(F.list_admin.body);
-check("the admin's pages: tasks first, then shopping, the board (the Inbox), people, watches, projects, memory, calls, then the pages without a navigation entry (the Inbox list, Loops)",
-      eq(admin.map(e => e.id), ["tasks", "shopping", "board", "people", "watches", "projects", "memory", "calls", "inbox", "loops"]), admin.map(e => e.id));
+check("the admin's pages: Reminders first, then shopping, Watching, the Inbox, people, projects, memory, calls, then the pages without a navigation entry (the Inbox's Board view, Loops)",
+      eq(admin.map(e => e.id), ["tasks", "shopping", "watches", "inbox", "people", "projects", "memory", "calls", "board", "loops"]), admin.map(e => e.id));
 check("the phone addon gives four pages, each its own entry",
       eq(admin.filter(e => e.addon === "phone").map(e => [e.id, e.panel, e.style]),
-         [["board", "/addons/phone/web/board.js", "/addons/phone/web/board.css"], ["calls", "/addons/phone/web/calls.js", "/addons/phone/web/calls.css"], ["inbox", "/addons/phone/web/inbox.js", "/addons/phone/web/inbox.css"],
+         [["inbox", "/addons/phone/web/inbox.js", "/addons/phone/web/inbox.css"], ["calls", "/addons/phone/web/calls.js", "/addons/phone/web/calls.css"], ["board", "/addons/phone/web/board.js", "/addons/phone/web/board.css"],
           ["loops", "/addons/phone/web/loops.js", "/addons/phone/web/loops.css"]]),
       admin.filter(e => e.addon === "phone"));
 const tasksPage = admin.find(e => e.id === "tasks");
-check("the tasks addon's page is the Tasks screen", tasksPage && tasksPage.addon === "tasks" && tasksPage.label === "Tasks"
+check("the tasks addon's page is the Reminders screen", tasksPage && tasksPage.addon === "tasks" && tasksPage.label === "Reminders"
       && tasksPage.icon === "check-square" && tasksPage.panel === "/addons/tasks/web/tasks.js", tasksPage);
 const shopping = admin.find(e => e.addon === "shopping");
 check("an entry carries the page id, the manifest's label, icon and the files' URLs",

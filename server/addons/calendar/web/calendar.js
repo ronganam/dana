@@ -6,7 +6,7 @@
 
   const TEMPLATE = `
     <header class="top-bar">
-        <span class="top-bar-title">Calendar Hub</span>
+        <span class="top-bar-title">Calendar</span>
         <div class="top-bar-actions">
             <button class="icon-btn" data-refresh title="Refresh">
                 <i data-lucide="refresh-cw"></i>

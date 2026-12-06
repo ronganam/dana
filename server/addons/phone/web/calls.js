@@ -24,7 +24,7 @@
 
   const TEMPLATE = `
     <header class="top-bar">
-      <span class="top-bar-title">Call Assistant</span>
+      <span class="top-bar-title">Calls</span>
       <div class="top-bar-actions">
         <button class="icon-btn" id="btn-refresh-calls" title="Refresh"><i data-lucide="refresh-cw"></i></button>
         <button class="btn-primary" data-open="call-upload-modal"><i data-lucide="upload" style="width:16px;height:16px;"></i><span>Upload Audio</span></button>
@@ -130,7 +130,7 @@
           <i data-lucide="${S.playing === call.id ? "pause" : "play"}" style="width:16px;height:16px;"></i>
         </button>
         <input type="range" class="audio-slider" id="call-audio-seek" min="0" max="100" value="0">
-        <span id="call-audio-time" style="font-size:11px;font-family:var(--font-mono);color:var(--mute);">0:00</span>
+        <span id="call-audio-time" style="font-size:12px;font-variant-numeric:tabular-nums;color:var(--ink-soft);">0:00</span>
       </div>
       ${call.summary ? `
         <div class="ai-summary-box">

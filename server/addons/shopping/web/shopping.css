@@ -1,6 +1,6 @@
 /* Shopping panel (shopping.js), the shopping addon's page. App tokens from styles.css. The app resets outlines on buttons and
    inputs, so every control here has its own :focus-visible ring. */
-#panel-shopping { position: relative; --shp-ring: 0 0 0 2px var(--canvas), 0 0 0 4px rgb(var(--ember-rgb) / .7);
+#panel-shopping { position: relative; --shp-ring: 0 0 0 2px var(--canvas), 0 0 0 4px rgb(var(--accent-rgb) / .7);
   --shp-soft: rgb(var(--ink-rgb) / .06); --shp-softer: rgb(var(--ink-rgb) / .1); }
 #panel-shopping button:focus-visible, #panel-shopping [tabindex]:focus-visible { box-shadow: var(--shp-ring); outline: none; }
 .shp-sheet button:focus-visible, .shp-sheet input:focus-visible { box-shadow: var(--shp-ring); outline: none; }
@@ -12,7 +12,7 @@
 .shp-people { display: flex; align-items: center; padding-inline-end: 4px; }
 .shp-avatar { width: 28px; height: 28px; border-radius: var(--radius-full); background: var(--canvas-raised); border: 1px solid var(--hairline-strong);
   display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; color: var(--body-strong);
-  letter-spacing: .02em; flex-shrink: 0; }
+  letter-spacing: 0; flex-shrink: 0; }
 .shp-people .shp-avatar { box-shadow: 0 0 0 2px var(--canvas); }
 .shp-people .shp-avatar + .shp-avatar { margin-inline-start: -7px; }
 .shp-avatar.more { font-size: 10px; color: var(--mute); }
@@ -21,7 +21,7 @@
 #shp-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; }
 .shp-menu, .shp-pop { min-width: 240px; background: var(--canvas-raised); border: 1px solid var(--hairline-strong); border-radius: var(--radius-card);
   box-shadow: 0 14px 40px rgba(0, 0, 0, .45); padding: 6px; display: flex; flex-direction: column; }
-.shp-menu-title { font-family: var(--font-mono); font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--mute); padding: 6px 10px 4px; }
+.shp-menu-title { font-family: var(--font-sans); font-variant-numeric: tabular-nums; font-size: 13px; letter-spacing: 0; color: var(--mute); padding: 6px 10px 4px; }
 .shp-menu-sep { height: 1px; background: var(--hairline-strong); margin: 6px 4px; }
 .shp-menu-item { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 10px; border-radius: var(--radius-lg); color: var(--ink);
   font-size: 13.5px; text-align: start; width: 100%; }
@@ -58,7 +58,7 @@
 .shp-add-field > svg { width: 18px; height: 18px; color: var(--mute); flex-shrink: 0; }
 .shp-add-field input { flex: 1; min-width: 0; height: 100%; font-size: 16px; color: var(--ink); background: transparent; }
 .shp-add-field input::placeholder { color: var(--mute); }
-.shp-kbd { font-family: var(--font-mono); font-size: 11px; color: var(--mute); border: 1px solid var(--hairline-strong); border-radius: var(--radius-md);
+.shp-kbd { font-family: var(--font-code); font-size: 11px; color: var(--mute); border: 1px solid var(--hairline-strong); border-radius: var(--radius-md);
   padding: 0 6px; line-height: 18px; }
 .shp-add-field:focus-within .shp-kbd { display: none; }
 .shp-suggs { position: absolute; left: 0; right: 0; top: calc(100% - 8px); margin: 0; padding: 4px; list-style: none; z-index: 9;
@@ -72,7 +72,7 @@
 
 /* Usuals: one row of chips that scrolls sideways. */
 #shp-usuals:empty { display: none; }
-.shp-usuals-label { font-family: var(--font-mono); font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--mute); padding: 2px 2px 8px; }
+.shp-usuals-label { font-family: var(--font-sans); font-variant-numeric: tabular-nums; font-size: 13px; letter-spacing: 0; color: var(--mute); padding: 2px 2px 8px; }
 .shp-usuals { display: flex; gap: 8px; overflow-x: auto; padding: 0 2px 6px; margin: 0 -2px; scrollbar-width: none; -webkit-overflow-scrolling: touch;
   mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
 .shp-usuals::-webkit-scrollbar { display: none; }
@@ -84,8 +84,7 @@
 .shp-usual:last-child { margin-inline-end: 24px; }
 
 /* The list: aisle headers and rows are siblings (keyed updates). */
-.shp-aisle { display: flex; align-items: center; gap: 8px; padding: 22px 4px 8px; font-family: var(--font-mono); font-size: 11.5px; font-weight: 500;
-  text-transform: uppercase; letter-spacing: .6px; color: var(--body); border-bottom: 1px solid var(--hairline); }
+.shp-aisle { display: flex; align-items: center; gap: 8px; padding: 22px 4px 8px; font-family: var(--font-sans); font-variant-numeric: tabular-nums; font-size: 13px; font-weight: 500; letter-spacing: 0; color: var(--body); border-bottom: 1px solid var(--hairline); }
 .shp-aisle svg { width: 15px; height: 15px; color: var(--mute); }
 .shp-aisle em { margin-inline-start: auto; font-style: normal; color: var(--mute); font-size: 11px; }
 #shp-list > .shp-aisle:first-child { padding-top: 14px; }
@@ -104,7 +103,7 @@
 .shp-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .shp-line { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex-wrap: wrap; }
 .shp-name { font-size: 15.5px; line-height: 1.35; color: var(--ink); overflow-wrap: anywhere; transition: color .14s; }
-.shp-qty { font-family: var(--font-mono); font-size: 12px; line-height: 18px; padding: 0 7px; border-radius: var(--radius-md); background: var(--shp-softer);
+.shp-qty { font-family: var(--font-sans); font-variant-numeric: tabular-nums; font-size: 12px; line-height: 18px; padding: 0 7px; border-radius: var(--radius-md); background: var(--shp-softer);
   color: var(--body-strong); white-space: nowrap; }
 .shp-note { font-size: 13px; line-height: 1.35; color: var(--mute); overflow-wrap: anywhere; align-self: flex-start; max-width: 100%; }
 .shp-row.is-checked .shp-name { color: var(--mute); text-decoration: line-through; text-decoration-color: var(--mute); }
@@ -160,8 +159,8 @@
   animation: shp-up .18s ease-out; }
 .shp-snack-text { flex: 1; min-width: 0; padding-inline-end: 8px; overflow-wrap: anywhere; line-height: 1.35; }
 .shp-snack button { flex-shrink: 0; min-height: 36px; padding: 0 12px; border-radius: var(--radius-lg); color: var(--accent-on-ink); font-weight: 700; font-size: 13.5px;
-  letter-spacing: .02em; }
-.shp-snack button:hover { background: rgb(var(--ember-rgb) / .12); }
+  letter-spacing: 0; }
+.shp-snack button:hover { background: rgb(var(--accent-rgb) / .12); }
 #panel-shopping .shp-snack button:focus-visible { box-shadow: 0 0 0 2px var(--on-primary); }
 @keyframes shp-up { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
 
@@ -201,7 +200,7 @@
 .shp-sheet-foot svg { width: 15px; height: 15px; }
 .shp-hint { font-size: 12px; color: var(--mute); }
 .shp-sheet-note { font-size: 13.5px; color: var(--body); line-height: 1.5; }
-.shp-share-label { font-family: var(--font-mono); font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--mute); margin-bottom: -8px; }
+.shp-share-label { font-family: var(--font-sans); font-variant-numeric: tabular-nums; font-size: 13px; letter-spacing: 0; color: var(--mute); margin-bottom: -8px; }
 .shp-share-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .shp-share-row { display: flex; align-items: center; gap: 12px; min-height: 56px; border-bottom: 1px solid var(--hairline); }
 .shp-share-row:last-child { border-bottom: 0; }

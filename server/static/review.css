@@ -8,7 +8,7 @@
 .today-card { display: flex; align-items: flex-start; gap: 16px; padding: 12px 0 14px; }
 .today-card + .today-card { border-top: 1px solid var(--hairline); }
 .today-card .main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.today-card .head { font-family: var(--font-serif); font-size: 24px; font-weight: 400; line-height: 1.15; color: var(--ink); }
+.today-card .head { font-family: var(--font-sans); font-size: 24px; font-weight: 600; line-height: 1.15; color: var(--ink); }
 .today-card .head[dir="auto"] { font-family: var(--font-inter); font-size: 18px; font-weight: 500; }
 .today-card .pts { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 13.5px; color: var(--mute); }
 .today-card .pts span:not(:first-child)::before { content: "· "; margin-inline-end: 2px; }
@@ -21,8 +21,8 @@
 .rv-hero h2 { font-size: 22px; font-weight: 600; color: var(--ink); margin-bottom: 6px; }
 .rv-hero ul { list-style: none; display: flex; flex-direction: column; gap: 3px; color: var(--body-strong); font-size: 14px; margin-bottom: 14px; }
 .rv-hero li::before { content: "· "; color: var(--mute); }
-.rv-section { margin: 18px 0 6px; display: flex; align-items: center; gap: 8px; font-family: var(--font-mono); font-size: 10.5px;
-  letter-spacing: .7px; text-transform: uppercase; color: var(--mute); }
+.rv-section { margin: 18px 0 6px; display: flex; align-items: center; gap: 8px; font-family: var(--font-sans); font-variant-numeric: tabular-nums; font-size: 13px;
+  letter-spacing: 0; color: var(--mute); }
 .rv-item {
   display: grid; grid-template-columns: auto 1fr auto; gap: 4px 12px; align-items: center; padding: 10px 12px;
   border: 1px solid var(--hairline); border-radius: var(--radius-card); margin-bottom: 6px; background: var(--canvas);

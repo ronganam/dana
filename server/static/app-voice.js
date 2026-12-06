@@ -14,7 +14,7 @@ let sphereCtx = sphereCanvas ? sphereCanvas.getContext("2d") : null;
 let sphereAnimId = null;
 let spherePhase = 0;
 
-// The orb's colours come from the theme's tokens (styles.css: --ember-rgb, --amber-rgb, --ink-rgb).
+// The orb's colours come from the theme's tokens (styles.css: --accent-rgb, --amber-rgb, --ink-rgb).
 function sphereHue(name) {
     return getComputedStyle(document.documentElement).getPropertyValue(`--${name}-rgb`).trim() || "255 106 61";
 }
@@ -31,7 +31,7 @@ function renderSiriSphere() {
     sphereCtx.clearRect(0, 0, w, h);
 
     const listening = isRecording || isCallActive;
-    const ember = sphereHue("ember");
+    const ember = sphereHue("accent");
 
     if (!listening) {
         const radius = w * 0.34;

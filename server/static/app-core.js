@@ -55,6 +55,9 @@ function refreshIcons() {
     if (window.lucide && typeof window.lucide.createIcons === "function") {
         window.lucide.createIcons();
     }
+    // An icon button speaks its tooltip to a screen reader when it has no label of its own.
+    document.querySelectorAll(".icon-btn[title]:not([aria-label]), .dn-overflow[title]:not([aria-label])")
+        .forEach(b => b.setAttribute("aria-label", b.getAttribute("title")));
 }
 
 // ── Helper: RTL Hebrew/Arabic detection ──

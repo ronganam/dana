@@ -162,14 +162,17 @@
   // ---------- filters ----------
   function renderFilters() {
     const counts = C.triggerCounts(S.tasks);
-    const perGroup = C.groupCounts(S.tasks);
+    const def = C.defaultGroupId(S.groups);
+    const perGroup = C.groupCounts(S.tasks, def);
+    const general = S.groups.find((g) => g.id === def);
     const item = (id, emoji, name, n) => `
       <div class="filter-nav-item ${S.group === id ? "active" : ""}" data-group="${esc(id === null ? "all" : id)}">
         <span style="display:flex;align-items:center;gap:6px;">${emoji ? `<span>${esc(emoji)}</span>` : ""}<span>${esc(name)}</span></span>
         <span class="count-badge">${n}</span>
       </div>`;
-    $("tasks-group-filter-list").innerHTML = item(null, "", "All Reminders", counts.all) + item("general", "📁", "General", perGroup.general || 0)
-      + S.groups.filter((g) => g.id !== "general").map((g) => item(g.id, g.emoji || "📁", g.name, perGroup[g.id] || 0)).join("");
+    $("tasks-group-filter-list").innerHTML = item(null, "", "All Reminders", counts.all)
+      + item(def, (general && general.emoji) || "📁", (general && general.name) || "General", perGroup[def] || 0)
+      + S.groups.filter((g) => g.id !== def).map((g) => item(g.id, g.emoji || "📁", g.name, perGroup[g.id] || 0)).join("");
     root.querySelectorAll("[data-count]").forEach((el) => { el.textContent = counts[el.dataset.count]; });
     root.querySelectorAll("#tasks-pane-filters [data-trigger]").forEach((el) => el.classList.toggle("active", S.trigger === el.dataset.trigger));
     root.querySelectorAll("#tasks-pane-filters [data-sort]").forEach((el) => el.classList.toggle("active", S.sort === el.dataset.sort));
@@ -216,7 +219,8 @@
 
   function renderList() {
     const list = $("tasks-scroll-list");
-    const { open, done } = C.filterTasks(S.tasks, { group: S.group, trigger: S.trigger, q: $("tasks-search-input").value });
+    const { open, done } = C.filterTasks(S.tasks, { group: S.group, trigger: S.trigger, q: $("tasks-search-input").value,
+                                                    fallback: C.defaultGroupId(S.groups) });
     if (!open.length && (!S.showDone || !done.length)) {
       list.innerHTML = `<div class="pane-empty-state"><i data-lucide="check-square" style="width:40px;height:40px;opacity:0.4;"></i><span>No reminders match your filters.</span></div>`;
     } else {
@@ -370,7 +374,7 @@
           <strong style="font-size:13px;color:var(--ink);">${esc(g.name)}</strong>
           <span style="width:10px;height:10px;border-radius:var(--radius-full);background:${esc(g.color || "#6366f1")};"></span>
         </div>
-        ${g.id !== "general" ? `<button class="icon-btn destructive" data-delete-group="${esc(g.id)}" style="width:28px;height:28px;"><i data-lucide="trash-2" style="width:13px;height:13px;"></i></button>` : ""}
+        ${g.id !== C.defaultGroupId(S.groups) ? `<button class="icon-btn destructive" data-delete-group="${esc(g.id)}" style="width:28px;height:28px;"><i data-lucide="trash-2" style="width:13px;height:13px;"></i></button>` : ""}
       </div>`).join("");
     A.icons();
   }

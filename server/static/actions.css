@@ -17,7 +17,7 @@
 .act-detail { margin: 0; font-size: 13.5px; color: var(--body); white-space: pre-wrap; overflow-wrap: anywhere; }
 .act-result { margin: 0; font-size: 13px; color: var(--mute); overflow-wrap: anywhere; }
 .act-result span { color: var(--body-strong); }
-.act-tool { margin: 0; font-family: var(--font-mono); font-size: 11px; color: var(--mute); }
+.act-tool { margin: 0; font-family: var(--font-sans); font-variant-numeric: tabular-nums; font-size: 11px; color: var(--mute); }
 .act-status { margin: 4px 0 0; font-size: 13px; }
 .act-status.ok { color: var(--sage-text); }
 .act-status.bad { color: var(--rose-text); }
@@ -25,7 +25,7 @@
   font-size: 13.5px; color: var(--body-strong); background: rgb(var(--ink-rgb) / .06); transition: var(--t-state); }
 .act-older:hover { background: rgb(var(--ink-rgb) / .1); }
 .act-empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px; padding: 48px 0 8px; }
-.act-empty-title { margin: 0; font-family: var(--font-serif); font-size: 40px; font-style: italic; color: var(--ink); }
+.act-empty-title { margin: 0; font-family: var(--font-sans); font-size: 22px; color: var(--ink); font-weight: 600; }
 .act-muted { color: var(--mute); font-size: 13.5px; margin: 0; max-width: 420px; }
 @media (max-width: 767px) {
   .act-row { grid-template-columns: 8px minmax(0, 1fr) auto; column-gap: 12px; }

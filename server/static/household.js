@@ -103,7 +103,7 @@
 
   // The Settings tile and the Add button only for who may manage the household.
   function showTile() {
-    $("btn-open-household-tab")?.classList.toggle("hidden", !S.canManage);
+    $("settings-row-household")?.classList.toggle("hidden", !S.canManage);
     $("hh-add")?.classList.toggle("hidden", !S.canManage);
   }
 

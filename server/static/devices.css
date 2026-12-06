@@ -13,7 +13,7 @@
 .dev-text { flex: 1; min-width: 0; }
 .dev-name { color: var(--ink); font-weight: 500; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .dev-meta { color: var(--mute); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dev-chip { font-family: var(--font-mono); font-size: 10px; letter-spacing: .5px; text-transform: uppercase; padding: 1px 7px;
+.dev-chip { font-family: var(--font-sans); font-variant-numeric: tabular-nums; font-size: 13px; letter-spacing: 0; padding: 1px 7px;
   border-radius: var(--radius-full); background: var(--accent-tint); color: var(--accent-text); font-weight: 400; }
 .dev-acts { display: flex; gap: 2px; flex-shrink: 0; }
 .dev-acts svg { width: 16px; height: 16px; }
@@ -42,7 +42,7 @@
 /* The QR code stays dark on light in both themes: scanners read it best that way. */
 .dev-qr { align-self: center; width: 220px; max-width: 100%; padding: 10px; border-radius: var(--radius-card); background: #fff; }
 .dev-qr svg { display: block; width: 100%; height: auto; }
-.dev-code { align-self: center; font-family: var(--font-mono); font-size: 30px; letter-spacing: 4px; color: var(--ink);
+.dev-code { align-self: center; font-family: var(--font-code); font-size: 30px; letter-spacing: 4px; color: var(--ink);
   font-variant-numeric: tabular-nums; user-select: all; }
 .dev-status { align-self: center; color: var(--mute); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .dev-done { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; padding: 8px 0; color: var(--body); }

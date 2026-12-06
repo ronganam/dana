@@ -77,7 +77,7 @@ for name in loader.loaded():
               not re.search(r"window\.dana[A-Z]|window\.Dana(?!ShoppingCore|ProjectsCore|MoneyCore|MoneyDash|TasksCore|CallsCore|WatchesCore)[A-Z]\w*", source))
 check("the official pages are all there, Tasks and Calls among them",
       {"shopping", "inbox", "calls", "tasks", "people", "projects", "money", "memory", "calendar"} <= set(pages), sorted(pages))
-check("the phone addon has four pages, the Board, the Inbox list, Loops and Calls", [p.id for p in get_addon("phone").web] == ["board", "inbox", "loops", "calls"])
+check("the phone addon has four pages, the Inbox, its Board view, Loops and Calls", [p.id for p in get_addon("phone").web] == ["inbox", "board", "loops", "calls"])
 check("a installed addon's pages are found like an official one's", pages.get("wx") == "wx" and pages.get("wx-more") == "wx")
 
 # --- A manifest that breaks the page rules is refused ---------------------------------------------

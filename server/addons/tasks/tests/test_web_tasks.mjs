@@ -61,6 +61,15 @@ const byGroup = C.sections(open, "group", groups, NOW);
 check("sort by group: General first, then the groups in order, then a group no longer listed; empty ones left out",
   eq(byGroup.map((s) => [s.key, s.title, s.tasks.map((t) => t.id)]),
     [["general", "📁 General", ["t2"]], ["g-home", "🏠 Home", ["t1", "t4"]], ["g-work", "📁 Work", ["t3"]], ["gone-group", "gone-group", ["t6"]]]), byGroup);
+// Each user's General has its own id: /api/task-groups marks it `is_default` (Robin's is "general", Maya's is not).
+const mine = [{ id: "g-maya-general", name: "General", emoji: "📥", is_default: true }, { id: "g-home", name: "Home", emoji: "🏠" }];
+check("the default group: the one marked is_default, else general",
+  C.defaultGroupId(mine) === "g-maya-general" && C.defaultGroupId(groups) === "general" && C.defaultGroupId(null) === "general");
+check("a task without a group counts and filters under the user's own General, and sorts first under it",
+  C.groupCounts(tasks, "g-maya-general")["g-maya-general"] === 1 && C.groupCounts(tasks, "g-maya-general").general === undefined
+  && eq(C.filterTasks(tasks, { group: "g-maya-general", fallback: "g-maya-general" }).open.map((t) => t.id), ["t2"])
+  && eq(C.sections(open, "group", mine, NOW)[0].key, "g-maya-general") && C.sections(open, "group", mine, NOW)[0].title === "📥 General"
+  && C.sections(open, "group", mine, NOW).filter((s) => s.title.endsWith("General")).length === 1);
 const byPrio = C.sections(open, "priority", groups, NOW);
 check("sort by priority: high, medium (the default), low",
   eq(byPrio.map((s) => [s.key, s.tasks.map((t) => t.id)]), [["high", ["t1"]], ["medium", ["t3", "t4", "t6"]], ["low", ["t2"]]]), byPrio);

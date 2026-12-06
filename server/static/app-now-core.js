@@ -45,7 +45,7 @@
     const p = parts(iso);
     if (!p) return "";
     const wd = new Date(Date.UTC(p.y, p.mo - 1, p.d)).getUTCDay();
-    return `${DAYS[wd]} · ${p.d} ${MONTHS[p.mo - 1]}`.toUpperCase();
+    return `${DAYS[wd]}, ${p.d} ${MONTHS[p.mo - 1]}`;
   }
 
   /** Minutes since midnight on the user's clock: the payload's `now` plus the time since it was fetched. */

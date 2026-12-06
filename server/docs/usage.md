@@ -1,6 +1,6 @@
 # Usage and cost
 
-What every model and decision-model call costs, where it came from, and what it was for. Web screen **Usage** (rail, or Settings → Usage & Cost on a phone; deep link `/#usage`).
+What every model and decision-model call costs, where it came from, and what it was for. Web screen **Usage** (Settings → Usage; deep link `/#usage`).
 
 Code: `core/usage.py` (capture, storage, roll-up, reads), `core/budget.py` (the monthly budget), `core/usage_api.py` (routes), `static/usage.js` + `usage.css`. Tests: `bin/test test_usage`, `bin/test test_budget`, `bin/test test_multi_user_core` (scoping).
 

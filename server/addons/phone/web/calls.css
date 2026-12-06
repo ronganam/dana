@@ -11,10 +11,9 @@
   margin: 12px 0;
 }
 .ai-summary-box .title {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  letter-spacing: 0;
   color: var(--ink);
 }
 .call-compact-row {

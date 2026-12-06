@@ -16,7 +16,7 @@
  *   });
  *
  * `api` is the same object every time: { addon, page, me, base, fetch, json, call, stream, toast, open,
- * openSession, badge, visible, piece, icons, esc, store, motion, menu } (each described where it is built, `makeApi`;
+ * openSession, badge, visible, piece, icons, esc, text, bdi, store, motion, menu } (each described where it is built, `makeApi`;
  * `motion` is `Dana.motion`, below).
  * Nothing else of the shell is a page's business: no globals, no other page's elements.
  *
@@ -55,6 +55,32 @@
     set(k, v) { try { root.localStorage.setItem(k, String(v)); } catch (_) { /* ignore */ } },
     remove(k) { try { root.localStorage.removeItem(k); } catch (_) { /* ignore */ } },
   };
+
+  /* Mixed direction (docs/design.md, section 4): content takes its own direction, the chrome keeps the
+   * interface's. text(el, s) sets an element's text with dir="auto"; bdi(s) is escaped text isolated for a
+   * template ("Delete <bdi>לשלם ארנונה</bdi>?"); every input and textarea gets dir="auto" (below). */
+  function text(el, s) {
+    if (!el) return el;
+    el.textContent = s === null || s === undefined ? "" : String(s);
+    el.setAttribute("dir", "auto");
+    return el;
+  }
+  const bdi = (s) => `<bdi>${esc(s)}</bdi>`;
+  const TEXT_FIELD = 'input:not([dir]):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="hidden"]), textarea:not([dir])';
+  function autoDir(rootEl) {
+    if (!rootEl || !rootEl.querySelectorAll) return;
+    if (rootEl.matches && rootEl.matches(TEXT_FIELD)) rootEl.setAttribute("dir", "auto");
+    rootEl.querySelectorAll(TEXT_FIELD).forEach((f) => f.setAttribute("dir", "auto"));
+  }
+  if (root.document && typeof root.MutationObserver === "function") {
+    const watch = () => {
+      autoDir(root.document.body);
+      new root.MutationObserver((records) => {
+        for (const r of records) for (const n of r.addedNodes) if (n.nodeType === 1) autoDir(n);
+      }).observe(root.document.body, { childList: true, subtree: true });
+    };
+    if (root.document.body) watch(); else root.document.addEventListener("DOMContentLoaded", watch);
+  }
 
   /** The absolute URL of `url` (relative to the page). */
   function absolute(url) {
@@ -284,6 +310,10 @@
       icons() { try { root.lucide?.createIcons(); } catch (_) { /* ignore */ } },
       /** HTML-escapes text for a template. */
       esc,
+      /** Sets an element's text with dir="auto" (content keeps its own direction); returns the element. */
+      text,
+      /** Escaped text isolated for a template: `<bdi>…</bdi>` (a name or a title inside a sentence). */
+      bdi,
       /** localStorage that never throws: get(key, fallback), set(key, value), remove(key). */
       store,
       /** Shared motion: arrive(el), flash(el), complete(el) → Promise, number(el, text), reduced(). */
@@ -357,5 +387,8 @@
     motion,
     menu,
     store,
+    esc,
+    text,
+    bdi,
   };
 })();
