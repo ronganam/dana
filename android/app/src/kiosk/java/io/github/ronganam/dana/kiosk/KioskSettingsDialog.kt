@@ -83,7 +83,7 @@ fun KioskSettingsDialog(
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
-            Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(24.dp)
+            Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(24.dp)
                 .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(28.dp))
                 .verticalScroll(rememberScrollState())
                 .padding(28.dp),
