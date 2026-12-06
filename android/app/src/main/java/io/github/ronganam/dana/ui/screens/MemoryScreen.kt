@@ -93,7 +93,7 @@ fun MemoryScreen(viewModel: MainViewModel, onBack: (() -> Unit)? = null) {
         Box(Modifier.fillMaxSize()) {
             when {
                 isLoading && memories.isEmpty() ->
-                    CircularProgressIndicator(Modifier.align(Alignment.Center))
+                    io.github.ronganam.dana.ui.screens.common.LoadingLine(Modifier.align(Alignment.TopStart))
 
                 memories.isEmpty() -> QuietEmptyState(
                     title = "Nothing remembered yet.",
@@ -117,7 +117,7 @@ fun MemoryScreen(viewModel: MainViewModel, onBack: (() -> Unit)? = null) {
                 ) {
                     sections.forEach { section ->
                         item(key = "l_${section.letter}") {
-                            SectionHeader(section.letter, Modifier.padding(horizontal = 16.dp).padding(top = 16.dp), meta = section.items.size.toString())
+                            io.github.ronganam.dana.ui.screens.now.NowSectionHeader(section.letter, Modifier.padding(horizontal = 16.dp).padding(top = 12.dp), meta = section.items.size.toString())
                         }
                         itemsIndexed(section.items, key = { _, m -> "m_${m.key}" }) { i, memory ->
                             MemoryRow(
