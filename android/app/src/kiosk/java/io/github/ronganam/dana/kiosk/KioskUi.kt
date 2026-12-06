@@ -74,7 +74,7 @@ fun KioskButton(
     Box(
         modifier.heightIn(min = KioskSize.target).clip(shape).then(bg)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 28.dp),
+            .padding(horizontal = 20.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(text, style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold), color = ink, maxLines = 1)
