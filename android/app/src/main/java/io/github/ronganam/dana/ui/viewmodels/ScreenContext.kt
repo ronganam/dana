@@ -25,6 +25,8 @@ data class ShellSnapshot(
     val call: Pair<String, String>? = null,
     /** The person open in People (id, name). */
     val person: Pair<String, String>? = null,
+    /** The page drawn over the shell (it hides the place under it). */
+    val fullPage: FullPage? = null,
     /** The weekly review shown (id). */
     val reviewId: String? = null,
     /** What Projects or Money has open ([ShellController.placeRef]). */
@@ -54,7 +56,9 @@ object ScreenContext {
     }
 
     /** What is open in the shell right now, as Dana should see it. */
-    fun forShell(s: ShellSnapshot): ScreenRef? = when (s.place) {
+    fun forShell(s: ShellSnapshot): ScreenRef? = if (s.fullPage != null) {
+        if (s.fullPage == FullPage.REVIEW) s.reviewId?.let { ScreenRef("review", it, "Weekly review") } else null
+    } else when (s.place) {
         Place.NOW -> s.nowItem?.let { n ->
             fromNowItem(n.id, n.refType, n.refId)?.let { (k, id) -> ScreenRef(k, id, n.title) }
         }
@@ -68,7 +72,6 @@ object ScreenContext {
             MoreItem.MONEY, MoreItem.PROJECTS -> s.placeRef
             MoreItem.CALLS -> s.call?.let { (id, title) -> ScreenRef("call", id, title) }
             MoreItem.PEOPLE -> s.person?.let { (id, name) -> ScreenRef("person", id, name) }
-            MoreItem.REVIEW -> s.reviewId?.let { ScreenRef("review", it, "Weekly review") }
             else -> null
         }
     }

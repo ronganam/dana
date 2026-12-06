@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -62,7 +63,9 @@ class NowListState(
     /** What the owner took off Now (null until loaded). */
     val hidden: io.github.ronganam.dana.data.models.NowHidden? = null,
     /** The pinned home controls with the taps laid over them (null without Home Assistant). */
-    val home: io.github.ronganam.dana.data.models.HomeControls? = null
+    val home: io.github.ronganam.dana.data.models.HomeControls? = null,
+    /** Today's briefing (its headline), for the row that opens the Morning page. */
+    val briefing: io.github.ronganam.dana.data.models.Briefing? = null
 ) {
     /** Dana's own setup checks, shown as one row at the end. */
     val setup: List<NowItem> get() = payload?.setup.orEmpty()
@@ -71,6 +74,8 @@ class NowListState(
 /** What the list does besides the cards. */
 class NowListActions(
     val refresh: () -> Unit,
+    /** Today's briefing row: the Morning page (a full page over the shell). */
+    val openBriefing: () -> Unit = {},
     val quietAct: (QuietEntry) -> Unit,
     /** A timeline item tapped (it has a reminder behind it). */
     val openDay: (DayEntry) -> Unit,
@@ -146,6 +151,7 @@ fun NowListPane(
                 Column(capped) {
                     Header(state, headerAsk)
                     AskField(actions.ask, actions.talk, listening, Modifier.padding(top = 16.dp), heard = heard)
+                    BriefingRow(state, actions.openBriefing, Modifier.padding(top = 12.dp))
                 }
                 if (two) Row(capped.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                     Column(Modifier.weight(1f)) {
@@ -172,6 +178,34 @@ fun NowListPane(
 }
 
 private val SECTION_GAP = 24.dp
+
+/**
+ * Today's briefing under the ask field, until the evening: one tonal row
+ * (a sun in a violet circle, Dana's headline, "Today's briefing · 4 points",
+ * Read) opening the Morning page. Mornings before it is made it offers to
+ * make it; otherwise nothing.
+ */
+@Composable
+private fun BriefingRow(state: NowListState, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    val c = circuitColors
+    val hour = state.now.hour
+    val b = state.briefing?.takeIf { it.date == state.now.toLocalDate().toString() && it.headline.isNotBlank() }
+    val show = if (b != null) hour < 18 else hour in 5..11 && state.payload != null
+    if (!show) return
+    io.github.ronganam.dana.ui.components.circuit.GroupedSection(modifier) {
+        item(key = "briefing") {
+            NowRowLayout(
+                title = b?.headline ?: "Today's briefing",
+                supporting = if (b != null) listOfNotNull("Today's briefing", b.points.size.takeIf { it > 0 }?.let { if (it == 1) "1 point" else "$it points" }).joinToString(" · ")
+                else "Not made yet",
+                leading = { IconCircle(Icons.Outlined.WbSunny, c.accent) },
+                trailing = { TonalAction(if (b != null) "Read" else "Make it", onOpen) },
+                onClickLabel = "Open today's briefing",
+                onClick = onOpen
+            )
+        }
+    }
+}
 
 /** "Needs you": a waiting run first, then the queue; one sentence when nothing does (or while loading / unreachable). */
 @Composable

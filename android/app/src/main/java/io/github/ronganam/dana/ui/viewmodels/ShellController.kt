@@ -26,8 +26,8 @@ enum class Place(val label: String) {
  * list too and also opens from Settings. LOOPS is not a row any more: Open
  * loops live in the Inbox (the "loops" route opens them there).
  * SETTINGS opens from About you, SIGNALS from Settings, MEMORY only
- * from the old Settings link (previous layout), REVIEW from its notification;
- * none of them are rows of the list.
+ * from the old Settings link (previous layout): none of them are rows of the list. BRIEFING and REVIEW
+ * are rows that open a full page over the shell ([FullPage]).
  */
 /** Settings' sub-pages (Settings' first screen links to each; [APP_RULE] is one app of [APP_RULES]). */
 enum class SettingsPage(val title: String) {
@@ -38,11 +38,21 @@ enum class SettingsPage(val title: String) {
 enum class MoreItem(val label: String) {
     SHOPPING("Shopping"), MONEY("Money"), PROJECTS("Projects"), CALLS("Calls"), PEOPLE("People"), LOOPS("Open loops"),
     ACTIONS("What Dana did"), ABOUT("About you"), HOME("Home controls"),
-    SETTINGS("Settings"), SIGNALS("Signals"), MEMORY("Memory"), REVIEW("Weekly review"), SETUP("Dana's setup");
+    SETTINGS("Settings"), SIGNALS("Signals"), MEMORY("Memory"), BRIEFING("Today's briefing"), REVIEW("Weekly review"), SETUP("Dana's setup");
 
     /** Items with their own list + stage, shown in place of More's list. */
     val takesOver: Boolean get() = this == SHOPPING || this == MONEY || this == PROJECTS
+
+    /** Items that open as a full page over the shell instead of More's stage. */
+    val fullPage: FullPage? get() = when (this) {
+        BRIEFING -> FullPage.MORNING
+        REVIEW -> FullPage.REVIEW
+        else -> null
+    }
 }
+
+/** The pages drawn over the whole shell ([ShellController.fullPage]). */
+enum class FullPage { MORNING, REVIEW }
 
 /**
  * Something the thread is opened about ("Ask Dana about this"): it goes with
@@ -233,7 +243,29 @@ class ShellController(
     val momentSheet: StateFlow<String?> = _momentSheet.asStateFlow()
     fun openMoments(id: String?) { _momentSheet.value = id }
 
+    private val _fullPage = MutableStateFlow<FullPage?>(null)
+    /**
+     * A page drawn over the whole shell (no rail, no bottom bar): the Morning
+     * page or the weekly review. ✕ / Back closes it and the place under it is
+     * as it was.
+     */
+    val fullPage: StateFlow<FullPage?> = _fullPage.asStateFlow()
+
+    /** The Morning page's edition: `morning`, or `evening` (the page then speaks for tomorrow). */
+    var morningEdition by mutableStateOf("morning")
+        private set
+
+    fun openFullPage(page: FullPage, edition: String = "morning") {
+        if (page == FullPage.MORNING) morningEdition = edition
+        closeThread()
+        _fullPage.value = page
+    }
+
+    fun closeFullPage() { _fullPage.value = null }
+
     fun selectMore(item: MoreItem?) {
+        // Today's briefing and the weekly review are full pages, not More's stage.
+        item?.fullPage?.let { openFullPage(it); return }
         actionsFromSettings = false
         setupFromAbout = false
         if (item != _more.value) openSettingsPage(null)
@@ -347,7 +379,7 @@ class ShellController(
      * (`MainViewModel.navigateTo`): "chat", "now", "tasks", "inbox" /
      * "notifications", "watching" / "watches", "shopping", "money", "projects"
      * (under More), "calls", "people", "loops" (Open loops), "actions" (What Dana did),
-     * "memory", "about", "settings", "signals", "review", "setup" (Dana's setup checks).
+     * "memory", "about", "settings", "signals", "setup" (Dana's setup checks); "review", "briefing" / "morning", "evening" open a full page ([FullPage]).
      */
     fun openRoute(route: String) {
         when (route) {
@@ -358,6 +390,9 @@ class ShellController(
             "loops" -> { closeThread(); _place.value = Place.INBOX; selectNotifLoops(true) }
             "now" -> { closeThread(); _place.value = Place.NOW }
             "watching", "watches" -> { closeThread(); _place.value = Place.WATCHING }
+            "review" -> openFullPage(FullPage.REVIEW)
+            "briefing", "morning" -> openFullPage(FullPage.MORNING)
+            "evening" -> openFullPage(FullPage.MORNING, "evening")
             else -> {
                 val item = when (route) {
                     "calls" -> MoreItem.CALLS
@@ -370,7 +405,6 @@ class ShellController(
                     "about" -> MoreItem.ABOUT
                     "settings" -> MoreItem.SETTINGS
                     "signals" -> MoreItem.SIGNALS
-                    "review" -> MoreItem.REVIEW
                     "setup" -> MoreItem.SETUP
                     else -> return
                 }
