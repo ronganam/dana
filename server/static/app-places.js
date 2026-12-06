@@ -1,17 +1,18 @@
 /* The web app — the navigation's places, pure (static/app.js says how the app's scripts fit together).
  *
- * A place is something the navigation opens: the shell's lead places (Now, then Chat) and the user's addon
- * pages with a Nav (the main places, in Nav order), and the shell's own screens (the core group: settings,
- * addons, usage, debug, the dashboard link), drawn quieter and last. The user pins up to NAV_MAX_PRIMARY main places as primary:
- * the phone's bottom bar (they plus More) and the top of the desktop rail. Everything else is "the rest",
- * under More on a phone, and on the rail below the primary ones until the rail is full (then under More).
+ * The web has the phone's places (docs/design.md, "Per surface"): Now, then the addon pages with a Nav (the
+ * main places, in Nav order), and the shell's own core places (Settings), drawn at the rail's foot. Up to
+ * NAV_MAX_PRIMARY main places are primary: the phone's bottom bar (they plus More) and the rail. By default
+ * they are Now and the pages whose Nav asks for it (Reminders, Watching, Inbox). Everything else is "the rest",
+ * listed under More, with Settings. The admin screens (Add-ons, Devices, …) are no places: Settings holds them,
+ * and a screen that is no place shows the place it belongs to as current (`placeOf`).
  * The saved choice is a list of place ids; ids the user no longer has are skipped, new pages fall into the
  * rest by their Nav order. No DOM here: app-nav.js draws it; tests/test_web_places.mjs tests it.
  */
 
 const NAV_MAX_PRIMARY = 4;   // the phone bar's places (a fifth slot is More)
 
-/** {main, core}: the lead places first (one place or a list: Now, Chat), then the pages with a Nav in Nav
+/** {main, core}: the lead places first (one place or a list: Now), then the pages with a Nav in Nav
  *  order; `core` as given. Each place: {id, label, icon, order, primary, lead, href}. */
 function navPlaces(lead, entries, core) {
     const place = (p, isLead) => ({ id: p.id, label: p.label, icon: p.icon, order: Number.isFinite(p.order) ? p.order : 100,
@@ -29,8 +30,8 @@ function navPlaces(lead, entries, core) {
     return { main, core: (core || []).filter(p => p && p.id && !seen.has(p.id)).map(place) };
 }
 
-/** The primary places when the user chose none: the lead places (Now, Chat; at least the first main
- *  place), then the pages whose Nav asks for it (`primary`), then the first others in Nav order, up to `max`. */
+/** The primary places when the user chose none: the lead places (at least the first main place), then the
+ *  pages whose Nav asks for it (`primary`), then the first others in Nav order, up to `max`. */
 function defaultPrimary(main, max = NAV_MAX_PRIMARY) {
     const out = main.length ? [main[0].id] : [];
     for (const p of main.slice(1)) if (p.lead && out.length < max) out.push(p.id);
@@ -70,29 +71,23 @@ function navLayout(places, primaryIds) {
     return { primary, rest: places.main.filter(p => !chosen.has(p.id)), core: places.core };
 }
 
-/** What fits on the desktop rail, `avail` pixels tall, given the sizes of a row (`item`), a core row
- *  (`coreItem`), the More row (`more`), the Edit row shown when nothing overflows (`edit`) and the divider:
- *  {rest: how many of the rest show, core: whether the core group shows, more: whether More shows}.
- *  Everything fits → no More. Else the rest fill what is left above More and the core group; when even
- *  the primary places, More and the core group do not fit, the core group goes under More too. */
-function railPlan(counts, avail, size) {
-    const { primary, rest, core } = counts;
-    const coreH = core ? core * size.coreItem + size.divider : 0;
-    if (primary * size.item + rest * size.item + size.edit + coreH <= avail) return { rest, core: true, more: false };
-    let left = avail - primary * size.item - size.more - coreH;
-    let showCore = true;
-    if (left < 0) { showCore = false; left = avail - primary * size.item - size.more; }
-    return { rest: Math.max(0, Math.min(rest, Math.floor(left / size.item))), core: showCore, more: true };
+/** The places More lists (the bar's More and the rail's): the rest, then the core group (Settings). */
+function morePlaces(layout) {
+    return [...layout.rest.map(p => p.id), ...layout.core.map(p => p.id)];
 }
 
-/** The places under More for each layout: the phone bar shows only the primary places; the rail shows
- *  `plan.rest` of the rest and, when `plan.core`, the core group. Lists of ids. */
-function hiddenPlaces(layout, plan) {
-    const coreIds = layout.core.map(p => p.id);
-    return {
-        phone: [...layout.rest.map(p => p.id), ...coreIds],
-        rail: plan.more ? [...layout.rest.slice(plan.rest).map(p => p.id), ...(plan.core ? [] : coreIds)] : [],
-    };
+/** The place a screen shows as current: a place itself; a screen `owners` names (an admin screen → "settings",
+ *  a view of a page → its page) that place; else null (the place shown before stays current).
+ *  {id, more}: `more` when that place is listed under More on the phone bar (`rail`: on the rail, where the
+ *  core group has its own row at the foot). */
+function placeOf(screen, layout, owners, rail = false) {
+    const own = owners && Object.prototype.hasOwnProperty.call(owners, screen) ? owners[screen] : null;
+    const id = own || screen;
+    if (id === "more") return { id: "more", more: true };
+    if (layout.primary.some(p => p.id === id)) return { id, more: false };
+    if (layout.rest.some(p => p.id === id)) return { id, more: true };
+    if (layout.core.some(p => p.id === id)) return { id, more: !rail };
+    return null;
 }
 
 /** The More button's badge from the badges of the places under it (`badges`: id → {text, tone}, the

@@ -1067,7 +1067,11 @@
   // ---------- lifecycle ----------
   const TEMPLATE = `
     <header class="top-bar bd-top">
-      <div class="ibx-titles"><span class="top-bar-title">Board</span><span class="ibx-kicker" id="bd-kicker"></span></div>
+      <div class="ibx-titles"><span class="top-bar-title">Inbox</span><span class="ibx-kicker" id="bd-kicker"></span></div>
+      <div class="dn-seg ibx-viewswitch" role="group" aria-label="View">
+        <button class="dn-seg-btn" type="button" id="bd-list" aria-pressed="false" title="The Inbox as a list">List</button>
+        <button class="dn-seg-btn" type="button" aria-pressed="true">Board</button>
+      </div>
       <div class="bd-seg" id="bd-groups" role="tablist" aria-label="Group by"></div>
       <div class="ibx-search bd-search"><i data-lucide="search"></i><input type="search" id="bd-search" placeholder="Search   /" autocomplete="off"></div>
       <div class="top-bar-actions">
@@ -1076,7 +1080,6 @@
         <button class="icon-btn" id="bd-help" title="Keyboard shortcuts (?)"><i data-lucide="keyboard"></i></button>
         <button class="icon-btn" id="bd-refresh" title="Refresh (r)"><i data-lucide="refresh-cw"></i></button>
         <button class="chip" id="bd-loops" title="What is waiting on you and on others"><i data-lucide="repeat" style="width:14px;height:14px"></i><span>Loops</span></button>
-        <button class="chip" id="bd-list" title="The Inbox as a list"><i data-lucide="list" style="width:14px;height:14px"></i><span>List</span></button>
       </div>
       <div class="bd-progress" id="bd-progress"><i></i></div>
     </header>
@@ -1169,7 +1172,7 @@
     endDrag();
   }
 
-  // The navigation's badge (this page is the Inbox in the navigation): what needs the user + suggestions waiting.
+  // The Inbox's badge (inbox.js polls it; the board, a view of the Inbox, refreshes it while open): what needs the user + suggestions waiting.
   function setBadge(c) { A?.badge?.((c.needs_you || 0) + (c.pending_suggestions || 0)); }
   async function pollBadge() {
     if (S.visible || document.hidden) return;
@@ -1178,7 +1181,7 @@
 
   Dana.panel({
     opens: ["notification"],
-    start(api) { A = api; pollBadge(); setInterval(pollBadge, 60000); },
+    start(api) { A = api; },
     mount(el, api, arg) {
       A = api;
       if (!el.firstChild) init(el);

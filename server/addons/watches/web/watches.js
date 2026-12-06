@@ -52,7 +52,7 @@
   const TEMPLATE = `
     <header class="top-bar wch-top">
       <div class="ibx-titles">
-        <span class="top-bar-title">Watches</span>
+        <span class="top-bar-title">Watching</span>
         <span class="ibx-kicker" id="wch-kicker" aria-live="polite"></span>
       </div>
       <div class="top-bar-actions">

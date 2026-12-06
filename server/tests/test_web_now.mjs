@@ -40,8 +40,8 @@ check("day items: reminders amber, events and anything else sky",
       N.dayHue({ kind: "reminder" }) === "amber" && N.dayHue({ kind: "event" }) === "sky" && N.dayHue({ kind: "train" }) === "sky");
 
 // --- Header ---------------------------------------------------------------------------------------
-check("the date line in caps from the server's own clock", N.dateLine("2026-11-22T14:58:55+02:00") === "SUNDAY · 22 NOVEMBER", N.dateLine("2026-11-22T14:58:55+02:00"));
-check("the date line ignores the browser's zone (late at night, a +14 offset)", N.dateLine("2026-01-01T23:59:00+14:00") === "THURSDAY · 1 JANUARY");
+check("the date line in sentence case from the server's own clock", N.dateLine("2026-11-22T14:58:55+02:00") === "Sunday, 22 November", N.dateLine("2026-11-22T14:58:55+02:00"));
+check("the date line ignores the browser's zone (late at night, a +14 offset)", N.dateLine("2026-01-01T23:59:00+14:00") === "Thursday, 1 January");
 check("an unreadable time gives no date line", N.dateLine("soon") === "" && N.dateLine(null) === "");
 check("the lede is the server's when it has one", N.ledeLine({ lede: "Noa at 19:30.", items: [] }) === "Noa at 19:30.");
 check("no lede and nothing waiting: \"Nothing needs you right now.\"",

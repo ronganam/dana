@@ -150,7 +150,7 @@ function setPanelBadge(page, value, tone = "") {
 
 function paintBadges() {
     document.querySelectorAll("[data-badge]").forEach(b => {
-        const { text, tone } = panelBadges.get(b.dataset.badge) || { text: "", tone: "" };
+        const { text, tone } = panelBadges.get(b.dataset.badge) || panelBadges.get(BADGE_ALIAS[b.dataset.badge]) || { text: "", tone: "" };
         window.Dana.motion.number(b, text);   // a changed count rolls in
         b.dataset.tone = tone;
         b.classList.toggle("hidden", !text);
@@ -162,7 +162,7 @@ let appToastTimer = null;
 function showAppToast(text) {
     const el = document.getElementById("app-toast");
     if (!el) return;
-    el.textContent = text;
+    window.Dana.text(el, text);
     el.classList.remove("hidden");
     clearTimeout(appToastTimer);
     appToastTimer = setTimeout(() => el.classList.add("hidden"), 4000);

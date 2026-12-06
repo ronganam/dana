@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Dana</title>
     <!-- PWA & Mobile Meta -->
-    <meta name="theme-color" content="#2b2521" media="(prefers-color-scheme: dark)">
-    <meta name="theme-color" content="#f3ede1" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#14101C" media="(prefers-color-scheme: dark)">
+    <meta name="theme-color" content="#F7F4FC" media="(prefers-color-scheme: light)">
     <!-- Settings → Theme (app-settings.js), applied before the first paint -->
     <script>try { var dt = localStorage.getItem("dana_theme"); if (dt === "light" || dt === "dark") document.documentElement.dataset.theme = dt; } catch (e) {}</script>
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -15,9 +15,8 @@
     <link rel="apple-touch-icon" href="/static/icons/icon-192x192.png">
     <link rel="icon" type="image/png" href="/static/favicon.png">
     <link rel="manifest" href="/manifest.json">
-    <!-- Self-hosted fonts (styles.css): Inter (body), DM Mono (labels), Instrument Serif (titles) -->
-    <link rel="preload" href="/static/vendor/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="preload" href="/static/vendor/fonts/instrument-serif-regular.woff2" as="font" type="font/woff2" crossorigin>
+    <!-- Self-hosted fonts (styles.css): Roboto Flex, Noto Sans Hebrew for Hebrew -->
+    <link rel="preload" href="/static/vendor/fonts/roboto-flex-latin.woff2" as="font" type="font/woff2" crossorigin>
     <!-- Stylesheet -->
     <link rel="stylesheet" href="/static/styles.css">
     <link rel="stylesheet" href="/static/kit.css">
@@ -73,9 +72,9 @@
         <!-- ── Navigation (static/app-nav.js draws the places: the rail when wide, the bottom bar when narrow) ── -->
         <aside class="nav-rail" id="nav-rail">
             <button type="button" class="nav-rail-brand" id="rail-brand" title="Dana" aria-label="Dana: open Now"><img src="/static/icons/dana-mark.svg" alt="" width="40" height="40"></button>
+            <button type="button" class="rail-ask" id="rail-ask" title="Ask Dana: the conversation" aria-label="Ask Dana"><i data-lucide="message-circle" aria-hidden="true"></i></button>
             <nav class="nav-rail-items" id="rail-places" aria-label="Places"></nav>
-            <div class="rail-divider"></div>
-            <nav class="nav-rail-secondary" id="rail-core" aria-label="Settings and tools"></nav>
+            <nav class="nav-rail-secondary" id="rail-core" aria-label="Settings"></nav>
         </aside>
 
         <nav class="bottom-nav" id="bottom-nav" aria-label="Places"></nav>
@@ -100,7 +99,7 @@
                         <i data-lucide="panel-left"></i>
                     </button>
                     <div class="top-bar-title-group">
-                        <span class="top-bar-title">Dana</span>
+                        <h1 class="top-bar-title">Conversation</h1>
                         <span class="top-bar-subtitle" id="chat-session-badge" title="Click to copy session ID">
                             Session: <code id="chat-session-id-label">#init</code>
                         </span>
@@ -118,7 +117,9 @@
                         <button class="icon-btn primary" id="btn-chat-call" title="Start Realtime Call">
                             <i data-lucide="phone" id="chat-call-icon"></i>
                         </button>
-
+                        <button class="icon-btn chat-pane-hide" id="btn-chat-pane-hide" title="Hide the conversation" aria-label="Hide the conversation">
+                            <i data-lucide="panel-right-close"></i>
+                        </button>
                     </div>
                 </header>
 
@@ -194,7 +195,7 @@
                             </button>
                             <input type="file" id="chat-img-input" accept="image/*" style="display:none;">
 
-                            <input type="text" class="chat-input" id="chat-text-input" placeholder="Ask me anything..." autocomplete="off">
+                            <input type="text" class="chat-input" id="chat-text-input" placeholder="Message Dana" autocomplete="off" dir="auto">
 
                             <!-- Send Button -->
                             <button class="icon-btn primary" id="btn-chat-send" title="Send Message">
@@ -229,11 +230,45 @@
             </section>
 
             <!-- ════ SETTINGS ════ -->
-            <section class="screen-panel" id="panel-settings">
-                <header class="top-bar">
-                    <span class="top-bar-title">Settings</span>
+            <section class="screen-panel" id="panel-settings" data-view="hub">
+                <header class="top-bar" id="settings-head">
+                    <button type="button" class="icon-btn dn-back" id="settings-back" data-back="settings" title="Back to Settings" aria-label="Back to Settings" hidden><i data-lucide="arrow-left"></i></button>
+                    <h1 class="top-bar-title" id="settings-title">Settings</h1>
                 </header>
                 <div class="settings-container">
+                    <!-- static/app-settings.js: the hub. Each row opens a settings page (#settings/<page>) or an admin screen. -->
+                    <div class="settings-hub" id="settings-hub">
+                        <section class="dn-section" aria-labelledby="set-h-you">
+                            <h2 class="dn-section-head" id="set-h-you"><span class="dn-section-title">You</span></h2>
+                            <div class="dn-group">
+                                <button type="button" class="dn-item" data-settings-go="profile"><span class="dn-item-lead"><i data-lucide="user-round"></i></span><span class="dn-item-text"><span class="dn-item-title">Profile &amp; zones</span><span class="dn-item-sub">Languages, currency and the places reminders know</span></span><span class="dn-item-trail"><i data-lucide="chevron-right"></i></span></button>
+                                <button type="button" class="dn-item" data-settings-go="notifications"><span class="dn-item-lead"><i data-lucide="bell"></i></span><span class="dn-item-text"><span class="dn-item-title">Notifications</span><span class="dn-item-sub">Where Dana's messages reach you</span></span><span class="dn-item-trail"><i data-lucide="chevron-right"></i></span></button>
+                                <button type="button" class="dn-item" data-settings-go="display"><span class="dn-item-lead"><i data-lucide="palette"></i></span><span class="dn-item-text"><span class="dn-item-title">Theme &amp; display</span><span class="dn-item-sub" id="settings-theme-now">Dark, light or the system's</span></span><span class="dn-item-trail"><i data-lucide="chevron-right"></i></span></button>
+                                <button type="button" class="dn-item" data-settings-go="model"><span class="dn-item-lead"><i data-lucide="sparkles"></i></span><span class="dn-item-text"><span class="dn-item-title">Model</span><span class="dn-item-sub">What Dana thinks with, and its tools</span></span><span class="dn-item-trail"><i data-lucide="chevron-right"></i></span></button>
+                            </div>
+                        </section>
+                        <section class="dn-section" aria-labelledby="set-h-dana">
+                            <h2 class="dn-section-head" id="set-h-dana"><span class="dn-section-title">This Dana</span></h2>
+                            <div class="dn-group">
+                                <button type="button" class="dn-item" data-screen="addons"><span class="dn-item-lead"><i data-lucide="puzzle"></i></span><span class="dn-item-text"><span class="dn-item-title">Add-ons</span><span class="dn-item-sub">What Dana can reach and do</span></span><span class="dn-item-trail"><i data-lucide="chevron-right"></i></span></button>
+                                <button type="button" class="dn-item" data-screen="devices"><span class="dn-item-lead"><i data-lucide="smartphone"></i></span><span class="dn-item-text"><span class="dn-item-title">Devices</span><span class="dn-item-sub">Phones, watches, tablets and browsers signed in as you</span></span><span class="dn-item-trail"><i data-lucide="chevron-right"></i></span></button>
+                                <button type="button" class="dn-item hidden" data-screen="household" id="settings-row-household"><span class="dn-item-lead"><i data-lucide="users"></i></span><span class="dn-item-text"><span class="dn-item-title">Household</span><span class="dn-item-sub">Everyone who uses this Dana</span></span><span class="dn-item-trail"><i data-lucide="chevron-right"></i></span></button>
+                                <button type="button" class="dn-item" data-screen="usage"><span class="dn-item-lead"><i data-lucide="receipt"></i></span><span class="dn-item-text"><span class="dn-item-title">Usage</span><span class="dn-item-sub">What the models cost, by day and by job</span></span><span class="dn-item-trail"><i data-lucide="chevron-right"></i></span></button>
+                                <button type="button" class="dn-item hidden" data-settings-go="backups" id="settings-row-backups"><span class="dn-item-lead"><i data-lucide="archive"></i></span><span class="dn-item-text"><span class="dn-item-title">Backups</span><span class="dn-item-sub">Copies of the whole server, and where they go</span></span><span class="dn-item-trail"><i data-lucide="chevron-right"></i></span></button>
+                                <button type="button" class="dn-item" data-screen="attention"><span class="dn-item-lead"><i data-lucide="life-buoy"></i></span><span class="dn-item-text"><span class="dn-item-title">Needs attention</span><span class="dn-item-sub">Connections and signals to fix</span></span><span class="dn-item-trail"><span class="nav-badge hidden" data-badge="attention"></span><i data-lucide="chevron-right"></i></span></button>
+                                <button type="button" class="dn-item" data-screen="actions"><span class="dn-item-lead"><i data-lucide="history"></i></span><span class="dn-item-text"><span class="dn-item-title">What Dana did</span><span class="dn-item-sub">Everything done on its own, and every approval</span></span><span class="dn-item-trail"><i data-lucide="chevron-right"></i></span></button>
+                                <button type="button" class="dn-item hidden" data-screen="debug" id="settings-row-debug"><span class="dn-item-lead"><i data-lucide="terminal"></i></span><span class="dn-item-text"><span class="dn-item-title">Debug</span><span class="dn-item-sub">Sessions and the server's live log</span></span><span class="dn-item-trail"><i data-lucide="chevron-right"></i></span></button>
+                            </div>
+                        </section>
+                        <section class="dn-section" aria-labelledby="set-h-screens">
+                            <h2 class="dn-section-head" id="set-h-screens"><span class="dn-section-title">Screens and setup</span></h2>
+                            <div class="dn-group">
+                                <a class="dn-item" href="/dashboard" target="_blank" rel="noopener"><span class="dn-item-lead"><i data-lucide="layout-dashboard"></i></span><span class="dn-item-text"><span class="dn-item-title">Wall dashboard</span><span class="dn-item-sub">The tablet and TV screen, in this browser</span></span><span class="dn-item-trail"><i data-lucide="external-link"></i></span></a>
+                                <a class="dn-item" href="/calendar" target="_blank" rel="noopener"><span class="dn-item-lead"><i data-lucide="calendar-days"></i></span><span class="dn-item-text"><span class="dn-item-title">Calendar for a TV</span><span class="dn-item-sub">A full-screen week to leave on</span></span><span class="dn-item-trail"><i data-lucide="external-link"></i></span></a>
+                                <a class="dn-item" href="/setup?again=1"><span class="dn-item-lead"><i data-lucide="wand-sparkles"></i></span><span class="dn-item-text"><span class="dn-item-title">Run the setup again</span><span class="dn-item-sub">The first-run questions, from the start</span></span><span class="dn-item-trail"><i data-lucide="chevron-right"></i></span></a>
+                            </div>
+                        </section>
+                    </div>
                     <!-- static/profile.js: the signed-in user's languages and currency -->
                     <div class="settings-card" id="profile-card">
                         <h2 class="settings-card-title">Profile</h2>
@@ -247,7 +282,7 @@
                             <input type="text" class="settings-input" id="profile-currency" maxlength="3" autocomplete="off" spellcheck="false">
                             <span class="profile-hint" id="profile-currency-hint"></span>
                         </div>
-                        <button class="btn-primary" id="btn-save-profile">Save Profile</button>
+                        <button class="btn-primary" id="btn-save-profile">Save</button>
                         <span class="profile-hint" id="profile-status" role="status" aria-live="polite"></span>
                     </div>
                     <!-- static/zones.js: the signed-in user's places (Home and the others) for location reminders -->
@@ -279,62 +314,14 @@
                         <h2 class="settings-card-title">Backups</h2>
                         <div id="backups-box"></div>
                     </div>
-                    <div class="settings-card">
-                        <h2 class="settings-card-title">Dana</h2>
-                        
-                        <div class="settings-input-group">
-                            <span class="settings-label" id="settings-theme-label">Theme</span>
-                            <div class="segmented-control" id="settings-theme" role="radiogroup" aria-labelledby="settings-theme-label">
-                                <button type="button" class="segmented-btn" role="radio" data-theme-choice="system">System</button>
-                                <button type="button" class="segmented-btn" role="radio" data-theme-choice="dark">Ink</button>
-                                <button type="button" class="segmented-btn" role="radio" data-theme-choice="light">Paper</button>
-                            </div>
-                        </div>
-
-                        <div style="border-top:1px solid var(--hairline);padding-top:16px;">
-                            <span class="settings-label">Connected Interfaces & Hubs</span>
-                            <div class="settings-links">
-                                <a href="/calendar" class="settings-link-tile" target="_blank">
-                                    <i data-lucide="calendar"></i>
-                                    <span>Calendar TV View</span>
-                                </a>
-                                <a href="/dashboard" class="settings-link-tile" target="_blank">
-                                    <i data-lucide="layout-dashboard"></i>
-                                    <span>Bedroom Dashboard</span>
-                                </a>
-                                <a href="/setup?again=1" class="settings-link-tile">
-                                    <i data-lucide="sparkles"></i>
-                                    <span>Setup wizard</span>
-                                </a>
-                                <button class="settings-link-tile" id="btn-open-attention-tab">
-                                    <i data-lucide="life-buoy"></i>
-                                    <span>Needs attention</span>
-                                </button>
-                                <button class="settings-link-tile" id="btn-open-actions-tab">
-                                    <i data-lucide="history"></i>
-                                    <span>What Dana did</span>
-                                </button>
-                                <button class="settings-link-tile" id="btn-open-devices-tab">
-                                    <i data-lucide="smartphone"></i>
-                                    <span>Devices</span>
-                                </button>
-                                <button class="settings-link-tile hidden" id="btn-open-household-tab">
-                                    <i data-lucide="users"></i>
-                                    <span>Household</span>
-                                </button>
-                                <button class="settings-link-tile" id="btn-open-addons-tab">
-                                    <i data-lucide="plug"></i>
-                                    <span>Addons</span>
-                                </button>
-                                <button class="settings-link-tile" id="btn-open-usage-tab">
-                                    <i data-lucide="receipt"></i>
-                                    <span>Usage &amp; Cost</span>
-                                </button>
-                                <button class="settings-link-tile" id="btn-open-debug-tab">
-                                    <i data-lucide="terminal"></i>
-                                    <span>Debug & Logs</span>
-                                </button>
-                            </div>
+                    <!-- static/app-settings.js: this browser's theme -->
+                    <div class="settings-card" id="theme-card">
+                        <h2 class="settings-card-title" id="settings-theme-label">Theme</h2>
+                        <span class="profile-hint">This browser follows the system's light or dark, or keeps one of them.</span>
+                        <div class="segmented-control" id="settings-theme" role="radiogroup" aria-labelledby="settings-theme-label">
+                            <button type="button" class="segmented-btn" role="radio" data-theme-choice="system">System</button>
+                            <button type="button" class="segmented-btn" role="radio" data-theme-choice="dark">Dark</button>
+                            <button type="button" class="segmented-btn" role="radio" data-theme-choice="light">Light</button>
                         </div>
                     </div>
                 </div>
@@ -342,10 +329,10 @@
 
             <!-- ════ ADDONS (static/addons.js) — opened from Settings or /#addons ════ -->
             <section class="screen-panel" id="panel-addons">
-                <header class="top-bar">
-                    <button class="icon-btn" id="itg-back" title="Back to settings"><i data-lucide="arrow-left"></i></button>
-                    <div class="ibx-titles" style="flex:1;margin-left:8px;">
-                        <span class="top-bar-title">Addons</span>
+                <header class="top-bar page-header">
+                    <button class="icon-btn dn-back" id="itg-back" title="Back to Settings" aria-label="Back to Settings"><i data-lucide="arrow-left"></i></button>
+                    <div class="ibx-titles">
+                        <h1 class="top-bar-title">Add-ons</h1>
                         <span class="ibx-kicker" id="itg-kicker"></span>
                     </div>
                     <div class="top-bar-actions">
@@ -363,8 +350,9 @@
 
             <!-- ════ DEVICES (static/devices.js) — opened from Settings or /#devices ════ -->
             <section class="screen-panel" id="panel-devices">
-                <header class="top-bar">
-                    <span class="top-bar-title">Devices</span>
+                <header class="top-bar page-header">
+                    <button class="icon-btn dn-back" data-back="settings" title="Back to Settings" aria-label="Back to Settings"><i data-lucide="arrow-left"></i></button>
+                    <h1 class="top-bar-title">Devices</h1>
                     <div class="top-bar-actions">
                         <button class="icon-btn" id="dev-refresh" title="Refresh" aria-label="Refresh"><i data-lucide="refresh-cw"></i></button>
                         <button class="btn-primary" id="dev-pair"><i data-lucide="plus"></i> Pair a device</button>
@@ -381,8 +369,9 @@
 
             <!-- ════ HOUSEHOLD (static/household.js) — opened from Settings or /#household ════ -->
             <section class="screen-panel" id="panel-household">
-                <header class="top-bar">
-                    <span class="top-bar-title">Household</span>
+                <header class="top-bar page-header">
+                    <button class="icon-btn dn-back" data-back="settings" title="Back to Settings" aria-label="Back to Settings"><i data-lucide="arrow-left"></i></button>
+                    <h1 class="top-bar-title">Household</h1>
                     <div class="top-bar-actions">
                         <button class="icon-btn" id="hh-refresh" title="Refresh" aria-label="Refresh"><i data-lucide="refresh-cw"></i></button>
                         <button class="btn-primary hidden" id="hh-add"><i data-lucide="user-plus"></i> Add someone</button>
@@ -399,10 +388,10 @@
 
             <!-- ════ WHAT DANA DID (static/actions.js) — opened from Settings or /#actions ════ -->
             <section class="screen-panel" id="panel-actions">
-                <header class="top-bar">
-                    <button class="icon-btn" id="act-back" title="Back to settings" aria-label="Back to settings"><i data-lucide="arrow-left"></i></button>
-                    <div class="ibx-titles" style="flex:1;margin-left:8px;">
-                        <span class="top-bar-title">What Dana did</span>
+                <header class="top-bar page-header">
+                    <button class="icon-btn dn-back" id="act-back" title="Back to Settings" aria-label="Back to Settings"><i data-lucide="arrow-left"></i></button>
+                    <div class="ibx-titles">
+                        <h1 class="top-bar-title">What Dana did</h1>
                         <span class="ibx-kicker" id="act-kicker"></span>
                     </div>
                     <div class="top-bar-actions">
@@ -424,9 +413,9 @@
 
             <!-- ════ NEEDS ATTENTION (static/attention.js) — opened from Settings, the nav, a check's Now card or /#attention ════ -->
             <section class="screen-panel" id="panel-attention">
-                <header class="top-bar">
-                    <button class="icon-btn" id="att-back" title="Back to settings" aria-label="Back to settings"><i data-lucide="arrow-left"></i></button>
-                    <span class="top-bar-title" style="flex:1;margin-left:8px;">Needs attention</span>
+                <header class="top-bar page-header">
+                    <button class="icon-btn dn-back" id="att-back" title="Back to Settings" aria-label="Back to Settings"><i data-lucide="arrow-left"></i></button>
+                    <h1 class="top-bar-title">Needs attention</h1>
                     <div class="top-bar-actions">
                         <button class="icon-btn" id="att-refresh" title="Refresh" aria-label="Refresh"><i data-lucide="refresh-cw"></i></button>
                     </div>
@@ -441,8 +430,9 @@
 
             <!-- ════ USAGE & COST (static/usage.js) ════ -->
             <section class="screen-panel" id="panel-usage">
-                <header class="top-bar">
-                    <span class="top-bar-title">Usage</span>
+                <header class="top-bar page-header">
+                    <button class="icon-btn dn-back" data-back="settings" title="Back to Settings" aria-label="Back to Settings"><i data-lucide="arrow-left"></i></button>
+                    <h1 class="top-bar-title">Usage</h1>
                     <div class="top-bar-actions">
                         <button class="icon-btn" id="usg-refresh" title="Refresh"><i data-lucide="refresh-cw"></i></button>
                     </div>
@@ -461,8 +451,9 @@
 
             <!-- ════ DEBUG & LOGS ════ -->
             <section class="screen-panel" id="panel-debug">
-                <header class="top-bar">
-                    <span class="top-bar-title">Debug & Logs</span>
+                <header class="top-bar page-header">
+                    <button class="icon-btn dn-back" data-back="settings" title="Back to Settings" aria-label="Back to Settings"><i data-lucide="arrow-left"></i></button>
+                    <h1 class="top-bar-title">Debug</h1>
                     <div class="top-bar-actions">
                         <div class="segmented-control" id="debug-view-toggle" style="display:flex;width:230px;">
                             <div class="segmented-btn active" data-view="logs"><i data-lucide="terminal" style="width:13px;height:13px;"></i> Live Logs</div>
@@ -510,17 +501,30 @@
                 </div>
             </section>
 
+            <!-- ════ MORE (static/app-nav.js): the other places and Settings, on a phone ════ -->
+            <section class="screen-panel" id="panel-more">
+                <header class="top-bar">
+                    <h1 class="top-bar-title">More</h1>
+                    <div class="top-bar-actions">
+                        <button type="button" class="btn-text" id="more-edit" aria-pressed="false">Edit</button>
+                    </div>
+                </header>
+                <div class="settings-container">
+                    <div id="more-body"></div>
+                </div>
+            </section>
+
         </main>
     </div>
 
-    <!-- More: the places not in the bar / rail, and Edit (static/app-nav.js) -->
+    <!-- More beside the rail: the places not in the rail, and Edit (static/app-nav.js) -->
     <div class="nav-sheet" id="nav-more" hidden>
         <div class="nav-sheet-scrim" data-close></div>
         <div class="nav-sheet-card" role="dialog" aria-modal="true" aria-labelledby="nav-more-title">
             <div class="nav-sheet-handle" aria-hidden="true"></div>
             <header class="nav-sheet-head">
                 <h2 class="nav-sheet-title" id="nav-more-title">More</h2>
-                <button type="button" class="chip" id="nav-more-edit" aria-pressed="false">Edit</button>
+                <button type="button" class="btn-text" id="nav-more-edit" aria-pressed="false">Edit</button>
                 <button type="button" class="icon-btn" id="nav-more-close" aria-label="Close" title="Close"><i data-lucide="x" aria-hidden="true"></i></button>
             </header>
             <div class="nav-sheet-body" id="nav-more-body"></div>

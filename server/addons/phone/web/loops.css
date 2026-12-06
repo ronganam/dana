@@ -1,5 +1,5 @@
 /* Loops — the phone addon's open loops page (loops.js). Rows on the canvas, one visible action (web-design.md). */
-#panel-loops { display: flex; flex-direction: column; min-height: 0; }
+#panel-loops.active { display: flex; flex-direction: column; min-height: 0; }
 .lp-wrap { flex: 1; overflow-y: auto; padding: 8px 16px 48px; max-width: 760px; width: 100%; margin: 0 auto; }
 .lp-views { padding: 6px 0 12px; }
 .lp-row {
@@ -9,7 +9,7 @@
 .lp-row.selected { background: var(--accent-tint); }
 .lp-row:hover { background: rgb(var(--ink-rgb) / .03); }
 .lp-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 7px; background: rgb(var(--sky-rgb)); }
-.lp-dot.me { background: rgb(var(--ember-rgb)); }
+.lp-dot.me { background: rgb(var(--accent-rgb)); }
 .lp-text { min-width: 0; }
 .lp-title { font-size: 15px; font-weight: 500; color: var(--ink); }
 .lp-line { font-size: 12.5px; color: var(--mute); margin-top: 2px; }
