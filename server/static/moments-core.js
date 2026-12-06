@@ -279,7 +279,7 @@
     const d = (b && b.data) || {};
     const forDay = d.for_date || (b && b.date) || (evening ? addDays(c.today, 1) : c.today) || "";
     const readToday = !evening && forDay && forDay === c.today;
-    const dateLine = evening ? `For tomorrow, ${longDate(forDay)}` : longDate(forDay);
+    const dateLine = evening && forDay ? `For ${longDate(forDay)}` : longDate(forDay);
     const view = {
       edition, evening, made: Boolean(b),
       greeting: greeting(edition, c.hour), dateLine,

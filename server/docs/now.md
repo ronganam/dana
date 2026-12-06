@@ -16,6 +16,7 @@ Plain DB reads plus cached values; no model call. Calendar events are the caller
 {
   "now": "2026-11-14T18:40:00+02:00",
   "lede": "Noa at 19:30, rain after nine.",
+  "briefing": {"edition": "morning", "date": "2026-11-14", "for_date": "2026-11-14", "headline": "A busy day"},
   "items": [Item],
   "setup": [Item],
   "quiet": [QuietEntry],
@@ -27,6 +28,7 @@ Plain DB reads plus cached values; no model call. Calendar events are the caller
 ```
 
 - `lede`: one line that never contradicts the queue under it. Today's briefing headline (with a final period) while it is fresh — made today, less than `LEDE_BRIEFING_HOURS` (3) ago — and `items` isn't empty; otherwise, from data at hand (no model): "<next event today> at HH:MM", else `null` — never a bare count, the queue header already has it. ", rain likely (60%)" is appended when the cached weather says so (on its own: "Rain likely (60%).").
+- `briefing` (`now.briefing_row`): the briefing row the web draws under the header, which opens the full-screen briefing (`docs/web-design.md`, "Moments"). Today's evening edition once it is made (`for_date` tomorrow), else the morning's until `BRIEFING_ROW_UNTIL_HOUR` (14:00), with `headline` null while it is not made yet (the row offers to make it); `null` after that or for a user who gets no briefing (`briefing.available`). The web leaves the `lede` out when it only repeats this headline.
 - `quiet`: pending suggestions that never pop up: every suggestion that came from a notification, call suggestions with `confidence` < `NOW_QUIET_CONFIDENCE` (0.7), and call suggestions beyond the queue's cap. At most 20; `quiet_total` is the full count.
 - `notifications`: same numbers as `GET /api/notifications/overview` `counts` (`total` = active, not snoozed; `noise` = `dismiss` bucket + anything from a quiet app; `needs_you`).
 - `day.calendar`: false when the calendar couldn't be read (events are then missing from the slots).
