@@ -184,6 +184,7 @@ function refreshPanels() {
         const [me, addons] = await Promise.all([fetchJson("/api/me"), fetchJson("/api/addons")]);
         if (me) panelHost.me = me;
         if (addons) panelHost.entries = panelEntries(addons);
+        if (addons) panelHost.addonsOn = (addons.addons || []).filter(a => a && a.state === "on").map(a => a.name);
         setNavPlaces(panelHost.entries, panelHost.me);   // the navigation's places (app-nav.js)
         if (!addons) return;
         await Promise.all(panelHost.entries.map(loadPanel));

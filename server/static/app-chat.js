@@ -1,9 +1,11 @@
 /* The web app — the Chat screen (static/app.js says how the app's scripts fit together).
  *
- * Its elements, the session badge and New chat, the realtime model toggle, image attachment, the model
- * picker, sending, rendering the messages (replies, tool cards, approvals, selections, iteration
- * prompts), the session history, and restoring the open chat on page load. Runs stream through
- * app-stream.js.
+ * Its elements, the header (title "Dana", "Conversation" in the side pane, and its one overflow: new topic
+ * or new chat, the model, the realtime voice, a call), image attachment, the composer (the mic is its one
+ * filled action while it is empty, Send once something is typed), sending, rendering the messages (bubbles,
+ * step lines, the approval card shared with Now: app-cards-core.js, receipts with Undo, selections,
+ * step-limit prompts), the chats list, and restoring the open chat on page load. Runs stream through
+ * app-stream.js. docs/web-design.md, "Chat".
  */
 
 // ══════════════════════════════════════════════════════════════════════
@@ -38,28 +40,42 @@ const callMuteIcon = document.getElementById("call-mute-icon");
 const chatModelBtn = document.getElementById("chat-model-btn");
 const chatModelLabel = document.getElementById("chat-model-label");
 
-// The top bar under "Dana": which chat is open.
+// The line under the title: which chat is open, in words (never a session id).
+let openChatTitle = "";
 function updateSessionBadge() {
     const shared = currentSessionId === THREAD_ID;
     if (chatSessionIdLabel) {
-        chatSessionIdLabel.textContent = shared ? "Shared chat" : "#" + currentSessionId.substring(0, 8);
+        chatSessionIdLabel.textContent = shared ? "Shared with your devices" : (openChatTitle || "A separate chat");
+        chatSessionIdLabel.setAttribute("dir", "auto");
     }
-    if (chatSessionBadge) {
-        chatSessionBadge.title = shared ? "The conversation your phone, watch and tablet share" : "Click to copy session ID";
-        const prefix = chatSessionBadge.firstChild;
-        if (prefix && prefix.nodeType === 3) prefix.textContent = shared ? "" : "Session: ";
-    }
-    btnChatNewTopic?.classList.toggle("hidden", !shared);
+    if (chatSessionBadge) chatSessionBadge.title = shared ? "The conversation your phone, watch and tablet share" : "";
     markActiveSidebarItem();
 }
 updateSessionBadge();
 
-chatSessionBadge?.addEventListener("click", () => {
-    if (currentSessionId === THREAD_ID) return;
-    navigator.clipboard.writeText(currentSessionId).then(() => {
-        chatSessionIdLabel.textContent = "Copied!";
-        setTimeout(updateSessionBadge, 1500);
-    });
+// The header's one overflow: what the conversation can do besides talking.
+const btnChatMore = document.getElementById("btn-chat-more");
+btnChatMore?.addEventListener("click", () => {
+    const shared = currentSessionId === THREAD_ID;
+    const items = [];
+    if (shared) items.push({ label: "New topic", icon: "rotate-ccw", hint: "Dana starts fresh; the messages stay", onSelect: () => btnChatNewTopic?.click() });
+    items.push({ label: "New chat", icon: "square-pen", hint: "A separate chat, not on your devices", onSelect: () => btnChatNewSession?.click() });
+    const models = chatLlmSelect ? [...chatLlmSelect.options] : [];
+    if (models.length > 1) {
+        items.push(null);
+        for (const opt of models) {
+            const on = opt.value === selectedLlm;
+            items.push({ label: opt.textContent, icon: on ? "check" : "", hint: on ? "Answers with this model" : (opt.title || ""),
+                         onSelect: () => { chatLlmSelect.value = opt.value; chatLlmSelect.dispatchEvent(new Event("change")); } });
+        }
+    }
+    items.push(null);
+    const mini = selectedRealtimeModel === "gpt-realtime-mini";
+    items.push({ label: mini ? "Voice calls: the quick model" : "Voice calls: the full model", icon: "audio-lines",
+                 hint: mini ? "Switch to the full model" : "Switch to the quick model", onSelect: () => chatModelBtn?.click() });
+    items.push({ label: isCallActive ? "End the voice call" : "Start a voice call", icon: isCallActive ? "phone-off" : "phone",
+                 onSelect: () => btnChatCall?.click() });
+    window.Dana.menu(btnChatMore, items, { label: "Conversation" });
 });
 
 btnChatNewSession?.addEventListener("click", () => {
@@ -133,12 +149,27 @@ chatImgInput?.addEventListener("change", (e) => {
         };
         reader.readAsDataURL(file);
     }
+    updateComposer();
 });
 chatPreviewRemove?.addEventListener("click", () => {
     pendingImageFile = null;
     chatImgInput.value = "";
     chatAttachedPreview.classList.add("hidden");
+    updateComposer();
 });
+
+// The composer's one filled action: the mic while it is empty, Send (Stop while Dana answers) once something
+// is typed or attached. While listening the mic stays (it shows Stop).
+const chatVoiceBtn = document.getElementById("btn-chat-voice");
+function updateComposer() {
+    if (!chatSendBtn || !chatVoiceBtn) return;
+    const listening = isRecording || isCallActive;
+    const showSend = !listening && (!!assistantStreamAbort || !!(chatTextInput?.value.trim()) || !!pendingImageFile);
+    chatSendBtn.hidden = !showSend;
+    chatVoiceBtn.hidden = showSend;
+    chatInputWrapper?.classList.toggle("has-text", !!(chatTextInput?.value.trim()));
+}
+chatTextInput?.addEventListener("input", updateComposer);
 
 // --- Model picker -------------------------------------------------------
 
@@ -181,6 +212,7 @@ async function sendChatMessage() {
     pendingImageFile = null;
     if (chatAttachedPreview) chatAttachedPreview.classList.add("hidden");
     if (chatImgInput) chatImgInput.value = "";
+    updateComposer();
 
     // Add user message to UI
     chatMessages.push({
@@ -250,12 +282,22 @@ function renderChatMessages() {
     if (!chatMessagesEl) return;
     const newFrom = startDrawing();
     if (chatMessages.length === 0) {
+        // One plain line and three things to start with, from what this Dana can do (app-cards-core.js).
+        const starters = DanaCards.suggestions(panelHost.addonsOn || [], new Date().getHours());
         chatMessagesEl.innerHTML = `
-                <div class="pane-empty-state" style="margin-top:auto;margin-bottom:auto;">
-                    <strong style="color:var(--ink);font-weight:600;font-size:22px;line-height:1.25;">Nothing said yet</strong>
-                    <span style="font-size:13px;max-width:320px;">Ask about your day, your reminders and calls, or the house.</span>
-                </div>
-            `;
+                <div class="chat-empty">
+                    <p class="chat-empty-line">What can I do for you?</p>
+                    <div class="chat-starters">${starters.map((s, i) =>
+                        `<button type="button" class="btn-tonal chat-starter" data-starter="${i}" dir="auto">${escapeHtml(s.label)}</button>`).join("")}</div>
+                </div>`;
+        chatMessagesEl.querySelectorAll("[data-starter]").forEach(btn => btn.addEventListener("click", () => {
+            const s = starters[Number(btn.dataset.starter)];
+            if (!s) return;
+            chatTextInput.value = s.text;
+            updateComposer();
+            if (s.fill) { chatTextInput.focus(); chatTextInput.setSelectionRange(s.text.length, s.text.length); }
+            else sendChatMessage();
+        }));
         return;
     }
 
@@ -304,70 +346,53 @@ function renderChatMessages() {
 
 /** Append one message's element (bubble, tool card, selection or step-limit prompt). */
 function renderChatMessage(msg) {
-    if (msg.role === "tool") {
-        // Render ToolCallCard
-        const card = document.createElement("div");
-        card.className = "tool-call-card";
-        const statusBadge = msg.isPreparing
-            ? `<span class="tool-call-running"><span class="tool-spinner"></span> Preparing</span>`
-            : msg.isRunning
-            ? `<span class="tool-call-running"><span class="tool-spinner"></span> Running</span>`
-            : (msg.ok === false
-                ? `<span class="tool-approval-badge">Failed</span>`
-                : (msg.approved === true ? `<span class="tool-call-time">Approved</span>` : ""));
-        card.innerHTML = `
-                <div class="tool-call-header" data-toggle="${msg.id}">
-                    <span class="tool-icon-badge">⚙</span>
-                    <span class="tool-call-name" title="${escapeHtml(msg.toolName)}">${escapeHtml(msg.toolName)}</span>
-                    ${statusBadge}
-                    ${msg.requiresApproval ? `<span class="tool-approval-badge">Needs Approval</span>` : ""}
-                    ${msg.durationMs !== null && msg.durationMs !== undefined && !msg.isRunning
-                    ? `<span class="tool-call-time">${msg.durationMs}ms</span>` : ""}
-                    <span class="tool-call-time">${new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                    <i data-lucide="chevron-down" class="tool-call-chevron ${msg.isCollapsed ? "" : "open"}" style="width:16px;height:16px;"></i>
+    if (msg.role === "tool" && msg.requiresApproval) {
+        // The approval card, the same as Now's (docs/design.md, "Approval card"): the question, the exact words
+        // on a raised surface, a filled yes and a text no.
+        const view = DanaCards.approvalView({ card: msg.card, toolName: msg.toolName, args: msg.args, reason: msg.reason });
+        const wrap = document.createElement("div");
+        wrap.className = "chat-approval";
+        wrap.innerHTML = DanaCards.approvalHtml(view, { id: "appr-" + String(msg.id).replace(/[^\w-]/g, "") });
+        wrap.querySelector('[data-approve="yes"]')?.addEventListener("click", () => handleToolApproval(msg.id, true));
+        wrap.querySelector('[data-approve="no"]')?.addEventListener("click", () => handleToolApproval(msg.id, false));
+        chatMessagesEl.appendChild(wrap);
+    } else if (msg.role === "tool") {
+        // A step line: present tense while it runs, past when done, "Couldn't …" and why when it failed.
+        // Steps in a row share one group.
+        let group = chatMessagesEl.lastElementChild;
+        if (!group || !group.classList.contains("chat-steps")) {
+            group = document.createElement("div");
+            group.className = "chat-steps";
+            chatMessagesEl.appendChild(group);
+        }
+        const line = DanaCards.stepLine(msg);
+        const icon = { running: "", done: "check", failed: "circle-alert", denied: "x", waiting: "hourglass" }[line.state];
+        const row = document.createElement("div");
+        row.className = `chat-step ${line.state}`;
+        const details = !msg.isCollapsed && (msg.parameters || msg.response);
+        row.innerHTML = `
+                <span class="chat-step-icon" aria-hidden="true">${line.state === "running" ? `<span class="tool-spinner"></span>` : `<i data-lucide="${icon}"></i>`}</span>
+                <div class="chat-step-text">
+                    <span class="chat-step-line">${escapeHtml(line.text)}</span>
+                    ${line.error ? `<span class="chat-step-error" dir="auto">${escapeHtml(line.error)}</span>` : ""}
+                    ${line.state === "failed" ? `<span class="chat-step-acts"><button type="button" class="btn-text chat-step-retry">Retry</button></span>` : ""}
+                    ${details ? `<div class="chat-step-details">
+                        ${msg.parameters ? `<span class="chat-step-label">Asked with</span><pre class="chat-step-code" dir="auto">${escapeHtml(msg.parameters)}</pre>` : ""}
+                        ${msg.response ? `<span class="chat-step-label">Answer</span><pre class="chat-step-code" dir="auto">${escapeHtml(msg.response)}</pre>` : ""}
+                    </div>` : ""}
                 </div>
-                <div class="tool-call-body ${msg.isCollapsed ? "hidden" : ""}">
-                    ${msg.parameters ? `
-                        <div class="tool-json-section">
-                            <span class="tool-section-label">Parameters</span>
-                            <div class="tool-json-box">${escapeHtml(msg.parameters)}</div>
-                        </div>
-                    ` : ""}
-                    ${msg.response ? `
-                        <div class="tool-json-section">
-                            <span class="tool-section-label">Response</span>
-                            <div class="tool-json-box">${escapeHtml(msg.response)}</div>
-                        </div>
-                    ` : ""}
-                    ${msg.isRunning ? `
-                        <div class="tool-approval-box">
-                            <span class="tool-approval-msg">Running…</span>
-                        </div>
-                    ` : ""}
-                    ${msg.requiresApproval ? `
-                        <div class="tool-approval-box">
-                            <span class="tool-approval-title">⚠ Action Required</span>
-                            <span class="tool-approval-msg">The assistant wants to execute the above tool. Do you allow it?</span>
-                            <div class="tool-approval-buttons">
-                                <button class="btn-destructive-outline btn-deny" data-id="${msg.id}" style="flex:1;">Deny</button>
-                                <button class="btn-primary btn-approve" data-id="${msg.id}" style="flex:1;">Approve</button>
-                            </div>
-                        </div>
-                    ` : ""}
-                </div>
-            `;
-
-        // Event listener to collapse/expand
-        card.querySelector(".tool-call-header").addEventListener("click", () => {
+                ${(msg.parameters || msg.response) && line.state !== "running"
+                    ? `<button type="button" class="icon-btn chat-step-more" aria-expanded="${details ? "true" : "false"}" title="${details ? "Hide the details" : "Show the details"}" aria-label="${details ? "Hide the details" : "Show the details"}"><i data-lucide="chevron-down"></i></button>` : ""}`;
+        row.querySelector(".chat-step-more")?.addEventListener("click", () => {
             msg.isCollapsed = !msg.isCollapsed;
             renderChatMessages();
         });
-
-        // Approve / Deny click
-        card.querySelector(".btn-approve")?.addEventListener("click", () => handleToolApproval(msg.id, true));
-        card.querySelector(".btn-deny")?.addEventListener("click", () => handleToolApproval(msg.id, false));
-
-        chatMessagesEl.appendChild(card);
+        row.querySelector(".chat-step-retry")?.addEventListener("click", () => {
+            if (assistantStreamAbort) return;
+            chatTextInput.value = "Try again.";
+            sendChatMessage();
+        });
+        group.appendChild(row);
     } else if (msg.role === "selection") {
         // Render SelectionCard
         const card = document.createElement("div");
@@ -375,16 +400,16 @@ function renderChatMessage(msg) {
         let selectedIdxs = [];
 
         card.innerHTML = `
-                <div class="selection-prompt">${escapeHtml(msg.prompt)}</div>
+                <div class="selection-prompt" dir="auto">${escapeHtml(msg.prompt)}</div>
                 <div class="selection-options">
                     ${msg.options.map((opt, idx) => `
                         <div class="selection-option-row" data-idx="${idx}">
                             <input type="${msg.multiple ? "checkbox" : "radio"}" name="sel_${msg.id}" ${msg.multiple ? "" : "name='opt'"} style="accent-color:var(--accent);">
-                            <span style="font-size:13.5px;">${escapeHtml(opt.label || opt)}</span>
+                            <span dir="auto">${escapeHtml(opt.label || opt)}</span>
                         </div>
                     `).join("")}
                 </div>
-                <button class="btn-primary btn-submit-selection" style="margin-top:4px;">Submit Selection</button>
+                <button class="btn-primary btn-submit-selection">Choose</button>
             `;
 
         const optRows = card.querySelectorAll(".selection-option-row");
@@ -422,11 +447,11 @@ function renderChatMessage(msg) {
         const card = document.createElement("div");
         card.className = "selection-card iteration-card";
         card.innerHTML = `
-                <div class="selection-prompt">⚠ This task is taking a lot of steps</div>
-                <div class="iteration-summary">${escapeHtml(msg.summary || "The assistant reached its step limit before finishing.")}</div>
-                <div class="tool-approval-buttons">
-                    <button class="btn-destructive-outline btn-iter-stop" data-id="${msg.id}" style="flex:1;">Stop here</button>
-                    <button class="btn-primary btn-iter-extend" data-id="${msg.id}" style="flex:1;">Give it more steps</button>
+                <div class="selection-prompt">This is taking a lot of steps</div>
+                <div class="iteration-summary" dir="auto">${escapeHtml(msg.summary || "Dana reached her step limit before finishing.")}</div>
+                <div class="chat-card-acts">
+                    <button class="btn-primary btn-iter-extend" data-id="${msg.id}">Give it more steps</button>
+                    <button class="btn-text btn-iter-stop" data-id="${msg.id}">Stop here</button>
                 </div>
             `;
         card.querySelector(".btn-iter-extend")?.addEventListener("click", () => {
@@ -464,7 +489,32 @@ function renderChatMessage(msg) {
             row.appendChild(wrap);
         }
         chatMessagesEl.appendChild(row);
+        if (msg.role !== "user" && Array.isArray(msg.undos) && msg.undos.length) {
+            for (const u of msg.undos) chatMessagesEl.appendChild(receiptRow(msg, u));
+        }
     }
+}
+
+/** A receipt under a reply: what changed, in words, and its Undo (POST /api/undo/{id}). */
+function receiptRow(msg, u) {
+    const row = document.createElement("div");
+    row.className = "chat-receipt" + (u.state ? " " + u.state : "");
+    const said = u.state === "undone" ? "Undone" : u.state === "late" ? "Too late to undo that" : "";
+    row.innerHTML = `<span class="chat-receipt-icon" aria-hidden="true"><i data-lucide="${u.state === "undone" ? "undo-2" : "check"}"></i></span>`
+        + `<span class="chat-receipt-text" dir="auto">${escapeHtml(DanaCards.receiptLabel(u))}${said ? ` · ${said}` : ""}</span>`
+        + (u.state ? "" : `<button type="button" class="btn-text chat-receipt-undo">Undo</button>`);
+    row.querySelector(".chat-receipt-undo")?.addEventListener("click", async (ev) => {
+        ev.currentTarget.disabled = true;
+        let ok = false;
+        try {
+            const r = await fetch(`/api/undo/${encodeURIComponent(u.id)}`, { method: "POST", credentials: "same-origin" });
+            ok = r.ok;
+        } catch (_) { /* offline: too late reads the same */ }
+        u.state = ok ? "undone" : "late";
+        showAppToast(ok ? "Undone" : "Too late to undo that");
+        renderChatMessages();
+    });
+    return row;
 }
 
 /** Under a spoken message Dana ignored as not meant for her: why, and its one action, "Run it anyway". */
@@ -524,9 +574,7 @@ function renderMarkdown(text) {
 function fillBubble(bubble, msg) {
     const role = msg.role === "user" ? "user" : "assistant";
     bubble.className = `chat-bubble ${role}${msg.streaming ? " streaming" : ""}${msg.isError ? " error" : ""}${msg.isNote ? " note" : ""}${msg.ignored ? " ignored" : ""}`;
-    const text = msg.content || msg.reasoning || "";
-    if (isRtlText(text)) bubble.setAttribute("dir", "rtl");
-    else bubble.removeAttribute("dir");
+    bubble.setAttribute("dir", "auto");
 
     if (msg.isThinking) {
         bubble.innerHTML = `
@@ -557,7 +605,7 @@ function fillBubble(bubble, msg) {
     if (role === "user" && !msg.streaming && String(msg.imageUrl || "").startsWith("/api/images/")) {
         html += `
                 <div class="chat-bubble-actions">
-                    <button class="chat-bubble-act-btn btn-keep" title="Keep the photo in a project"><i data-lucide="folder-plus" style="width:12px;height:12px;"></i> Keep</button>
+                    <button class="chat-bubble-act-btn btn-keep" title="Keep the photo in a project"><i data-lucide="folder-plus"></i> Keep</button>
                 </div>`;
     }
     if (msg.streaming) {
@@ -565,8 +613,8 @@ function fillBubble(bubble, msg) {
     } else if (role === "assistant" && msg.content && !msg.isNote) {
         html += `
                 <div class="chat-bubble-actions">
-                    <button class="chat-bubble-act-btn btn-copy" title="Copy text"><i data-lucide="copy" style="width:12px;height:12px;"></i> Copy</button>
-                    <button class="chat-bubble-act-btn btn-tts" title="Read aloud"><i data-lucide="volume-2" style="width:12px;height:12px;"></i> Speak</button>
+                    <button class="chat-bubble-act-btn btn-copy" title="Copy the text"><i data-lucide="copy"></i> Copy</button>
+                    <button class="chat-bubble-act-btn btn-tts" title="Read aloud"><i data-lucide="volume-2"></i> Read aloud</button>
                 </div>
             `;
     }
@@ -749,15 +797,15 @@ async function refreshChatSidebar() {
         }
         chatSidebarList.innerHTML = list.map(s => {
             const sid = s.session_id || s.id;
-            const title = s.title && s.title !== "New Chat" ? s.title : (s.snippet || "Chat " + String(sid).slice(0, 8));
+            const title = s.title && s.title !== "New Chat" ? s.title : (s.snippet || "A chat");
             return `
-                <div class="chat-sidebar-item" data-session-id="${escapeHtml(sid)}" tabindex="0">
+                <div class="chat-sidebar-item" data-session-id="${escapeHtml(sid)}" data-title="${escapeHtml(title)}" tabindex="0" role="button">
                     <div class="chat-sidebar-text">
-                        <strong${isRtlText(title) ? ' dir="rtl"' : ""}>${escapeHtml(title)}</strong>
+                        <strong dir="auto">${escapeHtml(title)}</strong>
                         <span>${escapeHtml(relativeTime(s.updated_at || s.timestamp))}</span>
                     </div>
-                    <button class="icon-btn chat-sidebar-del" title="Delete chat" aria-label="Delete chat">
-                        <i data-lucide="trash-2" style="width:13px;height:13px;"></i>
+                    <button class="icon-btn chat-sidebar-del" title="Delete this chat" aria-label="Delete this chat">
+                        <i data-lucide="trash-2"></i>
                     </button>
                 </div>`;
         }).join("");
@@ -801,6 +849,8 @@ function mapServerMessages(msgs) {
                 parameters: tc.parameters || "",
                 response: tc.response || "",
                 requiresApproval: tc.requiresApproval || false,
+                ok: tc.ok === false ? false : (tc.ok === true ? true : null),
+                error: tc.error || null,
                 isCollapsed: tc.isCollapsed !== undefined ? tc.isCollapsed : true,
                 timestamp: item.timestamp || new Date().toISOString()
             };
@@ -826,6 +876,7 @@ async function loadSession(sid) {
     currentSessionId = sid;
     localStorage.setItem("dana_session_id", sid);
     threadInfo = null;
+    openChatTitle = "";
     updateSessionBadge();
     chatMessages = [];
     renderChatMessages();
@@ -835,9 +886,18 @@ async function loadSession(sid) {
         if (res.ok && currentSessionId === sid) {
             const sessionData = await res.json();
             applyThreadInfo(sessionData, { page: true });
+            if (sessionData.title && sessionData.title !== "New Chat") { openChatTitle = sessionData.title; updateSessionBadge(); }
             const msgs = sessionData.messages || sessionData.history;
             if (msgs && Array.isArray(msgs)) {
                 chatMessages = mapServerMessages(msgs);
+                // A waiting approval gets its card's words; the run's changes their receipts.
+                const pending = sessionData.pending_approval;
+                if (pending && pending.card) {
+                    const tc = [...chatMessages].reverse().find(m => m.role === "tool" && m.requiresApproval);
+                    if (tc) Object.assign(tc, { card: pending.card, reason: pending.approval_reason || null,
+                                                args: pending.tool_args && typeof pending.tool_args === "object" ? pending.tool_args : null });
+                }
+                if (Array.isArray(sessionData.undos)) attachUndos(sessionData.undos);
                 drawQuietOnce = true;   // the session's history comes in at once, not message by message
                 renderChatMessages();
                 if (chatMessagesEl) chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
@@ -891,3 +951,7 @@ function scheduleMemoryLineRefresh() {
 // Restore the open chat on page load; reattaches if a reply is still running.
 if (currentSessionId) loadSession(currentSessionId);
 refreshChatSidebar();
+updateComposer();
+
+// The starters depend on what this Dana has: draw the empty conversation again once the add-ons are known.
+window.addEventListener("load", () => panelHost.ready?.then(() => { if (!chatMessages.length) renderChatMessages(); }));
