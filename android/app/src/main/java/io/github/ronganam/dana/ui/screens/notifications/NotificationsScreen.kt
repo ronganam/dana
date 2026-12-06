@@ -465,31 +465,19 @@ private fun SnoozeItems(onPick: (Long) -> Unit) {
 }
 
 /**
- * The views as one row of filter chips (the web's chips), a count where it
+ * The views as one connected button group (the web's segmented control), a count where it
  * helps ("To clear 3"); it scrolls sideways when the pane is narrow.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ViewTabs(state: InboxState, onPick: (InboxModel.View) -> Unit) {
-    val c = circuitColors
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = GUTTER).padding(top = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        InboxModel.View.entries.forEach { v ->
-            val n = v.count?.invoke(state.counts) ?: 0
-            FilterChip(
-                selected = v == state.view,
-                onClick = { onPick(v) },
-                label = { Text(if (n > 0) "${v.label}  $n" else v.label, maxLines = 1) },
-                shape = RoundedCornerShape(10.dp),
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = c.accentTonal, selectedLabelColor = c.onAccentTonal, labelColor = c.ink
-                ),
-                modifier = Modifier.heightIn(min = 40.dp)
-            )
-        }
-    }
+    val views = InboxModel.View.entries
+    io.github.ronganam.dana.ui.components.circuit.SegmentedTabs(
+        segments = views.map { v -> io.github.ronganam.dana.ui.components.circuit.Segment(v.label, v.count?.invoke(state.counts) ?: 0) },
+        selected = views.indexOf(state.view),
+        onPick = { onPick(views[it]) },
+        modifier = Modifier.fillMaxWidth().padding(horizontal = GUTTER).padding(top = 12.dp)
+    )
 }
 
 @Composable

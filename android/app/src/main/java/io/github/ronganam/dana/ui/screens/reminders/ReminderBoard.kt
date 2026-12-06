@@ -48,7 +48,8 @@ private enum class BoardColumn(val title: String, val groups: List<MomentGroup>,
     LATER("Later", listOf(MomentGroup.LATER), "")
 }
 
-private val MIN_COLUMN: Dp = 196.dp
+// A column keeps a title readable (~30 characters); narrower panes scroll the board sideways.
+private val MIN_COLUMN: Dp = 280.dp
 
 /**
  * Unfolded Reminders, the board: the List's groups as four columns —
@@ -105,7 +106,7 @@ fun ReminderBoard(viewModel: MainViewModel, onMoments: (String) -> Unit, onSugge
                     val hovered = target != null && drop?.hovered == target
                     val outline = if (hovered) circuitColors.accent else circuitColors.accent.copy(alpha = 0.6f)
                     Column(
-                        (if (fits) Modifier.weight(1f) else Modifier.width(MIN_COLUMN + 16.dp))
+                        (if (fits) Modifier.weight(1f) else Modifier.width(MIN_COLUMN))
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(24.dp))
                             .background(if (hovered) circuitColors.accentTonal.copy(alpha = 0.5f) else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.45f))
