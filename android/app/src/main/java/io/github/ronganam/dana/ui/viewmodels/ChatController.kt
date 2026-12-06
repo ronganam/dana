@@ -128,6 +128,8 @@ class ChatController(
     val pendingExtension: StateFlow<PendingExtension?> = prompts.extension
 
     val isRecording: StateFlow<Boolean> = voice.isRecording
+    /** The words heard so far while listening (on-device recognition): the ask fields show them in place of "Listening…". */
+    val heard: StateFlow<String> = voice.heard
 
     val pendingImageUri: StateFlow<Uri?> = composer.image
     /** Text to put in the input box (from a share, or a refused message given back); the screen consumes it. */

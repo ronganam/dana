@@ -115,7 +115,9 @@ fun NowListPane(
     headerAsk: (@Composable () -> Unit)? = null,
     /** The stage is beside the list: the open item's row is marked. */
     markOpen: Boolean = false,
-    listening: Boolean = false
+    listening: Boolean = false,
+    /** The words heard so far while listening: they show in the ask field. */
+    heard: String = ""
 ) {
     val pull = rememberPullToRefreshState()
     var pullRefreshing by remember { mutableStateOf(false) }
@@ -143,7 +145,7 @@ fun NowListPane(
                 val capped = Modifier.fillMaxWidth().widthIn(max = if (two) COLUMN_MAX * 2 + 24.dp + gutter * 2 else COLUMN_MAX + gutter * 2).padding(horizontal = gutter)
                 Column(capped) {
                     Header(state, headerAsk)
-                    AskField(actions.ask, actions.talk, listening, Modifier.padding(top = 16.dp))
+                    AskField(actions.ask, actions.talk, listening, Modifier.padding(top = 16.dp), heard = heard)
                 }
                 if (two) Row(capped.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                     Column(Modifier.weight(1f)) {
@@ -300,7 +302,7 @@ private fun Header(state: NowListState, trailing: (@Composable () -> Unit)?) {
  * stops it while listening).
  */
 @Composable
-private fun AskField(onAsk: () -> Unit, onTalk: () -> Unit, listening: Boolean, modifier: Modifier = Modifier) {
+private fun AskField(onAsk: () -> Unit, onTalk: () -> Unit, listening: Boolean, modifier: Modifier = Modifier, heard: String = "") {
     val c = circuitColors
     Row(
         modifier
@@ -312,12 +314,18 @@ private fun AskField(onAsk: () -> Unit, onTalk: () -> Unit, listening: Boolean, 
             .padding(start = 20.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        // While listening the words heard so far take the field (their own direction), else "Listening…".
+        val words = heard.takeIf { listening && it.isNotBlank() }
         Text(
-            if (listening) "Listening…" else "Ask Dana anything",
-            style = MaterialTheme.typography.bodyLarge,
-            color = if (listening) c.accent else c.mute,
+            words ?: if (listening) "Listening…" else "Ask Dana anything",
+            style = MaterialTheme.typography.bodyLarge.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
+            color = when {
+                words != null -> c.ink
+                listening -> c.accent
+                else -> c.mute
+            },
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            overflow = TextOverflow.StartEllipsis.takeIf { words != null } ?: TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
         IconButton(onClick = onTalk, modifier = Modifier.size(48.dp)) {

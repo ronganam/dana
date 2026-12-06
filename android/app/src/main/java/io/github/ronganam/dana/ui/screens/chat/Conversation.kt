@@ -500,7 +500,8 @@ fun AskField(
                                 color = if (heard.isBlank()) c.accent else c.ink,
                                 style = MaterialTheme.typography.bodyLarge.content(),
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                // The newest words stay in view as the sentence grows.
+                                overflow = if (heard.isBlank()) TextOverflow.Ellipsis else TextOverflow.StartEllipsis
                             )
                         } else Text(placeholder, color = c.mute, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }

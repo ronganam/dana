@@ -85,6 +85,9 @@ internal class ChatVoice(
     private var deviceSpeech: DeviceSpeech? = null
     /** The user bubble that shows words as they are recognised. */
     private var liveBubbleId: String? = null
+    private val _heard = MutableStateFlow("")
+    /** The words recognised so far in the utterance being spoken (the phone's recognizer only; "" otherwise): the ask fields show them while listening. */
+    val heard: StateFlow<String> = _heard.asStateFlow()
     private var deviceStopJob: Job? = null
 
     /** The screen taken for the utterance on the voice socket, until its transcription arrives. */
@@ -161,6 +164,7 @@ internal class ChatVoice(
         status.value = texts.get(R.string.voice_listening)
         hasSpoken = false
         liveBubbleId = null
+        _heard.value = ""
 
         lateinit var speech: DeviceSpeech
         speech = DeviceSpeech(appContext, object : DeviceSpeech.Listener {
@@ -168,6 +172,7 @@ internal class ChatVoice(
                 if (deviceSpeech !== speech) return
                 hasSpoken = true
                 liveBubbleId = transcript.showLive(liveBubbleId, text, host.device())
+                _heard.value = text
             }
 
             override fun onFinal(text: String) {
@@ -222,6 +227,7 @@ internal class ChatVoice(
     }
 
     private fun finishDeviceRecognition(text: String) {
+        _heard.value = ""
         deviceSpeech = null
         deviceStopJob?.cancel()
         _isRecording.value = false
@@ -239,6 +245,7 @@ internal class ChatVoice(
     }
 
     private fun removeLiveTranscript(id: String? = liveBubbleId) {
+        _heard.value = ""
         liveBubbleId = null
         if (id != null && transcript.contains(id)) transcript.remove(id)
     }
