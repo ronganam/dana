@@ -1,65 +1,78 @@
-/* The Calls page (calls.js): the call rows, the player and the summary. */
+/* The Calls page (calls.js; docs/calls.md, "The page"): day sections of joined rows, and the detail with its
+   page header, the player, Summary, Suggestions and Transcript. Built on the shell's .dn-section / .dn-group /
+   .dn-item and the kit's .ibx panes (server/docs/web-design.md); tokens only. */
 
-.ai-summary-box {
-  background: rgb(var(--ink-rgb) / 0.05);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-card);
-  padding: 12px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 12px 0;
+#panel-calls .ibx-list-pane { min-width: 340px; max-width: 520px; width: 40%; }
+.calls-days { display: flex; flex-direction: column; gap: 24px; padding: 4px var(--margin) 0; }
+.calls-pad { padding-inline: var(--margin); }
+.calls-avatar { font-size: 14px; font-weight: 600; letter-spacing: 0; }
+.calls-avatar.lg { width: 56px; height: 56px; font-size: 20px; }
+.calls-row .dn-item-trail { gap: 12px; }
+.calls-pending { display: inline-flex; align-items: center; gap: 6px; color: var(--warm); font-weight: 500; }
+.calls-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warm); }
+.calls-error { color: var(--error) !important; }
+
+/* Detail */
+#panel-calls .ibx-detail-pane { background: transparent; }
+.calls-detail { max-width: 760px; margin: 0 auto; padding: 0 var(--margin) 96px; display: flex; flex-direction: column; gap: 24px; }
+.calls-head { display: flex; align-items: center; gap: 4px; min-height: 64px; margin-inline-start: -8px; position: sticky; top: 0; z-index: 2; background: var(--canvas); }
+.calls-back { display: none; }
+.calls-head-title { flex: 1; min-width: 0; margin: 0; padding-inline-start: 8px; font-size: var(--fs-page); font-weight: 500; line-height: 1.25; color: var(--ink);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.calls-who { display: flex; align-items: center; gap: 16px; margin-top: -8px; }
+.calls-who-text { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.calls-who-title { font-size: var(--fs-section); font-weight: 600; line-height: 1.3; color: var(--ink); overflow-wrap: anywhere; }
+.calls-skel { height: 320px; border-radius: var(--radius-group); margin-top: 72px; }
+
+/* The player: one 48 px play button (the region's tonal action), the seek line, the time. */
+.calls-player { display: flex; align-items: center; gap: 16px; padding: 12px 20px 12px 12px; border-radius: var(--radius-full); background: var(--surface); }
+.calls-play { width: 48px; height: 48px; flex-shrink: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  background: var(--accent-container); color: var(--on-accent-container); transition: var(--t-state); }
+.calls-play:hover { background: color-mix(in srgb, var(--accent-container) 86%, var(--ink)); }
+.calls-play:active { transform: scale(.97); }
+.calls-play svg { width: 22px; height: 22px; }
+.calls-seek { flex: 1; min-width: 0; accent-color: var(--accent); cursor: pointer; height: 24px; }
+.calls-time { font-size: var(--fs-label, 13px); color: var(--ink-soft); white-space: nowrap; }
+.calls-noaudio { padding-inline: 4px; }
+
+.calls-alert { display: flex; gap: 12px; align-items: flex-start; padding: 16px 20px; border-radius: var(--radius-group); background: var(--error-tint); color: var(--ink); line-height: 1.45; }
+.calls-alert svg { width: 20px; height: 20px; color: var(--error); flex-shrink: 0; margin-top: 1px; }
+
+/* Summary and transcript sit in one tonal container each (a section's group, with prose instead of rows). */
+.calls-panel { background: var(--surface); border-radius: var(--radius-group); padding: 18px 20px; }
+.calls-summary { font-size: var(--fs-body, 15px); line-height: 1.6; color: var(--ink); }
+.calls-summary > :first-child { margin-top: 0; }
+.calls-summary > :last-child { margin-bottom: 0; }
+.calls-facts { margin: 12px 0 0; padding: 12px 0 0 20px; border-top: 1px solid var(--hairline); display: flex; flex-direction: column; gap: 6px;
+  color: var(--ink-soft); font-size: var(--fs-support); line-height: 1.5; }
+.calls-facts li:dir(rtl) { text-align: right; }
+
+.calls-sugg.is-dismissed .dn-item-title, .calls-sugg.is-accepted .dn-item-title { color: var(--ink-soft); }
+.calls-done { display: inline-flex; align-items: center; gap: 6px; color: var(--done); font-weight: 500; }
+.calls-done svg { width: 18px; height: 18px; }
+
+.calls-turns { list-style: none; margin: 0; display: flex; flex-direction: column; gap: 14px; }
+.calls-turn { display: flex; flex-direction: column; gap: 2px; }
+.calls-turn + .calls-turn { padding-top: 14px; border-top: 1px solid var(--hairline); }
+.calls-speaker { font-size: var(--fs-support); font-weight: 600; color: var(--ink-soft); }
+.calls-turn p { margin: 0; font-size: var(--fs-body, 15px); line-height: 1.6; color: var(--ink); overflow-wrap: anywhere; }
+.calls-turn p:dir(rtl), .calls-speaker:dir(rtl) { text-align: right; }
+
+.calls-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+@media (max-width: 900px) {
+  #panel-calls .ibx-list-pane { min-width: 0; max-width: none; width: 100%; }
+  #panel-calls .ibx-detail-pane { background: var(--canvas); }
+  .calls-back { display: inline-flex; }
+  .calls-head { margin-inline-start: calc(-1 * var(--margin) + 8px); }
+  /* A call open on a phone is its own page: its page header replaces the place's. */
+  #panel-calls:has(.ibx.detail-open) > .top-bar { display: none; }
 }
-.ai-summary-box .title {
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0;
-  color: var(--ink);
-}
-.call-compact-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
-  border-radius: var(--radius-card);
-  background: rgb(var(--ink-rgb) / 0.03);
-  cursor: pointer;
-  transition: background 0.15s;
-}
-.call-compact-row:hover {
-  background: rgb(var(--ink-rgb) / 0.07);
-}
-.call-compact-row.active {
-  background: rgb(var(--ink-rgb) / 0.12);
-}
-.call-avatar {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-full);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 700;
-  font-size: 16px;
-  flex-shrink: 0;
-}
-.call-avatar.large {
-  width: 56px;
-  height: 56px;
-  font-size: 22px;
-}
-.audio-player-bar {
-  background: var(--well);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-lg);
-  padding: 8px 12px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 12px 0;
-}
-.audio-slider {
-  flex: 1;
-  accent-color: var(--accent);
-  cursor: pointer;
+@media (max-width: 599px) {
+  .calls-two { grid-template-columns: 1fr; }
+  .calls-player { padding-inline-end: 16px; gap: 12px; }
+  /* A suggestion's action goes under its text, the "⋯" stays at the end. */
+  .calls-sugg { flex-wrap: wrap; row-gap: 8px; }
+  .calls-sugg .dn-item-text { flex: 1 1 calc(100% - 56px); }
+  .calls-sugg .dn-item-trail { flex: 1 0 100%; padding-inline-start: 56px; justify-content: space-between; }
 }
