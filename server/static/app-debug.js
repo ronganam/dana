@@ -95,13 +95,13 @@ function renderDebugSessionsList() {
         return `
                 <div class="memory-row-item ${isActive ? "active" : ""}" data-sid="${escapeHtml(s.session_id)}">
                     <div style="flex:1;overflow:hidden;min-width:0;">
-                        <strong style="font-size:12px;font-family:var(--font-mono);color:var(--ink);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                        <strong style="font-size:12px;font-family:var(--font-code);color:var(--ink);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
                             ${escapeHtml(s.session_id)}
                         </strong>
                         <div style="display:flex;gap:8px;font-size:10.5px;color:var(--mute);margin-top:2px;align-items:center;">
                             <span>${s.history_length ?? 0} msgs</span>
                             ${s.has_pending_approval ? `<span style="color:var(--connecting-amber);">⏸ pending</span>` : ""}
-                            <span style="font-family:var(--font-mono);margin-left:auto;">${escapeHtml(formatTime(s.updated_at))}</span>
+                            <span style="font-variant-numeric:tabular-nums;margin-inline-start:auto;">${escapeHtml(formatTime(s.updated_at))}</span>
                         </div>
                     </div>
                 </div>
@@ -165,7 +165,7 @@ function historyEntryHtml(entry, idx) {
             body += `
                     <div class="dbg-toolcall" data-tc="${idx}_${ti}">
                         <div class="dbg-toolcall-head">
-                            <span style="font-family:var(--font-mono);">${escapeHtml(fn.name || "tool_call")}</span>
+                            <span style="font-family:var(--font-code);">${escapeHtml(fn.name || "tool_call")}</span>
                             <i data-lucide="chevron-down" class="dbg-chevron"></i>
                         </div>
                         <pre class="dbg-toolcall-args hidden">${escapeHtml(JSON.stringify(fn.arguments == null ? tc.arguments : fn.arguments, null, 2))}</pre>

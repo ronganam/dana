@@ -58,7 +58,7 @@
 .filter-nav-item .count-badge {
   font-size: 11px;
   color: var(--mute);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans); font-variant-numeric: tabular-nums;
 }
 .filter-nav-item.active .count-badge {
   color: var(--accent-text);
@@ -73,10 +73,9 @@
   align-items: center;
   justify-content: space-between;
   padding: 6px 6px 8px;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  letter-spacing: .15em;
-  text-transform: uppercase;
+  font-family: var(--font-sans); font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  letter-spacing: 0;
   color: var(--mute);
   cursor: pointer;
   user-select: none;

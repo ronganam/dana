@@ -14,8 +14,11 @@
     try { const t = JSON.parse(raw || "{}"); return t && typeof t === "object" ? t : {}; } catch (_) { return {}; }
   }
 
-  /** The id of a task's group ("general" when it has none). */
-  const groupOf = (task) => (task && (task.groupId || task.group_id)) || "general";
+  /** The id of the user's own General list: the group /api/task-groups marks `is_default` ("general" when
+   *  none is marked, as before that field). Every user's General has its own id. */
+  const defaultGroupId = (groups) => ((groups || []).find((g) => g && g.is_default) || {}).id || "general";
+  /** The id of a task's group (`fallback`, the user's General, when it has none). */
+  const groupOf = (task, fallback = "general") => (task && (task.groupId || task.group_id)) || fallback;
   const isDone = (task) => task.status === "completed";
   const matches = (task, q) => !q || (task.title || "").toLowerCase().includes(q) || (task.description || "").toLowerCase().includes(q);
 
@@ -27,19 +30,19 @@
     return out;
   }
 
-  /** Open tasks per group id ({general: n, <id>: n}). */
-  function groupCounts(tasks) {
+  /** Open tasks per group id ({<general id>: n, <id>: n}). */
+  function groupCounts(tasks, fallback = "general") {
     const out = {};
-    for (const t of tasks || []) if (!isDone(t)) out[groupOf(t)] = (out[groupOf(t)] || 0) + 1;
+    for (const t of tasks || []) if (!isDone(t)) out[groupOf(t, fallback)] = (out[groupOf(t, fallback)] || 0) + 1;
     return out;
   }
 
   /** The tasks the filters let through: {open, done}. `group`: a group id or null (all); `trigger`: a
    *  trigger kind or null; `q`: search text in the title or description. Done tasks follow the group and
    *  the search, not the trigger. */
-  function filterTasks(tasks, { group = null, trigger = null, q = "" } = {}) {
+  function filterTasks(tasks, { group = null, trigger = null, q = "", fallback = "general" } = {}) {
     const query = String(q || "").toLowerCase().trim();
-    const inGroup = (t) => group === null || groupOf(t) === group;
+    const inGroup = (t) => group === null || groupOf(t, fallback) === group;
     const list = tasks || [];
     return {
       open: list.filter((t) => !isDone(t) && inGroup(t) && (!trigger || Boolean(triggersOf(t)[trigger])) && matches(t, query)),
@@ -79,8 +82,11 @@
       order = DUE;
       keyOf = (t) => dueBucket(t, now);
     } else {
-      order = [["general", "📁 General"], ...(groups || []).filter((g) => g.id !== "general").map((g) => [g.id, `${g.emoji || "📁"} ${g.name}`])];
-      keyOf = groupOf;
+      const def = defaultGroupId(groups);
+      const general = (groups || []).find((g) => g.id === def);
+      order = [[def, general ? `${general.emoji || "📁"} ${general.name}` : "📁 General"],
+               ...(groups || []).filter((g) => g.id !== def).map((g) => [g.id, `${g.emoji || "📁"} ${g.name}`])];
+      keyOf = (t) => groupOf(t, def);
     }
     const byKey = new Map(order.map(([key, title]) => [key, { key, title, tasks: [] }]));
     for (const t of open || []) {
@@ -123,6 +129,6 @@
     return out;
   }
 
-  globalThis.DanaTasksCore = { triggersOf, groupOf, triggerCounts, groupCounts, filterTasks, dueBucket, sections,
+  globalThis.DanaTasksCore = { triggersOf, defaultGroupId, groupOf, triggerCounts, groupCounts, filterTasks, dueBucket, sections,
                                localDatetime, zoneNames, zoneOptions, triggersFrom };
 })();

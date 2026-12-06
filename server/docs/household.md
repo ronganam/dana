@@ -10,8 +10,8 @@ banner on Now). Tests: `bin/test test_household test_demo test_web_household`.
 
 ## The household
 
-The Household screen (`household`, a core screen: `/#household`, a Settings tile and a place in the
-navigation's core group for a user with `manage_users`) lists every member with their level, how many devices
+The Household screen (`household`, a core screen: `/#household`, opened from
+Settings → Household, for a user with `manage_users`) lists every member with their level, how many devices
 they have and when one of their devices or tokens was last used. An admin can:
 
 - **Add someone**: name, how Dana refers to them (they / she / he), languages (empty: the server's), level

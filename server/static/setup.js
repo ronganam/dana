@@ -73,7 +73,7 @@
     const bar = document.createElement("div");
     bar.className = "setup-actions";
     bar.innerHTML = `${main ? `<button class="btn-primary" type="button" data-main>${esc(main)}</button>` : ""}
-      <button class="btn-secondary" type="button" data-skip>Skip</button>`;
+      <button class="btn-text" type="button" data-skip>Skip</button>`;
     el.appendChild(bar);
     bar.querySelector("[data-skip]").addEventListener("click", async () => { await mark(s, id, "skipped"); done(); });
     return bar.querySelector("[data-main]");

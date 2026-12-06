@@ -21,8 +21,7 @@
 /* Groups and rows */
 #itg-list { display: flex; flex-direction: column; gap: 22px; }
 .itg-group { display: flex; flex-direction: column; gap: 8px; }
-.itg-group-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; font-size: 12px; font-weight: 600; color: var(--body-strong);
-  text-transform: uppercase; letter-spacing: .5px; font-family: var(--font-mono); }
+.itg-group-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; font-size: 12px; font-weight: 600; color: var(--body-strong); letter-spacing: 0; font-family: var(--font-sans); font-variant-numeric: tabular-nums; }
 .itg-group-head em { font-style: normal; font-weight: 400; text-transform: none; letter-spacing: 0; font-family: var(--font-inter); color: var(--mute); }
 .itg-card { border: 1px solid var(--hairline); border-radius: var(--radius-card); background: var(--canvas); }
 .itg-rows { display: flex; flex-direction: column; overflow: hidden; }
@@ -39,7 +38,7 @@
 .itg-row-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .itg-row-name { font-size: 14px; font-weight: 500; }
 .itg-row-desc { font-size: 12.5px; color: var(--mute); line-height: 1.35; }
-.itg-row-meta { display: flex; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--body); font-family: var(--font-mono); overflow-wrap: anywhere; }
+.itg-row-meta { display: flex; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--body); font-family: var(--font-sans); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .itg-row-reason { font-size: 12px; color: var(--itg-bad-text); line-height: 1.35; }
 .itg-chev { width: 16px; height: 16px; color: var(--mute); flex-shrink: 0; }
 [dir="rtl"] .itg-chev, [dir="rtl"] .itg-suggest-go svg { transform: scaleX(-1); }
@@ -56,7 +55,7 @@
 .itg-state.error .itg-dot, .itg-state.failed .itg-dot, .itg-state.reconnect .itg-dot { background: var(--itg-bad); }
 .itg-state.server-off .itg-dot, .itg-state.locked .itg-dot { background: transparent; border: 1px solid var(--mute); }
 .itg-badge { display: inline-block; margin-inline-start: 8px; padding: 1px 6px; border-radius: var(--radius-sm); border: 1px solid var(--hairline-strong);
-  font-family: var(--font-mono); font-size: 10.5px; font-weight: 500; letter-spacing: .4px; text-transform: uppercase; color: var(--body-strong); vertical-align: 1px; }
+  font-family: var(--font-sans); font-variant-numeric: tabular-nums; font-size: 13px; font-weight: 500; letter-spacing: 0; color: var(--body-strong); vertical-align: 1px; }
 .itg-badge.installed { border-color: rgb(var(--amber-rgb) / .45); color: var(--itg-warn-text); }
 
 /* The welcome (on the page and over the app on first run) */
@@ -80,17 +79,16 @@
 .itg-hero h3 { margin: 0; font-size: 19px; color: var(--ink); }
 .itg-hero p { margin: 0; font-size: 13.5px; color: var(--body); line-height: 1.45; }
 .itg-section { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid var(--hairline); border-radius: var(--radius-card); background: var(--canvas); }
-.itg-section h4 { margin: 0; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--body-strong);
-  text-transform: uppercase; letter-spacing: .5px; font-family: var(--font-mono); }
+.itg-section h4 { margin: 0; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--body-strong); letter-spacing: 0; font-family: var(--font-sans); font-variant-numeric: tabular-nums; }
 .itg-section h4 svg { width: 14px; height: 14px; }
 .itg-adds { margin: 0; padding-inline-start: 18px; display: flex; flex-direction: column; gap: 5px; font-size: 13.5px; color: var(--body); line-height: 1.45; }
 .itg-adds strong { color: var(--ink); font-weight: 500; }
 .itg-needs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .itg-needs li { display: flex; gap: 10px; align-items: baseline; min-width: 0; }
-.itg-need-kind { flex: 0 0 104px; font-size: 11px; font-family: var(--font-mono); text-transform: uppercase; letter-spacing: .5px; color: var(--mute); }
+.itg-need-kind { flex: 0 0 104px; font-size: 13px; font-family: var(--font-sans); font-variant-numeric: tabular-nums; letter-spacing: 0; color: var(--mute); }
 .itg-need-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 13.5px; color: var(--ink); line-height: 1.4; overflow-wrap: anywhere; }
 .itg-need-text strong { font-weight: 500; }
-.itg-need-text code { font-family: var(--font-mono); font-size: 12.5px; }
+.itg-need-text code { font-family: var(--font-code); font-size: 12.5px; }
 .itg-need-text em { font-style: normal; font-size: 12px; color: var(--mute); }
 .itg-need-why { font-size: 12.5px; color: var(--body); }
 .itg-touches { margin: 0; padding-inline-start: 18px; display: flex; flex-direction: column; gap: 5px; font-size: 13.5px; color: var(--body); line-height: 1.45; overflow-wrap: anywhere; }
@@ -117,7 +115,7 @@
 .itg-flabel-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .itg-flabel { font-size: 13px; font-weight: 500; color: var(--ink); }
 .itg-flabel em { font-style: normal; font-weight: 400; color: var(--mute); margin-inline-start: 4px; }
-.itg-set { font-size: 11px; font-family: var(--font-mono); text-transform: uppercase; letter-spacing: .5px; color: var(--mute); }
+.itg-set { font-size: 13px; font-family: var(--font-sans); font-variant-numeric: tabular-nums; letter-spacing: 0; color: var(--mute); }
 .itg-set.on { color: var(--itg-ok-text); }
 .itg-help { font-size: 12.5px; color: var(--body); line-height: 1.45; }
 .itg-help-link { display: inline-flex; align-items: center; gap: 3px; color: var(--ink); white-space: nowrap; }
@@ -152,7 +150,7 @@
   border: 1px solid var(--hairline); background: var(--canvas-soft); }
 .itg-status.ok { color: var(--itg-ok-text); border-color: rgb(var(--sage-rgb) / .4); }
 .itg-status.bad { color: var(--itg-bad-text); border-color: rgb(var(--rose-rgb) / .4); }
-.itg-admin .itg-installed { font-family: var(--font-mono); font-size: 11.5px; color: var(--mute); overflow-wrap: anywhere; }
+.itg-admin .itg-installed { font-family: var(--font-sans); font-variant-numeric: tabular-nums; font-size: 11.5px; color: var(--mute); overflow-wrap: anywhere; }
 .itg-danger { color: var(--itg-bad-text); border-color: rgb(var(--rose-rgb) / .4); }
 
 /* The catalog */
@@ -164,12 +162,12 @@
 .itg-link { font-family: var(--font-inter); color: var(--body-strong); }
 .itg-problems { display: block; }
 .itg-problems summary { cursor: pointer; }
-.itg-problems ul { margin: 6px 0 0; padding-inline-start: 18px; font-family: var(--font-mono); font-size: 11.5px; overflow-wrap: anywhere; }
+.itg-problems ul { margin: 6px 0 0; padding-inline-start: 18px; font-family: var(--font-sans); font-variant-numeric: tabular-nums; font-size: 11.5px; overflow-wrap: anywhere; }
 /* Build your own add-on (admins): the prompt for a coding agent */
 .itg-build { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; margin-top: 12px; }
 .itg-build-head { display: flex; align-items: center; gap: 12px; }
 .itg-build-prompt { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 12px; border-radius: var(--radius-card); background: var(--well); }
-.itg-build-prompt code { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 12px; color: var(--ink); overflow-wrap: anywhere; user-select: all; }
+.itg-build-prompt code { flex: 1; min-width: 0; font-family: var(--font-code); font-size: 12px; color: var(--ink); overflow-wrap: anywhere; user-select: all; }
 .itg-build-prompt .btn-secondary { flex-shrink: 0; }
 .itg-build .itg-link { align-self: flex-start; font-size: 13px; }
 .itg-git { display: flex; flex-direction: column; gap: 12px; padding: 14px; }
@@ -182,10 +180,10 @@
 .itg-empty svg { width: 18px; height: 18px; flex-shrink: 0; }
 .itg-facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0 0 14px; font-size: 13px; }
 .itg-facts dt { color: var(--mute); }
-.itg-facts dd { margin: 0; font-family: var(--font-mono); font-size: 12px; color: var(--ink); overflow-wrap: anywhere; }
+.itg-facts dd { margin: 0; font-family: var(--font-sans); font-variant-numeric: tabular-nums; font-size: 12px; color: var(--ink); overflow-wrap: anywhere; }
 .itg-confirm p { font-size: 13.5px; color: var(--body); line-height: 1.5; margin: 0 0 16px; }
 .itg-confirm .itg-note { margin-bottom: 14px; }
-.itg-confirm h4 { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--body-strong); text-transform: uppercase; letter-spacing: .5px; font-family: var(--font-mono); }
+.itg-confirm h4 { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--body-strong); letter-spacing: 0; font-family: var(--font-sans); font-variant-numeric: tabular-nums; }
 .itg-confirm .itg-touches { margin-bottom: 14px; }
 
 /* Loading and errors */

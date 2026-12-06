@@ -252,7 +252,7 @@ function renderChatMessages() {
     if (chatMessages.length === 0) {
         chatMessagesEl.innerHTML = `
                 <div class="pane-empty-state" style="margin-top:auto;margin-bottom:auto;">
-                    <strong style="color:var(--ink);font-family:var(--font-serif);font-style:italic;font-weight:400;font-size:30px;line-height:1.1;">Nothing said yet<span style="color:var(--accent, var(--ember));">.</span></strong>
+                    <strong style="color:var(--ink);font-weight:600;font-size:22px;line-height:1.25;">Nothing said yet</strong>
                     <span style="font-size:13px;max-width:320px;">Ask about your day, your reminders and calls, or the house.</span>
                 </div>
             `;
@@ -692,7 +692,7 @@ async function sendSelectionChoice(card, indices) {
 // ── Chats sidebar: the shared conversation pinned on top, then recent chats ──
 
 const SIDEBAR_HIDDEN_KEY = "dana_chat_sidebar_hidden";
-const isPhoneWidth = () => window.matchMedia("(max-width: 900px)").matches;
+const isPhoneWidth = () => window.matchMedia("(max-width: 900px)").matches || document.body.classList.contains("chat-pane-on");
 
 try {
     if (localStorage.getItem(SIDEBAR_HIDDEN_KEY) === "1") chatLayout?.classList.add("sidebar-hidden");
