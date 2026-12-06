@@ -118,6 +118,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         nowController.refresh()
         notificationsController.fetch()
     }
+    /** Now's Home section: pinned Home Assistant tiles (toggle, detail, edit). */
+    val homeController = HomeController(ctx) { nowController.refresh() }
     /** The Now queue. */
     val nowController: NowController = NowController(ctx, appContext) { kind ->
         when (kind) {
