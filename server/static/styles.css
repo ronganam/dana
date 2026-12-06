@@ -351,7 +351,7 @@ body.chat-pane-on .rail-ask { background: var(--surface-high); color: var(--ink-
   align-items: stretch;
   user-select: none;
 }
-.bottom-nav-btn { flex: 1 1 0; min-width: 0; padding: 12px 2px 14px; }
+.bottom-nav-btn { flex: 1 1 0; min-width: 0; padding: 8px 2px 10px; justify-content: flex-start; }
 .bottom-nav-btn svg, .bottom-nav-btn > i { width: 64px; padding: 4px 20px; }
 
 /* Badges: the warm count of what needs you (quiet: a count that is not an alert) */
@@ -361,10 +361,10 @@ body.chat-pane-on .rail-ask { background: var(--surface-high); color: var(--ink-
   font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; pointer-events: none;
   font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px var(--canvas);
 }
-.bottom-nav-btn .nav-badge { top: 8px; inset-inline-end: calc(50% - 32px); box-shadow: 0 0 0 2px var(--surface); }
+.bottom-nav-btn .nav-badge { top: 4px; inset-inline-end: calc(50% - 32px); box-shadow: 0 0 0 2px var(--surface); }
 .nav-badge[data-tone="quiet"] { background: var(--surface-highest); color: var(--ink-soft); }
 .nav-badge.dot { min-width: 0; width: 8px; height: 8px; padding: 0; top: 6px; inset-inline-end: calc(50% - 22px); }
-.bottom-nav-btn .nav-badge.dot { top: 12px; inset-inline-end: calc(50% - 24px); }
+.bottom-nav-btn .nav-badge.dot { top: 8px; inset-inline-end: calc(50% - 24px); }
 .nav-badge.hidden { display: none; }
 
 /* More: a flyout beside the rail (.pop) or a bottom sheet; the same grouped rows as the More screen. */
@@ -523,14 +523,14 @@ body.chat-pane-on .rail-ask { background: var(--surface-high); color: var(--ink-
 
 .top-bar.page-header,
 .top-bar:has(> .dn-back:not([hidden])),
-.top-bar:has(> button:first-child :is(svg.lucide-arrow-left, [data-lucide="arrow-left"])) {
+.top-bar:has(> button:first-child:not([hidden], .hidden) :is(svg.lucide-arrow-left, [data-lucide="arrow-left"])) {
   min-height: 72px;
   padding: 12px var(--margin) 8px calc(var(--margin) - 8px);
   gap: 4px;
 }
 .top-bar.page-header .top-bar-title,
 .top-bar:has(> .dn-back:not([hidden])) .top-bar-title,
-.top-bar:has(> button:first-child :is(svg.lucide-arrow-left, [data-lucide="arrow-left"])) .top-bar-title {
+.top-bar:has(> button:first-child:not([hidden], .hidden) :is(svg.lucide-arrow-left, [data-lucide="arrow-left"])) .top-bar-title {
   font-size: var(--fs-page);
   font-weight: 500;
   letter-spacing: 0;
