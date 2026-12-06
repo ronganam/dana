@@ -2,7 +2,6 @@ package io.github.ronganam.dana.ui.shell.destinations
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -14,11 +13,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.ronganam.dana.data.money.MoneyText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -26,7 +22,15 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import io.github.ronganam.dana.ui.components.circuit.HeaderAction
 import io.github.ronganam.dana.ui.components.circuit.LocalPageBack
 import io.github.ronganam.dana.ui.components.circuit.PageHeader
-import io.github.ronganam.dana.ui.components.Rule
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.PrimaryScrollableTabRow
+import androidx.compose.material3.Tab
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
 import io.github.ronganam.dana.ui.screens.money.*
 import io.github.ronganam.dana.ui.shell.Destination
 import io.github.ronganam.dana.ui.shell.LocalShellLayout
@@ -98,55 +102,65 @@ fun rememberMoneyDestination(viewModel: MainViewModel): Destination {
     )
 }
 
-/** The cover screen: header, banners, the views strip, the view. */
+/** The cover screen: the header (with the month at its end), banners, the views as tabs, the view. */
 @Composable
 private fun MoneyCover(money: MoneyController) {
     val view by money.view.collectAsState()
     val sources by money.sources.collectAsState()
     Column(Modifier.fillMaxSize()) {
-        MoneyHeader(money)
-        MoneyBanners(money, Modifier.padding(horizontal = 18.dp))
-        ViewStrip(money.availableViews(sources), view) { money.select(it) }
-        Rule()
+        MoneyHeader(money, monthInHeader = true)
+        MoneyBanners(money, Modifier.padding(horizontal = 16.dp))
+        ViewTabs(money.availableViews(sources), view) { money.select(it) }
         Box(Modifier.weight(1f).fillMaxWidth()) { ViewContent(money, view, wide = false) }
     }
 }
 
-/** Unfolded side pane: header, month, banners, the views as rows. */
+/**
+ * Unfolded side pane: the header, the month (one fixed row for every view;
+ * views that aren't by month say so there), the banners, then the views as
+ * selectable rows (sentence case, the picked one on an accent tint with a 3dp
+ * bar at its start).
+ */
 @Composable
 private fun MoneySide(money: MoneyController) {
     val view by money.view.collectAsState()
     val sources by money.sources.collectAsState()
     val accent = MaterialTheme.colorScheme.primary
-    val canvas = MaterialTheme.colorScheme.background
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
-        MoneyHeader(money)
-        MoneyBanners(money, Modifier.padding(horizontal = 18.dp, vertical = 6.dp))
-        Rule(Modifier.padding(top = 8.dp))
-        money.availableViews(sources).forEach { v ->
-            val on = v == view
-            Text(
-                v.label,
-                style = MaterialTheme.typography.headlineSmall.copy(fontSize = 20.sp),
-                color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(
-                        if (on) Modifier.background(canvas).drawBehind {
-                            drawLine(accent, Offset(1.5.dp.toPx(), 0f), Offset(1.5.dp.toPx(), size.height), 3.dp.toPx())
-                        } else Modifier
-                    )
-                    .clickable(role = Role.Tab) { money.select(v) }
-                    .semantics { selected = on }
-                    .padding(horizontal = 18.dp, vertical = 8.dp)
-            )
+        MoneyHeader(money, monthInHeader = false)
+        MoneyBanners(money, Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).selectableGroup(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            money.availableViews(sources).forEach { v ->
+                val on = v == view
+                Text(
+                    v.label,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium),
+                    color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .then(
+                            if (on) Modifier.background(accent.copy(alpha = 0.14f)).drawBehind {
+                                drawLine(accent, Offset(1.5.dp.toPx(), 0f), Offset(1.5.dp.toPx(), size.height), 3.dp.toPx())
+                            } else Modifier
+                        )
+                        .selectable(selected = on, role = Role.Tab) { money.select(v) }
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                )
+            }
         }
     }
 }
 
-/** The page header (back to More, "Money", "Synced 2 h ago" under it), then the month switcher on monthly views. */
+/**
+ * The page header (back to More, "Money", "Synced 2 h ago" under it) and the
+ * month switcher: on the cover at the header's end ([monthInHeader]), so it
+ * sits in the same place on every view and nothing moves when it hides on a
+ * view that isn't by month; unfolded, a fixed row under the header.
+ */
 @Composable
-private fun MoneyHeader(money: MoneyController) {
+private fun MoneyHeader(money: MoneyController, monthInHeader: Boolean) {
     val view by money.view.collectAsState()
     val month by money.month.collectAsState()
     val sources by money.sources.collectAsState()
@@ -157,44 +171,55 @@ private fun MoneyHeader(money: MoneyController) {
         syncing -> "Syncing…"
         else -> "Synced " + MoneyText.ago(lastOk)
     }
-    PageHeader("Money", onBack = LocalPageBack.current, supporting = synced)
-    if (view.monthly) MonthSwitcher(month, onShift = { money.shiftMonth(it) }, modifier = Modifier.padding(start = 8.dp, bottom = 4.dp))
+    PageHeader(
+        "Money", onBack = LocalPageBack.current, supporting = synced,
+        actions = if (monthInHeader && view.monthly) ({ MonthSwitcher(month, onShift = { money.shiftMonth(it) }) }) else null
+    )
+    if (!monthInHeader) Box(Modifier.padding(start = 4.dp, end = 4.dp).heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
+        if (view.monthly) MonthSwitcher(month, onShift = { money.shiftMonth(it) })
+        else Text(
+            "Not by month", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 12.dp)
+        )
+    }
 }
 
-/** "‹ November ›" as two labelled 48dp arrows around the month: the next month only up to the current one. */
+/** "‹ Nov ›": two labelled 48dp arrows around the month; the next month only up to the current one. */
 @Composable
 private fun MonthSwitcher(month: String, onShift: (Int) -> Unit, modifier: Modifier = Modifier) {
     val current = MoneyText.thisMonth()
+    val thisYear = month.take(4) == current.take(4)
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         HeaderAction(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous month", onClick = { onShift(-1) })
         Text(
-            MoneyText.monthLabel(month, short = true),
-            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
+            MoneyText.monthLabel(month, short = true).let { if (thisYear) it.substringBefore(' ') else it },
+            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(min = 44.dp)
         )
         HeaderAction(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next month", onClick = { onShift(1) }, enabled = month < current)
     }
 }
 
-/** The views as a sideways-scrolling row of tabs in sentence case, as in the unfolded side pane (the cover screen). */
+/** The views as an M3 scrollable tab row in sentence case (the cover). */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ViewStrip(views: List<MoneyView>, current: MoneyView, onPick: (MoneyView) -> Unit) {
-    val accent = MaterialTheme.colorScheme.primary
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp)) {
-        views.forEach { v ->
-            val on = v == current
-            Text(
-                v.label,
-                style = MaterialTheme.typography.labelLarge,
-                color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                maxLines = 1,
-                modifier = Modifier
-                    .heightIn(min = 44.dp)
-                    .clickable(role = Role.Tab) { onPick(v) }
-                    .semantics { selected = on }
-                    .drawBehind {
-                        if (on) drawLine(accent, Offset(0f, size.height - 1.dp.toPx()), Offset(size.width, size.height - 1.dp.toPx()), 2.dp.toPx())
-                    }
-                    .padding(horizontal = 8.dp, vertical = 14.dp)
+private fun ViewTabs(views: List<MoneyView>, current: MoneyView, onPick: (MoneyView) -> Unit) {
+    val index = views.indexOf(current).coerceAtLeast(0)
+    PrimaryScrollableTabRow(
+        selectedTabIndex = index,
+        edgePadding = 8.dp,
+        containerColor = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        divider = { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) }
+    ) {
+        views.forEachIndexed { i, v ->
+            Tab(
+                selected = i == index,
+                onClick = { onPick(v) },
+                text = { Text(v.label, style = MaterialTheme.typography.titleSmall, maxLines = 1) },
+                selectedContentColor = MaterialTheme.colorScheme.onSurface,
+                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
@@ -228,9 +253,10 @@ private fun ViewContent(money: MoneyController, view: MoneyView, wide: Boolean) 
     val error by money.loadError.collectAsState()
     val e = error
     if (e != null && view != MoneyView.ACCOUNTS) {
-        Column(Modifier.padding(horizontal = 18.dp, vertical = 24.dp)) {
-            Text("Money couldn't load.", style = MaterialTheme.typography.headlineSmall)
-            Text(e, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 24.dp)) {
+            Text("Money couldn't load.", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.error)
+            Text(e, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+            androidx.compose.material3.TextButton(onClick = { money.refresh() }, modifier = Modifier.padding(top = 8.dp)) { Text("Try again") }
         }
     } else when (view) {
         MoneyView.OVERVIEW -> MoneyOverview(money, wide)

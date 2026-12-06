@@ -133,6 +133,9 @@ data class Txn(
     }
 }
 
+/** An account seen in the transactions without a login Dana signs in with ([MoneyLedger.seenAccounts]). */
+data class SeenAccount(val id: String, val label: String, val kind: String, val count: Int, val lastDate: String)
+
 /** One purchase day of the list: its rows, what they add to spending (refunds reduce it) and the money in. */
 data class TxnDay(val date: String, val items: List<Txn>, val spent: Long, val income: Long)
 
@@ -510,6 +513,21 @@ object MoneyLedger {
     // ---------- accounts ----------
 
     fun kindWord(kind: String?): String = KIND_WORDS[kind] ?: "Card"
+
+    /**
+     * Accounts the transactions name that no login of [loginAccountIds] covers
+     * (imported, or their login was removed): what Accounts lists so it never
+     * says "no bank or card" while Transactions shows their charges. Newest
+     * charge first, with how many the list holds.
+     */
+    fun seenAccounts(txns: List<Txn>, loginAccountIds: Set<String>): List<SeenAccount> =
+        txns.filter { it.accountId.isNotBlank() && it.accountId !in loginAccountIds }
+            .groupBy { it.accountId }
+            .map { (id, rows) ->
+                val first = rows.maxBy { it.purchaseDate }
+                SeenAccount(id, first.accountLabel.ifBlank { kindWord(first.accountKind) }, first.accountKind, rows.size, first.purchaseDate)
+            }
+            .sortedByDescending { it.lastDate }
 
     /** "Sample Card ••8763", "Shared card ••4580" (a label of the user's own), "Sample Bank ••901". */
     fun accountName(kind: String, number: String?, label: String?, companyName: String?): String {

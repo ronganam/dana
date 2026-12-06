@@ -1,5 +1,6 @@
 package io.github.ronganam.dana.ui.screens.projects
 
+import androidx.compose.material3.SegmentedButton
 import io.github.ronganam.dana.data.money.MoneyFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,11 +40,6 @@ import androidx.compose.material.icons.outlined.Edit
 import io.github.ronganam.dana.ui.components.circuit.HeaderAction
 import io.github.ronganam.dana.ui.components.circuit.PageHeader
 import io.github.ronganam.dana.ui.screens.common.isolatedParts
-import io.github.ronganam.dana.ui.components.InkButton
-import io.github.ronganam.dana.ui.components.InkChoice
-import io.github.ronganam.dana.ui.components.InkEmphasis
-import io.github.ronganam.dana.ui.components.MetaLabel
-import io.github.ronganam.dana.ui.components.Rule
 import io.github.ronganam.dana.ui.viewmodels.ProjectsController
 
 /**
@@ -82,9 +78,13 @@ internal fun SectionPage(c: ProjectsController, items: ProjectItems, s: Section,
                 actions = if (canEdit) ({ HeaderAction(Icons.Outlined.Edit, "Edit section", onClick = { c.editSection() }) }) else null
             )
             Column(Modifier.padding(horizontal = gutter)) {
-                if (s.isOptions && mine.isNotEmpty()) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    InkChoice("Compare", selected = mode == "compare") { c.setView("compare") }
-                    InkChoice("Cards", selected = mode == "cards") { c.setView("cards") }
+                if (s.isOptions && mine.isNotEmpty()) androidx.compose.material3.SingleChoiceSegmentedButtonRow(Modifier.padding(top = 8.dp)) {
+                    listOf("cards" to "List", "compare" to "Compare").forEachIndexed { i, (key, label) ->
+                        SegmentedButton(
+                            selected = mode == key, onClick = { c.setView(key) },
+                            shape = androidx.compose.material3.SegmentedButtonDefaults.itemShape(i, 2)
+                        ) { Text(label) }
+                    }
                 }
                 Summary(c, s, canEdit)
             }
@@ -99,15 +99,12 @@ internal fun SectionPage(c: ProjectsController, items: ProjectItems, s: Section,
                     CompareTable(s, mine, openEntry, gutter, w) { c.openEntry(it) }
                     if (s.columns.isEmpty() && canEdit) Row(Modifier.padding(horizontal = gutter, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(t("Add columns (price, phone…) to compare the options.", "כדי להשוות, הוסיפו עמודות (מחיר, טלפון…)."),
-                            style = MaterialTheme.typography.bodySmall.byContent(), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                        InkButton(t("Edit section", "עריכה"), emphasis = InkEmphasis.BARE) { c.editSection() }
+                            style = MaterialTheme.typography.bodyMedium.byContent(), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                        ActButton(t("Edit section", "עריכה"), act = Act.TEXT) { c.editSection() }
                     }
                 }
                 mode == "cards" -> OptionCards(s, mine, openEntry, gutter, w) { c.openEntry(it) }
-                else -> Column(Modifier.padding(horizontal = gutter)) {
-                    Rule()
-                    mine.forEach { e -> ItemRow(e) { c.openEntry(e.id) } }
-                }
+                else -> Joined(mine, Modifier.padding(horizontal = gutter)) { e -> ItemRow(e) { c.openEntry(e.id) } }
             }
             if (canEdit) AddBox(Modifier.padding(horizontal = gutter, vertical = 16.dp),
                 if (s.isOptions) t("Add an option…", "אפשרות חדשה…") else t("Add a note…", "הערה חדשה…")) { c.addEntry(it) }
@@ -123,35 +120,32 @@ private fun Summary(c: ProjectsController, s: Section, canEdit: Boolean) {
         val d = draft
         when {
             d != null -> Boxed(Modifier.fillMaxWidth()) {
-                MetaLabel(t("Summary", "סיכום") + " · Markdown")
+                SubHead(t("Summary", "סיכום"), color = MaterialTheme.colorScheme.onSurface)
                 InkField(d, { c.setSummaryDraft(it) }, Modifier.fillMaxWidth().heightIn(min = 160.dp).padding(top = 8.dp),
                     placeholder = t("TL;DR, a comparison table, the recommendation…", "תקציר, טבלת השוואה, המלצה…"), singleLine = false)
                 Row(Modifier.align(Alignment.End).padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    InkButton(t("Cancel", "ביטול"), emphasis = InkEmphasis.BARE) { c.cancelSummary() }
-                    InkButton(t("Save", "שמירה"), emphasis = InkEmphasis.SOLID) { c.saveSummary() }
+                    ActButton(t("Cancel", "ביטול"), act = Act.TEXT) { c.cancelSummary() }
+                    ActButton(t("Save", "שמירה"), act = Act.FILLED) { c.saveSummary() }
                 }
             }
             s.summary.isBlank() -> if (canEdit) Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    t("No summary yet. Ask Dana to compare and write the TL;DR, or", "אין עדיין סיכום. אפשר לבקש מדנה להשוות ולכתוב תקציר, או"),
-                    style = MaterialTheme.typography.bodySmall.byContent(), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f, fill = false)
+                    t("No summary yet. Dana can compare the options and write one.", "אין עדיין סיכום. דנה יכולה להשוות ולכתוב אחד."),
+                    style = MaterialTheme.typography.bodyMedium.byContent(), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f)
                 )
-                InkButton(t("write one", "לכתוב אחד"), emphasis = InkEmphasis.BARE) { c.editSummary() }
+                ActButton(t("Write one", "לכתוב אחד"), act = Act.TEXT) { c.editSummary() }
             }
             else -> {
-                val accent = MaterialTheme.colorScheme.primary
                 val long = s.summary.length > 700
-                Column(Modifier.fillMaxWidth().drawBehind {
-                    drawLine(accent, Offset(0f, 0f), Offset(0f, size.height), 2.dp.toPx())
-                }.padding(start = 16.dp)) {
+                Boxed(Modifier.fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        MetaLabel(t("Summary", "סיכום"), Modifier.weight(1f), color = accent)
-                        if (canEdit) InkButton(t("Edit", "עריכה"), emphasis = InkEmphasis.BARE) { c.editSummary() }
+                        SubHead(t("Summary", "סיכום"), Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface)
+                        if (canEdit) ActButton(t("Edit", "עריכה"), act = Act.TEXT) { c.editSummary() }
                     }
                     Box(if (long && !open) Modifier.heightIn(max = 260.dp).clip(RoundedCornerShape(0.dp)) else Modifier) {
                         MarkdownBody(s.summary, Modifier.fillMaxWidth())
                     }
-                    if (long) InkButton(if (open) t("Show less", "פחות") else t("Show all", "הצג הכול"), emphasis = InkEmphasis.BARE) { open = !open }
+                    if (long) ActButton(if (open) t("Show less", "פחות") else t("Show all", "הצג הכול"), act = Act.TEXT) { open = !open }
                 }
             }
         }
@@ -196,9 +190,9 @@ private fun AddBox(modifier: Modifier, placeholder: String, onAdd: (String) -> U
     var text by rememberSaveable { mutableStateOf("") }
     val add = { if (text.isNotBlank()) { onAdd(text); text = "" } }
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        InkField(text, { text = it.take(120) }, Modifier.weight(1f), placeholder = placeholder, onDone = add)
-        InkButton(t("Add", "הוספה"), emphasis = if (text.isBlank()) InkEmphasis.PLAIN else InkEmphasis.SOLID,
-            modifier = Modifier.padding(start = 8.dp)) { add() }
+        InkField(text, { text = it.take(120) }, Modifier.weight(1f).heightIn(min = 48.dp), placeholder = placeholder, onDone = add)
+        ActButton(t("Add", "הוספה"), act = if (text.isBlank()) Act.TEXT else Act.FILLED,
+            modifier = Modifier.padding(start = 8.dp).heightIn(min = 48.dp)) { add() }
     }
 }
 
@@ -250,7 +244,7 @@ private fun CompareTable(s: Section, options: List<Entry>, openId: String?, gutt
         // Sticky names
         Column(Modifier.width(nameW).background(canvas)) {
             Box(Modifier.height(HEAD_H).fillMaxWidth().then(ruled), contentAlignment = Alignment.BottomStart) {
-                MetaLabel(lang.t("Option", "אפשרות"), Modifier.padding(bottom = 8.dp))
+                SubHead(lang.t("Option", "אפשרות"), Modifier.padding(bottom = 8.dp))
             }
             options.forEach { e ->
                 Column(
@@ -303,7 +297,7 @@ private fun CompareTable(s: Section, options: List<Entry>, openId: String?, gutt
                                     )
                                     Cmp.Notes -> Text(
                                         ProjectsCore.preview(e.body, 110).ifEmpty { "—" },
-                                        style = MaterialTheme.typography.bodySmall.byContent(), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.bodyMedium.byContent(), color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 2, overflow = TextOverflow.Ellipsis
                                     )
                                 }
@@ -316,59 +310,56 @@ private fun CompareTable(s: Section, options: List<Entry>, openId: String?, gutt
     }
 }
 
-// ── Option cards ──
+// ── Options as a list ──
 
+/**
+ * The options as joined rows of a tonal group: the title in its own direction,
+ * the decision in words at the end, then up to three of its values (best ones
+ * in the accent). The chosen option sits on the accent's tint; a rejected one
+ * is dimmed.
+ */
 @Composable
 private fun OptionCards(s: Section, options: List<Entry>, openId: String?, gutter: Dp, width: Dp, onOpen: (String) -> Unit) {
     val lang = LocalProjectLang.current
     val best = remember(s, options) { ProjectsCore.bestIds(s, options) }
-    val columns = when {
-        width >= 900.dp -> 3
-        width >= 560.dp -> 2
-        else -> 1
-    }
-    Column(Modifier.padding(horizontal = gutter)) {
-        options.chunked(columns).forEach { row ->
-            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                row.forEach { e ->
-                    Boxed(
-                        Modifier.weight(1f).fillMaxHeight().alpha(if (e.decision == "rejected") 0.5f else 1f),
-                        accent = e.decision == "chosen" || e.id == openId,
-                        onClick = { onOpen(e.id) }
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(e.title, style = MaterialTheme.typography.titleMedium.byContent(), maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f).padding(end = 8.dp))
-                            DecisionPill(e.decision)
+    val chosen = io.github.ronganam.dana.ui.theme.hues.tint(MaterialTheme.colorScheme.primary)
+    Joined(
+        options,
+        Modifier.padding(horizontal = gutter).widthIn(max = maxOf(width - gutter * 2, 0.dp).coerceAtMost(760.dp)),
+        tint = { e -> if (e.decision == "chosen" || e.id == openId) chosen else null }
+    ) { e ->
+        Column(
+            Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button) { onOpen(e.id) }
+                .alpha(if (e.decision == "rejected") 0.55f else 1f)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                io.github.ronganam.dana.ui.components.ContentTitle(e.title, Modifier.weight(1f), titleLines = 2)
+                DecisionPill(e.decision, Modifier.padding(start = 8.dp))
+            }
+            // The values it has (key values first, as the columns are ordered); empty ones stay in the entry.
+            val shownCols = s.columns.filter { !ProjectsCore.isEmpty(ProjectsCore.valueOf(e, it)) }.take(3)
+            if (shownCols.isNotEmpty()) Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                shownCols.forEach { col ->
+                    val isBest = best[col.key]?.contains(e.id) == true
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Kicker(col.name, Modifier.weight(0.42f).padding(end = 8.dp))
+                        Row(Modifier.weight(0.58f), verticalAlignment = Alignment.CenterVertically) {
+                            ValueText(ProjectsCore.shown(col, ProjectsCore.valueOf(e, col), lang), best = isBest, maxLines = 1,
+                                modifier = Modifier.weight(1f, fill = false))
+                            if (isBest) Text(
+                                " · " + (if (ProjectsCore.bestWay(col) == "low") lang.t("lowest", "הכי זול") else lang.t("best", "הכי טוב")),
+                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1
+                            )
                         }
-                        // The values it has (key values first, as the columns are ordered); empty ones stay in the entry.
-                        val shownCols = s.columns.filter { !ProjectsCore.isEmpty(ProjectsCore.valueOf(e, it)) }.take(5)
-                        if (shownCols.isNotEmpty()) Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            shownCols.forEach { col ->
-                                val isBest = best[col.key]?.contains(e.id) == true
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Kicker(col.name, Modifier.weight(0.42f).padding(end = 8.dp))
-                                    Row(Modifier.weight(0.58f), verticalAlignment = Alignment.CenterVertically) {
-                                        ValueText(ProjectsCore.shown(col, ProjectsCore.valueOf(e, col), lang), best = isBest, maxLines = 1,
-                                            modifier = Modifier.weight(1f, fill = false))
-                                        if (isBest) Text(
-                                            " " + (if (ProjectsCore.bestWay(col) == "low") lang.t("Lowest", "הכי זול") else lang.t("Best", "הכי טוב")),
-                                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1
-                                        )
-                                    }
-                                }
-                            }
-                        } else if (e.body.isNotBlank()) Text(ProjectsCore.preview(e.body), style = MaterialTheme.typography.bodySmall.byContent(),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, modifier = Modifier.padding(top = 8.dp))
-                        val meta = listOfNotNull(
-                            if (e.files.isNotEmpty()) (if (lang == io.github.ronganam.dana.data.projects.Lang.HE) ProjectsCore.heCount(e.files.size, "קובץ אחד", "קבצים") else ProjectsCore.plural(e.files.size, "file")) else null,
-                            if (e.body.isNotBlank()) lang.t("Details", "פרטים") else null
-                        )
-                        if (meta.isNotEmpty()) Kicker(meta.joinToString(" · "), Modifier.padding(top = 10.dp))
                     }
                 }
-                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
-            }
+            } else if (e.body.isNotBlank()) Text(ProjectsCore.preview(e.body), style = MaterialTheme.typography.bodyMedium.byContent(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, modifier = Modifier.padding(top = 4.dp))
+            if (e.files.isNotEmpty()) Kicker(
+                if (lang == io.github.ronganam.dana.data.projects.Lang.HE) ProjectsCore.heCount(e.files.size, "קובץ אחד", "קבצים") else ProjectsCore.plural(e.files.size, "file"),
+                Modifier.padding(top = 4.dp)
+            )
         }
     }
 }

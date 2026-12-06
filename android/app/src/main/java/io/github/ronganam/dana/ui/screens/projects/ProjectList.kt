@@ -15,12 +15,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import io.github.ronganam.dana.ui.theme.hues
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.ronganam.dana.data.projects.Project
 import io.github.ronganam.dana.data.projects.ProjectsCore
@@ -28,14 +28,9 @@ import io.github.ronganam.dana.data.projects.Section
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import io.github.ronganam.dana.ui.components.ContentTitle
-import io.github.ronganam.dana.ui.components.InkButton
-import io.github.ronganam.dana.ui.components.InkEmphasis
-import io.github.ronganam.dana.ui.components.Rule
-import io.github.ronganam.dana.ui.components.SupportingLine
 import io.github.ronganam.dana.ui.components.circuit.HeaderAction
 import io.github.ronganam.dana.ui.components.circuit.LocalPageBack
 import io.github.ronganam.dana.ui.components.circuit.PageHeader
-import io.github.ronganam.dana.ui.components.contentEdge
 import io.github.ronganam.dana.ui.screens.common.isolatedParts
 import io.github.ronganam.dana.ui.viewmodels.ProjectsController
 import java.time.LocalDate
@@ -68,52 +63,47 @@ internal fun ProjectList(c: ProjectsController, tree: Boolean) {
             },
             actions = { HeaderAction(Icons.Filled.Add, "New project", onClick = { c.newProject() }) }
         )
-        Spacer(Modifier.height(4.dp))
-        Rule()
-        error?.let {
-            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(18.dp))
-            InkButton("Try again", modifier = Modifier.padding(horizontal = 18.dp)) { c.refresh() }
-        }
-        if (list != null && all.isEmpty()) {
-            Column(Modifier.padding(horizontal = 18.dp, vertical = 24.dp)) {
-                Text("Keep a project in one place.", style = quietText(22))
-                Text(
-                    "A wedding, a trip, a flat hunt: decisions with their options side by side, notes, links and the files people send.",
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 6.dp, bottom = 14.dp)
-                )
-                InkButton("New project", emphasis = InkEmphasis.SOLID) { c.newProject() }
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            error?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(vertical = 8.dp))
+                ActButton("Try again") { c.refresh() }
             }
-        }
-        shown.forEachIndexed { i, p ->
-            val open = tree && p.id == openId
-            ProjectRow(p, today, selected = open && sectionId == null, Modifier.arrive("projects", i)) { c.openProject(p.id); c.openSection(null) }
-            if (open) {
-                val its = items?.takeIf { it.project.id == p.id }
-                its?.sections?.forEach { s ->
-                    SectionRow(s, ProjectsCore.sectionState(s, its.entries, ProjectsCore.langOf(its.project, its.sections)).line,
-                        selected = s.id == sectionId) { c.openSection(s.id) }
+            if (list != null && all.isEmpty()) {
+                Column(Modifier.padding(vertical = 24.dp)) {
+                    Text("Keep a project in one place.", style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        "A wedding, a trip, a flat hunt: decisions with their options side by side, notes, links and the files people send.",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp, bottom = 14.dp)
+                    )
+                    ActButton("New project", act = Act.FILLED) { c.newProject() }
                 }
-                Rule()
+            }
+            Spacer(Modifier.height(8.dp))
+            val picked = hues.tint(MaterialTheme.colorScheme.primary)
+            Joined(shown, tint = { p -> if (tree && p.id == openId && sectionId == null) picked else null }) { p ->
+                val i = shown.indexOf(p)
+                val open = tree && p.id == openId
+                Column(Modifier.arrive("projects", i)) {
+                    ProjectRow(p, today, selected = open && sectionId == null) { c.openProject(p.id); c.openSection(null) }
+                    if (open) {
+                        val its = items?.takeIf { it.project.id == p.id }
+                        its?.sections?.forEach { s ->
+                            SectionRow(s, ProjectsCore.sectionState(s, its.entries, ProjectsCore.langOf(its.project, its.sections)).line,
+                                selected = s.id == sectionId) { c.openSection(s.id) }
+                        }
+                        if (!its?.sections.isNullOrEmpty()) Spacer(Modifier.height(6.dp))
+                    }
+                }
+            }
+            if (archived > 0) {
+                ActButton(
+                    (if (showArchived) "Hide" else "Show") + " archived ($archived)",
+                    modifier = Modifier.padding(top = 8.dp)
+                ) { c.toggleArchived() }
             }
         }
-        if (archived > 0) {
-            InkButton(
-                (if (showArchived) "Hide" else "Show") + " archived ($archived)",
-                emphasis = InkEmphasis.BARE,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-            ) { c.toggleArchived() }
-        }
-    }
-}
-
-@Composable
-private fun Modifier.marked(selected: Boolean): Modifier {
-    val accent = MaterialTheme.colorScheme.primary
-    val canvas = MaterialTheme.colorScheme.background
-    return if (!selected) this else background(canvas).drawBehind {
-        drawLine(accent, Offset(1.5.dp.toPx(), 0f), Offset(1.5.dp.toPx(), size.height), 3.dp.toPx())
     }
 }
 
@@ -121,52 +111,50 @@ private fun Modifier.marked(selected: Boolean): Modifier {
 private fun ProjectRow(p: Project, today: LocalDate, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val budget = ProjectsCore.budgetInfo(p)
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Column(
-        modifier.fillMaxWidth().marked(selected)
+    // The row keeps the interface's geometry; a Hebrew title and its line share the text column's right edge.
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 64.dp)
             .clickable(role = Role.Tab, onClick = onClick).semantics { this.selected = selected }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        // The row keeps the interface's geometry; a Hebrew title and its lines share the text column's right edge.
-        Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            ProjectTile(p.icon, p.color)
-            val edge = contentEdge(p.title)
-            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text(
-                    p.title,
-                    style = MaterialTheme.typography.titleMedium.byContent().copy(textAlign = edge),
-                    color = if (p.archived) muted else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth()
-                )
-                val line = listOfNotNull(
-                    ProjectsCore.projectLine(p, today).ifBlank { null },
-                    if (p.archived) "archived" else null,
-                    p.sharedBy?.let { "shared by $it" + if (p.access == "read") " · view only" else "" }
-                ).joinToString(" · ")
-                if (line.isNotEmpty()) SupportingLine(isolatedParts(line), edge, color = muted)
-                if (budget != null) SupportingLine(
-                    if (budget.budget != null) "${MoneyFormat.thousands(budget.committed)} of ${MoneyFormat.thousands(budget.budget)}"
-                    else "${MoneyFormat.thousands(budget.committed)} committed",
-                    edge, color = muted
-                )
-            }
-            if (p.decisions > 0) DecidedRing(p.decided, p.decisions)
-        }
-        Rule()
+        ProjectTile(p.icon, p.color)
+        val line = listOfNotNull(
+            ProjectsCore.projectLine(p, today).ifBlank { null },
+            budget?.let {
+                if (it.budget != null) "${MoneyFormat.thousands(it.committed)} of ${MoneyFormat.thousands(it.budget)}"
+                else "${MoneyFormat.thousands(it.committed)} committed"
+            },
+            if (p.archived) "archived" else null,
+            p.sharedBy?.let { "shared by $it" + if (p.access == "read") " · view only" else "" }
+        ).joinToString(" · ")
+        ContentTitle(
+            p.title, Modifier.weight(1f).padding(horizontal = 12.dp),
+            supporting = isolatedParts(line).ifEmpty { null }, titleLines = 2, supportingLines = 2,
+            titleColor = if (p.archived) muted else MaterialTheme.colorScheme.onSurface,
+            supportingColor = muted
+        )
+        if (p.decisions > 0) DecidedRing(p.decided, p.decisions)
     }
 }
 
 @Composable
 private fun SectionRow(s: Section, line: String, selected: Boolean, onClick: () -> Unit) {
+    val accent = MaterialTheme.colorScheme.primary
     Row(
-        Modifier.fillMaxWidth().marked(selected).clickable(role = Role.Tab, onClick = onClick)
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 8.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .then(if (selected) Modifier.background(hues.tint(accent)) else Modifier)
+            .clickable(role = Role.Tab, onClick = onClick)
             .semantics { this.selected = selected }
-            .padding(start = 62.dp, end = 18.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 48.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.width(26.dp)) { SectionGlyph(s.icon, s.isOptions, size = 18.dp) }
+        Box(Modifier.width(28.dp)) { SectionGlyph(s.icon, s.isOptions, size = 18.dp) }
         ContentTitle(
             s.title, Modifier.weight(1f), supporting = line,
             titleStyle = MaterialTheme.typography.bodyLarge,
-            titleColor = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            titleColor = if (selected) hues.text(accent) else MaterialTheme.colorScheme.onSurface,
             supportingColor = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }

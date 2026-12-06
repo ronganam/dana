@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -188,16 +187,6 @@ fun CallsScreen(viewModel: MainViewModel, onBack: (() -> Unit)? = null) {
 
     Scaffold(
         containerColor = Color.Transparent,
-        floatingActionButton = {
-            if (!compactDetail && tier == WindowTier.COMPACT) {
-                FloatingActionButton(
-                    onClick = { showUploadOptions = true },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    shape = RoundedCornerShape(16.dp)
-                ) { Icon(Icons.Filled.Add, contentDescription = "Upload audio") }
-            }
-        },
         topBar = {
             // One header and one back arrow: the call's (back to the list) or the list's (back to More, on the cover).
             if (compactDetail) {
@@ -212,15 +201,9 @@ fun CallsScreen(viewModel: MainViewModel, onBack: (() -> Unit)? = null) {
                     onBack = toMore,
                     supporting = if (calls.isEmpty()) null
                     else "${calls.size} recorded" + if (todayCount > 0) " · $todayCount today" else "",
+                    // One header action: add a recording (no floating button). The list refreshes on arrival.
                     actions = {
-                        if (tier != WindowTier.COMPACT) {
-                            TextButton(onClick = { showUploadOptions = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Add recording")
-                            }
-                        }
-                        HeaderAction(Icons.Filled.Refresh, "Refresh calls", onClick = { viewModel.callsController.fetchCalls() })
+                        HeaderAction(Icons.Filled.Add, "Add a recording", onClick = { showUploadOptions = true })
                     }
                 )
             }

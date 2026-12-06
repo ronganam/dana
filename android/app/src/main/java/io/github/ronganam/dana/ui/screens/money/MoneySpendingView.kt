@@ -28,9 +28,11 @@ import io.github.ronganam.dana.data.money.MoneyMonths
 import io.github.ronganam.dana.data.money.MoneyTrends
 import io.github.ronganam.dana.data.money.OneOff
 import io.github.ronganam.dana.data.money.TrendLine
-import io.github.ronganam.dana.ui.components.InkButton
-import io.github.ronganam.dana.ui.components.InkEmphasis
-import io.github.ronganam.dana.ui.components.Rule
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.TextButton
 import io.github.ronganam.dana.ui.screens.money.charts.ChartLegend
 import io.github.ronganam.dana.ui.screens.money.charts.LegendItem
 import io.github.ronganam.dana.ui.screens.money.charts.MoneyPalette
@@ -89,8 +91,11 @@ internal fun SpendingView(d: Dash) {
         else -> tax.group(focus) ?: focus
     }
     val setFocus: (String?) -> Unit = { k -> money.setFilter(filter.copy(category = k, allTime = false)) }
+    val ovJson by money.overview.collectAsState()
+    val ov = ovJson?.let { runCatching { io.github.ronganam.dana.data.money.MoneyOverview.parse(it) }.getOrNull() }?.takeIf { it.month == d.month }
     if (focus != null) FocusChip(tax.label(focus), onSee = { money.openTransactions(TxnFilter(category = focus)) }, onClear = { setFocus(null) })
     DashSections(d.twoCols, listOf(
+        0 to { PaceSection(d, ov) },
         0 to { WhereItWent(d, t, focus, focusGroup, setFocus) },
         1 to { Movers(t, setFocus) },
         0 to { TwelveMonths(d, t, focusGroup) },
@@ -104,19 +109,18 @@ private fun FocusChip(label: String, onSee: () -> Unit, onClear: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(bottom = 18.dp)
-            .background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(10.dp))
-            .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            .padding(bottom = 20.dp)
+            .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(24.dp))
+            .padding(start = 16.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("Showing ", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Name(label, Modifier.weight(1f, fill = false), MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+        Text("Showing ", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSecondaryContainer)
+        Name(label, Modifier.weight(1f, fill = false), MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), MaterialTheme.colorScheme.onSecondaryContainer)
         Spacer(Modifier.weight(1f))
-        InkButton("See its transactions", emphasis = InkEmphasis.BARE, onClick = onSee)
-        Text(
-            "×", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.clickable(role = Role.Button, onClickLabel = "Show every category", onClick = onClear).padding(horizontal = 12.dp, vertical = 6.dp)
-        )
+        TextButton(onClick = onSee) { Text("Transactions") }
+        IconButton(onClick = onClear, modifier = Modifier.size(48.dp)) {
+            Icon(Icons.Filled.Close, contentDescription = "Show every category", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
@@ -166,11 +170,11 @@ private fun TrendRow(x: TrendLine, t: MoneyTrends, color: Color, sub: Boolean, o
     Row(
         Modifier
             .fillMaxWidth()
-            .then(if (on) Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow) else Modifier)
+            .pickedRow(on, accent, accent.copy(alpha = 0.12f))
             .semantics { selected = on }
             .clickable(role = Role.Button, onClickLabel = if (on) "Show every category" else "Focus on ${x.label}", onClick = onTap)
             .heightIn(min = 52.dp)
-            .padding(start = if (sub) 22.dp else 0.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = if (sub) 22.dp else 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (!sub) Box(Modifier.size(10.dp).background(color, RoundedCornerShape(3.dp)))
@@ -185,15 +189,15 @@ private fun TrendRow(x: TrendLine, t: MoneyTrends, color: Color, sub: Boolean, o
         SparkBars(x.months, color, partial = t.inProgress, modifier = Modifier.padding(end = 10.dp))
         Column(horizontalAlignment = Alignment.End, modifier = Modifier.widthIn(min = 76.dp)) {
             Amount(MoneyFormat.amount(x.total, Sign.NONE), MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
-            if (vs.text.isNotEmpty()) Text(vs.text, style = MaterialTheme.typography.labelSmall, color = deltaColor(vs.dir), maxLines = 1)
+            if (vs.text.isNotEmpty()) Text(vs.text, style = MaterialTheme.typography.bodySmall, color = deltaColor(vs.dir), maxLines = 1)
         }
         if (expand != null) {
             Box(
-                Modifier.width(36.dp).heightIn(min = 44.dp)
+                Modifier.width(40.dp).heightIn(min = 48.dp)
                     .clickable(role = Role.Button, onClickLabel = if (open) "Hide ${x.label}'s categories" else "Show ${x.label}'s categories", onClick = expand),
                 contentAlignment = Alignment.Center
             ) { Chevron(open) }
-        } else Spacer(Modifier.width(36.dp))
+        } else Spacer(Modifier.width(40.dp))
     }
     Rule()
 }
@@ -214,7 +218,7 @@ private fun Movers(t: MoneyTrends?, setFocus: (String?) -> Unit) {
             else -> t.movers.forEach { m ->
                 DashRow(onClick = { setFocus(m.key) }) {
                     Text(
-                        when (m.direction) { "down" -> "↘"; "new" -> "✦"; else -> "↗" },
+                        when (m.direction) { "down" -> "↘"; "new" -> "+"; else -> "↗" },
                         color = deltaColor(m.direction), style = MaterialTheme.typography.titleMedium, modifier = Modifier.width(26.dp)
                     )
                     Column(Modifier.weight(1f).padding(end = 8.dp)) {
@@ -312,9 +316,59 @@ private fun BigRow(d: Dash, x: OneOff) {
             Meta(MoneyDashText.shortDate(x.purchaseDate, d.today) + (x.categoryLabel?.let { " · $it" } ?: ""))
         }
         Amount(MoneyFormat.amount(x.amount, Sign.NONE), MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(end = 10.dp))
-        InkButton("Not a one-off") {
+        TextButton(onClick = {
             val body = buildJsonObject { put("one_off", false) }
             d.money.write("Couldn't change it", undoText = "⁨$name⁩: not a one-off") { d.money.api.patch("/transactions/${x.id}", body) }
-        }
+        }) { Text("Not a one-off") }
     }
+}
+
+// ------------------------------------------------------------------ everyday pace
+
+@Composable
+private fun PaceSection(d: Dash, ov: io.github.ronganam.dana.data.money.MoneyOverview?) {
+    val p = d.parsed("pace") { io.github.ronganam.dana.data.money.MoneyPace.parse(it) }?.takeIf { it.month == d.month }
+    DashSection("Everyday pace") {
+        if (p == null) SkelChart() else PaceBody(d, ov, p)
+    }
+}
+
+@Composable
+private fun PaceBody(d: Dash, ov: io.github.ronganam.dana.data.money.MoneyOverview?, p: io.github.ronganam.dana.data.money.MoneyPace) {
+    val name = MoneyDashText.monthLabel(p.month, short = true, year = false)
+    val thisName = if (d.current) "This month" else name
+    val hasThis = p.thisMonth.any { it != null && it > 0 }
+    val none = !hasThis && (p.high ?: emptyList()).none { (it ?: 0) > 0 }
+    val so = p.thisMonth.lastOrNull { it != null } ?: 0L
+    val at = p.today?.let { it - 1 } ?: ((p.typical?.size ?: 0) - 1)
+    val typ = p.typical?.takeIf { at >= 0 }?.getOrNull(minOf(at, p.typical.size - 1))
+    val track = if (ov != null && ov.month == p.month && ov.everyday.onTrack != null && p.today != null) " · on track for ${MoneyFormat.whole(ov.everyday.onTrack)}" else ""
+    // The sentence first (what the chart says), then the chart that shows it.
+    Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.Bottom) {
+        Amount(MoneyFormat.amount(so, Sign.NONE), MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold))
+        Text(
+            (if (p.today != null) " so far" else " in all") + track,
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 2.dp, bottom = 2.dp)
+        )
+    }
+    typ?.let {
+        Meta("Typical ${MoneyFormat.whole(it)} ${if (p.today != null) "by day ${p.today}" else "for the month"}", maxLines = 1)
+    }
+    if (none) Empty("No everyday spending in ${MoneyDashText.monthLabel(p.month)} yet.")
+    else Box(Modifier.padding(top = 10.dp)) { io.github.ronganam.dana.ui.screens.money.charts.PaceChart(p, thisName, name, if (d.narrow) 190.dp else 220.dp, d.narrow) }
+    val ink = MaterialTheme.colorScheme.onSurfaceVariant
+    ChartLegend(
+        buildList {
+            add(LegendItem(MoneyPalette.line, thisName, line = true))
+            if (p.typical != null) {
+                add(LegendItem(ink, "Typical", dashed = true))
+                add(LegendItem(MoneyPalette.line.copy(alpha = 0.25f), "Usual range"))
+            }
+        }
+    )
+    Note(
+        (if (p.typical == null) "A typical month needs a whole month of history. " else "") +
+            "Everyday spending only: fixed costs, yearly charges and one-offs are left out. Typical = the median of the last ${p.months} whole months."
+    )
 }
