@@ -5,25 +5,26 @@
  * formatted by column type, the best value of each compared column, the order options are shown in, a
  * section's state ("3 options · Chosen: X"), the date countdown, the budget, the fields a value edit
  * sends. Money is shown in the open project's currency (its owner's: `project.currency`, set with
- * setCurrency). Exercised by test_web_projects.mjs.
+ * setCurrency). Every word here is the interface's (English): a Hebrew project keeps the app's language and
+ * direction, only its own text takes its direction (docs/design.md, "Mixed direction"). Exercised by
+ * test_web_projects.mjs.
  */
 (() => {
   "use strict";
 
   const DECISIONS = ["", "shortlist", "chosen", "rejected"];
   const DECISION_LABELS = { "": "Option", shortlist: "Shortlist", chosen: "Chosen", rejected: "Rejected" };
-  const DECISION_LABELS_HE = { "": "אפשרות", shortlist: "רשימה קצרה", chosen: "נבחר", rejected: "נפסל" };
-  const decisionLabel = (d, lang) => (lang === "he" ? DECISION_LABELS_HE : DECISION_LABELS)[d || ""];
+  const decisionLabel = (d) => DECISION_LABELS[d || ""];
+  /** The word under an option's name in the compare table ("" for a plain option). */
+  const DECISION_WORDS = { "": "", shortlist: "Shortlisted", chosen: "Chosen", rejected: "Rejected" };
+  const decisionWord = (d) => DECISION_WORDS[d || ""] || "";
   const DECISION_ORDER = { chosen: 0, shortlist: 1, "": 2, rejected: 3 };
   const TYPES = ["text", "money", "number", "phone", "url", "date", "checkbox", "rating", "select"];
   const TYPE_LABELS = { text: "Text", money: "Price ($)", number: "Number", phone: "Phone", url: "Link", date: "Date",
                         checkbox: "Yes / no", rating: "Rating", select: "Choice" };
 
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const isRtl = (s) => /[֐-׿؀-ۿ]/.test(String(s || ""));
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + "s"}`;
-  /** Hebrew count: "אפשרות אחת" / "3 אפשרויות" (one = the word with "אחת/אחד" already). */
-  const heCount = (n, one, many) => (n === 1 ? one : `${n} ${many}`);
 
   /** A number from 4500, "4,500", "₪ 13,400", "13400 ש״ח"; null for a range or text (as the server's as_number). */
   function asNumber(v) {
@@ -77,7 +78,7 @@
   const host = (u) => { try { return new URL(u).host.replace(/^www\./, ""); } catch (_) { return u; } };
 
   /** A value as HTML for its column type (compact: for tables and cards). */
-  function valueHtml(col, v, lang) {
+  function valueHtml(col, v) {
     if (isEmpty(v)) return `<span class="prj-none">—</span>`;
     const type = col?.type || "text";
     if (type === "money" || type === "number") {
@@ -85,7 +86,7 @@
       if (n === null) return `<span dir="auto">${esc(v)}</span>`;
       return `<span class="prj-num">${type === "money" ? money(n) : n.toLocaleString("en-US")}</span>`;
     }
-    if (type === "checkbox") return v === true ? `<span class="prj-yes">✓ ${lang === "he" ? "כן" : "Yes"}</span>` : `<span class="prj-no">✕ ${lang === "he" ? "לא" : "No"}</span>`;
+    if (type === "checkbox") return v === true ? `<span class="prj-yes">Yes</span>` : `<span class="prj-no">No</span>`;
     if (type === "rating") {
       const n = Math.max(0, Math.min(5, Math.round(asNumber(v) ?? 0)));
       return n ? `<span class="prj-stars" aria-label="${n} of 5">${"★".repeat(n)}<span class="prj-star-off">${"★".repeat(5 - n)}</span></span>` : `<span dir="auto">${esc(v)}</span>`;
@@ -100,6 +101,13 @@
     }
     if (type === "date") return `<span dir="ltr">${esc(formatDate(v))}</span>`;
     return `<span dir="auto">${esc(v)}</span>`;
+  }
+
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  /** "12 Mar 2027" (the project's date in its header and list row). */
+  function longDate(v) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || ""));
+    return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : String(v || "");
   }
 
   function formatDate(v) {
@@ -144,7 +152,7 @@
     || (section?.columns || []).find((c) => c.type === "money") || null;
 
   /** What a section card says: {count, chosen: [entries], shortlisted, rejected, line, price: {min, max} | null}. */
-  function sectionState(section, entries, lang) {
+  function sectionState(section, entries) {
     const mine = (entries || []).filter((e) => e.section_id === section.id);
     const chosen = mine.filter((e) => e.decision === "chosen");
     const shortlisted = mine.filter((e) => e.decision === "shortlist").length;
@@ -152,28 +160,24 @@
     const col = priceColumn(section);
     const prices = col ? mine.filter((e) => e.decision !== "rejected").map((e) => asNumber(valueOf(e, col))).filter((n) => n !== null) : [];
     const price = prices.length ? { min: Math.min(...prices), max: Math.max(...prices) } : null;
-    const he = lang === "he";
     const open = mine.length - rejected;
     let line;
-    if (section.kind !== "options") line = mine.length ? (he ? heCount(mine.length, "פריט אחד", "פריטים") : plural(mine.length, "item")) : (he ? "עדיין ריק" : "Nothing yet");
-    else if (!mine.length) line = he ? "אין עדיין אפשרויות" : "No options yet";
-    else if (chosen.length) line = `${he ? "נבחר" : "Chosen"}: ${chosen.map((e) => e.title).join(", ")}`;
-    else if (he) line = [heCount(open, "אפשרות אחת", "אפשרויות"), shortlisted ? `${shortlisted} ברשימה הקצרה` : "", "טרם הוחלט"].filter(Boolean).join(" · ");
+    if (section.kind !== "options") line = mine.length ? plural(mine.length, "item") : "Nothing yet";
+    else if (!mine.length) line = "No options yet";
+    else if (chosen.length) line = `Chosen: ${chosen.map((e) => e.title).join(", ")}`;
     else line = [plural(open, "option"), shortlisted ? `${shortlisted} shortlisted` : "", "not decided"].filter(Boolean).join(" · ");
     return { count: mine.length, chosen, shortlisted, rejected, line, price, decided: chosen.length > 0 };
   }
 
   /** Days from `today` (a Date, local) to an ISO date: {days, label} or null. */
-  function countdown(iso, today, lang) {
+  function countdown(iso, today) {
     const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
     if (!m) return null;
     const now = today || new Date();
     const a = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
     const b = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
     const days = Math.round((b - a) / 86400000);
-    const label = lang === "he"
-      ? (days === 0 ? "היום" : days === 1 ? "מחר" : days > 0 ? `בעוד ${days} ימים` : `לפני ${-days} ימים`)
-      : (days === 0 ? "Today" : days === 1 ? "Tomorrow" : days > 0 ? `in ${plural(days, "day")}` : `${plural(-days, "day")} ago`);
+    const label = (days === 0 ? "Today" : days === 1 ? "Tomorrow" : days > 0 ? `in ${plural(days, "day")}` : `${plural(-days, "day")} ago`);
     return { days, label, date: formatDate(iso) };
   }
 
@@ -192,6 +196,28 @@
     }
     if (!budget && !committed) return null;
     return { budget, committed, left: budget ? budget - committed : null, pct: budget ? Math.min(100, Math.round((committed / budget) * 100)) : null };
+  }
+
+  /** The budget in words: "₪18,400 of ₪40,000 used", "… · ₪2,000 over", "₪40,000 budget", "₪18,400 committed";
+   *  "" without one. `info` is budgetInfo's. */
+  function budgetLine(info) {
+    if (!info) return "";
+    if (!info.budget) return `${money(info.committed)} committed`;
+    if (!info.committed) return `${money(info.budget)} budget`;
+    const used = `${money(info.committed)} of ${money(info.budget)} used`;
+    return info.left < 0 ? `${used} · ${money(-info.left)} over` : used;
+  }
+
+  /** A project row's one supporting line in the list: the date, then the budget ("₪18,400 of ₪40,000"), else
+   *  how far the decisions are, else how many items. */
+  function projectLine(p) {
+    const parts = [];
+    if (p?.target_date) parts.push(longDate(p.target_date));
+    const b = budgetInfo(p);
+    if (b) parts.push(b.budget && b.committed ? `${money(b.committed)} of ${money(b.budget)}` : budgetLine(b));
+    else if (p?.decisions) parts.push(`${p.decided || 0} of ${p.decisions} decided`);
+    else parts.push(p?.entry_count ? plural(p.entry_count, "item") : "Nothing in it yet");
+    return parts.join(" · ");
   }
 
   /** `fields` with the value of column `col` set to `value` (typed as the column; "" removes nothing,
@@ -267,8 +293,8 @@
   }
 
   window.DanaProjectsCore = {
-    DECISIONS, DECISION_LABELS, DECISION_LABELS_HE, decisionLabel, heCount, TYPES, TYPE_LABELS, FILE_ICONS,
-    esc, isRtl, plural, asNumber, currencySymbol, setCurrency, money, shortMoney, field, valueOf, isEmpty, phoneLinks, safeUrl, host, valueHtml,
+    DECISIONS, DECISION_LABELS, decisionLabel, decisionWord, TYPES, TYPE_LABELS, FILE_ICONS,
+    esc, plural, longDate, budgetLine, projectLine, asNumber, currencySymbol, setCurrency, money, shortMoney, field, valueOf, isEmpty, phoneLinks, safeUrl, host, valueHtml,
     formatDate, bestWay, bestIds, orderOptions, priceColumn, sectionState, countdown, budgetInfo, setField,
     extraFields, firstPhone, fileKind, fileSize, columnsPayload, orderProjects, preview,
   };
