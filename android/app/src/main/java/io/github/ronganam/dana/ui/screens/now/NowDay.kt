@@ -1,6 +1,7 @@
 package io.github.ronganam.dana.ui.screens.now
 
 import io.github.ronganam.dana.data.models.DaySlotInfo
+import io.github.ronganam.dana.data.models.DaySlotItem
 import io.github.ronganam.dana.data.models.Task
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -23,7 +24,9 @@ data class DayEntry(
     val place: String? = null,
     val next: Boolean = false,
     /** The slot's key for a place entry: "home", "wake" (an addon's own otherwise). */
-    val placeKey: String? = null
+    val placeKey: String? = null,
+    /** On today without a time (`day.today`: an all-day event, a reminder due today). */
+    val today: Boolean = false
 )
 
 /** A reminder finished today ([at]: when, local), for "Earlier today" and the calm day line. */
@@ -76,6 +79,20 @@ object NowDay {
         }
         val ordered = timed.sortedBy { it.first }.mapIndexed { i, (_, e) -> if (i == 0) e.copy(next = true) else e }
         return ordered + places
+    }
+
+    /**
+     * Next, top to bottom: "Today" (what is on today without a time — the
+     * all-day events, then the reminders due today — in the server's order),
+     * then [upcoming]. A reminder in both (an older server) shows once.
+     */
+    fun next(slots: List<DaySlotInfo>, today: List<DaySlotItem>, now: LocalTime): List<DayEntry> {
+        val later = upcoming(slots, now)
+        val listed = later.mapNotNull { it.taskId }.toSet()
+        val untimed = today.filter { it.taskId == null || it.taskId !in listed }
+            .sortedBy { if (it.kind == "event") 0 else 1 }
+            .map { DayEntry(it.title, it.kind, null, it.taskId, it.eventId, today = true) }
+        return untimed + later
     }
 
     /**
