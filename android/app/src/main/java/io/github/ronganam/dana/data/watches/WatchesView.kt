@@ -42,7 +42,7 @@ fun circuitOf(spec: WatchSpec): Circuit {
         t == null -> "Nothing yet"
         t.kind == "time" -> timeWords(t)
         kind == SourceKind.Message && app != null -> "$app message"
-        kind == SourceKind.Notification && app != null -> "$app notification"
+        (kind == SourceKind.Notification || kind == SourceKind.Home) && app != null -> "$app notification"
         else -> sourceWords(t, kind)
     }
     val semantic = spec.triggers.firstNotNullOfOrNull { it.semantic?.takeIf(String::isNotBlank) }

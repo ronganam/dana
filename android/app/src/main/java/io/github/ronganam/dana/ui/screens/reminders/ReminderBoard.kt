@@ -146,6 +146,7 @@ fun ReminderBoard(viewModel: MainViewModel, onMoments: (String) -> Unit, onSugge
                                         listName = listNameOf(t, groups),
                                         zones = zones,
                                         actions = actions,
+                                        titleLines = 2,
                                         modifier = Modifier.padding(top = if (i == 0) 0.dp else 2.dp).arrive("board", ci * 3 + row++)
                                     )
                                 }
