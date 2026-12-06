@@ -61,6 +61,9 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -628,7 +631,7 @@ fun AppTile(pkg: String, name: String, size: Dp = 40.dp) {
     val bmp = icon
     val hue = hues.of(InboxModel.hue(pkg))
     Box(
-        Modifier.size(size).clip(RoundedCornerShape(12.dp)).background(if (bmp == null) hues.tint(hue) else Color.Transparent),
+        Modifier.size(size).clearAndSetSemantics { }.clip(RoundedCornerShape(12.dp)).background(if (bmp == null) hues.tint(hue) else Color.Transparent),
         contentAlignment = Alignment.Center
     ) {
         if (bmp != null) Image(bmp, contentDescription = null, modifier = Modifier.fillMaxSize())
@@ -743,11 +746,33 @@ fun InboxDetail(
     val app = InboxModel.appName(n)
     var confirmStop by remember(n.packageName) { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-        PageHeader(
-            t.title, onBack = onBack,
-            supporting = listOf(app, InboxModel.whenLabel(n.postedAt, now)).filter { it.isNotBlank() }.joinToString(" · "),
-            modifier = Modifier.widthIn(max = 760.dp)
+        // The page header's shape (48dp back arrow when stacked), with the app's tile: who it is from and the app with when.
+        Row(
+            Modifier.widthIn(max = 760.dp).fillMaxWidth().heightIn(min = 72.dp)
+                .padding(start = if (onBack != null) 4.dp else 16.dp, end = 4.dp, top = 8.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            if (onBack != null) {
+                IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = c.ink)
+                }
+                Spacer(Modifier.width(4.dp))
+            }
+            AppTile(n.packageName, app)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    t.title,
+                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Medium,
+                        textDirection = TextDirection.Content, textAlign = TextAlign.Left),
+                    color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth().semantics { heading() }
+                )
+                Text(
+                    listOf(app, InboxModel.whenLabel(n.postedAt, now)).filter { it.isNotBlank() }.joinToString(" · "),
+                    style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, maxLines = 1
+                )
+            }
             OverflowMenu(
                 buildList {
                     add(MenuEntry("Open on phone") { actions.openOnPhone(n) })
@@ -763,9 +788,17 @@ fun InboxDetail(
                 .padding(horizontal = GUTTER).padding(bottom = 32.dp)
         ) {
             val facts = InboxModel.statusLine(n, now)
+            // Only "Needs you" is warm.
             if (facts.isNotEmpty()) Text(
-                facts, style = MaterialTheme.typography.bodyMedium,
-                color = if (n.bucket == "needs_you") c.warm else c.inkSoft, modifier = Modifier.padding(top = 4.dp)
+                androidx.compose.ui.text.buildAnnotatedString {
+                    if (facts.startsWith("Needs you")) {
+                        pushStyle(androidx.compose.ui.text.SpanStyle(color = c.warm, fontWeight = FontWeight.Medium))
+                        append("Needs you")
+                        pop()
+                        append(facts.removePrefix("Needs you"))
+                    } else append(facts)
+                },
+                style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = Modifier.padding(top = 4.dp)
             )
             // A subject that isn't who it's from (mail) heads the message.
             val own = n.title?.trim().orEmpty()
