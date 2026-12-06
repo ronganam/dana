@@ -45,7 +45,7 @@ import androidx.compose.ui.unit.dp
 import io.github.ronganam.dana.ui.components.FoundServers
 import io.github.ronganam.dana.ui.components.GlassCard
 import io.github.ronganam.dana.ui.components.rememberFoundServers
-import io.github.ronganam.dana.ui.components.ScreenTopBar
+import io.github.ronganam.dana.ui.components.circuit.PageHeader
 import io.github.ronganam.dana.ui.components.SectionLabel
 import io.github.ronganam.dana.ui.theme.hues
 import io.github.ronganam.dana.ui.viewmodels.MainViewModel
@@ -73,12 +73,9 @@ fun PairingScreen(viewModel: MainViewModel) {
             Modifier.fillMaxSize().padding(padding),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            ScreenTopBar(
-                title = if (paired) "Pair again" else "Welcome to Dana",
-                showSettings = false,
-                navigationIcon = if (paired) {
-                    { IconButton(onClick = { pairing.close() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } }
-                } else null
+            PageHeader(
+                if (paired) "Pair again" else "Welcome to Dana",
+                onBack = if (paired) ({ pairing.close() }) else null
             )
             Column(
                 Modifier

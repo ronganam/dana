@@ -226,17 +226,18 @@ private fun DebriefScreen(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            ScreenTopBar(
-                title = call?.let { if (it.caller == "Me") it.receiver else it.caller } ?: "Call",
-                kicker = call?.let {
+            // The page header: back closes the debrief; what call it is in words under the name.
+            io.github.ronganam.dana.ui.components.circuit.PageHeader(
+                call?.let { if (it.caller == "Me") it.receiver else it.caller } ?: "Call",
+                onBack = onClose,
+                modifier = Modifier.statusBarsPadding(),
+                supporting = call?.let {
                     buildString {
                         append("Debrief · ").append(it.fullDateLabel())
                         if (it.durationSeconds > 0) append(" · ").append(formatDuration(it.durationSeconds))
                         it.direction?.let { d -> append(" · ").append(d) }
                     }
-                } ?: "Debrief",
-                showSettings = false,
-                navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "Close") } }
+                } ?: "Debrief"
             )
         },
         bottomBar = {

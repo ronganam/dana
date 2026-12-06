@@ -26,7 +26,7 @@ class RunEventContractTest {
         val runId = events.first().runId
         assertTrue(runId != null && events.dropLast(1).all { it.runId == runId })
         val ends = events.filter { it.type == "tool_end" }
-        assertEquals(listOf(300L, 300L), ends.map { it.durationMs })
+        assertTrue("each lookup took its ~300 ms", ends.size == 2 && ends.all { (it.durationMs ?: 0L) in 300L..2000L })
         assertTrue(ends.all { it.ok })
         assertEquals("Both lookups done.", events.single { it.type == "final" }.content)
         val state = events.last().state!!

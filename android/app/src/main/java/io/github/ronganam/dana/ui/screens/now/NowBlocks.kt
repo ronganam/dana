@@ -87,7 +87,7 @@ private fun LinesBlock(b: NowBlock.Lines, modifier: Modifier) {
     }
 }
 
-/** The last messages of a chat: theirs on a surface, the owner's ("mine") outlined on the other side. */
+/** The last messages of a chat: theirs on a surface, the owner's ("mine") on the accent container on the other side. */
 @Composable
 private fun ChatBlock(b: NowBlock.Chat, modifier: Modifier) {
     Column(modifier.fillMaxWidth()) {
@@ -101,7 +101,7 @@ private fun ChatBlock(b: NowBlock.Chat, modifier: Modifier) {
                         .wrapContentWidth(if (m.mine) Alignment.End else Alignment.Start)
                         .clip(shape)
                         .then(
-                            if (m.mine) Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+                            if (m.mine) Modifier.background(MaterialTheme.colorScheme.primaryContainer)
                             else Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)
                         )
                         .padding(horizontal = 11.dp, vertical = 7.dp)

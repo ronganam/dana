@@ -12,6 +12,11 @@ import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material3.Icon
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,7 +45,6 @@ import io.github.ronganam.dana.data.models.ToolCallEntry
 import io.github.ronganam.dana.ui.components.circuit.LocalNodeSurface
 import io.github.ronganam.dana.ui.components.circuit.Step
 import io.github.ronganam.dana.ui.components.circuit.StepLine
-import io.github.ronganam.dana.ui.components.circuit.StepLineMini
 import io.github.ronganam.dana.ui.components.circuit.StepState
 import io.github.ronganam.dana.ui.theme.DmMono
 import io.github.ronganam.dana.ui.theme.circuitColors
@@ -50,10 +54,12 @@ val CARD_MAX = 560.dp
 private val CARD_SHAPE = RoundedCornerShape(20.dp)
 
 /**
- * What Dana did in one turn: its tool calls as a card. One step: a line
- * with a tiny step node and the step in words ("Added a reminder"); more:
- * the run's [StepLine] (the last four), the step in progress in ink. Under
- * it the last step's answer when it reads as words, and Details (the raw
+ * What Dana did in one turn: its tool calls as a card. One step: a 16dp
+ * state glyph and the step in words, in its tense ("Sending the WhatsApp
+ * message…", "Sent the WhatsApp message", "Couldn't send the WhatsApp
+ * message" in the error colour); more: the run's [StepLine] (the last four).
+ * A failed step's reason goes on the next line. Under it Dana's reply, else
+ * the last step's answer when it reads as words, and Details (the raw
  * arguments and answers) at the end.
  */
 @Composable
@@ -74,15 +80,14 @@ fun ToolRunCard(item: ThreadItem.Tools, modifier: Modifier = Modifier, reply: (@
             .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp)
     ) {
         CompositionLocalProvider(LocalNodeSurface provides surface) {
-            val done = steps.count { it.state == ToolStep.State.Done || it.state == ToolStep.State.Failed }
             if (steps.size == 1) {
                 Row(Modifier.padding(end = 8.dp).heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                    StepLineMini(done = done, total = 1, width = 16.dp)
+                    StepGlyph(last.state)
                     Spacer(Modifier.width(10.dp))
                     Text(
                         last.label,
                         style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
-                        color = if (last.state == ToolStep.State.Failed) c.warm else c.inkSoft,
+                        color = if (last.state == ToolStep.State.Failed) MaterialTheme.colorScheme.error else c.inkSoft,
                         maxLines = 2, overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -97,7 +102,26 @@ fun ToolRunCard(item: ThreadItem.Tools, modifier: Modifier = Modifier, reply: (@
                     style = MaterialTheme.typography.bodySmall, color = c.mute,
                     modifier = Modifier.padding(top = 6.dp)
                 )
+                // A failed step says so in words under the line (the line's labels are small).
+                steps.lastOrNull { it.state == ToolStep.State.Failed }?.let { f ->
+                    Text(
+                        f.label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 8.dp, end = 8.dp)
+                    )
+                }
             }
+        }
+        // Why it failed, on its own line, when the answer says it in words.
+        val failed = steps.lastOrNull { it.state == ToolStep.State.Failed }
+        failed?.reason?.let { why ->
+            Text(
+                why,
+                style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
+                color = c.inkSoft,
+                modifier = Modifier.padding(top = 2.dp, end = 8.dp, start = if (steps.size == 1) 26.dp else 0.dp)
+            )
         }
         // Dana's reply after the steps, else what the last step said when it reads as words.
         if (reply != null) Box(Modifier.padding(top = 8.dp, end = 8.dp)) { reply() }
@@ -113,16 +137,29 @@ fun ToolRunCard(item: ThreadItem.Tools, modifier: Modifier = Modifier, reply: (@
             style = MaterialTheme.typography.bodyMedium, color = c.inkSoft,
             modifier = Modifier.padding(top = 8.dp, end = 8.dp)
         )
-        if (last.state == ToolStep.State.Failed && reply == null) Text(
-            "That didn't work.",
-            style = MaterialTheme.typography.bodyMedium, color = c.inkSoft,
-            modifier = Modifier.padding(top = 8.dp, end = 8.dp)
-        )
         if (open) Column(Modifier.padding(top = 10.dp, end = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             steps.forEach { s -> StepDetails(s) }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             SmallTextAction(if (open) "Hide details" else "Details", c.inkSoft) { open = !open }
+        }
+    }
+}
+
+/**
+ * A single step's state at a glance (16dp): a spinner while it runs, a check
+ * when done, a cross in the error colour when it failed, a hollow ring when
+ * it was skipped. Labelled for screen readers by the step's words beside it.
+ */
+@Composable
+private fun StepGlyph(state: ToolStep.State) {
+    val c = circuitColors
+    Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+        when (state) {
+            ToolStep.State.Running -> CircularProgressIndicator(Modifier.size(13.dp), color = c.accent, strokeWidth = 2.dp)
+            ToolStep.State.Done -> Icon(Icons.Filled.Check, contentDescription = null, tint = c.accent, modifier = Modifier.size(16.dp))
+            ToolStep.State.Failed -> Icon(Icons.Filled.Close, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+            ToolStep.State.Skipped -> Box(Modifier.size(10.dp).border(1.5.dp, c.node, CircleShape))
         }
     }
 }
@@ -241,7 +278,7 @@ fun ApprovalCard(entry: ToolCallEntry, onAnswer: (Boolean) -> Unit, modifier: Mo
                 contentAlignment = Alignment.Center
             ) { Text(view.yes, style = MaterialTheme.typography.titleMedium, color = c.onAccentFilled, maxLines = 1) }
             Spacer(Modifier.width(8.dp))
-            SmallTextAction(view.no, c.warm, minHeight = 48) { onAnswer(false) }
+            SmallTextAction(view.no, c.inkSoft, minHeight = 48) { onAnswer(false) }
         }
     }
 }

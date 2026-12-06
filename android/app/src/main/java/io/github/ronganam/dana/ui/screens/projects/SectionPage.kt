@@ -34,6 +34,11 @@ import io.github.ronganam.dana.data.projects.Entry
 import io.github.ronganam.dana.data.projects.ProjectItems
 import io.github.ronganam.dana.data.projects.ProjectsCore
 import io.github.ronganam.dana.data.projects.Section
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Edit
+import io.github.ronganam.dana.ui.components.circuit.HeaderAction
+import io.github.ronganam.dana.ui.components.circuit.PageHeader
+import io.github.ronganam.dana.ui.screens.common.isolatedParts
 import io.github.ronganam.dana.ui.components.InkButton
 import io.github.ronganam.dana.ui.components.InkChoice
 import io.github.ronganam.dana.ui.components.InkEmphasis
@@ -65,24 +70,21 @@ internal fun SectionPage(c: ProjectsController, items: ProjectItems, s: Section,
         }
         val gutter = if (narrow) 18.dp else 24.dp
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
-            Column(Modifier.padding(horizontal = gutter)) {
-                if (cover) BackLink(items.project.title) { c.openSection(null) } else Spacer(Modifier.height(16.dp))
-                Kicker(
+            // One header: back to the project on the cover, the section's title, Edit section; what it is under it in words.
+            PageHeader(
+                s.title,
+                onBack = if (cover) ({ c.openSection(null) }) else null,
+                supporting = isolatedParts(
                     (if (cover) "" else items.project.title + " · ") +
-                        (if (s.isOptions) t("Decision", "החלטה") else t("Notes", "הערות")) + " · " +
+                        (if (s.isOptions) "Decision" else "Notes") + " · " +
                         ProjectsCore.sectionState(s, items.entries, lang).line
-                )
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
-                    Text(s.icon.ifBlank { if (s.isOptions) "⚖️" else "📝" }, fontSize = 26.sp, modifier = Modifier.padding(end = 10.dp))
-                    Text(s.title, style = MaterialTheme.typography.displaySmall.byContent(), modifier = Modifier.weight(1f))
-                }
-                Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (s.isOptions && mine.isNotEmpty()) {
-                        InkChoice(t("Compare", "השוואה"), selected = mode == "compare") { c.setView("compare") }
-                        InkChoice(t("Cards", "כרטיסים"), selected = mode == "cards") { c.setView("cards") }
-                    }
-                    Spacer(Modifier.weight(1f))
-                    if (canEdit) InkButton(t("Edit section", "עריכה")) { c.editSection() }
+                ),
+                actions = if (canEdit) ({ HeaderAction(Icons.Outlined.Edit, "Edit section", onClick = { c.editSection() }) }) else null
+            )
+            Column(Modifier.padding(horizontal = gutter)) {
+                if (s.isOptions && mine.isNotEmpty()) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    InkChoice("Compare", selected = mode == "compare") { c.setView("compare") }
+                    InkChoice("Cards", selected = mode == "cards") { c.setView("cards") }
                 }
                 Summary(c, s, canEdit)
             }
@@ -167,12 +169,13 @@ internal fun InkField(
     keyboard: KeyboardOptions = KeyboardOptions.Default,
     onDone: (() -> Unit)? = null
 ) {
-    val shape = RoundedCornerShape(8.dp)
+    val shape = RoundedCornerShape(12.dp)
     val style = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface).byContent()
+    // A tonal field (no border); the words take their own direction.
     BasicTextField(
         value, onChange,
-        modifier = modifier.clip(shape).border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-            .background(MaterialTheme.colorScheme.background).padding(horizontal = 12.dp, vertical = 10.dp),
+        modifier = modifier.clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 12.dp, vertical = 10.dp),
         textStyle = style,
         singleLine = singleLine,
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -181,7 +184,8 @@ internal fun InkField(
         decorationBox = { inner ->
             Box {
                 if (value.isEmpty()) Text(placeholder, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
-                inner()
+                // The field fills its box, so typed Hebrew starts at the right.
+                androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { inner() }
             }
         }
     )
@@ -289,12 +293,12 @@ private fun CompareTable(s: Section, options: List<Entry>, openId: String?, gutt
                                         val isBest = best[c.col.key]?.contains(e.id) == true
                                         ValueText(ProjectsCore.shown(c.col, ProjectsCore.valueOf(e, c.col), lang), best = isBest, maxLines = 2)
                                         if (isBest) Text(
-                                            (if (ProjectsCore.bestWay(c.col) == "low") lang.t("Lowest", "הכי זול") else lang.t("Best", "הכי טוב")).uppercase(),
+                                            (if (ProjectsCore.bestWay(c.col) == "low") lang.t("Lowest", "הכי זול") else lang.t("Best", "הכי טוב")),
                                             style = MaterialTheme.typography.labelSmall, color = accent
                                         )
                                     }
                                     Cmp.Files -> Text(
-                                        if (e.files.isEmpty()) "—" else "📎 ${e.files.size}",
+                                        if (e.files.isEmpty()) "—" else ProjectsCore.plural(e.files.size, "file"),
                                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Cmp.Notes -> Text(
@@ -348,7 +352,7 @@ private fun OptionCards(s: Section, options: List<Entry>, openId: String?, gutte
                                         ValueText(ProjectsCore.shown(col, ProjectsCore.valueOf(e, col), lang), best = isBest, maxLines = 1,
                                             modifier = Modifier.weight(1f, fill = false))
                                         if (isBest) Text(
-                                            " " + (if (ProjectsCore.bestWay(col) == "low") lang.t("Lowest", "הכי זול") else lang.t("Best", "הכי טוב")).uppercase(),
+                                            " " + (if (ProjectsCore.bestWay(col) == "low") lang.t("Lowest", "הכי זול") else lang.t("Best", "הכי טוב")),
                                             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1
                                         )
                                     }

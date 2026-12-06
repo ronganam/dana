@@ -93,7 +93,7 @@ fun TvAssistantOverlay(vm: MainViewModel, onListen: () -> Unit) {
     val status = when {
         recording -> "Listening"
         server.isOffline -> "Can't reach Dana"
-        thinking && tool?.isRunning == true -> tool.toolSummary.ifBlank { "Working" }
+        thinking && tool?.isRunning == true -> io.github.ronganam.dana.data.chat.stepWords(tool, io.github.ronganam.dana.data.chat.ToolStep.State.Running)
         streaming -> statusText.ifBlank { "Thinking" }
         approval != null -> "Waiting for you"
         else -> "Dana"
@@ -165,7 +165,10 @@ fun TvAssistantOverlay(vm: MainViewModel, onListen: () -> Unit) {
             }
 
             approval?.let { a ->
-                ApprovalRow(a.toolName, tool?.toolSummary, onAnswer = { vm.chatController.approveAction(it) })
+                ApprovalRow(
+                    io.github.ronganam.dana.data.chat.approvalView(a.toolName, a.toolArgs, a.card, a.reason),
+                    onAnswer = { vm.chatController.approveAction(it) }
+                )
             }
             selection?.let { sel ->
                 SelectionRows(sel.prompt, sel.options.map { it.label }, multiple = sel.multiple,
@@ -207,17 +210,25 @@ private fun StatusOrb(recording: Boolean, thinking: Boolean, offline: Boolean) {
     }
 }
 
-/** A tool that asks first: what it is, Allow / Don't allow (Allow has focus). */
+/**
+ * A tool that asks first, in the same words as the phone's approval card
+ * ([io.github.ronganam.dana.data.chat.approvalView]): the question naming the
+ * target, the words it would send, then the outcome verb (focused) and the no.
+ */
 @Composable
-private fun ApprovalRow(toolName: String, summary: String?, onAnswer: (Boolean) -> Unit) {
+private fun ApprovalRow(view: io.github.ronganam.dana.data.chat.ApprovalView, onAnswer: (Boolean) -> Unit) {
     val allow = remember { FocusRequester() }
-    LaunchedEffect(toolName) { runCatching { allow.requestFocus() } }
+    LaunchedEffect(view.title) { runCatching { allow.requestFocus() } }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(summary?.ifBlank { null } ?: "Dana wants to use ${toolName.replace('_', ' ')}.", style = TvType.body,
+        Text(view.title, style = TvType.body.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
             color = MaterialTheme.colorScheme.onSurface)
+        view.body?.let { body ->
+            Text(body, style = TvType.body.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4)
+        }
         ChipRow {
-            TvButton("Allow", primary = true, focusRequester = allow) { onAnswer(true) }
-            TvButton("Don't allow") { onAnswer(false) }
+            TvButton(view.yes, primary = true, focusRequester = allow) { onAnswer(true) }
+            TvButton(view.no) { onAnswer(false) }
         }
     }
 }

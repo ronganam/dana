@@ -104,8 +104,8 @@ internal fun Header(title: String, trailing: String = "", trailingColor: GlanceC
     var m = GlanceModifier.fillMaxWidth()
     if (onClick != null) m = m.clickable(actionStartActivity(onClick))
     Row(modifier = m, verticalAlignment = Alignment.CenterVertically) {
-        Text(title.uppercase(), style = style(W.accent, 11, bold = true), modifier = GlanceModifier.defaultWeight())
-        if (trailing.isNotEmpty()) Text(trailing, style = style(trailingColor, 11, bold = true))
+        Text(title, style = style(W.ink, 14, bold = true), modifier = GlanceModifier.defaultWeight())
+        if (trailing.isNotEmpty()) Text(trailing, style = style(trailingColor, 12))
     }
     Spacer(GlanceModifier.height(6.dp))
 }

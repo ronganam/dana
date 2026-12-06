@@ -1,5 +1,7 @@
 package io.github.ronganam.dana.ui.screens.reminders
 
+import io.github.ronganam.dana.ui.components.circuit.PageHeader
+import io.github.ronganam.dana.ui.components.circuit.SectionHeader
 import io.github.ronganam.dana.data.network.TaskChanges
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -105,23 +107,23 @@ fun ReminderEditor(
     }
     DisposableEffect(task.id) { onDispose { commitText() } }
 
+    val listName = task.groupId?.let { id -> groups.firstOrNull { it.id == id }?.name } ?: task.groupName ?: "General"
+    Column(modifier.fillMaxSize()) {
+    // One page header: the back arrow (folded), "Reminder", where it is filed under it.
+    PageHeader(
+        "Reminder",
+        onBack = onBack,
+        supporting = "${if (done) "Done" else momentGroupOf(task, now).title} · ${isolate(listName)}",
+        modifier = Modifier.widthIn(max = 724.dp)
+    )
     Column(
-        modifier
-            .fillMaxSize()
+        Modifier
+            .weight(1f)
+            .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp, vertical = 18.dp)
+            .padding(start = 22.dp, end = 22.dp, top = 4.dp, bottom = 18.dp)
             .widthIn(max = 680.dp)
     ) {
-        if (onBack != null) {
-            Text(
-                "← Reminders",
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                color = muted,
-                modifier = Modifier.clickable(onClick = onBack).padding(vertical = 8.dp)
-            )
-        }
-        val listName = task.groupId?.let { id -> groups.firstOrNull { it.id == id }?.name } ?: task.groupName ?: "General"
-        MetaLabel("${if (done) "Done" else momentGroupOf(task, now).title} · $listName")
 
         // The same circle as in the List and on the Board: it completes the reminder (Undo in the message), or brings it back.
         Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.Top) {
@@ -237,17 +239,19 @@ fun ReminderEditor(
                 Spacer(Modifier.width(8.dp))
                 Text("Mark as done")
             }
-            OutlinedButton(onClick = onDeleted) { Text("Delete", color = c.ink) }
+            // Destructive: text in the error colour; the filled button above is the one emphasised action.
+            TextButton(onClick = onDeleted) { Text("Delete", color = MaterialTheme.colorScheme.error) }
             TextButton(onClick = onAsk) { Text("Ask Dana about this") }
         }
-        Text("Saved as you change it.", style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.padding(top = 12.dp, bottom = 24.dp))
+        Text("Saved as you change it.", style = MaterialTheme.typography.bodyMedium, color = muted, modifier = Modifier.padding(top = 12.dp, bottom = 24.dp))
+    }
     }
 }
 
 @Composable
 private fun Field(label: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(top = 20.dp)) {
-        MetaLabel(label, modifier = Modifier.padding(bottom = 8.dp))
+    Column(Modifier.fillMaxWidth().padding(top = 24.dp)) {
+        SectionHeader(label)
         content()
     }
 }
@@ -277,7 +281,8 @@ private fun InlineField(
         decorationBox = { inner ->
             Box {
                 if (value.isEmpty()) Text(placeholder, style = s.copy(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)))
-                inner()
+                // The field fills its box, so typed Hebrew starts at the right.
+                androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { inner() }
             }
         }
     )

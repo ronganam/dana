@@ -17,7 +17,7 @@ import io.github.ronganam.dana.ui.adaptive.PaneRow
 import io.github.ronganam.dana.ui.adaptive.sidePaneWidth
 import io.github.ronganam.dana.ui.adaptive.WindowTier
 import io.github.ronganam.dana.ui.adaptive.windowTier
-import io.github.ronganam.dana.ui.components.ScreenTopBar
+import io.github.ronganam.dana.ui.components.circuit.PageHeader
 import io.github.ronganam.dana.ui.screens.common.QuietEmptyState
 import io.github.ronganam.dana.ui.screens.memory.LetterHeader
 import io.github.ronganam.dana.ui.screens.memory.MemoryCategoryPane
@@ -37,7 +37,7 @@ import io.github.ronganam.dana.ui.viewmodels.MainViewModel
  *  EXPANDED: types | index | detail / editor
  */
 @Composable
-fun MemoryScreen(viewModel: MainViewModel) {
+fun MemoryScreen(viewModel: MainViewModel, onBack: (() -> Unit)? = null) {
     LaunchedEffect(Unit) { viewModel.memoryController.fetchMemories() }
 
     val tier = windowTier()
@@ -188,9 +188,9 @@ fun MemoryScreen(viewModel: MainViewModel) {
     Scaffold(
         containerColor = Color.Transparent,
         topBar = {
-            ScreenTopBar(
-                title = "Memory",
-                kicker = "${memories.size} ENTRIES · ${categories.size} TYPES",
+            PageHeader(
+                "Memory", onBack,
+                supporting = "${memories.size} ${if (memories.size == 1) "entry" else "entries"} · ${categories.size} ${if (categories.size == 1) "kind" else "kinds"}",
                 actions = {
                     if (wide) {
                         TextButton(

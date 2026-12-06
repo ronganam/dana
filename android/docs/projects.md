@@ -18,21 +18,21 @@ Projects on the phone: a wedding, a trip, a flat hunt — decisions whose option
 | `EntryPane.kt` | Decision, Call / WhatsApp / link chips, values edited in place by type, extra fields, From the link, details (Markdown), files, move, delete |
 | `ProjectEditors.kt` | The project editor (icon, name, description, date, budget, colour, Archive / Restore, Delete) and the section editor (icon, name, kind, columns) |
 | `ProjectMarkdown.kt` | The small Markdown of summaries and details: headings, lists, checks, code, quotes, pipe tables (shared column widths, sideways scroll), rules; each line runs in its own script's direction |
-| `ProjectsUi.kt` | Shared bits: `ProjectScope` (Hebrew projects lay out right to left and speak Hebrew), kicker, back link, tile, ring, bar, decision pill, `ValueText`, the overlays (editor + confirm) |
+| `ProjectsUi.kt` | Shared bits: `ProjectScope` (the chrome stays English and left to right whatever the project's language), the meta line (`Kicker`, sentence case), tile (the project's own emoji or a folder glyph), `SectionGlyph` (the section's emoji or scales / notes), ring, bar, decision pill (tinted, sentence case), the tonal `Boxed` container, `ValueText`, the overlays (editor + confirm) |
 | `ProjectsScreen.kt` | `ProjectsStage` (what the stage shows) |
 | `ui/shell/destinations/ProjectsDestination.kt` | The place in the shell |
 
 ## The place
 
 - More → Projects (route `"projects"`); a search result of kind `note` (an entry or a project) focuses it (`ProjectsController.focus`, then `navigateTo("projects")`). Fresh on arrival and when the app comes back to the front. No on-screen context (`placeRef`): the server has no project screen kind.
-- **Cover (STACKED)**: one level at a time — projects → project → section → entry; the back link on top and Back pop one level.
+- **Cover (STACKED)**: one level at a time — projects → project → section → entry; each level's `PageHeader` back arrow (the project list's goes to More, through `LocalPageBack`) and Back pop one level. Unfolded, the stage's pages have no arrow; an entry beside the page closes with its labelled ✕.
 - **Unfolded (SPLIT / FULL, a wide place)**: the side pane is the list with the open project's sections under it (the way around a project); the stage shows the project page or the section page. The first project opens by itself there (marked `auto`, so the cover still shows the list after folding). The open entry sits beside the page as a 370–400 dp pane when the stage is ≥ 760 dp wide, else over it (× / Back closes it). Fold / unfold keeps what is open.
 - **Compare**: options are rows, columns are the section's columns (plus Files and Notes); the names column stays put while the rest scrolls sideways; columns fill the width when they fit. The best value of a column is in the accent with LOWEST / BEST, a rejected row is faded, a chosen row tinted with an accent bar, the open row marked. The default view is Cards on the cover or with fewer than two options, else Compare; the user's pick sticks per section while it is open. Links are underlined (the accent is kept for best values).
 - **Entry**: decision buttons (optimistic); values edited in place by column type — yes / no toggles, dates with the date picker, ratings with stars, choices as buttons, the rest a field with the matching keyboard (numbers become numbers when whole). Details are Markdown, edited in place. Move to another section (or none) from the section menu.
 - **Files**: listed with kind, size and note; images inline (Coil, Bearer token); a tap downloads to `cacheDir/project_files/<id>/` and opens it with an Intent through the FileProvider (`res/xml/file_paths.xml`); transcripts fold open. Upload with "+ Add files" (several at once) and an optional note; over 60 MB the server answers 413 and the line says so.
 - **Deletes** (entry, file, section, project) ask first: the server's deletes return no Undo.
 - **Sharing**: a read share shows no edit controls; an edit share can change sections, entries and files but not the project itself (Edit project is hidden: only the owner may change, archive or delete it).
-- **Hebrew**: a project whose title or a section title is Hebrew lays out right to left with Hebrew labels; numbers, dates, phones and links stay left to right.
+- **Hebrew**: the chrome never translates or mirrors because a title is Hebrew (docs/design.md §4): labels, buttons and meta lines stay English and the page left to right; each content block (titles, descriptions, values, Markdown) takes its own direction, a Hebrew title and its line share the text column's right edge, and names inside meta lines are isolated. `ProjectsCore.langOf` only picks the default column names of a new decision; numbers, dates, phones and links stay left to right.
 - **Errors** are said in the snackbar from the server's `error` / `message`.
 
 ## Tests

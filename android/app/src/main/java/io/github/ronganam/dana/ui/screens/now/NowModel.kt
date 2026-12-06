@@ -145,12 +145,48 @@ object NowModel {
             ?: item.primary?.takeIf { it.action in DISMISS_LIKE }
 
     /** A row's actions: only the primary shows; the secondaries (snoozes, dismiss, …) wait in the overflow, in server order. */
-    fun rowActions(item: NowItem): RowActions =
-        RowActions(item.primary, item.secondary, dismissAction(item), snoozeAction(item))
+    fun rowActions(item: NowItem): RowActions {
+        // An approval's one emphasised action is its outcome verb ("Send", "Delete"), filled; the no is
+        // a text button ("Don't"), and the conversation stays reachable after them.
+        val approve = item.secondary.firstOrNull { it.action == "approve" }
+        if (item.kind == "approval" && approve != null) {
+            val deny = item.secondary.firstOrNull { it.action == "deny" }
+            val open = item.primary?.takeIf { it.action == "open" }?.copy(label = "Open the chat")
+            val others = item.secondary.filter { it !== approve && it !== deny } + listOfNotNull(item.primary?.takeIf { it.action != "open" })
+            return RowActions(
+                // Newer servers name the buttons (the card's yes / no); older ones say Approve / Deny.
+                approve.copy(label = approve.label.takeIf { it.isNotBlank() && it != "Approve" } ?: approvalVerb(item.title)),
+                listOfNotNull(deny?.let { d -> d.copy(label = d.label.takeIf { it.isNotBlank() && it != "Deny" } ?: "Don't") }) + others + listOfNotNull(open),
+                dismissAction(item), snoozeAction(item)
+            )
+        }
+        return RowActions(item.primary, item.secondary, dismissAction(item), snoozeAction(item))
+    }
+
+    /**
+     * The verb an approval's filled button says, from the server's sentence
+     * ("Send a WhatsApp message to Gal" → "Send", "Delete the reminder …" →
+     * "Delete", "Turn on the light" → "Turn on"); "Approve" when it starts otherwise.
+     */
+    fun approvalVerb(title: String): String {
+        val first = title.trim().substringBefore(' ')
+        return when (first) {
+            "Send", "Delete", "Remove", "Forget", "Reply" -> first
+            else -> io.github.ronganam.dana.data.chat.outcomeVerb(title) ?: "Approve"
+        }
+    }
 
     /** A row's muted line: "source · why", either left out when blank. */
     fun metaLine(source: String, why: String): String =
         listOf(source, why).map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" · ")
+
+    /**
+     * The muted line under [item]'s title: closed, an approval keeps to its
+     * source (its title already names the target; the request it came from
+     * shows once the row is open), every other kind "source · why".
+     */
+    fun metaLine(item: NowItem, open: Boolean): String =
+        if (item.kind == "approval" && !open) metaLine(item.source, "") else metaLine(item.source, item.why)
 
     /** Only an approval's primary is filled (ember); every other is a quiet pill. */
     fun solidPrimary(item: NowItem): Boolean = item.kind == "approval"
@@ -224,6 +260,10 @@ object NowModel {
         }
         return fromChoice ?: p.label
     }
+
+    /** The label of [shown], the row's visible primary ([rowActions]): the choice's `action_label` for the card's own primary. */
+    fun primaryLabel(item: NowItem, shown: NowAction, draft: ItemDraft?): String =
+        if (shown === item.primary) primaryLabel(item, draft) ?: shown.label else shown.label
 
     /**
      * Args for [action] on [item]: the action's own `args`, and for the

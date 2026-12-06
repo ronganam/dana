@@ -555,7 +555,7 @@ fun FloatingAssistantOverlay(
                                     if (hasUserTurn && !isStreaming && onMoveToApp != null) {
                                         item(key = "open_thread") {
                                             InkButton(
-                                                "Open the thread in Dana →",
+                                                "Open the thread in Dana",
                                                 emphasis = InkEmphasis.BARE,
                                                 onClick = onMoveToApp,
                                                 modifier = Modifier.padding(horizontal = 20.dp).heightIn(min = 44.dp)

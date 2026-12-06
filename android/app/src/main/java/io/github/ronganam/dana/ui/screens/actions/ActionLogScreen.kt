@@ -33,7 +33,7 @@ import io.github.ronganam.dana.ui.components.InkChoice
 import io.github.ronganam.dana.ui.components.MenuEntry
 import io.github.ronganam.dana.ui.components.MetaLabel
 import io.github.ronganam.dana.ui.components.OverflowMenu
-import io.github.ronganam.dana.ui.components.ScreenTopBar
+import io.github.ronganam.dana.ui.components.circuit.PageHeader
 import io.github.ronganam.dana.ui.components.circuit.CircuitNode
 import io.github.ronganam.dana.ui.components.circuit.LocalNodeSurface
 import io.github.ronganam.dana.ui.components.circuit.NodeShape
@@ -67,17 +67,15 @@ fun ActionLogScreen(viewModel: MainViewModel, onBack: (() -> Unit)?) {
     val today = remember { LocalDate.now() }
 
     Column(Modifier.fillMaxSize()) {
-        ScreenTopBar(
-            title = "What Dana did",
-            kicker = "Kept ${ActionLogText.keepText(s.retentionDays)}",
-            showSettings = false,
-            navigationIcon = onBack?.let { back -> { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } } },
-            actions = {
-                if (s.canChangeRetention) OverflowMenu(
+        PageHeader(
+            "What Dana did", onBack,
+            supporting = "Kept ${ActionLogText.keepText(s.retentionDays)}",
+            actions = if (s.canChangeRetention) ({
+                OverflowMenu(
                     ActionLogText.KEEP.map { d -> MenuEntry((if (d == s.retentionDays) "✓ " else "") + "Keep ${ActionLogText.keepText(d)}") { c.setRetention(d) } },
                     label = "How long it is kept"
                 )
-            }
+            }) else null
         )
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
@@ -202,7 +200,8 @@ private fun SearchBox(value: String, onChange: (String) -> Unit, modifier: Modif
                 Icon(Icons.Outlined.Search, contentDescription = null, tint = cc.inkSoft, modifier = Modifier.size(20.dp))
                 Box(Modifier.weight(1f).padding(start = 12.dp)) {
                     if (value.isEmpty()) Text("Search what Dana did", style = MaterialTheme.typography.bodyLarge, color = cc.mute)
-                    inner()
+                    // The field fills its box, so typed Hebrew starts at the right.
+                    androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { inner() }
                 }
             }
         }

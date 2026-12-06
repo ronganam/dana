@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,7 +30,13 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
+import io.github.ronganam.dana.ui.components.circuit.SectionHeader
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,7 +50,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -57,12 +63,9 @@ import io.github.ronganam.dana.data.signals.PhoneSignals
 import io.github.ronganam.dana.data.signals.SignalInfo
 import io.github.ronganam.dana.data.signals.SignalSource
 import io.github.ronganam.dana.data.signals.WakeWindow
-import io.github.ronganam.dana.ui.components.GlassCard
 import io.github.ronganam.dana.ui.components.MetaLabel
-import io.github.ronganam.dana.ui.components.ScreenTopBar
-import io.github.ronganam.dana.ui.components.SectionLabel
+import io.github.ronganam.dana.ui.components.circuit.PageHeader
 import io.github.ronganam.dana.ui.components.StatusPill
-import io.github.ronganam.dana.ui.theme.DanaHues
 import io.github.ronganam.dana.ui.theme.hues
 import io.github.ronganam.dana.ui.viewmodels.MainViewModel
 import io.github.ronganam.dana.ui.viewmodels.SignalsController
@@ -88,12 +91,7 @@ fun SignalsScreen(viewModel: MainViewModel, onBack: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        ScreenTopBar(
-            title = "Signals",
-            kicker = "What Dana notices",
-            showSettings = false,
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") } }
-        )
+        PageHeader("Signals", onBack, supporting = "What Dana notices")
         Column(
             modifier = Modifier
                 .widthIn(max = 560.dp)
@@ -115,7 +113,7 @@ fun SignalsScreen(viewModel: MainViewModel, onBack: () -> Unit) {
             val o = overview
             if (o == null && failed) {
                 Text("Couldn't load the signals from your server.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-                OutlinedButton(onClick = { controller.refresh() }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Try again") }
+                FilledTonalButton(onClick = { controller.refresh() }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Try again") }
             }
             // The phone's switches show even before (or without) the server's overview.
             val signals = o?.signals ?: ORDER.map { SignalInfo(it, emptyList()) }
@@ -128,9 +126,13 @@ fun SignalsScreen(viewModel: MainViewModel, onBack: () -> Unit) {
                 }
                 // Before the overview loads, only the signals with something to change here.
                 if (o != null || controls) {
-                    Spacer(Modifier.height(8.dp))
-                    SectionLabel(signalLabel(signal.signal), hue = signalHue(hues, signal.signal))
-                    GlassCard(Modifier.fillMaxWidth()) {
+                    Spacer(Modifier.height(16.dp))
+                    SectionHeader(signalLabel(signal.signal))
+                    // One tonal group per signal (no outline).
+                    Box(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow).padding(16.dp)
+                    ) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (o != null && signal.sources.isEmpty()) {
                                 Text("No source can give this yet.", style = MaterialTheme.typography.bodySmall,
@@ -177,13 +179,6 @@ internal fun signalLabel(signal: String): String = when (signal) {
     else -> signal.replace('_', ' ').replaceFirstChar { it.uppercase() }
 }
 
-private fun signalHue(h: DanaHues, signal: String): Color = when (signal) {
-    "wake", "sleep" -> h.amber
-    "screen" -> h.teal
-    "car", "location" -> h.sage
-    else -> h.sky
-}
-
 /** "Last · 07:12 · unlock", "Last · Sat 21 Nov 18:40", or "Nothing yet". */
 internal fun lastLine(source: SignalSource, now: java.time.ZonedDateTime = java.time.ZonedDateTime.now()): String {
     val at = source.lastAt?.let { runCatching { java.time.OffsetDateTime.parse(it) }.getOrNull() }
@@ -214,23 +209,28 @@ private fun Rule() = HorizontalDivider(color = MaterialTheme.colorScheme.outline
 
 @Composable
 private fun SwitchRow(title: String, body: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    // The whole row toggles (Role.Switch), so TalkBack reads and flips it.
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
             Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.width(12.dp))
-        Switch(checked = checked, enabled = enabled, onCheckedChange = onChange)
+        Switch(checked = checked, enabled = enabled, onCheckedChange = null)
     }
 }
 
+/** What a source still needs (a permission): warm, it needs you; not an error. */
 @Composable
 private fun Missing(text: String) =
-    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = io.github.ronganam.dana.ui.theme.circuitColors.warm)
 
 @Composable
 private fun ActionButton(text: String, onClick: () -> Unit) =
-    OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(text) }
+    FilledTonalButton(onClick = onClick, modifier = Modifier.heightIn(min = 48.dp)) { Text(text) }
 
 /** "Wake from screen time": the unlocks always go; this adds the screen's on/off history (Usage access). */
 @Composable

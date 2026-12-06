@@ -80,7 +80,7 @@ fun TrackedRow(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 title,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = if (dimmed) FontWeight.Normal else FontWeight.Medium),
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = if (dimmed) FontWeight.Normal else FontWeight.Medium, textDirection = androidx.compose.ui.text.style.TextDirection.Content, textAlign = io.github.ronganam.dana.ui.components.contentEdge(title)),
                 color = if (dimmed) c.mute else c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
             )
             if (time != null) Text(time, style = MaterialTheme.typography.bodyMedium.tabular(), color = if (dimmed) c.mute else c.inkSoft)

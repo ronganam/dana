@@ -125,6 +125,8 @@ data class RunEvent(
     val args: JsonElement? = null,
     val result: JsonElement? = null,
     val ok: Boolean = true,
+    /** `tool_end` with ok false: one short sentence for the step line (server `core/tool_failure.py`). */
+    val error: OptString = null,
     val durationMs: Long? = null,
     val content: String = "",
     val shortcut: Boolean = false,

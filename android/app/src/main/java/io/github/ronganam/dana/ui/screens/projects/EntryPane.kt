@@ -31,6 +31,13 @@ import io.github.ronganam.dana.data.projects.EntryFile
 import io.github.ronganam.dana.data.projects.Lang
 import io.github.ronganam.dana.data.projects.ProjectItems
 import io.github.ronganam.dana.data.projects.ProjectsCore
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Edit
+import io.github.ronganam.dana.ui.components.circuit.HeaderAction
+import io.github.ronganam.dana.ui.components.circuit.PageHeader
+import io.github.ronganam.dana.ui.components.isolate
+import io.github.ronganam.dana.ui.screens.common.isolatedParts
 import io.github.ronganam.dana.ui.components.InkButton
 import io.github.ronganam.dana.ui.components.InkChoice
 import io.github.ronganam.dana.ui.components.InkEmphasis
@@ -47,7 +54,7 @@ import java.time.LocalDate
  * the table when the stage is wide, else full screen (× / Back closes it).
  */
 @Composable
-internal fun EntryPane(c: ProjectsController, items: ProjectItems, e: Entry, serverUrl: String, apiToken: String) {
+internal fun EntryPane(c: ProjectsController, items: ProjectItems, e: Entry, serverUrl: String, apiToken: String, overPage: Boolean = true) {
     val lang = LocalProjectLang.current
     val s = items.sections.firstOrNull { it.id == e.sectionId }
     val edit = items.project.canEdit && e.access != "read"
@@ -56,27 +63,25 @@ internal fun EntryPane(c: ProjectsController, items: ProjectItems, e: Entry, ser
     val link = ProjectsCore.safeUrl(e.url)
     val extras = ProjectsCore.extraFields(e, s)
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 32.dp)) {
-        // Header
-        Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f).padding(top = 6.dp)) {
-                Kicker(listOfNotNull(s?.title ?: t("Other items", "פריטים נוספים"),
-                    e.sharedBy?.let { lang.t("in $it's project", "בפרויקט של $it") }).joinToString(" · "))
-                if (editing == "title") {
-                    var draft by rememberSaveable(e.id) { mutableStateOf(e.title) }
-                    InkField(draft, { draft = it.take(120) }, Modifier.fillMaxWidth().padding(top = 6.dp), onDone = { c.rename(e, draft) })
-                    Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        InkButton(t("Cancel", "ביטול"), emphasis = InkEmphasis.BARE) { c.edit(null) }
-                        InkButton(t("Save", "שמירה"), emphasis = InkEmphasis.SOLID) { c.rename(e, draft) }
-                    }
-                } else Text(
-                    e.title.ifBlank { t("Untitled", "ללא שם") },
-                    style = MaterialTheme.typography.headlineMedium.byContent(),
-                    modifier = Modifier.padding(top = 2.dp).then(if (edit) Modifier.clickable(role = Role.Button) { c.edit("title") } else Modifier)
-                )
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
+        // One header: over the page a back arrow, beside it a labelled close; the section it sits in under the title.
+        PageHeader(
+            e.title.ifBlank { "Untitled" },
+            onBack = if (overPage) ({ c.closeEntry() }) else null,
+            supporting = isolatedParts(listOfNotNull(s?.title ?: "Other items", e.sharedBy?.let { "in ${isolate(it)}'s project" }).joinToString(" · ")),
+            actions = {
+                if (edit) HeaderAction(Icons.Outlined.Edit, "Rename", onClick = { c.edit("title") })
+                if (!overPage) HeaderAction(Icons.Filled.Close, "Close", onClick = { c.closeEntry() })
             }
-            Text("×", fontSize = 28.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.clickable(role = Role.Button) { c.closeEntry() }.padding(horizontal = 10.dp, vertical = 2.dp))
+        )
+        Column(Modifier.padding(horizontal = 20.dp)) {
+        if (editing == "title") {
+            var draft by rememberSaveable(e.id) { mutableStateOf(e.title) }
+            InkField(draft, { draft = it.take(120) }, Modifier.fillMaxWidth().padding(top = 6.dp), onDone = { c.rename(e, draft) })
+            Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                InkButton("Cancel", emphasis = InkEmphasis.BARE) { c.edit(null) }
+                InkButton("Save", emphasis = InkEmphasis.SOLID) { c.rename(e, draft) }
+            }
         }
         // Decision
         if (s?.isOptions == true) {
@@ -140,6 +145,7 @@ internal fun EntryPane(c: ProjectsController, items: ProjectItems, e: Entry, ser
                 MoveMenu(c, items, e, Modifier.weight(1f))
                 InkButton(t("Delete", "מחיקה")) { c.askDeleteEntry(e, lang) }
             }
+        }
         }
     }
 }

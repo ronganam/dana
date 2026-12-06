@@ -1,5 +1,8 @@
 package io.github.ronganam.dana.ui.screens.now
 
+import io.github.ronganam.dana.ui.components.ContentTitle
+import io.github.ronganam.dana.ui.components.contentEdge
+import io.github.ronganam.dana.ui.components.isolateRtlRuns
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -204,20 +207,23 @@ fun NeedsRow(
                     ItemNode(item)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+                        // Title and meta share the title's edge (a Hebrew title puts both on the right).
+                        val edge = contentEdge(item.title)
                         Text(
-                            item.title,
+                            if (item.kind == "approval") isolateRtlRuns(item.title) else item.title,
                             style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = if (open) FontWeight.SemiBold else FontWeight.Medium, textDirection = TextDirection.Content
+                                fontWeight = if (open) FontWeight.SemiBold else FontWeight.Medium, textDirection = TextDirection.Content,
+                                textAlign = edge
                             ),
                             color = c.ink,
                             maxLines = if (open) 3 else 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.fillMaxWidth().semantics { heading() }
                         )
-                        val meta = remember(item) { NowModel.metaLine(item.source, item.why) }
+                        val meta = remember(item, open) { NowModel.metaLine(item, open) }
                         if (meta.isNotEmpty()) Text(
                             isolatedParts(meta),
-                            style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
+                            style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content, textAlign = edge),
                             color = c.inkSoft,
                             maxLines = if (open) 3 else 1,
                             overflow = TextOverflow.Ellipsis,
@@ -226,7 +232,7 @@ fun NeedsRow(
                     }
                     if (!open) actions.primary?.let { p ->
                         Spacer(Modifier.width(4.dp))
-                        TextAction(NowModel.primaryLabel(item, draft) ?: p.label, c.accent) { handlers.perform(item, p, true) }
+                        TextAction(NowModel.primaryLabel(item, p, draft), c.accent) { handlers.perform(item, p, true) }
                     } ?: Spacer(Modifier.width(12.dp))
                 }
                 if (open) OpenCard(item, draft, actions, handlers, warm = surface == c.warmSurface)
@@ -254,7 +260,7 @@ private fun OpenCard(item: NowItem, draft: ItemDraft?, actions: RowActions, hand
         val rest = actions.overflow.drop(2)
         Row(Modifier.fillMaxWidth().padding(top = 8.dp).offset(x = (-4).dp), verticalAlignment = Alignment.CenterVertically) {
             actions.primary?.let { p ->
-                FilledAction(NowModel.primaryLabel(item, draft) ?: p.label) { handlers.perform(item, p, true) }
+                FilledAction(NowModel.primaryLabel(item, p, draft)) { handlers.perform(item, p, true) }
             }
             shown.forEach { a -> TextAction(a.label, textColor) { handlers.perform(item, a, false) } }
             Spacer(Modifier.weight(1f))
@@ -287,19 +293,17 @@ fun LiveWaitingCard(row: NowLiveRow, shape: Shape, handlers: LiveHandlers, modif
             ) {
                 CircuitNode(NodeShape.RoundedSquare, NodeState.Waiting, size = NodeSize.Leading, icon = row.glyph.vector())
                 Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        row.title,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, textDirection = TextDirection.Content),
-                        color = c.ink, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.semantics { heading() }
-                    )
-                    if (row.line.isNotBlank()) Text(
-                        row.line,
-                        style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
-                        color = c.inkSoft, maxLines = 3, overflow = TextOverflow.Ellipsis
-                    )
-                }
+                ContentTitle(
+                    row.title,
+                    Modifier.weight(1f),
+                    supporting = row.line.takeIf { it.isNotBlank() },
+                    titleStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    titleColor = c.ink,
+                    supportingColor = c.inkSoft,
+                    titleLines = 2,
+                    supportingLines = 3,
+                    titleModifier = Modifier.semantics { heading() }
+                )
             }
             Row(
                 Modifier.fillMaxWidth().padding(start = 16.dp + 32.dp + 12.dp - 4.dp, end = 12.dp, bottom = 8.dp),
@@ -354,8 +358,8 @@ internal fun FilledAction(text: String, onClick: () -> Unit) {
     val c = circuitColors
     Box(
         Modifier
-            .heightIn(min = 44.dp)
-            .clip(RoundedCornerShape(22.dp))
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(24.dp))
             .background(io.github.ronganam.dana.ui.components.accentFill())
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 10.dp),
@@ -370,8 +374,8 @@ internal fun FilledAction(text: String, onClick: () -> Unit) {
 internal fun TextAction(text: String, color: Color, onClick: () -> Unit) {
     Box(
         Modifier
-            .heightIn(min = 44.dp)
-            .clip(RoundedCornerShape(22.dp))
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(24.dp))
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
@@ -423,7 +427,8 @@ fun ReplyBox(item: NowItem, handlers: NowHandlers) {
                             contentAlignment = Alignment.CenterStart
                         ) {
                             if (text.isEmpty()) Text("Write a reply", style = MaterialTheme.typography.bodyLarge, color = c.mute)
-                            inner()
+                            // The field fills its box, so typed Hebrew starts at the right.
+                            androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { inner() }
                         }
                     }
                 )

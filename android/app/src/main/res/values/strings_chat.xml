@@ -15,8 +15,6 @@
     <string name="chat_step">Step %1$d of %2$d</string>
     <string name="chat_writing">Writing…</string>
     <string name="chat_retrying">Connection hiccup — retrying…</string>
-    <string name="chat_preparing_tool">Preparing %1$s…</string>
-    <string name="chat_running_tool">Running %1$s…</string>
     <string name="chat_reading_results">Reading the results…</string>
     <string name="chat_error">Error: %1$s</string>
     <string name="chat_waiting_approval">Waiting for your approval</string>
@@ -30,7 +28,7 @@
     <string name="chat_busy_message_back">Dana is still answering the last request. Your message is back in the box.</string>
     <string name="chat_busy_say_again">Dana is still answering the last request. Say it again when she\'s done.</string>
     <string name="chat_lost_connection">Lost the connection. Reopen this chat to see the reply.</string>
-    <string name="chat_connection_error">Connection error: %1$s</string>
+    <string name="chat_connection_error">Couldn\'t reach Dana. Try again.</string>
     <string name="chat_no_reply">Couldn\'t get a reply: %1$s</string>
     <string name="chat_busy_clear">Dana is still answering — try again when the reply is done.</string>
     <string name="chat_forgot">Dana forgot this conversation</string>

@@ -61,12 +61,6 @@ private fun isHebrewText(s: String) = s.any { it in '֐'..'׿' }
  * "…Z", e.g. notification posted_at) are converted to this phone's zone;
  * naive ones (call timestamps) are already local.
  */
-/**
- * A name inside a mixed line ("From the call with אמא · 2h ago"): Unicode
- * isolates keep a Hebrew name from pulling the neighbouring " · 2" into its
- * right-to-left run (which rendered as "2 · אמאh ago").
- */
-fun isolate(s: String) = "\u2068$s\u2069"
 
 fun parseLocalDateTime(iso: String?): LocalDateTime? {
     if (iso.isNullOrBlank()) return null

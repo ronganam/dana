@@ -78,6 +78,8 @@ data class ToolCallEntry(
     val isPreparing: Boolean = false, // Model decided to call it; arguments not final yet
     val succeeded: Boolean? = null,   // null = not finished, true/false = outcome
     val durationMs: Long? = null,
+    /** Why it failed, in a sentence from the server (`error` with `ok: false`); empty otherwise. */
+    val error: String = "",
     /**
      * Why it waits for approval: "device_screen" when it asks only because the
      * turn carries the shared phone screen (server `approval_required.reason`),
@@ -100,7 +102,10 @@ data class ApprovalWords(
     val question: String = "",
     val bodyLabel: String = "",
     val body: String = "",
-    val facts: LenientList<List<String>> = emptyList()
+    val facts: LenientList<List<String>> = emptyList(),
+    /** The buttons' words ("Send" / "Don't send"); empty from older servers. */
+    val yes: String = "",
+    val no: String = ""
 ) {
     /** [facts] as label → value, malformed and empty ones left out. */
     val details: List<Pair<String, String>> get() = facts.mapNotNull { f -> if (f.size >= 2 && f[1].isNotBlank()) f[0] to f[1] else null }

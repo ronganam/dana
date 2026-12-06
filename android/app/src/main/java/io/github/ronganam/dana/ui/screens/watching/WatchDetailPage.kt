@@ -1,5 +1,6 @@
 package io.github.ronganam.dana.ui.screens.watching
 
+import io.github.ronganam.dana.ui.components.circuit.PageHeader
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -117,10 +118,12 @@ fun WatchDetailPage(
     val run = runs[watchId]
 
     Column(Modifier.fillMaxSize()) {
-        // The top bar: Back, then Pause / Turn on and the menu at the end.
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (showBack) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = c.ink) }
-            Spacer(Modifier.weight(1f))
+        // The page header: Back (folded), the watch's name, then Pause / Turn on and the menu at the end.
+        PageHeader(
+            watch?.title ?: "Watch",
+            onBack = if (showBack) onBack else null,
+            supporting = watch?.let { sinceWords(it, zone) }
+        ) {
             if (watch != null && !watch.isClosed) {
                 FilledTonalButton(onClick = { controller.setPaused(watch.id, !watch.isPaused) }, modifier = Modifier.heightIn(min = 48.dp)) {
                     Icon(if (watch.isPaused) Icons.Outlined.PlayArrow else Icons.Outlined.Pause, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -142,9 +145,7 @@ fun WatchDetailPage(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = Space.screen)
             ) {
-                Text(watch.title, style = MaterialTheme.typography.headlineLarge, color = c.ink, modifier = Modifier.semantics { heading() })
-                Text(sinceWords(watch, zone), style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = Modifier.padding(top = 4.dp))
-                CircuitCard(watch, trace, run, Modifier.padding(top = 20.dp))
+                CircuitCard(watch, trace, run, Modifier.padding(top = 12.dp))
                 if (run != null) {
                     GroupedSection(Modifier.padding(top = 12.dp)) {
                         item(color = if (run.waiting) c.warmSurface else null) {
@@ -181,7 +182,7 @@ private fun io.github.ronganam.dana.data.watches.RunStepState.toStepState() = wh
 private fun DetailMenu(onDelete: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "More", tint = circuitColors.inkSoft) }
+        IconButton(onClick = { open = true }, modifier = Modifier.size(48.dp)) { Icon(Icons.Outlined.MoreVert, contentDescription = "More actions", tint = circuitColors.inkSoft) }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(text = { Text("Delete watch") }, onClick = { open = false; onDelete() })
         }

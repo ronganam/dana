@@ -111,7 +111,14 @@ fun TimelineRow(
 ) {
     val c = circuitColors
     TimelineRow(time, node, modifier, timeIsPlace, first, last, timeColumn, onClick = onClick, trailing = trailing) {
-        Text(title, style = MaterialTheme.typography.titleMedium, color = c.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        // A Hebrew title and its subtitle share the right edge of the content column; time and node stay put.
+        io.github.ronganam.dana.ui.components.ContentTitle(
+            title,
+            supporting = subtitle,
+            titleColor = c.ink,
+            supportingColor = c.inkSoft,
+            titleLines = 2,
+            supportingLines = 2
+        )
     }
 }

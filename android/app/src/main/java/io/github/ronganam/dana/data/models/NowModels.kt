@@ -16,7 +16,9 @@ data class NowPayload(
     val quietTotal: Int,
     val notifications: NowNotificationCounts,
     val daySlots: List<DaySlotInfo>,
-    val calendarOk: Boolean
+    val calendarOk: Boolean,
+    /** Dana's own setup checks (`setup`, newer servers): one "Dana needs setup" row at the end of Now. */
+    val setup: List<NowItem> = emptyList()
 )
 
 @kotlinx.serialization.Serializable

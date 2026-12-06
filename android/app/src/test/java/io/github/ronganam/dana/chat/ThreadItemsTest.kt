@@ -7,6 +7,8 @@ import io.github.ronganam.dana.data.chat.ToolStep
 import io.github.ronganam.dana.data.chat.approvalView
 import io.github.ronganam.dana.data.chat.resultWords
 import io.github.ronganam.dana.data.chat.toolStepWords
+import io.github.ronganam.dana.data.chat.failureWords
+import io.github.ronganam.dana.data.chat.outcomeVerb
 import io.github.ronganam.dana.data.models.ApprovalWords
 import io.github.ronganam.dana.data.models.ChatMessage
 import io.github.ronganam.dana.data.models.ToolCallEntry
@@ -94,5 +96,59 @@ class ThreadItemsTest {
         assertEquals("Delete" to "Keep it", v.yes to v.no)
         assertEquals("Asking because the screen was shared.", v.note)
         assertEquals("Hi", approvalView("send_telegram_message", "{\"text\": \"Hi\"}", null, "").body)
+    }
+
+    @Test
+    fun `steps read in their state's tense`() {
+        assertEquals("Sending the WhatsApp message…", toolStepWords("send_whatsapp_message", ToolStep.State.Running))
+        assertEquals("Sent the WhatsApp message", toolStepWords("send_whatsapp_message"))
+        assertEquals("Couldn't send the WhatsApp message", toolStepWords("send_whatsapp_message", ToolStep.State.Failed))
+        assertEquals("Couldn't add the reminder", toolStepWords("add_task", ToolStep.State.Failed))
+        assertEquals("Checking the weather…", toolStepWords("get_weather", ToolStep.State.Running))
+        assertEquals("Searching calls…", toolStepWords("search_calls", ToolStep.State.Running))
+    }
+
+    @Test
+    fun `a failed step says couldn't and why, never a past-tense success`() {
+        val failed = ToolStep.of(
+            "x",
+            ToolCallEntry(
+                "send_whatsapp_message", "send_whatsapp_message", "{}",
+                response = "Error executing tool send_whatsapp_message: WhatsApp isn't connected", succeeded = false
+            )
+        )
+        assertEquals(ToolStep.State.Failed, failed.state)
+        assertEquals("Couldn't send the WhatsApp message", failed.label)
+        assertEquals("WhatsApp isn't connected.", failed.reason)
+        assertEquals("WhatsApp isn't connected.", failureWords("Error executing tool send_whatsapp_message: WhatsApp isn't connected"))
+        assertEquals("Not connected.", failureWords("{\"error\": \"not connected\"}"))
+        assertNull(failureWords("Traceback (most recent call last): ..."))
+        // A server summary is a past-tense success: it never labels a failure.
+        val summarized = ToolCallEntry("send_whatsapp_message", "Sent to Noa", "{}", response = "Error executing tool: no", succeeded = false)
+        assertEquals("Couldn't send the WhatsApp message", ToolStep.of("y", summarized).label)
+    }
+
+    @Test
+    fun `the approval's yes is the outcome verb and Hebrew targets are isolated`() {
+        assertEquals("Turn on", outcomeVerb("Turn on the living room light"))
+        assertEquals("Pay", outcomeVerb("Pay the electricity bill"))
+        assertNull(outcomeVerb("Something else"))
+        val v = approvalView("ha_call_service", "{}", ApprovalWords(title = "Turn on the light in הסלון"), "")
+        assertEquals("Turn on" to "Don't", v.yes to v.no)
+        assertEquals("Turn on the light in ⁨הסלון⁩?", v.title)
+        // No title: the server's question, never a generic line.
+        assertEquals("Delete this reminder?", approvalView("delete_task", "{}", ApprovalWords(question = "Delete this reminder?"), "").title)
+    }
+
+    @Test
+    fun `the server's button words and failure sentence win`() {
+        val v = approvalView("set_light", "{}", ApprovalWords(title = "Dim the light", yes = "Dim it", no = "Leave it"), "")
+        assertEquals("Dim it" to "Leave it", v.yes to v.no)
+        // Already isolated by the server: left as it is.
+        val named = "Delete the reminder \u2018\u2068\u05d7\u05dc\u05d1\u2069\u2019"
+        assertEquals("$named?", approvalView("delete_task", "{}", ApprovalWords(title = named), "").title)
+        val failed = ToolStep.of("x", ToolCallEntry("send_whatsapp_message", "send_whatsapp_message", "{}", response = "Error: boom", succeeded = false, error = "WhatsApp didn't answer."))
+        assertEquals("Couldn't send the WhatsApp message", failed.label)
+        assertEquals("WhatsApp didn't answer.", failed.reason)
     }
 }

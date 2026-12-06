@@ -1,5 +1,6 @@
 package io.github.ronganam.dana.ui.screens.money
 
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -171,21 +172,17 @@ internal fun InkField(
     }
 }
 
-/** The detail pane's top row: a mono kicker and × (Back on the cover). */
+/** The detail pane's header: its title and a labelled close (Back does the same on the cover). */
 @Composable
 internal fun PaneTop(kicker: String, onClose: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        MetaLabel(kicker, Modifier.weight(1f))
-        Text(
-            "×",
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier
-                .clickable(role = Role.Button, onClick = onClose)
-                .semantics { contentDescription = "Close" }
-                .padding(horizontal = 14.dp, vertical = 6.dp)
-        )
-    }
+    io.github.ronganam.dana.ui.components.circuit.PageHeader(
+        kicker, onBack = null,
+        actions = {
+            io.github.ronganam.dana.ui.components.circuit.HeaderAction(
+                androidx.compose.material.icons.Icons.Filled.Close, "Close", onClick = onClose
+            )
+        }
+    )
 }
 
 /** A status dot + words ("Synced 2 h ago"). */

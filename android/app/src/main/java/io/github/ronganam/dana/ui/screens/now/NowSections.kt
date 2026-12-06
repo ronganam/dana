@@ -10,6 +10,7 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import io.github.ronganam.dana.data.models.NowItem
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -262,6 +263,31 @@ fun CanWaitSection(quiet: List<io.github.ronganam.dana.data.models.QuietEntry>, 
             }
         }
     }
+}
+
+/**
+ * Dana's own setup (the server's `setup` checks: no wake signal, no push…) as
+ * one row at the end of Now, never mixed into Needs you: the first check in
+ * words, a tap opens where they are listed (About you → Self-check).
+ */
+@Composable
+fun SetupSection(setup: List<NowItem>, open: () -> Unit, modifier: Modifier = Modifier) {
+    GroupedSection(modifier) {
+        item(key = "setup") {
+            GroupRow(
+                title = "Dana needs setup",
+                subtitle = setupLine(setup),
+                trailing = { Text(setup.size.toString(), style = MaterialTheme.typography.bodyMedium, color = circuitColors.inkSoft) },
+                onClick = open
+            )
+        }
+    }
+}
+
+/** "No wake signal" or "No wake signal and 2 more". */
+fun setupLine(setup: List<NowItem>): String? {
+    val first = setup.firstOrNull()?.title?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return if (setup.size > 1) "$first and ${setup.size - 1} more" else first
 }
 
 /** How many hidden cards show before "Show N more". */

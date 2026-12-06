@@ -28,6 +28,12 @@ enum class Place(val label: String) {
  * from the old Settings link (previous layout), REVIEW from its notification;
  * none of them are rows of the list.
  */
+/** Settings' sub-pages (Settings' first screen links to each; [APP_RULE] is one app of [APP_RULES]). */
+enum class SettingsPage(val title: String) {
+    SERVER("Server & pairing"), NOTIFICATIONS("Notifications & Inbox"), APP_RULES("Apps in the Inbox"), APP_RULE("App"),
+    ASSISTANT("Assistant & voice"), CALLS("Calls"), DISPLAY("Display & theme"), UPDATE("App update")
+}
+
 enum class MoreItem(val label: String) {
     SHOPPING("Shopping"), MONEY("Money"), PROJECTS("Projects"), CALLS("Calls"), PEOPLE("People"), LOOPS("Open loops"),
     ACTIONS("What Dana did"), ABOUT("About you"),
@@ -229,7 +235,26 @@ class ShellController(
 
     fun selectMore(item: MoreItem?) {
         actionsFromSettings = false
+        if (item != _more.value) openSettingsPage(null)
         _more.value = item
+    }
+
+    /** The Settings sub-page open (null = Settings' first screen); kept here so fold/unfold keeps it. */
+    var settingsPage by mutableStateOf<SettingsPage?>(null)
+        private set
+
+    /** The app (package name) [SettingsPage.APP_RULE] is about. */
+    var settingsApp by mutableStateOf<String?>(null)
+        private set
+
+    fun openSettingsPage(page: SettingsPage?, app: String? = null) {
+        settingsPage = page
+        settingsApp = app
+    }
+
+    /** Back from a Settings sub-page: one app's rule → the apps; any other → Settings' first screen. */
+    private fun popSettingsPage() {
+        if (settingsPage == SettingsPage.APP_RULE) openSettingsPage(SettingsPage.APP_RULES) else openSettingsPage(null)
     }
 
     /** What Dana did was opened from Settings: Back returns there (from More's row it returns to More). */
@@ -295,8 +320,9 @@ class ShellController(
             }
             // Phase 2 gives Watching its picks.
             Place.WATCHING -> Unit
-            Place.MORE -> _more.value = when (_more.value) {
-                MoreItem.SETTINGS -> MoreItem.ABOUT
+            Place.MORE -> if (_more.value == MoreItem.SETTINGS && settingsPage != null) popSettingsPage()
+            else _more.value = when (_more.value) {
+                // Settings is a row of More: Back returns there; the pages opened from it come back to it.
                 MoreItem.SIGNALS -> MoreItem.SETTINGS
                 MoreItem.MEMORY -> MoreItem.ABOUT
                 MoreItem.ACTIONS -> if (actionsFromSettings) MoreItem.SETTINGS else null
