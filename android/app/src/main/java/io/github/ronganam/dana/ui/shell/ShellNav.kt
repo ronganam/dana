@@ -163,13 +163,15 @@ fun ShellNav(
     }
 }
 
-/** The rail's two widths: labels beside the icons from 800dp, under them below. */
-fun railExpandedFor(widthDp: Float): Boolean = widthDp >= 800f
+/** The rail is icons only at every width (the owner: the names only took room); [ShellRail]'s
+ *  expanded form stays for a later setting. */
+@Suppress("UNUSED_PARAMETER")
+fun railExpandedFor(widthDp: Float): Boolean = false
 
 /**
  * The unfolded nav (docs/design.md §5): a rail whose items never move.
  * Ask Dana on top (the one filled action), the places, and the conversation
- * toggle pinned at the bottom. [expanded]: 232dp, each item a 56dp row with
+ * toggle pinned at the bottom, icons only (80dp, each a 56dp squircle pill; the name is its spoken label). [expanded]: 232dp, each item a 56dp row with
  * its icon, its name and the Inbox's needs-you count, the current one on a
  * full-width pill; collapsed: 96dp, the icon on a 64×36 pill and the name
  * under it. Nothing in it appears or disappears with the place.
@@ -192,7 +194,7 @@ fun ShellRail(
     androidx.compose.foundation.layout.Column(
         modifier
             .fillMaxHeight()
-            .width(if (expanded) 232.dp else 96.dp)
+            .width(if (expanded) 232.dp else 80.dp)
             .padding(horizontal = if (expanded) 12.dp else 8.dp, vertical = 8.dp),
         horizontalAlignment = if (expanded) Alignment.Start else Alignment.CenterHorizontally
     ) {
@@ -200,9 +202,9 @@ fun ShellRail(
         val askLabel = if (listening) "Listening…" else "Ask Dana"
         androidx.compose.foundation.layout.Row(
             Modifier
-                .then(if (expanded) Modifier.fillMaxWidth() else Modifier.size(64.dp))
-                .height(64.dp)
-                .clip(RoundedCornerShape(20.dp))
+                .then(if (expanded) Modifier.fillMaxWidth() else Modifier.size(56.dp))
+                .height(if (expanded) 64.dp else 56.dp)
+                .clip(RoundedCornerShape(if (expanded) 20.dp else 18.dp))
                 .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(c.accentFilled, c.accentFilledEnd)))
                 .clickable(onClick = onAsk)
                 .semantics { contentDescription = if (listening) "Stop listening" else "Ask Dana" }
@@ -218,7 +220,7 @@ fun ShellRail(
             val count = if (place == Place.INBOX) inboxCount else 0
             RailItem(place.label, place.icon(place == current), place == current, count, expanded,
                 spoken = place.spoken(count), onClick = { onPlace(place) })
-            Spacer(Modifier.height(if (expanded) 4.dp else 8.dp))
+            Spacer(Modifier.height(if (expanded) 4.dp else 12.dp))
         }
         Spacer(Modifier.weight(1f))
         RailItem(
@@ -268,20 +270,19 @@ private fun RailItem(
         )
     } else androidx.compose.foundation.layout.Column(
         Modifier
-            .width(80.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .size(56.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(pill)
             .clickable(onClick = onClick)
-            .semantics { contentDescription = spoken }
-            .padding(vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .semantics { contentDescription = spoken },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
-        Box(Modifier.size(width = 64.dp, height = 36.dp).clip(CircleShape).background(pill), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
             if (count > 0) BadgedBox(badge = {
                 Badge(containerColor = c.warm, contentColor = c.onWarm) { RollingText(if (count > 99) "99+" else count.toString()) }
             }) { Icon(icon, contentDescription = null, tint = ink) }
             else Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.popOnRise(if (selected) 1 else 0))
         }
-        Spacer(Modifier.height(4.dp))
-        Text(label, style = labelStyle, color = if (selected) scheme.onSurface else scheme.onSurfaceVariant, maxLines = 1, softWrap = false)
     }
 }
