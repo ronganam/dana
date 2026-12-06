@@ -2368,212 +2368,60 @@ button.now-day-item:focus-visible { box-shadow: var(--focus-ring); }
 
 /* --- 12b. Task Detail Inline Editor --- */
 
-/* --- 12c. Debug & Logs Panel --- */
-.debug-container .pane-master {
-  width: 320px;
-}
-.debug-detail {
-  padding: 16px;
-  gap: 10px;
-}
-.debug-detail-view {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.debug-view-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-shrink: 0;
-}
-.debug-view-head .form-label {
-  margin: 0;
-}
-.debug-live-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  font-family: var(--font-sans); font-variant-numeric: tabular-nums;
-  color: var(--mute);
-}
-.debug-live-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: var(--radius-full);
-  background: var(--listening-green);
-  box-shadow: 0 0 0 0 rgb(var(--sage-rgb) / 0.5);
-  animation: debugPulse 1.6s infinite;
-}
-@keyframes debugPulse {
-  0% { box-shadow: 0 0 0 0 rgb(var(--sage-rgb) / 0.45); }
-  70% { box-shadow: 0 0 0 6px rgb(var(--sage-rgb) / 0); }
-  100% { box-shadow: 0 0 0 0 rgb(var(--sage-rgb) / 0); }
-}
-#debug-live-logs {
-  flex: 1;
-  max-height: none;
-  min-height: 0;
-  font-size: 12px;
-  background: rgba(0, 0, 0, 0.5);
-}
-#debug-session-view {
-  overflow-y: auto;
-}
-#debug-session-detail {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.dbg-session-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-}
-.dbg-sid {
-  font-family: var(--font-sans); font-variant-numeric: tabular-nums;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ink);
-  word-break: break-all;
-}
-.dbg-meta-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 6px;
-}
-.dbg-error-box {
-  border: 1px solid rgb(var(--rose-rgb) / 0.35);
-  background: rgb(var(--rose-rgb) / 0.06);
-  border-radius: var(--radius-card);
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.dbg-error-box pre,
-.dbg-box pre {
-  font-family: var(--font-code);
-  font-size: 11.5px;
-  line-height: 1.5;
-  color: var(--destructive);
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-.dbg-box {
-  border: 1px solid var(--hairline);
-  background: rgb(var(--ink-rgb) / 0.02);
-  border-radius: var(--radius-card);
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.dbg-box-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.dbg-msg {
-  border-left: 2px solid var(--hairline);
-  padding: 6px 0 6px 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.dbg-msg-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.dbg-role {
-  font-size: 13px;
-  font-weight: 500;
-  text-transform: none;
-  letter-spacing: 0;
-  padding: 1px 6px;
-  border-radius: var(--radius-xs);
-}
-.dbg-role.role-user { background: rgb(var(--sky-rgb) / 0.16); color: var(--sky-text); }
-.dbg-role.role-assistant { background: rgb(var(--sage-rgb) / 0.16); color: var(--sage-text); }
-.dbg-role.role-tool { background: rgb(var(--plum-rgb) / 0.16); color: var(--plum-text); }
-.dbg-msg-idx {
-  font-family: var(--font-sans); font-variant-numeric: tabular-nums;
-  font-size: 10px;
-  color: var(--mute);
-  margin-left: auto;
-}
-.dbg-msg-content {
-  font-size: 12px;
-  color: var(--body-strong);
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-.dbg-toolcall {
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-}
-.dbg-toolcall-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 10px;
-  background: rgb(var(--ink-rgb) / 0.04);
-  cursor: pointer;
-  font-size: 11.5px;
-  color: var(--ink);
-}
-.dbg-toolcall-head:hover {
-  background: rgb(var(--ink-rgb) / 0.08);
-}
-.dbg-chevron {
-  width: 14px;
-  height: 14px;
-  transition: transform 0.15s;
-}
-.dbg-chevron.open {
-  transform: rotate(180deg);
-}
-.dbg-toolcall-args {
-  font-family: var(--font-code);
-  font-size: 11px;
-  line-height: 1.45;
-  color: var(--body-strong);
-  padding: 8px 10px;
-  background: var(--well);
-  white-space: pre-wrap;
-  word-break: break-word;
-  margin: 0;
-}
-.dbg-env-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 11.5px;
-  font-family: var(--font-code);
-}
-.dbg-env-table td {
-  border-bottom: 1px solid var(--hairline);
-  padding: 4px 6px;
-  vertical-align: top;
-}
-.dbg-env-table td:first-child {
-  color: var(--mute);
-  white-space: nowrap;
-  padding-right: 16px;
-}
-.dbg-env-val {
-  color: var(--body-strong);
-  word-break: break-all;
-}
-.dbg-raw-json {
-  max-height: 280px;
+/* --- 12c. Debug (static/app-debug.js) ---
+   A dense tool in the design system's tokens: the sessions as a group of compact rows on the start side, the log or
+   one session on the rest; the log and raw JSON in the code face on the code well (code and logs only). */
+.dbg-layout { flex: 1; min-height: 0; display: flex; gap: 16px; padding: 4px var(--margin) 16px; }
+.dbg-side { width: 300px; flex-shrink: 0; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.dbg-side .dbg-sessions { flex: 1; min-height: 0; overflow-y: auto; align-content: flex-start; }
+.dbg-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+.dbg-main-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.dbg-sess { min-height: 56px; padding: 10px 14px; gap: 12px; }
+.dbg-sess .dbg-sess-id { font-family: var(--font-code); font-size: 13px; font-weight: 500; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dbg-sess .dn-item-sub { font-size: 13px; font-variant-numeric: tabular-nums; }
+.dbg-warm { color: var(--warm); }
+.dbg-bad { color: var(--error); }
+.dbg-empty { padding: 16px 4px; margin: 0; }
+.debug-detail-view { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+.debug-live-status { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.debug-live-dot { width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--done); }
+#debug-live-logs { flex: 1; max-height: none; min-height: 0; margin: 0; padding: 12px 14px; overflow: auto; border-radius: var(--r-16);
+  background: var(--code-well); color: var(--ink); font-family: var(--font-code); font-size: 12px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+#debug-session-view { overflow-y: auto; }
+#debug-session-detail { display: flex; flex-direction: column; gap: 16px; }
+.dbg-session-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.dbg-sid { font-family: var(--font-code); font-size: 14px; font-weight: 500; color: var(--ink); word-break: break-all; }
+.dbg-meta { margin: 4px 0 0; font-size: var(--fs-support); color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.dbg-h { margin: 0; font-size: var(--fs-row); font-weight: 600; color: var(--ink); }
+.dbg-box { background: var(--surface); border-radius: var(--r-16); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.dbg-error-box { background: var(--error-tint); border-radius: var(--r-16); padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.dbg-error-box .dbg-h { color: var(--error); }
+.dbg-error-box pre, .dbg-box pre { margin: 0; font-family: var(--font-code); font-size: 12px; line-height: 1.5; color: var(--ink); white-space: pre-wrap; word-break: break-word; }
+.dbg-error-box pre { color: var(--error); }
+.dbg-msg { border-inline-start: 2px solid var(--hairline); padding: 6px 0 6px 12px; display: flex; flex-direction: column; gap: 4px; }
+.dbg-msg-head { display: flex; align-items: baseline; gap: 8px; }
+.dbg-role { font-size: 13px; font-weight: 600; color: var(--ink-soft); }
+.dbg-role.role-user { color: var(--accent); }
+.dbg-msg-idx { font-size: 12px; color: var(--mute); margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.dbg-msg-content { font-size: 13px; line-height: 1.5; color: var(--ink); white-space: pre-wrap; word-break: break-word; }
+.dbg-toolcall { border-radius: var(--r-12); overflow: hidden; background: var(--surface-high); }
+.dbg-toolcall-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 36px; padding: 6px 12px;
+  font-family: var(--font-code); font-size: 12px; color: var(--ink); text-align: start; cursor: pointer; transition: var(--t-state); }
+.dbg-toolcall-head:hover { background: rgb(var(--ink-rgb) / .06); }
+.dbg-chevron { width: 16px; height: 16px; color: var(--ink-soft); transition: transform var(--dur-fast) var(--ease-standard); }
+.dbg-chevron.open { transform: rotate(180deg); }
+.dbg-toolcall-args { font-family: var(--font-code); font-size: 12px; line-height: 1.45; color: var(--ink); padding: 10px 12px; background: var(--code-well);
+  white-space: pre-wrap; word-break: break-word; margin: 0; }
+.dbg-env-table { width: 100%; border-collapse: collapse; font-size: 12px; font-family: var(--font-code); }
+.dbg-env-table td { border-bottom: 1px solid var(--hairline); padding: 6px; vertical-align: top; }
+.dbg-env-table td:first-child { color: var(--ink-soft); white-space: nowrap; padding-inline-end: 16px; }
+.dbg-env-val { color: var(--ink); word-break: break-all; }
+.dbg-raw-json { max-height: 280px; overflow: auto; margin: 0; padding: 12px; border-radius: var(--r-12); background: var(--code-well);
+  font-family: var(--font-code); font-size: 12px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; color: var(--ink); }
+@media (max-width: 839px) {
+  .dbg-layout { flex-direction: column; overflow-y: auto; }
+  .dbg-side { width: auto; max-height: 34vh; flex-shrink: 0; }
+  .dbg-main { min-height: 60vh; }
 }
 
 /* --- 13. Responsive breakpoints: the rail from 840 px, the bottom bar below it --- */
@@ -2584,8 +2432,6 @@ button.now-day-item:focus-visible { box-shadow: var(--focus-ring); }
   .two-pane-container { height: 100%; flex-direction: column; }
   .two-pane-container.has-active-detail .pane-master { display: none; }
   .pane-master { width: 100%; border-right: none; }
-  .debug-container .pane-master { width: 100%; max-height: 28vh; border-bottom: 1px solid var(--hairline); }
-  .debug-detail { padding: 12px; }
   .pane-detail { padding: 16px; }
   .chat-layout { height: auto; flex: 1; min-height: 0; }
   .fab-btn { bottom: 16px; inset-inline-end: 16px; }
