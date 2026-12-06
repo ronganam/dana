@@ -29,7 +29,7 @@ nothing of the generic "AI UI" look.
    colour, with a retry or a manual path. Never a past-tense success verb on a failure; never only a fading toast.
 7. **Two levels.** Place → item. Details of an item (steps, transcript, its settings) open inside it or in a sheet,
    not a third page.
-8. **Same thing, same name, same look, everywhere.** Now, Needs you, Going on, Next, Reminders, Watching, Inbox,
+8. **Same thing, same name, same look, everywhere.** Now, Needs you, Going on, Today, Reminders, Watching, Inbox,
    More, Settings. An approval is one object on the phone, the sheet, the web, the watch and the car. A navigation
    label is the screen's title.
 9. **Choices stay visible.** Anything the user dismissed, muted, targeted or told Dana not to flag stays listed
@@ -77,7 +77,7 @@ The same roles and values on every surface (Android `ui/theme/`, web `static/sty
   |---|---|---|
   | Place title | 34 / 600, −0.75 tracking (web 32 phone, 36 wide) | a place's header |
   | Page title | 22 / 500 | a drill-down page under its back button, a sheet's title |
-  | Section title | 18 / 600 | "Needs you", "Next", a settings group |
+  | Section title | 18 / 600 | "Needs you", "Today", a settings group |
   | Row title | 16 / 500 | |
   | Body | 16 / 400 | messages, paragraphs |
   | Supporting | 14 / 400, ink soft | a row's one line, help text |
