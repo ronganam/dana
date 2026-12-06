@@ -7,6 +7,7 @@
 }
 .screen-panel.moment.active { animation: moment-in var(--dur-slow) var(--spring-slow); }
 @keyframes moment-in { from { opacity: 0; transform: scale(.985) translateY(8px); } to { opacity: 1; transform: none; } }
+.moment-scroll:focus { outline: none; }
 .moment-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scroll-padding-top: 72px; }
 .moment-bar {
   position: sticky; top: 0; z-index: 6; display: flex; align-items: center; gap: 4px; height: 64px;
@@ -102,7 +103,6 @@ button.mb-tl:focus-visible { box-shadow: var(--focus-ring); }
 .mb-tl-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .mb-tl-title { font-size: var(--fs-row); font-weight: 500; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mb-tl-sub { font-size: var(--fs-support); color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mb-tl-text:has(> :first-child:dir(rtl)) > * { text-align: right; }
 .mb-tl.next .mb-tl-time { color: var(--accent); font-weight: 600; }
 .mb-tl.next .mb-tl-node { background: var(--accent); box-shadow: 0 0 0 4px var(--accent-tint); }
 .mb-tl.past .mb-tl-title, .mb-tl.past .mb-tl-time, .mb-tl.past .mb-tl-sub { color: var(--mute); }
@@ -190,7 +190,7 @@ button.mb-tl:focus-visible { box-shadow: var(--focus-ring); }
 }
 .rv-dock-inner { display: flex; align-items: center; gap: 8px; max-width: 760px; margin: 0 auto; }
 .rv-dock-count { flex: 1; min-width: 0; font-size: var(--fs-support); color: var(--ink-soft); font-variant-numeric: tabular-nums; }
-.rv-apply-dock { flex-wrap: nowrap; flex-direction: row-reverse; }
+.rv-apply-dock { flex: 1; flex-wrap: nowrap; flex-direction: row-reverse; justify-content: flex-start; }
 .rv-apply-dock .btn-text { padding-inline: 10px; }
 .rv-has-dock .moment-body { padding-bottom: 120px; }
 .screen-panel.moment.rv-has-dock .ibx-toast { bottom: 96px; }
@@ -227,3 +227,11 @@ button.mb-tl:focus-visible { box-shadow: var(--focus-ring); }
   .rv-change { max-width: 100%; }
   .rv-section-head { flex-wrap: wrap; }
 }
+
+/* Rows keep the interface's edge whatever their language (docs/design.md, section 4: a Hebrew title reads right
+   to left inside its line, on the same left edge as every other row); Dana's headline and points are paragraphs
+   and take their own side. */
+:root:not([dir="rtl"]) .screen-panel.moment :is(.dn-item-text, .mb-tl-text) > * { text-align: left; }
+.screen-panel.moment .dn-item-sub.dn-warm { color: var(--warm); }
+.mb-short { display: none; }
+@media (max-width: 599px) { .mb-long { display: none; } .mb-short { display: inline; } }

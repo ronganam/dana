@@ -119,7 +119,7 @@
     const rows = v.needs.map((n, i) => `<li class="dn-item mb-need" data-i="${i}">
         <span class="dn-item-lead mb-lead-${esc(n.tone)}">${icon(n.icon)}</span>
         <span class="dn-item-text"><span class="dn-item-title mb-one" ${auto(n.title)}>${esc(n.title)}</span><span class="dn-item-sub" ${auto(n.sub)}>${esc(n.sub)}</span></span>
-        ${n.act ? `<span class="dn-item-trail"><button type="button" class="dn-pill" data-need="${i}">${esc(n.act.label)}</button></span>` : ""}
+        ${n.act ? `<span class="dn-item-trail"><button type="button" class="dn-pill" data-need="${i}" aria-label="${esc(n.act.label)}">${n.act.short ? `<span class="mb-long">${esc(n.act.label)}</span><span class="mb-short">${esc(n.act.short)}</span>` : esc(n.act.label)}</button></span>` : ""}
       </li>`).join("");
     return section("needs", v.evening ? "Waiting for tomorrow" : "Needs you", warm ? String(warm) : String(v.needs.length), `<ul class="dn-group">${rows}</ul>`, warm > 0);
   }
@@ -157,7 +157,7 @@
   function render() {
     if (!$.root) return;
     $.title.textContent = S.edition === "evening" ? "Evening briefing" : "Morning briefing";
-    $.more.hidden = S.state !== "ready";
+    $.more.hidden = S.state !== "ready" || !(S.other || (S.edition === "morning" && S.b));
     if (S.state === "loading" || S.state === "idle") {
       $.root.innerHTML = `<div class="mb-grid"><div class="mb-lead mb-skel" aria-hidden="true">
           <div class="mb-skel-line short dn-shimmer"></div><div class="mb-skel-line big dn-shimmer"></div>

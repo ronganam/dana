@@ -44,13 +44,13 @@
     if (!opts.sticky) timers.set(el, setTimeout(() => el.classList.add("hidden"), action ? 8000 : 4000));
   }
 
-  /** The moment `screen` opened: its hash in the address bar (no new history entry), the focus on its close
-   *  button so Esc and the keyboard start there. */
+  /** The moment `screen` opened: its hash in the address bar (no new history entry), the focus in its scroll so
+   *  the keys scroll it and the keyboard starts there. */
   function opened(screen, arg) {
     const hash = window.DanaMoments.hashOf(screen, arg);
     if (location.hash !== hash) history.replaceState(null, "", location.pathname + location.search + hash);
     const panel = document.getElementById(`panel-${screen}`);
-    requestAnimationFrame(() => panel?.querySelector(".moment-close")?.focus({ preventScroll: true }));
+    requestAnimationFrame(() => panel?.querySelector(".moment-scroll")?.focus({ preventScroll: true }));
   }
 
   /** The moment `screen` closed: its hash leaves the address bar. */

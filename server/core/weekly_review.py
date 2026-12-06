@@ -365,7 +365,7 @@ def _to_api(user: User, r) -> Dict[str, Any]:
     return {"id": r["id"], "week": r["week"], "status": r["status"], "headline": r["headline"],
             "summary": d.get("summary") or [], "stats": d.get("stats") or {}, "next_week": d.get("next_week"),
             "groups": d.get("groups") or [], "sections": d.get("sections") or [], "items": items, "money": money,
-            "result": _loads(r["result"], None) if r["result"] else None,
+            "result": _loads(r["result"], {}) or None,
             "created_at": r["created_at"], "resolved_at": r["resolved_at"]}
 
 

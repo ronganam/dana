@@ -211,7 +211,7 @@
             <!-- ════ MOMENTS (static/moments.js): full-screen, over the rail and the bar; ✕ or Esc goes back ════ -->
             <!-- The morning briefing (static/briefing.js) — Now's briefing row, the briefing push, /#briefing -->
             <section class="screen-panel moment" id="panel-briefing" aria-labelledby="mb-bar-title">
-                <div class="moment-scroll" id="mb-scroll">
+                <div class="moment-scroll" id="mb-scroll" tabindex="-1">
                     <header class="moment-bar">
                         <span class="moment-bar-title" id="mb-bar-title">Morning briefing</span>
                         <button type="button" class="dn-overflow" id="mb-more" aria-haspopup="menu" aria-expanded="false" aria-label="More for the briefing" title="More" hidden><i data-lucide="more-horizontal"></i></button>
@@ -223,7 +223,7 @@
             </section>
             <!-- The weekly review (static/review.js) — Now's review card, the Today strip, the review push, /#review -->
             <section class="screen-panel moment" id="panel-review" aria-labelledby="rv-bar-title">
-                <div class="moment-scroll" id="rv-scroll">
+                <div class="moment-scroll" id="rv-scroll" tabindex="-1">
                     <header class="moment-bar">
                         <span class="moment-bar-title" id="rv-bar-title">Weekly review</span>
                         <button type="button" class="dn-overflow" id="rv-more" aria-haspopup="menu" aria-expanded="false" aria-label="More for the review" title="More"><i data-lucide="more-horizontal"></i></button>
