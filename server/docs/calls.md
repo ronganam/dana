@@ -2,7 +2,30 @@
 
 ## Code (`addons/phone/calls/`, part of the `phone` addon)
 
-`values` (tuning from `CALL_*` env, server-wide), `labels` (the label catalog), `store` (call rows: the owner's reads / writes, API payloads, delete), `upload` (receiving a recording), `transcription`, `context` (the owner's people / projects / tasks / lists / zones + the feedback lines), `analysis` (prompt, schema, normalisation), `suggest` (action items → suggestions), `moments` (the moment a task suggestion proposes), `actions` (accept / dismiss / edit / reopen / restore / expire a suggestion, create the task), `processing` (one call from upload to ready, startup resume), `retention`, `chat` (call / suggestion / notification cards and prompts for context chats), `tools` (agent tools; their FTS search), `backfill` (CLI). The `/api/calls/*` handlers are in `calls/api.py`, the `/api/suggestions/*` ones in `addons/phone/api.py`; context chats are dispatched by the composer `core/context_chats.py` (it also reads tasks, people and the weekly review). The web page `calls` (the phone addon's second page, `web/calls.js`, pure part `web/calls-core.js`; opened with a call's id by `api.open("calls", id)`) lists the recordings with the player, summary and transcript, and uploads / regenerates. Tests: `bin/test test_call_pipeline`, `bin/test test_calls_users`, `bin/test test_web_calls`.
+`values` (tuning from `CALL_*` env, server-wide), `labels` (the label catalog), `store` (call rows: the owner's reads / writes, API payloads, delete), `upload` (receiving a recording), `transcription`, `context` (the owner's people / projects / tasks / lists / zones + the feedback lines), `analysis` (prompt, schema, normalisation), `suggest` (action items → suggestions), `moments` (the moment a task suggestion proposes), `actions` (accept / dismiss / edit / reopen / restore / expire a suggestion, create the task), `processing` (one call from upload to ready, startup resume), `retention`, `chat` (call / suggestion / notification cards and prompts for context chats), `tools` (agent tools; their FTS search), `backfill` (CLI). The `/api/calls/*` handlers are in `calls/api.py`, the `/api/suggestions/*` ones in `addons/phone/api.py`; context chats are dispatched by the composer `core/context_chats.py` (it also reads tasks, people and the weekly review). The web page `calls` (the phone addon's second page, `web/calls.js`, pure part `web/calls-core.js`; opened with a call's id by `api.open("calls", id)`) is described under "The page" below. Tests: `bin/test test_call_pipeline`, `bin/test test_calls_users`, `bin/test test_web_calls`.
+
+## The page
+
+The web page `calls` (title "Calls"; `web/calls.js`, pure part `web/calls-core.js` = `DanaCallsCore`, tested by
+`addons/phone/tests/test_web_calls.mjs`), on the shared design (`../../docs/design.md`, `web-design.md`):
+
+- **Header**: the place title "Calls" and its one action, **Upload** (a tonal button that opens the upload dialog:
+  the file, caller, receiver, instructions; `POST /api/calls/upload`). No floating button.
+- **List** (`GET /api/calls?transcripts=0`, newest first): a search box (person, title, summary), then day sections
+  ("Today", "Yesterday", "Thu 3 Dec"; `groupByDay` / `dayLabel`) of joined rows: the other side's initials on the
+  hue hashed from the name, the name (`dir="auto"`), one line of gist (the title; "Transcribing…" while processing;
+  "Couldn't analyse: …" in the error colour when failed) and the time (24 h). A call with pending suggestions shows
+  their count after a warm dot. Nothing yet: one sentence and Upload.
+- **Detail** (`GET /api/calls/{id}`; beside the list on a wide window, its own page on a phone, where its page header
+  replaces the place's): the page header (a 48 px back arrow on a phone, the person's name isolated, the "⋯" menu:
+  write the summary again, watch for follow-ups (with the watches addon), download the recording, delete), the call's
+  title with "Incoming · Today, 13:25 · 1 min" (`metaLine`), the player (a 48 px play button, the seek line, the
+  time; or a sentence when the recording was removed by retention), **Summary** (the summary and the key facts),
+  **Suggestions** (each a row with one action, "Add reminder" / "Add to calendar" / an addon's `action_label`, and a
+  "⋯" with Edit the title, Ask Dana about it and Dismiss; accepting shows a snackbar with Undo (`POST
+  /api/undo/{id}`) when the answer has an `undo_id`; dismissed and expired ones stay listed with Restore, accepted
+  ones read "Added"), **Reminders from this call** (the linked tasks) and **Transcript** (`transcriptTurns`: one
+  turn per line, "Name: words" naming the speaker, a one-line transcript split at " — "; each turn `dir="auto"`).
 
 ## Per user
 

@@ -1,33 +1,45 @@
-/* The essentials addon's dashboard widgets (web/widgets.js): the clock, Now. */
-.ew-clock { display: flex; flex-direction: column; justify-content: center; height: 100%; gap: 2px; }
-.ew-date { font-size: 15px; font-weight: 600; color: var(--ember-text); }
-.ew-time { font-size: clamp(34px, 5.2vw, 72px); font-weight: 600; letter-spacing: -1px; font-variant-numeric: tabular-nums; line-height: 1.05; }
-.dw-small .ew-time { font-size: 30px; }
-.ew-weather { margin-top: 4px; }
-.ew-lede { margin-bottom: 6px; }
+/* The essentials addon's dashboard widgets (web/widgets.js): the clock, Now and Live, read from across a room. */
+.ew-clock { display: flex; flex-direction: column; justify-content: center; height: 100%; gap: 4px; padding: 24px 28px; }
+.ew-date { font-size: 22px; font-weight: 500; color: var(--ink-soft); }
+.ew-time { font-size: clamp(48px, 5vw, 96px); font-weight: 600; letter-spacing: -2px; font-variant-numeric: tabular-nums; line-height: 1; color: var(--ink); }
+.dw-small .ew-clock { padding: 16px 20px; }
+.dw-small .ew-date { font-size: 18px; }
+.dw-small .ew-time { font-size: clamp(36px, 3.4vw, 56px); letter-spacing: -1px; }
+.dw-large .ew-time, .dw-wide .ew-time { font-size: clamp(72px, 9vw, 168px); }
+.ew-weather { margin-top: 8px; font-size: 20px; }
+.ew-lede { margin-bottom: 8px; }
 .ew-kind-task, .ew-kind-reminder { background: var(--amber); }
-.ew-kind-approval { background: var(--ember); }
+.ew-kind-approval { background: var(--warm); }
 .ew-kind-notification { background: var(--teal); }
 .ew-kind-call, .ew-kind-call_suggestion { background: var(--sage); }
 .ew-kind-event { background: var(--sky); }
 .ew-kind-money { background: var(--rose); }
 
-/* Now and Live rows: buttons a finger or a TV remote's D-pad reaches; an open Now row shows its actions. */
-.ew-row { display: flex; flex-direction: column; gap: 6px; border-bottom: 1px solid var(--hairline); }
+/* Now and Live rows: presses of 64 px a finger or a TV remote's D-pad reaches; an open Now row shows its actions. */
+.ew-row { display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--hairline); }
 .ew-row:last-child { border-bottom: none; }
-.ew-row .dw-item { border-bottom: none; width: 100%; text-align: start; color: inherit; background: none; border-radius: var(--radius-md); padding: 5px 4px; }
-.ew-press:focus-visible, .ew-act:focus-visible { outline: 2px solid var(--ember); outline-offset: 1px; }
-html[data-tv] .ew-press:focus, html[data-tv] .ew-act:focus { outline: 2px solid var(--ember); background: var(--canvas-raised); }
-.ew-row.open .dw-item { background: var(--canvas-raised); }
-.ew-acts { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 4px 6px; }
-.ew-note { color: var(--ember-text); margin-bottom: 4px; }
-.ew-live { display: flex; flex-direction: column; gap: 3px; padding: 5px 0 5px 10px; border-left: 3px solid var(--mute); border-bottom: 1px solid var(--hairline); }
+.ew-row .dw-item { border-bottom: none; min-height: 64px; width: 100%; text-align: start; color: inherit; background: none; border-radius: 16px; padding: 8px 12px; }
+.ew-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ew-title, .ew-source { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ew-source { font-size: 16px; font-weight: 400; color: var(--ink-soft); }
+/* Focus is an inset ring (the list clips anything outside its box). */
+.ew-press:focus, .ew-act:focus { outline: none; }
+.ew-press:focus-visible, .ew-act:focus-visible { box-shadow: inset 0 0 0 3px var(--accent); }
+html[data-tv] .ew-press:focus, html[data-tv] .ew-act:focus { box-shadow: inset 0 0 0 3px var(--accent); background: var(--surface-high); }
+.ew-row.open .dw-item { background: var(--surface-high); }
+/* An open row's actions on one line (swiped when they do not fit): every one keeps its 64 px. */
+.ew-acts { display: flex; gap: 8px; padding: 0 0 12px; overflow-x: auto; scrollbar-width: none; }
+.ew-acts::-webkit-scrollbar { display: none; }
+.ew-acts .dw-pill { flex-shrink: 0; }
+.ew-note { color: var(--warm); margin-bottom: 8px; }
+.ew-live { display: flex; flex-direction: column; gap: 4px; padding: 10px 0 10px 16px; position: relative; border-bottom: 1px solid var(--hairline); }
+.ew-live::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; border-radius: 3px; background: var(--accent); }
 .ew-live:last-child { border-bottom: none; }
-.ew-live-main { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.ew-live-title { flex: 1 1 auto; min-width: 0; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ew-live .ew-acts { padding: 2px 0 0; }
+.ew-live-main { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+.ew-live-title { flex: 1 1 auto; min-width: 0; font-size: 20px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ew-live .ew-acts { padding: 6px 0 0; flex-wrap: wrap; }
 .ew-live.ended { opacity: 0.7; }
-.ew-tone-good { border-left-color: var(--sage); }
-.ew-tone-warn { border-left-color: var(--amber); }
-.ew-tone-bad { border-left-color: var(--rose); }
-.ew-tone-muted { border-left-color: var(--hairline-strong); }
+.ew-tone-good::before { background: var(--done); }
+.ew-tone-warn::before { background: var(--warm); }
+.ew-tone-bad::before { background: var(--error); }
+.ew-tone-muted::before { background: var(--hairline-strong); }
