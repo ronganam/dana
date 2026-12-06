@@ -361,7 +361,59 @@ check("trace row without a summary falls back to the event in a line",
 check("trace data lines: empty values out, long ones cut",
   eq(C.traceDataLines(drop.data), [["from", "me"], ["subject", "list"]])
   && C.traceDataLines({ text: "x".repeat(400) })[0][1].length === 300 && eq(C.traceDataLines({ n: 2, ok: false }), [["n", "2"], ["ok", "false"]]));
-check("the page shows Recent checks with its filter", page.includes("Recent checks") && page.includes('data-act="trace-filter"'));
+check("the page shows Recent checks grouped by outcome", page.includes("Recent checks") && page.includes("C.checkGroups(S.trace)"));
+
+// ---------- the rows, the detail's steps and checks (the page in words) ----------
+
+const courier = {
+  title: "שליח שואל מתי לבוא", kind: "watch",
+  triggers: [{ id: "c", kind: "event", event_type: "phone.notification.received", where: [{ field: "app", op: "eq", value: "WhatsApp" }],
+    keywords: ["שליח", "משלוח"], during: "08:00-20:00", semantic: "Is a courier asking when to deliver?" }],
+  on_match: [{ type: "agent", instructions: "Reply with a time I'm free", autonomy: "ask_first" }], on_deadline: [],
+  window_end: "2026-11-30 10:00", repeat: "each", cooldown_minutes: 10,
+};
+check("source words: the app, who from, an amount, a time",
+  C.sourceWords(courier.triggers[0], courier) === "WhatsApp"
+  && C.sourceWords({ kind: "event", event_type: "phone.email.received", where: [{ field: "from_name", op: "contains", value: "Gal" }] }) === "Email from Gal"
+  && C.sourceWords(transfer.triggers[0], transfer) === "Money of about 2,000"
+  && C.sourceWords({ kind: "event", event_type: "money.transaction.added", where: [{ field: "amount", op: "gt", value: "500" }] }) === "Money over 500"
+  && C.sourceWords(reminder.triggers[0], reminder, NOW) === "Today 20:30",
+  [C.sourceWords(courier.triggers[0], courier), C.sourceWords(transfer.triggers[0], transfer), C.sourceWords(reminder.triggers[0], reminder, NOW)]);
+check("row line: source · AI check · what it does",
+  C.rowLine(courier) === "WhatsApp · AI check · Agent asks first"
+  && C.rowLine(transfer) === "Money of about 2,000 · Tell you"
+  && C.rowLine({ triggers: [], on_match: [] }) === "",
+  [C.rowLine(courier), C.rowLine(transfer)]);
+check("action short words", C.actionShort({ type: "agent", autonomy: "act_and_tell" }) === "Agent acts" && C.actionShort({ type: "tool", tool: "calendar_add_event" }) === "Run calendar_add_event");
+check("row when: next for an active one, the last fire otherwise, nothing when there is nothing",
+  C.rowWhen(watches[1], NOW) === "Next today 20:00" && C.rowWhen({ status: "paused", next_time: "2026-11-18 20:00", last_fired_at: "2026-11-18T07:30:00" }, NOW) === "Fired 2 h ago"
+  && C.rowWhen(watches[3], NOW) === "Expired" && C.rowWhen(watches[0], NOW) === "",
+  [C.rowWhen(watches[1], NOW), C.rowWhen({ status: "paused", last_fired_at: "2026-11-18T07:30:00" }, NOW)]);
+check("detail line: since when, how often it fired, when last",
+  C.detailLine({ status: "active", kind: "watch", created_at: "2026-11-03T10:00:00", fires_count: 4, last_fired_at: "2026-11-18T07:30:00" }, NOW) === "Watching since 3 Nov · fired 4 times · last 2 h ago"
+  && C.detailLine({ status: "paused", created_at: "2026-11-03T10:00:00", fires_count: 0 }, NOW) === "Paused · not fired yet",
+  C.detailLine({ status: "active", kind: "watch", created_at: "2026-11-03T10:00:00", fires_count: 4, last_fired_at: "2026-11-18T07:30:00" }, NOW));
+const stp = C.steps(courier);
+check("steps: When → Rule → AI check → Then, each with words",
+  eq(stp.map((x) => x.label), ["When", "Rule", "AI check", "Then"])
+  && stp[0].lines[0] === "WhatsApp" && stp[1].lines[0] === "App is “WhatsApp” · mentions “שליח” or “משלוח” · between 08:00 and 20:00"
+  && stp[2].lines[0] === "Is a courier asking when to deliver?" && stp[3].lines[0] === "Agent: Reply with a time I'm free (asks you first)",
+  stp);
+check("steps: a time-only reminder has no rule or AI step; a deadline action adds its step",
+  eq(C.steps({ ...reminder, triggers: reminder.triggers.slice(0, 2) }, NOW).map((x) => x.key), ["when", "then"]) && C.steps({ ...reminder, triggers: reminder.triggers.slice(0, 2) }, NOW)[0].icon === "clock"
+  && C.steps({ ...transfer, on_deadline: [{ type: "notify", text: "Nothing came" }] }).slice(-1)[0].key === "deadline");
+const groupsOf = C.checkGroups([
+  { outcome: "drop", at: "1" }, { outcome: "fired", at: "2" }, { outcome: "semantic_failed", at: "3" }, { outcome: "cooldown", at: "4" },
+  { outcome: "semantic_no", at: "5" }, { outcome: "something_new", at: "6" },
+]);
+check("checks grouped: fired, couldn't check, held back, didn't match (unknown outcomes too), empty groups left out",
+  eq(groupsOf.map((g) => [g.key, g.items.map((r) => r.at)]), [["fired", ["2"]], ["failed", ["3"]], ["held", ["4"]], ["missed", ["1", "5", "6"]]])
+  && eq(C.checkGroups([{ outcome: "fired" }]).map((g) => g.key), ["fired"]) && C.checkGroups(null).length === 0);
+check("dry run in words", C.dryWords({ t1: { matches: 2 }, t2: { matches: 1 } }) === "Would have matched 3 times in the last 2 weeks"
+  && C.dryWords({ t1: { matches: 1 } }) === "Would have matched once in the last 2 weeks"
+  && C.dryWords({ t1: { matches: 0 } }) === "Wouldn't have matched anything in the last 2 weeks" && C.dryWords({}) === "");
+check("the page: no explainer pane, no chips on rows, a switch for On / Paused, a new watch stored paused first",
+  !page.includes("How a watch works") && !page.includes("wch-chip") && page.includes('role="switch"') && page.includes('status: "paused"') && page.includes('data-act="fresh-on"'));
 
 console.log(`\n${failures.length ? `${failures.length} check(s) failed` : "All checks passed"} (${pass} passed)`);
 process.exit(failures.length ? 1 : 0);
