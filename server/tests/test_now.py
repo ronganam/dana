@@ -536,6 +536,45 @@ async def main():
             conn.commit()
         p = await get_now()
         check("lede: today's fresh briefing headline wins", p["lede"] == "Noa at 19:30, rain after nine.", p["lede"])
+        check("now: the briefing row is in the payload (null or the row)", "briefing" in p, list(p))
+
+        # --- the briefing row (the web's full-screen briefing opens from it) ----------------
+        was_available = now_mod.briefing.available
+        try:
+            now_mod.briefing.available = lambda u: True
+            at9, at15 = NOW.replace(hour=9, minute=0), NOW.replace(hour=15, minute=0)
+            row = now_mod.briefing_row(OWNER, at9)
+            check("briefing row: the morning's headline before 14:00",
+                  row == {"edition": "morning", "date": NOW.date().isoformat(), "for_date": NOW.date().isoformat(),
+                          "headline": "Noa at 19:30, rain after nine"}, row)
+            check("briefing row: none in the afternoon without an evening edition", now_mod.briefing_row(OWNER, at15) is None)
+            with get_db_connection() as conn:
+                conn.execute("DELETE FROM briefings WHERE user_id = ? AND date = ?", (OWNER.id, NOW.date().isoformat()))
+                conn.commit()
+            row = now_mod.briefing_row(OWNER, at9)
+            check("briefing row: not made yet → headline null (the row offers to make it)",
+                  row and row["edition"] == "morning" and row["headline"] is None, row)
+            tomorrow = (NOW.date() + datetime.timedelta(days=1)).isoformat()
+            with get_db_connection() as conn:
+                conn.execute("INSERT INTO briefings (user_id, date, edition, headline, points, data, trigger, created_at) "
+                             "VALUES (?, ?, 'evening', ?, '[]', ?, 'evening', ?)",
+                             (OWNER.id, NOW.date().isoformat(), "Tomorrow: two meetings",
+                              json.dumps({"for_date": tomorrow}), local(NOW)))
+                conn.commit()
+            row = now_mod.briefing_row(OWNER, at15)
+            check("briefing row: the evening edition once made, for tomorrow",
+                  row and row["edition"] == "evening" and row["for_date"] == tomorrow
+                  and row["headline"] == "Tomorrow: two meetings", row)
+            now_mod.briefing.available = lambda u: False
+            check("briefing row: none for a user who gets no briefing", now_mod.briefing_row(OWNER, at9) is None)
+        finally:
+            now_mod.briefing.available = was_available
+            with get_db_connection() as conn:
+                conn.execute("DELETE FROM briefings WHERE user_id = ? AND date = ?", (OWNER.id, NOW.date().isoformat()))
+                conn.execute("INSERT INTO briefings (user_id, date, headline, points, data, trigger, created_at) "
+                             "VALUES (?, ?, ?, '[]', '{}', 'wake', ?)",
+                             (OWNER.id, NOW.date().isoformat(), "Noa at 19:30, rain after nine", local(NOW)))
+                conn.commit()
 
         # --- lede: fresh vs stale briefing, never contradicting the queue ----------------
         def L(*args):

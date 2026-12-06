@@ -250,5 +250,17 @@ const src = ["app-now-core.js", "app-now.js"].map(f => fs.readFileSync(path.join
 const named = ["tasks", "inbox", "calls", "calendar", "money", "people", "shopping", "projects", "memory"].filter(p => src.includes(`"${p}"`));
 check("the Now screen names no addon page (it opens pages by the ref types they declare)", !named.length, named);
 
+// --- The briefing row (opens the full-screen briefing) --------------------------------------------
+const br = N.briefingRow({ briefing: { edition: "morning", date: "2026-12-07", headline: "יום עמוס" } });
+check("briefing row: the morning's headline, Open",
+      br && br.edition === "morning" && br.made && br.title === "Your morning briefing" && br.sub === "יום עמוס" && br.action === "Open", br);
+const notYet = N.briefingRow({ briefing: { edition: "morning", headline: null } });
+check("briefing row: not made yet → Make it", notYet && !notYet.made && notYet.action === "Make it");
+check("briefing row: the evening edition is tomorrow's; none without the field",
+      N.briefingRow({ briefing: { edition: "evening", headline: "Rain tomorrow" } }).title === "Tomorrow's briefing"
+      && N.briefingRow({}) === null && N.briefingRow({ briefing: null }) === null);
+check("briefing row: the lede that only repeats its headline is left out; another lede stays",
+      N.ledeBesides("יום עמוס.", br) === "" && N.ledeBesides("Noa at 19:30.", br) === "Noa at 19:30." && N.ledeBesides("יום עמוס.", notYet) === "יום עמוס.");
+
 console.log(`\n${failures.length ? `${failures.length} check(s) failed` : "All checks passed"} (${pass} passed)`);
 process.exit(failures.length ? 1 : 0);

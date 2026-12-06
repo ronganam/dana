@@ -263,6 +263,9 @@ async def test_review() -> None:
         {"ref": i["ref"], "action": "keep"} for i in second["items"][1:]])
     check("review: snooze applied", res["applied"] == 1 and res["items"][0]["action"] == "snooze"
           and res["items"][0]["result"] == f"Snoozed until {(TODAY + datetime.timedelta(days=14)).isoformat()}", res)
+    stored = weekly_review.get_review(ROBIN, second["id"])
+    check("review: the applied review carries its result (what the finished page lists)",
+          stored["status"] == "applied" and stored["result"] == res, stored["result"])
     later = weekly_review.candidates(ROBIN)
     check("review: a snoozed item stays out of the next review", snoozed_ref not in {i["ref"] for i in later["items"]})
     after = weekly_review.candidates(ROBIN, NOW + datetime.timedelta(days=15))

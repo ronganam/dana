@@ -971,6 +971,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width
   background: rgb(var(--hue-rgb, var(--accent-rgb)) / var(--tint-a)); color: var(--hue, var(--accent)); position: relative; overflow: hidden;
 }
 .now-lead svg { width: 20px; height: 20px; }
+/* The briefing row under the header: opens the full-screen briefing (static/briefing.js, moments.css). */
+.now-brief .now-brief-row { min-height: 72px; }
+.now-brief .now-brief-lead { background: var(--accent-tint); color: var(--accent); }
 .now-lead.small { width: 32px; height: 32px; border-radius: var(--r-8); }
 .now-lead.small svg { width: 16px; height: 16px; }
 .now-card .now-lead, .now-qrow .now-lead { background: color-mix(in srgb, var(--hue, var(--accent)) 16%, transparent); }
