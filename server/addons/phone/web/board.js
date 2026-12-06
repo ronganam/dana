@@ -273,17 +273,15 @@
     bits.push(`${c.active || 0} active`);
     if (S.cleared) bits.push(`${S.cleared} cleared`);
     $.kicker.textContent = bits.join(" · ");
-    $.groups.innerHTML = GROUPINGS.map((g) => `<button class="bd-seg-btn${g.id === S.group ? " active" : ""}" data-group="${g.id}" role="tab" aria-selected="${g.id === S.group}" title="Group by ${esc(g.label.toLowerCase())} (${g.key})">${esc(g.label)}</button>`).join("");
+    $.groups.innerHTML = GROUPINGS.map((g) => `<button type="button" class="dn-seg-btn" data-group="${g.id}" aria-pressed="${g.id === S.group}" title="Group by ${esc(g.label.toLowerCase())} (${g.key})">${esc(g.label)}</button>`).join("");
     const start = Math.max(S.startActive || 0, (c.active || 0) + S.cleared);
     const pct = start ? Math.round(((start - (c.active || 0)) / start) * 100) : 0;
     $.progress.style.setProperty("--p", `${Math.max(0, Math.min(100, pct))}%`);
     $.progress.title = start ? `${start - (c.active || 0)} of ${start} cleared since you opened the board` : "";
-    $.summaryToggle.classList.toggle("active", S.showSummaries);
-    $.previewToggle.classList.toggle("active", S.preview);
     const ov = S.summaries?.overall;
     const pts = ov ? (ov.points || String(ov.summary || "").split("\n")).map((p) => String(p).replace(/^[-•*]\s*/, "").trim()).filter(Boolean) : [];
     $.glance.innerHTML = S.showSummaries && pts.length && !S.q
-      ? `<span class="bd-glance-label">✦ At a glance${S.summaries.refreshing ? " · updating" : ""}</span>${pts.map((p) => `<span class="bd-glance-pt" dir="auto">${esc(p)}</span>`).join("")}` : "";
+      ? `<span class="bd-glance-label">At a glance${S.summaries.refreshing ? " · updating" : ""}</span>${pts.map((p) => `<span class="bd-glance-pt" dir="auto">${esc(p)}</span>`).join("")}` : "";
     $.glance.classList.toggle("hidden", !$.glance.innerHTML);
   }
 
@@ -301,17 +299,15 @@
     let lead = "";
     if (col.kind === "app" || (col.kind === "person" && col.isApp)) lead = avatar(col.pkg, col.name, "sm");
     else if (col.kind === "person") lead = personAvatar(col.name);
-    else if (col.kind === "category") lead = `<span class="bd-col-emoji">${esc(col.emoji)}</span>`;
-    else lead = `<span class="bd-col-icon"><i data-lucide="${col.icon || "layers"}"></i></span>`;
     const need = col.kind !== "bucket" ? col.items.filter((x) => x.bucket === "needs_you").length : 0;
-    const sub = col.kind === "bucket" ? col.hint : col.kind === "rest" ? `${plural(col.parts, "small group")}` : col.kind === "person" && col.person ? col.appLabel : "";
+    const sub = col.kind === "bucket" ? "" : col.kind === "rest" ? `${plural(col.parts, "small group")}` : col.kind === "person" && col.person ? col.appLabel : "";
     const rule = col.pkg && col.kind === "app" ? ruleFor(col.pkg) : col.kind === "person" && col.person ? ruleFor(col.pkg, col.person) : "none";
     const ruleTag = rule !== "none" ? `<span class="bd-rule" title="${esc(RULES.find((r) => r.id === rule)?.label || rule)}">${esc({ important: "Needs me", alert: "Alerts", mute: "Quiet" }[rule] || rule)}</span>` : "";
     return `<header class="bd-col-head">
       <span class="bd-box ${state}" data-act="col-select" role="checkbox" aria-checked="${state === "all" ? "true" : state === "some" ? "mixed" : "false"}" title="Select the column (Shift+X)" ${n ? "" : "hidden"}></span>
       ${lead}
       <div class="bd-col-title">
-        <div class="bd-col-name" dir="auto"><span>${esc(col.name)}</span><span class="bd-count">${n}</span>${need ? `<span class="bd-need" title="${need} need you">${need}</span>` : ""}${ruleTag}</div>
+        <div class="bd-col-name"><span dir="auto">${esc(col.name)}</span><span class="bd-count">${n}</span>${need ? `<span class="bd-need" title="${need} need you">${need}</span>` : ""}${ruleTag}</div>
         ${sub ? `<div class="bd-col-sub" dir="auto">${esc(sub)}</div>` : ""}
       </div>
       ${n && col.key !== "snoozed" ? `<button class="icon-btn bd-col-clear" data-act="col-clear" title="Clear all ${n} (Shift+E)" aria-label="Clear all ${n} in ${esc(col.name)}"><i data-lucide="check-check"></i></button>` : ""}
@@ -330,7 +326,7 @@
     else if (col.kind === "rest" || col.kind === "person") { /* app is enough */ }
     if (col.kind !== "bucket" && n.bucket === "needs_you") meta.unshift('<span class="bd-tag-need">Needs you</span>');
     if (col.kind !== "bucket" && n.bucket === "dismiss") meta.push('<span class="bd-tag-noise">noise</span>');
-    if (n.snoozed_until) meta.push(`<span class="bd-tag-snz">⏰ ${esc(when(n.snoozed_until))}</span>`);
+    if (n.snoozed_until) meta.push(`<span class="bd-tag-snz">until ${esc(when(n.snoozed_until))}</span>`);
     const title = n.title || n.sender || appName(n);
     const prio = n.priority === "urgent" ? " prio-urgent" : n.priority === "important" ? " prio-important" : "";
     const snoozed = isSnoozed(n);
@@ -341,8 +337,7 @@
          ${n.bucket !== "dismiss" ? `<button class="bd-act" data-act="to-noise" title="Noise (n)"><i data-lucide="arrow-down"></i></button>` : ""}`;
     // A faint wash tells cards apart at a glance: the app's hue, or (grouped by app, where every card is the
     // same app) Dana's sort.
-    const tint = col.kind === "app" || (col.kind === "person" && col.isApp)
-      ? ({ needs_you: "ember", dismiss: "", normal: "sky" }[n.bucket] ?? "") : hue(n.package);
+    const tint = "";
     return `<article class="bd-card${prio}${sel ? " selected" : ""}${S.focus === n.id ? " focus" : ""}${tint ? " tinted" : ""}" data-id="${esc(n.id)}" draggable="true" tabindex="-1" aria-selected="${sel}"${tint ? ` style="--c:var(--${tint}-rgb)"` : ""}>
       <span class="bd-box${sel ? " all" : ""}" data-act="select" role="checkbox" aria-checked="${sel}" title="Select (x)"></span>
       ${showApp ? avatar(n.package, appName(n), "xs") : ""}
@@ -350,7 +345,7 @@
         <div class="bd-c-top"><span class="bd-c-title" dir="auto">${esc(title)}</span><span class="bd-c-age">${esc(age(n.posted_at))}</span></div>
         ${meta.length ? `<div class="bd-c-meta" dir="auto">${meta.join(" · ")}</div>` : ""}
         ${n.text && n.text !== title ? `<div class="bd-c-text" dir="auto">${esc(n.text)}</div>` : ""}
-        ${sug ? `<div class="bd-c-sugg" dir="auto">✨ ${esc(sug.payload?.title || "Suggestion")}</div>` : ""}
+        ${sug ? `<div class="bd-c-sugg" dir="auto">${esc(sug.payload?.title || "A suggestion")}</div>` : ""}
       </div>
       <div class="bd-c-acts">
         <button class="bd-act primary" data-act="dismiss" title="Dismiss (e)"><i data-lucide="check"></i></button>
@@ -363,25 +358,22 @@
     if (S.group !== "sort" || !S.suggestions.length || S.q) return "";
     const rows = S.suggestions.map((s) => {
       const p = s.payload || {};
-      const src = s.notification ? [s.notification.app_name, s.notification.sender || s.notification.title].filter(Boolean).join(" · ")
-        : s.call ? `Call · ${s.call.contact || ""}` : "";
-      const kind = s.kind === "event" ? "Event" : "Task";
-      return `<article class="bd-sugg" data-sugg="${esc(s.id)}" style="--hue:var(--${s.kind === "event" ? "sky" : "plum"})">
-        <div class="bd-c-top"><span class="bd-sugg-dot"></span><span class="bd-c-title" dir="auto">${esc(p.title || "(untitled)")}</span></div>
-        <div class="bd-c-meta" dir="auto">${esc(kind)}${src ? ` · ${esc(src)}` : ""}${p.due_date ? ` · due ${esc(p.due_date)}` : ""}${p.start ? ` · ${esc(when(p.start))}` : ""}</div>
+      const t = window.DanaInboxCore.suggText(s, Date.now());
+      return `<article class="bd-sugg" data-sugg="${esc(s.id)}">
+        <div class="bd-c-top"><span class="bd-c-title" dir="auto">${esc(t.title)}</span></div>
+        <div class="bd-c-meta" dir="auto">${esc(t.line)}</div>
         ${p.evidence ? `<div class="bd-sugg-ev" dir="auto">“${esc(p.evidence)}”</div>` : ""}
         <div class="bd-sugg-acts">
-          <button class="dn-pill small" data-act="sugg-accept">${s.kind === "event" ? "Add to calendar" : "Create task"}</button>
-          <button class="ibx-link" data-act="sugg-ask">Ask Dana</button>
+          <button type="button" class="dn-pill small" data-act="sugg-accept">${esc(t.action)}</button>
           <span class="grow"></span>
-          <button class="bd-act" data-act="sugg-dismiss" title="Dismiss suggestion"><i data-lucide="x"></i></button>
+          <button type="button" class="dn-overflow" data-act="sugg-menu" aria-haspopup="menu" aria-expanded="false" aria-label="More for ${esc(t.title)}" title="More"><i data-lucide="more-horizontal" aria-hidden="true"></i></button>
         </div>
       </article>`;
     }).join("");
     return `<section class="bd-col bd-col-sugg" data-col="_sugg" style="--col-hue:var(--plum)">
-      <header class="bd-col-head"><span class="bd-col-icon"><i data-lucide="sparkles"></i></span>
-        <div class="bd-col-title"><div class="bd-col-name"><span>Dana suggests</span><span class="bd-count">${S.suggestions.length}</span></div><div class="bd-col-sub">Tasks and events from your notifications and calls</div></div>
-        ${S.suggestions.length > 1 ? `<button class="icon-btn bd-col-clear" data-act="sugg-dismiss-all" title="Dismiss all suggestions"><i data-lucide="x"></i></button>` : ""}
+      <header class="bd-col-head">
+        <div class="bd-col-title"><div class="bd-col-name"><span>Dana suggests</span><span class="bd-count">${S.suggestions.length}</span></div></div>
+        ${S.suggestions.length > 1 ? `<button type="button" class="ibx-link" data-act="sugg-dismiss-all">Dismiss all</button>` : ""}
       </header>
       <div class="bd-col-body">${rows}</div>
     </section>`;
@@ -389,7 +381,7 @@
 
   function emptyCol(col) {
     const msg = { needs_you: "Nothing needs you", normal: "Nothing waiting", dismiss: "No noise", snoozed: "Nothing snoozed" }[col.key] || "Empty";
-    return `<div class="bd-col-empty"><i data-lucide="${col.key === "needs_you" ? "party-popper" : "check"}"></i>${msg}</div>`;
+    return `<div class="bd-col-empty">${msg}.</div>`;
   }
 
   function renderBoard() {
@@ -404,8 +396,8 @@
     }
     if (!S.items.length && !S.snoozed.length && !S.suggestions.length) {
       $.board.innerHTML = S.q
-        ? `<div class="bd-empty"><i data-lucide="search-x"></i><strong>Nothing matches “${esc(S.q)}”</strong></div>`
-        : `<div class="bd-empty zero"><span class="bd-zero">All clear.</span>No notifications waiting${S.cleared ? ` — you cleared ${S.cleared}` : ""}.</div>`;
+        ? `<p class="dn-empty center">Nothing matches “<bdi>${esc(S.q)}</bdi>”.</p>`
+        : `<p class="dn-empty center">No notifications waiting${S.cleared ? `: you cleared ${S.cleared}` : ""}.</p>`;
       icons();
       return;
     }
@@ -543,7 +535,7 @@
       ${n.title ? `<div class="bd-hv-title" dir="auto">${esc(n.title)}</div>` : ""}
       ${n.text ? `<div class="bd-hv-text" dir="auto">${esc(n.text)}</div>` : ""}
       ${n.sub_text ? `<div class="bd-hv-sub" dir="auto">${esc(n.sub_text)}</div>` : ""}
-      ${sug.length ? `<div class="bd-hv-sugg">${sug.map((x) => `<div dir="auto">✨ ${esc(x.payload?.title || "Suggestion")}</div>`).join("")}</div>` : ""}
+      ${sug.length ? `<div class="bd-hv-sugg">${sug.map((x) => `<div dir="auto">${esc(x.payload?.title || "A suggestion")}</div>`).join("")}</div>` : ""}
       <div class="bd-hv-tags">${tags.join("")}</div>
       <div class="bd-hv-keys"><span><kbd>Click</kbd> open</span><span><kbd>e</kbd> dismiss</span><span><kbd>s</kbd> snooze</span><span><kbd>x</kbd> select</span></div>`;
   }
@@ -717,12 +709,18 @@
     if (req?.status === "done") setTimeout(() => load({ quiet: true }), 2500);
   }
 
-  async function suggAction(act, id) {
+  async function suggAction(act, id, btn) {
     const s = S.suggestions.find((x) => x.id === id) || all().flatMap((n) => n.suggestions || []).find((x) => x.id === id);
+    if (act === "sugg-menu") {
+      return A.menu(btn, [
+        { label: "Ask Dana", icon: "sparkles", onSelect: () => suggAction("sugg-ask", id) },
+        { label: "Dismiss", icon: "x", onSelect: () => suggAction("sugg-dismiss", id) },
+      ], { label: "Suggestion actions" });
+    }
     try {
       if (act === "sugg-accept") {
         await api(`/api/suggestions/${encodeURIComponent(id)}/accept`, { body: {} });
-        toast(s?.kind === "event" ? "Added to your calendar" : "Task created");
+        toast(s?.kind === "event" ? `Added ‘${s?.payload?.title || "it"}’ to your calendar` : `Added ‘${s?.payload?.title || "it"}’`);
       } else if (act === "sugg-dismiss") {
         S.suggestions = S.suggestions.filter((x) => x.id !== id);
         render();
@@ -823,7 +821,7 @@
     const colEl = t.closest(".bd-col");
     const col = colEl && COLS.find((c) => c.key === colEl.dataset.col);
     const sugg = t.closest("[data-sugg]")?.dataset.sugg;
-    if (sugg && act) return suggAction(act, sugg);
+    if (sugg && act) return suggAction(act, sugg, actEl);
     if (act === "sugg-dismiss-all") return dismissAllSuggs();
     if (col && t.closest(".bd-col-head")) {
       if (act === "col-select") {
@@ -866,7 +864,7 @@
     const n = byId(S.focus);
     const act = b.dataset.act;
     const sugg = b.closest("[data-sugg]")?.dataset.sugg;
-    if (sugg) return suggAction(act, sugg);
+    if (sugg) return suggAction(act, sugg, b);
     if (act === "pv-close") { S.preview = false; return render(); }
     if (!n) return;
     const sameApp = () => S.items.filter((x) => x.package === n.package).map((x) => x.id);
@@ -1051,7 +1049,7 @@
       ["1 – 5  /  g", "Group by sort, app, person, category, age"], ["i", "Show / hide Dana's summaries"],
       ["/", "Search"], ["r", "Refresh"], ["Esc", "Clear selection / close"], ["Drag", "Onto a column or the dock below"]];
     $.modal.innerHTML = `<div class="ibx-modal-card bd-help"><h3>Board shortcuts</h3><div class="ibx-keys">${keys.map(([k, d]) => `<span><kbd>${esc(k)}</kbd></span><span>${esc(d)}</span>`).join("")}</div>
-      <div class="ibx-btns" style="justify-content:flex-end;margin-top:16px"><button class="btn-secondary" data-act="modal-close">Close</button></div></div>`;
+      <div class="ibx-btns"><button type="button" class="btn-text" data-act="modal-close">Close</button></div></div>`;
     $.modal.classList.remove("hidden");
   }
   function closeModal() { $.modal.classList.add("hidden"); $.modal.innerHTML = ""; }
@@ -1067,22 +1065,20 @@
   // ---------- lifecycle ----------
   const TEMPLATE = `
     <header class="top-bar bd-top">
-      <div class="ibx-titles"><span class="top-bar-title">Inbox</span><span class="ibx-kicker" id="bd-kicker"></span></div>
-      <div class="dn-seg ibx-viewswitch" role="group" aria-label="View">
-        <button class="dn-seg-btn" type="button" id="bd-list" aria-pressed="false" title="The Inbox as a list">List</button>
-        <button class="dn-seg-btn" type="button" aria-pressed="true">Board</button>
-      </div>
-      <div class="bd-seg" id="bd-groups" role="tablist" aria-label="Group by"></div>
-      <div class="ibx-search bd-search"><i data-lucide="search"></i><input type="search" id="bd-search" placeholder="Search   /" autocomplete="off"></div>
+      <div class="ibx-titles"><h1 class="top-bar-title">Inbox</h1><span class="ibx-kicker" id="bd-kicker"></span></div>
       <div class="top-bar-actions">
-        <button class="icon-btn" id="bd-summary-toggle" title="Dana's summaries (i)"><i data-lucide="sparkles"></i></button>
-        <button class="icon-btn" id="bd-preview-toggle" title="Preview pane (Space)"><i data-lucide="panel-right"></i></button>
-        <button class="icon-btn" id="bd-help" title="Keyboard shortcuts (?)"><i data-lucide="keyboard"></i></button>
-        <button class="icon-btn" id="bd-refresh" title="Refresh (r)"><i data-lucide="refresh-cw"></i></button>
-        <button class="chip" id="bd-loops" title="What is waiting on you and on others"><i data-lucide="repeat" style="width:14px;height:14px"></i><span>Loops</span></button>
+        <div class="dn-seg ibx-viewswitch" role="group" aria-label="View">
+          <button class="dn-seg-btn" type="button" id="bd-list" aria-pressed="false" title="The Inbox as a list">List</button>
+          <button class="dn-seg-btn" type="button" aria-pressed="true">Board</button>
+        </div>
+        <button type="button" class="icon-btn" id="bd-more" aria-haspopup="menu" aria-expanded="false" title="More"><i data-lucide="more-vertical"></i></button>
       </div>
       <div class="bd-progress" id="bd-progress"><i></i></div>
     </header>
+    <div class="bd-toolbar">
+      <div class="dn-seg bd-groups" id="bd-groups" role="group" aria-label="Group by"></div>
+      <div class="ibx-search bd-search"><i data-lucide="search" aria-hidden="true"></i><input type="search" id="bd-search" placeholder="Search" aria-label="Search the Board" autocomplete="off"></div>
+    </div>
     <div class="bd-glance hidden" id="bd-glance"></div>
     <div class="bd" id="bd-root">
       <div class="bd-board" id="bd-board" tabindex="-1"></div>
@@ -1105,7 +1101,7 @@
     const g = (id) => el.querySelector(`#${id}`);
     $ = { root: g("bd-root"), board: g("bd-board"), preview: g("bd-preview"), bulk: g("bd-bulk"), toast: g("bd-toast"), modal: g("bd-modal"),
       kicker: g("bd-kicker"), groups: g("bd-groups"), search: g("bd-search"), progress: g("bd-progress"), glance: g("bd-glance"),
-      summaryToggle: g("bd-summary-toggle"), hover: g("bd-hover"), previewToggle: g("bd-preview-toggle"), dockCount: g("bd-dock-n") };
+      hover: g("bd-hover"), dockCount: g("bd-dock-n") };
     S.group = store("bd.group") || "sort";
     if (!GROUPINGS.some((x) => x.id === S.group)) S.group = "sort";
     S.showSummaries = store("bd.summaries") !== "0";
@@ -1134,12 +1130,15 @@
     $.preview.addEventListener("click", onPreviewClick);
     $.preview.addEventListener("submit", onPreviewSubmit);
     $.bulk.addEventListener("click", onBulkClick);
-    $.summaryToggle.addEventListener("click", () => { S.showSummaries = !S.showSummaries; store("bd.summaries", S.showSummaries ? "1" : "0"); render(); });
-    $.previewToggle.addEventListener("click", () => { S.preview = !S.preview; render(); });
-    g("bd-help").addEventListener("click", help);
-    g("bd-refresh").addEventListener("click", () => { load(); loadSummaries(true); });
+    g("bd-more").addEventListener("click", (e) => A.menu(e.currentTarget, [
+      { label: S.showSummaries ? "Hide Dana's summaries" : "Show Dana's summaries", icon: "sparkles", hint: "i", onSelect: () => { S.showSummaries = !S.showSummaries; store("bd.summaries", S.showSummaries ? "1" : "0"); render(); } },
+      { label: S.preview ? "Don't preview on click" : "Preview on click", icon: "panel-right", hint: "Space", onSelect: () => { S.preview = !S.preview; render(); } },
+      { label: "Open loops", icon: "repeat", onSelect: () => A.open("loops") },
+      null,
+      { label: "Refresh", icon: "refresh-cw", hint: "r", onSelect: () => { load(); loadSummaries(true); } },
+      { label: "Keyboard shortcuts", icon: "keyboard", hint: "?", onSelect: help },
+    ], { label: "Board options" }));
     g("bd-list").addEventListener("click", () => A.open("inbox"));
-    g("bd-loops").addEventListener("click", () => A.open("loops"));
     $.modal.addEventListener("click", (e) => { if (e.target === $.modal || e.target.closest("[data-act=modal-close]")) closeModal(); });
     $.search.addEventListener("input", () => {
       clearTimeout(searchTimer);
@@ -1165,6 +1164,7 @@
     }, POLL_MS);
   }
   function hide() {
+    if (!$.root) return;
     if (S.visible && location.hash === "#board") history.replaceState(null, "", location.pathname + location.search);
     S.visible = false;
     hideHover();
@@ -1180,10 +1180,13 @@
   }
 
   Dana.panel({
+    scripts: ["inbox-core.js"],
     opens: ["notification"],
     start(api) { A = api; },
     mount(el, api, arg) {
       A = api;
+      // The Board is a wide-screen view (docs/notifications.md): narrower, the list opens (on the same notification).
+      if (window.innerWidth < 840) { A.open("inbox", arg === undefined ? null : arg); return; }
       if (!el.firstChild) init(el);
       if (arg) { S.focus = String(arg); S.preview = true; }
       show();
