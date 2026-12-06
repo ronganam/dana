@@ -114,7 +114,7 @@ private fun RunStepState.toStep(): StepState = when (this) {
 internal fun RequestBlock(run: WatchRun, draft: String?, busy: Boolean, onApprove: () -> Unit, onDeny: () -> Unit, onOpenRun: () -> Unit, modifier: Modifier = Modifier) {
     val c = circuitColors
     Column(modifier) {
-        Text(run.text, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = c.ink, maxLines = 4, overflow = TextOverflow.Ellipsis)
+        Text(run.text, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, textDirection = TextDirection.Content), color = c.ink, maxLines = 4, overflow = TextOverflow.Ellipsis)
         if (draft != null) {
             Text(
                 draft,
@@ -145,10 +145,10 @@ internal fun RequestBlock(run: WatchRun, draft: String?, busy: Boolean, onApprov
                         onClick = onApprove, enabled = !busy,
                         colors = ButtonDefaults.buttonColors(containerColor = c.accentFilled, contentColor = c.onAccentFilled),
                         modifier = Modifier.heightIn(min = 48.dp)
-                    ) { Text("Approve", style = MaterialTheme.typography.titleMedium, maxLines = 1) }
+                    ) { Text(io.github.ronganam.dana.ui.screens.now.NowModel.approvalVerb(run.text), style = MaterialTheme.typography.titleMedium, maxLines = 1) }
                     Spacer(Modifier.width(8.dp))
                     TextButton(onClick = onDeny, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text("Deny", style = MaterialTheme.typography.titleMedium, color = c.accent, maxLines = 1)
+                        Text("Don't", style = MaterialTheme.typography.titleMedium, color = c.accent, maxLines = 1)
                     }
                     if (!narrow) {
                         Spacer(Modifier.weight(1f))

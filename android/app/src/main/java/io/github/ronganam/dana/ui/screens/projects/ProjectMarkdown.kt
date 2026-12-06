@@ -218,7 +218,7 @@ private fun MdTable(t: MdBlock.Table, accent: androidx.compose.ui.graphics.Color
         val cols = maxOf(t.header.size, t.rows.maxOfOrNull { it.size } ?: 0)
         val widths = remember(t, headStyle, bodyStyle, density) {
             List(cols) { i ->
-                val cells = listOf(t.header.getOrElse(i) { "" }.uppercase() to headStyle) +
+                val cells = listOf(t.header.getOrElse(i) { "" } to headStyle) +
                     t.rows.map { (it.getOrElse(i) { "" }) to bodyStyle }
                 val px = cells.maxOf { (text, style) ->
                     measurer.measure(inlineMarkdown(text, accent, codeBg), style, softWrap = false, maxLines = 1).size.width
@@ -238,7 +238,7 @@ private fun MdTable(t: MdBlock.Table, accent: androidx.compose.ui.graphics.Color
                     ) {
                         List(cols) { cellsOf.getOrElse(it) { "" } }.forEachIndexed { i, c ->
                             Text(
-                                if (head) AnnotatedString(c.uppercase()) else inlineMarkdown(c, accent, codeBg),
+                                if (head) AnnotatedString(c) else inlineMarkdown(c, accent, codeBg),
                                 style = if (head) headStyle else bodyStyle.copy(textDirection = TextDirection.Content),
                                 color = if (head) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.width(widths[i]).fillMaxHeight()

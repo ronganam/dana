@@ -175,8 +175,8 @@ class TasksController(private val ctx: ControllerContext, private val appContext
             ctx.messages.postUndoable(
                 when {
                     title == null -> if (done) "Done" else "Back on the list"
-                    done -> "Done: \u2068$title\u2069"
-                    else -> "Back on the list: \u2068$title\u2069"
+                    done -> "Done: ${io.github.ronganam.dana.ui.components.quoted(title)}"
+                    else -> "Back on the list: ${io.github.ronganam.dana.ui.components.quoted(title)}"
                 },
                 onUndo = { setDone(taskId, !done, undoable = false) })
         }
@@ -204,7 +204,7 @@ class TasksController(private val ctx: ControllerContext, private val appContext
         val task = list[index]
         _tasks.value = list.filter { it.id != taskId }
         ctx.messages.postUndoable(
-            "Deleted",
+            task.title.takeIf { it.isNotBlank() }?.let { "Deleted ${io.github.ronganam.dana.ui.components.quoted(it)}" } ?: "Deleted",
             onUndo = {
                 _tasks.update { cur ->
                     if (cur.any { it.id == taskId }) cur

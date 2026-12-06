@@ -209,7 +209,7 @@ object CallerCardOverlay {
     private var relation: String = ""
     private var params: WindowManager.LayoutParams? = null
 
-    /** Ink & Paper tokens as View colours, picked per show() from the app's theme setting. */
+    /** Circuit tokens as View colours, picked per show() from the app's theme setting. */
     private class Palette(val dark: Boolean) {
         val ink = (if (dark) DarkInk else LightInk).toArgb()
         val inkSoft = (if (dark) DarkInkSoft else LightInkSoft).toArgb()
@@ -266,7 +266,7 @@ object CallerCardOverlay {
     /** Once the call is answered: keep just the header. */
     fun collapse() {
         details?.visibility = View.GONE
-        kickerView?.text = ("On the call" + relation.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty())
+        kickerView?.text = ("On the call" + relation.takeIf { it.isNotBlank() }?.let { " · ${io.github.ronganam.dana.ui.components.isolate(it)}" }.orEmpty())
         root?.let { v -> params?.let { runCatching { (v.context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).updateViewLayout(v, it) } } }
     }
 
@@ -325,14 +325,19 @@ object CallerCardOverlay {
         }
         header.addView(avatar, LinearLayout.LayoutParams(dp(context, 40f), dp(context, 40f)))
         val titles = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(context, 12f), 0, dp(context, 8f), 0) }
-        val kicker = (if (incoming) "Calling" else "Calling out") + (card.relation.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
+        // Chrome in English; the relation (often Hebrew) isolated so the dot stays put.
+        val kicker = (if (incoming) "Calling" else "Calling out") + (card.relation.takeIf { it.isNotBlank() }?.let { " · ${io.github.ronganam.dana.ui.components.isolate(it)}" } ?: "")
         relation = card.relation
         titles.addView(text(context, kicker, 13f, c.inkSoft, lines = 1).also { kickerView = it })
         titles.addView(text(context, card.name, 18f, c.ink, bold = true, lines = 1))
         titles.addView(text(context, card.headline, 13f, c.inkSoft, lines = 1))
         header.addView(titles, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        val close = text(context, "✕", 18f, c.mute).apply {
-            setPadding(dp(context, 10f), dp(context, 4f), dp(context, 4f), dp(context, 4f))
+        // A 48dp target, labelled for TalkBack.
+        val close = text(context, "✕", 18f, c.inkSoft).apply {
+            gravity = Gravity.CENTER
+            textAlignment = View.TEXT_ALIGNMENT_CENTER
+            minWidth = dp(context, 48f)
+            minHeight = dp(context, 48f)
             contentDescription = "Close"
             setOnClickListener { hide() }
         }
@@ -344,9 +349,9 @@ object CallerCardOverlay {
             card.points.forEach { add("•  $it" to c.ink) }
             card.open.forEach { add(openLine(it, c.open) to c.ink) }
             if (card.points.isEmpty() && card.lastCallSummary != null) {
-                add("Last call${card.lastCallAgo?.let { " ($it)" } ?: ""}: ${card.lastCallSummary}" to c.inkSoft)
+                add("Last call${card.lastCallAgo?.let { " ($it)" } ?: ""}: ${io.github.ronganam.dana.ui.components.isolate(card.lastCallSummary.orEmpty())}" to c.inkSoft)
             }
-            card.birthday?.let { add("🎂  Birthday $it" to c.ink) }
+            card.birthday?.let { add("Birthday: $it" to c.ink) }
         }
         lines.take(5).forEach { (s, col) -> body.addView(text(context, s, 14f, col, lines = 2, perLine = true).apply { setPadding(0, dp(context, 2f), 0, dp(context, 2f)) }) }
         if (card.pendingSuggestions > 0) {

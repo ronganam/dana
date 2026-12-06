@@ -60,7 +60,6 @@ import io.github.ronganam.dana.ui.screens.chat.FORGOTTEN_ALPHA
 import io.github.ronganam.dana.ui.screens.chat.MemoryLine
 import io.github.ronganam.dana.ui.screens.chat.rememberMemoryNow
 import io.github.ronganam.dana.ui.screens.chat.rememberTts
-import io.github.ronganam.dana.ui.screens.common.byScript
 import io.github.ronganam.dana.ui.viewmodels.MainViewModel
 import io.github.ronganam.dana.ui.viewmodels.ScreenRef
 import java.time.ZoneId
@@ -380,9 +379,10 @@ internal fun UndoRows(items: List<UndoItem>, onUndo: (String) -> Unit, modifier:
                         onClick = { if (u.status != UndoItem.Status.BUSY) onUndo(u.id) }
                     )
                     Column(Modifier.padding(start = 10.dp).weight(1f)) {
+                        // A chrome sentence around a title ("Added task “לקנות פרחים”"): the title is isolated, so the quotes match.
                         Text(
-                            u.label,
-                            style = MaterialTheme.typography.bodySmall.byScript(u.label),
+                            io.github.ronganam.dana.ui.components.isolateRtlRuns(u.label),
+                            style = MaterialTheme.typography.bodySmall.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
@@ -404,8 +404,8 @@ private fun QuietNote(title: String, detail: String) {
     Column {
         Text(title, style = MaterialTheme.typography.bodyMedium)
         Text(
-            detail,
-            style = MaterialTheme.typography.bodySmall.byScript(detail),
+            io.github.ronganam.dana.ui.components.isolateRtlRuns(detail),
+            style = MaterialTheme.typography.bodySmall.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -458,7 +458,7 @@ fun OnScreenLine(ref: ScreenRef, onDrop: () -> Unit, modifier: Modifier = Modifi
             modifier = Modifier.weight(1f)
         )
         Box(
-            Modifier.size(40.dp).clickable(onClick = onDrop),
+            Modifier.size(48.dp).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onDrop),
             contentAlignment = Alignment.Center
         ) {
             Icon(Icons.Filled.Close, contentDescription = "Don't show this to Dana", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))

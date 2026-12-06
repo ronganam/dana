@@ -8,9 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -25,7 +23,8 @@ import io.github.ronganam.dana.ui.adaptive.asidePaneWidth
 import io.github.ronganam.dana.ui.adaptive.sidePaneWidth
 import io.github.ronganam.dana.ui.adaptive.WindowTier
 import io.github.ronganam.dana.ui.adaptive.windowTier
-import io.github.ronganam.dana.ui.components.ScreenTopBar
+import io.github.ronganam.dana.ui.components.circuit.HeaderAction
+import io.github.ronganam.dana.ui.components.circuit.PageHeader
 import io.github.ronganam.dana.ui.screens.calls.*
 import io.github.ronganam.dana.ui.viewmodels.MainViewModel
 
@@ -41,7 +40,8 @@ private val THREE_PANE_MIN_WIDTH = 900.dp
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CallsScreen(viewModel: MainViewModel) {
+fun CallsScreen(viewModel: MainViewModel, onBack: (() -> Unit)? = null) {
+    val toMore = onBack ?: io.github.ronganam.dana.ui.components.circuit.LocalPageBack.current
     val context = LocalContext.current
     val tier = windowTier()
     val calls by viewModel.callsController.calls.collectAsState()
@@ -199,35 +199,28 @@ fun CallsScreen(viewModel: MainViewModel) {
             }
         },
         topBar = {
+            // One header and one back arrow: the call's (back to the list) or the list's (back to More, on the cover).
             if (compactDetail) {
-                ScreenTopBar(
-                    title = selectedCall.contactName,
-                    kicker = "Call",
-                    navigationIcon = {
-                        IconButton(onClick = { audioPlayer.stop(); detailOpen = false }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to calls")
-                        }
-                    }
+                PageHeader(
+                    selectedCall.contactName,
+                    onBack = { audioPlayer.stop(); detailOpen = false },
+                    supporting = "Call"
                 )
             } else {
-                ScreenTopBar(
-                    title = "Calls",
-                    kicker = if (calls.isEmpty()) null
+                PageHeader(
+                    "Calls",
+                    onBack = toMore,
+                    supporting = if (calls.isEmpty()) null
                     else "${calls.size} recorded" + if (todayCount > 0) " · $todayCount today" else "",
                     actions = {
                         if (tier != WindowTier.COMPACT) {
-                            TextButton(onClick = { showUploadOptions = true }) {
+                            TextButton(onClick = { showUploadOptions = true }, modifier = Modifier.heightIn(min = 48.dp)) {
                                 Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("Add recording")
                             }
                         }
-                        IconButton(onClick = { viewModel.navigateTo("people") }) {
-                            Icon(Icons.Filled.People, contentDescription = "People")
-                        }
-                        IconButton(onClick = { viewModel.callsController.fetchCalls() }) {
-                            Icon(Icons.Filled.Refresh, contentDescription = "Refresh calls")
-                        }
+                        HeaderAction(Icons.Filled.Refresh, "Refresh calls", onClick = { viewModel.callsController.fetchCalls() })
                     }
                 )
             }

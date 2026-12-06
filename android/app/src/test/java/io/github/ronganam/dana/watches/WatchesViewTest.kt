@@ -59,7 +59,7 @@ class WatchesViewTest {
         val dish = circuitOf(list.watch.parsed)
         assertEquals(SourceKind.Notification, dish.sourceKind)
         assertEquals("Home Assistant notification", dish.source)
-        assertEquals("Says “dishwasher” or “מדיח”", dish.rule)
+        assertEquals("Says “\u2068dishwasher\u2069” or “\u2068מדיח\u2069”", dish.rule)
         assertEquals("Ask Gal on WhatsApp to empty the dishwasher", dish.action)
         assertNull(dish.ai)
 
@@ -87,7 +87,7 @@ class WatchesViewTest {
         assertEquals("A private chat", conditionWords(WatchCondition("chat_kind", "eq", "person")))
         assertEquals("In a group", conditionWords(WatchCondition("chat_kind", "eq", "group")))
         assertEquals("A status update", conditionWords(WatchCondition("chat_kind", "eq", "broadcast")))
-        assertEquals("Chat not “channel”", conditionWords(WatchCondition("chat_kind", "ne", "channel")))
+        assertEquals("Chat not “\u2068channel\u2069”", conditionWords(WatchCondition("chat_kind", "ne", "channel")))
     }
 
     @Test fun onlyRunsOfWatchesCountAndAWaitingOneComesFirst() {
@@ -138,9 +138,9 @@ class WatchesViewTest {
     }
 
     @Test fun reasonsReadAsPlainWords() {
-        assertEquals("App was “Gmail”", reasonWords(row("drop", reason = "app eq \"WhatsApp\" ← \"Gmail\"")))
+        assertEquals("App was “\u2068Gmail\u2069”", reasonWords(row("drop", reason = "app eq \"WhatsApp\" ← \"Gmail\"")))
         assertEquals("At 13:43, outside 23:00–06:00", reasonWords(row("during", reason = "during 23:00-06:00 ← 13:43")))
-        assertEquals("No “finished” or “done” in it", reasonWords(row("drop", reason = "keywords \"finished|done\" not in the text")))
+        assertEquals("No “\u2068finished\u2069” or “\u2068done\u2069” in it", reasonWords(row("drop", reason = "keywords \"finished|done\" not in the text")))
         assertEquals("Amount was 120", reasonWords(row("drop", reason = "amount gt \"500\" ← \"120\"")))
         assertEquals("The AI check did not answer", reasonWords(row("semantic_failed")))
     }
@@ -177,5 +177,13 @@ class WatchesViewTest {
         assertEquals("Tomorrow 10:00 works", draftOf("{\"chat\":\"x\",\"text\":\"Tomorrow 10:00 works\"}"))
         assertNull(draftOf("{\"entity\":\"light.x\"}"))
         assertNull(draftOf("not json"))
+    }
+
+    @Test
+    fun aRefusalShowsOnlySentencesWrittenForPeople() {
+        assertEquals(
+            listOf("Watches can't read SMS yet."),
+            io.github.ronganam.dana.data.watches.userFacingErrors(listOf("the answer was not a JSON spec", "Watches can't read SMS yet.", "KeyError: 'triggers'"))
+        )
     }
 }

@@ -1,5 +1,14 @@
 package io.github.ronganam.dana.ui.shell
 
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import io.github.ronganam.dana.ui.components.circuit.GroupRow
+import io.github.ronganam.dana.ui.components.circuit.SectionHeader
+import io.github.ronganam.dana.ui.components.circuit.groupItemShape
+import io.github.ronganam.dana.ui.components.quoted
+import io.github.ronganam.dana.ui.screens.common.isolatedParts
+import io.github.ronganam.dana.ui.theme.circuitColors
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -31,19 +40,22 @@ fun SearchPane(
     onResult: (SearchResult) -> Unit,
     onAsk: () -> Unit
 ) {
-    val gutter = if (wide) 26.dp else 18.dp
+    val gutter = if (wide) 26.dp else 16.dp
     val groups = SearchController.grouped(state.results)
     val count = state.results.size
     val current = state.query == query.trim()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 18.dp, bottom = 24.dp)) {
+    val today = java.time.LocalDate.now()
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp)) {
         item(key = "head") {
             Column(Modifier.padding(horizontal = gutter).widthIn(max = 720.dp)) {
-                MetaLabel(
+                Text(
                     when {
-                        state.failed && current -> "Search didn't answer"
+                        state.failed && current -> "Search didn't answer."
                         state.searching || !current -> "Looking…"
-                        else -> "In your things · $count"
-                    }
+                        else -> "$count in your things"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = circuitColors.inkSoft
                 )
                 if (!state.searching && current && !state.failed && count == 0) Text(
                     "Nothing of yours matches.",
@@ -53,59 +65,43 @@ fun SearchPane(
                 )
             }
         }
+        // Each kind a section of joined tonal rows (the row is the target; title and line share the title's edge).
         groups.forEach { (kind, results) ->
             item(key = "k_$kind") {
-                Column(Modifier.padding(horizontal = gutter).padding(top = 16.dp)) {
-                    MetaLabel(SearchController.kindLabel(kind), modifier = Modifier.padding(bottom = 6.dp))
-                    Rule()
+                SectionHeader(SearchController.kindLabel(kind), Modifier.padding(horizontal = gutter).padding(top = 20.dp), meta = results.size.toString())
+            }
+            itemsIndexed(results, key = { _, r -> "r_${r.kind}_${r.id}" }) { i, r ->
+                ResultTile(i, results.size, gutter) {
+                    GroupRow(
+                        r.title,
+                        subtitle = r.subtitle.takeIf { it.isNotBlank() }?.let { isolatedParts(SearchController.subtitleWords(it, today)) },
+                        titleLines = 2,
+                        onClick = { onResult(r) }
+                    )
                 }
             }
-            items(results, key = { "r_${it.kind}_${it.id}" }) { r -> ResultRow(r, gutter, onResult) }
         }
         item(key = "ask") {
-            Column(Modifier.padding(horizontal = gutter).padding(top = 22.dp)) {
-                MetaLabel("Or ask Dana", modifier = Modifier.padding(bottom = 6.dp))
-                Rule()
-                Row(
-                    Modifier.fillMaxWidth().clickable(onClick = onAsk).padding(vertical = 13.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        "Ask Dana: “${query.trim()}”",
-                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium, textDirection = TextDirection.Content),
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+            Column(Modifier.padding(horizontal = gutter).padding(top = 20.dp)) {
+                SectionHeader("Or ask Dana")
+                ResultTile(0, 1, 0.dp) {
+                    GroupRow(
+                        "Ask Dana: ${quoted(query.trim())}",
+                        titleColor = MaterialTheme.colorScheme.primary,
+                        titleLines = 2,
+                        onClick = onAsk
                     )
-                    MetaLabel("↵")
                 }
-                Rule()
             }
         }
     }
 }
 
+/** One joined row of a section's tonal group inside the lazy list. */
 @Composable
-private fun ResultRow(r: SearchResult, gutter: androidx.compose.ui.unit.Dp, onResult: (SearchResult) -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable { onResult(r) }.padding(horizontal = gutter)) {
-        Column(Modifier.padding(vertical = 11.dp)) {
-            Text(
-                r.title,
-                style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth()
-            )
-            if (r.subtitle.isNotBlank()) Text(
-                io.github.ronganam.dana.ui.screens.common.isolatedParts(r.subtitle),
-                style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
-            )
-        }
-        Rule()
-    }
+private fun ResultTile(index: Int, count: Int, gutter: androidx.compose.ui.unit.Dp, content: @Composable () -> Unit) {
+    Box(
+        Modifier.padding(horizontal = gutter).padding(bottom = if (index < count - 1) 2.dp else 0.dp).fillMaxWidth()
+            .clip(groupItemShape(index, count)).background(MaterialTheme.colorScheme.surfaceContainerLow)
+    ) { content() }
 }

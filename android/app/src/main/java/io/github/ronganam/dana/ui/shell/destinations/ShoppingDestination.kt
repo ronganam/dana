@@ -374,7 +374,9 @@ private fun ShareSheet(sc: ShoppingController) {
 @Composable
 private fun Loading(sc: ShoppingController) {
     val failed by sc.failed.collectAsState()
-    Column(Modifier.fillMaxWidth().padding(horizontal = 26.dp, vertical = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth()) {
+    io.github.ronganam.dana.ui.components.circuit.PageHeader("Shopping", onBack = io.github.ronganam.dana.ui.components.circuit.LocalPageBack.current)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             if (failed) "Couldn't load the list" else "Loading…",
             style = MaterialTheme.typography.titleMedium
@@ -383,5 +385,6 @@ private fun Loading(sc: ShoppingController) {
             Text("The server can't be reached right now.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             InkButton("Try again", emphasis = InkEmphasis.PRIMARY, onClick = sc::refresh)
         }
+    }
     }
 }

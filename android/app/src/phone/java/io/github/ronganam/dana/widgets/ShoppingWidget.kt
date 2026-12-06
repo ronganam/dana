@@ -94,7 +94,7 @@ private fun ShoppingCard(context: Context, screen: io.github.ronganam.dana.data.
         Column(GlanceModifier.fillMaxSize()) {
             Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Row(GlanceModifier.defaultWeight().clickable(actionStartActivity(open)).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("SHOPPING", style = style(W.accent, 11, bold = true))
+                    Text("Shopping", style = style(W.ink, 14, bold = true))
                     Spacer(GlanceModifier.width(8.dp))
                     val trailing = when {
                         screen == null -> ""
@@ -102,7 +102,7 @@ private fun ShoppingCard(context: Context, screen: io.github.ronganam.dana.data.
                         lines.isEmpty() -> ""
                         else -> "${lines.size} to buy"
                     }
-                    if (trailing.isNotEmpty()) Text(trailing, style = style(W.mute, 11, bold = true))
+                    if (trailing.isNotEmpty()) Text(trailing, style = style(W.mute, 12))
                 }
                 if (canEdit) Box(
                     GlanceModifier.size(40.dp).cornerRadius(20.dp).clickable(actionStartActivity(quickAdd(context))),
@@ -118,7 +118,7 @@ private fun ShoppingCard(context: Context, screen: io.github.ronganam.dana.data.
                 items(entries) { e ->
                     when (e) {
                         is Entry.Aisle -> Text(
-                            e.name.uppercase(), style = style(W.mute, 10),
+                            e.name, style = style(W.mute, 12),
                             modifier = GlanceModifier.padding(start = 9.dp, top = 8.dp, bottom = 1.dp)
                         )
                         is Entry.Item -> ItemRow(e.line, screen?.list?.id.orEmpty(), canEdit)

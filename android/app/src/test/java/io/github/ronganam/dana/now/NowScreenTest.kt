@@ -73,6 +73,36 @@ class NowScreenTest {
     }
 
     @Test
+    fun anApprovalLeadsWithItsOutcomeVerbAndTheNoAsText() {
+        val approval = item(
+            """{"id":"approval:main","kind":"approval","source":"Chat · Dana","title":"Send a WhatsApp message to Gal","why":"You asked: “tell Gal”",
+               "primary":{"action":"open","label":"Review","client":true},
+               "secondary":[{"action":"approve","label":"Approve","args":{"call_id":"c1"}},{"action":"deny","label":"Deny","args":{"call_id":"c1"}}]}"""
+        )
+        val a = NowModel.rowActions(approval)
+        assertEquals("approve", a.primary?.action)
+        assertEquals("Send", a.primary?.label)
+        assertEquals(listOf("Don't", "Open the chat"), a.overflow.map { it.label })
+        assertEquals(listOf("deny", "open"), a.overflow.map { it.action })
+        // Closed, the row keeps to its source; open, the request it came from shows too.
+        assertEquals("Chat · Dana", NowModel.metaLine(approval, open = false))
+        assertEquals("Chat · Dana · You asked: “tell Gal”", NowModel.metaLine(approval, open = true))
+        assertEquals("Delete", NowModel.approvalVerb("Delete the reminder ‘Milk’"))
+        // Newer servers: the card's own button words, and the request as `asked`.
+        val named = item(
+            """{"id":"approval:s","kind":"approval","source":"Chat · Dana","title":"Turn on the porch light","asked":"porch light please",
+               "primary":{"action":"open","label":"Review","client":true},
+               "secondary":[{"action":"approve","label":"Turn it on"},{"action":"deny","label":"Leave it off"}]}"""
+        )
+        val na = NowModel.rowActions(named)
+        assertEquals("Turn it on", na.primary?.label)
+        assertEquals("Leave it off", na.overflow.first().label)
+        assertEquals("You asked: \u2018\u2068porch light please\u2069\u2019", named.why)
+        assertEquals("Turn on", NowModel.approvalVerb("Turn on the living room light"))
+        assertEquals("Approve", NowModel.approvalVerb("Rename the project"))
+    }
+
+    @Test
     fun headerLines() {
         assertEquals("Good morning", NowModel.greeting(9))
         assertEquals("Good afternoon", NowModel.greeting(13))

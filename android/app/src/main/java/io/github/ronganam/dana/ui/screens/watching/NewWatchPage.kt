@@ -1,5 +1,9 @@
 package io.github.ronganam.dana.ui.screens.watching
 
+import io.github.ronganam.dana.ui.components.circuit.PageHeader
+import io.github.ronganam.dana.ui.components.isolate
+import io.github.ronganam.dana.ui.components.contentEdge
+import io.github.ronganam.dana.data.watches.userFacingErrors
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -72,9 +76,7 @@ fun NewWatchPage(controller: WatchingController, showBack: Boolean, onBack: () -
     val made = (s.phase as? NewWatchPhase.Made)?.watch
 
     Column(Modifier.fillMaxSize().imePadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (showBack) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = c.ink) }
-        }
+        PageHeader(if (made != null) "${isolate(made.title)}, off" else "New watch", onBack = if (showBack) onBack else null)
         Column(
             Modifier
                 .weight(1f)
@@ -82,19 +84,23 @@ fun NewWatchPage(controller: WatchingController, showBack: Boolean, onBack: () -
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = Space.screen)
         ) {
-            Text(if (made != null) "${made.title}, off" else "New watch", style = MaterialTheme.typography.headlineLarge, color = c.ink, modifier = Modifier.semantics { heading() })
             if (made == null) {
-                Text("Say what to watch for and what Dana should do.", style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = Modifier.padding(top = 4.dp))
+                Text("Say what to watch for and what Dana should do.", style = MaterialTheme.typography.bodyMedium, color = c.inkSoft)
                 WordsField(s.text, enabled = s.phase !is NewWatchPhase.Compiling, onChange = controller::setNewText, modifier = Modifier.padding(top = 20.dp))
                 when (val p = s.phase) {
                     NewWatchPhase.Compiling -> Row(Modifier.padding(top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = c.accent)
                         Text("Dana is making the rule…", style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = Modifier.padding(start = 12.dp))
                     }
+                    // Only sentences written for people; a server's internals ("the answer was not a JSON spec") never show.
                     is NewWatchPhase.Refused -> Column(Modifier.padding(top = 20.dp)) {
-                        Text("Dana couldn't make a watch of that.", style = MaterialTheme.typography.titleMedium, color = c.ink)
-                        p.errors.take(3).forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = Modifier.padding(top = 4.dp)) }
-                        Text("Try saying it another way.", style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = Modifier.padding(top = 8.dp))
+                        Text("Dana couldn't turn that into a watch. Try saying it another way.", style = MaterialTheme.typography.titleMedium, color = c.ink)
+                        userFacingErrors(p.errors).take(3).forEach {
+                            Text(it, style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content), color = c.inkSoft, modifier = Modifier.padding(top = 4.dp))
+                        }
+                        TextButton(onClick = controller::compileNew, enabled = s.text.isNotBlank(), modifier = Modifier.padding(top = 4.dp).heightIn(min = 48.dp)) {
+                            Text("Try again", style = MaterialTheme.typography.titleMedium, color = c.accent)
+                        }
                     }
                     else -> Examples { controller.setNewText(it) }
                 }
@@ -144,7 +150,7 @@ private fun WordsField(text: String, enabled: Boolean, onChange: (String) -> Uni
             .heightIn(min = 120.dp)
             .padding(20.dp)
     ) {
-        if (text.isEmpty()) Text("When the laundry is done, tell me", style = MaterialTheme.typography.bodyLarge, color = c.mute)
+        if (text.isEmpty()) Text("When the laundry is done, tell me", style = MaterialTheme.typography.bodyLarge, color = c.mute, modifier = Modifier.fillMaxWidth())
         BasicTextField(
             value = text,
             onValueChange = onChange,
@@ -171,7 +177,7 @@ private fun Examples(onPick: (String) -> Unit) {
             EXAMPLES.forEach { e ->
                 item {
                     Text(
-                        e, style = MaterialTheme.typography.bodyLarge, color = c.ink,
+                        e, style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content), color = c.ink,
                         modifier = Modifier.fillMaxWidth().clickable { onPick(e) }.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 14.dp)
                     )
                 }
@@ -244,7 +250,11 @@ private fun DryRunSection(w: Watch, s: NewWatchState, modifier: Modifier = Modif
                         (if (all) samples else samples.take(3)).forEach { e ->
                             item {
                                 Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text(e.summary, style = MaterialTheme.typography.bodyLarge, color = c.ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                    Text(
+                                        e.summary,
+                                        style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content, textAlign = contentEdge(e.summary)),
+                                        color = c.ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+                                    )
                                     e.atMs?.let { Text(whenWords(it, now), style = MaterialTheme.typography.bodyMedium.tabular(), color = c.inkSoft, modifier = Modifier.padding(start = 12.dp)) }
                                 }
                             }

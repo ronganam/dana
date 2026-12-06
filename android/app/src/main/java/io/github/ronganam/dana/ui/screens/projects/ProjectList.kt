@@ -22,15 +22,21 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import io.github.ronganam.dana.data.projects.Lang
 import io.github.ronganam.dana.data.projects.Project
 import io.github.ronganam.dana.data.projects.ProjectsCore
 import io.github.ronganam.dana.data.projects.Section
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import io.github.ronganam.dana.ui.components.ContentTitle
 import io.github.ronganam.dana.ui.components.InkButton
 import io.github.ronganam.dana.ui.components.InkEmphasis
-import io.github.ronganam.dana.ui.components.MetaLabel
 import io.github.ronganam.dana.ui.components.Rule
+import io.github.ronganam.dana.ui.components.SupportingLine
+import io.github.ronganam.dana.ui.components.circuit.HeaderAction
+import io.github.ronganam.dana.ui.components.circuit.LocalPageBack
+import io.github.ronganam.dana.ui.components.circuit.PageHeader
+import io.github.ronganam.dana.ui.components.contentEdge
+import io.github.ronganam.dana.ui.screens.common.isolatedParts
 import io.github.ronganam.dana.ui.viewmodels.ProjectsController
 import java.time.LocalDate
 
@@ -52,21 +58,17 @@ internal fun ProjectList(c: ProjectsController, tree: Boolean) {
     val archived = all.count { it.archived }
     val shown = all.filter { showArchived || !it.archived || it.id == openId }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = if (tree) 12.dp else 4.dp, bottom = 24.dp)) {
-        Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.Bottom) {
-            Column(Modifier.weight(1f)) {
-                MetaLabel(
-                    when {
-                        list == null && error == null -> "Loading…"
-                        else -> ProjectsCore.plural(all.size - archived, "project") + if (archived > 0) " · $archived archived" else ""
-                    }
-                )
-                Text("Projects", style = if (tree) MaterialTheme.typography.displayMedium else MaterialTheme.typography.displaySmall,
-                    modifier = Modifier.padding(top = 2.dp))
-            }
-            InkButton("+ New", emphasis = InkEmphasis.PRIMARY, modifier = Modifier.padding(bottom = 6.dp)) { c.newProject() }
-        }
-        Spacer(Modifier.height(10.dp))
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        PageHeader(
+            "Projects",
+            onBack = LocalPageBack.current,
+            supporting = when {
+                list == null && error == null -> "Loading…"
+                else -> ProjectsCore.plural(all.size - archived, "project") + if (archived > 0) " · $archived archived" else ""
+            },
+            actions = { HeaderAction(Icons.Filled.Add, "New project", onClick = { c.newProject() }) }
+        )
+        Spacer(Modifier.height(4.dp))
         Rule()
         error?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -117,20 +119,20 @@ private fun Modifier.marked(selected: Boolean): Modifier {
 
 @Composable
 private fun ProjectRow(p: Project, today: LocalDate, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val lang = if (ProjectsCore.isRtl(p.title)) Lang.HE else Lang.EN
     val budget = ProjectsCore.budgetInfo(p)
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(
         modifier.fillMaxWidth().marked(selected)
             .clickable(role = Role.Tab, onClick = onClick).semantics { this.selected = selected }
     ) {
-        // A Hebrew project's row reads right to left as a whole (tile, lines, ring), like its page.
-        ProjectScope(lang) { Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        // The row keeps the interface's geometry; a Hebrew title and its lines share the text column's right edge.
+        Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             ProjectTile(p.icon, p.color)
+            val edge = contentEdge(p.title)
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(
                     p.title,
-                    style = MaterialTheme.typography.headlineSmall.copy(fontSize = 21.sp, lineHeight = 25.sp).byContent(),
+                    style = MaterialTheme.typography.titleMedium.byContent().copy(textAlign = edge),
                     color = if (p.archived) muted else MaterialTheme.colorScheme.onSurface,
                     maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth()
                 )
@@ -139,17 +141,15 @@ private fun ProjectRow(p: Project, today: LocalDate, selected: Boolean, modifier
                     if (p.archived) "archived" else null,
                     p.sharedBy?.let { "shared by $it" + if (p.access == "read") " · view only" else "" }
                 ).joinToString(" · ")
-                if (line.isNotEmpty()) Kicker(line, Modifier.fillMaxWidth().padding(top = 3.dp))
-                if (budget != null) {
-                    Text(
-                        if (budget.budget != null) "${MoneyFormat.thousands(budget.committed)} ${lang.t("of", "מתוך")} ${MoneyFormat.thousands(budget.budget)}"
-                        else "${MoneyFormat.thousands(budget.committed)} ${lang.t("committed", "סגור")}",
-                        style = MaterialTheme.typography.bodySmall.byContent(), color = muted, modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
-                    )
-                }
+                if (line.isNotEmpty()) SupportingLine(isolatedParts(line), edge, color = muted)
+                if (budget != null) SupportingLine(
+                    if (budget.budget != null) "${MoneyFormat.thousands(budget.committed)} of ${MoneyFormat.thousands(budget.budget)}"
+                    else "${MoneyFormat.thousands(budget.committed)} committed",
+                    edge, color = muted
+                )
             }
             if (p.decisions > 0) DecidedRing(p.decided, p.decisions)
-        } }
+        }
         Rule()
     }
 }
@@ -162,12 +162,12 @@ private fun SectionRow(s: Section, line: String, selected: Boolean, onClick: () 
             .padding(start = 62.dp, end = 18.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(s.icon.ifBlank { if (s.isOptions) "⚖️" else "📝" }, fontSize = 15.sp, modifier = Modifier.width(26.dp))
-        Column(Modifier.weight(1f)) {
-            Text(s.title, style = MaterialTheme.typography.bodyLarge.byContent(), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(),
-                color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(line, style = MaterialTheme.typography.bodySmall.byContent(), color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth())
-        }
+        Box(Modifier.width(26.dp)) { SectionGlyph(s.icon, s.isOptions, size = 18.dp) }
+        ContentTitle(
+            s.title, Modifier.weight(1f), supporting = line,
+            titleStyle = MaterialTheme.typography.bodyLarge,
+            titleColor = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            supportingColor = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }

@@ -147,6 +147,8 @@ fun GroupRow(
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
     titleColor: Color = Color.Unspecified,
+    titleLines: Int = 1,
+    subtitleLines: Int = 1,
     onClick: (() -> Unit)? = null
 ) {
     val c = circuitColors
@@ -162,10 +164,16 @@ fun GroupRow(
             Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) { leading() }
             Spacer(Modifier.width(12.dp))
         }
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = titleColor.takeOrElse { c.ink }, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+        // Title and supporting line share one edge, decided by the title's script (docs/design.md §4).
+        io.github.ronganam.dana.ui.components.ContentTitle(
+            title,
+            Modifier.weight(1f),
+            supporting = subtitle,
+            titleColor = titleColor.takeOrElse { c.ink },
+            supportingColor = c.inkSoft,
+            titleLines = titleLines,
+            supportingLines = subtitleLines
+        )
         if (trailing != null) {
             Spacer(Modifier.width(8.dp))
             Box(Modifier.padding(end = 12.dp)) { trailing() }

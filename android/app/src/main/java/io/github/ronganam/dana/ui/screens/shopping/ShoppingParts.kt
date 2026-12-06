@@ -54,6 +54,11 @@ import io.github.ronganam.dana.ui.components.InkEmphasis
 import io.github.ronganam.dana.ui.components.MetaLabel
 import io.github.ronganam.dana.ui.components.Rule
 import io.github.ronganam.dana.ui.screens.common.byScript
+import io.github.ronganam.dana.ui.components.content
+import io.github.ronganam.dana.ui.components.contentEdge
+import io.github.ronganam.dana.ui.components.circuit.HeaderAction
+import io.github.ronganam.dana.ui.components.circuit.LocalPageBack
+import io.github.ronganam.dana.ui.components.circuit.PageHeader
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -97,26 +102,24 @@ fun ShoppingHeader(
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 14.dp, bottom = 6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Shopping", style = MaterialTheme.typography.headlineMedium, maxLines = 1)
-                Text(
-                    model.subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+    // The page header: back to More (or, viewing someone's list, back to your own), Share and the menu at its end.
+    Column(modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+        PageHeader(
+            "Shopping",
+            onBack = if (viewing) onBack else LocalPageBack.current,
+            supporting = model.subtitle.ifBlank { null },
+            actions = {
+                if (canShare) HeaderAction(Icons.Outlined.PersonAddAlt, "Share your list", onClick = onShare)
+                if (menu.isNotEmpty()) ListMenu(menu, onMenu)
             }
+        )
+        if (model.people.isNotEmpty() || syncLine != null) Row(
+            Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             if (model.people.isNotEmpty()) People(model.people)
-            if (canShare) IconButton(onClick = onShare) {
-                Icon(Icons.Outlined.PersonAddAlt, contentDescription = "Share your list", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (menu.isNotEmpty()) ListMenu(menu, onMenu)
+            if (syncLine != null) MetaLabel(syncLine, modifier = Modifier.padding(start = if (model.people.isNotEmpty()) 10.dp else 0.dp))
         }
-        if (viewing) InkButton("← Back to your list", emphasis = InkEmphasis.BARE, onClick = onBack, modifier = Modifier.padding(top = 2.dp))
-        if (syncLine != null) MetaLabel(syncLine, modifier = Modifier.padding(top = 6.dp))
     }
 }
 
@@ -203,15 +206,15 @@ fun InviteBanner(
     modifier: Modifier = Modifier
 ) {
     val busy = ui == "busy"
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(24.dp)
+    // A tonal room in the accent's container (no outline).
     Column(
         modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 6.dp)
+            .padding(horizontal = 16.dp, vertical = 6.dp)
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), shape)
-            .padding(14.dp),
+            .background(MaterialTheme.colorScheme.primaryContainer)
+            .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (ui == "ask") {
@@ -285,15 +288,15 @@ fun AddField(
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester = remember { FocusRequester() }
 ) {
-    val shape = RoundedCornerShape(14.dp)
-    val textStyle = MaterialTheme.typography.bodyLarge.byScript(value.text).copy(color = MaterialTheme.colorScheme.onSurface)
+    val shape = RoundedCornerShape(28.dp)
+    // A tonal field (no border); what is typed takes its own direction.
+    val textStyle = MaterialTheme.typography.bodyLarge.content().copy(color = MaterialTheme.colorScheme.onSurface)
     Row(
         modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .clickable(onClickLabel = "Add items") { focusRequester.requestFocus() }
             .padding(start = 14.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -364,7 +367,7 @@ fun AisleHeader(key: String, name: String, count: Int) {
 
 /**
  * One item. A tap anywhere ticks it (a light haptic); a long press or the
- * pencil opens the editor; a swipe either way removes it. Read-only lists
+ * its accessibility action opens the editor; a swipe either way removes it. Read-only lists
  * show the row without any of that.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -434,16 +437,14 @@ fun ItemRow(
                     .heightIn(min = 56.dp)
                     .then(tap)
                     .semantics { stateDescription = if (done) "Bought" else "To buy" }
-                    .padding(start = 18.dp, end = if (canEdit) 4.dp else 18.dp, top = 6.dp, bottom = 6.dp),
+                    .padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                // Editing is the long press (and its accessibility action), not a pencil on every row.
                 Tick(done)
                 Spacer(Modifier.width(14.dp))
                 ItemText(row, Modifier.weight(1f))
                 row.by?.let { Initials(it.name, size = 26, modifier = Modifier.padding(start = 8.dp)) }
-                if (canEdit) IconButton(onClick = onEdit) {
-                    Icon(Icons.Outlined.Edit, contentDescription = "Edit ${row.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-                }
             }
             Rule(Modifier.padding(start = 18.dp, end = 18.dp))
         }
@@ -465,19 +466,23 @@ private fun Tick(done: Boolean) {
 }
 
 /**
- * Name + quantity chip, the note under it. The layout never follows the text:
- * every name, chip and note starts next to the check, so a mixed Hebrew /
- * English list stays one column; each text still runs in its own direction.
+ * Name + quantity chip, the note under it, on the text column's one edge:
+ * a Hebrew name and its note sit on the right edge, a Latin one on the left
+ * (docs/design.md §4); the check and the initials keep their places.
  */
 @Composable
 private fun ItemText(row: ShoppingView.Row, modifier: Modifier) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val align = startOfRow()
+    val align = contentEdge(row.name)
     Column(modifier.alpha(if (row.checked) 0.62f else 1f)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = if (align == TextAlign.Right) Arrangement.End else Arrangement.Start,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Text(
                 row.name,
-                style = MaterialTheme.typography.bodyLarge.byScript(row.name).let {
+                style = MaterialTheme.typography.bodyLarge.content().let {
                     if (row.checked) it.copy(textDecoration = TextDecoration.LineThrough) else it
                 },
                 textAlign = align,
@@ -489,19 +494,15 @@ private fun ItemText(row: ShoppingView.Row, modifier: Modifier) {
         }
         if (row.note.isNotEmpty()) Text(
             row.note,
-            style = MaterialTheme.typography.bodySmall.byScript(row.note),
+            style = MaterialTheme.typography.bodyMedium.content(),
             textAlign = align,
+            modifier = Modifier.fillMaxWidth(),
             color = muted,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
     }
 }
-
-/** The row's start edge as an absolute alignment, so a right-to-left line still starts by the check. */
-@Composable
-private fun startOfRow(): TextAlign =
-    if (LocalLayoutDirection.current == LayoutDirection.Ltr) TextAlign.Left else TextAlign.Right
 
 @Composable
 private fun QuantityChip(q: String, modifier: Modifier = Modifier) {
@@ -635,14 +636,13 @@ private fun InkTextField(
     onDone: () -> Unit = {},
     textStyle: TextStyle = MaterialTheme.typography.bodyLarge
 ) {
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(12.dp)
     Box(
         modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .clip(shape)
-            .background(MaterialTheme.colorScheme.background)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.CenterStart
     ) {
@@ -651,7 +651,7 @@ private fun InkTextField(
             value = value,
             onValueChange = onValue,
             singleLine = true,
-            textStyle = textStyle.byScript(value).copy(color = MaterialTheme.colorScheme.onSurface),
+            textStyle = textStyle.content().copy(color = MaterialTheme.colorScheme.onSurface),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = imeAction),
             keyboardActions = KeyboardActions(onDone = { onDone() }),
@@ -683,7 +683,8 @@ private fun Stepper(value: String, onValue: (String) -> Unit, onStep: (Int) -> U
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(
                     color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    textDirection = androidx.compose.ui.text.style.TextDirection.Content
                 ),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),

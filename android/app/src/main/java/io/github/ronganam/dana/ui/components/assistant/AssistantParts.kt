@@ -33,23 +33,25 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.OpenInFull
-import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import io.github.ronganam.dana.ui.components.MenuEntry
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -76,7 +78,7 @@ import java.util.Date
 import java.util.Locale
 import io.github.ronganam.dana.R
 
-/** Header: live state kicker on the left, four sheet actions on the right. */
+/** Header: live state on the left; ⋯ (the sheet's other actions) and ✕ Close on the right. */
 @Composable
 internal fun AssistantHeader(
     stateLabel: String,
@@ -134,15 +136,38 @@ internal fun AssistantHeader(
                 )
             }
         }
-        if (onNewSession != null) HeaderIcon(Icons.Default.Add, "New conversation", onNewSession)
-        if (onNewTopic != null) {
-            HeaderIcon(Icons.Default.RestartAlt, "New topic — Dana forgets this conversation", onNewTopic, enabled = newTopicEnabled)
+        // One close and one more: the rest (new topic, open in Dana, minimise) in the ⋯ menu.
+        val entries = buildList {
+            if (onNewTopic != null && newTopicEnabled) add(MenuEntry("New topic", onNewTopic))
+            if (onNewSession != null) add(MenuEntry("New conversation", onNewSession))
+            if (onMoveToApp != null) add(MenuEntry("Open in Dana", onMoveToApp))
+            add(MenuEntry("Minimise to a bubble", onMinimize))
         }
-        if (onMoveToApp != null) {
-            HeaderIcon(Icons.Default.OpenInFull, "Continue in app", onMoveToApp, tint = MaterialTheme.colorScheme.primary)
-        }
-        HeaderIcon(Icons.Default.KeyboardArrowDown, "Minimise to bubble", onMinimize)
+        HeaderMenu(entries)
         HeaderIcon(Icons.Default.Close, "Close", onDismiss)
+    }
+}
+
+/** The sheet header's ⋯ (48dp, "More actions"): its other actions in a menu. */
+@Composable
+private fun HeaderMenu(entries: List<MenuEntry>) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        HeaderIcon(Icons.Default.MoreVert, "More actions", { open = true })
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            shape = RoundedCornerShape(14.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 0.dp
+        ) {
+            entries.forEach { e ->
+                DropdownMenuItem(
+                    text = { Text(e.label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface) },
+                    onClick = { open = false; e.onClick() }
+                )
+            }
+        }
     }
 }
 
@@ -154,12 +179,12 @@ private fun HeaderIcon(
     tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     enabled: Boolean = true
 ) {
-    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(44.dp)) {
-        Icon(icon, contentDescription = description, tint = tint.copy(alpha = if (enabled) tint.alpha else 0.4f), modifier = Modifier.size(20.dp))
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(48.dp)) {
+        Icon(icon, contentDescription = description, tint = tint.copy(alpha = if (enabled) tint.alpha else 0.4f), modifier = Modifier.size(22.dp))
     }
 }
 
-/** Shown before the first exchange: the date as a kicker and one big serif statement. */
+/** Shown before the first exchange: the date and one plain line of what to do. */
 @Composable
 internal fun AssistantStage(isRecording: Boolean, modifier: Modifier = Modifier) {
     val date = remember { SimpleDateFormat("EEEE d MMM", Locale.getDefault()).format(Date()) }
@@ -178,7 +203,6 @@ internal fun AssistantStage(isRecording: Boolean, modifier: Modifier = Modifier)
         Text(
             text = if (isRecording) "Tap the dial when you're done." else "Tap the dial to talk.",
             style = MaterialTheme.typography.bodyMedium,
-            fontStyle = FontStyle.Italic,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
@@ -384,7 +408,7 @@ internal fun AssistantDock(
                     modifier = Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)),
                     contentScale = ContentScale.Crop
                 )
-                IconButton(onClick = onClearImage, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = onClearImage, modifier = Modifier.size(48.dp)) {
                     Icon(
                         Icons.Default.Close,
                         contentDescription = "Remove image",
@@ -402,7 +426,8 @@ internal fun AssistantDock(
                 leading()
                 Spacer(Modifier.width(6.dp))
             }
-            OutlinedTextField(
+            // A tonal field (no outline), as the app's ask bar.
+            TextField(
                 value = inputText,
                 onValueChange = onInputTextChange,
                 placeholder = {
@@ -427,15 +452,16 @@ internal fun AssistantDock(
                 // A Hebrew request starts at the right.
                 textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
                 maxLines = 3,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = Color.Transparent,
-                    unfocusedContainerColor = Color.Transparent,
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    disabledIndicatorColor = Color.Transparent
                 ),
                 trailingIcon = {
                     if (inputText.isNotBlank() || pendingImageUri != null) {
-                        IconButton(onClick = onSend, modifier = Modifier.size(40.dp)) {
+                        IconButton(onClick = onSend, modifier = Modifier.size(48.dp)) {
                             Icon(
                                 Icons.AutoMirrored.Filled.Send,
                                 contentDescription = "Send",

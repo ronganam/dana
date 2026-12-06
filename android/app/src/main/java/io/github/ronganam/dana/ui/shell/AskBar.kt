@@ -177,7 +177,7 @@ fun AskBar(viewModel: MainViewModel, modifier: Modifier = Modifier) {
                                 )
                             }
                             // Full width, so a Hebrew line starts at the right.
-                            Box(Modifier.fillMaxWidth()) { inner() }
+                            Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { inner() }
                         }
                     }
                 }

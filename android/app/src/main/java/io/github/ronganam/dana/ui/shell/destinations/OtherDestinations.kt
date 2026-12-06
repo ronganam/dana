@@ -12,6 +12,18 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.ShoppingCart
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.People
+import androidx.compose.material.icons.outlined.Autorenew
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.ui.graphics.vector.ImageVector
+import io.github.ronganam.dana.ui.components.circuit.LocalPageBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -92,18 +104,17 @@ fun rememberMoreDestination(viewModel: MainViewModel): Destination {
 }
 
 /**
- * A More item with its own list + stage, shown in place of More: its list gets
- * a "← More" link on top, and Back from its list returns to More.
+ * A More item with its own list + stage, shown in place of More: its top
+ * level's [io.github.ronganam.dana.ui.components.circuit.PageHeader] gets the
+ * back arrow to More ([io.github.ronganam.dana.ui.components.circuit.LocalPageBack]),
+ * and Back from its list returns to More.
  */
 private fun takeOver(inner: Destination, toMore: () -> Unit) = Destination(
     place = Place.MORE,
     picked = inner.picked,
     onBack = { if (inner.backable) inner.onBack() else toMore() },
     list = {
-        Column(Modifier.fillMaxSize()) {
-            BackLink("← More", toMore)
-            Box(Modifier.weight(1f).fillMaxWidth()) { inner.list() }
-        }
+        CompositionLocalProvider(io.github.ronganam.dana.ui.components.circuit.LocalPageBack provides toMore) { inner.list() }
     },
     stage = inner.stage,
     title = inner.title,
@@ -139,7 +150,8 @@ private fun MoreList(viewModel: MainViewModel, selected: MoreItem?) {
             setOf(MoreItem.LOOPS)
         ).takeIf { "phone" in addons },
         Triple(MoreItem.ACTIONS, "on its own · approvals · undo", setOf(MoreItem.ACTIONS)),
-        Triple(MoreItem.ABOUT, "what Dana knows · settings", setOf(MoreItem.ABOUT, MoreItem.SETTINGS, MoreItem.SIGNALS, MoreItem.MEMORY))
+        Triple(MoreItem.ABOUT, "what Dana knows about you", setOf(MoreItem.ABOUT, MoreItem.MEMORY)),
+        Triple(MoreItem.SETTINGS, "server · notifications · voice · calls", setOf(MoreItem.SETTINGS, MoreItem.SIGNALS))
     )
     val accent = MaterialTheme.colorScheme.primary
     val canvas = MaterialTheme.colorScheme.background
@@ -193,11 +205,9 @@ private fun ColumnScope.MoreRows(
                 item(key = item, color = if (on) canvas else null, modifier = Modifier.arrive("more", index)) {
                     // A count sits at the end of the row; a description goes under the name.
                     val isCount = meta.all { it.isDigit() }
-                    val hue = item.hue()
                     GroupRow(
                         title = item.label,
-                        // The kind's hue as a small dot (people plum, money sage, …).
-                        leading = { if (hue != null) Box(Modifier.size(10.dp).clip(CircleShape).background(hue)) },
+                        leading = { Icon(item.icon(), contentDescription = null, tint = c.inkSoft, modifier = Modifier.size(24.dp)) },
                         subtitle = if (!isCount) meta.replaceFirstChar { it.uppercase() } else null,
                         trailing = if (isCount && meta.isNotEmpty()) ({ Text(meta, style = MaterialTheme.typography.bodyMedium, color = c.inkSoft) }) else null,
                         modifier = if (on) Modifier.drawBehind {
@@ -211,20 +221,18 @@ private fun ColumnScope.MoreRows(
     }
 }
 
-/** A More item's hue, by what it is about (the named hues' meanings); null for none. */
-@Composable
-private fun MoreItem.hue(): Color? {
-    val h = hues
-    return when (this) {
-        MoreItem.SHOPPING -> h.amber
-        MoreItem.MONEY, MoreItem.CALLS -> h.sage
-        MoreItem.PROJECTS -> h.sky
-        MoreItem.LOOPS -> h.teal
-        MoreItem.ACTIONS -> h.sky
-        MoreItem.PEOPLE, MoreItem.ABOUT, MoreItem.MEMORY -> h.plum
-        MoreItem.REVIEW -> h.sky
-        MoreItem.SETTINGS, MoreItem.SIGNALS -> null
-    }
+/** A More item's icon (Material Symbols, outlined). */
+private fun MoreItem.icon(): ImageVector = when (this) {
+    MoreItem.SHOPPING -> Icons.Outlined.ShoppingCart
+    MoreItem.MONEY -> Icons.Outlined.AccountBalanceWallet
+    MoreItem.PROJECTS -> Icons.Outlined.FolderOpen
+    MoreItem.CALLS -> Icons.Outlined.Call
+    MoreItem.PEOPLE -> Icons.Outlined.People
+    MoreItem.LOOPS -> Icons.Outlined.Autorenew
+    MoreItem.ACTIONS -> Icons.Outlined.History
+    MoreItem.ABOUT, MoreItem.MEMORY -> Icons.Outlined.Person
+    MoreItem.REVIEW -> Icons.Outlined.CalendarMonth
+    MoreItem.SETTINGS, MoreItem.SIGNALS -> Icons.Outlined.Settings
 }
 
 /** More's search field: a tonal pill with a search icon and × to clear. */
@@ -248,7 +256,8 @@ private fun SearchField(value: TextFieldValue, onChange: (TextFieldValue) -> Uni
                 Icon(Icons.Outlined.Search, contentDescription = null, tint = c.inkSoft, modifier = Modifier.size(20.dp))
                 Box(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     if (value.text.isEmpty()) Text("Search reminders, calls, people…", style = MaterialTheme.typography.bodyLarge, color = c.mute, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    inner()
+                    // The field fills its box, so typed Hebrew starts at the right.
+                    androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { inner() }
                 }
                 if (value.text.isNotEmpty()) IconButton(onClick = { onChange(TextFieldValue("")) }, modifier = Modifier.size(40.dp)) {
                     Icon(Icons.Filled.Close, contentDescription = "Clear the search", tint = c.inkSoft, modifier = Modifier.size(18.dp))
@@ -260,40 +269,45 @@ private fun SearchField(value: TextFieldValue, onChange: (TextFieldValue) -> Uni
 
 @Composable
 private fun MoreStage(viewModel: MainViewModel, item: MoreItem?) {
-    val shell = viewModel.shellController
     val stacked = LocalShellLayout.current == ShellLayout.STACKED
     if (item == null) {
-        Column(Modifier.padding(horizontal = 26.dp, vertical = 28.dp)) {
-            Text("Pick one on the left.", style = MaterialTheme.typography.headlineSmall)
-            Text("Calls, people and settings open here.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        // Unfolded with nothing open: one plain line (docs/design.md §3, Empty state).
+        Text(
+            "What you pick in More opens here.",
+            style = MaterialTheme.typography.bodyLarge,
+            color = circuitColors.inkSoft,
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 28.dp)
+        )
     } else MoreItemStage(viewModel, item, stacked)
 }
 
+/**
+ * One More item's page. Each page draws its own PageHeader: the back arrow on
+ * the cover (null unfolded, where the page sits beside More's list), always
+ * for the pages reached from another page (Settings' Signals, About you's
+ * Memory, the weekly review). [LocalPageBack] carries the same back for the
+ * pages that don't take it as a parameter (Calls).
+ */
 @Composable
 private fun MoreItemStage(viewModel: MainViewModel, item: MoreItem, stacked: Boolean) {
     val shell = viewModel.shellController
     val back = { shell.clearPick(Place.MORE) }
-    Column(Modifier.fillMaxSize()) {
-        // Screens with their own back arrow (People, About you, Settings, Signals, Review) get it; the others get "← More" on the cover.
-        val ownBack = item == MoreItem.PEOPLE || item == MoreItem.ABOUT || item == MoreItem.SETTINGS || item == MoreItem.SIGNALS ||
-            item == MoreItem.REVIEW || item == MoreItem.LOOPS || item == MoreItem.ACTIONS
-        if (item == MoreItem.MEMORY) BackLink("← About you", back)
-        else if (stacked && !ownBack) BackLink("← More", back)
-        PaneWindow(Modifier.weight(1f)) {
+    val coverBack = if (stacked) back else null
+    CompositionLocalProvider(LocalPageBack provides coverBack) {
+        PaneWindow(Modifier.fillMaxSize()) {
             when (item) {
                 MoreItem.CALLS -> CallsScreen(viewModel)
-                MoreItem.PEOPLE -> PeopleScreen(viewModel, onBack = if (stacked) back else null)
+                MoreItem.PEOPLE -> PeopleScreen(viewModel, onBack = coverBack)
                 // They take over the place (rememberMoreDestination); never shown in this stage.
                 MoreItem.SHOPPING, MoreItem.MONEY, MoreItem.PROJECTS -> Unit
-                MoreItem.MEMORY -> MemoryScreen(viewModel)
-                MoreItem.ABOUT -> AboutScreen(viewModel, onBack = if (stacked) back else null, onOpenSettings = { shell.selectMore(MoreItem.SETTINGS) })
-                // Reached from About you, so Back always returns there.
+                MoreItem.MEMORY -> MemoryScreen(viewModel, onBack = back)
+                MoreItem.ABOUT -> AboutScreen(viewModel, onBack = coverBack)
+                // A row of More: its back goes there; a Settings sub-page always has its own (to Settings).
                 MoreItem.SETTINGS -> SettingsScreen(
-                    viewModel, onBack = back, onOpenSignals = { shell.selectMore(MoreItem.SIGNALS) },
+                    viewModel, onBack = coverBack, onOpenSignals = { shell.selectMore(MoreItem.SIGNALS) },
                     onOpenActions = { shell.openActionsFromSettings() }
                 )
-                MoreItem.LOOPS -> io.github.ronganam.dana.ui.screens.loops.LoopsScreen(viewModel, onBack = if (stacked) back else null)
+                MoreItem.LOOPS -> io.github.ronganam.dana.ui.screens.loops.LoopsScreen(viewModel, onBack = coverBack)
                 MoreItem.ACTIONS -> io.github.ronganam.dana.ui.screens.actions.ActionLogScreen(viewModel, onBack = if (stacked || shell.actionsFromSettings) back else null)
                 // Reached from Settings, so Back returns there.
                 MoreItem.SIGNALS -> io.github.ronganam.dana.ui.screens.signals.SignalsScreen(viewModel, onBack = back)
@@ -301,14 +315,4 @@ private fun MoreItemStage(viewModel: MainViewModel, item: MoreItem, stacked: Boo
             }
         }
     }
-}
-
-@Composable
-private fun BackLink(text: String, onClick: () -> Unit) {
-    Text(
-        text,
-        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 12.dp)
-    )
 }

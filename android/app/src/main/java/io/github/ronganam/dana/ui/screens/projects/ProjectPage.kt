@@ -28,6 +28,17 @@ import io.github.ronganam.dana.data.projects.ProjectItems
 import io.github.ronganam.dana.data.projects.ProjectKeeper
 import io.github.ronganam.dana.data.projects.ProjectsCore
 import io.github.ronganam.dana.data.projects.Section
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Notes
+import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.TableRows
+import androidx.compose.material3.Icon
+import io.github.ronganam.dana.ui.components.ContentTitle
+import io.github.ronganam.dana.ui.components.circuit.HeaderAction
+import io.github.ronganam.dana.ui.components.circuit.PageHeader
+import io.github.ronganam.dana.ui.screens.common.isolatedParts
 import io.github.ronganam.dana.ui.components.ActionPill
 import io.github.ronganam.dana.ui.components.InkButton
 import io.github.ronganam.dana.ui.components.MenuEntry
@@ -66,34 +77,26 @@ internal fun ProjectPage(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val w = maxWidth
         val two = w >= 720.dp
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(horizontal = if (maxWidth >= 600.dp) 28.dp else 18.dp).padding(bottom = 32.dp)
-        ) {
-            if (cover) BackLink("Projects") { c.leaveProject() } else Spacer(Modifier.height(18.dp))
-            // Hero
-            Row(verticalAlignment = Alignment.Top) {
-                Text(p.icon.ifBlank { "📁" }, fontSize = 38.sp, modifier = Modifier.padding(end = 14.dp, top = 4.dp))
-                Column(Modifier.weight(1f)) {
-                    Kicker(listOfNotNull(
-                        cd?.let { "${it.date} · ${it.label}" },
-                        if (decisions.isNotEmpty()) decidedText else null,
-                        if (p.archived) t("Archived", "בארכיון") else null
-                    ).joinToString(" · ").ifEmpty { t("Project", "פרויקט") },
-                        color = if (cd != null && cd.days in 0..30) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(p.title, style = MaterialTheme.typography.displaySmall.byContent(), modifier = Modifier.padding(top = 2.dp))
-                    if (p.description.isNotBlank()) Text(p.description, style = quietText(18).byContent(),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
-                    p.sharedBy?.let {
-                        Kicker(t("Shared by", "שותף על ידי") + " $it" + if (p.access == "read") t(" · view only", " · צפייה בלבד") else "",
-                            Modifier.padding(top = 6.dp))
-                    }
-                }
-            }
+        val margin = if (maxWidth >= 600.dp) 28.dp else 18.dp
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
+            // One header: the back arrow on the cover, the title, Edit project; the date and progress in words under it.
+            PageHeader(
+                p.title,
+                onBack = if (cover) ({ c.leaveProject() }) else null,
+                supporting = isolatedParts(listOfNotNull(
+                    cd?.let { "${it.date} · ${it.label}" },
+                    if (decisions.isNotEmpty()) decidedText else null,
+                    if (p.archived) "Archived" else null,
+                    p.sharedBy?.let { "Shared by $it" + if (p.access == "read") " · view only" else "" }
+                ).joinToString(" · ")).ifEmpty { null },
+                actions = if (p.canEdit && p.isOwner) ({ HeaderAction(Icons.Outlined.Edit, "Edit project", onClick = { c.editProject() }) }) else null
+            )
+            Column(Modifier.padding(horizontal = margin)) {
+            if (p.description.isNotBlank()) Text(p.description, style = quietText(17).byContent(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
             if (p.canEdit) Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (p.isOwner) InkButton(t("Edit project", "עריכת הפרויקט")) { c.editProject() }
-                InkButton(t("+ Decision", "+ החלטה")) { c.newSection("options") }
-                InkButton(t("+ Notes", "+ הערות")) { c.newSection("notes") }
+                InkButton("Add a decision") { c.newSection("options") }
+                InkButton("Add notes") { c.newSection("notes") }
             }
             Spacer(Modifier.height(20.dp))
             if (two) Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
@@ -107,6 +110,7 @@ internal fun ProjectPage(
                 SectionsBlock(c, items, decisions, notes, decidedText, columns = if (w >= 500.dp) 2 else 1)
                 keeper?.takeIf { !it.isEmpty }?.let { FromCallsBlock(c, items, it, compiling, onOpenCall, onOpenPerson) }
                 AsideBlock(c, items, null, loose)
+            }
             }
         }
     }
@@ -158,7 +162,7 @@ private fun SectionCard(c: ProjectsController, s: Section, items: ProjectItems) 
     val price = ProjectsCore.priceRange(st)
     Boxed(Modifier.fillMaxSize(), accent = st.decided, onClick = { c.openSection(s.id) }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(s.icon.ifBlank { if (s.isOptions) "⚖️" else "📝" }, fontSize = 18.sp, modifier = Modifier.padding(end = 8.dp))
+            SectionGlyph(s.icon, s.isOptions, modifier = Modifier.padding(end = 8.dp))
             Text(s.title, style = MaterialTheme.typography.titleMedium.byContent(), maxLines = 2, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f))
             if (st.decided) Text("✓", color = decisionColor("chosen"), style = MaterialTheme.typography.titleMedium)
@@ -184,7 +188,7 @@ private fun SectionCard(c: ProjectsController, s: Section, items: ProjectItems) 
         Spacer(Modifier.weight(1f))
         val meta = listOfNotNull(
             price.ifEmpty { null },
-            if (files > 0) (if (lang == io.github.ronganam.dana.data.projects.Lang.HE) ProjectsCore.heCount(files, "קובץ אחד", "קבצים") else ProjectsCore.plural(files, "file")) else null,
+            if (files > 0) ProjectsCore.plural(files, "file") else null,
             if (s.summary.isNotBlank()) t("Summary", "סיכום") else null
         )
         if (meta.isNotEmpty()) Kicker(meta.joinToString(" · "), Modifier.padding(top = 10.dp))
@@ -390,14 +394,25 @@ internal fun ItemRow(e: Entry, onClick: () -> Unit) {
         Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(if (e.url != null) "↗" else if (e.kind == "record") "▤" else "¶", color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(24.dp))
-        Column(Modifier.weight(1f)) {
-            Text(e.title.ifBlank { t("Untitled", "ללא שם") }, style = MaterialTheme.typography.bodyLarge.byContent(), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall.byContent(), color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(
+            when {
+                e.url != null -> Icons.Outlined.Link
+                e.kind == "record" -> Icons.Outlined.TableRows
+                else -> Icons.AutoMirrored.Outlined.Notes
+            },
+            contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(end = 8.dp).size(18.dp)
+        )
+        ContentTitle(
+            e.title.ifBlank { "Untitled" }, Modifier.weight(1f),
+            supporting = sub.ifBlank { null },
+            titleStyle = MaterialTheme.typography.bodyLarge, titleLines = 2,
+            supportingColor = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (e.files.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 8.dp)) {
+            Icon(Icons.Outlined.AttachFile, contentDescription = "Files", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+            MetaLabel("${e.files.size}")
         }
-        if (e.files.isNotEmpty()) MetaLabel("📎 ${e.files.size}")
     }
     Rule()
 }
