@@ -1,8 +1,6 @@
 package io.github.ronganam.dana.ui.screens
 
-import android.content.Context
 import android.net.Uri
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -13,78 +11,198 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import io.github.ronganam.dana.ui.adaptive.Pane
-import io.github.ronganam.dana.ui.adaptive.PaneRow
-import io.github.ronganam.dana.ui.adaptive.asidePaneWidth
-import io.github.ronganam.dana.ui.adaptive.sidePaneWidth
-import io.github.ronganam.dana.ui.adaptive.WindowTier
-import io.github.ronganam.dana.ui.adaptive.windowTier
+import io.github.ronganam.dana.data.models.PhoneCall
 import io.github.ronganam.dana.ui.components.circuit.HeaderAction
+import io.github.ronganam.dana.ui.components.circuit.LocalPageBack
 import io.github.ronganam.dana.ui.components.circuit.PageHeader
 import io.github.ronganam.dana.ui.screens.calls.*
+import io.github.ronganam.dana.ui.shell.Destination
+import io.github.ronganam.dana.ui.shell.LocalShellLayout
+import io.github.ronganam.dana.ui.shell.ShellLayout
 import io.github.ronganam.dana.ui.viewmodels.MainViewModel
-
-/** Minimum pane area for the 3-pane layout: list 264 + detail ≥ 340 + actions 280. */
-private val THREE_PANE_MIN_WIDTH = 900.dp
+import io.github.ronganam.dana.ui.viewmodels.Place
 
 /**
- * Calls — adaptive:
- *  - COMPACT: day-grouped list; tapping a call drills into the detail (system back returns).
- *  - MEDIUM: list | detail (player lives in the detail).
- *  - EXPANDED with room: list | detail | actions (playback, follow-ups, facts).
- * Selection, search, drill-down and dialogs are saveable, so folding/unfolding keeps your place.
+ * What the Calls panes share: the search, the label filter, the open call,
+ * the dialogs and sheets, and the player. Saveable, so folding / unfolding
+ * keeps your place.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+class CallsUi internal constructor(
+    query: MutableState<String>,
+    selected: MutableState<String?>,
+    detailOpen: MutableState<Boolean>,
+    reanalyze: MutableState<String?>,
+    delete: MutableState<String?>,
+    upload: MutableState<Boolean>,
+    labelFilter: MutableState<String?>,
+    showQuick: MutableState<Boolean>,
+    labelEdit: MutableState<String?>,
+    val player: CallAudioPlayer
+) {
+    var query by query
+    var selectedId by selected
+    var detailOpen by detailOpen
+    var reanalyzeId by reanalyze
+    var deleteId by delete
+    var showUpload by upload
+    var labelFilter by labelFilter
+    var showQuick by showQuick
+    var labelEditId by labelEdit
+}
+
 @Composable
-fun CallsScreen(viewModel: MainViewModel, onBack: (() -> Unit)? = null) {
-    val toMore = onBack ?: io.github.ronganam.dana.ui.components.circuit.LocalPageBack.current
+private fun rememberCallsUi(viewModel: MainViewModel): CallsUi {
     val context = LocalContext.current
-    val tier = windowTier()
-    val calls by viewModel.callsController.calls.collectAsState()
-    val isLoading by viewModel.callsController.isLoadingCalls.collectAsState()
-    val isScanning by viewModel.callsController.isScanningRecordings.collectAsState()
-
-    var searchQuery by rememberSaveable { mutableStateOf("") }
-    var selectedCallId by rememberSaveable { mutableStateOf<String?>(null) }
-    var detailOpen by rememberSaveable { mutableStateOf(false) }
-    var reanalyzeTargetId by rememberSaveable { mutableStateOf<String?>(null) }
-    var deleteTargetId by rememberSaveable { mutableStateOf<String?>(null) }
-    var showUploadOptions by rememberSaveable { mutableStateOf(false) }
-
     val server = viewModel.serverConfig
-    val audioPlayer = remember(server) { CallAudioPlayer(context, server.url, server.token) }
-    DisposableEffect(audioPlayer) { onDispose { audioPlayer.stop() } }
+    val player = remember(server) { CallAudioPlayer(context, server.url, server.token) }
+    DisposableEffect(player) { onDispose { player.stop() } }
+    val query = rememberSaveable { mutableStateOf("") }
+    val selected = rememberSaveable { mutableStateOf<String?>(null) }
+    val open = rememberSaveable { mutableStateOf(false) }
+    val reanalyze = rememberSaveable { mutableStateOf<String?>(null) }
+    val delete = rememberSaveable { mutableStateOf<String?>(null) }
+    val upload = rememberSaveable { mutableStateOf(false) }
+    val labelFilter = rememberSaveable { mutableStateOf<String?>(null) }
+    val showQuick = rememberSaveable { mutableStateOf(false) }
+    val labelEdit = rememberSaveable { mutableStateOf<String?>(null) }
+    return remember(player) { CallsUi(query, selected, open, reanalyze, delete, upload, labelFilter, showQuick, labelEdit, player) }
+}
 
+/** The calls on screen after the search, the label filter and "quick calls". */
+private fun visibleCalls(calls: List<PhoneCall>, ui: CallsUi): List<PhoneCall> {
+    val base = calls
+        .filter { ui.showQuick || it.importance != "low" || it.pendingSuggestions > 0 }
+        .filter { c -> ui.labelFilter == null || c.labels.any { it.id == ui.labelFilter } }
+    val q = ui.query
+    return if (q.isBlank()) base
+    else base.filter { c ->
+        c.caller.contains(q, true) || c.receiver.contains(q, true) ||
+            (c.title ?: "").contains(q, true) ||
+            (c.summary ?: "").contains(q, true) ||
+            (c.transcript ?: "").contains(q, true)
+    }
+}
+
+/**
+ * Calls (More → Calls) on the shell's panes: unfolded, the day-grouped list
+ * in the list pane and the open call in the stage (the newest when nothing
+ * is open); on the cover the list, and a call over it with a back arrow.
+ * The header's one action adds a recording.
+ */
+@Composable
+fun rememberCallsDestination(viewModel: MainViewModel): Destination {
+    val ui = rememberCallsUi(viewModel)
+    val stacked = LocalShellLayout.current == ShellLayout.STACKED
+    val calls by viewModel.callsController.calls.collectAsState()
     LaunchedEffect(Unit) { viewModel.callsController.fetchCalls() }
 
-    val uploadFormState by viewModel.callsController.uploadFormState.collectAsState()
-    val recordingSelectionList by viewModel.callsController.recordingSelectionList.collectAsState()
+    // Opened from the Debrief / a task's call link: open that call.
+    val focusCallId by viewModel.focusCallId.collectAsState()
+    LaunchedEffect(focusCallId, calls) {
+        val id = focusCallId ?: return@LaunchedEffect
+        if (calls.any { it.id == id }) {
+            ui.query = ""; ui.labelFilter = null; ui.showQuick = true
+            ui.selectedId = id
+            ui.detailOpen = true
+            viewModel.consumeFocusCall()
+        }
+    }
+    // Unfolded keeps a call open (newest first); the cover only drops one that vanished.
+    val ordered = remember(calls, ui.query, ui.labelFilter, ui.showQuick) {
+        groupCallsByDay(visibleCalls(calls, ui)).flatMap { d -> d.calls.map { it.id } }
+    }
+    LaunchedEffect(ordered, stacked) {
+        if (ui.selectedId != null && ui.selectedId !in ordered) ui.selectedId = if (stacked) null else ordered.firstOrNull()
+        else if (ui.selectedId == null && !stacked) ui.selectedId = ordered.firstOrNull()
+    }
+    val selected = calls.find { it.id == ui.selectedId }
+    val picked = stacked && ui.detailOpen && selected != null
+    // What Dana sees when asked from here: the call whose detail is on screen.
+    val viewing = if (stacked && !picked) null else selected?.id
+    LaunchedEffect(viewing) { viewModel.callsController.setViewing(viewing) }
+    DisposableEffect(Unit) { onDispose { viewModel.callsController.setViewing(null) } }
 
-    val audioPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        uri?.let { viewModel.callsController.showUploadForm(it, getDisplayName(context, it), context) }
+    val close = { ui.player.stop(); ui.detailOpen = false }
+    return Destination(
+        place = Place.MORE,
+        picked = picked,
+        onBack = close,
+        list = { CallsListPane(viewModel, ui, onBack = LocalPageBack.current, stacked = stacked) },
+        stage = { CallStage(viewModel, ui, onBack = if (stacked) close else null) },
+        title = "Calls"
+    )
+}
+
+/** The list pane: the page header (back to More, + adds a recording), the list, and the sheets and dialogs. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CallsListPane(viewModel: MainViewModel, ui: CallsUi, onBack: (() -> Unit)?, stacked: Boolean) {
+    val context = LocalContext.current
+    val calls by viewModel.callsController.calls.collectAsState()
+    val isLoading by viewModel.callsController.isLoadingCalls.collectAsState()
+    val days = remember(calls, ui.query, ui.labelFilter, ui.showQuick) { groupCallsByDay(visibleCalls(calls, ui)) }
+    val todayCount = remember(calls) { countCallsToday(calls) }
+    val usedLabels = remember(calls) {
+        calls.flatMap { it.labels }.groupingBy { it.id }.eachCount().entries
+            .sortedByDescending { it.value }
+            .mapNotNull { e -> calls.firstNotNullOfOrNull { c -> c.labels.firstOrNull { it.id == e.key } } }
+    }
+    val hiddenQuick = remember(calls) { calls.count { it.importance == "low" } }
+
+    Column(Modifier.fillMaxSize()) {
+        PageHeader(
+            "Calls",
+            onBack = onBack,
+            supporting = if (calls.isEmpty()) null else "${calls.size} recorded" + if (todayCount > 0) " · $todayCount today" else "",
+            actions = { HeaderAction(Icons.Filled.Add, "Add a recording", onClick = { ui.showUpload = true }) }
+        )
+        CallListPane(
+            days = days,
+            selectedId = if (stacked) null else ui.selectedId,
+            playingId = ui.player.currentPlayingCallId.value,
+            query = ui.query,
+            onQueryChange = { ui.query = it },
+            isLoading = isLoading,
+            hasAnyCalls = calls.isNotEmpty(),
+            onSelect = { call ->
+                if (call.id != ui.selectedId) ui.player.stop()
+                ui.selectedId = call.id
+                ui.detailOpen = true
+            },
+            onUpload = { ui.showUpload = true },
+            labels = usedLabels,
+            labelFilter = ui.labelFilter,
+            onLabelFilter = { ui.labelFilter = it },
+            hiddenQuick = hiddenQuick,
+            showQuick = ui.showQuick,
+            onToggleQuick = { ui.showQuick = !ui.showQuick }
+        )
     }
 
-    // ---- Sheets (unchanged behaviour) ----
-    if (showUploadOptions) {
-        ModalBottomSheet(
-            onDismissRequest = { showUploadOptions = false },
-            containerColor = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
-        ) {
-            UploadOptionsSheet(
-                onPickFile = { showUploadOptions = false; audioPickerLauncher.launch("audio/*") },
-                onSelectRecording = { showUploadOptions = false; viewModel.callsController.startRecordingSelection(context) }
-            )
-        }
+    // ---- Sheets ----
+    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        uri?.let { viewModel.callsController.showUploadForm(it, getDisplayName(context, it), context) }
+    }
+    val uploadFormState by viewModel.callsController.uploadFormState.collectAsState()
+    val recordingSelectionList by viewModel.callsController.recordingSelectionList.collectAsState()
+    val isScanning by viewModel.callsController.isScanningRecordings.collectAsState()
+    if (ui.showUpload) ModalBottomSheet(
+        onDismissRequest = { ui.showUpload = false },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        UploadOptionsSheet(
+            onPickFile = { ui.showUpload = false; audioPicker.launch("audio/*") },
+            onSelectRecording = { ui.showUpload = false; viewModel.callsController.startRecordingSelection(context) }
+        )
     }
     recordingSelectionList?.let { recordings ->
         ModalBottomSheet(
             onDismissRequest = { viewModel.callsController.clearRecordingSelection() },
-            containerColor = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         ) {
             RecordingSelectionSheet(
                 recordings = recordings,
@@ -99,8 +217,8 @@ fun CallsScreen(viewModel: MainViewModel, onBack: (() -> Unit)? = null) {
     uploadFormState?.let { formState ->
         ModalBottomSheet(
             onDismissRequest = { viewModel.callsController.dismissUploadForm() },
-            containerColor = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         ) {
             UploadFormSheet(
                 formState = formState,
@@ -113,193 +231,75 @@ fun CallsScreen(viewModel: MainViewModel, onBack: (() -> Unit)? = null) {
             )
         }
     }
+}
 
-    // ---- Data ----
+/** The open call (the stage): its header on the cover, then the call; nothing open says so in a line. */
+@Composable
+private fun CallStage(viewModel: MainViewModel, ui: CallsUi, onBack: (() -> Unit)?) {
+    val context = LocalContext.current
+    val calls by viewModel.callsController.calls.collectAsState()
     val suggestions by viewModel.callsController.suggestions.collectAsState()
     val busySuggestions by viewModel.callsController.busySuggestionIds.collectAsState()
+    val call = calls.find { it.id == ui.selectedId }
+    // The dialogs open from the call's ⋯, so they live with the call.
+    CallDialogs(viewModel, ui, calls, stacked = onBack != null)
+    Column(Modifier.fillMaxSize()) {
+        if (onBack != null) PageHeader(call?.contactName ?: "Call", onBack = onBack)
+        if (call == null) PickACall()
+        else CallDetailPane(
+            call = call,
+            player = ui.player,
+            showPlayer = true,
+            showKeyPoints = true,
+            onReanalyze = { ui.reanalyzeId = call.id },
+            onDelete = { ui.deleteId = call.id },
+            suggestions = suggestions.filter { it.callId == call.id },
+            busySuggestions = busySuggestions,
+            onAccept = { viewModel.acceptSuggestion(it) },
+            onDismiss = { viewModel.callsController.dismissSuggestion(it) },
+            onAskSuggestion = { viewModel.openContextChat("suggestion", it.id) },
+            onEditLabels = { ui.labelEditId = call.id },
+            onOpenDebrief = { io.github.ronganam.dana.CallDebriefActivity.open(context, call.id) },
+            onAsk = { viewModel.openContextChat("call", call.id) }
+        )
+    }
+}
+
+@Composable
+private fun CallDialogs(viewModel: MainViewModel, ui: CallsUi, calls: List<PhoneCall>, stacked: Boolean) {
     val labelCatalog by viewModel.callsController.labelCatalog.collectAsState()
-    var labelFilter by rememberSaveable { mutableStateOf<String?>(null) }
-    var showQuick by rememberSaveable { mutableStateOf(false) }
-    var labelEditId by rememberSaveable { mutableStateOf<String?>(null) }
-
-    // Opened from the Debrief / a task's call link: select that call.
-    val focusCallId by viewModel.focusCallId.collectAsState()
-    LaunchedEffect(focusCallId, calls) {
-        val id = focusCallId ?: return@LaunchedEffect
-        if (calls.any { it.id == id }) {
-            searchQuery = ""; labelFilter = null; showQuick = true
-            selectedCallId = id
-            detailOpen = true
-            viewModel.consumeFocusCall()
-        }
-    }
-
-    // Labels actually used, most common first (the filter bar).
-    val usedLabels = remember(calls) {
-        calls.flatMap { it.labels }.groupingBy { it.id }.eachCount().entries
-            .sortedByDescending { it.value }
-            .mapNotNull { e -> calls.firstNotNullOfOrNull { c -> c.labels.firstOrNull { it.id == e.key } } }
-    }
-    val hiddenQuick = remember(calls) { calls.count { it.importance == "low" } }
-    val filteredCalls = remember(calls, searchQuery, labelFilter, showQuick) {
-        val base = calls
-            .filter { showQuick || it.importance != "low" || it.pendingSuggestions > 0 }
-            .filter { c -> labelFilter == null || c.labels.any { it.id == labelFilter } }
-        if (searchQuery.isBlank()) base
-        else base.filter { c ->
-            c.caller.contains(searchQuery, true) || c.receiver.contains(searchQuery, true) ||
-                (c.title ?: "").contains(searchQuery, true) ||
-                (c.summary ?: "").contains(searchQuery, true) ||
-                (c.transcript ?: "").contains(searchQuery, true)
-        }
-    }
-    val days = remember(filteredCalls) { groupCallsByDay(filteredCalls) }
-    val orderedIds = remember(days) { days.flatMap { d -> d.calls.map { it.id } } }
-    val todayCount = remember(calls) { countCallsToday(calls) }
-
-    // Multi-pane keeps a call selected (newest first); compact only drops a selection that vanished.
-    LaunchedEffect(orderedIds, tier) {
-        if (selectedCallId != null && selectedCallId !in orderedIds) {
-            selectedCallId = if (tier == WindowTier.COMPACT) null else orderedIds.firstOrNull()
-        } else if (selectedCallId == null && tier != WindowTier.COMPACT) {
-            selectedCallId = orderedIds.firstOrNull()
-        }
-    }
-
-    val selectedCall = calls.find { it.id == selectedCallId }
-    val compactDetail = tier == WindowTier.COMPACT && detailOpen && selectedCall != null
-
-    // What Dana sees when asked from here: the call whose detail is on screen.
-    val viewing = if (tier == WindowTier.COMPACT && !compactDetail) null else selectedCall?.id
-    LaunchedEffect(viewing) { viewModel.callsController.setViewing(viewing) }
-    DisposableEffect(Unit) { onDispose { viewModel.callsController.setViewing(null) } }
-
-    BackHandler(enabled = compactDetail) {
-        audioPlayer.stop()
-        detailOpen = false
-    }
-
-    val select: (io.github.ronganam.dana.data.models.PhoneCall) -> Unit = { call ->
-        if (call.id != selectedCallId) audioPlayer.stop()
-        selectedCallId = call.id
-        if (tier == WindowTier.COMPACT) detailOpen = true
-    }
-
-    Scaffold(
-        containerColor = Color.Transparent,
-        topBar = {
-            // One header and one back arrow: the call's (back to the list) or the list's (back to More, on the cover).
-            if (compactDetail) {
-                PageHeader(
-                    selectedCall.contactName,
-                    onBack = { audioPlayer.stop(); detailOpen = false },
-                    supporting = "Call"
-                )
-            } else {
-                PageHeader(
-                    "Calls",
-                    onBack = toMore,
-                    supporting = if (calls.isEmpty()) null
-                    else "${calls.size} recorded" + if (todayCount > 0) " · $todayCount today" else "",
-                    // One header action: add a recording (no floating button). The list refreshes on arrival.
-                    actions = {
-                        HeaderAction(Icons.Filled.Add, "Add a recording", onClick = { showUploadOptions = true })
-                    }
-                )
-            }
-        }
-    ) { innerPadding ->
-        BoxWithConstraints(Modifier.padding(innerPadding).fillMaxSize()) {
-            val threePane = tier == WindowTier.EXPANDED && maxWidth >= THREE_PANE_MIN_WIDTH
-            val listPane: @Composable () -> Unit = {
-                CallListPane(
-                    days = days,
-                    selectedId = if (tier == WindowTier.COMPACT) null else selectedCallId,
-                    playingId = audioPlayer.currentPlayingCallId.value,
-                    query = searchQuery,
-                    onQueryChange = { searchQuery = it },
-                    isLoading = isLoading,
-                    hasAnyCalls = calls.isNotEmpty(),
-                    onSelect = select,
-                    onUpload = { showUploadOptions = true },
-                    labels = usedLabels,
-                    labelFilter = labelFilter,
-                    onLabelFilter = { labelFilter = it },
-                    hiddenQuick = hiddenQuick,
-                    showQuick = showQuick,
-                    onToggleQuick = { showQuick = !showQuick }
-                )
-            }
-            val detail: @Composable (Boolean) -> Unit = { withInlinePlayer ->
-                val call = selectedCall
-                if (call == null) PickACall()
-                else CallDetailPane(
-                    call = call,
-                    player = audioPlayer,
-                    showPlayer = withInlinePlayer,
-                    showKeyPoints = withInlinePlayer,
-                    onReanalyze = { reanalyzeTargetId = call.id },
-                    onDelete = { deleteTargetId = call.id },
-                    suggestions = suggestions.filter { it.callId == call.id },
-                    busySuggestions = busySuggestions,
-                    onAccept = { viewModel.acceptSuggestion(it) },
-                    onDismiss = { viewModel.callsController.dismissSuggestion(it) },
-                    onAskSuggestion = { viewModel.openContextChat("suggestion", it.id) },
-                    onEditLabels = { labelEditId = call.id },
-                    onOpenDebrief = { io.github.ronganam.dana.CallDebriefActivity.open(context, call.id) },
-                    onAsk = { viewModel.openContextChat("call", call.id) }
-                )
-            }
-
-            when {
-                tier == WindowTier.COMPACT ->
-                    if (compactDetail) detail(true) else listPane()
-
-                else -> PaneRow {
-                    Pane(width = sidePaneWidth(), tinted = true) { listPane() }
-                    Pane(divider = threePane) { detail(!threePane) }
-                    if (threePane) {
-                        Pane(width = asidePaneWidth(), divider = false, tinted = true) {
-                            selectedCall?.let { CallActionsPane(it, audioPlayer) }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    reanalyzeTargetId?.let { id ->
+    ui.reanalyzeId?.let { id ->
         calls.find { it.id == id }?.let { call ->
             ReanalyzeDialog(
                 call = call,
-                onDismiss = { reanalyzeTargetId = null },
+                onDismiss = { ui.reanalyzeId = null },
                 onReanalyze = { instructions ->
                     viewModel.callsController.reanalyzeCall(call.id, instructions)
-                    reanalyzeTargetId = null
+                    ui.reanalyzeId = null
                 }
             )
-        } ?: run { reanalyzeTargetId = null }
+        } ?: run { ui.reanalyzeId = null }
     }
-    labelEditId?.let { id ->
+    ui.labelEditId?.let { id ->
         calls.find { it.id == id }?.let { call ->
             LaunchedEffect(Unit) { if (labelCatalog.isEmpty()) viewModel.callsController.fetchLabelCatalog() }
             io.github.ronganam.dana.LabelEditorDialog(
                 catalog = labelCatalog,
                 selected = call.labels.map { it.id },
-                onDismiss = { labelEditId = null },
-                onSave = { viewModel.callsController.updateCallLabels(call.id, it); labelEditId = null }
+                onDismiss = { ui.labelEditId = null },
+                onSave = { viewModel.callsController.updateCallLabels(call.id, it); ui.labelEditId = null }
             )
-        } ?: run { labelEditId = null }
+        } ?: run { ui.labelEditId = null }
     }
-    deleteTargetId?.let { id ->
+    ui.deleteId?.let { id ->
         DeleteCallConfirmDialog(
             onConfirm = {
-                if (selectedCallId == id) audioPlayer.stop()
+                if (ui.selectedId == id) ui.player.stop()
                 viewModel.callsController.deleteCall(id)
-                deleteTargetId = null
-                if (tier == WindowTier.COMPACT) detailOpen = false
+                ui.deleteId = null
+                if (stacked) ui.detailOpen = false
             },
-            onDismiss = { deleteTargetId = null }
+            onDismiss = { ui.deleteId = null }
         )
     }
 }

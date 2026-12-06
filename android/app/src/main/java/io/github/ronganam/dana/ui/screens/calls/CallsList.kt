@@ -145,7 +145,7 @@ private fun CallSearchField(query: String, onQueryChange: (String) -> Unit) {
     )
 }
 
-/** One call on its day's tonal group: the caller's initials, the name and the call's title, the time and length at the end. */
+/** One call on its day's tonal group: the caller's initials, the name and the call's title, the time at the end. */
 @Composable
 private fun CallRow(call: PhoneCall, selected: Boolean, playing: Boolean, onClick: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
@@ -153,14 +153,14 @@ private fun CallRow(call: PhoneCall, selected: Boolean, playing: Boolean, onClic
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 64.dp)
+            .heightIn(min = 72.dp)
             .clickable(onClick = onClick)
             .semantics { this.selected = selected }
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Monogram(call.contactName)
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(16.dp))
         ContentTitle(
             call.contactName, Modifier.weight(1f),
             supporting = when (call.status) {
@@ -170,18 +170,15 @@ private fun CallRow(call: PhoneCall, selected: Boolean, playing: Boolean, onClic
             },
             supportingColor = if (call.status == "failed") MaterialTheme.colorScheme.error else muted
         )
-        Spacer(Modifier.width(10.dp))
-        Column(horizontalAlignment = Alignment.End) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                // Suggestions waiting: a warm dot (needs you).
-                if (call.pendingSuggestions > 0) {
-                    Box(Modifier.size(8.dp).clip(CircleShape).background(circuitColors.warm).semantics { contentDescription = "Suggestions waiting" })
-                    Spacer(Modifier.width(6.dp))
-                }
-                Text(call.timeLabel(), style = MaterialTheme.typography.bodyMedium.tabular(), color = if (playing) accent else muted)
-            }
-            if (call.durationSeconds > 0) Text(formatDuration(call.durationSeconds), style = MaterialTheme.typography.bodyMedium.tabular(), color = muted)
-        }
+        Spacer(Modifier.width(12.dp))
+        // One trailing thing: the time, warm while its suggestions wait on you (the length is on the call's page).
+        val waiting = call.pendingSuggestions > 0
+        Text(
+            call.timeLabel(),
+            style = MaterialTheme.typography.bodyMedium.tabular(),
+            color = when { playing -> accent; waiting -> circuitColors.warm; else -> muted },
+            modifier = if (waiting) Modifier.semantics { contentDescription = "Suggestions waiting" } else Modifier
+        )
     }
 }
 
@@ -217,15 +214,8 @@ internal fun CallsEmpty(searching: Boolean, query: String, onUpload: () -> Unit)
     }
 }
 
-/** Shown in the detail pane when nothing is selected. */
+/** Shown in the detail pane when nothing is selected: one line. */
 @Composable
 internal fun PickACall(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-        Text(
-            text = "Pick a call",
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
-    }
+    io.github.ronganam.dana.ui.screens.common.EmptyNote("Pick a call to see its summary and transcript.", modifier)
 }
