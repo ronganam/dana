@@ -11,6 +11,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
@@ -59,7 +60,6 @@ import io.github.ronganam.dana.ui.viewmodels.SearchController
 import io.github.ronganam.dana.ui.screens.MemoryScreen
 import io.github.ronganam.dana.ui.screens.SettingsScreen
 import io.github.ronganam.dana.ui.screens.about.AboutScreen
-import io.github.ronganam.dana.ui.screens.review.ReviewScreen
 import io.github.ronganam.dana.ui.shell.Destination
 import io.github.ronganam.dana.ui.shell.LocalShellLayout
 import io.github.ronganam.dana.ui.shell.PaneWindow
@@ -190,6 +190,25 @@ private fun MoreList(viewModel: MainViewModel, selected: MoreItem?) {
             MoreRow(MoreItem.HOME, if (h.pinned.isEmpty()) "Pin the lights and switches you use" else "${if (on == 0) "All off" else "$on on"} · ${count(h.pinned.size, "control", "controls")}")
         }
     )
+    // Today's briefing and the weekly review: full pages over the shell.
+    val briefing by viewModel.reviewController.briefing.collectAsState()
+    val review by viewModel.reviewController.review.collectAsState()
+    LaunchedEffect(Unit) {
+        viewModel.reviewController.fetchBriefing()
+        viewModel.reviewController.fetch()
+    }
+    val today = java.time.LocalDate.now().toString()
+    val days = listOfNotNull(
+        MoreRow(MoreItem.BRIEFING, briefing?.takeIf { it.date == today && it.headline.isNotBlank() }?.headline ?: "Your day in one page"),
+        MoreRow(MoreItem.REVIEW, review?.let { r ->
+            val open = r.items.size
+            when {
+                r.status == "pending" && open > 0 -> if (open == 1) "1 thing to decide" else "$open things to decide"
+                r.status == "applied" -> "Done for this week"
+                else -> null
+            }
+        } ?: "Every Saturday evening").takeIf { "tasks" in addons }
+    )
     val dana = listOf(
         MoreRow(MoreItem.ACTIONS, "Things she did on her own, each with undo"),
         MoreRow(MoreItem.ABOUT, "What Dana knows about you", setOf(MoreItem.ABOUT, MoreItem.MEMORY, MoreItem.SETUP)),
@@ -226,7 +245,8 @@ private fun MoreList(viewModel: MainViewModel, selected: MoreItem?) {
             }
         } else Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp)) {
             MoreGroup("Your things", yours, selected, wide, 0) { shell.selectMore(it) }
-            MoreGroup("Dana", dana, selected, wide, yours.size, Modifier.padding(top = 24.dp)) { shell.selectMore(it) }
+            MoreGroup("Your days", days, selected, wide, yours.size, Modifier.padding(top = 24.dp)) { shell.selectMore(it) }
+            MoreGroup("Dana", dana, selected, wide, yours.size + days.size, Modifier.padding(top = 24.dp)) { shell.selectMore(it) }
         }
     }
 }
@@ -265,6 +285,7 @@ private fun MoreItem.icon(): ImageVector = when (this) {
     MoreItem.ACTIONS -> Icons.Outlined.History
     MoreItem.ABOUT, MoreItem.MEMORY -> Icons.Outlined.Person
     MoreItem.REVIEW -> Icons.Outlined.CalendarMonth
+    MoreItem.BRIEFING -> Icons.Outlined.WbSunny
     MoreItem.SETUP -> Icons.Outlined.Person
     MoreItem.HOME -> Icons.Outlined.Home
     MoreItem.SETTINGS, MoreItem.SIGNALS -> Icons.Outlined.Settings
@@ -347,7 +368,8 @@ private fun MoreItemStage(viewModel: MainViewModel, item: MoreItem, stacked: Boo
                 MoreItem.ACTIONS -> io.github.ronganam.dana.ui.screens.actions.ActionLogScreen(viewModel, onBack = if (stacked || shell.actionsFromSettings) back else null)
                 // Reached from Settings, so Back returns there.
                 MoreItem.SIGNALS -> io.github.ronganam.dana.ui.screens.signals.SignalsScreen(viewModel, onBack = back)
-                MoreItem.REVIEW -> ReviewScreen(viewModel, onBack = back)
+                // Full pages over the shell (ShellController.selectMore opens them); never shown in this stage.
+                MoreItem.BRIEFING, MoreItem.REVIEW -> Unit
                 MoreItem.HOME -> {
                     val homeState = rememberHomeState(viewModel)
                     LaunchedEffect(Unit) { viewModel.nowController.refresh() }

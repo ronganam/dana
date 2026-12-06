@@ -180,6 +180,43 @@ fun DanaShell(viewModel: MainViewModel) {
                 }
             }
             DayDragGhost(dropState)
+            FullPageLayer(viewModel, snackbar)
+        }
+    }
+}
+
+/**
+ * The Morning page or the weekly review over the whole shell (no rail, no
+ * bottom bar): it rises in over the place, which stays as it was under it;
+ * ✕ / Back closes it. Snackbars show over it too.
+ */
+@Composable
+private fun FullPageLayer(viewModel: MainViewModel, snackbar: SnackbarHostState) {
+    val shell = viewModel.shellController
+    val page by shell.fullPage.collectAsState()
+    var shown by remember { mutableStateOf(page) }
+    if (page != null) shown = page
+    androidx.compose.animation.AnimatedVisibility(
+        visible = page != null,
+        enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(io.github.ronganam.dana.ui.theme.Motion.BASE)) +
+            androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(io.github.ronganam.dana.ui.theme.Motion.SLOW, easing = io.github.ronganam.dana.ui.theme.Motion.Decelerate)) { it / 16 },
+        exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(io.github.ronganam.dana.ui.theme.Motion.FAST))
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            val close = { shell.closeFullPage() }
+            when (shown) {
+                io.github.ronganam.dana.ui.viewmodels.FullPage.MORNING -> io.github.ronganam.dana.ui.screens.briefing.MorningScreen(
+                    viewModel, shell.morningEdition,
+                    onEdition = { shell.openFullPage(io.github.ronganam.dana.ui.viewmodels.FullPage.MORNING, it) },
+                    onClose = close
+                )
+                io.github.ronganam.dana.ui.viewmodels.FullPage.REVIEW -> io.github.ronganam.dana.ui.screens.review.ReviewScreen(viewModel, onClose = close)
+                null -> Unit
+            }
+            io.github.ronganam.dana.ui.components.DanaSnackbarHost(
+                snackbar,
+                Modifier.align(androidx.compose.ui.Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 16.dp, end = 16.dp, bottom = 88.dp)
+            )
         }
     }
 }
@@ -214,7 +251,8 @@ private fun rememberLiveScreen(viewModel: MainViewModel): ScreenRef? {
     val people by viewModel.peopleController.people.collectAsState()
     val review by viewModel.reviewController.review.collectAsState()
     val placeRef by shell.placeRef.collectAsState()
-    return remember(place, nowPick, reminderPick, notifPick, more, nowPayload, tasks, inboxItems, callId, calls, personId, people, review, placeRef) {
+    val fullPage by shell.fullPage.collectAsState()
+    return remember(place, nowPick, reminderPick, notifPick, more, nowPayload, tasks, inboxItems, callId, calls, personId, people, review, placeRef, fullPage) {
         val nowItem = nowPick?.let { p -> nowPayload?.items?.firstOrNull { it.id == p.id } }
         val reminder = reminderPick?.let { p -> tasks.firstOrNull { it.id == p.id } }
         // The notification open in the Inbox's detail.
@@ -237,6 +275,7 @@ private fun rememberLiveScreen(viewModel: MainViewModel): ScreenRef? {
                 more = more,
                 call = call?.let { it.id to (it.title ?: it.caller) },
                 person = person?.let { it.id to it.name },
+                fullPage = fullPage,
                 reviewId = review?.id?.takeIf { it.isNotBlank() },
                 placeRef = placeRef
             )

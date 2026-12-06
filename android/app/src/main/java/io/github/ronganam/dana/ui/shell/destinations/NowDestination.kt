@@ -122,6 +122,8 @@ fun rememberNowDestination(viewModel: MainViewModel): Destination {
     val heard by viewModel.chatController.heard.collectAsState()
     val isCallActive by viewModel.callController.isCallActive.collectAsState()
     val now by rememberNow()
+    val briefing by viewModel.reviewController.briefing.collectAsState()
+    LaunchedEffect(Unit) { viewModel.reviewController.fetchBriefing() }
 
     val items = remember(payload, hidden) { payload?.items.orEmpty().filter { it.id !in hidden } }
     val quiet = remember(payload, hidden) { payload?.quiet.orEmpty().filter { it.id !in hidden } }
@@ -215,11 +217,13 @@ fun rememberNowDestination(viewModel: MainViewModel): Destination {
         updatedAt = updatedAt,
         done = done,
         hidden = hiddenCards,
-        home = home
+        home = home,
+        briefing = briefing
     )
     val listActions = remember(viewModel, talk) {
         NowListActions(
-            refresh = { nc.refresh(); viewModel.dayController.refreshIfStale(); viewModel.tasksController.fetchTasks() },
+            refresh = { nc.refresh(); viewModel.dayController.refreshIfStale(); viewModel.tasksController.fetchTasks(); viewModel.reviewController.fetchBriefing() },
+            openBriefing = { shell.openFullPage(io.github.ronganam.dana.ui.viewmodels.FullPage.MORNING) },
             quietAct = { q -> q.primary?.let { nc.actQuiet(q, it) } },
             openDay = { e -> e.taskId?.let { shell.openReminder(it) } },
             openDone = { d -> shell.openReminder(d.taskId) },
