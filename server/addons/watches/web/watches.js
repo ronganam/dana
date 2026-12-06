@@ -1,10 +1,14 @@
-/* Watches — the watches addon's page (Dana.panel, static/dana.js). Two views under one header:
+/* Watching — the watches addon's page (Dana.panel, static/dana.js; docs/watches.md, "The web page"). Two views
+ * under one place header:
  *
- *   Watches: the list (Active reminders, Active watches, Paused, Done and expired; search; a "New watch" box that
- *            takes plain words) and the editor of one watch (title, window, once / every time, triggers with their
- *            field conditions, keywords, hours and AI check, actions, deadline actions, evidence for reminders,
- *            "Change in words", Save with the errors on their fields, a live dry run, the history of fires, the recent
- *            checks: each event it looked at and why it did or did not fire, all / near misses / fires).
+ *   Watches: "What should Dana watch for?" (words → a watch stored paused → its preview: the steps, how it would have
+ *            done on the last two weeks, Turn on / Discard), then sections of joined rows (Reminders, Watches, Paused,
+ *            Done and expired, Asked often): the source icon, the title and what it does in words, the last or next
+ *            time and an On / Paused switch. A watch opens beside the list (wide) or as its own page (narrow): the
+ *            switch, its steps as a labelled line (When → Rule → AI check → Then), "Change it in words", what it did,
+ *            the recent checks grouped by outcome, "Edit the details" (the full editor: title, window, once / every
+ *            time, triggers with their conditions, keywords, hours and AI check, actions, deadline actions, evidence
+ *            for reminders, Save with the errors on their fields, a live dry run) and Delete.
  *   Live:    the pipeline drawn as it works: sources → Filter → AI check → Fire → actions, a dot per step of the
  *            stream, the counters on the nodes and a feed of the latest steps in plain words.
  *
@@ -50,6 +54,8 @@
   };
   const $ = (id) => root.querySelector(`#${id}`);
   const esc = (s) => A.esc(s == null ? "" : String(s));
+  /** Escaped text with each “quoted” name isolated, so its quotes land right around Hebrew (docs/design.md, 4). */
+  const isoQ = (s) => esc(s).replace(/“([^”]*)”/g, "“<bdi>$1</bdi>”");
   const icon = (name, cls = "") => `<i data-lucide="${name}"${cls ? ` class="${cls}"` : ""} aria-hidden="true"></i>`;
   const narrow = () => window.matchMedia("(max-width: 900px)").matches;
 
@@ -612,7 +618,7 @@
             <span class="wch-step-node" aria-hidden="true">${icon(x.icon)}</span>
             <div class="wch-step-text">
               <span class="wch-step-label">${esc(x.label)}</span>
-              ${x.lines.map((l) => `<span class="wch-step-line" dir="auto">${esc(l)}</span>`).join("")}
+              ${x.lines.map((l) => `<span class="wch-step-line" dir="auto">${isoQ(l)}</span>`).join("")}
             </div>
           </li>`).join("")}
         </ol>
@@ -696,8 +702,8 @@
   /** "Watch this": the follow-ups proposed from one event, each with its dry run and a "Turn on". */
   function suggestHtml() {
     const g = S.suggest;
-    const head = `${pageHeader("Watch this", "", "close-suggest")}
-      <p class="wch-d-said" dir="auto">${esc((g.event && g.event.summary) || g.from.label || "Follow-ups for this")}</p>`;
+    const head = `${pageHeader("Watch this", "", "close-suggest")}<div class="wch-d wch-d-top">
+      <p class="wch-said"><span class="wch-said-label">From</span><span class="wch-said-text" dir="auto">${esc((g.event && g.event.summary) || g.from.label || "this")}</span></p></div>`;
     if (g.busy) return `${head}<div class="wch-d"><div class="wch-skel dn-shimmer"></div><div class="wch-skel dn-shimmer"></div><p class="wch-quiet-line">Looking for useful follow-ups…</p></div>`;
     if (g.error) return `${head}<div class="wch-d"><p class="dn-empty wch-error-line">${esc(g.error)}</p></div>`;
     if (!g.items.length) return `${head}<div class="wch-d"><p class="dn-empty">Nothing worth watching came out of this one.</p></div>`;
@@ -823,7 +829,7 @@
       pane.innerHTML = `
         ${pageHeader(w.title || s.title || "Untitled", `<button type="button" class="dn-overflow" data-act="more" aria-haspopup="menu" aria-expanded="false" aria-label="More" title="More">${icon("more-horizontal")}</button>`)}
         <div class="wch-d">
-          ${w.request ? `<p class="wch-d-said">You said “<bdi>${esc(w.request)}</bdi>”</p>` : ""}
+          ${w.request ? `<p class="wch-said"><span class="wch-said-label">You said</span><span class="wch-said-text" dir="auto">${esc(w.request)}</span></p>` : ""}
           ${fresh ? freshHtml(w) : `
           ${canToggle ? `
           <div class="dn-group">

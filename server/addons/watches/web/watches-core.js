@@ -281,6 +281,7 @@
   /** The page's kicker: "4 active · 1 paused". */
   function kicker(watches) {
     const xs = watches || [];
+    if (!xs.length) return "Nothing watched yet";
     const a = xs.filter(isActive).length, p = xs.filter((w) => w.status === "paused").length;
     return [a ? `${a} active` : "none active", p ? `${p} paused` : ""].filter(Boolean).join(" · ");
   }

@@ -89,7 +89,7 @@ All need the addon (403 `not_connected`); another user's watch id answers 404 li
 
 - `GET /api/watches` → `{watches: [Watch]}` (proposals not turned on left out); Watch = `{id, title, kind, status, request, spec, created_at, window: {start, end}, fires_count, last_fired_at, next_time, task_id, load}`.
 - `GET /api/watches/{id}` → `{watch, fires: [{id, at, trigger_id, event_type, event, actions}]}` (newest first, 50).
-- `GET /api/watches/{id}/trace?limit=&outcome=all|near|<outcome>` → `{trace: [{id, at, trigger_id, event_type, event_id, summary, outcome, reason, near, data}], unstored}` (newest first, limit ≤ 500, default 100; `unstored`: this hour's checks over the cap). The Watches page shows it as "Recent checks" (All / Near misses / Fires, the event data expandable).
+- `GET /api/watches/{id}/trace?limit=&outcome=all|near|<outcome>` → `{trace: [{id, at, trigger_id, event_type, event_id, summary, outcome, reason, near, data}], unstored}` (newest first, limit ≤ 500, default 100; `unstored`: this hour's checks over the cap). The Watching page shows it as "Recent checks", grouped by outcome (the event data expandable).
 - `POST /api/watches {text, status?}` → 201 `{watch}`; 400 `{error: "invalid", errors}` (when the compiler gives up, `errors` is one plain sentence, `CompileError.MESSAGE`: "Dana couldn't turn that into a watch. Try saying what to watch for and when to tell you."; what the model got wrong is logged, never shown; the same for a change and an accepted offer, and on Now's offer card). `status: "paused"` stores it off (the phone tries a new watch on past days before turning it on).
 - `PATCH /api/watches/{id}` `{spec}` | `{status: active|paused}` | `{change}` → `{watch}`; 400 as above (an over-budget spec included).
 - `DELETE /api/watches/{id}` → `{ok, undo_id}` (`POST /api/undo/{id}` brings it back with its fires).
@@ -102,3 +102,35 @@ All need the addon (403 `not_connected`); another user's watch id answers 404 li
 ## Pipeline
 
 In memory per user since the server started (`pipeline.py`: the last 200 steps, counters, subscriber queues). PipelineEvent = `{seq, at, stage, event_type, event_id, summary, watch_id, watch_title, trigger_id, result, candidates, us, cost_usd, action_type}` (`action_type` on `action` steps; `clock` in the stats counts `time` and `deadline` steps). One event: `event` → `filter` (pass/drop, `candidates`, `us`; a drop of one candidate says why) → per semantic trigger `semantic` (yes/no/failed, its share of the estimated cost) → per fire `fire` → per action `action` (done/held/failed). Time: `time` → `fire` → `action`; `deadline`; reminder evidence `evidence`.
+
+## The web page
+
+**Watching** (`web/watches.js`, `web/watches-core.js` — the pure part, `DanaWatchesCore`, tested by
+`tests/test_web_watches.mjs` — and `web/watches.css`; built on the shell's components, `docs/web-design.md`). Two
+views under the place header, a segmented control: **Watches** and **Live**.
+
+- **New watch**: one input, "What should Dana watch for?". Its words go to `POST /api/watches {text, status:
+  "paused"}`; the answer opens as a preview: what Dana understood as a step line, **On past days** (a dry run over
+  the last two weeks, `POST dry-run`, with the latest matches), then **Turn on** (`PATCH {status: "active"}`, the
+  region's one filled button) or **Discard** (`DELETE`, with Undo). The compiler's refusal shows in words under
+  the input. Left as it is, the watch stays listed under Paused.
+- **The list**: sections of joined rows — Reminders (next first), Watches, Paused, Done and expired, then Asked
+  often (the offers, each answer changeable from its "⋯"). A row: the first trigger's source as the lead icon, the
+  title (its own direction), one line of what it does in words (`rowLine`: "WhatsApp from Gal · AI check · Agent
+  asks first"), the next or last time (`rowWhen`) and the **On / Paused switch** (`role="switch"`, `PATCH
+  {status}`); the row opens the watch. Search appears from seven watches. Nothing watched: one sentence and three
+  example asks as rows that fill the input.
+- **A watch** opens beside the list from 901 px (with nothing open, the list takes the centre column) and as its
+  own page with a page header and back below. It shows what the user said, the switch with "Watching since 3 Dec ·
+  fired 4 times · last 2 h ago" (`detailLine`), **What it does** — the circuit as a labelled step line (`steps`:
+  When → Rule → AI check → Then, and "If nothing happens by the end" when there are deadline actions; each step a
+  small node with its words; the window and how often under it) — **Change it in words** (`PATCH {change}`),
+  **What it did** (the fires, an action waiting for the user in warm, a failed one in the error colour, "Open
+  chat" for an agent's run), **Recent checks** grouped by outcome (`checkGroups`: Fired, Couldn't check, Held back,
+  Didn't match folded to the latest three), **Edit the details** (folded: the full editor of the spec with its
+  live dry run and the save bar) and Delete (also in the header's "⋯", with Undo).
+- **Live**: the pipeline drawn as it works (sources → Filter → AI check → Fire → the actions, a dot per step of
+  the stream, counters on the nodes) and the feed of the latest steps in words; the feed moves under the diagram
+  when the place is narrower than about 1040 px. Nothing moves while the view is hidden or motion is reduced.
+- Hebrew titles and words keep their own direction (`dir="auto"`); names inside English sentences and quotes are
+  isolated (`<bdi>`), so the chrome never mirrors. `opens: ["watch"]`: a Now card or link with a watch id opens it.
