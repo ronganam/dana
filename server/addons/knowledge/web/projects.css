@@ -51,7 +51,7 @@
 .prj-title { flex: 0 1 auto; min-width: 0; margin: 0; font-size: 28px; font-weight: 600; line-height: 1.2; letter-spacing: -0.4px; color: var(--ink); overflow-wrap: anywhere; }
 /* Headings and the description keep the interface's start edge whatever their own direction (match-parent:
    the panel's direction, not the text's), so a Hebrew title sits where an English one would. */
-.prj-title, .prj-desc, .prj-sec-head .dn-section-title { text-align: match-parent; text-align: -webkit-match-parent; }
+.prj-title, .prj-desc, .prj-sec-head .dn-section-title, .prj-top .top-bar-title { text-align: match-parent; text-align: -webkit-match-parent; }
 .prj-meta { margin: 0; font-size: var(--fs-support); color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 .prj-bar { height: 4px; max-width: 360px; border-radius: var(--radius-full); background: var(--surface-highest); overflow: hidden; }
 .prj-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
