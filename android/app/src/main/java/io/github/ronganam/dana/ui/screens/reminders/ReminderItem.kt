@@ -1,5 +1,7 @@
 package io.github.ronganam.dana.ui.screens.reminders
 
+import androidx.compose.ui.text.withStyle
+import io.github.ronganam.dana.ui.theme.tabular
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -174,10 +176,14 @@ fun CompleteCircle(
 }
 
 /**
- * One reminder: [CompleteCircle] | title and [line] | [trailing]. A tap on
- * the text opens it ([onOpen]); the circle completes it ([onComplete], after
- * the animation). [surface] and [shape] make it a card (Board) or a joined
- * row (List). [below] goes under the text (Dana's suggestion).
+ * One reminder as a row (docs/design.md): [CompleteCircle] in its list's
+ * colour | the title (one line, its own direction on the shared left edge)
+ * over [line] | the [time] (or [trailing]) at the end. The first [warmLead]
+ * characters of [line] are warm (a late reminder's "Was due yesterday"); the
+ * row itself never turns warm. A tap opens it ([onOpen]); the circle
+ * completes it ([onComplete], after the animation). [surface] and [shape]
+ * make it a card (Board) or a joined row (List). [below] goes under the text
+ * (Dana's suggestion).
  */
 @Composable
 fun ReminderItem(
@@ -189,7 +195,9 @@ fun ReminderItem(
     modifier: Modifier = Modifier,
     surface: Color = MaterialTheme.colorScheme.surfaceContainerLow,
     shape: Shape = MaterialTheme.shapes.medium,
-    titleLines: Int = 2,
+    titleLines: Int = 1,
+    warmLead: Int = if (late) line.length else 0,
+    time: String? = null,
     trailing: (@Composable () -> Unit)? = null,
     below: @Composable ColumnScope.() -> Unit = {}
 ) {
@@ -214,14 +222,17 @@ fun ReminderItem(
             .graphicsLayer { alpha = 1f - completion.fold.value }
             .fillMaxWidth()
             .clip(shape)
-            .background(if (late) c.warmSurface else surface)
+            .background(surface)
             .clickable(onClick = onOpen)
     ) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 6.dp, end = if (trailing != null) 4.dp else 16.dp), verticalAlignment = Alignment.Top) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(start = 6.dp, end = if (trailing != null) 4.dp else 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             CompleteCircle(
                 done = done,
                 hue = hue,
-                late = late,
+                late = false,
                 onClick = {
                     if (!done) {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -229,27 +240,49 @@ fun ReminderItem(
                     } else complete()
                 },
                 progress = { completion.progress.value },
+                size = 24.dp,
                 // A small burst of hue dots as the check lands (once; never with animations off, TV or kiosk).
-                modifier = Modifier.padding(top = 6.dp)
-                    .then(if (completion.running) Modifier.celebrate(true, celebrationHues(), reach = 16.dp) else Modifier)
+                modifier = Modifier.then(if (completion.running) Modifier.celebrate(true, celebrationHues(), reach = 16.dp) else Modifier)
             )
-            Spacer(Modifier.width(4.dp))
-            Column(Modifier.weight(1f).padding(vertical = 14.dp)) {
-                // Title and when-line share one edge, decided by the title's script (a Hebrew
-                // title puts both on the right); the circle and the trailing slot stay put.
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
+                // Title and supporting line share the row's one left edge (docs/design.md §4).
                 val edge = contentEdge(task.title)
                 Text(
                     task.title,
                     style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content, textAlign = edge),
-                    color = c.ink,
+                    color = if (done) c.inkSoft else c.ink,
                     maxLines = titleLines,
                     overflow = TextOverflow.Ellipsis,
                     onTextLayout = { firstLine[0] = it.getLineLeft(0); firstLine[1] = it.getLineRight(0) },
                     modifier = Modifier.fillMaxWidth().strikeThrough(c.inkSoft, isRtlText(task.title), firstLine) { if (done) 1f else completion.progress.value }
                 )
-                if (line.isNotEmpty()) WhenLine(task, line, late, edge = edge)
+                if (line.isNotEmpty()) {
+                    val warm = c.warm
+                    val text = remember(line, warmLead, warm) {
+                        androidx.compose.ui.text.buildAnnotatedString {
+                            val n = warmLead.coerceIn(0, line.length)
+                            if (n > 0) withStyle(androidx.compose.ui.text.SpanStyle(color = warm)) { append(line.take(n)) }
+                            append(line.drop(n))
+                        }
+                    }
+                    Text(
+                        text,
+                        style = MaterialTheme.typography.bodyMedium.copy(textAlign = edge),
+                        color = c.inkSoft,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
-            if (trailing != null) Box(Modifier.padding(top = 6.dp)) { trailing() }
+            if (time != null) Text(
+                time,
+                style = MaterialTheme.typography.bodyMedium.tabular(),
+                color = if (warmLead > 0) c.warm else c.inkSoft,
+                modifier = Modifier.padding(start = 12.dp)
+            )
+            if (trailing != null) Box(Modifier.padding(start = 4.dp)) { trailing() }
         }
         // Under the whole item (Dana's suggestion), so it has the item's full width.
         Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp)) { below() }

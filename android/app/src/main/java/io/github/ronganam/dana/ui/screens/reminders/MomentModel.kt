@@ -18,11 +18,11 @@ import java.util.Locale
 /** The list's groups, in their order. */
 enum class MomentGroup(val title: String) {
     LATE("Late"),
-    WAKING("On waking"),
     TODAY("Today"),
+    WAKING("On waking"),
+    LATER("Upcoming"),
     PLACES("Places & car"),
-    LATER("Later"),
-    NONE("No moment")
+    NONE("Someday")
 }
 
 /** How many snoozes make Dana suggest another moment (the server's review uses the same, `REVIEW_SNOOZE_MIN`). */
@@ -98,18 +98,14 @@ private fun momentOrder(): Comparator<Task> = compareBy<Task>(
 
 /** The line at a group's end: only what the data says. */
 fun sectionMeta(group: MomentGroup, tasks: List<Task>, now: LocalDateTime): String? = when (group) {
-    MomentGroup.LATE -> when {
-        tasks.all { remindWhens(it).isEmpty() } -> "No moment was set"
-        tasks.none { remindWhens(it).isEmpty() } -> "Their time passed"
-        else -> null
-    }
+    MomentGroup.LATE -> "${tasks.size} late"
     MomentGroup.WAKING -> "Next time you wake up"
     MomentGroup.TODAY -> tasks.mapNotNull { t -> remindWhens(t).filterIsInstance<RemindWhen.At>().firstOrNull()?.time }
         .filter { !it.isBefore(now) }.minOrNull()?.let { "Next at ${it.format(HM)}" }
     MomentGroup.PLACES -> null
     MomentGroup.LATER -> tasks.mapNotNull { t -> remindWhens(t).filterIsInstance<RemindWhen.At>().firstOrNull()?.time }
         .minOrNull()?.let { "From ${dayName(it.toLocalDate(), now.toLocalDate())}" }
-    MomentGroup.NONE -> "These won't reach you on their own"
+    MomentGroup.NONE -> "No moment set"
 }
 
 private val HM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
@@ -267,4 +263,51 @@ fun listSummary(sections: List<MomentSection>): String {
         today.takeIf { it > 0 }?.let { "$it today" },
         "$total open"
     ).joinToString(" · ")
+}
+
+/**
+ * A reminder's row in words (List, Board): [lead] says when (warm when
+ * [late]: "Was due yesterday", "Due 22 Nov"), [rest] its list, [time] the
+ * time of day at the row's end. The section already says Today and On
+ * waking, so those are left out; how often it was snoozed is the detail's.
+ */
+data class ReminderRowWords(val lead: String?, val late: Boolean, val rest: String?, val time: String?) {
+    /** The supporting line as one text ("Due Friday · Shopping"). */
+    val line: String get() = listOfNotNull(lead, rest).joinToString(" · ")
+}
+
+fun reminderRowWords(task: Task, now: LocalDateTime, listName: String?, group: MomentGroup): ReminderRowWords {
+    val whens = remindWhens(task).let { w -> if (group == MomentGroup.WAKING) w - RemindWhen.Wake else w }
+    val at = whens.filterIsInstance<RemindWhen.At>().firstOrNull()?.time
+    val today = now.toLocalDate()
+    val due = parseTriggerTime(task.dueDate)?.toLocalDate()
+    val late = group == MomentGroup.LATE
+    val lead = when {
+        at != null && late -> "Was due " + dayWord(at.toLocalDate(), today).replaceFirstChar { it.lowercase() }
+        at != null && at.toLocalDate() == today -> whens.firstOrNull { it !is RemindWhen.At }?.let { "Or " + momentPhrase(it, now).replaceFirstChar { c -> c.lowercase() } }
+        at != null -> dayWord(at.toLocalDate(), today)
+        whens.isNotEmpty() -> momentPhrase(whens.first(), now)
+        due != null && group == MomentGroup.TODAY && due == today -> null
+        due != null -> dueLine(due, today)
+        else -> null
+    }
+    val rest = listName?.takeIf { it.isNotBlank() }
+    return ReminderRowWords(lead, late && lead != null, rest, at?.format(HM))
+}
+
+/** "Today", "Tomorrow", "Yesterday", "Friday" (within a week), else "3 Dec". */
+private fun dayWord(d: LocalDate, today: LocalDate): String = when {
+    d == today -> "Today"
+    d == today.plusDays(1) -> "Tomorrow"
+    d == today.minusDays(1) -> "Yesterday"
+    d.isAfter(today) && d.isBefore(today.plusDays(7)) -> d.format(DateTimeFormatter.ofPattern("EEEE", Locale.ENGLISH))
+    d.year == today.year -> d.format(DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH))
+    else -> d.format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH))
+}
+
+/** The detail's history line: "Snoozed 5 times" (null when never). */
+fun snoozeWords(task: Task): String? = when (task.snoozeCount) {
+    0 -> null
+    1 -> "Snoozed once"
+    else -> "Snoozed ${task.snoozeCount} times"
 }
