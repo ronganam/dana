@@ -490,8 +490,8 @@ From [`examples/addons/showcase/tools.py`](https://github.com/ronganam/dana/blob
 def describe_forget(user: User, args: Dict[str, Any]) -> Approval:
     """The Approve card's words for one showcase_forget call."""
     p = store.plant(user, int(args.get("plant_id") or 0))
-    return Approval(title=f"Forget {p['name'] if p else 'a plant'}", heading="Forget a plant", emoji="🪴",
-                    question="Forget it and its watering history?")
+    return Approval(title=f"Forget {quoted(p['name']) if p else 'a plant'}", heading="Forget a plant", emoji="🪴",
+                    question="Forget it and its watering history?", yes="Forget", no="Keep it")
 
 
 @addon.tool(confirm=True, describe=describe_forget)
@@ -1158,9 +1158,13 @@ call), "" when there is none.
 ### Approval
 
 The words of an Approve card (Telegram, the app, the web): the action
-as a sentence (`title`), the header (`heading` + `emoji`), the
-content (`body` under `body_label`), other details (`facts`: label,
-value; empty values are left out) and the `question`.
+as a sentence (`title`, naming what it acts on), the header (`heading` +
+`emoji`), the content (`body` under `body_label`: the exact words a send
+sends), other details (`facts`: label, value; empty values are left out),
+the `question` (the title as a question) and the buttons' words: `yes`
+(the outcome verb: "Send", "Delete") and `no` ("Don't send", "Keep it").
+Names and titles inside the sentences go through `quoted` /
+`isolate` (FSI…PDI) so Hebrew content does not scramble them.
 
 | Field | Type | Default |
 |---|---|---|
@@ -1172,6 +1176,8 @@ value; empty values are left out) and the `question`.
 | `body` | any | `''` |
 | `facts` | list of list of str | `()` |
 | `fact_limit` | int | `300` |
+| `yes` | str | `''` |
+| `no` | str | `''` |
 
 ### WidgetContext
 

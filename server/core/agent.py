@@ -9,7 +9,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 import litellm
 from core.runs import emit, add_undos
 from core.models import ModelProfile, escalation, resolve_profile
-from core import clock, llm, undo, usage, user_locale, user_profile, users
+from core import clock, llm, tool_failure, undo, usage, user_locale, user_profile, users
 from core.text import carries_untrusted, framed_here, untrusted
 from core.users import User
 from core.addons import registry
@@ -596,34 +596,37 @@ class AgentOrchestrator:
         logger.info(f"Agent executing tool call: '{tool_name}' with args {tool_args}")
         registry.count_call(users.current(), tool_name)
         started = time.monotonic()
+        error: Optional[BaseException] = None
         with undo.collect() as undos:
             try:
                 tool_result = await registry.execute(users.current(), tool_name, tool_args)
                 tool_result_str = limit_tool_output(str(tool_result))
-                ok = True
+                ran = True
             except asyncio.CancelledError:
                 raise
             except registry.ToolNotAvailable as e:
                 # Made up, or of an addon this user does not have: the same answer.
                 logger.warning(f"Refused tool call '{tool_name}': {e}")
                 tool_result_str = f"Error executing tool: {e}"
-                ok = False
+                ran, error = False, e
             except Exception as e:
                 logger.error(f"Error executing tool '{tool_name}': {e}", exc_info=True)
                 tool_result_str = f"Error executing tool: {e}"
-                ok = False
+                ran, error = False, e
         add_undos(undos)
+        ok = ran and not tool_failure.looks_failed(tool_result_str)
         emit({
             "type": "tool_end",
             "id": tc_id,
             "name": tool_name,
             "ok": ok,
+            **({} if ok else {"error": tool_failure.sentence(tool_name, tool_result_str, error)}),
             "result": tool_result_str,
             "duration_ms": int((time.monotonic() - started) * 1000),
             "undos": list(undos),
         })
         # The client sees the result as the tool gave it; the model (and history) sees it framed.
-        content = for_model(tool_name, tool_result_str) if ok else tool_result_str
+        content = for_model(tool_name, tool_result_str) if ran else tool_result_str
         return {"role": "tool", "tool_call_id": tc_id, "name": tool_name, "content": content}
 
     # Kept for callers/tests written against the old name.
@@ -785,8 +788,9 @@ class AgentOrchestrator:
                                         "name": tool_name, "content": tool_result_str}
                         messages.append(tool_message)
                         new_entries.append(tool_message)
-                        emit({"type": "tool_end", "id": tc_id, "name": tool_name,
-                              "ok": False, "result": tool_result_str, "duration_ms": 0})
+                        emit({"type": "tool_end", "id": tc_id, "name": tool_name, "ok": False,
+                              "error": "Dana asked you to pick without giving choices.",
+                              "result": tool_result_str, "duration_ms": 0})
                         tool_calls_to_process.pop(0)
                         continue
 

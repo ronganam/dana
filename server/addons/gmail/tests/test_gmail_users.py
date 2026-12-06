@@ -952,37 +952,38 @@ async def test_approval_text() -> None:
         d = approval_text.describe("send_email", {"to": "דנה לוי <dana@example.test>, gal@example.test", "subject": HEB_SUBJECT,
                                                   "body": HEB_BODY, "cc": "omer@example.test", "bcc": ""})
         check("card: send says who it goes to, the subject and the start of the text",
-              d["title"] == "Send an email to דנה לוי <dana@example.test>, gal@example.test" and d["heading"] == "Email"
+              d["title"] == "Send an email to \u2068דנה לוי <dana@example.test>, gal@example.test\u2069" and d["heading"] == "Email"
               and d["facts"] == [("Subject", HEB_SUBJECT), ("Cc", "omer@example.test")] and d["body_label"] == "Message"
-              and d["body"].startswith("היי דנה,") and d["question"] == "Send this email?", d)
+              and d["body"].startswith("היי דנה,") and d["question"] == d["title"] + "?"
+              and (d["yes"], d["no"]) == ("Send", "Don't send"), d)
         long = approval_text.describe("send_email", {"to": "a@example.test", "subject": "s", "body": "x" * 5000})
         check("card: a long text shows its start", len(long["body"]) == 1500 and long["body"].endswith("…"))
         spoof = approval_text.describe("send_email", {"to": '"boss@work.example" <thief@evil.example>', "subject": "s", "body": "b"})
         check("card: a name that looks like an address is not shown, the real address is",
-              spoof["title"] == "Send an email to thief@evil.example", spoof["title"])
+              spoof["title"] == "Send an email to \u2068thief@evil.example\u2069", spoof["title"])
         many = ", ".join(f"Person Number {i} <person.number.{i}@a-long-domain-name.example>" for i in range(config.MAX_RECIPIENTS))
         full = approval_text.describe("send_email", {"to": "a@example.test", "subject": "s", "body": "b", "bcc": many})
         check("card: every recipient is shown, never a cut list",
               dict(full["facts"])["Bcc"].count("@") == config.MAX_RECIPIENTS and "…" not in dict(full["facts"])["Bcc"], full["facts"])
         bad = approval_text.describe("send_email", {"to": "dana@example.test\nBcc: evil@attacker.example", "subject": "s", "body": "b"})
         check("card: recipients the tool will refuse are shown as invalid, on one line",
-              "\n" not in bad["title"] and bad["title"].endswith("(not a valid address)"), bad["title"])
+              "\n" not in bad["title"] and bad["title"].endswith("(not a valid address)\u2069"), bad["title"])
 
         await run_tool(ADMIN, "read_email", message_id="r1")
         requests()
         d = approval_text.describe("reply_to_email", {"message_id": "r1", "body": "All good.", "reply_all": True})
         check("card: a reply names who gets it (and the copies), from what the tools read, without asking Gmail",
-              d["title"] == "Reply to Dana Levi <dana@example.test>" and d["heading"] == "Email reply"
+              d["title"] == "Reply to \u2068Dana Levi <dana@example.test>\u2069" and d["heading"] == "Email reply"
               and d["facts"] == [("Subject", "Re: Lunch on Thursday?"), ("Cc", "Gal Bar <gal@example.test>")]
-              and d["body"] == "All good." and d["question"] == "Send this reply?" and not requests(), d)
+              and d["body"] == "All good." and d["question"] == d["title"] + "?" and not requests(), d)
         d = approval_text.describe("reply_to_email", {"message_id": "r1", "body": "ok"})
         check("card: a plain reply has no copies", d["facts"] == [("Subject", "Re: Lunch on Thursday?")], d["facts"])
         d = approval_text.describe("reply_to_email", {"message_id": "never-read", "body": "ok"})
         check("card: a message the tools have not read is named by its id",
               d["title"] == "Reply to an email" and d["facts"] == [("Message", "never-read")] and d["body"] == "ok", d)
         text = approval_text.telegram("send_email", {"to": "dana@example.test", "subject": "a_b*c", "body": "hi [x]"})
-        check("card: the Telegram message is built (values escaped)", "Send an email to dana@example.test" in text
-              and "a\\_b\\*c" in text and "Send this email?" in text, text)
+        check("card: the Telegram message is built (values escaped)", "Send an email to \u2068dana@example.test\u2069" in text
+              and "a\\_b\\*c" in text and "Send an email to \u2068dana@example.test\u2069?" in text, text)
     with users.acting_as(BOB):
         d = approval_text.describe("reply_to_email", {"message_id": "r1", "body": "ok"})
         check("card: what the admin's tools read is not known for Bob", d["title"] == "Reply to an email", d)

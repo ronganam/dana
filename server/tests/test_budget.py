@@ -170,9 +170,11 @@ async def test_paused(client):
     r = await client.get("/api/usage", headers=auth(GAL_TOKEN))
     check("paused: a member sees the paused state", (await r.json())["budget"] == {"state": "paused", "can_edit": False})
     r = await client.get("/api/now", headers=auth(MAYA_TOKEN))
-    items = (await r.json())["items"]
-    check("paused: the warn card gives way to the budget check",
-          not any(i["kind"] == "budget" for i in items) and any(i["id"] == "check:budget" for i in items), items)
+    now_body = await r.json()
+    items = now_body["items"]
+    check("paused: the warn card gives way to the budget check (in Dana's setup list)",
+          not any(i["kind"] == "budget" for i in items) and any(i["id"] == "check:budget" for i in now_body["setup"]),
+          now_body)
 
     CALLS.clear()
     try:

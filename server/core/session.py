@@ -2,7 +2,7 @@ import json
 import logging
 import datetime
 from typing import List, Any, Mapping, Optional, Dict
-from core import thread
+from core import thread, tool_failure
 from core.db import get_db_connection
 from core.history import prune_history
 from core.addons import registry
@@ -420,6 +420,7 @@ def format_session_history(history: List[Dict[str, Any]],
                             (pending_call_id is not None and tc_id == pending_call_id)
                             or registry.needs_confirmation(name, args if isinstance(args, dict) else None))
                     
+                    failed = has_response and tool_failure.looks_failed(response)
                     formatted.append({
                         "id": f"msg_tool_{idx}_{tc_id}",
                         "sender": "Tool",
@@ -433,7 +434,10 @@ def format_session_history(history: List[Dict[str, Any]],
                             "requiresApproval": requires_approval,
                             "toolCallId": tc_id,
                             "toolArgs": json.dumps(args, ensure_ascii=False) if isinstance(args, (dict, list)) else str(args),
-                            "isCollapsed": has_response
+                            "isCollapsed": has_response,
+                            # Answered: ok false and a short sentence when it failed (core/tool_failure.py).
+                            **({"ok": not failed} if has_response else {}),
+                            **({"error": tool_failure.sentence(name, response)} if failed else {}),
                         },
                         **meta,
                     })

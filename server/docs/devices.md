@@ -201,7 +201,7 @@ is no setup mode; `DANA_INSECURE_DEV=1` (local development) does the same.
 an ordinary signed-in page afterwards. `setup.js` takes the code out of the address bar, asks `GET /api/setup`
 and runs `STEPS` in order: each step is `{id, kicker, title, needed(state), render(el, state, done)}`; a step
 whose `needed(state)` is false is skipped, `render` draws it and calls `done(changes)` (merged into `state`),
-and after the last step the wizard is finished and the app opens (`/`). The first step is `admin` (name →
+and after the last step the wizard is finished and the app opens (`/`). The sample household's users (core/demo.py) have it finished when they are made (and `GET /api/wizard` says finished for any demo user), so an admin viewing them lands in their data, never in their wizard. The first step is `admin` (name →
 create, setup mode only); the wizard's steps follow.
 
 ## The wizard

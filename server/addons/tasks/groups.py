@@ -141,8 +141,13 @@ def _visible_where(user: User, shared: Dict[str, str], alias: str = "tg") -> Tup
 
 def list_groups(user: User) -> List[Dict[str, Any]]:
     """``user``'s lists and the lists shared with them, with their task
-    counts, ordered by sort_order then name (the ``/api/task-groups`` shape)."""
+    counts, ordered by sort_order then name (the ``/api/task-groups`` shape).
+    ``is_default`` marks the user's own General list (where tasks without a
+    list go): its id is ``general`` only for the first user who got the
+    default lists, ``<user id>-general`` for everyone else, so clients must
+    not look for the id."""
     levels = shared_lists(user)
+    general = default_group_id(user)
     where, args = _visible_where(user, levels)
     with get_db_connection() as conn:
         rows = conn.execute(
@@ -157,6 +162,7 @@ def list_groups(user: User) -> List[Dict[str, Any]]:
     out = []
     for r in rows:
         g = {k: r[k] for k in (*PUBLIC_COLUMNS, "task_count")}
+        g["is_default"] = r["id"] == general and r["_owner"] == user.id
         out.append(_with_share(g, user, r["_owner"], levels.get(r["id"])))
     return out
 
