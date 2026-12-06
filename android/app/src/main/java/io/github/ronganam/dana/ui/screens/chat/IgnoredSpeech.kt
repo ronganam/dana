@@ -26,7 +26,9 @@ fun TryAgainButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 /** How much a user bubble the speech check doubted is faded (it never ran). */
-const val IGNORED_ALPHA = 0.5f
+val IGNORED_ALPHA: Float
+    @Composable @androidx.compose.runtime.ReadOnlyComposable
+    get() = if (isLightSurface()) 0.65f else 0.5f
 
 /**
  * Under a spoken message the server judged not meant for Dana (the TV, a
