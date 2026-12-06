@@ -77,10 +77,11 @@ internal fun CallSuggestionRow(
             .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier)
             .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 10.dp)
     ) {
+        // One row: what it would do (title + its words) · the verb (tonal) and ⋯ at the end; the quote under it.
         Row(verticalAlignment = Alignment.CenterVertically) {
             ContentTitle(
                 s.title, Modifier.weight(1f).padding(end = 8.dp),
-                supporting = s.wordsLine(), titleLines = 3, supportingLines = 2,
+                supporting = s.wordsLine(), titleLines = 2, supportingLines = 1,
                 titleColor = if (resolved) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                 supportingColor = if (alert) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -88,7 +89,16 @@ internal fun CallSuggestionRow(
                 if (s.status == "accepted") "Created" else "Dismissed",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(end = 12.dp)
-            )
+            ) else if (!busy) {
+                FilledTonalButton(onClick = if (alert) onDismiss else onAccept) {
+                    Text(if (alert) "Got it" else s.acceptLabel("Create"), maxLines = 1)
+                }
+                OverflowMenu(buildList {
+                    if (!alert && onEdit != null && !s.isAddonKind) add(MenuEntry("Edit", onEdit))
+                    add(MenuEntry(if (alert) "What should I do?" else "Ask Dana", onAsk))
+                    if (!alert) add(MenuEntry("Dismiss", onDismiss))
+                }, label = "More for this suggestion")
+            }
         }
         s.evidence?.takeIf { it.isNotBlank() }?.let { quote ->
             Text(
@@ -99,20 +109,7 @@ internal fun CallSuggestionRow(
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp, end = 12.dp)
             )
         }
-        if (!resolved) {
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 6.dp, end = 12.dp))
-            else Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.weight(1f))
-                FilledTonalButton(onClick = if (alert) onDismiss else onAccept) {
-                    Text(if (alert) "Got it" else s.acceptLabel("Create"))
-                }
-                OverflowMenu(buildList {
-                    if (!alert && onEdit != null && !s.isAddonKind) add(MenuEntry("Edit", onEdit))
-                    add(MenuEntry(if (alert) "What should I do?" else "Ask Dana", onAsk))
-                    if (!alert) add(MenuEntry("Dismiss", onDismiss))
-                }, label = "More for this suggestion")
-            }
-        }
+        if (!resolved && busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 6.dp, end = 12.dp))
     }
 }
 
