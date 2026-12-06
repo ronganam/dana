@@ -644,12 +644,33 @@ def clean(value: Any, limit: int = 600) -> str:
     return s if len(s) <= limit else s[: limit - 1].rstrip() + "…"
 
 
+FSI, PDI = "\u2068", "\u2069"  # first-strong isolate … pop directional isolate (W3C bidi)
+
+
+def isolate(text: Any, limit: int = 80) -> str:
+    """``text`` (cleaned, cut at ``limit``) wrapped in FSI…PDI, so a Hebrew name or
+    title inside an English sentence keeps its own direction and the punctuation
+    around it lands where it belongs ("" for nothing)."""
+    s = clean(text, limit).replace(FSI, "").replace(PDI, "")
+    return f"{FSI}{s}{PDI}" if s else ""
+
+
+def quoted(text: Any, limit: int = 80) -> str:
+    """``text`` isolated (:func:`isolate`) inside single quotes: ‘⁨…⁩’ ("" for nothing)."""
+    s = isolate(text, limit)
+    return f"\u2018{s}\u2019" if s else ""
+
+
 @dataclass
 class Approval:
     """The words of an Approve card (Telegram, the app, the web): the action
-    as a sentence (``title``), the header (``heading`` + ``emoji``), the
-    content (``body`` under ``body_label``), other details (``facts``: label,
-    value; empty values are left out) and the ``question``."""
+    as a sentence (``title``, naming what it acts on), the header (``heading`` +
+    ``emoji``), the content (``body`` under ``body_label``: the exact words a send
+    sends), other details (``facts``: label, value; empty values are left out),
+    the ``question`` (the title as a question) and the buttons' words: ``yes``
+    (the outcome verb: "Send", "Delete") and ``no`` ("Don't send", "Keep it").
+    Names and titles inside the sentences go through :func:`quoted` /
+    :func:`isolate` (FSI…PDI) so Hebrew content does not scramble them."""
     title: str
     heading: str
     emoji: str
@@ -658,12 +679,14 @@ class Approval:
     body: Any = ""
     facts: Sequence[Tuple[str, Any]] = ()
     fact_limit: int = 300
+    yes: str = ""
+    no: str = ""
 
     def to_json(self) -> Dict[str, Any]:
         return {"title": self.title, "heading": self.heading, "emoji": self.emoji,
                 "body_label": self.body_label if self.body else "", "body": clean(self.body, 1500),
                 "facts": [(k, clean(v, self.fact_limit)) for k, v in self.facts if clean(v)],
-                "question": self.question}
+                "question": self.question, "yes": self.yes or "Approve", "no": self.no or "Deny"}
 
 
 # --- Webhooks (core/addons/webhooks.py) ---------------------------------------------

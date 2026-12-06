@@ -22,7 +22,7 @@ from typing import Any, Callable, Dict, List, Optional
 from core.agent import UNTRUSTED_CONTEXT, AgentOrchestrator, limit_tool_output
 from core.runs import emit, runs, Run, SessionBusyError, add_undos, current_run
 from core import context_chats, device_screen as device_screen_mod
-from core import action_log, shortcuts, speech, thread, undo, usage, user_profile, users
+from core import action_log, shortcuts, speech, thread, tool_failure, undo, usage, user_profile, users
 from core.images import image_url_to_data_uri
 from core.models import resolve_profile
 from core.session import (
@@ -252,14 +252,15 @@ async def run_shortcut_background(user: User, session_id: str, user_text: str, i
                 registry.count_call(user, tool_name)
                 with action_log.because("shortcut", shortcut.get("id") or "", shortcut["phrase"]):
                     result_str = str(await registry.execute(user, tool_name, tool_args))
-                ok = not shortcuts.looks_failed(result_str)
+                ok, raised = not shortcuts.looks_failed(result_str), None
             except asyncio.CancelledError:
                 raise
             except Exception as e:
                 logger.warning(f"Shortcut tool {tool_name} raised: {e}")
-                result_str, ok = f"Error executing tool: {e}", False
+                result_str, ok, raised = f"Error executing tool: {e}", False, e
         add_undos(undos)
-        emit({"type": "tool_end", "id": tc_id, "name": tool_name, "ok": ok, "result": result_str,
+        emit({"type": "tool_end", "id": tc_id, "name": tool_name, "ok": ok,
+              **({} if ok else {"error": tool_failure.sentence(tool_name, result_str, raised)}), "result": result_str,
               "duration_ms": int((time.monotonic() - started) * 1000), "undos": list(undos), "shortcut": True})
 
         if not ok:
@@ -346,11 +347,13 @@ async def resume_agent_background(user: User, session_id: str, action: str, devi
 
         # The pre-approval stream already emitted `tool_start` for this id and
         # suspended, so close the card the user is still looking at.
+        ok = ok and not tool_failure.looks_failed(tool_result_str)
         emit({
             "type": "tool_end",
             "id": tool_call_id,
             "name": tool_name,
             "ok": ok,
+            **({} if ok else {"error": tool_failure.sentence(tool_name, tool_result_str)}),
             "result": tool_result_str,
             "duration_ms": int((time.monotonic() - started) * 1000),
             "approved": action == "approve",

@@ -183,7 +183,7 @@ def test_kind() -> None:
     from core import approval_text
     with users.acting_as(ADMIN):
         card = approval_text.describe(SEND, {"chat": "Noa", "text": "see you at 8"})
-    check("send: the approval card names the chat", card["title"] == "Send a Telegram message to Noa", card)
+    check("send: the approval card names the chat", card["title"] == "Send a Telegram message to \u2068Noa\u2069", card)
 
 
 async def test_send() -> None:

@@ -230,7 +230,7 @@ registered.`), so a refusal never says whether someone else has it.
 | Surface | Code | What a tool the user does not have gets |
 |---|---|---|
 | Chat: the tool list | `core/agent.py` `_stream_completion` → `registry.tool_schemas(user)` | not in the request to the model |
-| Chat: a call the model makes anyway (made up, remembered from history, injected by untrusted content) | `core/agent.py` `_run_loop` (`_needs_user`, `_changes_something`), `_execute_tool` | never suspends (no approval card, no selection); runs as a read-only call and is refused by `registry.execute`: `tool_end{ok: false, result: "Error executing tool: Tool 'x' is not registered."}`, the model gets that text as the tool result and the run goes on to its final answer |
+| Chat: a call the model makes anyway (made up, remembered from history, injected by untrusted content) | `core/agent.py` `_run_loop` (`_needs_user`, `_changes_something`), `_execute_tool` | never suspends (no approval card, no selection); runs as a read-only call and is refused by `registry.execute`: `tool_end{ok: false, error: "That isn't available to you.", result: "Error executing tool: Tool 'x' is not registered."}`, the model gets that text as the tool result and the run goes on to its final answer |
 | Approval resume (HTTP approve / deny, Telegram buttons, the rest of a suspended batch) | `core/session_runner.py` `resume_agent_background`, then `_run_loop` again | checked again at resume: an approve whose addon was disconnected since the card closes with the same refusal, the model finishes the turn, the pending state is gone |
 | Realtime voice | `core/realtime.py` `build_session_update_payload` (`registry.realtime_tool_schemas(user)`), the function-call branch; tools of an addon declared `realtime=False` (`gmail`) are left out the same way (`registry.in_realtime`) | not in the session's tools; a function call gets `{"error": "Tool 'x' is not registered.", "status": "failed"}` |
 | Learned phrases | `core/shortcuts.py` `learn` / `match`, `core/session_runner.py` `run_shortcut_background` | never learned; never matched, so the message goes to the model as if no phrase matched (whose different answer then clears the phrase, as any different outcome does) |
@@ -800,6 +800,47 @@ most 30) where no level is reported, `volume_mute`; it says the volume
 after. The prompt's home map carries one line per available player (id,
 name, integration, siblings, abilities, sources, apps; no state), refreshed
 with the map, so the model names real sources and apps.
+
+**Pinned home controls** (`addons/homeassistant/pinned.py`, routes in
+`api.py`; the clients' Home tiles: `../docs/design.md`, "Home controls").
+Per user, the Home Assistant entities they keep at hand as tiles. Until they
+choose, the defaults: up to 8 entities exposed to Dana (the home map; every
+entity before it is first read) of `light`, `switch`, `media_player`,
+`cover`, `climate` that are not unavailable, those the user controlled most
+from Dana first (`ha_entity_use`: every `call_ha_service` that worked, every
+`POST /api/ha/service`, every tile toggle; the latest use breaks a tie),
+then by that domain order and name. Their choice (`ha_pinned`: the ids in
+order; an empty list stays empty) replaces the defaults until they reset it.
+A tile: `{entity_id, name, domain, state, is_on, can_toggle, icon?, unit?,
+current_temperature?}` — `name` is Home Assistant's friendly name, `is_on`
+true / false (on, open, playing…; `null` for a reading such as a sensor, or
+unavailable), `can_toggle` for `light`, `switch`, `fan`, `input_boolean`,
+`media_player`, `cover`, `automation` when not unavailable (climate and the
+rest open their detail on a long press), `icon` Home Assistant's `mdi:` icon
+when it has one, `unit` a sensor's unit, `current_temperature` a climate's
+reading. An id Home Assistant does not know shows `state: "unavailable"`.
+
+- `GET /api/ha/pinned` → `{pinned: [tile], custom, reachable}` (`custom`:
+  the user chose; `reachable` false when Home Assistant did not answer: the
+  tiles then show the last states read, none before the first read).
+- `PUT /api/ha/pinned {entity_ids: [...]}` pins exactly those, in that order
+  (duplicates dropped; at most 24; something that is not an entity id → 400
+  with `field: "entity_ids"`); `{entity_ids: null}` goes back to the
+  defaults → the same payload as GET.
+- `POST /api/ha/pinned/toggle {entity_id}` → `{ok: true, tile}` (the tile
+  after `<domain>.toggle`, from Home Assistant's answer or a fresh read); a
+  domain without a toggle or not an entity id → 400; Home Assistant down or
+  refusing → 502 `{error: "unreachable", detail}` with a plain sentence
+  ("Home Assistant didn't answer."). Setting a level, a temperature or a
+  cover position goes through `POST /api/ha/service` as before.
+- Now (`GET /api/now`, docs/now.md) carries `home: {pinned, custom,
+  reachable}` for a user with the addon (the `now_home` provider; it waits
+  at most 1.5 s for Home Assistant, then shows the last states read); no
+  `home` key without it.
+
+All three answer 403 `not_connected` without `homeassistant`. The wire form
+the clients read is `tests/fixtures/ha_pinned_web.json` (`WRITE_WEB_FIXTURE=1
+bin/test test_ha_pinned`). Test: `addons/homeassistant/tests/test_ha_pinned.py`.
 
 **Timezone.** One for the server: `core/clock.py` resolves `TIMEZONE` → the
 first-run wizard's server setting → `TZ` → UTC, once at startup.

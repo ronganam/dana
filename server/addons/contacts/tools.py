@@ -9,8 +9,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from addons.contacts import client, enrich, store
 from addons.contacts.addon import addon
-from core.addons import Approval, Connection
-from core.addons.hooks import clean
+from core.addons import Approval, Connection, isolate
 from core.text import norm_phone, shown_phone, valid_birthday
 from core.users import User
 
@@ -186,8 +185,8 @@ def _contact_name(user: Optional[User], contact_id: Any) -> str:
 
 def _describe_update_contact(user: Optional[User], a: Dict[str, Any]) -> Approval:
     name = _contact_name(user, a.get("contact_id"))
-    return Approval(f"Change {name} in Google Contacts" if name else "Change a Google contact", "Change contact",
-                    "👤", "Make this change?",
+    title = f"Change {isolate(name)} in Google Contacts" if name else "Change a Google contact"
+    return Approval(title, "Change contact", "👤", title + "?", yes="Change", no="Leave it",
                     facts=[("Contact", "" if name else a.get("contact_id")), ("New name", a.get("name")),
                            ("Add number", a.get("add_phone")), ("Remove number", a.get("remove_phone")),
                            ("Add email", a.get("add_email")), ("Remove email", a.get("remove_email")),
@@ -196,8 +195,8 @@ def _describe_update_contact(user: Optional[User], a: Dict[str, Any]) -> Approva
 
 
 def _describe_add_contact(user: Optional[User], a: Dict[str, Any]) -> Approval:
-    return Approval(f"Add {clean(a.get('name'), 80) or 'a contact'} to Google Contacts", "New contact", "👤",
-                    "Add this contact?",
+    title = f"Add {isolate(a.get('name')) or 'a contact'} to Google Contacts"
+    return Approval(title, "New contact", "👤", title + "?", yes="Add", no="Don't add",
                     facts=[("Phone", a.get("phone")), ("Email", a.get("email")), ("Birthday", a.get("birthday")),
                            ("Organisation", a.get("organisation"))])
 

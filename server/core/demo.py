@@ -25,7 +25,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any, Dict, List, Tuple
 
-from core import clock, users
+from core import clock, users, wizard
 from core.addons import registry, state, store
 from core.addons.addon import all_addons
 from core.addons.hooks import DemoContext
@@ -96,6 +96,8 @@ def _load() -> Status:
     if existing:
         return Status(loaded=True, users=tuple(existing), rows={})
     made = [users.create(name, demo=True, profile=profile) for name, profile in PEOPLE]
+    for user in made:
+        wizard.finish(user)  # viewing the household opens its data, never a stranger's first-run wizard
     now = clock.now()
     rows: Dict[str, int] = {}
     for i, user in enumerate(made):
