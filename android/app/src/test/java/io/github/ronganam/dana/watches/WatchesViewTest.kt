@@ -57,7 +57,7 @@ class WatchesViewTest {
         val f = fixture()
         val list = ApiJson.decodeFromJsonElement(io.github.ronganam.dana.data.watches.WatchDetail.serializer(), f.getValue("detail_agent"))
         val dish = circuitOf(list.watch.parsed)
-        assertEquals(SourceKind.Notification, dish.sourceKind)
+        assertEquals(SourceKind.Home, dish.sourceKind) // a Home Assistant notification reads as Home
         assertEquals("Home Assistant notification", dish.source)
         assertEquals("Says “\u2068dishwasher\u2069” or “\u2068מדיח\u2069”", dish.rule)
         assertEquals("Ask Gal on WhatsApp to empty the dishwasher", dish.action)

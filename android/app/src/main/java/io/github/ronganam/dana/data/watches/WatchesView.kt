@@ -20,7 +20,7 @@ import java.util.Locale
  */
 
 /** What starts a watch, for its source node's glyph. */
-enum class SourceKind { Message, Email, Notification, Place, Car, Money, Time, Task, Call, Wake }
+enum class SourceKind { Message, Email, Notification, Place, Car, Money, Time, Task, Call, Wake, Home }
 
 /** A watch's circuit: When → Rule → AI check (when it has one) → Then, each in a few words. */
 data class Circuit(
@@ -42,7 +42,7 @@ fun circuitOf(spec: WatchSpec): Circuit {
         t == null -> "Nothing yet"
         t.kind == "time" -> timeWords(t)
         kind == SourceKind.Message && app != null -> "$app message"
-        kind == SourceKind.Notification && app != null -> "$app notification"
+        (kind == SourceKind.Notification || kind == SourceKind.Home) && app != null -> "$app notification"
         else -> sourceWords(t, kind)
     }
     val semantic = spec.triggers.firstNotNullOfOrNull { it.semantic?.takeIf(String::isNotBlank) }
@@ -55,7 +55,8 @@ internal fun sourceKind(t: WatchTrigger?): SourceKind {
     return when {
         type == "phone.notification.received" -> {
             val app = t.where.firstOrNull { it.field == "app" }?.value.orEmpty().lowercase()
-            if (MESSAGE_APPS.any { app.contains(it) } || t.where.any { it.field == "conversation" }) SourceKind.Message else SourceKind.Notification
+            if (MESSAGE_APPS.any { app.contains(it) } || t.where.any { it.field == "conversation" }) SourceKind.Message
+            else if (app.contains("home assistant")) SourceKind.Home else SourceKind.Notification
         }
         type.contains("email") -> SourceKind.Email
         type.contains("whatsapp") || type.contains("telegram") -> SourceKind.Message
@@ -65,6 +66,7 @@ internal fun sourceKind(t: WatchTrigger?): SourceKind {
         type.startsWith("tasks.") -> SourceKind.Task
         type.contains("call") -> SourceKind.Call
         type == "core.user.woke" -> SourceKind.Wake
+        type.startsWith("ha.") || type.startsWith("home") -> SourceKind.Home
         else -> SourceKind.Notification
     }
 }
@@ -84,6 +86,7 @@ private fun sourceWords(t: WatchTrigger, kind: SourceKind): String {
         SourceKind.Call -> "Call ended"
         SourceKind.Wake -> "You wake up"
         SourceKind.Notification -> "Notification"
+        SourceKind.Home -> "Home"
         SourceKind.Time -> timeWords(t)
     }
 }

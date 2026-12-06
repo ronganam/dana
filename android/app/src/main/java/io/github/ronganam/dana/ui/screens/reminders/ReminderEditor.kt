@@ -1,5 +1,11 @@
 package io.github.ronganam.dana.ui.screens.reminders
 
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Snooze
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material3.IconButton
 import io.github.ronganam.dana.ui.components.circuit.PageHeader
 import io.github.ronganam.dana.ui.components.circuit.SectionHeader
 import io.github.ronganam.dana.data.network.TaskChanges
@@ -117,29 +123,43 @@ fun ReminderEditor(
     DisposableEffect(task.id) { onDispose { commitText() } }
 
     val listName = task.groupId?.let { id -> groups.firstOrNull { it.id == id }?.name } ?: task.groupName ?: "General"
+    val group = momentGroupOf(task, now)
+    val late = !done && group == MomentGroup.LATE
+    val c = circuitColors
     Column(modifier.fillMaxSize()) {
-    // One page header: the back arrow (folded), "Reminder", where it is filed under it.
+    // One page header: the back arrow (folded), "Reminder", where it is filed; Ask Dana and Delete in ⋯.
     PageHeader(
         "Reminder",
         onBack = onBack,
-        supporting = "${if (done) "Done" else momentGroupOf(task, now).title} · ${isolate(listName)}",
+        supporting = "${if (done) "Done" else group.title} · ${isolate(listName)}",
         modifier = Modifier.widthIn(max = 724.dp)
-    )
+    ) {
+        var menu by remember { mutableStateOf(false) }
+        Box {
+            IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Outlined.MoreVert, contentDescription = "More actions", tint = c.inkSoft)
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text("Ask Dana about this") }, onClick = { menu = false; onAsk() })
+                DropdownMenuItem(text = { Text("Delete", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; onDeleted() })
+            }
+        }
+    }
     Column(
         Modifier
             .weight(1f)
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(start = 22.dp, end = 22.dp, top = 4.dp, bottom = 18.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 18.dp)
             .widthIn(max = 680.dp)
     ) {
 
         // The same circle as in the List and on the Board: it completes the reminder (Undo in the message), or brings it back.
-        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.Top) {
+        Row(Modifier.padding(top = 6.dp, start = 6.dp), verticalAlignment = Alignment.Top) {
             CompleteCircle(
                 done = done,
                 hue = reminderHue(task),
-                late = !done && momentGroupOf(task, now) == MomentGroup.LATE,
+                late = false,
                 onClick = {
                     if (!done) {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -175,51 +195,53 @@ fun ReminderEditor(
             style = MaterialTheme.typography.bodyLarge.copy(color = muted),
             singleLine = false,
             imeAction = ImeAction.Default,
-            modifier = Modifier.padding(top = 4.dp)
+            modifier = Modifier.padding(top = 4.dp, start = 6.dp)
         )
 
-        Field("Moments") {
-            Text(sentence(task, now), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-            if (task.snoozeCount > 0) Text(
-                "Snoozed ${task.snoozeCount}×", style = MaterialTheme.typography.bodyMedium, color = muted, modifier = Modifier.padding(top = 4.dp)
-            )
-            FilledTonalButton(onClick = onMoments, modifier = Modifier.padding(top = 10.dp).heightIn(min = 48.dp)) {
-                Text(if (whens.isEmpty()) "Pick a moment" else "Change moments")
+        // When, which list, what happened to it: one group of rows.
+        val sorted = groups.sortedBy { it.sortOrder }
+        var listMenu by remember { mutableStateOf(false) }
+        io.github.ronganam.dana.ui.components.circuit.GroupedSection(Modifier.padding(top = 20.dp)) {
+            item {
+                DetailRow(
+                    icon = momentIcon(remindWhen(task)) ?: Icons.Outlined.Schedule,
+                    title = whenTitle(sentence(task, now)),
+                    supporting = when {
+                        whens.isEmpty() -> if (late) "Late · no moment set" else if (task.dueDate.isNullOrBlank()) "Pick one so it reaches you" else "No moment set · pick one"
+                        late -> "Late"
+                        else -> "When it reaches you"
+                    },
+                    supportingColor = if (late) c.warm else c.inkSoft,
+                    onClick = onMoments,
+                )
             }
-        }
-
-        // The list: a menu (one choice out of the owner's lists), not a wall of chips.
-        if (groups.isNotEmpty()) Field("List") {
-            val sorted = groups.sortedBy { it.sortOrder }
-            val current = sorted.firstOrNull { it.id == task.groupId }
-            var open by remember { mutableStateOf(false) }
-            Box {
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                        .clickable(onClickLabel = "Change the list") { open = true }
-                        .padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(Modifier.size(10.dp).clip(CircleShape).background(reminderHue(task)))
-                    Spacer(Modifier.width(12.dp))
-                    Text(current?.name ?: task.groupName ?: "No list", style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content), color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
-                    Icon(Icons.Outlined.ArrowDropDown, contentDescription = null, tint = muted)
-                }
-                DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                    sorted.forEach { g ->
-                        DropdownMenuItem(
-                            text = { Text(g.name, style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content)) },
-                            trailingIcon = if (g.id == task.groupId) ({ Icon(Icons.Outlined.Check, contentDescription = "Current list") }) else null,
-                            onClick = {
-                                open = false
-                                tasks.edit(task.id, TaskChanges(groupId = g.id)) {
-                                    it.copy(groupId = g.id, groupName = g.name, groupEmoji = g.emoji, groupColor = g.color)
+            if (sorted.isNotEmpty()) item {
+                Box {
+                    DetailRow(
+                        dot = reminderHue(task),
+                        title = listName,
+                        supporting = "List",
+                        onClick = { listMenu = true },
+                    )
+                    DropdownMenu(expanded = listMenu, onDismissRequest = { listMenu = false }, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        sorted.forEach { g ->
+                            DropdownMenuItem(
+                                text = { Text(g.name, style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content)) },
+                                trailingIcon = if (g.id == task.groupId) ({ Icon(Icons.Outlined.Check, contentDescription = "Current list") }) else null,
+                                onClick = {
+                                    listMenu = false
+                                    tasks.edit(task.id, TaskChanges(groupId = g.id)) {
+                                        it.copy(groupId = g.id, groupName = g.name, groupEmoji = g.emoji, groupColor = g.color)
+                                    }
                                 }
-                            }
-                        )
+                            )
+                        }
                     }
                 }
+            }
+            val history = listOfNotNull(snoozeWords(task), friendlyDateTime(task.createdAt)?.let { "Added $it" })
+            if (history.isNotEmpty()) item {
+                DetailRow(icon = Icons.Outlined.History, title = history.first(), supporting = history.drop(1).joinToString(" · ").ifEmpty { null })
             }
         }
 
@@ -258,31 +280,74 @@ fun ReminderEditor(
             }
         }
 
-        FlowRow(
-            Modifier.padding(top = 28.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            itemVerticalAlignment = Alignment.CenterVertically
-        ) {
-            val c = circuitColors
-            if (done) FilledTonalButton(onClick = { changeDone(false) }) {
+        // The page's verbs: Done (the one filled button) and Snooze (tonal); Delete and Ask Dana are in ⋯.
+        Row(Modifier.padding(top = 28.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (done) FilledTonalButton(onClick = { changeDone(false) }, modifier = Modifier.heightIn(min = 48.dp)) {
                 Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Not done")
-            } else Button(
-                onClick = { scope.launch { completion.play(animate, fold = false) { changeDone(true) } } },
-                colors = ButtonDefaults.buttonColors(containerColor = c.accentFilled, contentColor = c.onAccentFilled)
-            ) {
-                Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Mark as done")
+            } else {
+                Button(
+                    onClick = { scope.launch { completion.play(animate, fold = false) { changeDone(true) } } },
+                    colors = ButtonDefaults.buttonColors(containerColor = c.accentFilled, contentColor = c.onAccentFilled),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Done")
+                }
+                FilledTonalButton(onClick = { tasks.snooze(task.id, 60) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Icon(Icons.Outlined.Snooze, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Snooze 1 h")
+                }
             }
-            // Destructive: text in the error colour; the filled button above is the one emphasised action.
-            TextButton(onClick = onDeleted) { Text("Delete", color = MaterialTheme.colorScheme.error) }
-            TextButton(onClick = onAsk) { Text("Ask Dana about this") }
         }
         Text("Saved as you change it.", style = MaterialTheme.typography.bodyMedium, color = muted, modifier = Modifier.padding(top = 12.dp, bottom = 24.dp))
     }
+    }
+}
+
+/** The editor's When row from the sentence: "At 21:00 today", "Was due Mon 2 Nov" (not "Dana will not remind you. It was …"). */
+internal fun whenTitle(sentence: String): String {
+    val quiet = "Dana will not remind you."
+    val s = if (!sentence.startsWith(quiet)) sentence.removePrefix("Dana reminds you ")
+    else sentence.removePrefix(quiet).trim().let { r ->
+        when {
+            r.startsWith("It was ") -> r.removePrefix("It ")
+            r.startsWith("It is ") -> r.removePrefix("It is ")
+            else -> "No moment set"
+        }
+    }
+    return s.removeSuffix(".").replaceFirstChar { it.uppercase() }
+}
+
+/** A row of the detail's group: a glyph (or the list's dot), the value, one supporting line; a tap changes it. */
+@Composable
+private fun DetailRow(
+    title: String,
+    supporting: String?,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    dot: androidx.compose.ui.graphics.Color? = null,
+    supportingColor: androidx.compose.ui.graphics.Color = circuitColors.inkSoft,
+    onClick: (() -> Unit)? = null,
+) {
+    val c = circuitColors
+    Row(
+        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+            if (dot != null) Box(Modifier.size(12.dp).clip(CircleShape).background(dot))
+            else if (icon != null) Icon(icon, contentDescription = null, tint = c.inkSoft, modifier = Modifier.size(22.dp))
+        }
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content), color = c.ink)
+            if (supporting != null) Text(supporting, style = MaterialTheme.typography.bodyMedium, color = supportingColor)
+        }
+        if (onClick != null) Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = c.mute)
     }
 }
 

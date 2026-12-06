@@ -234,11 +234,30 @@ class WatchingController(private val ctx: ControllerContext) {
         if (t != null) _trace.value = t
     }
 
-    /** Pause or turn on the open watch. */
-    fun setPaused(id: String, paused: Boolean) = ctx.action(if (paused) "Couldn't pause" else "Couldn't turn it on") {
-        val w = ctx.api.watches.setStatus(id, paused)
-        replace(w)
-        true
+    /** Pause or turn on a watch: the switch moves at once, and back when the server refuses. */
+    fun setPaused(id: String, paused: Boolean) {
+        val before = _watches.value.firstOrNull { it.id == id } ?: return
+        replace(before.copy(status = if (paused) "paused" else "active"))
+        ctx.scope.launch {
+            try {
+                replace(ctx.api.watches.setStatus(id, paused))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                replace(before)
+                ctx.messages.post("${if (paused) "Couldn't pause it" else "Couldn't turn it on"}: ${ctx.texts.reason(e)}")
+            }
+        }
+    }
+
+    /** Rename a watch (its spec again with the new title: `PATCH {spec}`). */
+    fun rename(id: String, title: String) {
+        val w = _watches.value.firstOrNull { it.id == id } ?: _detail.value?.watch?.takeIf { it.id == id } ?: return
+        if (title.isBlank() || title == w.title) return
+        ctx.action("Couldn't rename it") {
+            replace(ctx.api.watches.setSpec(id, kotlinx.serialization.json.JsonObject(w.spec + ("title" to kotlinx.serialization.json.JsonPrimitive(title)))))
+            true
+        }
     }
 
     /** Change a watch in words; true when it changed. */
