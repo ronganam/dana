@@ -35,7 +35,9 @@ class MomentModelTest {
     fun groupsByTheMomentThatReachesYouFirst() {
         assertEquals(MomentGroup.LATE, momentGroupOf(task("a", """{"time":"2026-11-14T14:00:00"}"""), now))
         assertEquals(MomentGroup.LATE, momentGroupOf(task("b", due = "2026-11-12"), now))
-        assertEquals(MomentGroup.NONE, momentGroupOf(task("c", due = "2026-11-20"), now))
+        // No moment: the due date decides, like the server (a later due date is Later, due today is Today).
+        assertEquals(MomentGroup.LATER, momentGroupOf(task("c", due = "2026-11-20"), now))
+        assertEquals(MomentGroup.TODAY, momentGroupOf(task("c2", due = "2026-11-14"), now))
         assertEquals(MomentGroup.NONE, momentGroupOf(task("d"), now))
         assertEquals(MomentGroup.TODAY, momentGroupOf(task("e", """{"time":"2026-11-14T21:00:00"}"""), now))
         assertEquals(MomentGroup.WAKING, momentGroupOf(task("f", """{"wake":true}"""), now))
@@ -45,6 +47,30 @@ class MomentModelTest {
         // A time today beats waking; a passed time with a place still waits for the place.
         assertEquals(MomentGroup.TODAY, momentGroupOf(task("j", """{"time":"2026-11-14T20:00:00","wake":true}"""), now))
         assertEquals(MomentGroup.PLACES, momentGroupOf(task("k", """{"time":"2026-11-14T10:00:00","car":"enter"}"""), now))
+    }
+
+    @Test
+    fun theServersMomentWins() {
+        // The server files a due-today reminder under Today even when the phone would not know it.
+        assertEquals(MomentGroup.TODAY, momentGroupOf(task("a").copy(moment = "today"), now))
+        assertEquals(MomentGroup.WAKING, momentGroupOf(task("b").copy(moment = "on_waking"), now))
+        assertEquals(MomentGroup.PLACES, momentGroupOf(task("c").copy(moment = "places"), now))
+        assertEquals(MomentGroup.NONE, momentGroupOf(task("d", due = "2026-11-20").copy(moment = "none"), now))
+        // A time that passed since the server answered: late here too.
+        assertEquals(MomentGroup.LATE, momentGroupOf(task("e", """{"time":"2026-11-14T14:00:00"}""").copy(moment = "today"), now))
+        // Unknown or missing: the local rule.
+        assertEquals(MomentGroup.LATER, momentGroupOf(task("f", """{"time":"2026-11-16T09:00:00"}""").copy(moment = "someday"), now))
+        // Due today sits in Today, before the timed ones.
+        val s = momentSections(listOf(task("t", """{"time":"2026-11-14T20:00:00"}"""), task("due", due = "2026-11-14").copy(moment = "today")), now)
+        assertEquals(listOf("due", "t"), s.single().tasks.map { it.id })
+    }
+
+    @Test
+    fun quickMomentsAfterAddingByHand() {
+        val ms = io.github.ronganam.dana.ui.screens.reminders.quickMoments(now.withHour(10), listOf("Home", "Office"))
+        assertEquals(listOf("Tonight 20:00", "Tomorrow 09:00", "On waking", "At home"), ms.map { it.first })
+        // Late in the evening: no "Tonight", no home place: no "At home".
+        assertEquals(listOf("Tomorrow 09:00", "Saturday 10:00", "On waking"), io.github.ronganam.dana.ui.screens.reminders.quickMoments(now.withHour(21), listOf("Office")).map { it.first }.let { l -> l.map { if (it.endsWith("10:00")) "Saturday 10:00" else it } })
     }
 
     @Test

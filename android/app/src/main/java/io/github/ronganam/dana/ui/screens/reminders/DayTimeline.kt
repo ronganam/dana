@@ -70,18 +70,36 @@ fun nextHalfHour(t: LocalDateTime): LocalDateTime {
 
 /**
  * How many hours the track spans: as many as fit [widthDp] at about 64dp an
- * hour, 3 to 18, and never past 24 hours.
+ * hour, 3 to 18, and never past 24 hours. (The day view itself uses
+ * [trackEnd], the same on every width.)
  */
 fun trackHours(widthDp: Float): Int = (widthDp / 64f).toInt().coerceIn(3, 18)
 
+/** Fewer hours than this left today and the track shows the next [EVENING_SPAN_HOURS] instead. */
+const val TRACK_MIN_HOURS = 6L
+const val EVENING_SPAN_HOURS = 12L
+
 /**
- * The day track from [now] for [hours] hours: timed events that overlap it
- * (one that started before now begins at now), all-day events of today, and
- * every open reminder whose time falls on it; reminders that wait for waking
- * and for arriving home.
+ * Where the day track ends, the same on every width: the end of today, so
+ * every reminder left today is on it; late in the evening (fewer than
+ * [TRACK_MIN_HOURS] left) the next [EVENING_SPAN_HOURS] hours, into tomorrow morning.
  */
-fun dayTrack(events: List<CalendarEvent>, tasks: List<Task>, now: LocalDateTime, hours: Int): DayTrack {
-    val end = now.plusHours(hours.toLong())
+fun trackEnd(now: LocalDateTime): LocalDateTime {
+    val midnight = now.toLocalDate().plusDays(1).atStartOfDay()
+    return if (Duration.between(now, midnight).toHours() >= TRACK_MIN_HOURS) midnight else now.plusHours(EVENING_SPAN_HOURS)
+}
+
+/** The day track from [now] for [hours] hours (see the other [dayTrack]). */
+fun dayTrack(events: List<CalendarEvent>, tasks: List<Task>, now: LocalDateTime, hours: Int): DayTrack =
+    dayTrack(events, tasks, now, now.plusHours(hours.toLong()))
+
+/**
+ * The day track from [now] to [end]: timed events that overlap it (one that
+ * started before now begins at now), all-day events of today, and every open
+ * reminder whose time falls on it; reminders that wait for waking and for
+ * arriving home.
+ */
+fun dayTrack(events: List<CalendarEvent>, tasks: List<Task>, now: LocalDateTime, end: LocalDateTime): DayTrack {
     val today = now.toLocalDate()
     val items = mutableListOf<TrackItem>()
     val allDay = mutableListOf<String>()

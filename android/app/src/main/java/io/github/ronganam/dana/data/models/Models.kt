@@ -26,6 +26,13 @@ data class Task(
     val groupColor: OptString = null,
     /** How many times it was snoozed (Now's snooze, `POST /api/tasks/{id}/snooze`). */
     val snoozeCount: Int = 0,
+    /**
+     * The group the server files an open reminder under (server
+     * docs/tasks-and-triggers.md, "Moment groups"): late | on_waking | today |
+     * places | later | none; null when finished, from an older server, or
+     * changed on the phone since it was fetched.
+     */
+    val moment: OptString = null,
     /** Where the task came from / what it relates to (calls, chats…). */
     val links: LenientList<TaskLink> = emptyList()
 )

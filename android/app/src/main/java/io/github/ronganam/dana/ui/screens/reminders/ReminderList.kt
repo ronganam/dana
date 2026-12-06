@@ -14,10 +14,18 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -58,6 +66,7 @@ private val GUTTER = 16.dp
  * circles bring one back). [top] goes under the header (the folded day view);
  * unfolded, an item can be dragged onto the day view above.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReminderListPane(
     viewModel: MainViewModel,
@@ -73,7 +82,9 @@ fun ReminderListPane(
     val loading by tc.isLoadingTasks.collectAsState()
     val filter by tc.selectedGroupFilter.collectAsState()
     val now by rememberNow()
-    var adding by rememberSaveable { mutableStateOf(false) }
+    // The reminder just added by hand: a row of moments under the field until one is picked or it is closed.
+    var justAdded by rememberSaveable { mutableStateOf<String?>(null) }
+    val addFocus = remember { FocusRequester() }
     val doneOpen by viewModel.shellController.doneOpen.collectAsState()
     val actions = rememberReminderActions(tc, onMoments, zones)
 
@@ -87,10 +98,25 @@ fun ReminderListPane(
     val itemSurface = if (belowHeader != null) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow
     val placement = tween<androidx.compose.ui.unit.IntOffset>(Motion.SLOW, easing = Motion.Standard)
 
+    val pull = rememberPullToRefreshState()
+    var pulling by remember { mutableStateOf(false) }
+    LaunchedEffect(loading) { if (!loading) pulling = false }
+    PullToRefreshBox(
+        isRefreshing = pulling, onRefresh = { pulling = true; tc.fetchTasks(); viewModel.dayController.refreshIfStale() }, state = pull,
+        modifier = Modifier.fillMaxSize(),
+        indicator = {
+            PullToRefreshDefaults.Indicator(
+                state = pull, isRefreshing = pulling, modifier = Modifier.align(Alignment.TopCenter),
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, color = MaterialTheme.colorScheme.primary
+            )
+        }
+    ) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
         item(key = "head") {
             val add: @Composable () -> Unit = {
-                IconButton(onClick = { adding = !adding }) { Icon(Icons.Outlined.Add, contentDescription = "Add a reminder", tint = circuitColors.ink) }
+                IconButton(onClick = { runCatching { addFocus.requestFocus() } }, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Outlined.Add, contentDescription = "Add a reminder", tint = circuitColors.ink)
+                }
             }
             val summary = if (loading && tasks.isEmpty()) null else listSummary(sections)
             // A narrow pane (unfolded, beside the editor) puts its buttons on a row of their own.
@@ -115,17 +141,30 @@ fun ReminderListPane(
                 onSelect = { tc.setGroupFilter(it) }
             )
         }
-        if (adding) item(key = "add") {
-            ReminderQuickAdd(onAdd = { title ->
-                tc.quickAdd(title, filter) { id -> onMoments(id) }
-                adding = false
-            }, onCancel = { adding = false }, modifier = Modifier.padding(horizontal = GUTTER).padding(top = 12.dp))
+        // Add by hand: type, Enter, it's added with no moment; then one tap sets a moment (or More… opens the sheet).
+        item(key = "add") {
+            Column(Modifier.padding(horizontal = GUTTER).padding(top = 12.dp)) {
+                ReminderQuickAdd(
+                    onAdd = { title -> tc.quickAdd(title, filter) { id -> justAdded = id } },
+                    onCancel = {},
+                    focusRequester = addFocus,
+                    autoFocus = false
+                )
+                val added = justAdded?.let { id -> tasks.firstOrNull { it.id == id } }
+                if (added != null) QuickMoments(
+                    added, now, zones,
+                    onPick = { w -> tc.setTriggers(added.id, added.triggers.with(w), undoLabel = dropPhrase(w, now)); justAdded = null },
+                    onMore = { justAdded = null; onMoments(added.id) },
+                    onClose = { justAdded = null }
+                )
+            }
         }
         if (shown.isEmpty() && !loading) item(key = "empty") {
-            Column(Modifier.padding(horizontal = GUTTER, vertical = 28.dp).arrive("reminders-empty", 0)) {
-                Text("Nothing to remember.", style = MaterialTheme.typography.titleLarge, color = circuitColors.ink)
-                Text("Add one with +, or tell Dana.", style = MaterialTheme.typography.bodyMedium, color = circuitColors.inkSoft)
-            }
+            Text(
+                "Nothing to remember. Add one above, or tell Dana.",
+                style = MaterialTheme.typography.bodyLarge, color = circuitColors.inkSoft,
+                modifier = Modifier.padding(horizontal = GUTTER, vertical = 24.dp).arrive("reminders-empty", 0)
+            )
         }
         sections.forEach { section ->
             item(key = "s_${section.group}") {
@@ -176,6 +215,39 @@ fun ReminderListPane(
             }
         }
     }
+    }
+}
+
+/**
+ * Under the field after adding: "Added ‘title’ · when should it reach you?"
+ * and one tap per moment ([quickMoments]), More… for the rest; × leaves it
+ * with no moment.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun QuickMoments(task: Task, now: java.time.LocalDateTime, zones: List<String>, onPick: (RemindWhen) -> Unit, onMore: () -> Unit, onClose: () -> Unit) {
+    val c = circuitColors
+    val choices = remember(now.toLocalDate(), now.hour, zones) { quickMoments(now, zones) }
+    Column(
+        Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Added ${io.github.ronganam.dana.ui.components.quoted(task.title)}. When should it reach you?",
+                style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = Modifier.weight(1f)
+            )
+            IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Outlined.Close, contentDescription = "Leave it without a moment", tint = c.inkSoft)
+            }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(end = 12.dp)) {
+            choices.forEach { (label, w) ->
+                SuggestionChip(onClick = { onPick(w) }, label = { Text(label) }, icon = momentIcon(w)?.let { v -> { Icon(v, contentDescription = null, modifier = Modifier.size(18.dp)) } })
+            }
+            SuggestionChip(onClick = onMore, label = { Text("More…") })
+        }
+    }
 }
 
 /** "All 14 · Personal 6 · Work 5": one pill per list with open reminders. */
@@ -191,38 +263,44 @@ private fun ListFilters(all: Int, groups: List<Triple<String, String, Int>>, sel
     }
 }
 
+/** A list filter: an M3 filter chip, its count in words for TalkBack. */
 @Composable
 private fun FilterPill(label: String, count: Int, on: Boolean, onClick: () -> Unit) {
     val c = circuitColors
-    Row(
-        Modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(if (on) c.indicator else MaterialTheme.colorScheme.surfaceContainerLow)
-            .clickable(role = Role.Tab, onClick = onClick)
-            .heightIn(min = 36.dp)
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = if (on) c.onIndicator else c.ink, maxLines = 1)
-        Text(
-            " $count",
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Normal).tabular(),
-            color = if (on) c.onIndicator.copy(alpha = 0.75f) else c.inkSoft
-        )
-    }
+    FilterChip(
+        selected = on,
+        onClick = onClick,
+        label = {
+            Text(label, maxLines = 1)
+            Text(" $count", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Normal).tabular(), color = if (on) c.onIndicator.copy(alpha = 0.75f) else c.inkSoft)
+        },
+        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = c.indicator, selectedLabelColor = c.onIndicator, labelColor = c.ink),
+        border = null,
+        modifier = Modifier.semantics { contentDescription = "$label, $count open" }
+    )
 }
 
-/** The field a new reminder is typed in (List and Board): Done adds it and opens its moment sheet. */
+/**
+ * The field a new reminder is typed in (List and Board): Enter adds it (with
+ * no moment) and keeps the field for the next one. [autoFocus] opens the
+ * keyboard as it appears (the Board's +).
+ */
 @Composable
-fun ReminderQuickAdd(onAdd: (String) -> Unit, onCancel: () -> Unit, modifier: Modifier = Modifier) {
+fun ReminderQuickAdd(
+    onAdd: (String) -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+    focusRequester: FocusRequester = remember { FocusRequester() },
+    autoFocus: Boolean = true
+) {
     var text by rememberSaveable { mutableStateOf("") }
     val focus = LocalFocusManager.current
-    val requester = remember { FocusRequester() }
+    val requester = focusRequester
     val c = circuitColors
-    LaunchedEffect(Unit) { requester.requestFocus() }
+    LaunchedEffect(Unit) { if (autoFocus) requester.requestFocus() }
     fun submit() {
         val t = text.trim()
-        if (t.isEmpty()) { onCancel(); return }
+        if (t.isEmpty()) { onCancel(); focus.clearFocus(); return }
         onAdd(t)
         text = ""
         focus.clearFocus()
@@ -235,16 +313,20 @@ fun ReminderQuickAdd(onAdd: (String) -> Unit, onCancel: () -> Unit, modifier: Mo
         cursorBrush = SolidColor(c.accent),
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { submit() }),
-        modifier = modifier.fillMaxWidth().focusRequester(requester).semantics { contentDescription = "New reminder" },
+        modifier = modifier.fillMaxWidth().focusRequester(requester).semantics { contentDescription = "Add a reminder" },
         decorationBox = { inner ->
-            Box(
-                Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow).padding(horizontal = 16.dp, vertical = 14.dp),
-                contentAlignment = Alignment.CenterStart
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(28.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(start = 16.dp, end = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                if (text.isEmpty()) Text("New reminder, then pick its moment", style = MaterialTheme.typography.bodyLarge, color = c.inkSoft)
-                // The field fills its box, so typed Hebrew starts at the right.
-                androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { inner() }
+                Icon(Icons.Outlined.Add, contentDescription = null, tint = c.accent, modifier = Modifier.size(24.dp))
+                Spacer(Modifier.width(12.dp))
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (text.isEmpty()) Text("Add a reminder", style = MaterialTheme.typography.bodyLarge, color = c.mute)
+                    // The field fills its box, so typed Hebrew starts at the right.
+                    Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { inner() }
+                }
             }
         }
     )
