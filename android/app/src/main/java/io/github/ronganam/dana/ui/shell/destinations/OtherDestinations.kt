@@ -174,7 +174,8 @@ private fun MoreList(viewModel: MainViewModel, selected: MoreItem?) {
                     onAsk = {
                         shell.openThread()
                         if (viewModel.chatController.sendChatMessage(query.trim())) shell.searchDraft = TextFieldValue("")
-                    }
+                    },
+                    onRetry = { viewModel.searchController.retry() }
                 )
             }
         } else MoreRows(rows, selected, wide, accent, canvas) { shell.selectMore(it) }

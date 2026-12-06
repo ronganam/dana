@@ -24,6 +24,13 @@ class SearchController(private val ctx: ControllerContext) {
 
     private var job: Job? = null
 
+    /** Search the current words again (after a failure). */
+    fun retry() {
+        val q = _state.value.query
+        _state.value = State()
+        setQuery(q)
+    }
+
     fun setQuery(text: String) {
         val q = text.trim()
         if (q == _state.value.query) return
