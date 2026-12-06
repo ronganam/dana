@@ -1,5 +1,10 @@
 package io.github.ronganam.dana.ui.screens.people
 
+import io.github.ronganam.dana.ui.components.ContentTitle
+import io.github.ronganam.dana.ui.theme.circuitColors
+import io.github.ronganam.dana.ui.theme.tabular
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.lazy.itemsIndexed
 import io.github.ronganam.dana.ui.components.arrive
 import io.github.ronganam.dana.ui.theme.hues
@@ -48,7 +53,6 @@ import io.github.ronganam.dana.ui.adaptive.PaneRow
 import io.github.ronganam.dana.ui.adaptive.WindowTier
 import io.github.ronganam.dana.ui.adaptive.sidePaneWidth
 import io.github.ronganam.dana.ui.adaptive.windowTier
-import io.github.ronganam.dana.ui.components.MetaLabel
 import io.github.ronganam.dana.ui.components.circuit.PageHeader
 import io.github.ronganam.dana.ui.screens.common.QuietEmptyState
 import io.github.ronganam.dana.ui.theme.Space
@@ -161,7 +165,14 @@ private fun PeopleList(
     Column(Modifier.fillMaxSize()) {
         SearchField(query, onQuery, placeholder = if (people.isNotEmpty() && !searching) "Search ${people.size} people" else "Search people",
             modifier = Modifier.padding(horizontal = Space.screen).padding(top = Space.xs))
-        TextTabs(SORTS, sort, onSort, Modifier.padding(horizontal = Space.sm, vertical = Space.xs))
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = Space.screen, vertical = Space.sm)) {
+            SORTS.forEachIndexed { i, (id, label) ->
+                SegmentedButton(
+                    selected = sort == id, onClick = { onSort(id) },
+                    shape = SegmentedButtonDefaults.itemShape(i, SORTS.size)
+                ) { Text(label, maxLines = 1) }
+            }
+        }
 
         PullToRefreshBox(
         isRefreshing = pullRefreshing, onRefresh = { pullRefreshing = true; onRefresh() }, state = pull, modifier = Modifier.fillMaxSize(),
@@ -187,10 +198,18 @@ private fun PeopleList(
                 sections.forEach { s ->
                     item(key = "h-" + s.key) { SectionHeader(s.title, s.people.size, s.accent) }
                     itemsIndexed(s.people, key = { _, it -> s.key + it.id }) { i, p ->
-                        PersonRow(
-                            p, modifier = Modifier.arrive("people", i), selected = p.id == selectedId, showTags = s.accent || sort == "drifting",
-                            onClick = { onOpen(p) }, onPin = { onPin(p) }, onCall = onCall, onHide = { onHide(p) },
-                        )
+                        val picked = p.id == selectedId
+                        Box(
+                            Modifier.arrive("people", i).padding(horizontal = Space.screen)
+                                .padding(top = if (i == 0) 0.dp else io.github.ronganam.dana.ui.theme.Group.gap)
+                                .clip(io.github.ronganam.dana.ui.components.circuit.groupItemShape(i, s.people.size))
+                                .background(if (picked) hues.tint(MaterialTheme.colorScheme.primary) else MaterialTheme.colorScheme.surfaceContainerLow)
+                        ) {
+                            PersonRow(
+                                p, selected = picked, showTags = s.accent || sort == "drifting",
+                                onClick = { onOpen(p) }, onPin = { onPin(p) }, onCall = onCall, onHide = { onHide(p) },
+                            )
+                        }
                     }
                 }
                 if (people.isEmpty() && !loading) item {
@@ -211,56 +230,38 @@ private fun PeopleList(
 private fun SearchField(query: String, onQuery: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier) {
     val focus = LocalFocusManager.current
     Row(
-        modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(12.dp))
+        modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(24.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(start = 12.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(Icons.Filled.Search, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(10.dp))
         Box(Modifier.weight(1f)) {
-            if (query.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            if (query.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             BasicTextField(
                 value = query, onValueChange = onQuery, singleLine = true,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface, textDirection = androidx.compose.ui.text.style.TextDirection.Content),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
                 modifier = Modifier.fillMaxWidth()
             )
         }
-        if (query.isNotEmpty()) IconButton(onClick = { onQuery("") }, modifier = Modifier.size(36.dp)) {
+        if (query.isNotEmpty()) IconButton(onClick = { onQuery("") }) {
             Icon(Icons.Filled.Close, "Clear search", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
-/** Text tabs with an accent underline, like Reminders' Due · Priority · Group. */
+/** A section heading; "Needs you" ([warm]) is the only warm one. */
 @Composable
-fun TextTabs(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier) {
-        options.forEach { (id, label) ->
-            val on = id == selected
-            Column(
-                Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(8.dp)).clickable { onSelect(id) }.padding(horizontal = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
-            ) {
-                Text(label, style = MaterialTheme.typography.titleSmall, maxLines = 1,
-                    color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-                Box(Modifier.padding(top = 4.dp).height(2.dp).width(18.dp).background(if (on) MaterialTheme.colorScheme.primary else Color.Transparent))
-            }
-        }
-    }
-}
-
-@Composable
-private fun SectionHeader(title: String, count: Int, accent: Boolean) {
-    Row(
-        Modifier.fillMaxWidth().padding(start = Space.screen, end = Space.screen, top = Space.lg, bottom = Space.xs),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        MetaLabel(title, Modifier.weight(1f), color = if (accent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-        MetaLabel(count.toString())
-    }
+private fun SectionHeader(title: String, count: Int, warm: Boolean) {
+    io.github.ronganam.dana.ui.components.circuit.SectionHeader(
+        title, Modifier.padding(start = Space.screen, end = Space.screen, top = Space.lg),
+        meta = count.toString(),
+        titleColor = if (warm) circuitColors.warm else Color.Unspecified,
+        metaColor = if (warm) circuitColors.warm else Color.Unspecified
+    )
 }
 
 @Composable
@@ -276,6 +277,7 @@ private fun PinnedFace(p: Person, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
+/** One person on their section's tonal group: initials on the name's hue, the name, one supporting line, when you were last in touch. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PersonRow(
@@ -284,49 +286,27 @@ private fun PersonRow(
     modifier: Modifier = Modifier,
 ) {
     var menu by remember { mutableStateOf(false) }
-    val selBg = MaterialTheme.colorScheme.surfaceContainerHighest
+    val attention = showTags && p.attentionTags().isNotEmpty()
     Box(modifier) {
         Row(
             Modifier.fillMaxWidth()
-                .padding(horizontal = Space.sm)
-                .clip(RoundedCornerShape(12.dp))
-                .background(if (selected) selBg else Color.Transparent)
-                .combinedClickable(onClick = onClick, onLongClick = { menu = true })
-                .padding(horizontal = Space.sm, vertical = 10.dp),
+                .heightIn(min = 64.dp)
+                .combinedClickable(onClick = onClick, onLongClick = { menu = true }, onLongClickLabel = "More for ${p.name}")
+                .semantics { this.selected = selected }
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            PersonAvatar(p, size = 44.dp)
-            Spacer(Modifier.width(Space.md))
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                        Text(p.name, style = MaterialTheme.typography.titleMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content), color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                        if (p.pinned) {
-                            Spacer(Modifier.width(5.dp))
-                            Icon(Icons.Filled.PushPin, "Pinned", Modifier.size(12.dp), tint = MaterialTheme.colorScheme.primary)
-                        }
-                        if (p.relation.isNotBlank()) {
-                            Spacer(Modifier.width(6.dp))
-                            Text(p.relation, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                        }
-                    }
-                    Spacer(Modifier.width(Space.sm))
-                    Text(shortWhen(p.stats.lastContactAt), style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                }
-                val line = p.brief?.points?.firstOrNull()
-                if (!line.isNullOrBlank()) {
-                    Text(line, style = MaterialTheme.typography.bodyMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content), color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().padding(top = 2.dp))
-                }
-                val tags = if (showTags) p.attentionTags() else emptyList()
-                if (tags.isNotEmpty()) {
-                    Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        tags.forEach { t -> Tag(t, if (t.startsWith("Quiet") || t == "Been a while") Warning else MaterialTheme.colorScheme.primary) }
-                    }
-                }
-            }
+            PersonAvatar(p, size = 40.dp)
+            Spacer(Modifier.width(12.dp))
+            ContentTitle(
+                p.name, Modifier.weight(1f),
+                supporting = p.rowLine(attention).ifBlank { null },
+                // Warm only for why they need you.
+                supportingColor = if (attention) circuitColors.warm else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (p.pinned) Icon(Icons.Filled.PushPin, "Pinned", Modifier.padding(start = 8.dp).size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(shortWhen(p.stats.lastContactAt), style = MaterialTheme.typography.bodyMedium.tabular(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.padding(start = 8.dp))
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(

@@ -280,6 +280,24 @@ class MoneyLedgerState(val money: MoneyController) {
 
     // ---------- Accounts ----------
 
+    private val _seen = MutableStateFlow<List<io.github.ronganam.dana.data.money.SeenAccount>?>(null)
+    /** Accounts the transactions name without a login (Accounts lists them; null until read). */
+    val seen: StateFlow<List<io.github.ronganam.dana.data.money.SeenAccount>?> = _seen.asStateFlow()
+
+    /** Read the latest transactions (all time, up to 200) for the accounts no login covers. */
+    fun loadSeen() {
+        scope.launch {
+            try {
+                val o = api.get("/transactions", MoneyLedger.query("", null, null, "", "", true, "", 200))
+                val logins = money.sources.value.orEmpty().flatMap { s -> s.accounts.map { it.id } }.toSet()
+                _seen.value = MoneyLedger.seenAccounts(Txn.parseList(o), logins)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                _seen.value = _seen.value ?: emptyList()
+            }
+        }
+    }
+
     private val _companies = MutableStateFlow<List<MoneyCompany>?>(null)
     val companies: StateFlow<List<MoneyCompany>?> = _companies.asStateFlow()
 

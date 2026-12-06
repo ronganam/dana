@@ -72,6 +72,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         forget = { DevicePairing.unpair(appContext, pairingClient) },
         reload = { useServerConfig(ServerConfig.load(appContext)) },
         notify = { userMessages.post(it) },
+        // The widgets drop what they showed for the old pairing and read the new one.
+        changed = { io.github.ronganam.dana.DanaWidgets.pairingChanged(appContext) },
     )
 
     /** One-shot error/info messages for a Snackbar. */

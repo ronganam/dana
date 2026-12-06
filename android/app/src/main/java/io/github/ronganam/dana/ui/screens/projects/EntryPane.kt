@@ -1,5 +1,7 @@
 package io.github.ronganam.dana.ui.screens.projects
 
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.ExperimentalMaterial3Api
 import android.app.DatePickerDialog
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -33,16 +35,20 @@ import io.github.ronganam.dana.data.projects.ProjectItems
 import io.github.ronganam.dana.data.projects.ProjectsCore
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Audiotrack
+import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.Edit
 import io.github.ronganam.dana.ui.components.circuit.HeaderAction
 import io.github.ronganam.dana.ui.components.circuit.PageHeader
 import io.github.ronganam.dana.ui.components.isolate
 import io.github.ronganam.dana.ui.screens.common.isolatedParts
-import io.github.ronganam.dana.ui.components.InkButton
-import io.github.ronganam.dana.ui.components.InkChoice
-import io.github.ronganam.dana.ui.components.InkEmphasis
-import io.github.ronganam.dana.ui.components.MetaLabel
-import io.github.ronganam.dana.ui.components.Rule
 import io.github.ronganam.dana.ui.components.serverImageRequest
 import io.github.ronganam.dana.ui.viewmodels.ProjectsController
 import coil.compose.AsyncImage
@@ -79,21 +85,22 @@ internal fun EntryPane(c: ProjectsController, items: ProjectItems, e: Entry, ser
             var draft by rememberSaveable(e.id) { mutableStateOf(e.title) }
             InkField(draft, { draft = it.take(120) }, Modifier.fillMaxWidth().padding(top = 6.dp), onDone = { c.rename(e, draft) })
             Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                InkButton("Cancel", emphasis = InkEmphasis.BARE) { c.edit(null) }
-                InkButton("Save", emphasis = InkEmphasis.SOLID) { c.rename(e, draft) }
+                ActButton("Cancel", act = Act.TEXT) { c.edit(null) }
+                ActButton("Save", act = Act.FILLED) { c.rename(e, draft) }
             }
         }
         // Decision
         if (s?.isOptions == true) {
-            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-            FlowRow(Modifier.padding(top = 14.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                ProjectsCore.DECISIONS.forEach { d ->
-                    InkChoice(
-                        (if (d == "chosen") "✓ " else "") + ProjectsCore.decisionLabel(d, lang),
+            // The decision as one segmented control: every choice stays visible, the current one marked.
+            androidx.compose.material3.SingleChoiceSegmentedButtonRow(Modifier.padding(top = 12.dp).fillMaxWidth()) {
+                ProjectsCore.DECISIONS.forEachIndexed { i, d ->
+                    SegmentedButton(
                         selected = e.decision == d,
-                        solid = d == "chosen" && e.decision == "chosen"
-                    ) { if (edit) c.decide(e, d) }
+                        onClick = { if (edit) c.decide(e, d) },
+                        enabled = edit,
+                        shape = androidx.compose.material3.SegmentedButtonDefaults.itemShape(i, ProjectsCore.DECISIONS.size),
+                        icon = {}
+                    ) { Text(ProjectsCore.decisionLabel(d, lang), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge) }
                 }
             }
         }
@@ -103,22 +110,21 @@ internal fun EntryPane(c: ProjectsController, items: ProjectItems, e: Entry, ser
             FlowRow(Modifier.padding(top = 12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 phone?.let {
-                    InkButton(t("Call ", "חיוג ") + it.value, emphasis = InkEmphasis.PRIMARY) { c.openLink("tel:${it.tel}") }
-                    InkButton("WhatsApp") { c.openLink("https://wa.me/${it.wa}") }
+                    ActButton(t("Call ", "חיוג ") + it.value, act = Act.TONAL) { c.openLink("tel:${it.tel}") }
+                    ActButton("WhatsApp") { c.openLink("https://wa.me/${it.wa}") }
                 }
-                if (link.isNotEmpty()) InkButton("↗ " + ProjectsCore.host(link)) { c.openLink(link) }
+                if (link.isNotEmpty()) ActButton(t("Open ", "פתיחת ") + ProjectsCore.host(link), act = if (phone == null) Act.TONAL else Act.TEXT) { c.openLink(link) }
             }
         }
         // Values
         val cols = s?.columns.orEmpty()
         if (cols.isNotEmpty() || extras.isNotEmpty()) {
             Spacer(Modifier.height(16.dp))
-            Rule()
-            cols.forEach { col -> ValueRow(c, e, col, "col:${col.key}", editing, edit) }
-            extras.forEachIndexed { i, f -> ValueRow(c, e, Col(key = "", name = f.name, type = f.type), "extra:$i", editing, edit) }
+            val rows = cols.map { it to "col:${it.key}" } + extras.mapIndexed { i, f -> Col(key = "", name = f.name, type = f.type) to "extra:$i" }
+            Joined(rows) { (col, key) -> ValueRow(c, e, col, key, editing, edit) }
         }
         e.summary?.let {
-            Block(t("From the link", "מהקישור")) { Text(it, style = MaterialTheme.typography.bodyMedium.byContent()) }
+            Block(t("From the link", "מהקישור")) { Boxed(Modifier.fillMaxWidth()) { Text(it, style = MaterialTheme.typography.bodyMedium.byContent()) } }
         }
         // Details
         Block(t("Details", "פרטים"), action = if (edit && editing != "body" && e.body.isNotBlank()) ({ c.edit("body") }) else null) {
@@ -128,22 +134,20 @@ internal fun EntryPane(c: ProjectsController, items: ProjectItems, e: Entry, ser
                     InkField(draft, { draft = it }, Modifier.fillMaxWidth().heightIn(min = 160.dp),
                         placeholder = t("Details (Markdown)", "פרטים (Markdown)"), singleLine = false)
                     Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        InkButton(t("Cancel", "ביטול"), emphasis = InkEmphasis.BARE) { c.edit(null) }
-                        InkButton(t("Save", "שמירה"), emphasis = InkEmphasis.SOLID) { c.saveBody(e, draft) }
+                        ActButton(t("Cancel", "ביטול"), act = Act.TEXT) { c.edit(null) }
+                        ActButton(t("Save", "שמירה"), act = Act.FILLED) { c.saveBody(e, draft) }
                     }
                 }
-                e.body.isNotBlank() -> MarkdownBody(e.body, Modifier.fillMaxWidth())
-                edit -> InkButton(t("Add details", "הוספת פרטים"), emphasis = InkEmphasis.BARE) { c.edit("body") }
+                e.body.isNotBlank() -> Boxed(Modifier.fillMaxWidth()) { MarkdownBody(e.body, Modifier.fillMaxWidth()) }
+                edit -> ActButton(t("Add details", "הוספת פרטים"), act = Act.TEXT) { c.edit("body") }
                 else -> Text("—", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         Files(c, e, edit, serverUrl, apiToken)
         if (edit) {
-            Spacer(Modifier.height(20.dp))
-            Rule()
-            Row(Modifier.padding(top = 12.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(top = 20.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 MoveMenu(c, items, e, Modifier.weight(1f))
-                InkButton(t("Delete", "מחיקה")) { c.askDeleteEntry(e, lang) }
+                ActButton(t("Delete", "מחיקה")) { c.askDeleteEntry(e, lang) }
             }
         }
         }
@@ -153,9 +157,9 @@ internal fun EntryPane(c: ProjectsController, items: ProjectItems, e: Entry, ser
 @Composable
 private fun Block(title: String, action: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.padding(top = 20.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
-            MetaLabel(title, Modifier.weight(1f))
-            action?.let { InkButton(t("Edit", "עריכה"), emphasis = InkEmphasis.BARE, onClick = it) }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp).heightIn(min = 48.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), modifier = Modifier.weight(1f))
+            action?.let { ActButton(t("Edit", "עריכה"), act = Act.TEXT, onClick = it) }
         }
         content()
     }
@@ -182,7 +186,7 @@ private fun ValueRow(c: ProjectsController, e: Entry, col: Col, key: String, edi
                         else -> c.edit(key)
                     }
                 } else Modifier)
-                .padding(vertical = 10.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Kicker(col.name, Modifier.weight(0.4f).padding(end = 10.dp))
@@ -192,8 +196,7 @@ private fun ValueRow(c: ProjectsController, e: Entry, col: Col, key: String, edi
                     onLink = if (col.type == "url" || col.type == "phone") ({ l -> c.openLink(l) }) else null)
             }
         }
-        if (open) ValueEditor(c, e, col, v)
-        Rule()
+        if (open) Box(Modifier.padding(horizontal = 16.dp)) { ValueEditor(c, e, col, v) }
     }
 }
 
@@ -202,8 +205,12 @@ private fun Stars(v: Any?, onPick: (Int) -> Unit) {
     val n = ProjectsCore.asNumber(v)?.toInt() ?: 0
     Row {
         (1..5).forEach { i ->
-            Text("★", fontSize = 22.sp, color = if (i <= n) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                modifier = Modifier.clickable(role = Role.Button) { onPick(i) }.padding(horizontal = 3.dp))
+            Box(Modifier.size(40.dp).clickable(role = Role.Button) { onPick(i) }, contentAlignment = Alignment.Center) {
+                androidx.compose.material3.Icon(
+                    if (i <= n) Icons.Filled.Star else Icons.Outlined.StarOutline, contentDescription = "$i of 5",
+                    tint = if (i <= n) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, modifier = Modifier.size(24.dp)
+                )
+            }
         }
     }
 }
@@ -214,10 +221,10 @@ private fun ValueEditor(c: ProjectsController, e: Entry, col: Col, v: Any?) {
         if (col.type == "select" && col.options.isNotEmpty()) {
             @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                col.options.forEach { o -> InkChoice(o, selected = v?.toString() == o) { c.setValue(e, col, o) } }
-                InkChoice("—", selected = ProjectsCore.isEmpty(v)) { c.setValue(e, col, "") }
+                col.options.forEach { o -> Choice(o, selected = v?.toString() == o) { c.setValue(e, col, o) } }
+                Choice("—", selected = ProjectsCore.isEmpty(v)) { c.setValue(e, col, "") }
             }
-            InkButton(t("Cancel", "ביטול"), emphasis = InkEmphasis.BARE) { c.edit(null) }
+            ActButton(t("Cancel", "ביטול"), act = Act.TEXT) { c.edit(null) }
         } else {
             var draft by rememberSaveable(e.id, col.name) {
                 mutableStateOf(if (ProjectsCore.isEmpty(v)) "" else v.let { if (it is Number) ProjectsCore.number(it.toDouble()).replace(",", "") else it.toString() })
@@ -230,8 +237,8 @@ private fun ValueEditor(c: ProjectsController, e: Entry, col: Col, v: Any?) {
             }
             InkField(draft, { draft = it }, Modifier.fillMaxWidth(), keyboard = kb, onDone = { c.setValue(e, col, draft) })
             Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                InkButton(t("Cancel", "ביטול"), emphasis = InkEmphasis.BARE) { c.edit(null) }
-                InkButton(t("Save", "שמירה"), emphasis = InkEmphasis.SOLID) { c.setValue(e, col, draft) }
+                ActButton(t("Cancel", "ביטול"), act = Act.TEXT) { c.edit(null) }
+                ActButton(t("Save", "שמירה"), act = Act.FILLED) { c.setValue(e, col, draft) }
             }
         }
     }
@@ -249,11 +256,11 @@ private fun Files(c: ProjectsController, e: Entry, edit: Boolean, serverUrl: Str
     Block(t("Files", "קבצים") + if (e.files.isNotEmpty()) " · ${e.files.size}" else "") {
         if (e.files.isEmpty() && uploading == 0) Text(t("No files.", "אין קבצים."), style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-        e.files.forEach { f -> FileRow(c, f, edit, opening == f.id, lang, serverUrl, apiToken) }
-        if (uploading > 0) MetaLabel(t("Uploading…", "מעלה…"), Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.primary)
+        Joined(e.files) { f -> FileRow(c, f, edit, opening == f.id, lang, serverUrl, apiToken) }
+        if (uploading > 0) SubHead(t("Uploading…", "מעלה…"), Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.primary)
         if (edit) Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             InkField(note, { note = it.take(500) }, Modifier.weight(1f), placeholder = t("Note for the files (optional)", "הערה לקבצים (לא חובה)"))
-            InkButton(t("+ Add files", "+ הוספת קבצים"), emphasis = InkEmphasis.PRIMARY, modifier = Modifier.padding(start = 8.dp)) { picker.launch("*/*") }
+            ActButton(t("Add files", "הוספת קבצים"), act = Act.TONAL, modifier = Modifier.padding(start = 8.dp)) { picker.launch("*/*") }
         }
     }
 }
@@ -263,12 +270,18 @@ private fun FileRow(c: ProjectsController, f: EntryFile, edit: Boolean, opening:
     val kind = ProjectsCore.fileKind(f.mime)
     var transcriptOpen by rememberSaveable(f.id) { mutableStateOf(false) }
     val context = LocalContext.current
-    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { c.openFile(f) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                when (kind) { "image" -> "IMG"; "audio" -> "AUD"; "video" -> "VID"; "pdf" -> "PDF"; else -> "FILE" },
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.width(42.dp)
-            )
+    Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button) { c.openFile(f) }.padding(start = 16.dp, end = 4.dp, top = 6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(42.dp)) {
+                androidx.compose.material3.Icon(
+                    when (kind) {
+                        "image" -> Icons.Outlined.Image; "audio" -> Icons.Outlined.Audiotrack; "video" -> Icons.Outlined.Movie
+                        "pdf" -> Icons.Outlined.PictureAsPdf; else -> Icons.AutoMirrored.Outlined.InsertDriveFile
+                    },
+                    contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp)
+                )
+            }
             Column(Modifier.weight(1f)) {
                 Text(f.name, style = MaterialTheme.typography.bodyMedium.byContent(), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Kicker(listOfNotNull(
@@ -277,25 +290,26 @@ private fun FileRow(c: ProjectsController, f: EntryFile, edit: Boolean, opening:
                     if (opening) lang.t("Opening…", "פותח…") else null
                 ).joinToString(" · "))
             }
-            if (edit) Text("×", fontSize = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.clickable(role = Role.Button) { c.askDeleteFile(f, lang) }.padding(horizontal = 10.dp))
+            if (edit) androidx.compose.material3.IconButton(onClick = { c.askDeleteFile(f, lang) }) {
+                androidx.compose.material3.Icon(Icons.Filled.Close, contentDescription = lang.t("Delete file", "מחיקת קובץ"),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+            }
         }
-        if (f.note.isNotBlank()) Text(f.note, style = MaterialTheme.typography.bodySmall.byContent(),
-            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 42.dp))
+        if (f.note.isNotBlank()) Text(f.note, style = MaterialTheme.typography.bodyMedium.byContent(),
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 58.dp, end = 16.dp))
         if (kind == "image") AsyncImage(
             model = serverImageRequest(context, f.url, serverUrl, apiToken),
             contentDescription = f.name,
             contentScale = ContentScale.FillWidth,
-            modifier = Modifier.padding(top = 6.dp).fillMaxWidth().heightIn(max = 320.dp).clip(RoundedCornerShape(8.dp))
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp).fillMaxWidth().heightIn(max = 320.dp).clip(RoundedCornerShape(12.dp))
                 .clickable { c.openFile(f) }
         )
         f.transcript?.takeIf { it.isNotBlank() }?.let { tr ->
-            InkButton((if (transcriptOpen) "▾ " else "▸ ") + lang.t("Transcript", "תמלול"), emphasis = InkEmphasis.BARE,
-                modifier = Modifier.padding(start = 38.dp)) { transcriptOpen = !transcriptOpen }
-            if (transcriptOpen) Text(tr, style = MaterialTheme.typography.bodySmall.byContent(), modifier = Modifier.padding(start = 42.dp, top = 2.dp))
+            ActButton(if (transcriptOpen) lang.t("Hide the transcript", "הסתרת התמלול") else lang.t("Show the transcript", "הצגת התמלול"), act = Act.TEXT,
+                modifier = Modifier.padding(start = 46.dp)) { transcriptOpen = !transcriptOpen }
+            if (transcriptOpen) Text(tr, style = MaterialTheme.typography.bodyMedium.byContent(), modifier = Modifier.padding(start = 58.dp, end = 16.dp, top = 2.dp))
         }
     }
-    Rule()
 }
 
 @Composable
@@ -304,12 +318,16 @@ private fun MoveMenu(c: ProjectsController, items: ProjectItems, e: Entry, modif
     val lang = LocalProjectLang.current
     val current = items.sections.firstOrNull { it.id == e.sectionId }?.title ?: lang.t("No section", "ללא חלק")
     Box(modifier) {
-        InkButton(lang.t("Section: ", "חלק: ") + current + " ▾") { open = true }
+        androidx.compose.material3.TextButton(onClick = { open = true }) {
+            Text(lang.t("Section: ", "חלק: ") + current, style = MaterialTheme.typography.labelLarge.byContent(), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false))
+            androidx.compose.material3.Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+        }
         DropdownMenu(open, onDismissRequest = { open = false }) {
             (listOf(null) + items.sections).forEach { s ->
                 DropdownMenuItem(
-                    text = { Text((if (s?.id == e.sectionId) "✓ " else "") + (s?.title ?: lang.t("No section", "ללא חלק")),
-                        style = MaterialTheme.typography.bodyMedium.byContent()) },
+                    text = { Text(s?.title ?: lang.t("No section", "ללא חלק"), style = MaterialTheme.typography.bodyLarge.byContent()) },
+                    trailingIcon = if (s?.id == e.sectionId) ({ androidx.compose.material3.Icon(Icons.Filled.Check, contentDescription = "Current") }) else null,
                     onClick = { open = false; c.move(e, s?.id) }
                 )
             }

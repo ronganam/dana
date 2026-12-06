@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Balance
 import androidx.compose.material.icons.automirrored.outlined.Notes
 import androidx.compose.material3.MaterialTheme
@@ -39,8 +40,6 @@ import androidx.compose.ui.unit.sp
 import io.github.ronganam.dana.data.projects.Lang
 import io.github.ronganam.dana.data.projects.ProjectsCore
 import io.github.ronganam.dana.data.projects.ValueShown
-import io.github.ronganam.dana.ui.components.InkButton
-import io.github.ronganam.dana.ui.components.InkEmphasis
 import io.github.ronganam.dana.ui.screens.common.isolatedParts
 import io.github.ronganam.dana.ui.theme.Success
 import io.github.ronganam.dana.ui.viewmodels.ProjectsController
@@ -150,19 +149,16 @@ internal fun decisionColor(d: String): Color = when (d) {
     else -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
-/** "✓ Chosen" / "Shortlist" / "Rejected" / "Option": a quiet tinted pill in sentence case. */
+/** "Chosen" / "Shortlist" / "Rejected" in words and colour (no pill); an undecided option says nothing. */
 @Composable
 internal fun DecisionPill(decision: String, modifier: Modifier = Modifier) {
     val lang = LocalProjectLang.current
-    val c = decisionColor(decision)
-    Text(
-        (if (decision == "chosen") "✓ " else "") + ProjectsCore.decisionLabel(decision, lang),
-        style = MaterialTheme.typography.labelMedium,
-        color = c,
+    if (decision.isNotEmpty()) Text(
+        ProjectsCore.decisionLabel(decision, lang),
+        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+        color = decisionColor(decision),
         maxLines = 1,
-        modifier = modifier.clip(RoundedCornerShape(8.dp))
-            .background(c.copy(alpha = if (decision.isEmpty() || decision == "rejected") 0.08f else 0.14f))
-            .padding(horizontal = 8.dp, vertical = 3.dp)
+        modifier = modifier
     )
 }
 
@@ -224,6 +220,74 @@ internal fun Boxed(modifier: Modifier = Modifier, accent: Boolean = false, onCli
     )
 }
 
+/**
+ * Joined rows of a tonal group (docs/design.md: sections + tonal groups): each
+ * of [list] on the group surface, 24dp outside corners, 8dp where rows meet,
+ * 2dp apart. [tint] gives one row its own surface (the decided option).
+ */
+@Composable
+internal fun <T> Joined(
+    list: List<T>,
+    modifier: Modifier = Modifier,
+    tint: (T) -> Color? = { null },
+    row: @Composable (T) -> Unit
+) {
+    val base = MaterialTheme.colorScheme.surfaceContainerLow
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(io.github.ronganam.dana.ui.theme.Group.gap)) {
+        list.forEachIndexed { i, item ->
+            Box(
+                Modifier.fillMaxWidth()
+                    .clip(io.github.ronganam.dana.ui.components.circuit.groupItemShape(i, list.size))
+                    .background(tint(item) ?: base)
+            ) { row(item) }
+        }
+    }
+}
+
+/** A section heading of a project page: [SectionHeader] with room above it. */
+@Composable
+internal fun PageSection(title: String, meta: String? = null, modifier: Modifier = Modifier) {
+    io.github.ronganam.dana.ui.components.circuit.SectionHeader(title, modifier.padding(top = 20.dp), meta = meta)
+}
+
+/** How loud an [ActButton] is: one FILLED action per region, TONAL for a row's main action, TEXT for the rest. */
+internal enum class Act { FILLED, TONAL, TEXT }
+
+/** An M3 button (48dp target); its label takes its own direction (a Hebrew label). */
+@Composable
+internal fun ActButton(text: String, modifier: Modifier = Modifier, act: Act = Act.TEXT, enabled: Boolean = true, onClick: () -> Unit) {
+    val label: @Composable RowScope.() -> Unit = {
+        Text(text, style = MaterialTheme.typography.labelLarge.byContent(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    when (act) {
+        Act.FILLED -> androidx.compose.material3.Button(onClick, modifier, enabled = enabled, content = label)
+        Act.TONAL -> androidx.compose.material3.FilledTonalButton(onClick, modifier, enabled = enabled, content = label)
+        Act.TEXT -> androidx.compose.material3.TextButton(onClick, modifier, enabled = enabled, content = label)
+    }
+}
+
+/** One choice of a set (a decision, a column's option, a setting): an M3 filter chip; the picked one shows a check. */
+@Composable
+internal fun Choice(text: String, selected: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    androidx.compose.material3.FilterChip(
+        selected = selected, onClick = onClick, modifier = modifier,
+        label = { Text(text, style = MaterialTheme.typography.labelLarge.byContent(), maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        leadingIcon = if (selected) ({
+            androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Check, contentDescription = null,
+                modifier = Modifier.size(18.dp))
+        }) else null
+    )
+}
+
+/** A small heading inside a group or a pane (sentence case, titleSmall): what MetaLabel was, without the label look. */
+@Composable
+internal fun SubHead(text: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
+    Text(
+        text.replaceFirstChar { it.uppercaseChar() }, style = MaterialTheme.typography.titleSmall.byContent(),
+        color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier
+    )
+}
+
 /** The editors and the "Delete …?" question; composed once wherever the place shows. */
 @Composable
 internal fun ProjectsOverlays(c: ProjectsController) {
@@ -236,9 +300,9 @@ internal fun ProjectsOverlays(c: ProjectsController) {
             title = { Text(q.title, style = MaterialTheme.typography.headlineSmall.byContent()) },
             text = if (q.message.isNotEmpty()) ({ Text(q.message, style = MaterialTheme.typography.bodyMedium.byContent()) }) else null,
             confirmButton = {
-                InkButton(q.action, emphasis = InkEmphasis.SOLID) { c.dismissConfirm(); q.onYes() }
+                ActButton(q.action, act = Act.FILLED) { c.dismissConfirm(); q.onYes() }
             },
-            dismissButton = { InkButton(q.cancel, emphasis = InkEmphasis.BARE) { c.dismissConfirm() } },
+            dismissButton = { ActButton(q.cancel, act = Act.TEXT) { c.dismissConfirm() } },
             containerColor = MaterialTheme.colorScheme.surface
         )
     }

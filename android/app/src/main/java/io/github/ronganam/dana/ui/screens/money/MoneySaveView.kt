@@ -35,11 +35,12 @@ import io.github.ronganam.dana.data.money.MoneySave
 import io.github.ronganam.dana.data.money.OfferTable
 import io.github.ronganam.dana.data.money.SavePart
 import io.github.ronganam.dana.data.money.SavingItem
-import io.github.ronganam.dana.ui.components.InkButton
-import io.github.ronganam.dana.ui.components.InkChoice
-import io.github.ronganam.dana.ui.components.InkEmphasis
-import io.github.ronganam.dana.ui.components.MetaLabel
-import io.github.ronganam.dana.ui.components.Rule
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.TextButton
 import io.github.ronganam.dana.ui.theme.Danger
 import io.github.ronganam.dana.ui.theme.Info
 import io.github.ronganam.dana.ui.theme.Success
@@ -73,32 +74,24 @@ internal fun SaveView(money: MoneyController, modifier: Modifier = Modifier) {
     LaunchedEffect(revision) { ledger.loadSavings() }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val wide = maxWidth >= 640.dp
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 14.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 12.dp, bottom = 40.dp)) {
             val s = sv
-            if (s == null) Muted(error ?: "Loading…")
+            if (s == null) Muted(error ?: "Loading…", Modifier.padding(4.dp))
             else {
                 val day = s.asOf
-                val t = MoneySave.tiles(s, today(day))
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                    Tile("Could save", t.could, t.couldSub, Success, Modifier.weight(1f).fillMaxHeight())
-                    Tile("Saved so far", MoneyFormat.whole(t.saved), t.savedSub, MaterialTheme.colorScheme.onSurface, Modifier.weight(1f).fillMaxHeight())
+                // One sentence and its line, never two tiles that both say nothing.
+                val h = MoneySave.headline(s, today(day))
+                Column(Modifier.padding(start = 4.dp, top = 4.dp, bottom = 8.dp)) {
+                    Text(MoneySave.isolateHebrew(h.title), style = MaterialTheme.typography.headlineSmall.merge(MoneyNumbers).copy(fontWeight = FontWeight.SemiBold, textDirection = TextDirection.Ltr))
+                    if (h.line.isNotEmpty()) Text(h.line, style = MaterialTheme.typography.bodyLarge.merge(MoneyNumbers), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
                 }
-                Muted(t.source, Modifier.padding(top = 8.dp))
                 val parts = remember(s) { MoneySave.parts(s.items, day) }
-                if (wide) Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                if (wide) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                     parts.forEach { p -> Column(Modifier.weight(1f)) { Part(money, p, day) } }
                 } else parts.forEach { p -> Part(money, p, day) }
+                Muted(MoneySave.tiles(s, today(day)).source, Modifier.padding(start = 4.dp, top = 20.dp))
             }
         }
-    }
-}
-
-@Composable
-private fun Tile(label: String, value: String, sub: String, color: Color, modifier: Modifier) {
-    Column(modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp)).padding(14.dp)) {
-        MetaLabel(label)
-        Text(value, style = MaterialTheme.typography.headlineMedium.merge(MoneyNumbers), color = color, modifier = Modifier.padding(top = 4.dp))
-        if (sub.isNotEmpty()) Muted(sub, Modifier.padding(top = 2.dp))
     }
 }
 
@@ -108,28 +101,26 @@ private fun Part(money: MoneyController, p: SavePart, day: String?) {
     val collapsed by ledger.collapsed.collectAsState()
     val detail by money.detail.collectAsState()
     val open = (detail as? MoneyDetail.Saving)?.key
-    Column(Modifier.fillMaxWidth().padding(top = 18.dp)) {
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(p.label, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-            if (p.count > 0) MetaLabel("${p.count}")
+    Column(Modifier.fillMaxWidth().padding(top = 20.dp)) {
+        SectionTitle(p.label, trailing = if (p.count > 0) ({ Hint("${p.count}") }) else null)
+        if (p.count == 0) DashGroup {
+            Empty((if (p.group == "watch") "Nothing in your spending stands out right now." else "No ways to save found right now.") + " Dana looks again after every sync.")
         }
-        Rule(Modifier.padding(top = 6.dp))
-        if (p.count == 0) Muted(
-            (if (p.group == "watch") "Nothing in your spending stands out right now." else "No ways to save found right now.") + " Dana looks again after every sync.",
-            Modifier.padding(vertical = 12.dp)
-        )
-        p.sections.forEach { s ->
-            val id = "${p.group}:${s.key}"
+        // Each status is its own group under a small heading that folds it; every item stays listed.
+        p.sections.forEach { sec ->
+            val id = "${p.group}:${sec.key}"
             val shut = id in collapsed
             Row(
-                Modifier.fillMaxWidth().clickable(role = Role.Button) { ledger.toggleSection(id) }.heightIn(min = 40.dp).padding(vertical = 8.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .clickable(role = Role.Button, onClickLabel = if (shut) "Show ${sec.label}" else "Fold ${sec.label}") { ledger.toggleSection(id) }
+                    .heightIn(min = 48.dp).padding(start = 4.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(if (shut) "›" else "⌄", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(18.dp))
-                MetaLabel(s.label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface)
-                MetaLabel("${s.items.size}")
+                Text(sec.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                Text("${sec.items.size}", style = MaterialTheme.typography.bodyMedium.merge(MoneyNumbers), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 8.dp))
+                Chevron(!shut)
             }
-            if (!shut) s.items.forEach { it2 -> SavingCard(money, it2, s.key, day, selected = it2.key == open) }
+            if (!shut) DashGroup { sec.items.forEach { it2 -> SavingCard(money, it2, sec.key, day, selected = it2.key == open) } }
         }
     }
 }
@@ -144,42 +135,44 @@ private fun SavingCard(money: MoneyController, it: SavingItem, section: String, 
     val tp = if (it.target != null) MoneySave.targetProgress(it.target) else null
     val oc = if (section == "done" || section == "doing") MoneySave.outcomeText(it.outcome) else null
     val accent = MaterialTheme.colorScheme.primary
+    val facts = MoneySave.factsLine(it)
     Column(
         Modifier.fillMaxWidth()
-            .pickedRow(selected, accent, MaterialTheme.colorScheme.surfaceContainerLow)
+            .pickedRow(selected, accent, accent.copy(alpha = 0.12f))
             .clickable(role = Role.Button) { money.openSaving(it.key, it.title) }
-            .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 12.dp)
+            .padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 12.dp)
     ) {
         Text(
             MoneySave.isolateHebrew(it.title),
-            style = MaterialTheme.typography.bodyLarge.merge(Sentence).copy(fontWeight = FontWeight.SemiBold),
+            style = MaterialTheme.typography.titleMedium.merge(Sentence),
             color = if (it.active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
         )
         if (it.summary.isNotEmpty()) Text(
-            MoneySave.isolateHebrew(it.summary), style = MaterialTheme.typography.bodySmall.merge(Sentence),
-            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp)
+            MoneySave.isolateHebrew(it.summary), style = MaterialTheme.typography.bodyMedium.merge(Sentence),
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp)
         )
-        Chips(it, Modifier.padding(top = 6.dp))
+        if (facts.isNotEmpty()) Text(
+            MoneySave.isolateHebrew(facts), style = MaterialTheme.typography.bodyMedium.merge(MoneyNumbers).copy(fontWeight = FontWeight.Medium),
+            color = if (MoneySave.savingChip(it)?.kind == "save") Success else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp)
+        )
         if (tp != null) Column(Modifier.padding(top = 8.dp)) {
             Bar(tp.bar, tp.over)
             Muted(listOf(tp.text, tp.track, tp.left).filter { s -> s.isNotEmpty() }.joinToString(" · "), Modifier.padding(top = 4.dp))
         } else if (oc != null) Text(
             oc.title + if (oc.sub.isNotEmpty()) " · ${oc.sub}" else "",
-            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
             color = outcomeColor(oc.tone), modifier = Modifier.padding(top = 6.dp)
         )
-        if (line.isNotEmpty() || !it.active) Row(Modifier.padding(top = 6.dp)) {
-            if (line.isNotEmpty()) MetaLabel(line, color = MaterialTheme.colorScheme.onSurface)
-            if (line.isNotEmpty() && !it.active) MetaLabel("  ·  ")
-            if (!it.active) MetaLabel("Dana no longer sees this")
-        }
-        if (section == "choices") FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val status = listOf(line, if (!it.active) "Dana no longer sees this" else "").filter { s -> s.isNotEmpty() }.joinToString(" · ")
+        if (status.isNotEmpty()) Muted(status, Modifier.padding(top = 4.dp))
+        if (section == "choices") FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             MoneySave.actions(it).filter { a -> !a.input && a.body != null }.forEach { a ->
-                InkButton(a.label, enabled = it.key !in busy) { ledger.patchSaving(it.key, a.body!!) }
+                TextButton(onClick = { ledger.patchSaving(it.key, a.body!!) }, enabled = it.key !in busy) { Text(a.label) }
             }
         }
     }
-    Rule(Modifier.padding(start = 12.dp))
+    Rule()
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -245,15 +238,16 @@ private fun SavingBody(money: MoneyController, it: SavingItem, day: String?) {
     val today = today(day)
     val uri = LocalUriHandler.current
     val copy = rememberCopyText()
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(bottom = 28.dp)) {
-        Text(MoneySave.isolateHebrew(it.title), style = MaterialTheme.typography.titleLarge.merge(Sentence).copy(fontWeight = FontWeight.SemiBold))
-        if (it.summary.isNotEmpty()) Text(MoneySave.isolateHebrew(it.summary), style = MaterialTheme.typography.bodyMedium.merge(Sentence), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
-        Chips(it, Modifier.padding(top = 8.dp))
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
+        Text(MoneySave.isolateHebrew(it.title), style = MaterialTheme.typography.titleLarge.merge(Sentence).copy(fontWeight = FontWeight.Medium), modifier = Modifier.padding(top = 4.dp))
+        if (it.summary.isNotEmpty()) Text(MoneySave.isolateHebrew(it.summary), style = MaterialTheme.typography.bodyLarge.merge(Sentence), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+        val facts = MoneySave.factsLine(it)
+        if (facts.isNotEmpty()) Text(MoneySave.isolateHebrew(facts), style = MaterialTheme.typography.bodyMedium.merge(MoneyNumbers).copy(fontWeight = FontWeight.Medium), modifier = Modifier.padding(top = 8.dp))
         val line = MoneySave.statusLine(it, today)
-        if (line.isNotEmpty() || !it.active) MetaLabel(listOf(line, if (!it.active) "Dana no longer sees this" else "").filter { s -> s.isNotEmpty() }.joinToString(" · "), Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurface)
+        if (line.isNotEmpty() || !it.active) Muted(listOf(line, if (!it.active) "Dana no longer sees this" else "").filter { s -> s.isNotEmpty() }.joinToString(" · "), Modifier.padding(top = 4.dp))
 
         MoneySave.outcomeText(it.outcome)?.let { oc ->
-            Column(Modifier.padding(top = 14.dp).fillMaxWidth().border(1.dp, outcomeColor(oc.tone).copy(alpha = 0.5f), RoundedCornerShape(10.dp)).padding(12.dp)) {
+            Column(Modifier.padding(top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow).padding(16.dp)) {
                 Text(oc.title + if (oc.sub.isNotEmpty()) " · ${oc.sub}" else "", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = outcomeColor(oc.tone))
                 if (oc.detail.isNotEmpty()) Muted(MoneySave.isolateHebrew(oc.detail), Modifier.padding(top = 2.dp))
             }
@@ -271,7 +265,7 @@ private fun SavingBody(money: MoneyController, it: SavingItem, day: String?) {
             Kicker("Why")
             spark?.let { sp ->
                 Sparkline(sp, Modifier.padding(bottom = 2.dp))
-                MetaLabel(sp.range, Modifier.padding(bottom = 6.dp))
+                Muted(sp.range, Modifier.padding(bottom = 6.dp))
             }
             ev.lines.forEach { l -> Bullet(l) }
             link?.let { l ->
@@ -324,26 +318,22 @@ private fun SavingBody(money: MoneyController, it: SavingItem, day: String?) {
         }
         it.script?.let { sc ->
             Kicker("What to say")
-            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(10.dp)).padding(12.dp)) {
-                Text(sc.text, style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Rtl), modifier = Modifier.fillMaxWidth())
-                InkButton("Copy", modifier = Modifier.padding(top = 8.dp)) {
-                    copy(sc.text)
-                    money.ctx.messages.post("Copied")
-                }
+            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(16.dp)).padding(16.dp)) {
+                Text(sc.text, style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Rtl), modifier = Modifier.fillMaxWidth())
+                TextButton(onClick = { copy(sc.text); money.ctx.messages.post("Copied") }, modifier = Modifier.padding(top = 4.dp)) { Text("Copy") }
             }
         }
-        Rule(Modifier.padding(top = 18.dp, bottom = 12.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Spacer(Modifier.height(24.dp))
+        // One filled outcome (the primary action), the rest as text buttons.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
             MoneySave.actions(it).forEach { a ->
+                val go = { if (a.input) ledger.openTarget(it) else a.body?.let { b -> ledger.patchSaving(it.key, b) } }
                 if (a.input && targetFor == it.key) Unit
-                else InkButton(a.label, emphasis = if (a.primary) InkEmphasis.SOLID else InkEmphasis.PLAIN, enabled = !busy) {
-                    if (a.input) ledger.openTarget(it) else a.body?.let { b -> ledger.patchSaving(it.key, b) }
-                }
+                else if (a.primary) Button(onClick = { go() }, enabled = !busy) { Text(a.label) }
+                else TextButton(onClick = { go() }, enabled = !busy) { Text(a.label) }
             }
         }
-        Row(Modifier.padding(top = 14.dp)) {
-            InkButton("Ask Dana about this →", emphasis = InkEmphasis.PRIMARY) { money.ask(ThreadContext("saving", it.key, it.title)) }
-        }
+        FilledTonalButton(onClick = { money.ask(ThreadContext("saving", it.key, it.title)) }, modifier = Modifier.padding(top = 16.dp)) { Text("Ask Dana about this") }
     }
 }
 
@@ -395,14 +385,14 @@ private fun TargetBlock(money: MoneyController, it: SavingItem, editing: Boolean
     MoneySave.targetProgress(it.target)?.let { tp ->
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(tp.text, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), modifier = Modifier.weight(1f))
-            if (tp.track.isNotEmpty()) Text(tp.track, style = MaterialTheme.typography.bodySmall, color = if (tp.tone == "bad") Danger else if (tp.tone == "good") Success else MaterialTheme.colorScheme.onSurfaceVariant)
+            if (tp.track.isNotEmpty()) Text(tp.track, style = MaterialTheme.typography.bodyMedium, color = if (tp.tone == "bad") Danger else if (tp.tone == "good") Success else MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Bar(tp.bar, tp.over)
         if (tp.left.isNotEmpty()) Muted(tp.left, Modifier.padding(top = 4.dp))
         if (tp.months.isNotEmpty()) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            tp.months.forEach { m -> Text("${if (m.under) "✓" else "×"} ${m.label} ${m.text}", style = MaterialTheme.typography.bodySmall, color = if (m.under) Success else Danger) }
+            tp.months.forEach { m -> Text("${if (m.under) "✓" else "×"} ${m.label} ${m.text}", style = MaterialTheme.typography.bodyMedium, color = if (m.under) Success else Danger) }
         }
-        if (tp.saved.isNotEmpty()) Text(tp.saved, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium), color = Success, modifier = Modifier.padding(top = 4.dp))
+        if (tp.saved.isNotEmpty()) Text(tp.saved, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = Success, modifier = Modifier.padding(top = 4.dp))
     }
     if (editing) Column(Modifier.padding(top = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -411,10 +401,10 @@ private fun TargetBlock(money: MoneyController, it: SavingItem, editing: Boolean
             Text("a month", style = MaterialTheme.typography.bodyMedium)
         }
         it.suggestedTarget?.let { s -> Muted("Halfway back to before is ${MoneyFormat.whole(s)}.", Modifier.padding(top = 6.dp)) }
-        error?.let { e -> Text(e, color = Danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp)) }
+        error?.let { e -> Text(e, color = Danger, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp)) }
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            InkButton(if (it.target != null) "Save target" else "Set target", emphasis = InkEmphasis.SOLID, enabled = !busy) { ledger.submitTarget(it.key) }
-            InkButton("Cancel") { ledger.closeTarget() }
+            Button(onClick = { ledger.submitTarget(it.key) }, enabled = !busy) { Text(if (it.target != null) "Save target" else "Set target") }
+            TextButton(onClick = { ledger.closeTarget() }) { Text("Cancel") }
         }
     }
 }
@@ -424,8 +414,19 @@ private fun TargetBlock(money: MoneyController, it: SavingItem, editing: Boolean
 private fun Questions(money: MoneyController, it: SavingItem, busy: Boolean) {
     it.questions.forEach { q ->
         Text(MoneySave.isolateHebrew(q.text), style = MaterialTheme.typography.bodyMedium.merge(Sentence), modifier = Modifier.padding(top = 4.dp, bottom = 6.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            q.options.forEach { o -> InkChoice(o.label, selected = q.isAnswer(o)) { if (!busy) money.ledger.answer(it, q.id, o.value) } }
+        // A question's answers as radio rows (each a 48dp target), the given one checked.
+        Column(Modifier.selectableGroup()) {
+            q.options.forEach { o ->
+                val on = q.isAnswer(o)
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .selectable(selected = on, enabled = !busy, role = Role.RadioButton) { money.ledger.answer(it, q.id, o.value) },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(selected = on, onClick = null, enabled = !busy)
+                    Text(MoneySave.isolateHebrew(o.label), style = MaterialTheme.typography.bodyLarge.merge(Sentence), modifier = Modifier.padding(start = 12.dp))
+                }
+            }
         }
     }
 }
@@ -451,14 +452,14 @@ private fun PricesBody(money: MoneyController, it: SavingItem, v: io.github.rong
     if (table != null) {
         Muted(v.checked + if (v.stale.isNotEmpty()) " · ${v.stale}" else "", Modifier.padding(top = 8.dp))
         if (table.sources.isNotEmpty()) {
-            MetaLabel("Sources", Modifier.padding(top = 6.dp))
+            Text("Sources", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 10.dp))
             table.sources.forEach { s -> TextLink("${s.title} ↗") { open(s.url) } }
         }
     }
     note?.takeIf { n -> n.text.isNotEmpty() }?.let { n ->
         Text(n.text, style = MaterialTheme.typography.bodyMedium, color = if (n.kind == "error") Danger else Warning, modifier = Modifier.padding(top = 6.dp))
     }
-    if (v.button != null && v.state != "checking") InkButton(if (busy) "…" else v.button, modifier = Modifier.padding(top = 10.dp), emphasis = InkEmphasis.PRIMARY, enabled = !busy) { ledger.startCheck(it.key) }
+    if (v.button != null && v.state != "checking") FilledTonalButton(onClick = { ledger.startCheck(it.key) }, modifier = Modifier.padding(top = 10.dp), enabled = !busy) { Text(if (busy) "Checking…" else v.button) }
 }
 
 /** The offers as stacked rows (the pane is narrow): name and plan, then each cell as "label: text", the source. */
@@ -469,14 +470,14 @@ private fun Offers(t: OfferTable, open: (String) -> Unit) {
             Rule()
             Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                 Text(r.name, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, textDirection = TextDirection.Content))
-                if (t.hasPlan && r.plan.isNotEmpty()) Text(r.plan, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (t.hasPlan && r.plan.isNotEmpty()) Text(r.plan, style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 r.cells.filter { c -> c.text.isNotEmpty() }.forEach { c ->
                     Row(Modifier.padding(top = 3.dp)) {
-                        Text(c.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(118.dp))
+                        Text(c.label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(118.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
                                 MoneySave.isolateHebrew(c.text),
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = if (c.strong) FontWeight.SemiBold else FontWeight.Normal, textDirection = TextDirection.Content),
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = if (c.strong) FontWeight.SemiBold else FontWeight.Normal, textDirection = TextDirection.Content),
                                 color = if (c.muted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
                             )
                             if (c.sub.isNotEmpty()) Muted(c.sub)

@@ -28,13 +28,19 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import io.github.ronganam.dana.data.models.CallLabel
 import io.github.ronganam.dana.data.models.PhoneCall
-import io.github.ronganam.dana.ui.components.InkChip
-import io.github.ronganam.dana.ui.components.MetaLabel
-import io.github.ronganam.dana.ui.components.Rule
+import io.github.ronganam.dana.ui.components.ContentTitle
+import io.github.ronganam.dana.ui.components.circuit.SectionHeader
+import io.github.ronganam.dana.ui.theme.circuitColors
+import io.github.ronganam.dana.ui.theme.hues
+import io.github.ronganam.dana.ui.theme.tabular
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 
 /**
- * The list pane: search, then calls grouped by day with sticky mono date headers
- * and hairline-ruled rows (no card-per-row).
+ * The list pane: search, the label filter, then day sections (sticky headings)
+ * of joined rows on tonal groups.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -60,23 +66,24 @@ internal fun CallListPane(
         CallSearchField(query, onQueryChange)
         if (labels.isNotEmpty() || hiddenQuick > 0 || showQuick) {
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                InkChip("All", selected = labelFilter == null, onClick = { onLabelFilter(null) })
+                FilterChip(selected = labelFilter == null, onClick = { onLabelFilter(null) }, label = { Text("All") })
                 labels.forEach { l ->
-                    InkChip("${l.emoji} ${l.name}", selected = labelFilter == l.id,
-                        onClick = { onLabelFilter(if (labelFilter == l.id) null else l.id) })
+                    FilterChip(selected = labelFilter == l.id, onClick = { onLabelFilter(if (labelFilter == l.id) null else l.id) },
+                        label = { Text("${l.emoji} ${l.name}") })
                 }
                 if (hiddenQuick > 0 || showQuick) {
-                    InkChip(if (showQuick) "Hide quick calls" else "+$hiddenQuick quick", selected = showQuick, onClick = onToggleQuick)
+                    FilterChip(selected = showQuick, onClick = onToggleQuick,
+                        label = { Text(if (showQuick) "Quick calls shown" else "$hiddenQuick quick ${if (hiddenQuick == 1) "call" else "calls"}") })
                 }
             }
         }
 
         when {
             isLoading && !hasAnyCalls -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                MetaLabel("Loading calls…")
+                Text("Loading calls…", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             days.isEmpty() -> CallsEmpty(searching = query.isNotBlank(), query = query, onUpload = onUpload)
             else -> LazyColumn(
@@ -85,25 +92,25 @@ internal fun CallListPane(
             ) {
                 days.forEach { day ->
                     stickyHeader(key = "day_${day.label}") {
-                        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 6.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                MetaLabel(day.label, color = MaterialTheme.colorScheme.onSurface)
-                                MetaLabel("${day.calls.size}")
-                            }
-                            Rule()
-                        }
-                    }
-                    items(day.calls, key = { it.id }) { call ->
-                        CallRow(
-                            call = call,
-                            selected = call.id == selectedId,
-                            playing = call.id == playingId,
-                            onClick = { onSelect(call) }
+                        SectionHeader(
+                            day.label,
+                            Modifier.background(MaterialTheme.colorScheme.background).padding(start = 16.dp, end = 16.dp, top = 16.dp),
+                            meta = "${day.calls.size}"
                         )
+                    }
+                    itemsIndexed(day.calls, key = { _, c -> c.id }) { i, call ->
+                        val picked = call.id == selectedId
+                        Box(
+                            Modifier.padding(horizontal = 16.dp)
+                                .joined(i, day.calls.size, if (picked) hues.tint(MaterialTheme.colorScheme.primary) else MaterialTheme.colorScheme.surfaceContainerLow)
+                        ) {
+                            CallRow(
+                                call = call,
+                                selected = picked,
+                                playing = call.id == playingId,
+                                onClick = { onSelect(call) }
+                            )
+                        }
                     }
                 }
             }
@@ -113,7 +120,7 @@ internal fun CallListPane(
 
 @Composable
 private fun CallSearchField(query: String, onQueryChange: (String) -> Unit) {
-    OutlinedTextField(
+    TextField(
         value = query,
         onValueChange = onQueryChange,
         singleLine = true,
@@ -126,89 +133,55 @@ private fun CallSearchField(query: String, onQueryChange: (String) -> Unit) {
                 }
             }
         },
-        shape = RoundedCornerShape(14.dp),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = MaterialTheme.colorScheme.primary,
-            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-            focusedContainerColor = MaterialTheme.colorScheme.background,
-            unfocusedContainerColor = MaterialTheme.colorScheme.background
+        shape = RoundedCornerShape(28.dp),
+        // A tonal field (surface-high), no border or underline.
+        colors = TextFieldDefaults.colors(
+            focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+            unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
         ),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
     )
 }
 
-/** One call: serif monogram tile, name + title, mono time/length. Selected = tinted row with a vermilion edge. */
+/** One call on its day's tonal group: the caller's initials, the name and the call's title, the time and length at the end. */
 @Composable
 private fun CallRow(call: PhoneCall, selected: Boolean, playing: Boolean, onClick: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
-    val tint = MaterialTheme.colorScheme.surfaceContainerHigh
-    Column {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 72.dp)
-                .drawBehind {
-                    if (selected) {
-                        drawRect(tint)
-                        drawRect(accent, Offset.Zero, Size(3.dp.toPx(), size.height))
-                    }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .clickable(onClick = onClick)
+            .semantics { this.selected = selected }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Monogram(call.contactName)
+        Spacer(Modifier.width(12.dp))
+        ContentTitle(
+            call.contactName, Modifier.weight(1f),
+            supporting = when (call.status) {
+                "processing" -> "Analysing…"
+                "failed" -> "Couldn't analyse"
+                else -> call.displayTitle()
+            },
+            supportingColor = if (call.status == "failed") MaterialTheme.colorScheme.error else muted
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(horizontalAlignment = Alignment.End) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // Suggestions waiting: a warm dot (needs you).
+                if (call.pendingSuggestions > 0) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(circuitColors.warm).semantics { contentDescription = "Suggestions waiting" })
+                    Spacer(Modifier.width(6.dp))
                 }
-                .clickable(onClick = onClick)
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Monogram(call.contactName)
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = call.contactName,
-                    style = MaterialTheme.typography.titleMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(2.dp))
-                when (call.status) {
-                    "processing" -> MetaLabel("Analysing…", color = accent)
-                    "failed" -> MetaLabel("Couldn't analyse", color = io.github.ronganam.dana.ui.theme.Danger)
-                    else -> RtlSupportingText(
-                        text = call.displayTitle(),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall.copy(),
-                        maxLines = 1
-                    )
-                }
-                if (call.labels.isNotEmpty()) {
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        call.labels.joinToString("   ") { "${it.emoji} ${it.name}" },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Text(call.timeLabel(), style = MaterialTheme.typography.bodyMedium.tabular(), color = if (playing) accent else muted)
             }
-            Spacer(Modifier.width(10.dp))
-            Column(horizontalAlignment = Alignment.End) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (call.pendingSuggestions > 0) {
-                        Box(Modifier.size(7.dp).clip(CircleShape).background(accent))
-                        Spacer(Modifier.width(6.dp))
-                    }
-                    MetaLabel(call.timeLabel(), color = if (playing) accent else MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (call.durationSeconds > 0) {
-                    Spacer(Modifier.height(2.dp))
-                    MetaLabel(formatDuration(call.durationSeconds))
-                }
-                if (playing) {
-                    Spacer(Modifier.height(4.dp))
-                    Box(Modifier.size(6.dp).clip(CircleShape).background(accent))
-                }
-            }
+            if (call.durationSeconds > 0) Text(formatDuration(call.durationSeconds), style = MaterialTheme.typography.bodyMedium.tabular(), color = muted)
         }
-        Rule(Modifier.padding(start = 72.dp))
     }
 }
 
@@ -218,22 +191,19 @@ internal fun Monogram(name: String, size: androidx.compose.ui.unit.Dp = 40.dp) {
     io.github.ronganam.dana.ui.components.HueInitials(name, size = size)
 }
 
-/** Serif statement instead of an icon-in-a-circle. */
+/** Nothing to show: one line and a muted one. */
 @Composable
 internal fun CallsEmpty(searching: Boolean, query: String, onUpload: () -> Unit) {
     Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 40.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 40.dp),
         verticalArrangement = Arrangement.Center
     ) {
-        MetaLabel(if (searching) "No matches" else "Call log", color = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.height(8.dp))
         Text(
-            text = if (searching) "No call mentions “${query.trim()}”." else "Nothing recorded yet.",
-            style = MaterialTheme.typography.displaySmall,
-            fontStyle = FontStyle.Italic,
+            text = if (searching) "No call mentions “${query.trim()}”" else "Nothing recorded yet",
+            style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurface
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         Text(
             text = if (searching) "Try a name, a topic, or a word from the transcript."
             else "Recorded calls are transcribed, summarised and filed here.",
@@ -242,9 +212,7 @@ internal fun CallsEmpty(searching: Boolean, query: String, onUpload: () -> Unit)
         )
         if (!searching) {
             Spacer(Modifier.height(12.dp))
-            TextButton(onClick = onUpload, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text("Upload a recording")
-            }
+            FilledTonalButton(onClick = onUpload) { Text("Add a recording") }
         }
     }
 }
@@ -254,9 +222,8 @@ internal fun CallsEmpty(searching: Boolean, query: String, onUpload: () -> Unit)
 internal fun PickACall(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
         Text(
-            text = "Pick a call.",
-            style = MaterialTheme.typography.displaySmall,
-            fontStyle = FontStyle.Italic,
+            text = "Pick a call",
+            style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )

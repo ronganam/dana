@@ -25,7 +25,6 @@ import io.github.ronganam.dana.data.money.MoneyDashText
 import io.github.ronganam.dana.data.money.MoneyFormat.Sign
 import io.github.ronganam.dana.data.money.MoneyMeals
 import io.github.ronganam.dana.data.money.MoneyPortfolio
-import io.github.ronganam.dana.ui.components.Rule
 import io.github.ronganam.dana.ui.screens.money.charts.ChartLegend
 import io.github.ronganam.dana.ui.screens.money.charts.Key
 import io.github.ronganam.dana.ui.screens.money.charts.LegendItem
@@ -110,7 +109,7 @@ private fun Allocation(p: MoneyPortfolio) {
                 DashRow {
                     Key(MoneyPalette.slot(s.slot), Modifier.padding(end = 10.dp))
                     Box(Modifier.weight(1f).padding(end = 8.dp)) { Name(s.name) }
-                    Text(s.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 12.dp))
+                    Text(s.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 12.dp))
                     Amount(MoneyFormat.whole(s.value), MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.widthIn(min = 76.dp))
                 }
             }
@@ -157,7 +156,7 @@ private fun HoldingRow(h: Holding, total: Long) {
             Amount(h.value?.let { MoneyFormat.whole(it) } ?: "—", MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
             h.profit?.let {
                 Amount(MoneyFormat.amount(it, Sign.PLUS, cents = false) + (h.profitPct?.let { pc -> " · ${MoneyDashText.pctText(pc)}" } ?: ""),
-                    MaterialTheme.typography.bodySmall, tone)
+                    MaterialTheme.typography.bodyMedium, tone)
             }
         }
     }
@@ -235,7 +234,7 @@ private fun Cycles(d: Dash, m: MoneyMeals) {
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text(b.label, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), modifier = Modifier.weight(1f))
                         Amount(MoneyFormat.whole(b.budget), MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
-                        if (b.card != 0L) Amount("  + ${MoneyFormat.amount(b.card, Sign.NONE)}", MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), MoneyPalette.cardPart)
+                        if (b.card != 0L) Amount("  + ${MoneyFormat.amount(b.card, Sign.NONE)}", MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), MoneyPalette.cardPart)
                     }
                     Row(
                         Modifier
@@ -258,7 +257,7 @@ private fun Cycles(d: Dash, m: MoneyMeals) {
                         if (b.billed.isNotEmpty()) {
                             val txn = b.txn
                             if (txn != null) Text(
-                                b.billed, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                b.billed, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.clickable(role = Role.Button) { d.money.openTransaction(txn, "Meal card line") }.padding(vertical = 6.dp)
                             ) else Meta(b.billed)

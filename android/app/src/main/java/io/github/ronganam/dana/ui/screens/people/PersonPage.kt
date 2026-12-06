@@ -1,5 +1,9 @@
 package io.github.ronganam.dana.ui.screens.people
 
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import io.github.ronganam.dana.ui.components.circuit.PageHeader
 import android.content.Intent
 import androidx.compose.foundation.background
@@ -43,15 +47,11 @@ import io.github.ronganam.dana.data.models.Person
 import io.github.ronganam.dana.data.models.PersonDetail
 import io.github.ronganam.dana.data.models.PersonProposal
 import io.github.ronganam.dana.ui.adaptive.asidePaneWidth
-import io.github.ronganam.dana.ui.components.ActionPill
 import io.github.ronganam.dana.ui.components.MenuEntry
-import io.github.ronganam.dana.ui.components.MetaLabel
 import io.github.ronganam.dana.ui.components.OverflowMenu
-import io.github.ronganam.dana.ui.components.Rule
 import io.github.ronganam.dana.ui.components.circuit.groupItemShape
 import io.github.ronganam.dana.ui.screens.common.auto
 import io.github.ronganam.dana.ui.theme.Space
-import io.github.ronganam.dana.ui.theme.Warning
 import io.github.ronganam.dana.ui.theme.circuitColors
 import androidx.core.net.toUri
 
@@ -200,138 +200,120 @@ private fun Hero(p: Person, actions: (@Composable () -> Unit)?, showName: Boolea
     }
 }
 
+/** Three tonal actions of the same weight: Call, WhatsApp (with a phone number) and Ask Dana. */
 @Composable
 private fun QuickActions(phone: String?, askLabel: String, onCall: (String) -> Unit, onWhatsApp: (String) -> Unit, onAsk: () -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
         if (phone != null) {
-            ActionTile(Icons.Filled.Call, "Call", Modifier.weight(1f)) { onCall(phone) }
-            ActionTile(Icons.AutoMirrored.Outlined.Chat, "WhatsApp", Modifier.weight(1f)) { onWhatsApp(phone) }
+            ActionButton(Icons.Filled.Call, "Call", Modifier.weight(1f)) { onCall(phone) }
+            ActionButton(Icons.AutoMirrored.Outlined.Chat, "WhatsApp", Modifier.weight(1f)) { onWhatsApp(phone) }
         }
-        ActionTile(Icons.Filled.AutoAwesome, askLabel, Modifier.weight(1f), accent = true, onClick = onAsk)
+        ActionButton(Icons.Filled.AutoAwesome, askLabel, Modifier.weight(1f), onClick = onAsk)
     }
 }
 
 @Composable
-private fun ActionTile(icon: ImageVector, label: String, modifier: Modifier, accent: Boolean = false, onClick: () -> Unit) {
-    Column(
-        modifier.clip(RoundedCornerShape(14.dp))
-            .background(if (accent) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
-            .clickable(onClick = onClick).padding(vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        val tint = if (accent) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-        Icon(icon, null, Modifier.size(22.dp), tint = if (accent) MaterialTheme.colorScheme.primary else tint)
-        Spacer(Modifier.height(6.dp))
-        Text(label, style = MaterialTheme.typography.labelLarge, color = tint, maxLines = 1)
+private fun ActionButton(icon: ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
+    FilledTonalButton(onClick = onClick, modifier = modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
+        Icon(icon, null, Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
+/**
+ * At a glance, in one sentence (no stat strip), then what needs you about
+ * them in warm (quiet for a while, a birthday this week) or a birthday further
+ * off in plain words.
+ */
 @Composable
-private fun Facts(p: Person, stacked: Boolean) {
+private fun Facts(p: Person, @Suppress("UNUSED_PARAMETER") stacked: Boolean) {
     val s = p.stats
-    val last = when {
-        s.lastContactAt == null -> "Never"
-        else -> shortWhen(s.lastContactAt) + when (s.lastContactKind) { "call" -> " · call"; "message" -> " · message"; else -> "" }
-    }
-    val together = listOfNotNull(
-        s.calls.takeIf { it > 0 }?.let { if (it == 1) "1 call" else "$it calls" },
-        s.messages.takeIf { it > 0 }?.let { if (it == 1) "1 chat" else "$it chats" },
-    ).joinToString(" · ").ifBlank { "—" }
-    Column(Modifier.padding(top = if (stacked) Space.md else Space.lg)) {
-        if (stacked) {
-            MetaLabel("At a glance", color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = Space.md, bottom = Space.sm))
-            Column(Modifier.padding(bottom = Space.md), verticalArrangement = Arrangement.spacedBy(Space.md)) {
-                Fact("Last in touch", last, Modifier.fillMaxWidth())
-                Fact("Rhythm", rhythmLabel(s.typicalGapDays) ?: "—", Modifier.fillMaxWidth())
-                Fact("Together", together, Modifier.fillMaxWidth())
-            }
-        } else {
-            Rule()
-            Row(Modifier.fillMaxWidth().padding(vertical = Space.md), horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-                Fact("Last in touch", last, Modifier.weight(1f))
-                Fact("Rhythm", rhythmLabel(s.typicalGapDays) ?: "—", Modifier.weight(1f))
-                Fact("Together", together, Modifier.weight(1f))
-            }
-        }
+    Column(Modifier.padding(top = Space.lg)) {
+        Text(p.contactSentence(), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
         val notes = buildList {
-            if (s.drifting) add((s.daysSince?.let { "Quiet for $it days" } ?: "Been a while") + (rhythmLabel(s.typicalGapDays)?.let { " — usually ${it.lowercase()}" } ?: "") to Warning)
-            p.birthdayInDays?.takeIf { it in 0..30 }?.let { add((if (it == 0) "Birthday today 🎂" else "Birthday in $it days 🎂") to Color.Unspecified) }
-                ?: p.birthday.takeIf { it.isNotBlank() }?.let { add("Birthday ${it}" to Color.Unspecified) }
+            if (s.drifting) add((s.daysSince?.let { "Quiet for $it days" } ?: "Been a while") + (rhythmLabel(s.typicalGapDays)?.let { ", usually ${it.lowercase()}" } ?: "") to true)
+            p.birthdayInDays?.takeIf { it in 0..30 }?.let { add((if (it == 0) "Birthday today" else if (it == 1) "Birthday tomorrow" else "Birthday in $it days") to (it <= 7)) }
+                ?: p.birthday.takeIf { it.isNotBlank() }?.let { add("Birthday $it" to false) }
         }
-        notes.forEach { (text, color) ->
-            Row(Modifier.padding(bottom = Space.sm), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(6.dp).clip(CircleShape).background(if (color == Color.Unspecified) MaterialTheme.colorScheme.primary else color))
-                Spacer(Modifier.width(8.dp))
-                Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-            }
+        notes.forEach { (text, warm) ->
+            Text(text, style = MaterialTheme.typography.bodyMedium, color = if (warm) circuitColors.warm else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp))
         }
-        if (!stacked) Rule()
     }
 }
 
-@Composable
-private fun Fact(label: String, value: String, modifier: Modifier) {
-    Column(modifier) {
-        MetaLabel(label)
-        Spacer(Modifier.height(2.dp))
-        Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2)
-    }
-}
-
+/** A section heading (18sp, ink; no accent label), with an optional trailing count or action. */
 @Composable
 private fun SectionTitle(title: String, trailing: @Composable RowScope.() -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().padding(top = Space.xl, bottom = Space.xs).heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
-        MetaLabel(title, Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
+    Row(Modifier.fillMaxWidth().padding(top = Space.xl, bottom = 8.dp).heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f), maxLines = 1)
         trailing()
     }
 }
 
+/** A trailing word or count of a section heading. */
+@Composable
+private fun Meta(text: String) {
+    Text(text, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+}
+
+/** A tonal group's block (24dp corners, no border). */
+@Composable
+private fun Group(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(horizontal = Space.lg, vertical = Space.md),
+        content = content
+    )
+}
+
 private fun LazyListScope.briefSection(detail: PersonDetail, refreshing: Boolean, onRefresh: () -> Unit) {
     val brief = detail.person.brief
-    val hasBrief = brief != null && (brief.points.isNotEmpty() || brief.open.isNotEmpty())
     item(key = "brief") {
         SectionTitle("What's going on") {
             val updated = brief?.updatedAt?.let(::shortWhen)
-            if (detail.briefStale) MetaLabel("Outdated")
-            else if (!updated.isNullOrBlank()) MetaLabel("Updated $updated")
-            IconButton(onClick = onRefresh, enabled = !refreshing, modifier = Modifier.size(36.dp)) {
-                if (refreshing) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                else Icon(Icons.Filled.Refresh, "Rewrite the summary", Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            when {
+                refreshing -> Unit
+                detail.briefStale -> Meta("Outdated")
+                !updated.isNullOrBlank() -> Meta("Updated $updated")
+            }
+            if (!refreshing && !detail.briefStale) IconButton(onClick = onRefresh) {
+                Icon(Icons.Filled.Refresh, "Rewrite the summary", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        if (brief == null || (brief.points.isEmpty() && brief.open.isEmpty())) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                // Stale with nothing written yet: say so and offer Write now (it isn't being written on its own).
+        // Writing replaces the button: "Writing a summary…" never sits beside "Write now".
+        val action: @Composable () -> Unit = {
+            when {
+                refreshing -> Row(Modifier.padding(top = Space.sm), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text("Writing a summary…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                detail.briefStale -> FilledTonalButton(onClick = onRefresh, modifier = Modifier.padding(top = Space.sm)) {
+                    Text(if (brief == null || brief.points.isEmpty()) "Write now" else "Rewrite it")
+                }
+            }
+        }
+        Group {
+            if (brief == null || (brief.points.isEmpty() && brief.open.isEmpty())) {
                 Text(
                     if (detail.briefStale) "No summary yet. There's new activity to write one from." else "No summary yet. Dana writes one after calls or messages with them.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (detail.briefStale && !refreshing) ActionPill("Write now", onClick = onRefresh)
+            } else {
+                brief.points.forEach { DirBullet(it, MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.typography.bodyLarge) }
+                if (detail.briefStale && !refreshing) Text("New activity since this summary.", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Space.sm))
             }
-        } else {
-            brief.points.forEach { DirBullet(it, MaterialTheme.colorScheme.onSurfaceVariant) }
-            if (detail.briefStale && !refreshing) Row(
-                Modifier.fillMaxWidth().padding(top = Space.sm),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text("New activity since this summary.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                ActionPill("Refresh", onClick = onRefresh)
-            }
+            action()
         }
     }
     if (brief != null && brief.open.isNotEmpty()) item(key = "open") {
-        Column(
-            Modifier.padding(top = Space.md).fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerLow).padding(horizontal = Space.lg, vertical = Space.md)
-        ) {
-            MetaLabel("Open between you")
-            Spacer(Modifier.height(2.dp))
-            brief.open.forEach { DirBullet(it, MaterialTheme.colorScheme.primary) }
-        }
+        SectionTitle("Open between you") { Meta(brief.open.size.toString()) }
+        Group { brief.open.forEach { DirBullet(it, MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.typography.bodyLarge) } }
     }
 }
 
@@ -357,7 +339,7 @@ private fun LazyListScope.proposalsSection(
     if (pending.isEmpty() && dismissed.isEmpty()) return
     item(key = "prop-head") {
         SectionTitle("From your calls") {
-            if (pending.isNotEmpty()) MetaLabel(pending.size.toString())
+            if (pending.isNotEmpty()) Meta(pending.size.toString())
         }
     }
     if (pending.isEmpty()) item(key = "prop-none") {
@@ -382,11 +364,12 @@ private fun LazyListScope.proposalsSection(
     if (dismissed.isNotEmpty()) {
         item(key = "prop-dismissed-fold") {
             Row(
-                Modifier.fillMaxWidth().padding(top = Space.md).clickable(onClick = onToggleDismissed).padding(vertical = Space.xs),
+                Modifier.fillMaxWidth().padding(top = Space.md).heightIn(min = 48.dp).clickable(onClick = onToggleDismissed),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Dismissed (${dismissed.size})", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                MetaLabel(if (dismissedOpen) "hide" else "show")
+                Text("Dismissed · ${dismissed.size}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                Icon(if (dismissedOpen) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, if (dismissedOpen) "Hide" else "Show",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (dismissedOpen) items(dismissed.size, key = { "pd_" + dismissed[it].id }) { i ->
@@ -423,22 +406,22 @@ private fun ProposalRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            MetaLabel(proposalFieldLabel(proposal.field), color = if (dimmed) cc.mute else cc.accent)
+            Text(proposalFieldLabel(proposal.field), style = MaterialTheme.typography.bodyMedium, color = cc.inkSoft)
             DirText(
                 proposal.value,
-                MaterialTheme.typography.titleSmall,
+                MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(top = 2.dp),
                 color = if (dimmed) cc.inkSoft else cc.ink
             )
             if (proposal.reason.isNotBlank()) Text(
                 proposal.reason,
-                style = MaterialTheme.typography.bodySmall,
-                color = cc.mute,
+                style = MaterialTheme.typography.bodyMedium,
+                color = cc.inkSoft,
                 modifier = Modifier.padding(top = 2.dp)
             )
         }
         Spacer(Modifier.width(Space.sm))
-        ActionPill(primaryLabel, onClick = onPrimary)
+        FilledTonalButton(onClick = onPrimary) { Text(primaryLabel) }
         if (more.isNotEmpty()) OverflowMenu(more, label = "Proposal actions")
     }
 }
@@ -452,7 +435,7 @@ private fun EditProposalDialog(proposal: PersonProposal, onDismiss: () -> Unit, 
         title = { Text("Edit $label") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                if (proposal.reason.isNotBlank()) Text(proposal.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (proposal.reason.isNotBlank()) Text(proposal.reason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(
                     value = value,
                     onValueChange = { value = it },
@@ -477,32 +460,37 @@ private fun EditProposalDialog(proposal: PersonProposal, onDismiss: () -> Unit, 
 private fun LazyListScope.remindersSection(detail: PersonDetail, onComplete: (String) -> Unit) {
     if (detail.tasks.isEmpty() && detail.suggestions.isEmpty()) return
     item(key = "rem-h") {
-        SectionTitle("Reminders") { MetaLabel((detail.tasks.size + detail.suggestions.size).toString()) }
+        SectionTitle("Reminders") { Meta((detail.tasks.size + detail.suggestions.size).toString()) }
     }
+    val n = detail.tasks.size + detail.suggestions.size
     items(detail.tasks.size, key = { "t" + detail.tasks[it].id }) { i ->
         val t = detail.tasks[i]
         var done by remember(t.id) { mutableStateOf(false) }
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { done = true; onComplete(t.id) }, enabled = !done, modifier = Modifier.size(40.dp).offset(x = (-8).dp)) {
+        Row(Modifier.fillMaxWidth().joinedAt(i, n).heightIn(min = 56.dp).padding(start = 4.dp, end = Space.lg), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { done = true; onComplete(t.id) }, enabled = !done) {
                 Icon(if (done) Icons.Filled.CheckCircle else Icons.Outlined.Circle,
                     if (done) "Done" else "Mark done", Modifier.size(22.dp),
                     tint = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Column(Modifier.weight(1f)) {
-                DirText(t.title, MaterialTheme.typography.bodyMedium, color = if (done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface, maxLines = 2)
+                DirText(t.title, MaterialTheme.typography.bodyLarge, color = if (done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface, maxLines = 2)
             }
-            t.dueDate?.takeIf { it.length >= 10 }?.let { Spacer(Modifier.width(Space.sm)); MetaLabel(it.substring(8, 10) + "/" + it.substring(5, 7)) }
+            t.dueDate?.takeIf { it.length >= 10 }?.let {
+                Spacer(Modifier.width(Space.sm))
+                Text(it.substring(8, 10) + "/" + it.substring(5, 7), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
     items(detail.suggestions.size, key = { "s" + detail.suggestions[it].id }) { i ->
         val s = detail.suggestions[i]
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).offset(x = (-8).dp), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.Lightbulb, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+        Row(Modifier.fillMaxWidth().joinedAt(detail.tasks.size + i, n).heightIn(min = 56.dp).padding(start = 4.dp, end = Space.lg), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Lightbulb, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Column(Modifier.weight(1f)) { DirText(s.title, MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2) }
-            Spacer(Modifier.width(Space.sm))
-            Tag("Suggested", MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f)) {
+                DirText(s.title, MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 2)
+                Text("Suggested", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
@@ -519,55 +507,56 @@ private fun LazyListScope.historySection(detail: PersonDetail, onOpenCall: (Stri
                 color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = Space.md, bottom = Space.xs))
         }
         items(entries.size, key = { entries[it].key }) { i ->
-            HistoryRow(entries[i], last = i == entries.lastIndex) { if (entries[i].event.type == "call") onOpenCall(entries[i].event.id) }
+            Box(Modifier.fillMaxWidth().joinedAt(i, entries.size)) {
+                HistoryRow(entries[i], last = i == entries.lastIndex) { if (entries[i].event.type == "call") onOpenCall(entries[i].event.id) }
+            }
         }
     }
 }
 
+/** Row [index] of [count] joined rows of a tonal group. */
 @Composable
-private fun HistoryRow(h: HistoryEntry, last: Boolean, onClick: () -> Unit) {
+private fun Modifier.joinedAt(index: Int, count: Int): Modifier =
+    padding(top = if (index == 0) 0.dp else 2.dp).clip(groupItemShape(index, count)).background(MaterialTheme.colorScheme.surfaceContainerLow)
+
+/** One history entry on its day's tonal group: what it was and when, then the call's title or the chat and its lines. */
+@Composable
+private fun HistoryRow(h: HistoryEntry, @Suppress("UNUSED_PARAMETER") last: Boolean, onClick: () -> Unit) {
     val e = h.event
     val isCall = e.type == "call"
-    val line = MaterialTheme.colorScheme.outlineVariant
     Row(
-        Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(10.dp))
-            .clickable(enabled = isCall, onClick = onClick)
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(enabled = isCall, onClick = onClick)
+            .padding(horizontal = Space.lg, vertical = Space.md)
     ) {
-        // Rail: icon bubble with a thin line down to the next entry of the day.
-        Column(Modifier.width(36.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.padding(top = 8.dp).size(28.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
-                val icon = when {
-                    !isCall -> Icons.AutoMirrored.Outlined.Chat
-                    e.direction == "outgoing" -> Icons.AutoMirrored.Filled.CallMade
-                    e.direction == "missed" -> Icons.AutoMirrored.Filled.CallMissed
-                    else -> Icons.AutoMirrored.Filled.CallReceived
-                }
-                Icon(icon, null, Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (!last) Box(Modifier.padding(top = 4.dp).width(1.dp).weight(1f).background(line))
+        val icon = when {
+            !isCall -> Icons.AutoMirrored.Outlined.Chat
+            e.direction == "outgoing" -> Icons.AutoMirrored.Filled.CallMade
+            e.direction == "missed" -> Icons.AutoMirrored.Filled.CallMissed
+            else -> Icons.AutoMirrored.Filled.CallReceived
         }
-        Spacer(Modifier.width(Space.sm))
-        Column(Modifier.weight(1f).padding(top = 10.dp, bottom = Space.md)) {
+        Icon(icon, null, Modifier.padding(top = 2.dp).size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(Space.md))
+        Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val kind = if (isCall) {
                     val mins = (e.durationSeconds + 30) / 60
                     val dir = when (e.direction) { "outgoing" -> "Outgoing call"; "missed" -> "Missed call"; else -> "Incoming call" }
                     dir + if (e.durationSeconds > 0) " · " + (if (mins > 0) "$mins min" else "${e.durationSeconds} s") else ""
                 } else e.app.ifBlank { "Messages" } + if (h.count > 1) " · ${h.count} messages" else ""
-                Text(kind, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Text(kind, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(Space.sm))
-                MetaLabel(timeOf(e.at))
+                Text(timeOf(e.at), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (isCall) {
-                if (e.title.isNotBlank()) DirText(e.title, MaterialTheme.typography.titleSmall, Modifier.padding(top = 2.dp), color = MaterialTheme.colorScheme.onSurface)
-                if (e.summary.isNotBlank()) DirText(e.summary, MaterialTheme.typography.bodySmall, Modifier.padding(top = 2.dp),
+                if (e.title.isNotBlank()) DirText(e.title, MaterialTheme.typography.titleMedium, Modifier.padding(top = 2.dp), color = MaterialTheme.colorScheme.onSurface)
+                if (e.summary.isNotBlank()) DirText(e.summary, MaterialTheme.typography.bodyMedium, Modifier.padding(top = 2.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3)
             } else {
                 // The chat name on its own line: mixing it into the Latin label scrambles the bidi order.
-                if (h.chat.isNotBlank()) DirText(h.chat, MaterialTheme.typography.titleSmall, Modifier.padding(top = 2.dp), color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                if (h.chat.isNotBlank()) DirText(h.chat, MaterialTheme.typography.titleMedium, Modifier.padding(top = 2.dp), color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
                 h.texts.map(::tidyMessage).filter { it.isNotBlank() }.take(2).forEach {
-                    DirText(it, MaterialTheme.typography.bodySmall, Modifier.padding(top = 2.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f), maxLines = 2)
+                    DirText(it, MaterialTheme.typography.bodyMedium, Modifier.padding(top = 2.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
                 }
             }
         }
