@@ -56,9 +56,9 @@ sealed class ThreadItem {
                     // Dana's answer after the steps goes into their card.
                     tc == null && run != null && msg != null && !msg.isUser && !msg.isThinking -> flush(reply = msg)
                     tc == null -> { flush(); out += Plain(row) }
-                    tc.requiresApproval -> { flush(); out += Approval(row.key, (row as ThreadModel.Row.Message).msg, row.forgotten) }
+                    tc.requiresApproval -> { flush(); out += Approval(row.key, row.msg, row.forgotten) }
                     else -> {
-                        val m = (row as ThreadModel.Row.Message)
+                        val m = row
                         val cur = run
                         if (cur == null) {
                             run = mutableListOf(m.msg)

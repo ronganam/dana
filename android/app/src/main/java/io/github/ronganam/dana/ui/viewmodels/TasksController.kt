@@ -159,7 +159,8 @@ class TasksController(private val ctx: ControllerContext, private val appContext
      * [fields] go to `PUT /api/tasks/{id}` (queued when the server can't be reached).
      */
     fun edit(taskId: String, fields: TaskChanges, failure: String = "Couldn't save the reminder", local: (Task) -> Task) {
-        applyLocal(taskId) { local(it).copy(updatedAt = nowStamp()) }
+        // The server's `moment` is stale once the reminder changes here: the local rule (the same) decides until the next fetch.
+        applyLocal(taskId) { local(it).copy(updatedAt = nowStamp(), moment = null) }
         ctx.scope.launch { report(TaskActionQueue.update(appContext, taskId, fields), failure) }
     }
 

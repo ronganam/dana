@@ -68,7 +68,7 @@ import io.github.ronganam.dana.ui.screens.reminders.assignLanes
 import io.github.ronganam.dana.ui.screens.reminders.dayTrack
 import io.github.ronganam.dana.ui.screens.reminders.reminderHue
 import io.github.ronganam.dana.ui.screens.reminders.remindWhenFor
-import io.github.ronganam.dana.ui.screens.reminders.trackHours
+import io.github.ronganam.dana.ui.screens.reminders.trackEnd
 import io.github.ronganam.dana.ui.theme.Motion
 import io.github.ronganam.dana.ui.theme.circuitColors
 import io.github.ronganam.dana.ui.theme.hues
@@ -131,9 +131,7 @@ fun DayView(
     ) {
         val nowW = if (compact) 90.dp else 112.dp
         val momentsW = if (compact) 52.dp else 140.dp
-        val trackW = maxWidth - nowW - momentsW - 24.dp
-        val hours = trackHours(trackW.value)
-        val track = remember(events, tasks, now, hours) { dayTrack(events, tasks, now, hours) }
+        val track = remember(events, tasks, now) { dayTrack(events, tasks, now, trackEnd(now)) }
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow)
                 .padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 10.dp),
@@ -309,12 +307,16 @@ private fun Track(
             )
         }
 
-        // Hour labels under the line; midnight says the day.
+        // Hour labels under the line; midnight says the day. A label that would touch the one before is left out (the tick stays).
+        var lastRight = with(density) { 14.dp.toPx() }
+        val labelGap = with(density) { 10.dp.toPx() }
         hourTicks.forEach { t ->
             val x = track.fraction(t) * wPx
             val text = hourLabel(t)
             val tw = measurer.measure(text, labelStyle).size.width
-            if (x - tw / 2f > with(density) { 14.dp.toPx() } && x + tw / 2f <= wPx) Text(
+            val fits = x - tw / 2f > lastRight && x + tw / 2f <= wPx
+            if (fits) lastRight = x + tw / 2f + labelGap
+            if (fits) Text(
                 text,
                 style = labelStyle,
                 color = if (t.hour == 0) c.accent else c.mute,

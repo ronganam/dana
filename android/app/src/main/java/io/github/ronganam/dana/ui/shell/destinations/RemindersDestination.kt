@@ -60,6 +60,16 @@ fun rememberRemindersDestination(viewModel: MainViewModel): Destination {
 
     LaunchedEffect(Unit) { if (tc.zoneItems.value.isEmpty()) tc.fetchZones() }
 
+    // Fresh on coming back: reminders added on the web or by Dana show without a relaunch (pull refreshes too).
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) { tc.fetchTasks(); viewModel.dayController.refreshIfStale() }
+        }
+        lifecycle.addObserver(obs)
+        onDispose { lifecycle.removeObserver(obs) }
+    }
+
     // Keep the stage meaningful: show the first open reminder unfolded (list mode), and drop a
     // pick whose reminder is gone (deleted here or elsewhere).
     LaunchedEffect(wide, board, tasks, pick, loading) {
