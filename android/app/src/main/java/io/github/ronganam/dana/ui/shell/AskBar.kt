@@ -36,10 +36,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
@@ -89,6 +92,15 @@ fun AskBar(viewModel: MainViewModel, modifier: Modifier = Modifier) {
     val serverStatus by viewModel.serverStatus.collectAsState()
     val draft = shell.askDraft
     val c = circuitColors
+    // Now's ask field asked for the keyboard: the cursor goes here once the bar is on screen.
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val askFocus = shell.askFocus
+    LaunchedEffect(askFocus) {
+        if (askFocus > 0) {
+            kotlinx.coroutines.delay(150)
+            runCatching { focus.requestFocus() }
+        }
+    }
 
     val mic = rememberVoiceToggle(viewModel)
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -142,7 +154,7 @@ fun AskBar(viewModel: MainViewModel, modifier: Modifier = Modifier) {
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { send() }),
                 // A hardware Enter sends too (Shift+Enter keeps a new line).
-                modifier = Modifier.weight(1f).onPreviewKeyEvent { e ->
+                modifier = Modifier.weight(1f).focusRequester(focus).onPreviewKeyEvent { e ->
                     if (e.key == Key.Enter && !e.isShiftPressed) {
                         if (e.type == KeyEventType.KeyDown) send()
                         true

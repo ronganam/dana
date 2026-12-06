@@ -22,6 +22,10 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Home
+import io.github.ronganam.dana.ui.screens.now.IconCircle
+import io.github.ronganam.dana.ui.screens.now.NowRowLayout
+import io.github.ronganam.dana.ui.screens.now.NowSectionHeader
 import androidx.compose.ui.graphics.vector.ImageVector
 import io.github.ronganam.dana.ui.components.circuit.LocalPageBack
 import androidx.compose.material3.Icon
@@ -125,6 +129,12 @@ private fun takeOver(inner: Destination, toMore: () -> Unit) = Destination(
     askSlot = false
 )
 
+/** One row of More: the item, what is in it in one line, and the items whose pages mark it as open. */
+private class MoreRow(val item: MoreItem, val line: String, val matches: Set<MoreItem> = setOf(item))
+
+/** "1 person" / "12 people". */
+private fun count(n: Int, one: String, many: String) = if (n == 1) "1 $one" else "$n $many"
+
 @Composable
 private fun MoreList(viewModel: MainViewModel, selected: MoreItem?) {
     val shell = viewModel.shellController
@@ -132,33 +142,39 @@ private fun MoreList(viewModel: MainViewModel, selected: MoreItem?) {
     val people by viewModel.peopleController.people.collectAsState()
     val addons by viewModel.addons.collectAsState()
     val shoppingScreen by viewModel.shoppingController.screen.collectAsState()
+    val nowPayload by viewModel.nowController.payload.collectAsState()
+    val home = nowPayload?.home
     val toBuy = shoppingScreen?.takeIf { it.isActive }?.counts?.toBuy ?: 0
     val wide = LocalShellLayout.current != ShellLayout.STACKED
     LaunchedEffect(Unit) {
         viewModel.peopleController.fetch()
     }
-    val rows = listOfNotNull(
-        Triple(MoreItem.SHOPPING, if (toBuy > 0) "$toBuy to buy" else "the list", setOf(MoreItem.SHOPPING)).takeIf { "shopping" in addons },
-        Triple(MoreItem.MONEY, "spending · accounts · savings", setOf(MoreItem.MONEY)).takeIf { "money" in addons },
-        Triple(MoreItem.PROJECTS, "plans · decisions · files", setOf(MoreItem.PROJECTS)).takeIf { "knowledge" in addons },
-        Triple(MoreItem.CALLS, calls.size.takeIf { it > 0 }?.toString().orEmpty(), setOf(MoreItem.CALLS)),
-        Triple(MoreItem.PEOPLE, people.size.takeIf { it > 0 }?.toString().orEmpty(), setOf(MoreItem.PEOPLE)),
-        Triple(MoreItem.ACTIONS, "on its own · approvals · undo", setOf(MoreItem.ACTIONS)),
-        Triple(MoreItem.ABOUT, "what Dana knows about you", setOf(MoreItem.ABOUT, MoreItem.MEMORY, MoreItem.SETUP)),
-        Triple(MoreItem.SETTINGS, "server · notifications · voice · calls", setOf(MoreItem.SETTINGS, MoreItem.SIGNALS))
+    val yours = listOfNotNull(
+        MoreRow(MoreItem.SHOPPING, if (toBuy > 0) "$toBuy to buy" else "Your shopping list").takeIf { "shopping" in addons },
+        MoreRow(MoreItem.MONEY, "Spending, accounts and savings").takeIf { "money" in addons },
+        MoreRow(MoreItem.PROJECTS, "Plans, decisions and files").takeIf { "knowledge" in addons },
+        MoreRow(MoreItem.PEOPLE, if (people.isNotEmpty()) count(people.size, "person", "people") else "The people in your life"),
+        MoreRow(MoreItem.CALLS, if (calls.isNotEmpty()) count(calls.size, "call recorded", "calls recorded") else "Your recorded calls and their notes"),
+        home?.let { h ->
+            val on = h.pinned.count { it.isOn == true }
+            MoreRow(MoreItem.HOME, if (h.pinned.isEmpty()) "Pin the lights and switches you use" else "${if (on == 0) "All off" else "$on on"} · ${count(h.pinned.size, "control", "controls")}")
+        }
     )
-    val accent = MaterialTheme.colorScheme.primary
-    val canvas = MaterialTheme.colorScheme.background
+    val dana = listOf(
+        MoreRow(MoreItem.ACTIONS, "What Dana did on her own, with undo"),
+        MoreRow(MoreItem.ABOUT, "What Dana knows about you", setOf(MoreItem.ABOUT, MoreItem.MEMORY, MoreItem.SETUP)),
+        MoreRow(MoreItem.SETTINGS, "Server, notifications, voice and calls", setOf(MoreItem.SETTINGS, MoreItem.SIGNALS))
+    )
     val search by viewModel.searchController.state.collectAsState()
     val query = shell.searchDraft.text
     Column(Modifier.fillMaxSize()) {
         // The header buttons (folded: the conversation and Ask Dana) on the 16dp margin, as on every place.
-        PlaceHeader("More", trailing = if (!wide) ({ HeaderAsk(viewModel, conversation = true) }) else null)
+        PlaceHeader("More", supporting = "Your things and Dana's settings", trailing = if (!wide) ({ HeaderAsk(viewModel, conversation = true) }) else null)
         // Search your things: reminders, calls, people, notes, notifications, shopping (GET /api/search).
         SearchField(
             value = shell.searchDraft,
             onChange = { shell.searchDraft = it },
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp)
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp)
         )
         if (SearchController.isSearchable(query)) {
             BackHandler { shell.searchDraft = TextFieldValue("") }
@@ -178,37 +194,29 @@ private fun MoreList(viewModel: MainViewModel, selected: MoreItem?) {
                     onRetry = { viewModel.searchController.retry() }
                 )
             }
-        } else MoreRows(rows, selected, wide, accent, canvas) { shell.selectMore(it) }
+        } else Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp)) {
+            MoreGroup("Your things", yours, selected, wide, 0) { shell.selectMore(it) }
+            MoreGroup("Dana", dana, selected, wide, yours.size, Modifier.padding(top = 24.dp)) { shell.selectMore(it) }
+        }
     }
 }
 
+/** A titled group of More's rows; unfolded, the open item's row is marked (the accent tint and bar). */
 @Composable
-private fun ColumnScope.MoreRows(
-    rows: List<Triple<MoreItem, String, Set<MoreItem>>>,
-    selected: MoreItem?,
-    wide: Boolean,
-    accent: androidx.compose.ui.graphics.Color,
-    canvas: androidx.compose.ui.graphics.Color,
-    onSelect: (MoreItem) -> Unit
-) {
+private fun MoreGroup(title: String, rows: List<MoreRow>, selected: MoreItem?, wide: Boolean, arriveFrom: Int, modifier: Modifier = Modifier, onSelect: (MoreItem) -> Unit) {
     val c = circuitColors
-    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 20.dp)) {
-        // One tonal group; unfolded the open item's row is lifted (and marked by the accent at its start).
+    Column(modifier.fillMaxWidth()) {
+        NowSectionHeader(title)
+        Spacer(Modifier.height(4.dp))
         GroupedSection {
-            rows.forEachIndexed { index, (item, meta, matches) ->
-                val on = wide && selected in matches
-                item(key = item, color = if (on) canvas else null, modifier = Modifier.arrive("more", index)) {
-                    // A count sits at the end of the row; a description goes under the name.
-                    val isCount = meta.all { it.isDigit() }
-                    GroupRow(
-                        title = item.label,
-                        leading = { Icon(item.icon(), contentDescription = null, tint = c.inkSoft, modifier = Modifier.size(24.dp)) },
-                        subtitle = if (!isCount) meta.replaceFirstChar { it.uppercase() } else null,
-                        trailing = if (isCount && meta.isNotEmpty()) ({ Text(meta, style = MaterialTheme.typography.bodyMedium, color = c.inkSoft) }) else null,
-                        modifier = if (on) Modifier.drawBehind {
-                            drawLine(accent, Offset(1.5.dp.toPx(), 0f), Offset(1.5.dp.toPx(), size.height), 3.dp.toPx())
-                        } else Modifier,
-                        onClick = { onSelect(item) }
+            rows.forEachIndexed { index, r ->
+                item(key = r.item, modifier = Modifier.arrive("more", arriveFrom + index)) {
+                    NowRowLayout(
+                        title = r.item.label,
+                        supporting = r.line,
+                        leading = { IconCircle(r.item.icon(), c.accent) },
+                        selected = wide && selected in r.matches,
+                        onClick = { onSelect(r.item) }
                     )
                 }
             }
@@ -228,6 +236,7 @@ private fun MoreItem.icon(): ImageVector = when (this) {
     MoreItem.ABOUT, MoreItem.MEMORY -> Icons.Outlined.Person
     MoreItem.REVIEW -> Icons.Outlined.CalendarMonth
     MoreItem.SETUP -> Icons.Outlined.Person
+    MoreItem.HOME -> Icons.Outlined.Home
     MoreItem.SETTINGS, MoreItem.SIGNALS -> Icons.Outlined.Settings
 }
 
@@ -311,6 +320,11 @@ private fun MoreItemStage(viewModel: MainViewModel, item: MoreItem, stacked: Boo
                 // Reached from Settings, so Back returns there.
                 MoreItem.SIGNALS -> io.github.ronganam.dana.ui.screens.signals.SignalsScreen(viewModel, onBack = back)
                 MoreItem.REVIEW -> ReviewScreen(viewModel, onBack = back)
+                MoreItem.HOME -> {
+                    val homeState = rememberHomeState(viewModel)
+                    LaunchedEffect(Unit) { viewModel.nowController.refresh() }
+                    io.github.ronganam.dana.ui.screens.now.HomeControlsPage(homeState.home, homeState.handlers, onBack = coverBack)
+                }
             }
         }
     }

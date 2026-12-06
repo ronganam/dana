@@ -37,7 +37,7 @@ enum class SettingsPage(val title: String) {
 
 enum class MoreItem(val label: String) {
     SHOPPING("Shopping"), MONEY("Money"), PROJECTS("Projects"), CALLS("Calls"), PEOPLE("People"), LOOPS("Open loops"),
-    ACTIONS("What Dana did"), ABOUT("About you"),
+    ACTIONS("What Dana did"), ABOUT("About you"), HOME("Home controls"),
     SETTINGS("Settings"), SIGNALS("Signals"), MEMORY("Memory"), REVIEW("Weekly review"), SETUP("Dana's setup");
 
     /** Items with their own list + stage, shown in place of More's list. */
@@ -122,6 +122,9 @@ class ShellController(
 
     /** What is typed in the ask bar; kept here so it survives fold/unfold. */
     var askDraft by mutableStateOf(TextFieldValue(""))
+
+    /** Bumped to put the cursor in the ask bar (Now's "Ask Dana anything" field opens the conversation with the keyboard). */
+    var askFocus by mutableStateOf(0)
 
     /** What is typed in More's search field (`GET /api/search`); kept here so it survives fold/unfold. */
     var searchDraft by mutableStateOf(TextFieldValue(""))
