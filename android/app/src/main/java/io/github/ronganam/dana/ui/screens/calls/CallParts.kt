@@ -3,6 +3,11 @@ package io.github.ronganam.dana.ui.screens.calls
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Event
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -79,6 +84,20 @@ internal fun CallSuggestionRow(
     ) {
         // One row: what it would do (title + its words) · the verb (tonal) and ⋯ at the end; the quote under it.
         Row(verticalAlignment = Alignment.CenterVertically) {
+            io.github.ronganam.dana.ui.screens.now.IconCircle(
+                when (s.kind) {
+                    "event" -> Icons.Outlined.Event
+                    "alert" -> Icons.Outlined.Lock
+                    "task" -> Icons.Outlined.NotificationsNone
+                    else -> Icons.Outlined.AutoAwesome
+                },
+                when {
+                    resolved -> MaterialTheme.colorScheme.onSurfaceVariant
+                    alert -> MaterialTheme.colorScheme.error
+                    else -> io.github.ronganam.dana.ui.theme.circuitColors.warm
+                }
+            )
+            Spacer(Modifier.width(12.dp))
             ContentTitle(
                 s.title, Modifier.weight(1f).padding(end = 8.dp),
                 supporting = s.wordsLine(), titleLines = 2, supportingLines = 1,
@@ -106,10 +125,10 @@ internal fun CallSuggestionRow(
                 style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 3, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp, end = 12.dp)
+                modifier = Modifier.fillMaxWidth().padding(start = 52.dp, top = 6.dp, end = 12.dp)
             )
         }
-        if (!resolved && busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 6.dp, end = 12.dp))
+        if (!resolved && busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(start = 52.dp, top = 12.dp, bottom = 6.dp, end = 12.dp))
     }
 }
 
