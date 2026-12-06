@@ -444,6 +444,6 @@
     KIND_HUES, hueOf, dayHue, parts, dateLine, minutesNow, clock, ledeLine, dayRef, dayCells, greeting, header, calmLine,
     approvalOf, nextRows, tileState, homeView, toggled, toggleReceipt, pinChoices, DOMAIN_ICONS,
     chosen, isChecked, primaryLabel, chosenMessage, actBody, clientTarget, canDo,
-    removeItem, restoreItem, reconcile, notificationsLine, updatedAgo, step, isRtl, appIcon,
+    removeItem, restoreItem, reconcile, notificationsLine, updatedAgo, step, isRtl, appIcon, briefingRow, ledeBesides,
   };
 })();

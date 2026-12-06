@@ -134,6 +134,7 @@ function nowFrame() {
             </div>
             <p class="now-lede" id="now-lede" hidden></p>
         </header>
+        <div class="dn-group now-brief" id="now-brief" hidden></div>
         <p class="now-calm" id="now-calm" hidden></p>
         <section class="dn-section now-needs" id="now-needs" aria-labelledby="now-needs-h" hidden>
             <div class="dn-section-head"><h2 class="dn-section-title" id="now-needs-h">Needs you</h2><span class="dn-section-meta warm" id="now-count"></span></div>
@@ -195,12 +196,15 @@ function drawNow() {
     const head = C.header(d);
     nowEl("now-greet").textContent = head.title;
     nowEl("now-date").textContent = head.date;
+    const brief = C.briefingRow(d);
+    const lede = C.ledeBesides(head.lede, brief);
     const ledeEl = nowEl("now-lede");
-    if (ledeEl.textContent !== head.lede) {
-        window.Dana.text(ledeEl, head.lede);
-        if (!first && head.lede) window.Dana.motion.flash(ledeEl);
+    if (ledeEl.textContent !== lede) {
+        window.Dana.text(ledeEl, lede);
+        if (!first && lede) window.Dana.motion.flash(ledeEl);
     }
-    ledeEl.hidden = !head.lede;
+    ledeEl.hidden = !lede;
+    drawBriefRow(brief);
     paintStale();
 
     const rec = C.reconcile(nowState.items, d.items || [], nowState.pending);
@@ -215,6 +219,23 @@ function drawNow() {
     drawDay();
     drawNotifs();
     nowState.drawn = true;
+    refreshIcons();
+}
+
+/** The briefing row under the header: opens the full-screen briefing (static/briefing.js). */
+function drawBriefRow(row) {
+    const el = nowEl("now-brief");
+    if (!el) return;
+    el.hidden = !row;
+    if (!row) { el.innerHTML = ""; delete el.dataset.key; return; }
+    const key = JSON.stringify(row);
+    if (el.dataset.key === key) return;
+    el.dataset.key = key;
+    el.innerHTML = `<button type="button" class="dn-item now-brief-row" data-edition="${row.edition}">
+        <span class="dn-item-lead round now-brief-lead" aria-hidden="true"><i data-lucide="${row.edition === "evening" ? "moon" : "sunrise"}"></i></span>
+        <span class="dn-item-text"><span class="dn-item-title">${escapeHtml(row.title)}</span><span class="dn-item-sub" dir="auto">${escapeHtml(row.sub)}</span></span>
+        <span class="dn-item-trail"><span class="dn-pill">${escapeHtml(row.action)}</span></span></button>`;
+    el.querySelector("button").addEventListener("click", () => window.danaSwitchTab?.("briefing", row.edition));
     refreshIcons();
 }
 
