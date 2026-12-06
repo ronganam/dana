@@ -57,11 +57,15 @@ private fun isRtlChar(ch: Char): Boolean = when (Character.getDirectionality(ch)
 
 /** Whether [text] reads right to left: its first strong character is Hebrew, Arabic… (as `TextDirection.Content` decides). */
 fun isRtlText(text: String): Boolean {
-    for (ch in text) {
-        when (Character.getDirectionality(ch)) {
+    // By code point: a surrogate half of an emoji ("📝 לשלם ארנונה") must not count as left to right.
+    var i = 0
+    while (i < text.length) {
+        val cp = text.codePointAt(i)
+        when (Character.getDirectionality(cp)) {
             Character.DIRECTIONALITY_RIGHT_TO_LEFT, Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC -> return true
-            Character.DIRECTIONALITY_LEFT_TO_RIGHT -> return false
+            Character.DIRECTIONALITY_LEFT_TO_RIGHT -> if (Character.isLetterOrDigit(cp)) return false
         }
+        i += Character.charCount(cp)
     }
     return false
 }
