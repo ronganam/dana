@@ -68,7 +68,8 @@ import io.github.ronganam.dana.ui.viewmodels.Place
 
 /**
  * More: Shopping, Money and Projects (each only with its addon: `shopping`,
- * `money`, `knowledge`), Calls, People and About you. Shopping, Money and
+ * `money`, `knowledge`), Calls, People, What Dana did, About you and
+ * Settings (Open loops live in the Inbox). Shopping, Money and
  * Projects take over the place with their own list and stage, under a
  * "← More" link; the others open their screen in the stage
  * (full screen with "← More" on the cover). Settings opens from About you, the
@@ -131,12 +132,10 @@ private fun MoreList(viewModel: MainViewModel, selected: MoreItem?) {
     val people by viewModel.peopleController.people.collectAsState()
     val addons by viewModel.addons.collectAsState()
     val shoppingScreen by viewModel.shoppingController.screen.collectAsState()
-    val loopCounts by viewModel.loopsController.counts.collectAsState()
     val toBuy = shoppingScreen?.takeIf { it.isActive }?.counts?.toBuy ?: 0
     val wide = LocalShellLayout.current != ShellLayout.STACKED
     LaunchedEffect(Unit) {
         viewModel.peopleController.fetch()
-        if ("phone" in addons) viewModel.loopsController.fetch()
     }
     val rows = listOfNotNull(
         Triple(MoreItem.SHOPPING, if (toBuy > 0) "$toBuy to buy" else "the list", setOf(MoreItem.SHOPPING)).takeIf { "shopping" in addons },
@@ -144,13 +143,8 @@ private fun MoreList(viewModel: MainViewModel, selected: MoreItem?) {
         Triple(MoreItem.PROJECTS, "plans · decisions · files", setOf(MoreItem.PROJECTS)).takeIf { "knowledge" in addons },
         Triple(MoreItem.CALLS, calls.size.takeIf { it > 0 }?.toString().orEmpty(), setOf(MoreItem.CALLS)),
         Triple(MoreItem.PEOPLE, people.size.takeIf { it > 0 }?.toString().orEmpty(), setOf(MoreItem.PEOPLE)),
-        Triple(
-            MoreItem.LOOPS,
-            "${loopCounts.waitingOnMe} waiting on you · ${loopCounts.waitingOnThem} on others",
-            setOf(MoreItem.LOOPS)
-        ).takeIf { "phone" in addons },
         Triple(MoreItem.ACTIONS, "on its own · approvals · undo", setOf(MoreItem.ACTIONS)),
-        Triple(MoreItem.ABOUT, "what Dana knows about you", setOf(MoreItem.ABOUT, MoreItem.MEMORY)),
+        Triple(MoreItem.ABOUT, "what Dana knows about you", setOf(MoreItem.ABOUT, MoreItem.MEMORY, MoreItem.SETUP)),
         Triple(MoreItem.SETTINGS, "server · notifications · voice · calls", setOf(MoreItem.SETTINGS, MoreItem.SIGNALS))
     )
     val accent = MaterialTheme.colorScheme.primary
@@ -232,6 +226,7 @@ private fun MoreItem.icon(): ImageVector = when (this) {
     MoreItem.ACTIONS -> Icons.Outlined.History
     MoreItem.ABOUT, MoreItem.MEMORY -> Icons.Outlined.Person
     MoreItem.REVIEW -> Icons.Outlined.CalendarMonth
+    MoreItem.SETUP -> Icons.Outlined.Person
     MoreItem.SETTINGS, MoreItem.SIGNALS -> Icons.Outlined.Settings
 }
 
@@ -301,12 +296,15 @@ private fun MoreItemStage(viewModel: MainViewModel, item: MoreItem, stacked: Boo
                 // They take over the place (rememberMoreDestination); never shown in this stage.
                 MoreItem.SHOPPING, MoreItem.MONEY, MoreItem.PROJECTS -> Unit
                 MoreItem.MEMORY -> MemoryScreen(viewModel, onBack = back)
-                MoreItem.ABOUT -> AboutScreen(viewModel, onBack = coverBack)
+                MoreItem.ABOUT -> AboutScreen(viewModel, onBack = coverBack, onOpenSetup = { shell.openSetupFromAbout() })
+                // From About you (Back returns there) or Now's "Dana needs setup" row.
+                MoreItem.SETUP -> io.github.ronganam.dana.ui.screens.about.SetupScreen(viewModel, onBack = if (stacked || shell.setupFromAbout) back else null)
                 // A row of More: its back goes there; a Settings sub-page always has its own (to Settings).
                 MoreItem.SETTINGS -> SettingsScreen(
                     viewModel, onBack = coverBack, onOpenSignals = { shell.selectMore(MoreItem.SIGNALS) },
                     onOpenActions = { shell.openActionsFromSettings() }
                 )
+                // Open loops live in the Inbox now; an old pick of this item still shows them.
                 MoreItem.LOOPS -> io.github.ronganam.dana.ui.screens.loops.LoopsScreen(viewModel, onBack = coverBack)
                 MoreItem.ACTIONS -> io.github.ronganam.dana.ui.screens.actions.ActionLogScreen(viewModel, onBack = if (stacked || shell.actionsFromSettings) back else null)
                 // Reached from Settings, so Back returns there.
