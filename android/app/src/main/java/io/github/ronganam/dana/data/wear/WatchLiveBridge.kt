@@ -101,6 +101,8 @@ object WatchLiveBridge {
             detail = if (cut) detail.take(MAX_DETAIL - 1).trimEnd() + "…" else detail,
             why = item.why,
             cut = cut,
+            yes = approve.label,
+            no = (listOfNotNull(item.primary) + item.secondary).firstOrNull { it.action == "deny" }?.label.orEmpty(),
         )
     }
 
