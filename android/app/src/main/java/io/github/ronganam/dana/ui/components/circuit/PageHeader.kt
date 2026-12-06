@@ -62,7 +62,8 @@ fun PageHeader(
                 title,
                 style = MaterialTheme.typography.titleLarge.copy(
                     fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Medium,
-                    textDirection = TextDirection.ContentOrLtr
+                    textDirection = TextDirection.ContentOrLtr,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Left
                 ),
                 color = c.ink,
                 maxLines = 1,
@@ -73,7 +74,7 @@ fun PageHeader(
         }
         if (!supporting.isNullOrBlank()) Text(
             supporting,
-            style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
+            style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content, textAlign = androidx.compose.ui.text.style.TextAlign.Left),
             color = c.inkSoft,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,

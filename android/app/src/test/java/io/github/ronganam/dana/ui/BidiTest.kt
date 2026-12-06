@@ -19,7 +19,8 @@ class BidiTest {
         assertTrue(isRtlText("3% חלב"))
         assertFalse(isRtlText("Pay the bill ארנונה"))
         assertFalse(isRtlText(""))
-        assertEquals(TextAlign.Right, contentEdge("📝 לשלם"))
+        // A row keeps one left text edge whatever the title's language (docs/design.md §4).
+        assertEquals(TextAlign.Left, contentEdge("📝 לשלם"))
         assertEquals(TextAlign.Left, contentEdge("Milk"))
     }
 
