@@ -104,6 +104,7 @@ fun DanaShell(viewModel: MainViewModel) {
             .background(MaterialTheme.colorScheme.background)
     ) {
         val layout = shellLayoutFor(maxWidth.value)
+        val railExpanded = railExpandedFor(maxWidth.value)
         val tabletop = rememberTabletopPosture()
         CompositionLocalProvider(
             LocalShellLayout provides layout,
@@ -153,31 +154,27 @@ fun DanaShell(viewModel: MainViewModel) {
                 if (tabletop.active) {
                     // Inner screen half-open on a desk: thread + Going on on top, talk button + ask bar below.
                     TabletopFrame(viewModel, tabletop, slots, Modifier.weight(1f).fillMaxWidth())
-                } else Row(Modifier.weight(1f).fillMaxWidth()) {
-                if (layout != ShellLayout.STACKED) {
-                    // Beside a conversation pane the mic listens there; where the thread is a sheet, the conversation button opens it.
-                    val paneShown = dest.conversation || (layout == ShellLayout.FULL && !dest.wide)
-                    ShellRail(place, places, inboxBadge, onPlace = { shell.go(it) }, header = {
-                        CompositionLocalProvider(LocalShellLayout provides if (paneShown) ShellLayout.FULL else ShellLayout.SPLIT) {
-                            HeaderAsk(viewModel, conversation = !paneShown, vertical = true)
-                        }
-                    })
-                }
-                Box(Modifier.weight(1f).fillMaxHeight().enterOnChange(place, travel)) {
-                    when {
-                        layout != ShellLayout.STACKED && dest.conversation -> ConversationFrame(dest, slots)
-                        else -> when (layout) {
-                        ShellLayout.STACKED -> StackedFrame(dest, slots, threadOpen, { shell.closeThread() }, showNav = !imeVisible)
-                        ShellLayout.SPLIT -> SplitFrame(dest, slots, threadOpen, { shell.closeThread() })
-                        // A wide place gets the whole width: drawn like portrait, the thread as a sheet.
-                        ShellLayout.FULL -> if (dest.wide) {
-                            CompositionLocalProvider(LocalShellLayout provides ShellLayout.SPLIT) {
-                                SplitFrame(dest, slots, threadOpen, { shell.closeThread() })
-                            }
-                        } else FullFrame(dest, slots) { TitleCell(dest) }
+                } else if (layout == ShellLayout.STACKED) {
+                    Box(Modifier.weight(1f).fillMaxWidth().enterOnChange(place, travel)) {
+                        StackedFrame(dest, slots, threadOpen, { shell.closeThread() }, showNav = !imeVisible)
+                    }
+                } else Row(Modifier.weight(1f).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow)) {
+                    // The rail never changes with the place: Ask Dana, the places, the conversation at the bottom.
+                    val isRecording by viewModel.chatController.isRecording.collectAsState()
+                    val isCallActive by viewModel.callController.isCallActive.collectAsState()
+                    // Voice opens the conversation pane, as a sheet would.
+                    val askToggle = rememberVoiceToggle(viewModel, opensThread = true)
+                    ShellRail(
+                        current = place, places = places, inboxCount = inboxBadge, onPlace = { shell.go(it) },
+                        expanded = railExpanded,
+                        conversationOpen = threadOpen, onConversation = { shell.toggleThread() },
+                        listening = isRecording || isCallActive, onAsk = askToggle
+                    )
+                    Box(Modifier.weight(1f).fillMaxHeight().enterOnChange(place, travel)) {
+                        CompositionLocalProvider(LocalRailShown provides true) {
+                            PaneFrame(dest, slots, threadOpen) { shell.closeThread() }
                         }
                     }
-                }
                 }
             }
             DayDragGhost(dropState)

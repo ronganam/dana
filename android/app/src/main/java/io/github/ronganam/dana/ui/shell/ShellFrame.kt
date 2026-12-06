@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.Layout
@@ -311,5 +312,73 @@ internal fun FullFrame(dest: Destination, slots: ShellSlots, titleCell: @Composa
             slots.snackbar,
             Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 60.dp + slots.snackbarLift).widthIn(max = side + 200.dp)
         )
+    }
+}
+
+/** A pane of the unfolded shell: a rounded surface on the shell's tinted canvas (docs/design.md §5). */
+@Composable
+internal fun Modifier.pane(): Modifier = clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
+    .background(MaterialTheme.colorScheme.background)
+
+/** The width a two-pane place needs before its list and its stage sit side by side. */
+private val TwoPaneMin: Dp = 680.dp
+
+/** The list pane's width beside a stage: 40% of the place's width, 320–420dp. */
+private fun listPaneWidthFor(total: Dp): Dp = (total * 0.4f).coerceIn(320.dp, 420.dp)
+
+/**
+ * Unfolded (any posture but tabletop): the place as rounded panes on the
+ * tinted canvas beside the rail, and the conversation as a pane at the end
+ * while it is open. A place with a stage shows list | stage when there is
+ * room for both (680dp), else one pane that drills down like the cover screen
+ * (Back returns). Reminders keeps its day view as a pane on top.
+ */
+@Composable
+internal fun PaneFrame(dest: Destination, slots: ShellSlots, conversationOpen: Boolean, onCloseConversation: () -> Unit) {
+    Row(Modifier.fillMaxSize().padding(top = 8.dp, bottom = 8.dp, end = 8.dp)) {
+        BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+            val stage = dest.stage
+            val total = maxWidth
+            val two = stage != null && total >= TwoPaneMin
+            CompositionLocalProvider(LocalShellLayout provides if (two) ShellLayout.SPLIT else ShellLayout.STACKED) {
+                Column(Modifier.fillMaxSize()) {
+                    if (dest.place == Place.REMINDERS) {
+                        Box(Modifier.fillMaxWidth().pane()) { slots.strip() }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    val holder = rememberSaveableStateHolder()
+                    if (two) Row(Modifier.weight(1f).fillMaxWidth()) {
+                        Box(Modifier.width(dest.listWidth ?: listPaneWidthFor(total)).fillMaxHeight().pane()) {
+                            holder.SaveableStateProvider("${dest.place}-$LIST_KEY") { dest.list() }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Box(Modifier.weight(1f).fillMaxHeight().pane()) { stage!!() }
+                    } else {
+                        val drilled = stage != null && dest.picked
+                        BackHandler(enabled = drilled && !conversationOpen) { dest.onBack() }
+                        Box(Modifier.weight(1f).fillMaxWidth().pane().enterOnChange(drilled, if (drilled) 1 else -1)) {
+                            if (drilled) holder.SaveableStateProvider("${dest.place}-$STAGE_KEY") { stage!!() }
+                            else holder.SaveableStateProvider("${dest.place}-$LIST_KEY") { dest.list() }
+                        }
+                    }
+                }
+            }
+            SnackbarHost(slots.snackbar, Modifier.align(Alignment.BottomStart).padding(12.dp).widthIn(max = 520.dp))
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            visible = conversationOpen,
+            enter = androidx.compose.animation.expandHorizontally(Motion.arrive(Motion.BASE)) + fadeIn(Motion.arrive(Motion.BASE)),
+            exit = androidx.compose.animation.shrinkHorizontally(Motion.leave(Motion.BASE)) + fadeOut(Motion.leave(Motion.BASE))
+        ) {
+            Row {
+                Spacer(Modifier.width(8.dp))
+                CompositionLocalProvider(LocalShellLayout provides ShellLayout.FULL) {
+                    Column(Modifier.width(400.dp).fillMaxHeight().pane()) {
+                        Box(Modifier.weight(1f).fillMaxWidth()) { slots.thread(onCloseConversation) }
+                        slots.ask()
+                    }
+                }
+            }
+        }
     }
 }
