@@ -3,7 +3,7 @@ package io.github.ronganam.dana.wear.ui.screens
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -31,10 +31,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
-import androidx.wear.compose.material.Chip
-import androidx.wear.compose.material.ChipDefaults
 import androidx.wear.compose.material.CircularProgressIndicator
-import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.material.PositionIndicator
 import androidx.wear.compose.material.Scaffold
 import androidx.wear.compose.material.Text
@@ -44,7 +41,13 @@ import io.github.ronganam.dana.wear.data.NeedsCodeReason
 import io.github.ronganam.dana.wear.data.WatchPairState
 import io.github.ronganam.dana.wear.data.WatchPairing
 import io.github.ronganam.dana.wear.data.WearPrefs
+import io.github.ronganam.dana.wear.ui.components.FilledButton
+import io.github.ronganam.dana.wear.ui.components.ScreenHeader
+import io.github.ronganam.dana.wear.ui.components.TonalButton
 import io.github.ronganam.dana.wear.ui.components.rotaryScroll
+import io.github.ronganam.dana.wear.ui.theme.DanaInsets
+import io.github.ronganam.dana.wear.ui.theme.DanaType
+import io.github.ronganam.dana.wear.ui.theme.DanaWear
 
 /**
  * The watch's own pairing: where it stands, "Ask the phone", and the code
@@ -56,7 +59,7 @@ fun PairScreen() {
     val context = LocalContext.current
     val state by WatchPairing.state.collectAsState()
     LaunchedEffect(Unit) { WatchPairing.load(context) }
-    val listState = rememberScalingLazyListState()
+    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
     val focusRequester = remember { FocusRequester() }
     var server by rememberSaveable {
         mutableStateOf(WearPrefs(context).let { it.serverUrl.ifEmpty { it.phoneServerUrl } })
@@ -66,29 +69,22 @@ fun PairScreen() {
     Scaffold(timeText = { TimeText() }, positionIndicator = { PositionIndicator(scalingLazyListState = listState) }) {
         ScalingLazyColumn(
             state = listState,
+            // Lists start at the top (under the time), not centred on their second item.
+            autoCentering = null,
             modifier = Modifier.fillMaxSize().rotaryScroll(listState, focusRequester),
             horizontalAlignment = Alignment.CenterHorizontally,
-            contentPadding = PaddingValues(top = 28.dp, bottom = 36.dp, start = 12.dp, end = 12.dp),
+            contentPadding = DanaInsets.screen(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             item {
-                Text(
-                    stringResource(R.string.pairing_title),
-                    style = MaterialTheme.typography.caption1,
-                    color = MaterialTheme.colors.secondary
-                )
+                ScreenHeader(stringResource(R.string.pairing_title))
             }
             item { StatusText(state) }
             if (state == WatchPairState.Working) {
-                item { CircularProgressIndicator(modifier = Modifier.padding(8.dp)) }
+                item { CircularProgressIndicator(modifier = Modifier.padding(8.dp), indicatorColor = DanaWear.Accent) }
             } else {
                 item {
-                    Chip(
-                        onClick = { WatchPairing.pairThroughPhone(context) },
-                        label = { Text(stringResource(R.string.pairing_ask_phone)) },
-                        colors = ChipDefaults.secondaryChipColors(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    TonalButton(stringResource(R.string.pairing_ask_phone), onClick = { WatchPairing.pairThroughPhone(context) })
                 }
                 item { Field(stringResource(R.string.pairing_server), server, KeyboardType.Uri) { server = it } }
                 item {
@@ -97,11 +93,7 @@ fun PairScreen() {
                     }
                 }
                 item {
-                    Chip(
-                        onClick = { WatchPairing.pairWithCode(context, server, code) },
-                        label = { Text(stringResource(R.string.pairing_pair)) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    FilledButton(stringResource(R.string.pairing_pair), onClick = { WatchPairing.pairWithCode(context, server, code) })
                 }
             }
         }
@@ -121,7 +113,7 @@ private fun StatusText(state: WatchPairState) {
             NeedsCodeReason.PHONE_REFUSED, NeedsCodeReason.SERVER_REFUSED, null -> stringResource(R.string.pairing_not_paired)
         }
     }
-    Text(text, style = MaterialTheme.typography.body2, textAlign = TextAlign.Center)
+    Text(text, style = DanaType.Supporting, color = DanaWear.InkSoft, textAlign = TextAlign.Center)
 }
 
 @Composable
@@ -129,16 +121,17 @@ private fun Field(label: String, value: String, type: KeyboardType, characters: 
     Box(
         Modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colors.secondary, RoundedCornerShape(12.dp))
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .heightIn(min = 48.dp)
+            .border(1.dp, DanaWear.Outline, RoundedCornerShape(16.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
-        if (value.isEmpty()) Text(label, style = MaterialTheme.typography.body2, color = MaterialTheme.colors.secondary)
+        if (value.isEmpty()) Text(label, style = DanaType.Body, color = DanaWear.Mute)
         BasicTextField(
             value = value,
             onValueChange = onChange,
             singleLine = true,
-            textStyle = MaterialTheme.typography.body2.copy(color = MaterialTheme.colors.onBackground),
-            cursorBrush = SolidColor(MaterialTheme.colors.primary),
+            textStyle = DanaType.Body.copy(color = DanaWear.Ink),
+            cursorBrush = SolidColor(DanaWear.Accent),
             keyboardOptions = KeyboardOptions(
                 keyboardType = type,
                 capitalization = if (characters) KeyboardCapitalization.Characters else KeyboardCapitalization.None,

@@ -2,16 +2,16 @@
     <string name="app_name">Dana</string>
 
     <!-- Launcher entries, tiles and complications (manifest labels) -->
-    <string name="label_tasks">Tasks</string>
+    <string name="label_tasks">Reminders</string>
     <string name="label_shopping">Shopping</string>
     <string name="label_events">Dana · Events</string>
     <string name="label_events_2">Dana · Events 2</string>
     <string name="label_events_3">Dana · Events 3</string>
     <string name="label_events_4">Dana · Events 4</string>
-    <string name="label_tasks_c">Dana · Tasks</string>
-    <string name="label_tasks_2">Dana · Tasks 2</string>
-    <string name="label_tasks_3">Dana · Tasks 3</string>
-    <string name="label_tasks_4">Dana · Tasks 4</string>
+    <string name="label_tasks_c">Dana · Reminders</string>
+    <string name="label_tasks_2">Dana · Reminders 2</string>
+    <string name="label_tasks_3">Dana · Reminders 3</string>
+    <string name="label_tasks_4">Dana · Reminders 4</string>
     <string name="label_calendar">Calendar</string>
     <string name="label_today">Today</string>
     <string name="label_waiting">Waiting on you</string>
@@ -65,7 +65,7 @@
     <string name="new_conversation_ready">New conversation ready.</string>
     <string name="tool">Tool</string>
     <string name="action">Action</string>
-    <string name="approve_tool">Approve Tool?</string>
+    <string name="approval_fallback_title">Approve %1$s?</string>
     <string name="deny">Deny</string>
     <string name="approve">Approve</string>
     <string name="choose_an_option">Choose an option</string>
@@ -78,13 +78,10 @@
     <!-- Side menu and settings -->
     <string name="latest_in_thread">Latest in the thread</string>
     <string name="clear_the_screen">Clear the screen</string>
-    <string name="settings_and_sync">Settings &amp; Sync</string>
     <string name="settings">Settings</string>
-    <string name="watch_settings">Watch Settings</string>
     <string name="auto_synced">Auto-Synced via Phone</string>
     <string name="conversation_shared_thread">Conversation: the shared thread</string>
     <string name="reload_config">Reload Config</string>
-    <string name="reload">Reload</string>
     <string name="speak_replies">Speak short replies</string>
     <string name="speak_replies_summary">When not silenced</string>
     <string name="open_on_phone">Open on phone</string>
@@ -117,8 +114,9 @@
     <string name="tasks_status_connection_error">Connection error</string>
     <string name="tasks_group_general">General</string>
     <string name="refresh">Refresh</string>
-    <string name="task_overdue">Overdue: %1$s</string>
-    <string name="task_due">Due: %1$s</string>
+    <string name="task_overdue">Late · %1$s</string>
+    <string name="task_due">Due %1$s</string>
+    <string name="tasks_open_late">%1$s · %2$d late</string>
     <string name="snooze_15_minutes">15 minutes</string>
     <string name="snooze_1_hour">1 hour</string>
     <string name="snooze_3_hours">3 hours</string>
@@ -155,8 +153,8 @@
     <string name="snooze_short_1440">1d</string>
     <string name="snooze_short_minutes">%1$dm</string>
     <string name="dismiss">Dismiss</string>
-    <string name="turn_crown_to_snooze">TURN CROWN TO SNOOZE</string>
-    <string name="snooze_group">SNOOZE · %1$s</string>
+    <string name="reminder_high_priority">High priority</string>
+    <string name="snooze_group">Snooze · %1$s</string>
     <string name="previous">Previous</string>
     <string name="next">Next</string>
 
@@ -177,7 +175,6 @@
         <item quantity="one">%d ticked off</item>
         <item quantity="other">%d ticked off</item>
     </plurals>
-    <string name="add_by_voice">Add by voice</string>
     <string name="add">Add</string>
     <string name="put_back">Put back</string>
     <string name="bought">Bought</string>
@@ -212,24 +209,25 @@
     </plurals>
 
     <!-- Tiles -->
-    <string name="tile_shopping">SHOPPING</string>
-    <string name="tile_shopping_count">SHOPPING · %1$d</string>
+    <string name="tile_shopping">Shopping</string>
+    <string name="tile_shopping_count">Shopping · %1$d</string>
     <string name="tile_nothing_to_buy">Nothing to buy</string>
     <string name="tile_more">+%1$d more</string>
-    <string name="tile_view_only">view only</string>
-    <string name="tile_today">TODAY</string>
-    <string name="tile_tomorrow">TOMORROW</string>
+    <string name="tile_view_only">View only</string>
+    <string name="tile_today">Today</string>
+    <string name="tile_tomorrow">Tomorrow</string>
     <string name="tile_no_events">"  No events"</string>
     <string name="tile_more_indented">"  +%1$d more"</string>
-    <string name="tile_nothing_due">Nothing due. Enjoy.</string>
-    <string name="tile_waiting">WAITING ON YOU</string>
-    <string name="tile_waiting_count">WAITING ON YOU · %1$d</string>
-    <string name="tile_nothing_waiting">Nothing waiting ✓</string>
+    <string name="tile_nothing_due">Nothing due today.</string>
+    <string name="tile_waiting">Waiting on you</string>
+    <string name="tile_waiting_count">Waiting on you · %1$d</string>
+    <string name="tile_nothing_waiting">Nothing waiting on you.</string>
+    <string name="tile_accept">Accept</string>
     <string name="tile_tap_to_review">Tap to review</string>
     <string name="tile_from_notification">from a notification</string>
     <string name="tile_from_call">from a call</string>
-    <string name="tile_tasks_count">TASKS (%1$d)</string>
-    <string name="tile_all_clear">All clear!</string>
+    <string name="tile_tasks_count">Reminders · %1$d</string>
+    <string name="tile_all_clear">No open reminders.</string>
 
     <!-- Complication previews in the watch-face editor -->
     <string name="preview_event_standup">Standup</string>

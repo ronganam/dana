@@ -7,14 +7,17 @@ import android.view.HapticFeedbackConstants
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -25,27 +28,23 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.wear.compose.foundation.ExperimentalWearFoundationApi
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
+import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
-import androidx.wear.compose.material.Card
-import androidx.wear.compose.material.CardDefaults
-import androidx.wear.compose.material.Chip
-import androidx.wear.compose.material.ChipDefaults
 import androidx.wear.compose.material.CircularProgressIndicator
-import androidx.wear.compose.material.CompactChip
-import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.material.PositionIndicator
 import androidx.wear.compose.material.Scaffold
 import androidx.wear.compose.material.Text
@@ -53,7 +52,17 @@ import androidx.wear.compose.material.TimeText
 import io.github.ronganam.dana.protocol.WatchLive
 import io.github.ronganam.dana.wear.R
 import io.github.ronganam.dana.wear.data.PhoneHandoff
+import io.github.ronganam.dana.wear.ui.components.ApprovalCard
+import io.github.ronganam.dana.wear.ui.components.FilledButton
+import io.github.ronganam.dana.wear.ui.components.HueDot
+import io.github.ronganam.dana.wear.ui.components.QuietLine
+import io.github.ronganam.dana.wear.ui.components.RowShape
+import io.github.ronganam.dana.wear.ui.components.ScreenHeader
+import io.github.ronganam.dana.wear.ui.components.TextButton
+import io.github.ronganam.dana.wear.ui.components.TonalButton
 import io.github.ronganam.dana.wear.ui.components.rotaryScroll
+import io.github.ronganam.dana.wear.ui.theme.DanaInsets
+import io.github.ronganam.dana.wear.ui.theme.DanaType
 import io.github.ronganam.dana.wear.ui.theme.DanaWear
 import io.github.ronganam.dana.wear.ui.theme.DanaWearTheme
 import kotlinx.coroutines.delay
@@ -111,32 +120,24 @@ private fun rememberNow(): Long {
 
 @OptIn(ExperimentalWearFoundationApi::class)
 @Composable
-private fun ListScaffold(content: androidx.wear.compose.foundation.lazy.ScalingLazyListScope.() -> Unit) {
-    val listState = rememberScalingLazyListState()
+private fun ListScaffold(content: ScalingLazyListScope.() -> Unit) {
+    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
     val focusRequester = remember { FocusRequester() }
     Scaffold(timeText = { TimeText() }, positionIndicator = { PositionIndicator(scalingLazyListState = listState) }) {
         ScalingLazyColumn(
             state = listState,
+            // Lists start at the top (under the time), not centred on their second item.
+            autoCentering = null,
             modifier = Modifier.fillMaxSize().rotaryScroll(listState, focusRequester),
             horizontalAlignment = Alignment.CenterHorizontally,
-            contentPadding = PaddingValues(top = 28.dp, bottom = 40.dp, start = 12.dp, end = 12.dp),
+            contentPadding = DanaInsets.screen(),
             verticalArrangement = Arrangement.spacedBy(6.dp),
             content = content
         )
     }
 }
 
-@Composable
-private fun ScreenTitle(text: String) {
-    Text(text, fontFamily = DanaWear.Serif, fontSize = 22.sp, color = DanaWear.Ink, modifier = Modifier.padding(bottom = 2.dp))
-}
-
-@Composable
-private fun Quiet(text: String) {
-    Text(text, style = MaterialTheme.typography.caption1, color = DanaWear.Mute, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
-}
-
-/** A countdown or a count-up line in mono: "Departs · 7:42". */
+/** A countdown or a count-up in tabular figures: "Departs · 7:42" (warm when it waits on you, else the accent). */
 @Composable
 private fun TimeLine(live: WatchLive, now: Long) {
     val left = WaitingModel.countdown(live.countdownTo, now)
@@ -147,8 +148,22 @@ private fun TimeLine(live: WatchLive, now: Long) {
         else -> null
     }
     if (text != null) {
-        Text(text, fontFamily = DanaWear.Mono, fontSize = 12.sp, color = if (live.needsYou) DanaWear.EmberText else DanaWear.Sky)
+        Text(text, style = DanaType.Label.copy(fontFeatureSettings = "tnum"), color = if (live.needsYou) DanaWear.Warm else DanaWear.Accent)
     }
+}
+
+@Composable
+private fun Sending() {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, indicatorColor = DanaWear.Accent)
+        Text(stringResource(R.string.waiting_sending), style = DanaType.Supporting, color = DanaWear.InkSoft, modifier = Modifier.padding(start = 6.dp))
+    }
+}
+
+/** A failed answer, in the error colour, where the buttons are. */
+@Composable
+private fun Failed(error: String) {
+    if (error.isNotBlank()) Text(error, style = DanaType.Supporting, color = DanaWear.Error, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
 }
 
 @Composable
@@ -160,46 +175,47 @@ fun LiveScreen() {
     val view = LocalView.current
     val running = WaitingModel.running(snapshot, now, answers)
     ListScaffold {
-        item { ScreenTitle(stringResource(R.string.live_title)) }
-        if (running.isEmpty()) item { Quiet(stringResource(if (snapshot == null) R.string.open_dana_on_phone else R.string.live_nothing)) }
+        item { ScreenHeader(stringResource(R.string.live_title)) }
+        if (running.isEmpty()) item { QuietLine(stringResource(if (snapshot == null) R.string.open_dana_on_phone else R.string.live_nothing)) }
         items(running, key = { it.id }) { live ->
             val stopState = answers[WaitingModel.stopKey(live.id)]
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                Card(
-                    onClick = { if (live.needsYou) context.startActivity(LiveActivity.intent(context, LiveActivity.WAITING)) },
-                    modifier = Modifier.fillMaxWidth(),
-                    backgroundPainter = CardDefaults.cardBackgroundPainter(
-                        startBackgroundColor = if (live.needsYou) DanaWear.tint(DanaWear.Ember).compositeOver(DanaWear.Surface) else DanaWear.Surface,
-                        endBackgroundColor = DanaWear.Surface
-                    )
+                // A row in the tonal pill; one that waits on you leads with a warm dot and opens Waiting.
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RowShape)
+                        .background(DanaWear.Surface)
+                        .clickable(enabled = live.needsYou, role = Role.Button) { context.startActivity(LiveActivity.intent(context, LiveActivity.WAITING)) }
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
                 ) {
-                    Column {
-                        val kicker = listOf(live.source, live.context).filter { it.isNotBlank() }.joinToString(" · ")
-                        if (kicker.isNotBlank()) Text(kicker, fontFamily = DanaWear.Mono, fontSize = 10.sp, color = DanaWear.Mute, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(live.title, style = MaterialTheme.typography.button, color = DanaWear.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        if (live.subtitle.isNotBlank()) Text(live.subtitle, style = MaterialTheme.typography.caption2, color = DanaWear.InkSoft, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                        TimeLine(live, now)
-                        if (live.needsYou) Text(stringResource(R.string.live_answer), style = MaterialTheme.typography.caption2, color = DanaWear.EmberText, fontWeight = FontWeight.Bold)
+                    val kicker = listOf(live.source, live.context).filter { it.isNotBlank() }.joinToString(" · ")
+                    if (kicker.isNotBlank()) Text(kicker, style = DanaType.Label, color = DanaWear.InkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (live.needsYou) {
+                            HueDot(DanaWear.Warm)
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(live.title, style = DanaType.Row, color = DanaWear.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
+                    if (live.subtitle.isNotBlank()) Text(
+                        live.subtitle, style = DanaType.Supporting.copy(textDirection = TextDirection.Content), color = DanaWear.InkSoft,
+                        maxLines = 3, overflow = TextOverflow.Ellipsis
+                    )
+                    TimeLine(live, now)
+                    if (live.needsYou) Text(stringResource(R.string.live_answer), style = DanaType.Supporting, color = DanaWear.Warm)
                 }
                 live.actions.firstOrNull { it.kind == "stop" }?.let { stop ->
-                    if (stopState == AnswerState.Sending) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
-                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                            Text(stringResource(R.string.waiting_sending), style = MaterialTheme.typography.caption2, color = DanaWear.Mute, modifier = Modifier.padding(start = 6.dp))
-                        }
-                    } else {
-                        if (stopState is AnswerState.Failed && stopState.error.isNotBlank()) {
-                            Text(stopState.error, style = MaterialTheme.typography.caption2, color = DanaWear.Rose, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
-                        }
-                        CompactChip(
+                    if (stopState == AnswerState.Sending) Sending()
+                    else {
+                        if (stopState is AnswerState.Failed) Failed(stopState.error)
+                        TextButton(
+                            stop.label.ifBlank { stringResource(R.string.stop) },
                             onClick = {
                                 view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
                                 WatchWaiting.stop(context, live.id)
                             },
-                            label = { Text(stop.label.ifBlank { stringResource(R.string.stop) }, maxLines = 1) },
-                            colors = ChipDefaults.secondaryChipColors(),
-                            modifier = Modifier.padding(top = 4.dp)
+                            color = DanaWear.Error
                         )
                     }
                 }
@@ -208,6 +224,10 @@ fun LiveScreen() {
     }
 }
 
+/**
+ * Waiting on you: each approval as the approval card (the title naming the target, the exact words, why it asks),
+ * then its filled yes and text no in the card's words; a coding agent's prompt the same way with its own answers.
+ */
 @Composable
 fun WaitingScreen() {
     val snapshot by WatchWaiting.snapshot.collectAsState()
@@ -220,71 +240,54 @@ fun WaitingScreen() {
     val approve = stringResource(R.string.approve)
     val deny = stringResource(R.string.deny)
     ListScaffold {
-        item { ScreenTitle(stringResource(R.string.label_waiting)) }
-        if (entries.isEmpty()) item { Quiet(stringResource(if (snapshot == null) R.string.open_dana_on_phone else R.string.waiting_nothing)) }
+        item {
+            ScreenHeader(
+                stringResource(R.string.label_waiting),
+                supporting = if (entries.size > 1) pluralStringResource(R.plurals.waiting_count, entries.size, entries.size) else null,
+                supportingColor = DanaWear.Warm
+            )
+        }
+        if (entries.isEmpty()) item { QuietLine(stringResource(if (snapshot == null) R.string.open_dana_on_phone else R.string.waiting_nothing)) }
         items(entries, key = { it.key }) { entry ->
             val state = answers[entry.key]
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                Card(
-                    onClick = {},
-                    modifier = Modifier.fillMaxWidth(),
-                    backgroundPainter = CardDefaults.cardBackgroundPainter(
-                        startBackgroundColor = DanaWear.tint(DanaWear.Ember).compositeOver(DanaWear.Surface),
-                        endBackgroundColor = DanaWear.Surface
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                when (entry) {
+                    is WaitingEntry.Approval -> ApprovalCard(
+                        title = entry.title,
+                        why = entry.approval.why,
+                        body = entry.detail,
+                        note = if (entry.approval.cut) stringResource(R.string.waiting_cut) else ""
                     )
-                ) {
-                    Column {
-                        Text(entry.title, style = MaterialTheme.typography.button, color = DanaWear.Ink)
-                        // Exactly what will run, in full, before any answer.
-                        if (entry.detail.isNotBlank()) Text(
-                            entry.detail, fontFamily = DanaWear.Mono, fontSize = 12.sp, color = DanaWear.InkSoft,
-                            modifier = Modifier.padding(top = 4.dp)
-                        )
-                        when (entry) {
-                            is WaitingEntry.Approval -> {
-                                if (entry.approval.why.isNotBlank()) Text(entry.approval.why, style = MaterialTheme.typography.caption2, color = DanaWear.Mute, modifier = Modifier.padding(top = 4.dp))
-                                if (entry.approval.cut) Text(stringResource(R.string.waiting_cut), style = MaterialTheme.typography.caption2, color = DanaWear.EmberText, modifier = Modifier.padding(top = 4.dp))
-                            }
-                            is WaitingEntry.Prompt -> {
-                                if (entry.live.context.isNotBlank()) Text(entry.live.context, fontFamily = DanaWear.Mono, fontSize = 10.sp, color = DanaWear.Mute, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-                                TimeLine(entry.live, now)
-                            }
-                        }
+                    is WaitingEntry.Prompt -> Column(Modifier.fillMaxWidth()) {
+                        ApprovalCard(title = entry.title, why = entry.live.context, body = entry.detail)
+                        Row(Modifier.padding(start = 14.dp, top = 4.dp)) { TimeLine(entry.live, now) }
                     }
                 }
                 when (state) {
-                    AnswerState.Sending -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
-                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                        Text(stringResource(R.string.waiting_sending), style = MaterialTheme.typography.caption2, color = DanaWear.Mute, modifier = Modifier.padding(start = 6.dp))
-                    }
+                    AnswerState.Sending -> Sending()
                     else -> {
-                        if (state is AnswerState.Failed && state.error.isNotBlank()) {
-                            Text(state.error, style = MaterialTheme.typography.caption2, color = DanaWear.Rose, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
-                        }
-                        WaitingModel.buttons(entry, approve, deny).forEach { button ->
-                            Chip(
-                                onClick = {
-                                    view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                                    WatchWaiting.answer(context, entry, button)
-                                },
-                                label = { Text(button.label, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (button.positive) DanaWear.OnAccent else DanaWear.Rose) },
-                                colors = if (button.positive) ChipDefaults.primaryChipColors(backgroundColor = DanaWear.Sage)
-                                else ChipDefaults.secondaryChipColors(backgroundColor = DanaWear.tint(DanaWear.Rose)),
-                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
-                            )
+                        if (state is AnswerState.Failed) Failed(state.error)
+                        val buttons = WaitingModel.buttons(entry, approve, deny)
+                        // One filled button: the first that goes ahead; other ways ahead are tonal, the no is text.
+                        val primary = buttons.indexOfFirst { it.positive }
+                        buttons.forEachIndexed { i, button ->
+                            val onClick = {
+                                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                                WatchWaiting.answer(context, entry, button)
+                            }
+                            when {
+                                i == primary -> FilledButton(button.label, onClick = onClick)
+                                button.positive -> TonalButton(button.label, onClick = onClick)
+                                else -> TextButton(button.label, onClick = onClick)
+                            }
                         }
                         if (entry is WaitingEntry.Approval && entry.approval.cut) {
-                            CompactChip(
-                                onClick = {
-                                    scope.launch {
-                                        val ok = PhoneHandoff.openThread(context, entry.approval.sessionId)
-                                        Toast.makeText(context, if (ok) R.string.opened_on_phone else R.string.phone_not_reachable, Toast.LENGTH_SHORT).show()
-                                    }
-                                },
-                                label = { Text(stringResource(R.string.open_on_phone), maxLines = 1) },
-                                colors = ChipDefaults.secondaryChipColors(),
-                                modifier = Modifier.padding(top = 4.dp)
-                            )
+                            TonalButton(stringResource(R.string.open_on_phone), onClick = {
+                                scope.launch {
+                                    val ok = PhoneHandoff.openThread(context, entry.approval.sessionId)
+                                    Toast.makeText(context, if (ok) R.string.opened_on_phone else R.string.phone_not_reachable, Toast.LENGTH_SHORT).show()
+                                }
+                            })
                         }
                     }
                 }
