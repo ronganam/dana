@@ -380,7 +380,7 @@ fun FloatingAssistantOverlay(
                                 .drawBehind {
                                     drawRect(sheetColor, topLeft = Offset(0f, size.height - 1f), size = androidx.compose.ui.geometry.Size(size.width, navBottom + 1f))
                                 }
-                                .shadow(12.dp, sheetShape, spotColor = Color.Black.copy(alpha = 0.4f))
+                                // No shadow: the scrim sets it apart, and a shadow would seam it from its colour under the bar.
                                 .clip(sheetShape)
                                 // Taps inside the sheet never reach the scrim
                                 .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { },
