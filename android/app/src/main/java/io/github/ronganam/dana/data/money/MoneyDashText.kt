@@ -122,6 +122,46 @@ object MoneyDashText {
         )
     }
 
+    /** Overview's headline: the month's net (one number) and the one line that explains it. */
+    data class Headline(val value: Long, val line: String)
+
+    /** "Net so far in December · earned ₪5,200, spent ₪1,954" (the month's name from [ov]'s month). */
+    fun headline(ov: MoneyOverview): Headline {
+        val name = monthLabel(ov.month, year = false).ifEmpty { "the month" }
+        val income = ov.incomeMonth
+        val spent = income - ov.net
+        val what = if (ov.inProgress) "Net so far in $name" else "Net in ${monthLabel(ov.month)}"
+        val line = when {
+            income > 0 -> "$what · earned ${MoneyFormat.whole(income)}, spent ${MoneyFormat.whole(spent)}"
+            ov.inProgress -> "$what · no income yet, spent ${MoneyFormat.whole(spent)}"
+            else -> "$what · no income that month, spent ${MoneyFormat.whole(spent)}"
+        }
+        return Headline(ov.net, line)
+    }
+
+    /** One bar of Overview's "Where it went": its group, the amount, and its length (0–1 of the largest). */
+    data class Bar(val key: String, val label: String, val total: Long, val share: Float)
+
+    /**
+     * The month's groups by amount, largest first, the first [limit] as bars
+     * whose length encodes the amount (the largest is full length); the rest
+     * folded into [WhereItWent.rest].
+     */
+    data class WhereItWent(val bars: List<Bar>, val rest: Long, val restCount: Int, val total: Long)
+
+    fun whereItWent(groups: List<TrendLine>, limit: Int = 6): WhereItWent {
+        val live = groups.filter { it.total > 0 }.sortedByDescending { it.total }
+        val max = live.firstOrNull()?.total ?: 0L
+        val shown = live.take(limit)
+        val rest = live.drop(limit)
+        return WhereItWent(
+            bars = shown.map { Bar(it.key, it.label, it.total, if (max > 0) (it.total.toDouble() / max).toFloat() else 0f) },
+            rest = rest.sumOf { it.total },
+            restCount = rest.size,
+            total = live.sumOf { it.total }
+        )
+    }
+
     data class EverydayTile(val value: Long, val track: String, val typical: String, val dir: String)
 
     fun everydayTile(e: Everyday, inProgress: Boolean): EverydayTile {

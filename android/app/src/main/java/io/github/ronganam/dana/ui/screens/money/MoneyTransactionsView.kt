@@ -39,10 +39,19 @@ import io.github.ronganam.dana.data.money.MoneyText
 import io.github.ronganam.dana.data.money.TaxGroup
 import io.github.ronganam.dana.data.money.Txn
 import io.github.ronganam.dana.data.money.TxnDay
-import io.github.ronganam.dana.ui.components.InkButton
-import io.github.ronganam.dana.ui.components.InkEmphasis
-import io.github.ronganam.dana.ui.components.MetaLabel
-import io.github.ronganam.dana.ui.components.Rule
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import io.github.ronganam.dana.ui.components.circuit.groupItemShape
 import io.github.ronganam.dana.ui.screens.common.QuietEmptyState
 import io.github.ronganam.dana.ui.viewmodels.FilterPanel
 import io.github.ronganam.dana.ui.viewmodels.MoneyController
@@ -104,7 +113,7 @@ internal fun TransactionsView(money: MoneyController, modifier: Modifier = Modif
             when {
                 !list.loaded && list.error == null -> item(key = "loading") { Skeleton() }
                 list.error != null && list.rows.isEmpty() -> item(key = "error") {
-                    Column(Modifier.padding(18.dp)) {
+                    Column(Modifier.padding(16.dp)) {
                         Text(list.error ?: "", style = MaterialTheme.typography.bodyMedium)
                         TextLink("Try again") { ledger.loadTxns(filter, month) }
                     }
@@ -121,12 +130,12 @@ internal fun TransactionsView(money: MoneyController, modifier: Modifier = Modif
                         }
                     }
                 }
-                else -> dayRows(days, columns, openId, accounts, today) { t -> money.openTransaction(t.id, t.title) }
+                else -> dayRows(days, columns, openId, accounts, today, showAccount = accounts.size > 1) { t -> money.openTransaction(t.id, t.title) }
             }
             if (list.loaded) item(key = "end") {
                 Box(Modifier.fillMaxWidth().padding(vertical = 18.dp), contentAlignment = Alignment.Center) {
                     when {
-                        list.next != null -> if (list.loading) MetaLabel("Loading…") else TextLink("Show more") { ledger.more(filter, month) }
+                        list.next != null -> if (list.loading) Muted("Loading…") else TextLink("Show more") { ledger.more(filter, month) }
                         list.rows.size > 8 -> Muted("That's everything$where.")
                     }
                 }
@@ -142,97 +151,103 @@ private fun LazyListScope.dayRows(
     openId: String?,
     accounts: Map<String, AccountRef>,
     today: LocalDate,
+    showAccount: Boolean,
     onOpen: (Txn) -> Unit
 ) {
+    // Each day is a section: its name and totals, then its rows joined in one tonal group.
     days.forEach { d ->
         stickyHeader(key = "day_${d.date}") { DayHeader(d, today) }
-        items(d.items, key = { it.id }) { t ->
-            TxnRow(t, accounts[t.accountId], columns, selected = t.id == openId) { onOpen(t) }
+        itemsIndexed(d.items, key = { _, t -> t.id }) { i, t ->
+            Box(Modifier.padding(horizontal = 16.dp).padding(bottom = if (i < d.items.size - 1) 2.dp else 0.dp)) {
+                TxnRow(t, accounts[t.accountId], columns, showAccount, selected = t.id == openId, shape = groupItemShape(i, d.items.size)) { onOpen(t) }
+            }
         }
     }
 }
 
 @Composable
 private fun DayHeader(d: TxnDay, today: LocalDate) {
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
-        Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            MetaLabel(MoneyLedger.dayLabel(d.date, today), Modifier.weight(1f))
-            if (d.income > 0) Text(MoneyFormat.amount(d.income, sign = MoneyFormat.Sign.PLUS), style = MaterialTheme.typography.labelMedium.merge(MoneyNumbers), color = toneColor("in"))
-            if (d.income > 0 && d.spent != 0L) Spacer(Modifier.width(10.dp))
-            when {
-                d.spent > 0 -> Text(MoneyFormat.amount(d.spent, sign = MoneyFormat.Sign.NONE), style = MaterialTheme.typography.labelMedium.merge(MoneyNumbers), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                d.spent < 0 -> Text(MoneyFormat.amount(-d.spent, sign = MoneyFormat.Sign.PLUS), style = MaterialTheme.typography.labelMedium.merge(MoneyNumbers), color = toneColor("in"))
-            }
+    Row(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
+            .padding(start = 20.dp, end = 32.dp, top = 20.dp, bottom = 8.dp)
+            .semantics(mergeDescendants = true) { heading() },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            MoneyLedger.dayLabel(d.date, today),
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            modifier = Modifier.weight(1f)
+        )
+        val numbers = MaterialTheme.typography.bodyMedium.merge(MoneyNumbers)
+        if (d.income > 0) Text(MoneyFormat.amount(d.income, sign = MoneyFormat.Sign.PLUS), style = numbers, color = toneColor("in"))
+        if (d.income > 0 && d.spent != 0L) Spacer(Modifier.width(12.dp))
+        when {
+            d.spent > 0 -> Text(MoneyFormat.amount(d.spent, sign = MoneyFormat.Sign.NONE) + " spent", style = numbers, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            d.spent < 0 -> Text(MoneyFormat.amount(-d.spent, sign = MoneyFormat.Sign.PLUS), style = numbers, color = toneColor("in"))
         }
-        Rule()
     }
 }
 
-/** One transaction: merchant in its own direction, category, account, time, badges, the amount. */
+/**
+ * One transaction, a joined row of its day: the merchant in its own direction,
+ * the category as the supporting line (with a state in words when it has one:
+ * pending, 2/4, a refund), the amount tabular at the end — sage for money in,
+ * ink for money out, muted when it isn't counted. No chip on every row.
+ */
 @Composable
-private fun TxnRow(t: Txn, account: AccountRef?, columns: Boolean, selected: Boolean, onClick: () -> Unit) {
+private fun TxnRow(t: Txn, account: AccountRef?, columns: Boolean, showAccount: Boolean, selected: Boolean, shape: androidx.compose.ui.graphics.Shape, onClick: () -> Unit) {
     val tone = MoneyLedger.amountTone(t)
-    val badges = MoneyLedger.badges(t, account?.company?.takeIf { t.accountKind == "card" }) + listOfNotNull(MoneyLedger.kindBadge(t))
+    val states = MoneyLedger.badges(t, account?.company?.takeIf { t.accountKind == "card" })
     val category = MoneyLedger.flowChip(t) ?: if (t.category != null) t.categoryLabel else "Uncategorized"
     val uncategorized = t.category == null && MoneyLedger.flowChip(t) == null
-    val acct = account?.name ?: t.accountLabel
-    val time = MoneyLedger.timeOf(t.occurredAt)
-    val meta = listOf(acct, time, if (t.note != null) "note" else "").filter { it.isNotEmpty() }.joinToString(" · ")
+    val kind = when (t.kind) { "one_off" -> "one-off"; "yearly" -> "yearly"; else -> null }
+    val acct = (account?.name ?: t.accountLabel).takeIf { showAccount && it.isNotBlank() }
+    val supporting = (listOf(category) + listOfNotNull(kind) + states.map { it.text } + listOfNotNull(acct, if (t.note != null) "note" else null)).joinToString(" · ")
+    val warm = states.any { it.type == "pending" || it.type == "unmatched" }
     val accent = MaterialTheme.colorScheme.primary
-    val canvas = MaterialTheme.colorScheme.surfaceContainerLow
-    Column(
+    val base = MaterialTheme.colorScheme.surfaceContainerLow
+    Box(
         Modifier
             .fillMaxWidth()
-            .pickedRow(selected, accent, canvas)
+            .clip(shape)
+            .background(if (selected) accent.copy(alpha = 0.14f).compositeOver(base) else base)
+            .pickedRow(selected, accent, accent.copy(alpha = 0.14f).compositeOver(base))
             .clickable(role = Role.Button, onClick = onClick)
-            .alpha(if (t.status == "unmatched") 0.55f else 1f)
+            .alpha(if (t.status == "unmatched") 0.6f else 1f)
     ) {
         if (columns) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1.7f)) {
-                    Merchant(t)
-                    if (badges.isNotEmpty()) BadgeRow(badges, Modifier.padding(top = 4.dp))
-                }
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                io.github.ronganam.dana.ui.components.ContentTitle(
+                    t.title, Modifier.weight(1.6f),
+                    supporting = (listOfNotNull(kind) + states.map { it.text }).joinToString(" · ").ifEmpty { null },
+                    supportingColor = if (warm) io.github.ronganam.dana.ui.theme.circuitColors.warm else MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Text(
                     category, style = MaterialTheme.typography.bodyMedium,
-                    color = if (uncategorized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (uncategorized) accent else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 12.dp)
                 )
                 Text(
-                    meta.ifEmpty { "—" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    (account?.name ?: t.accountLabel).ifEmpty { "—" }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 12.dp)
                 )
                 Amount(t, tone, Modifier.widthIn(min = 96.dp).padding(start = 12.dp))
             }
         } else {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
-                Column(Modifier.weight(1f)) {
-                    Merchant(t)
-                    Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            category, style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
-                            color = if (uncategorized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
-                        )
-                        if (meta.isNotEmpty()) Muted(" · $meta", maxLines = 1)
+            Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                io.github.ronganam.dana.ui.components.ContentTitle(
+                    t.title, Modifier.weight(1f),
+                    supporting = supporting,
+                    supportingColor = when {
+                        warm -> io.github.ronganam.dana.ui.theme.circuitColors.warm
+                        uncategorized -> accent
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
                     }
-                    if (badges.isNotEmpty()) BadgeRow(badges, Modifier.padding(top = 5.dp))
-                }
+                )
                 Amount(t, tone, Modifier.padding(start = 12.dp))
             }
         }
-        Rule(Modifier.padding(start = 18.dp))
     }
-}
-
-@Composable
-private fun Merchant(t: Txn) {
-    Text(
-        t.title,
-        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium, textDirection = TextDirection.Content),
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis
-    )
 }
 
 @Composable
@@ -256,7 +271,7 @@ internal fun BadgeRow(badges: List<io.github.ronganam.dana.data.money.BadgeText>
 
 @Composable
 private fun Skeleton() {
-    Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         repeat(6) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -294,36 +309,42 @@ private fun TxnTools(
     // A search set elsewhere (a saving's "See these charges") replaces what was typed.
     LaunchedEffect(filter.q) { if (draft != null && filter.q != lastSent && filter.q != draft) ledger.setSearchDraft(null) }
 
-    Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
         InkField(
             value = text,
             onValue = { ledger.setSearchDraft(it) },
             placeholder = if (filter.allTime) "Search every transaction" else "Search merchant, memo, note or amount",
             imeAction = ImeAction.Search,
-            modifier = Modifier.padding(horizontal = 18.dp)
+            modifier = Modifier.padding(horizontal = 16.dp)
         )
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 10.dp),
+        // The filters wrap onto a second line rather than scroll off the edge mid-chip.
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically
         ) {
             Segments(
                 listOf("month" to MoneyText.monthLabel(month, short = true), "all" to "All time"),
                 if (filter.allTime) "all" else "month"
             ) { money.setFilter(filter.copy(allTime = it == "all")) }
             if (filter.category != "uncategorized") {
-                FilterChip("Category", filter.category?.let { MoneyLedger.categoryLabel(taxonomy, it) }, panel == FilterPanel.CATEGORY,
+                PickChip("Category", filter.category?.let { MoneyLedger.categoryLabel(taxonomy, it) }, panel == FilterPanel.CATEGORY,
                     onOpen = { ledger.setPanelQuery(""); ledger.openPanel(FilterPanel.CATEGORY) }, onClear = { money.setFilter(filter.copy(category = null)) })
             }
-            FilterChip("Account", filter.account?.let { accounts[it]?.name ?: "One account" }, panel == FilterPanel.ACCOUNT,
+            PickChip("Account", filter.account?.let { accounts[it]?.name ?: "One account" }, panel == FilterPanel.ACCOUNT,
                 onOpen = { ledger.openPanel(FilterPanel.ACCOUNT) }, onClear = { money.setFilter(filter.copy(account = null)) })
-            FilterChip("Amount", MoneyLedger.amountChip(filter.min, filter.max), panel == FilterPanel.AMOUNT,
+            PickChip("Amount", MoneyLedger.amountChip(filter.min, filter.max), panel == FilterPanel.AMOUNT,
                 onOpen = { ledger.openPanel(FilterPanel.AMOUNT) }, onClear = { money.setFilter(filter.copy(min = "", max = "")) })
             val uncat = filter.category == "uncategorized"
-            io.github.ronganam.dana.ui.components.InkChoice("Only uncategorized", selected = uncat) {
-                money.setFilter(filter.copy(category = if (uncat) null else "uncategorized"))
-            }
-            if (!filter.copy(allTime = false).isEmpty) TextLink("Clear filters", Modifier.padding(start = 4.dp)) {
+            FilterChip(
+                selected = uncat,
+                onClick = { money.setFilter(filter.copy(category = if (uncat) null else "uncategorized")) },
+                label = { Text("Uncategorized") },
+                leadingIcon = if (uncat) ({ Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }) else null
+            )
+            if (!filter.copy(allTime = false).isEmpty) TextLink("Clear filters") {
                 ledger.setSearchDraft(null)
                 money.setFilter(TxnFilter(allTime = filter.allTime))
             }
@@ -340,41 +361,32 @@ private fun TxnTools(
             }
             null -> {}
         }
-        Rule()
     }
 }
 
-/** A filter chip: its name with ▾ when off; the chosen value and × when set. */
+/** A filter as an M3 chip: its name with a ▾ when off; the chosen value and a 48dp clear when set. */
 @Composable
-private fun FilterChip(name: String, value: String?, open: Boolean, onOpen: () -> Unit, onClear: () -> Unit) {
-    val accent = MaterialTheme.colorScheme.primary
+private fun PickChip(name: String, value: String?, open: Boolean, onOpen: () -> Unit, onClear: () -> Unit) {
     val on = value != null
-    val shape = RoundedCornerShape(10.dp)
-    Row(
-        Modifier.heightIn(min = 36.dp).clip(shape)
-            .border(1.dp, if (on || open) accent else MaterialTheme.colorScheme.outlineVariant, shape),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            (value ?: name) + if (on) "" else " ▾",
-            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium, textDirection = TextDirection.Content),
-            color = if (on) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            modifier = Modifier.clickable(role = Role.Button, onClick = onOpen).padding(start = 12.dp, end = if (on) 4.dp else 12.dp, top = 7.dp, bottom = 7.dp)
-        )
-        if (on) Text(
-            "×", style = MaterialTheme.typography.titleMedium, color = accent,
-            modifier = Modifier.clickable(role = Role.Button, onClick = onClear).semantics { contentDescription = "Clear $name" }.padding(start = 4.dp, end = 10.dp, top = 4.dp, bottom = 4.dp)
-        )
-    }
+    FilterChip(
+        selected = on || open,
+        onClick = onOpen,
+        label = { Text(value ?: name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Content)) },
+        trailingIcon = {
+            if (on) Icon(
+                Icons.Filled.Close, contentDescription = "Clear $name",
+                modifier = Modifier.size(18.dp).clickable(role = Role.Button, onClick = onClear)
+            ) else Icon(Icons.Filled.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp))
+        }
+    )
 }
 
 /** The category filter: search, groups (a group head picks all of it), categories, "Uncategorized". */
 @Composable
 private fun CategoryPanel(money: MoneyController, taxonomy: List<TaxGroup>, current: String?, onPick: (String) -> Unit) {
     val q by money.ledger.panelQuery.collectAsState()
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).padding(vertical = 8.dp)) {
-        InkField(q, { money.ledger.setPanelQuery(it) }, "Search — English or עברית", Modifier.padding(horizontal = 18.dp))
+    Column(Modifier.panel().padding(vertical = 8.dp)) {
+        InkField(q, { money.ledger.setPanelQuery(it) }, "Search — English or עברית", Modifier.padding(horizontal = 16.dp))
         Column(Modifier.heightIn(max = 340.dp).verticalScrollable()) {
             if (q.isBlank() || "uncategorized".contains(q.trim().lowercase())) PickRow("Uncategorized", null, current == "uncategorized", head = true) { onPick("uncategorized") }
             CategoryList(taxonomy, q, income = false, current = current, groupsPickable = true, onPick = onPick)
@@ -386,11 +398,11 @@ private fun CategoryPanel(money: MoneyController, taxonomy: List<TaxGroup>, curr
 @Composable
 internal fun CategoryList(taxonomy: List<TaxGroup>, q: String, income: Boolean, current: String?, groupsPickable: Boolean, onPick: (String) -> Unit) {
     val groups = MoneyLedger.pickerGroups(taxonomy, q, income)
-    if (taxonomy.isEmpty()) Muted("Loading…", Modifier.padding(18.dp))
-    else if (groups.isEmpty()) Muted("No category matches “$q”.", Modifier.padding(18.dp))
+    if (taxonomy.isEmpty()) Muted("Loading…", Modifier.padding(16.dp))
+    else if (groups.isEmpty()) Muted("No category matches “$q”.", Modifier.padding(16.dp))
     groups.forEach { g ->
         if (groupsPickable) PickRow(g.label, g.labelHe, current == g.key, head = true, trailing = "all") { onPick(g.key) }
-        else MetaLabel(g.label, Modifier.padding(start = 18.dp, top = 12.dp, bottom = 2.dp))
+        else Text(g.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 4.dp))
         g.categories.forEach { c -> PickRow(c.label, c.labelHe, current == c.key, head = false) { onPick(c.key) } }
     }
 }
@@ -398,25 +410,25 @@ internal fun CategoryList(taxonomy: List<TaxGroup>, q: String, income: Boolean, 
 @Composable
 internal fun PickRow(label: String, he: String?, on: Boolean, head: Boolean, trailing: String? = null, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 40.dp)
-            .padding(start = if (head) 18.dp else 30.dp, end = 18.dp, top = 6.dp, bottom = 6.dp),
+        Modifier.fillMaxWidth().clickable(role = Role.RadioButton, onClick = onClick).semantics { selected = on }.heightIn(min = 48.dp)
+            .padding(start = if (head) 16.dp else 32.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             label,
-            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = if (head) FontWeight.SemiBold else FontWeight.Normal),
+            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = if (head) FontWeight.Medium else FontWeight.Normal),
             color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f)
         )
-        he?.let { Text(it, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Rtl), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        trailing?.let { MetaLabel(it, Modifier.padding(start = 10.dp)) }
-        if (on) Text("✓", color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 10.dp))
+        he?.let { Text(it, style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Rtl), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        trailing?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 10.dp)) }
+        if (on) Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 10.dp).size(20.dp))
     }
 }
 
 @Composable
 private fun AccountPanel(accounts: List<AccountRef>, current: String?, onPick: (String?) -> Unit) {
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).padding(vertical = 6.dp)) {
+    Column(Modifier.panel().padding(vertical = 6.dp)) {
         PickRow("Every account", null, current == null, head = true) { onPick(null) }
         accounts.forEach { a -> PickRow(a.name, null, current == a.id, head = true, trailing = MoneyLedger.kindWord(a.kind)) { onPick(a.id) } }
     }
@@ -426,18 +438,23 @@ private fun AccountPanel(accounts: List<AccountRef>, current: String?, onPick: (
 private fun AmountPanel(min: String, max: String, onShow: (String, String) -> Unit) {
     var lo by remember { mutableStateOf(min) }
     var hi by remember { mutableStateOf(max) }
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).padding(horizontal = 18.dp, vertical = 10.dp)) {
+    Column(Modifier.panel().padding(horizontal = 16.dp, vertical = 12.dp)) {
         Muted("Absolute amounts: money out and in alike")
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             InkField(lo, { lo = it }, "0", Modifier.weight(1f), label = MoneyFormat.label("At least"), keyboard = KeyboardType.Decimal, imeAction = ImeAction.Next, ltr = true)
             InkField(hi, { hi = it }, "Any", Modifier.weight(1f), label = MoneyFormat.label("At most"), keyboard = KeyboardType.Decimal, onDone = { onShow(lo, hi) }, ltr = true)
         }
         Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            InkButton("Clear") { onShow("", "") }
-            InkButton("Show", emphasis = InkEmphasis.SOLID) { onShow(lo, hi) }
+            TextButton(onClick = { onShow("", "") }) { Text("Clear") }
+            Button(onClick = { onShow(lo, hi) }) { Text("Show") }
         }
     }
 }
+
+/** A filter's panel under the chips: a surface-high room inside the margins. */
+@Composable
+private fun Modifier.panel(): Modifier = this.padding(horizontal = 16.dp).padding(bottom = 8.dp).fillMaxWidth()
+    .clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
 
 @Composable
 private fun Modifier.verticalScrollable(): Modifier = this.then(Modifier.verticalScroll(rememberScrollState()))

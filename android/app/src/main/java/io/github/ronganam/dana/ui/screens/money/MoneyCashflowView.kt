@@ -20,7 +20,6 @@ import io.github.ronganam.dana.data.money.MoneyFormat.Sign
 import io.github.ronganam.dana.data.money.MoneyOverview
 import io.github.ronganam.dana.data.money.MoneyRecurring
 import io.github.ronganam.dana.data.money.RecurringItem
-import io.github.ronganam.dana.ui.components.MetaLabel
 import io.github.ronganam.dana.ui.screens.money.charts.BalanceChart
 import io.github.ronganam.dana.ui.screens.money.charts.CashflowChart
 import io.github.ronganam.dana.ui.screens.money.charts.ChartLegend
@@ -88,7 +87,7 @@ private fun BankBalance(d: Dash) {
                 fc?.lowPoint?.let {
                     Text(
                         "lowest ${MoneyFormat.whole(it.balance)} on ${MoneyDashText.shortDate(it.date, d.today)}",
-                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                         color = if (it.balance < 0) MoneyPalette.bad else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -152,7 +151,7 @@ private fun FixedCosts(d: Dash) {
 }
 
 @Composable
-private fun SubLabel(text: String) = MetaLabel(text, Modifier.padding(top = 16.dp, bottom = 2.dp))
+private fun SubLabel(text: String) = SubHead(text)
 
 @Composable
 private fun RecurringRow(d: Dash, x: RecurringItem) {
@@ -175,15 +174,15 @@ private fun FixedRow(d: Dash, merchant: String, meta: String, flag: Pair<String,
             Name(merchant)
             Meta(meta)
             flag?.let { (text, up) ->
-                Text(text, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium), color = if (up) MoneyPalette.bad else MoneyPalette.good)
+                Text(text, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = if (up) MoneyPalette.bad else MoneyPalette.good)
             }
         }
         Column(horizontalAlignment = Alignment.End) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Amount(amount, MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), tone)
-                Text(" $per", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(" $per", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (monthly.isNotEmpty()) Text(monthly, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (monthly.isNotEmpty()) Text(monthly, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
