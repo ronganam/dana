@@ -240,7 +240,7 @@ fun MarkdownText(
                     text = block.text,
                     color = color,
                     style = style.copy(fontSize = style.fontSize * (if (block.level <= 2) 1.15f else 1.05f), fontWeight = FontWeight.SemiBold),
-                    modifier = Modifier.padding(top = 4.dp)
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
                 )
                 is MarkdownBlock.BulletItem -> ListItem("•", block.text, color, style)
                 is MarkdownBlock.NumberedItem -> ListItem("${block.number}.", block.text, color, style)
@@ -258,7 +258,7 @@ fun MarkdownText(
                         style = style.copy(textDirection = TextDirection.Ltr, fontFamily = DmMono, fontSize = style.fontSize * 0.85f)
                     )
                 }
-                is MarkdownBlock.Paragraph -> Text(text = block.text, color = color, style = style)
+                is MarkdownBlock.Paragraph -> Text(text = block.text, color = color, style = style, modifier = Modifier.fillMaxWidth())
             }
         }
     }
