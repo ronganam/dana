@@ -119,6 +119,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val notificationOverviewController = NotificationOverviewController(ctx, appContext, notificationsController) {
         nowController.refresh()
         notificationsController.fetch()
+    }.also {
+        // The Inbox changed something: the badge (the overview's needs-you count) and Now follow.
+        notificationsController.onChanged = { it.fetch(); nowController.refresh() }
     }
     /** Now's Home section: pinned Home Assistant tiles (toggle, detail, edit). */
     val homeController = HomeController(ctx) { nowController.refresh() }
@@ -181,7 +184,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             tasksController.fetchTasks()
             callsController.fetchSuggestions()
             notificationOverviewController.fetch()
-            shellController.notifApp.value?.id?.let { notificationOverviewController.fetchApp(it) }
+            notificationsController.fetch(sync = false)
             dayController.refreshIfStale()
         }
     }
@@ -424,14 +427,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun consumeFocusCall() { _focusCallId.value = null }
 
-    /** Open the Inbox app holding notification [notificationId] (from Money's explanation), or Inbox if gone. */
+    /** Open notification [notificationId] in the Inbox's detail (from Money's explanation, search). */
     fun openNotification(notificationId: String) {
-        viewModelScope.launch {
-            val cached = notificationOverviewController.appItems.value.values.flatten().firstOrNull { it.id == notificationId }
-            val n = cached ?: ctx.load("OpenNotification") { apiService.notifications.get(notificationId) }
-            if (n != null && n.packageName.isNotBlank()) shellController.openNotifApp(n.packageName)
-            else navigateTo("inbox")
-        }
+        shellController.openNotifItem(notificationId)
     }
 
     /** Open a project entry by [entryId] (from Money's explanation: title is often "“Entry” in Project"). */
@@ -454,8 +452,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 else projectsController.focus(r.projectId, r.subtitle, r.id)
                 navigateTo("projects")
             }
-            "notification" -> r.packageName?.let { shellController.openNotifApp(it) }
-                ?: userMessages.post("That notification is gone")
+            "notification" -> shellController.openNotifItem(r.id)
             "shopping" -> navigateTo("shopping")
             else -> userMessages.post("Can't open that here")
         }

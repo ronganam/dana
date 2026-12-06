@@ -97,13 +97,9 @@ class ShellController(
     /** Unfolded Now shows "the rest of today" instead of auto-picking the first row (the strip's Now cell). */
     val nowDay: StateFlow<Boolean> = _nowDay.asStateFlow()
 
-    private val _notifApp = MutableStateFlow<Pick?>(null)
-    /** The app open in the Inbox (package name). */
-    val notifApp: StateFlow<Pick?> = _notifApp.asStateFlow()
-
-    private val _notifChoicesOpen = MutableStateFlow(false)
-    /** Inbox: "Your choices" is open on the stage. */
-    val notifChoicesOpen: StateFlow<Boolean> = _notifChoicesOpen.asStateFlow()
+    private val _notifItem = MutableStateFlow<Pick?>(null)
+    /** The notification open in the Inbox's detail (its id). */
+    val notifItem: StateFlow<Pick?> = _notifItem.asStateFlow()
 
     private val _notifLoopsOpen = MutableStateFlow(false)
     /** Inbox: Open loops is open on the stage (they live in the Inbox, not in More). */
@@ -112,10 +108,6 @@ class ShellController(
     private val _quietOpen = MutableStateFlow(false)
     /** Now: the "quieter suggestions" fold is open. */
     val quietOpen: StateFlow<Boolean> = _quietOpen.asStateFlow()
-
-    private val _quietAppsOpen = MutableStateFlow(false)
-    /** Inbox: the "Quiet apps" fold is open. */
-    val quietAppsOpen: StateFlow<Boolean> = _quietAppsOpen.asStateFlow()
 
     private val _doneOpen = MutableStateFlow(false)
     val doneOpen: StateFlow<Boolean> = _doneOpen.asStateFlow()
@@ -297,30 +289,24 @@ class ShellController(
         _nowDay.value = true
     }
 
-    fun selectNotifApp(packageName: String?, auto: Boolean = false) {
-        if (packageName != null) { _notifChoicesOpen.value = false; _notifLoopsOpen.value = false }
-        _notifApp.value = packageName?.let { Pick(it, auto) }
-    }
-
-    /** Open or close Inbox's "Your choices" stage. */
-    fun selectNotifChoices(open: Boolean) {
-        _notifChoicesOpen.value = open
-        if (open) { _notifApp.value = null; _notifLoopsOpen.value = false }
+    /** The notification [id] in the Inbox's detail ([auto]: the layout picked it, unfolded), or none. */
+    fun selectNotifItem(id: String?, auto: Boolean = false) {
+        if (id != null) _notifLoopsOpen.value = false
+        _notifItem.value = id?.let { Pick(it, auto) }
     }
 
     /** Open or close Open loops on the Inbox's stage. */
     fun selectNotifLoops(open: Boolean) {
         _notifLoopsOpen.value = open
-        if (open) { _notifApp.value = null; _notifChoicesOpen.value = false }
+        if (open) _notifItem.value = null
     }
 
-    /** Open [packageName] in the Inbox (from search, Now). */
-    fun openNotifApp(packageName: String) {
+    /** Open notification [id] in the Inbox (from search, Money, Now). */
+    fun openNotifItem(id: String) {
         closeThread()
         _place.value = Place.INBOX
-        _notifChoicesOpen.value = false
         _notifLoopsOpen.value = false
-        _notifApp.value = Pick(packageName)
+        _notifItem.value = Pick(id)
     }
 
     /** Open reminder [id] in the Reminders editor (from search). */
@@ -331,7 +317,6 @@ class ShellController(
     }
 
     fun toggleQuiet() { _quietOpen.value = !_quietOpen.value }
-    fun toggleQuietApps() { _quietAppsOpen.value = !_quietAppsOpen.value }
 
     fun toggleDone() { _doneOpen.value = !_doneOpen.value }
 
@@ -340,8 +325,7 @@ class ShellController(
             Place.NOW -> _now.value = null
             Place.REMINDERS -> _reminder.value = null
             Place.INBOX -> {
-                _notifApp.value = null
-                _notifChoicesOpen.value = false
+                _notifItem.value = null
                 _notifLoopsOpen.value = false
             }
             // Phase 2 gives Watching its picks.
