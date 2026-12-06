@@ -63,7 +63,7 @@ bin/deploy-app.sh --watch-ip <watch-ip>:5555    # wear APK; uses adb wireless de
 - `app/src/main/baseline-prof.txt` marks all of `io.github.ronganam.dana.**` hot, on top of the Compose libraries' own profiles. `bin/deploy-kiosk.sh` and `bin/deploy-tv.sh` then force-install the profile (the `androidx.profileinstaller.action.INSTALL_PROFILE` broadcast) and run `cmd package compile -m speed-profile -f`. A sideloaded app otherwise runs interpreted/JIT until the device's idle dexopt reaches it.
 - Measured on the TV (open the sheet → its first frame): no R8, no AOT 1.64 s cold / ~0.45 s warm, median frame 28 ms; R8 + AOT 0.42 s / 0.15–0.20 s, median 13 ms, janky frames 8% → 2%, memory (PSS) 116 → 93 MB.
 - **Timing a wake**: `adb logcat -s DanaPerf` (`wake/OpenTimer.kt`) logs each open from "Hey Dana" or a button to: activity created, session open, mic stream opened, sheet first frame, transcript shown, reply text shown.
-- Sheet performance rules: read infinite-animation values only in draw/layer lambdas (`Canvas`, `graphicsLayer`), never in composition (`VoiceDial`, the header's live dot), and don't bind services when the sheet opens (`TapToSpeech` binds TTS on the first tap). An empty conversation is reused on the next open, not replaced with a new server session.
+- Sheet performance rules: read infinite-animation values only in draw/layer lambdas (`Canvas`, `graphicsLayer`), never in composition (`ListeningLevel`, the header's live dot), and don't bind services when the sheet opens (`TapToSpeech` binds TTS on the first tap). An empty conversation is reused on the next open, not replaced with a new server session.
 
 ## Setup
 
