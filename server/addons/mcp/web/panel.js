@@ -1,53 +1,60 @@
 /* The MCP servers page (Dana.panel, static/dana.js; docs/mcp.md): the user's servers, one row each with
  * its tools and one visible action (Reconnect; Remove in the row's menu), and the form that adds one
  * (an address and a token; admins can also give a command). From /api/mcp/servers. Below, "Use Dana from
- * other apps": the user's mcp tokens for Dana's own /mcp (Revoke in each row's menu; a new one shown once). */
+ * other apps": the user's mcp tokens for Dana's own /mcp (Revoke in each row's menu; a new one shown once).
+ * Sections of joined rows (docs/design.md); Add is the page's one filled action. */
 (() => {
   "use strict";
   let state = { servers: [], canRun: false, error: "", busy: "", tokens: [], fresh: "" };
 
   function row(api, s) {
-    const tools = s.tools.length
-      ? `${s.tools.length} tool${s.tools.length === 1 ? "" : "s"}: ${s.tools.map((t) => api.esc(t.tool) + (t.read_only ? "" : " (asks first)")).join(", ")}`
-      : "No tools yet";
-    const where = s.url ? api.esc(s.url) : s.command ? api.esc(s.command.join(" ")) : "a command on the server";
-    const problem = s.status === "error" ? `<span class="dn-row-sub mcp-error" dir="auto">Couldn't reach it: ${api.esc(s.error || "")}</span>` : "";
-    return `<li class="dn-row" data-server="${api.esc(s.id)}">
-      <span class="dn-row-text"><span class="dn-row-title" dir="auto">${api.esc(s.name)}</span>
-        <span class="dn-row-sub" dir="ltr">${where}</span><span class="dn-row-sub" dir="auto">${tools}</span>${problem}</span>
-      <button class="btn-secondary" data-reconnect="${api.esc(s.id)}"${state.busy ? " disabled" : ""}>${state.busy === s.id ? "Reading…" : "Reconnect"}</button>
-      <button class="icon-btn" data-more="${api.esc(s.id)}" aria-label="More" aria-haspopup="menu" aria-expanded="false"><i data-lucide="more-horizontal"></i></button></li>`;
+    const asks = s.tools.filter((t) => !t.read_only).length;
+    const count = s.tools.length ? `${s.tools.length} tool${s.tools.length === 1 ? "" : "s"}${asks ? ` · ${asks} ask${asks === 1 ? "s" : ""} first` : ""}` : "No tools yet";
+    const names = s.tools.map((t) => t.tool + (t.read_only ? "" : " (asks first)")).join(", ");
+    const where = s.url ? s.url : s.command ? s.command.join(" ") : "a command on the server";
+    const problem = s.status === "error" ? `<span class="dn-item-sub mcp-error" dir="auto">Couldn't reach it: ${api.esc(s.error || "")}</span>` : "";
+    return `<li class="dn-item" data-server="${api.esc(s.id)}">
+      <span class="dn-item-lead"><i data-lucide="${s.status === "error" ? "plug-zap" : "plug"}"></i></span>
+      <span class="dn-item-text"><span class="dn-item-title" dir="auto">${api.esc(s.name)}</span>
+        <span class="dn-item-sub" title="${api.esc(names)}">${api.esc(count)} · <span dir="ltr">${api.esc(where)}</span></span>${problem}</span>
+      <span class="dn-item-trail"><button class="dn-pill small" data-reconnect="${api.esc(s.id)}"${state.busy ? " disabled" : ""}>${state.busy === s.id ? "Reading…" : "Reconnect"}</button>
+      <button class="dn-overflow" data-more="${api.esc(s.id)}" aria-label="More for ${api.esc(s.name)}" title="More" aria-haspopup="menu" aria-expanded="false"><i data-lucide="more-horizontal"></i></button></span></li>`;
   }
+
+  const section = (title, body, { meta = "", support = "" } = {}) => `<section class="dn-section"><div class="dn-section-head"><h2 class="dn-section-title">${title}</h2>${meta}</div>
+    ${support ? `<p class="dn-support mcp-support">${support}</p>` : ""}${body}</section>`;
 
   function tokensSection(api) {
     const address = `${location.origin}/mcp`;
-    const rows = state.tokens.map((t) => `<li class="dn-row"><span class="dn-row-text"><span class="dn-row-title">Token ${api.esc(t.id)}</span>
-        <span class="dn-row-sub">Made ${api.esc(String(t.created_at || "").slice(0, 10))}${t.last_used_at ? ` · used ${api.esc(String(t.last_used_at).slice(0, 10))}` : " · not used yet"}</span></span>
-        <button class="icon-btn" data-token-more="${api.esc(t.id)}" aria-label="More" aria-haspopup="menu" aria-expanded="false"><i data-lucide="more-horizontal"></i></button></li>`).join("");
-    const fresh = state.fresh ? `<p class="mcp-note">Copy it now, it is not shown again:</p><code class="mcp-token" dir="ltr">${api.esc(state.fresh)}</code>
-        <p class="mcp-note">Claude Code: <code dir="ltr">claude mcp add --transport http dana ${api.esc(address)} --header "Authorization: Bearer ${api.esc(state.fresh)}"</code></p>` : "";
-    return `<section class="mcp-tokens"><h3>Use Dana from other apps</h3>
-      <p class="mcp-note">Apps that speak MCP (Claude Desktop, Claude Code) reach Dana at <code dir="ltr">${api.esc(address)}</code> with a token made here. It can do what you can in Dana.</p>
-      ${rows ? `<ul class="dn-rows">${rows}</ul>` : ""}${fresh}
-      <button class="btn-secondary" data-new-token${state.busy ? " disabled" : ""}>New token</button></section>`;
+    const rows = state.tokens.map((t) => `<li class="dn-item"><span class="dn-item-lead"><i data-lucide="key-round"></i></span>
+        <span class="dn-item-text"><span class="dn-item-title">Token ${api.esc(t.id)}</span>
+        <span class="dn-item-sub">Made ${api.esc(String(t.created_at || "").slice(0, 10))}${t.last_used_at ? ` · used ${api.esc(String(t.last_used_at).slice(0, 10))}` : " · not used yet"}</span></span>
+        <span class="dn-item-trail"><button class="dn-overflow" data-token-more="${api.esc(t.id)}" aria-label="More for token ${api.esc(t.id)}" title="More" aria-haspopup="menu" aria-expanded="false"><i data-lucide="more-horizontal"></i></button></span></li>`).join("");
+    const fresh = state.fresh ? `<div class="mcp-fresh"><p class="mcp-note">Copy it now, it is not shown again:</p><code class="mcp-token" dir="ltr">${api.esc(state.fresh)}</code>
+        <p class="mcp-note">Claude Code:</p><code class="mcp-token" dir="ltr">claude mcp add --transport http dana ${api.esc(address)} --header "Authorization: Bearer ${api.esc(state.fresh)}"</code></div>` : "";
+    return section("Use Dana from other apps", `${rows ? `<ul class="dn-group">${rows}</ul>` : ""}${fresh}
+      <div class="mcp-actions"><button class="btn-tonal" data-new-token${state.busy ? " disabled" : ""}><i data-lucide="plus"></i>New token</button></div>`,
+      { support: `Apps that speak MCP (Claude Desktop, Claude Code) reach Dana at <code dir="ltr">${api.esc(address)}</code> with a token made here. It can do what you can in Dana.`,
+        meta: state.tokens.length ? `<span class="dn-section-meta">${state.tokens.length}</span>` : "" });
   }
 
   function draw(el, api) {
-    const list = state.servers.length ? `<ul class="dn-rows">${state.servers.map((s) => row(api, s)).join("")}</ul>`
-      : `<p class="mcp-empty">No MCP servers yet. Add one below: its tools become Dana's for you.</p>`;
+    const list = state.servers.length ? `<ul class="dn-group">${state.servers.map((s) => row(api, s)).join("")}</ul>`
+      : `<p class="dn-empty">No MCP servers yet. Add one below: its tools become Dana's for you.</p>`;
     const command = state.canRun ? `<label class="mcp-field"><span>Or a command run on this server (admins)</span>
         <input class="settings-input" name="command" dir="ltr" spellcheck="false" placeholder="npx -y @modelcontextprotocol/server-everything"></label>` : "";
-    el.innerHTML = `<header class="top-bar"><span class="top-bar-title">MCP servers</span></header>
-      <div class="mcp-body">${list}
-        <form class="mcp-add" data-add><h3>Add a server</h3>
-          <label class="mcp-field"><span>Name</span><input class="settings-input" name="name" required maxlength="40" placeholder="GitHub"></label>
+    el.innerHTML = `<header class="top-bar"><h1 class="top-bar-title">MCP servers</h1></header>
+      <div class="mcp-scroll"><div class="mcp-body">
+        ${section("Your servers", list, { meta: state.servers.length ? `<span class="dn-section-meta">${state.servers.length}</span>` : "" })}
+        ${section("Add a server", `<form class="mcp-add" data-add>
+          <label class="mcp-field"><span>Name</span><input class="settings-input" name="name" required maxlength="40" placeholder="GitHub" dir="auto"></label>
           <label class="mcp-field"><span>Address (streamable HTTP)</span><input class="settings-input" name="url" type="url" dir="ltr" spellcheck="false" placeholder="https://example.com/mcp"></label>
           <label class="mcp-field"><span>Token <em>optional</em></span><input class="settings-input" name="token" type="password" autocomplete="new-password" dir="ltr"></label>
           ${command}
-          <p class="mcp-note">Tools the server doesn't mark read-only ask you first. What they return is treated as text written by others.</p>
           ${state.error ? `<p class="mcp-error" role="status">${api.esc(state.error)}</p>` : ""}
-          <button class="btn-primary" type="submit"${state.busy ? " disabled" : ""}>${state.busy === "add" ? "Connecting…" : "Add"}</button>
-        </form>${tokensSection(api)}</div>`;
+          <div class="mcp-actions"><button class="btn-primary" type="submit"${state.busy ? " disabled" : ""}>${state.busy === "add" ? "Connecting…" : "Add"}</button></div>
+        </form>`, { support: "Tools the server doesn't mark read-only ask you first. What they return is treated as text written by others." })}
+        ${tokensSection(api)}</div></div>`;
     api.icons();
   }
 
