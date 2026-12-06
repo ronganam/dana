@@ -82,7 +82,8 @@ private fun SettingsHub(viewModel: MainViewModel, onBack: (() -> Unit)?, onOpenS
                 LinkRow(
                     SettingsPage.SERVER.title,
                     if (pairAgain) "Pair this phone again" else serverHost(config.url),
-                    Icons.Outlined.Dns
+                    Icons.Outlined.Dns,
+                    warm = pairAgain
                 ) { shell.openSettingsPage(SettingsPage.SERVER) }
             }
             item {
@@ -91,9 +92,10 @@ private fun SettingsHub(viewModel: MainViewModel, onBack: (() -> Unit)?, onOpenS
                     when {
                         !access -> "Notification access is off"
                         !captured -> "Not sending notifications to Dana"
-                        else -> "Capturing notifications · pop-ups · push"
+                        else -> "Capturing · pop-ups · push"
                     },
-                    Icons.Outlined.Notifications
+                    Icons.Outlined.Notifications,
+                    warm = !access
                 ) { shell.openSettingsPage(SettingsPage.NOTIFICATIONS) }
             }
             item {
@@ -104,12 +106,12 @@ private fun SettingsHub(viewModel: MainViewModel, onBack: (() -> Unit)?, onOpenS
             item {
                 LinkRow(
                     SettingsPage.CALLS.title,
-                    if (recordings) "Watching for call recordings · caller card" else "Call recordings off · caller card",
+                    if (recordings) "Watching for recordings · caller card" else "Recordings off · caller card",
                     Icons.Outlined.Call
                 ) { shell.openSettingsPage(SettingsPage.CALLS) }
             }
             if (onOpenSignals != null && phone) item {
-                LinkRow("Signals", "Waking up, the car, places, sleep", Icons.Outlined.Sensors, onOpenSignals)
+                LinkRow("Signals", "Waking up, the car, places, sleep", Icons.Outlined.Sensors, onClick = onOpenSignals)
             }
         }
         SettingsGroup("App") {
@@ -129,7 +131,7 @@ private fun SettingsHub(viewModel: MainViewModel, onBack: (() -> Unit)?, onOpenS
         }
         if (onOpenActions != null) SettingsGroup("Dana") {
             item {
-                LinkRow("What Dana did", "Everything it did on its own and every approval, with Undo", Icons.AutoMirrored.Outlined.ReceiptLong, onOpenActions)
+                LinkRow("What Dana did", "What it did on its own and every approval", Icons.AutoMirrored.Outlined.ReceiptLong, onClick = onOpenActions)
             }
         }
     }

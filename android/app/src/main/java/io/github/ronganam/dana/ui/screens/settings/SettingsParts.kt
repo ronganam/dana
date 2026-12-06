@@ -19,7 +19,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
@@ -37,7 +36,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.ronganam.dana.ui.screens.now.IconCircle
+import io.github.ronganam.dana.ui.screens.now.NowRowLayout
+import io.github.ronganam.dana.ui.screens.now.NowSectionHeader
 import io.github.ronganam.dana.ui.components.circuit.GroupRow
 import io.github.ronganam.dana.ui.components.circuit.GroupedSection
 import io.github.ronganam.dana.ui.components.circuit.GroupedSectionScope
@@ -46,8 +51,9 @@ import io.github.ronganam.dana.ui.theme.circuitColors
 
 /*
  * Settings' building blocks: a page (PageHeader + a capped, scrolling column),
- * tonal groups of rows (a link, a switch, a single choice, a value with an
- * action) and one supporting line of help. No outlined cards, no dot labels,
+ * groups of joined rows (a link with its icon in a tonal circle, a switch, a
+ * single choice, a value with an action); help lives in a row's supporting
+ * line, never as a paragraph above the controls. No outlined cards, no dot labels,
  * no full-width outlined buttons (docs/design.md §3).
  */
 
@@ -71,22 +77,27 @@ internal fun SettingsPageFrame(title: String, onBack: (() -> Unit)?, supporting:
     }
 }
 
-/** A titled tonal group of settings rows. */
+/** A titled group of settings rows: the section header Now and More use, then the joined rows. */
 @Composable
 internal fun SettingsGroup(title: String? = null, content: GroupedSectionScope.() -> Unit) {
-    GroupedSection(title = title, content = content)
+    Column(Modifier.fillMaxWidth()) {
+        if (title != null) NowSectionHeader(title)
+        GroupedSection(content = content)
+    }
 }
 
-/** A row that opens a sub-page: [icon] | title and its state in words | a chevron. */
+/**
+ * A row that opens a sub-page, like More's rows: [icon] in a tonal circle |
+ * title and its state in one line. No chevron: the whole row is the link.
+ */
 @Composable
-internal fun LinkRow(title: String, supporting: String?, icon: ImageVector?, onClick: () -> Unit) {
+internal fun LinkRow(title: String, supporting: String?, icon: ImageVector?, warm: Boolean = false, onClick: () -> Unit) {
     val c = circuitColors
-    GroupRow(
+    NowRowLayout(
         title = title,
-        subtitle = supporting,
-        subtitleLines = 2,
-        leading = icon?.let { { Icon(it, contentDescription = null, tint = c.inkSoft, modifier = Modifier.size(24.dp)) } },
-        trailing = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = c.mute) },
+        supporting = supporting,
+        supportingColor = if (warm) c.warm else Color.Unspecified,
+        leading = icon?.let { { IconCircle(it, if (warm) c.warm else c.accent) } },
         onClick = onClick
     )
 }
@@ -101,14 +112,14 @@ internal fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> U
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .heightIn(min = 72.dp)
             .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
-            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = if (enabled) c.ink else c.mute)
-            if (supporting != null) Text(supporting, style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = Modifier.padding(top = 2.dp))
+            Text(title, style = MaterialTheme.typography.titleMedium, color = if (enabled) c.ink else c.mute, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (supporting != null) Text(supporting, style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
         }
         Spacer(Modifier.width(12.dp))
         // The row is the control; the switch only shows its state.
@@ -130,8 +141,8 @@ internal fun RadioRow(title: String, selected: Boolean, onClick: () -> Unit, sup
     ) {
         RadioButton(selected = selected, onClick = null, modifier = Modifier.size(48.dp))
         Column(Modifier.weight(1f).padding(start = 4.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = c.ink)
-            if (supporting != null) Text(supporting, style = MaterialTheme.typography.bodyMedium, color = c.inkSoft)
+            Text(title, style = MaterialTheme.typography.titleMedium, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (supporting != null) Text(supporting, style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -144,12 +155,19 @@ internal fun RadioRow(title: String, selected: Boolean, onClick: () -> Unit, sup
 internal fun ValueRow(title: String, supporting: String?, supportingColor: Color = Color.Unspecified, action: (@Composable () -> Unit)? = null) {
     val c = circuitColors
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, end = if (action != null) 8.dp else 16.dp, top = 10.dp, bottom = 10.dp),
+        Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(start = 16.dp, end = if (action != null) 12.dp else 16.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content), color = c.ink)
-            if (supporting != null) Text(supporting, style = MaterialTheme.typography.bodyMedium, color = supportingColor.takeOrElse { c.inkSoft }, modifier = Modifier.padding(top = 2.dp))
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content, textAlign = TextAlign.Left),
+                color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            if (supporting != null) Text(
+                supporting, style = MaterialTheme.typography.bodyMedium, color = supportingColor.takeOrElse { c.inkSoft },
+                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp)
+            )
         }
         if (action != null) Box(Modifier.padding(start = 8.dp)) { action() }
     }
@@ -161,7 +179,7 @@ internal fun BlockRow(content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
 }
 
-/** One line of help under a group (supporting text, ink soft). */
+/** A line of words where a group would be empty (supporting text, ink soft); help belongs in a row's supporting line. */
 @Composable
 internal fun HelpText(text: String, modifier: Modifier = Modifier) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = circuitColors.inkSoft, modifier = modifier.padding(horizontal = 4.dp))
