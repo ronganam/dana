@@ -321,10 +321,10 @@ fun HeaderAsk(viewModel: MainViewModel, modifier: Modifier = Modifier, conversat
         )
     }
     // No place docks the ask bar, so the thread opens from here too (the rail: under the mic).
-    if (vertical) Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    if (vertical) Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ask()
         if (conversation) ConversationButton(onClick = { viewModel.shellController.openThread() })
-    } else Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+    } else Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (conversation) ConversationButton(onClick = { viewModel.shellController.openThread() })
         ask()
     }

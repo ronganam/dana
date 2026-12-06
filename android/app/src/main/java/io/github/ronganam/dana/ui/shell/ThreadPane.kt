@@ -41,7 +41,6 @@ import io.github.ronganam.dana.data.chat.BackgroundRuns
 import io.github.ronganam.dana.data.chat.ThreadModel
 import io.github.ronganam.dana.data.chat.UndoItem
 import io.github.ronganam.dana.ui.components.ContextAttachmentCard
-import io.github.ronganam.dana.ui.components.InkChoice
 import io.github.ronganam.dana.ui.components.IterationPromptCard
 import io.github.ronganam.dana.ui.components.ModelPickerChip
 import io.github.ronganam.dana.ui.components.MetaLabel
@@ -221,6 +220,8 @@ fun ThreadPane(viewModel: MainViewModel, onClose: (() -> Unit)?, modifier: Modif
                 }
             } else if (messages.isEmpty() && pendingApproval == null) {
                 item(key = "empty") {
+                    val addons by viewModel.addons.collectAsState()
+                    val suggestions = remember(addons) { io.github.ronganam.dana.ui.screens.chat.Suggestions.of(java.time.LocalTime.now(), addons) }
                     Column(Modifier.padding(top = 24.dp, bottom = 8.dp)) {
                         Text(
                             "Nothing said yet.",
@@ -230,6 +231,11 @@ fun ThreadPane(viewModel: MainViewModel, onClose: (() -> Unit)?, modifier: Modif
                             "Type or speak below. The watch, the TV and the Mac talk here too.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        io.github.ronganam.dana.ui.screens.chat.SuggestionButtons(
+                            suggestions,
+                            onPick = { s -> pickSuggestion(viewModel, s) },
+                            modifier = Modifier.padding(top = 20.dp)
                         )
                     }
                 }
@@ -250,6 +256,7 @@ fun ThreadPane(viewModel: MainViewModel, onClose: (() -> Unit)?, modifier: Modif
                                 )
                                 if (msg.shortcut && !msg.isUser) LearnedPhraseNote()
                                 if (msg.ignored && msg.isUser) io.github.ronganam.dana.ui.screens.chat.IgnoredNote(onRunAnyway = { chat.runAnyway(msg) })
+                                if (msg.failed && msg.id == lastId) io.github.ronganam.dana.ui.screens.chat.TryAgainButton(onClick = { chat.retry(msg) })
                             }
                         }
                     }
@@ -323,6 +330,15 @@ fun ThreadPane(viewModel: MainViewModel, onClose: (() -> Unit)?, modifier: Modif
 
 private fun prettyArgs(raw: String): String = JsonPrimitive(raw).pretty()
 
+/** A suggestion was tapped: a question goes as is, "Remind me…" fills the ask bar for the rest. */
+internal fun pickSuggestion(viewModel: MainViewModel, s: io.github.ronganam.dana.ui.screens.chat.Suggestion) {
+    when (s) {
+        is io.github.ronganam.dana.ui.screens.chat.Suggestion.Send -> viewModel.chatController.sendChatMessage(s.text)
+        is io.github.ronganam.dana.ui.screens.chat.Suggestion.Draft ->
+            viewModel.shellController.askDraft = androidx.compose.ui.text.input.TextFieldValue(s.prefix, androidx.compose.ui.text.TextRange(s.prefix.length))
+    }
+}
+
 /** Under a reply a learned phrase answered (no model). */
 @Composable
 internal fun LearnedPhraseNote() {
@@ -364,32 +380,40 @@ private fun QuietSeparator(label: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * Under the latest reply: an Undo per reversible thing Dana did (label from
- * the server), then what pressing it did.
+ * Under the latest reply: per reversible thing Dana did, what it was (label
+ * from the server) and a text button, Undo, under it; then what pressing it did.
  */
 @Composable
 internal fun UndoRows(items: List<UndoItem>, onUndo: (String) -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth().padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier.fillMaxWidth().padding(start = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         items.forEach { u ->
             when (u.status) {
-                UndoItem.Status.READY, UndoItem.Status.BUSY, UndoItem.Status.FAILED -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    InkChoice(
-                        text = if (u.status == UndoItem.Status.BUSY) "Undoing…" else if (u.status == UndoItem.Status.FAILED) "Try again" else "Undo",
-                        selected = u.status != UndoItem.Status.FAILED,
-                        onClick = { if (u.status != UndoItem.Status.BUSY) onUndo(u.id) }
+                UndoItem.Status.READY, UndoItem.Status.BUSY, UndoItem.Status.FAILED -> Column {
+                    // A chrome sentence around a title ("Added task “לקנות פרחים”"): the title is isolated, so the quotes match.
+                    Text(
+                        io.github.ronganam.dana.ui.components.isolateRtlRuns(u.label),
+                        style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 8.dp)
                     )
-                    Column(Modifier.padding(start = 10.dp).weight(1f)) {
-                        // A chrome sentence around a title ("Added task “לקנות פרחים”"): the title is isolated, so the quotes match.
+                    u.error?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(start = 8.dp))
+                    }
+                    TextButton(
+                        onClick = { onUndo(u.id) },
+                        enabled = u.status != UndoItem.Status.BUSY,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
                         Text(
-                            io.github.ronganam.dana.ui.components.isolateRtlRuns(u.label),
-                            style = MaterialTheme.typography.bodySmall.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                            when (u.status) {
+                                UndoItem.Status.BUSY -> "Undoing…"
+                                UndoItem.Status.FAILED -> "Try undoing again"
+                                else -> "Undo"
+                            },
+                            style = MaterialTheme.typography.labelLarge
                         )
-                        u.error?.let {
-                            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                        }
                     }
                 }
                 UndoItem.Status.DONE -> QuietNote("Undone.", u.label)
