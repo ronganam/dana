@@ -80,14 +80,23 @@ check("list parts: aisle headers and rows as keyed siblings, bought last",
       keys[0] === `h:${v.groups[0].key}` && keys.includes(`r:${alone.items[0].id}`) && keys.indexOf("bought") > keys.indexOf("h:other")
       && keys.filter((k) => k.startsWith("b:")).length === 2);
 check("list parts: Bought closed shows only its header", C.listParts(v).filter((p) => p.key.startsWith("b:")).length === 0
-      && /Bought<\/span><em>2<\/em>[\s\S]*data-act="clear"/.test(C.listParts(v).find((p) => p.key === "bought").html));
+      && /Bought<\/span><span class="shp-bought-n">2<\/span>[\s\S]*data-act="clear"[^>]*>Clear bought</.test(C.listParts(v).find((p) => p.key === "bought").html));
+check("list parts: an aisle header is a sentence-case heading with its count as plain meta",
+      /role="heading" aria-level="3"><i data-lucide="[a-z-]+"[^>]*><\/i><span class="shp-aisle-name">[^<]+<\/span><span class="shp-aisle-n">\d+<\/span>/.test(parts[0].html), parts[0].html);
 const heb = C.renderRow(v.groups.flatMap((g) => g.rows).find((r) => r.name === "יוגורט"), true);
 check("rows: name, quantity and note each read in their own direction (dir=auto)",
       /class="shp-name" dir="auto">יוגורט</.test(heb) && /class="shp-qty" dir="auto">4</.test(heb) && /class="shp-note" dir="auto">בלי סוכר</.test(heb), heb);
-check("rows: the check target first and the edit button last, whatever the language",
-      heb.indexOf("shp-check") < heb.indexOf("shp-name") && heb.lastIndexOf('data-act="edit"') > heb.indexOf("shp-note"));
-check("rows: the whole row is one checkbox button with a spoken label", /<button type="button" class="shp-main" role="checkbox" aria-checked="false" data-act="tick"[^>]*aria-label="יוגורט, 4, בלי סוכר"/.test(heb), heb);
-check("rows: the edit button is labelled", /aria-label="Edit יוגורט"/.test(heb));
+check("rows: the check first, then the text (tap = edit), the quantity after the text, the ⋯ last, whatever the language",
+      heb.indexOf("shp-check") < heb.indexOf("shp-main") && heb.indexOf("shp-name") < heb.indexOf("shp-qty")
+      && heb.indexOf("shp-note") < heb.indexOf("shp-qty") && heb.lastIndexOf('data-act="row-menu"') > heb.indexOf("shp-qty"));
+check("rows: the round check is its own checkbox button with a spoken label", /<button type="button" class="shp-check" role="checkbox" aria-checked="false" data-act="tick"[^>]*aria-label="יוגורט, 4, בלי סוכר"/.test(heb), heb);
+check("rows: the row's text is one labelled edit button, no pencil", /class="shp-main" data-act="edit"[^>]*aria-label="Edit יוגורט, 4, בלי סוכר"/.test(heb) && !heb.includes("pencil"));
+check("rows: the quantity is plain text (no badge class), the text column is the shared one (text-column rule)",
+      /<span class="shp-qty" dir="auto">4<\/span>/.test(heb) && /class="shp-text dn-item-text"/.test(heb));
+check("rows: the ⋯ is labelled and opens a menu", /class="dn-overflow shp-more" data-act="row-menu" aria-haspopup="menu"[^>]*aria-label="More for יוגורט"/.test(heb));
+check("row menu: Edit, Mark as bought (Put back on the list when bought), then Remove apart",
+      JSON.stringify(plain(C.rowMenu({ checked: false }).map((m) => m && m.label))) === '["Edit","Mark as bought",null,"Remove"]'
+      && C.rowMenu({ checked: true })[1].label === "Put back on the list" && C.rowMenu({ checked: false })[3].danger === true);
 const evil = C.renderRow({ id: 'x"><img src=x>', name: "<script>alert(1)</script>", quantity: "<b>", note: "&", checked: false, by: null }, true);
 check("rows: user text is escaped", !evil.includes("<script>") && !evil.includes("<img") && evil.includes("&lt;script&gt;") && evil.includes("&amp;"));
 
@@ -100,7 +109,10 @@ const byTom = vs.groups.flatMap((g) => g.rows).filter((r) => r.by);
 check("shared (owner): an initial on rows someone else added, never on their own",
       byTom.length === 3 && byTom.every((r) => r.by.initials === "TH" && r.by.name === "Tom Hadad")
       && JSON.stringify(plain(byTom.map((r) => r.name).sort())) === '["Olive oil","Pasta","Toilet paper"]');
-check("shared (owner): the initial is in the row's HTML with who it was", /class="shp-by" title="Added by Tom Hadad"[^>]*>TH</.test(C.renderRow(byTom[0], true)));
+check("shared (owner): the initial is in the row's HTML with who it was, in Tom's hue", new RegExp(`class="shp-by hue-${C.hueOf("Tom Hadad")}" title="Added by Tom Hadad"[^>]*>TH<`).test(C.renderRow(byTom[0], true)));
+check("hues: a name always gets the same named hue, from the six", C.hueOf("Tom Hadad") === C.hueOf("Tom Hadad")
+      && ["sage", "teal", "sky", "plum", "rose", "amber"].includes(C.hueOf("Gal")) && ["sage", "teal", "sky", "plum", "rose", "amber"].includes(C.hueOf("רובין"))
+      && new Set(["Noa", "Tom", "Gal", "Maya", "Robin", "Sam", "Jamie"].map((n) => C.hueOf(n))).size > 1);
 const vt = C.view(tomScreen, { me: tom });
 check("shared (member): whose list it is, then the count", vt.subtitle === `Noa's list · ${tomScreen.counts.to_buy} to buy` && vt.canEdit, vt.subtitle);
 check("shared (member): Noa's rows carry her initial, his own don't",
@@ -111,7 +123,7 @@ const tomMenu = C.menuItems(tomScreen);
 check("shared (member): the menu offers his lists, the current one marked",
       tomMenu.filter((m) => m.act === "switch").length === 2 && tomMenu.find((m) => m.current).label === "Noa's list"
       && tomMenu.find((m) => !m.current && m.act === "switch").label === "Your list", JSON.stringify(plain(tomMenu)));
-check("menu HTML: lists as radio items", /role="menuitemradio" aria-checked="true"[^>]*data-act="menu-switch"/.test(C.renderMenu(tomMenu)));
+check("menu: the current list is marked, the read-only ones view", tomMenu.filter((m) => m.current).length === 1);
 
 // --- the invitation --------------------------------------------------------------------------------
 const inviteScreen = body("member_invite");
@@ -119,7 +131,7 @@ const inv = C.inviteModel(inviteScreen.invites[0], inviteScreen);
 check("invite: the words, with the owner's first name", inv.text === "Noa shared their shopping list with you" && inv.canUse);
 check("invite: his own list has items → asks to move them first", inv.askMove && inv.moveText === `Move your ${inviteScreen.counts.to_buy} items over?`, inv.moveText);
 const banner = C.renderInvites(C.view(inviteScreen, { me: tom }), inviteScreen, {});
-check("invite: the banner has Use this list and Not now", /Noa shared their shopping list with you[\s\S]*data-act="invite-use"[^>]*>Use this list[\s\S]*data-act="invite-dismiss"[^>]*>Not now/.test(banner));
+check("invite: a row in its own group with Use this list (tonal) and Not now (text)", /class="dn-group shp-invite"[\s\S]*Noa shared their shopping list with you[\s\S]*class="dn-pill" data-act="invite-use"[^>]*>Use this list[\s\S]*class="btn-text" data-act="invite-dismiss"[^>]*>Not now/.test(banner), banner);
 const asking = C.renderInvites(C.view(inviteScreen, { me: tom }), inviteScreen, { [inv.listId]: "ask" });
 check("invite: the move step is inline in the banner (Move them / Leave them)",
       /Move your 3 items over\?[\s\S]*data-act="invite-move"[^>]*>Move them[\s\S]*data-act="invite-keep"[^>]*>Leave them/.test(asking) && !asking.includes("Use this list"));
@@ -136,7 +148,7 @@ check("invite: the answer to use is the shared list's screen, with one undo for 
 const readInv = C.inviteModel(galInvite.invites[0], galInvite);
 check("invite (view only): Look at it instead of Use, and no move question",
       readInv.readOnly && !readInv.canUse && !readInv.askMove
-      && /data-act="invite-view"[^>]*>Look at it[\s\S]*\(view only\)|\(view only\)[\s\S]*data-act="invite-view"/.test(C.renderInvites(C.view(galInvite, { me: gal }), galInvite, {})));
+      && /View only[\s\S]*data-act="invite-view"[^>]*>Look at it/.test(C.renderInvites(C.view(galInvite, { me: gal }), galInvite, {})));
 check("invite: dismissed → the answer has no invitation", body("invite_dismiss").invites.length === 0);
 
 // --- an empty list ---------------------------------------------------------------------------------
@@ -149,7 +161,7 @@ check("empty: no usuals → nothing rendered for them", C.renderUsuals(ve) === "
 const vr = C.view(viewerScreen, { me: gal });
 check("read only: can't edit, the header says so", !vr.canEdit && vr.subtitle.startsWith("View only · Noa's list"), vr.subtitle);
 const roHtml = C.listParts(vr).map((p) => p.html).join("");
-check("read only: rows are static — no tick, no edit button", !roHtml.includes('data-act="tick"') && !roHtml.includes('data-act="edit"') && roHtml.includes("is-static"));
+check("read only: rows are static — no tick, no edit, no ⋯", !roHtml.includes('data-act="tick"') && !roHtml.includes('data-act="edit"') && !roHtml.includes('data-act="row-menu"') && roHtml.includes("is-static"));
 check("read only: no usuals, no Clear", vr.usuals.length === 0 && !roHtml.includes('data-act="clear"') && C.menuItems(viewerScreen).every((m) => m.act !== "clear"));
 check("read only: a refused write is said plainly", C.errorText(F.error_read_only.status, F.error_read_only.body) === "This list is view only.");
 check("read only: the menu views a read-only list with ?list= (never makes it active)",
@@ -263,7 +275,7 @@ const edHtml = C.renderEditor(draft, alone.categories, {});
 check("editor HTML: name, quantity stepper, note, every aisle as a chip with the current one on, Remove",
       /data-ed="name" dir="auto"[^>]*value="יוגורט"/.test(edHtml) && /data-act="qty-down"/.test(edHtml) && /data-ed="quantity"[^>]*value="4"/.test(edHtml)
       && (edHtml.match(/data-act="aisle"/g) || []).length === alone.categories.length
-      && /aria-checked="true" class="shp-aisle-chip on" data-act="aisle" data-key="dairy"/.test(edHtml) && /data-act="editor-remove"/.test(edHtml));
+      && /aria-checked="true" class="chip shp-aisle-chip on" data-act="aisle" data-key="dairy"/.test(edHtml) && /class="btn-ghost-danger" data-act="editor-remove"/.test(edHtml));
 check("editor HTML: a 409 is said inline", C.renderEditor(draft, alone.categories, { error: err("error_duplicate") }).includes('role="alert">bread is already on the list.'));
 check("editor HTML: free-text quantity disables the stepper", (C.renderEditor({ ...draft, quantity: "1 kg" }, alone.categories, {}).match(/shp-step"[^>]* disabled/g) || []).length === 2);
 
@@ -273,9 +285,14 @@ check("share: the people on the list with their access", JSON.stringify(plain(sh
 check("share: the others to add, without the people already on it",
       share.others.length === body("share_get").users.length - 2 && !share.others.some((o) => ["Tom Hadad", "Gal"].includes(o.name)));
 const shHtml = C.renderShare(share, {});
-check("share HTML: Can edit / View only per person, Remove, Add for the others",
-      /Tom Hadad[\s\S]*aria-checked="true" class="on"[^>]*data-level="edit"[^>]*>Can edit/.test(shHtml) && /data-level="none"/.test(shHtml)
-      && (shHtml.match(/>Add</g) || []).length === share.others.length);
+check("share HTML: people as joined rows, each one's access as a menu button, Add for the others",
+      /On the list<\/h4><\/div><div class="dn-group">/.test(shHtml)
+      && /Tom Hadad<\/span><\/div><button type="button" class="btn-text shp-level" data-act="share-menu"[^>]*data-level="edit"[^>]*><span>Can edit<\/span>/.test(shHtml)
+      && /Gal<\/span><\/div><button[^>]*data-level="read"[^>]*><span>View only<\/span>/.test(shHtml)
+      && (shHtml.match(/>Add</g) || []).length === share.others.length, shHtml);
+check("share menu: the two levels with the current one marked, then Stop sharing apart",
+      JSON.stringify(plain(C.shareLevels({ level: "read" }).map((m) => m && [m.level, Boolean(m.current)]))) === '[["edit",false],["read",true],null,["none",false]]'
+      && C.shareLevels({ level: "edit" })[3].danger === true);
 check("share: an unshared list says so", /Only you can see this list/.test(C.renderShare(C.shareModel({ shared_with: [], users: [{ id: "u", name: "Maya" }] }), {})));
 check("share: nobody else on the server", /No one else uses Dana/.test(C.renderShare(C.shareModel({ shared_with: [], users: [] }), {})));
 

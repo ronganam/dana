@@ -76,161 +76,131 @@
     function overview(el) {
       const ov = got("overview");
       if (!ov) {
-        el.innerHTML = `<div class="mny-tiles">${`<div class="mny-tile dn-row mny-skel dn-shimmer"></div>`.repeat(4)}</div>
-          <div class="mny-ov-grid">${skelCard("Insights", rowsSkel(4))}${skelCard("Everyday pace")}</div>`;
+        el.innerHTML = `<div class="mny-ov"><div class="mny-hero"><div class="mny-hero-skel dn-shimmer"></div><div class="mny-hero-skel sub dn-shimmer"></div></div>
+          ${sectionSkel("Coming up", 4)}${sectionSkel("Where it went", 5)}</div>`;
         return;
       }
       const inProgress = Boolean(ov.period && ov.period.in_progress);
       const fc = inProgress ? ov.forecast : null;
-      el.innerHTML = `<div class="mny-tiles">${tilesHtml(ov, inProgress, fc)}</div>${paydayHtml(ov, inProgress)}
-        <div class="mny-ov-grid${fc ? "" : " no-up"}">
-          <section class="mny-card mny-insights" aria-label="Insights">${insightsHtml(ov)}</section>
-          ${fc ? `<section class="mny-card mny-up" aria-label="Coming up">${upcomingHtml()}</section>` : ""}
+      el.innerHTML = `<div class="mny-ov">${heroHtml(ov, inProgress)}${paydayHtml(ov, inProgress)}
+          ${fc ? `<section class="dn-section mny-up" aria-label="Coming up">${upcomingHtml()}</section>` : ""}
+          <section class="dn-section mny-where-ov" aria-label="Where it went">${whereBarsHtml(ov)}</section>
+          <section class="dn-section mny-insights" aria-label="Insights">${insightsHtml(ov)}</section>
           <section class="mny-card mny-pace" aria-label="Everyday pace">${paceHtml()}</section>
         </div>`;
       drawPace();
-      drawUpSpark();
     }
 
-    function tilesHtml(ov, inProgress, fc) {
-      const out = [];
-      const pd = inProgress ? C.paydayTile(ov.payday, today()) : null;
-      if (pd) {
-        const open = Boolean(S.paydayOpen);
-        out.push(`<button class="mny-tile dn-row mny-pd-tile" data-payday-toggle aria-expanded="${open}" aria-controls="mny-payday" title="${open ? "Hide" : "Show"} what it is made of">
-          <span class="mny-tl">Left until payday${icon(open ? "chevron-up" : "chevron-down", "mny-pd-chev")}</span>
-          <span class="mny-tv ${pd.tone}">${amt(pd.value, { cents: false })}</span>
-          <span class="mny-ts strong">${esc(pd.sub)}</span>
-          <span class="mny-pd-chips"><span class="mny-pd-chip tone-${pd.status.tone}">${esc(pd.status.text)}</span>${pd.late ? `<span class="mny-pd-chip tone-warn">${icon("clock")}${esc(pd.late)}</span>` : ""}</span></button>`);
-      } else {
-        const net = C.netTile(ov, got("cashflow"));
-        out.push(`<button class="mny-tile dn-row" data-go="spending" data-anchor="mny-flow">
-          <span class="mny-tl">${esc(net.label)}</span>
-          <span class="mny-tv ${net.value < 0 ? "neg" : "in"}">${amt(net.value, { sign: "plus" })}</span>
-          <span class="mny-ts strong">${esc(net.rate)}${net.typical ? ` · ${esc(net.typical)}` : ""}</span>
-          <span class="mny-ts">${esc(net.sub)}</span></button>`);
-      }
-      const ev = C.everydayTile(ov.everyday, inProgress);
-      out.push(`<button class="mny-tile dn-row" data-go="spending">
-        <span class="mny-tl">Everyday spending</span>
-        <span class="mny-tv">${amt(ev.value, { sign: "none" })}</span>
-        ${ev.track ? `<span class="mny-ts strong">${ev.dir ? icon(ev.dir === "up" ? "trending-up" : "trending-down", `mny-ts-i ${ev.dir}`) : ""}${esc(ev.track)}</span>` : ""}
-        <span class="mny-ts">${esc(ev.typical || (inProgress ? "so far this month" : "in all"))}</span></button>`);
-      const bt = C.balanceTile(fc, today());
-      if (bt) {
-        out.push(`<button class="mny-tile dn-row" data-go="plan" data-anchor="mny-bal">
-          <span class="mny-tl">Balance ahead</span>
-          <span class="mny-tv${bt.value < 0 ? " neg" : ""}">${amt(bt.value)}</span>
-          ${bt.low ? `<span class="mny-ts strong${bt.tone === "bad" ? " bad" : ""}">${esc(bt.low)}</span>` : ""}
-          ${bt.end ? `<span class="mny-ts">${esc(bt.end)}</span>` : ""}</button>`);
-      } else {
-        out.push(`<button class="mny-tile dn-row" data-go="spending" data-anchor="mny-big">
-          <span class="mny-tl">One-offs</span>
-          <span class="mny-tv">${amt(ov.one_off || 0, { sign: "none" })}</span>
-          <span class="mny-ts">${ov.set_aside ? `Set aside ${C.moneyText(ov.set_aside, { cents: false, sign: "none" })}` : "left out of everyday spending"}</span></button>`);
-      }
-      const fx = C.fixedTile(ov);
-      out.push(`<button class="mny-tile dn-row" data-go="plan" data-anchor="mny-bills">
-        <span class="mny-tl">Fixed costs</span>
-        <span class="mny-tv">${amt(fx.value, { sign: "none" })}<em>/ month</em></span>
-        ${fx.share ? `<span class="mny-ts strong">${esc(fx.share)}</span>` : ""}
-        <span class="mny-ts">${esc(fx.yearly || "recurring and yearly charges")}</span></button>`);
-      return out.join("");
+    const sectionHead = (title, meta = "", metaCls = "") => `<div class="dn-section-head"><h3 class="dn-section-title">${esc(title)}</h3>${meta ? `<span class="dn-section-meta${metaCls ? " " + metaCls : ""}">${meta}</span>` : ""}</div>`;
+    const sectionSkel = (title, n) => `<section class="dn-section">${sectionHead(title)}<div class="dn-group">${`<div class="dn-item mny-item-skel"><span class="dn-shimmer"></span></div>`.repeat(n)}</div></section>`;
+
+    /** The one headline: "₪6,441 left until payday" and one sentence; the payday's breakdown behind a text button. */
+    function heroHtml(ov, inProgress) {
+      const h = C.headline(ov, today());
+      const pd = inProgress && ov.payday;
+      const open = Boolean(S.paydayOpen);
+      return `<div class="mny-hero">
+        <h2 class="mny-hero-title"><span class="mny-hero-amt${h.tone === "bad" ? " bad" : ""}">${whole(h.amount, { sign: "none" })}</span> ${esc(h.words)}</h2>
+        <p class="mny-hero-sub${h.tone === "warn" ? " warn" : h.tone === "bad" ? " bad" : ""}">${esc(h.sub)}</p>
+        ${pd ? `<button class="btn-text mny-hero-more" data-payday-toggle aria-expanded="${open}" aria-controls="mny-payday">${open ? "Hide the breakdown" : "What it's made of"}${icon(open ? "chevron-up" : "chevron-down")}</button>` : ""}
+      </div>`;
     }
 
-    /** What "Left until payday" is made of, under the tiles while its tile is open. */
+    /** What "Left until payday" is made of: a section of joined rows, under the headline while it is open. */
     function paydayHtml(ov, inProgress) {
       if (!S.paydayOpen || !inProgress || !ov.payday) return "";
       const b = C.paydayBreakdown(ov.payday, today());
-      const lines = b.lines.map((l) => `<div class="mny-pd-line"><span>${esc(l.label)}</span>${amt(l.amount, { sign: l.amount > 0 ? "plus" : "minus", cents: false })}</div>
-        ${l.items && l.items.length ? `<div class="mny-pd-items">${l.items.map((e) => `<span class="mny-pop-item"><span class="mny-pd-item-t"><span class="mny-pd-day">${esc(e.day)}</span><bdi dir="auto">${esc(e.label)}</bdi></span>
-          ${amt(e.amount, { sign: "none", cents: false })}</span>`).join("")}${b.more ? `<span class="mny-pop-item"><span>${esc(b.more)}</span></span>` : ""}</div>` : ""}`).join("");
-      return `<section class="mny-card mny-pd" id="mny-payday" aria-label="Left until payday">
-        <div class="mny-card-head"><span>Left until payday</span><span class="mny-head-hint">${esc(b.cycle)}</span></div>
-        ${b.salary ? `<div class="mny-head-sub">${esc(b.salary)}</div>` : ""}
-        <div class="mny-pd-lines">${lines}
-          <div class="mny-pd-line total"><span>Left until payday</span>${amt(b.left, { cents: false })}</div></div>
-        ${b.oneOff ? `<div class="mny-chart-note">${esc(b.oneOff)}</div>` : ""}
-        <div class="mny-chart-note">Fixed and yearly charges count whether paid already or still due before payday; everyday spending counts what you spent so far.</div>
+      const rows = b.lines.map((l) => `<div class="dn-item mny-pdl"><span class="dn-item-text"><span class="dn-item-title">${esc(l.label)}</span>
+          ${l.items && l.items.length ? `<span class="mny-line-items">${l.items.map((e) => `<span class="mny-line-item"><span>${esc(e.day)} · <bdi dir="auto">${esc(e.label)}</bdi></span>${amt(e.amount, { sign: "none", cents: false })}</span>`).join("")}${b.more ? `<span class="mny-line-item"><span>${esc(b.more)}</span></span>` : ""}</span>` : ""}</span>
+          <span class="dn-item-trail mny-amt-trail${l.amount > 0 ? " in" : ""}">${amt(l.amount, { sign: l.amount > 0 ? "plus" : "minus", cents: false })}</span></div>`).join("");
+      return `<section class="dn-section mny-pd" id="mny-payday" aria-label="Left until payday">
+        ${sectionHead("Left until payday", esc(b.cycle))}
+        ${b.salary ? `<p class="dn-support mny-sec-sub">${esc(b.salary)}</p>` : ""}
+        <div class="dn-group">${rows}
+          <div class="dn-item mny-pdl total"><span class="dn-item-text"><span class="dn-item-title">Left until payday</span></span><span class="dn-item-trail mny-amt-trail">${amt(b.left, { cents: false })}</span></div></div>
+        <p class="dn-support mny-sec-note">${b.oneOff ? `${esc(b.oneOff)}. ` : ""}Fixed and yearly charges count whether paid already or still due before payday; everyday spending counts what you spent so far.</p>
       </section>`;
     }
 
+    /** Where it went: one bar per group, its length the amount (one hue: the accent); a row opens Spending focused on it. */
+    function whereBarsHtml(ov) {
+      const t = got("trends");
+      if (!t) return sectionHead("Where it went") + `<div class="dn-group">${`<div class="dn-item mny-item-skel"><span class="dn-shimmer"></span></div>`.repeat(4)}</div>`;
+      const bars = C.categoryBars(t, 6);
+      const total = bars.reduce((a, b) => a + b.amount, 0);
+      const meta = total ? `${whole(total, { sign: "none" })} ${t.in_progress ? "so far" : "in all"}` : "";
+      if (!bars.length) return sectionHead("Where it went") + `<p class="dn-empty">Nothing spent in ${esc(C.monthLabel(S.month))} yet.</p>`;
+      const ev = C.everydayTile(ov.everyday, Boolean(ov.period && ov.period.in_progress));
+      const rows = bars.map((b) => {
+        const attrs = b.key ? ` data-link-view="spending" data-link-category="${esc(b.key)}" title="See ${esc(b.label)} in Spending"` : ` data-go="spending" title="Open Spending"`;
+        return `<button class="dn-item mny-bar-row${b.key ? "" : " rest"}"${attrs}>
+          <span class="mny-bar-text"><span class="mny-bar-name">${esc(b.label)}</span><span class="mny-bar-share">${b.share}%</span>
+            <span class="mny-bar-amt">${whole(b.amount, { sign: "none" })}</span></span>
+          <span class="mny-bar-track" aria-hidden="true"><span class="mny-bar-fill" style="width:${b.width}%"></span></span>
+        </button>`;
+      }).join("");
+      const foot = [ev.track, ev.typical].filter(Boolean).join(" · ");
+      return sectionHead("Where it went", meta) + `<div class="dn-group mny-bars">${rows}</div>`
+        + `<p class="dn-support mny-sec-note">Everyday spending ${whole(ev.value, { sign: "none" })}${foot ? `, ${esc(foot.charAt(0).toLowerCase() + foot.slice(1))}` : ""}. One-offs are left out.</p>`;
+    }
+
+    /** Insights as rows, each with its one action; "N to sort" first (it needs you). */
     function insightsHtml(ov) {
       const ins = got("insights");
       const un = ov.uncategorized || 0;
-      const sort = un ? `<button class="mny-sort-chip" data-act="goto-uncat">${icon("circle-help")}<span>${un} to sort</span></button>` : "";
-      const head = `<div class="mny-card-head"><span>Insights</span>${sort}</div>`;
-      if (!ins) return head + rowsSkel(4);
+      const sortRow = un ? `<div class="dn-item mny-ins needs"><span class="dn-item-lead">${icon("circle-help")}</span>
+          <span class="dn-item-text"><span class="dn-item-title">${un === 1 ? "1 transaction" : `${un} transactions`} to sort</span><span class="dn-item-sub">Pick a category so the totals count ${un === 1 ? "it" : "them"}</span></span>
+          <span class="dn-item-trail"><button class="dn-pill" data-act="goto-uncat">Sort</button></span></div>` : "";
+      if (!ins) return sectionHead("Insights") + `<div class="dn-group">${sortRow}${`<div class="dn-item mny-item-skel"><span class="dn-shimmer"></span></div>`.repeat(2)}</div>`;
       const items = ins.items || [];
-      if (!items.length) return `${head}<div class="mny-empty">Nothing stands out in ${esc(C.monthLabel(S.month))}.</div>`;
-      return head + `<div class="mny-ins-list">${items.map((it) => {
+      if (!items.length && !sortRow) return sectionHead("Insights") + `<p class="dn-empty">Nothing stands out in ${esc(C.monthLabel(S.month))}.</p>`;
+      const rows = items.map((it) => {
         const l = it.link || {};
+        const act = C.insightAction(l);
         const attrs = l.view ? ` data-link-view="${esc(l.view)}"${l.category ? ` data-link-category="${esc(l.category)}"` : ""}${l.id ? ` data-link-id="${esc(l.id)}"` : ""}` : "";
-        const tag = l.view ? "button" : "div";
-        return `<${tag} class="mny-ins dn-row tone-${esc(it.tone || "info")}"${attrs}>
-          <span class="mny-ins-icon">${icon(INSIGHT_ICONS[it.kind] || "info")}</span>
-          <span class="mny-ins-main"><span class="mny-ins-title" dir="ltr">${heb(it.title)}</span>${it.detail ? `<span class="mny-ins-detail" dir="ltr">${heb(it.detail)}</span>` : ""}</span>
-          ${l.view ? icon("chevron-right", "mny-chev") : ""}</${tag}>`;
-      }).join("")}</div>`;
+        return `<div class="dn-item mny-ins tone-${esc(it.tone || "info")}">
+          <span class="dn-item-lead">${icon(INSIGHT_ICONS[it.kind] || "info")}</span>
+          <span class="dn-item-text"><span class="dn-item-title">${heb(it.title)}</span>${it.detail ? `<span class="dn-item-sub mny-wrap">${heb(it.detail)}</span>` : ""}</span>
+          ${act ? `<span class="dn-item-trail"><button class="dn-pill"${attrs}>${esc(act)}</button></span>` : ""}</div>`;
+      }).join("");
+      return sectionHead("Insights", items.length ? String(items.length) : "") + `<div class="dn-group">${sortRow}${rows}</div>`;
     }
 
+    /** Coming up: the next weeks' events as joined rows, the amount at the end; a card bill opens into its parts. */
     function upcomingHtml() {
       const b = got("balance");
-      const head = `<div class="mny-card-head"><span>Coming up</span><span class="mny-head-hint">next 45 days</span></div>`;
-      if (!b) return head + `<div class="mny-spark-skel dn-shimmer mny-chart-skel"></div>` + rowsSkel(4);
+      if (!b) return sectionHead("Coming up") + `<div class="dn-group">${`<div class="dn-item mny-item-skel"><span class="dn-shimmer"></span></div>`.repeat(4)}</div>`;
       const fc = b.forecast;
-      if (!fc) return `${head}<div class="mny-empty">Add a bank account to see what's coming.</div>`;
+      if (!fc) return sectionHead("Coming up") + `<p class="dn-empty">Add a bank account to see what's coming.</p>`;
       const up = C.upcoming(fc, 45);
+      const shown = S.upAll ? up.events : up.events.slice(0, 6);
+      const rows = shown.map((e, i) => upRow(e, i)).join("");
+      const more = up.events.length > shown.length
+        ? `<button class="dn-item mny-more-row" data-act="up-all"><span class="dn-item-text"><span class="dn-item-title">Show ${up.events.length - shown.length} more</span></span></button>` : "";
       const last = up.series[up.series.length - 1];
-      const low = fc.soon_low;
-      const caption = `${amt(fc.balance)} now${last ? ` → about ${whole(last.balance)} on ${esc(C.shortDate(last.date, today()))}` : ""}`
-        + (low && low.balance < fc.balance ? `<span class="mny-up-low">lowest ${whole(low.balance)} on ${esc(C.shortDate(low.date, today()))}</span>` : "");
-      const days = [];
-      up.events.forEach((e, i) => {
-        if (!days.length || days[days.length - 1].date !== e.date) days.push({ date: e.date, items: [] });
-        days[days.length - 1].items.push([e, i]);
-      });
-      const rows = days.map((d) => `<div class="mny-up-day">${esc(C.dayLabel(d.date, today()))}</div>${d.items.map(([e, i]) => upRow(e, i)).join("")}`).join("");
-      return `${head}<div class="mny-up-cap">${caption}</div><div class="mny-chart-wrap mny-up-spark" id="mny-up-spark"></div>
-        <div class="mny-up-list">${rows || `<div class="mny-empty">Nothing expected in the next 45 days.</div>`}</div>`;
+      const note = last ? `About ${whole(last.balance)} in the bank on ${esc(C.shortDate(last.date, today()))}.` : "";
+      return sectionHead("Coming up", "Next 45 days")
+        + (rows ? `<div class="dn-group">${rows}${more}</div>` : `<p class="dn-empty">Nothing expected in the next 45 days.</p>`)
+        + (note ? `<p class="dn-support mny-sec-note">${note} <button class="btn-text mny-inline-link" data-go="plan" data-anchor="mny-bal">See the balance ahead</button></p>` : "");
     }
-    function upRow(e, i) {
+    function upRow(e) {
       const key = `${e.date}|${e.account_id || ""}|${e.label}`;
       const bill = e.kind === "card_bill";
       const open = bill && S.openBills.has(key);
       const name = bill && acctOf(e.account_id) ? C.accountName(acctOf(e.account_id)) : e.label;
-      const tone = e.amount > 0 ? "in" : "";
-      const money = `${e.estimated ? `<span class="mny-about">about</span>` : ""}${amt(e.amount, { sign: e.amount > 0 ? "plus" : "minus", cents: e.estimated ? false : true })}`;
-      const main = `<span class="mny-up-icon k-${esc(e.kind)}">${icon(KIND_ICONS[e.kind] || "circle")}</span>
-        <span class="mny-up-label"><bdi dir="auto">${esc(name)}</bdi><span class="mny-up-kind">${esc(KIND_WORDS[e.kind] || e.kind)}${bill && e.range ? ` · ${esc(e.range)}` : ""}</span></span>
-        <span class="mny-up-amt ${tone}">${money}</span>${bill ? icon(open ? "chevron-up" : "chevron-down", "mny-up-chev") : ""}`;
-      if (!bill) return `<div class="mny-up-row"><div class="mny-up-main">${main}</div></div>`;
+      const tone = e.amount > 0 ? " in" : "";
+      const money = `${e.estimated ? `<span class="mny-about">about</span>` : ""}${amt(e.amount, { sign: e.amount > 0 ? "plus" : "none", cents: e.estimated ? false : true })}`;
+      const sub = `${C.dayLabel(e.date, today())} · ${KIND_WORDS[e.kind] || e.kind}${bill && e.range ? ` · ${e.range}` : ""}`;
+      const inner = `<span class="dn-item-lead k-${esc(e.kind)}">${icon(KIND_ICONS[e.kind] || "circle")}</span>
+        <span class="dn-item-text"><bdi class="dn-item-title" dir="auto">${esc(name)}</bdi><span class="dn-item-sub">${esc(sub)}</span></span>
+        <span class="dn-item-trail mny-amt-trail${tone}">${money}${bill ? icon(open ? "chevron-up" : "chevron-down") : ""}</span>`;
+      if (!bill) return `<div class="dn-item mny-up-row">${inner}</div>`;
       const parts = open ? `<div class="mny-up-parts">
-          ${e.parts.map((p) => `<span class="mny-pop-line"><span>${esc(p.label)}</span>${amt(p.amount, { sign: "none", cents: p.key !== "everyday" })}</span>`).join("")}
-          ${e.items.length ? `<span class="mny-up-items-h">On this bill</span>${e.items.map((it) => `<span class="mny-pop-item"><bdi dir="auto">${esc(it.label)}</bdi>
+          ${e.parts.map((p) => `<span class="mny-line-item strong"><span>${esc(p.label)}</span>${amt(p.amount, { sign: "none", cents: p.key !== "everyday" })}</span>`).join("")}
+          ${e.items.length ? `<span class="mny-up-items-h">On this bill</span>${e.items.map((it) => `<span class="mny-line-item"><bdi dir="auto">${esc(it.label)}</bdi>
             <span>${esc(ITEM_KINDS[it.kind] || "")} · ${amt(it.amount, { sign: "none" })}</span></span>`).join("")}` : ""}
           ${e.estimated ? `<span class="mny-up-note">The everyday part is an estimate from your usual card spending.</span>` : ""}</div>` : "";
-      return `<div class="mny-up-row${open ? " open" : ""}"><button class="mny-up-main" data-bill="${esc(key)}" aria-expanded="${open}">${main}</button>${parts}</div>`;
-    }
-
-    function drawUpSpark() {
-      const wrap = $("mny-up-spark");
-      const b = got("balance");
-      if (!wrap || !b || !b.forecast) return;
-      const fc = b.forecast;
-      const up = C.upcoming(fc, 45);
-      if (up.series.length < 2) { wrap.innerHTML = ""; return; }
-      const g = C.balanceGeometry({ history: [], forecast: { ...fc, series: up.series } },
-                                  { width: width(wrap, 360), height: 64, left: 4, right: 4, top: 10, bottom: 8, includeZero: false, low: fc.soon_low });
-      if (!g) return;
-      wrap.innerHTML = `<svg viewBox="0 0 ${g.W} ${g.H}" height="${g.H}" role="img" aria-label="Projected bank balance for the next 45 days">
-          ${g.band ? `<path class="mny-bal-band" d="${g.band}"/>` : ""}
-          ${g.zeroY != null ? `<line class="mny-grid-l zero" x1="${g.L}" x2="${g.W - g.R}" y1="${g.zeroY}" y2="${g.zeroY}"/>` : ""}
-          <path class="mny-bal-line fc" d="${g.forecast}"/>
-          ${g.low ? `<circle class="mny-bal-low" cx="${g.low.x}" cy="${g.low.y}" r="4"/>` : ""}
-          ${crossHtml(g)}
-        </svg><div class="mny-tip hidden"></div>`;
-      hoverPoints(wrap, g);
+      return `<button class="dn-item mny-up-row" data-bill="${esc(key)}" aria-expanded="${open}">${inner}</button>${parts}`;
     }
 
     function paceHtml() {
@@ -1032,20 +1002,16 @@
     function save(el) {
       const sv = got("savings");
       if (!sv) {
-        el.innerHTML = `<div class="mny-tiles sv">${`<div class="mny-tile dn-row mny-skel dn-shimmer"></div>`.repeat(2)}</div>
+        el.innerHTML = `<div class="mny-hero"><div class="mny-hero-skel dn-shimmer"></div><div class="mny-hero-skel sub dn-shimmer"></div></div>
           <div class="mny-cols sv"><div class="mny-col">${skelCard("Ways to save", rowsSkel(5))}</div><div class="mny-col">${skelCard("Spending to watch", rowsSkel(3))}</div></div>`;
         return;
       }
       const day = sv.as_of || today();
-      const t = C.saveTiles(sv, day);
+      const h = C.saveHeadline(sv, day);
       const parts = C.saveSections(sv.items, day);
-      el.innerHTML = `<div class="mny-tiles sv">
-          <div class="mny-tile dn-row"><span class="mny-tl">${icon("piggy-bank")}Could save</span>
-            <span class="mny-tv in">${esc(t.could.text)}</span><span class="mny-ts">${esc(t.could.sub)}</span></div>
-          <div class="mny-tile dn-row"><span class="mny-tl">${icon("circle-check")}Saved so far</span>
-            <span class="mny-tv">${whole(t.saved.value)}</span><span class="mny-ts">${esc(t.saved.sub)}</span></div>
-        </div>
-        <div class="mny-sv-source">${icon("info", "mny-ts-i")}<span>${esc(t.source)}</span></div>
+      el.innerHTML = `<div class="mny-hero">
+          <h2 class="mny-hero-title">${h.amount ? `<span class="mny-hero-amt">${esc(h.amount)}</span> ${esc(h.words)}` : `<span class="mny-hero-plain">${esc(h.words)}</span>`}</h2>
+          <p class="mny-hero-sub">${esc(h.sub)}</p></div>
         <div class="mny-cols sv">${parts.map((p, i) => `<div class="mny-col"><section class="mny-sv-part o${i + 1}" aria-label="${esc(p.label)}">${partHtml(p, day)}</section></div>`).join("")}</div>`;
     }
 
@@ -1231,7 +1197,7 @@
     }
 
     function redraw() {
-      if (S.tab === "overview") { drawPace(); drawUpSpark(); }
+      if (S.tab === "overview") drawPace();
       else if (S.tab === "spending") { drawFlow(); drawMonths(); drawCf(); }
       else if (S.tab === "plan") { drawBal(); drawTracked(); }
       else if (S.tab === "investments") drawInv();

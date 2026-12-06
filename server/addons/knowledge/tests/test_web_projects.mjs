@@ -119,10 +119,22 @@ check("files: kind, icon and size", C.fileKind(file.mime) === "pdf" && C.FILE_IC
   && C.fileKind("audio/ogg") === "audio" && C.fileSize(2.5 * 1024 * 1024) === "2.5 MB");
 check("read share: the items carry access read on the project and its entries",
   F.items_read.project.access === "read" && F.items_read.entries.every((e) => e.access === "read"));
-check("Hebrew: decision labels and a section's line", C.decisionLabel("chosen", "he") === "נבחר" && C.decisionLabel("", "en") === "Option"
-  && C.sectionState(dj, items.entries, "he").line === "אפשרות אחת · 1 ברשימה הקצרה · טרם הוחלט", C.sectionState(dj, items.entries, "he").line);
-check("Hebrew: countdown words", C.countdown("2027-09-20", new Date(2027, 8, 10), "he").label === "בעוד 10 ימים" && C.countdown("2027-09-20", new Date(2027, 8, 19), "he").label === "מחר");
-check("isRtl: Hebrew titles", C.isRtl(items.project.title) && !C.isRtl("Wedding"));
+// the interface stays English whatever the project's language (docs/design.md, "Mixed direction")
+check("words stay English for a Hebrew project: decision labels and words, a section's line",
+  C.decisionLabel("chosen") === "Chosen" && C.decisionLabel("") === "Option" && C.decisionWord("shortlist") === "Shortlisted"
+  && C.decisionWord("") === "" && C.sectionState(dj, items.entries).line === "1 option · 1 shortlisted · not decided");
+check("no script detection is exported (nothing flips on a title's script)", C.isRtl === undefined && C.DECISION_LABELS_HE === undefined);
+check("longDate: day, short month, year", C.longDate("2027-03-12") === "12 Mar 2027" && C.longDate("") === "");
+check("budgetLine: used of the budget, over, budget alone, committed alone, none",
+  C.budgetLine({ budget: 40000, committed: 18400, left: 21600 }) === "₪18,400 of ₪40,000 used"
+  && C.budgetLine({ budget: 40000, committed: 42000, left: -2000 }) === "₪42,000 of ₪40,000 used · ₪2,000 over"
+  && C.budgetLine({ budget: 40000, committed: 0, left: 40000 }) === "₪40,000 budget"
+  && C.budgetLine({ budget: null, committed: 500, left: null }) === "₪500 committed" && C.budgetLine(null) === "",
+  C.budgetLine({ budget: 40000, committed: 18400, left: 21600 }));
+check("projectLine: date and budget in words for the list row", C.projectLine(listed) === "20 Sep 2027 · ₪13,400 of ₪150,000", C.projectLine(listed));
+check("projectLine: decisions, else items, when there is no budget",
+  C.projectLine({ decisions: 3, decided: 1, budget: null, committed: 0 }) === "1 of 3 decided"
+  && C.projectLine({ entry_count: 1, budget: null }) === "1 item" && C.projectLine({ entry_count: 0 }) === "Nothing in it yet");
 
 console.log(`\n${pass}/${pass + failures.length} passed`);
 for (const f of failures) console.log(`  FAILED: ${f}`);

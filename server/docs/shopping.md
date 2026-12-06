@@ -275,13 +275,20 @@ with `shopping` on (`GET /api/addons`). `/shopping` (the addon's route in
 the manifest's "Shopping" shortcut); switching to it sets the address to
 `/shopping`, leaving it sets `/`.
 
-Top to bottom: the header (the title, one quiet line: `7 to buy`,
-`7 to buy · Shared with Maya`, `Robin's list · 7 to buy`,
-`View only · Robin's list`; the people as initials when shared; Share for the
-owner when there is anyone to share with; a menu only when it offers
-something: the lists when the user sees more than one, Clear bought); an
-invitation banner per pending invitation; the sticky add bar; the usuals; to
-buy by aisle; Bought (collapsed, with Clear).
+It follows `../../docs/design.md` with the shell's components (`docs/web-design.md`): one centred column like
+Now, sections of joined rows, no colour of its own. Top to bottom: the place header (the title, one supporting
+line: `7 to buy`, `7 to buy · Shared with Maya`, `Robin's list · 7 to buy`, `View only · Robin's list`; Share as
+the one tonal header button for the owner when there is anyone to share with; a "⋯" only when it offers
+something: the lists when the user sees more than one, Clear bought); an invitation per pending invitation (a row
+in its own group); the sticky add field (surface high, no border, a violet +; the filled Add appears only while
+there is text, Enter adds too); "Often bought" (the usuals as quick adds that scroll sideways); to buy by aisle:
+each aisle a section (a small icon, its name in sentence case, the count as plain meta) over one group of joined
+rows; Bought (folded, a section title "Bought 3" with a chevron, Clear bought as a text button).
+
+A row: the round check (its own 44 px target) · the text column (the name, the note as its supporting line) ·
+the quantity as plain trailing text in tabular figures (no badge) · who added it, as initials in that person's
+named hue (`hueOf`), on a shared list · the "⋯" (on a mouse: shown on hover or focus). A tap on the text
+edits; the "⋯" holds Edit, Mark as bought / Put back on the list, Remove (`rowMenu`, drawn by `Dana.menu`).
 
 - **Adding.** Enter adds what was typed (the server splits and parses it) and
   keeps the input focused and empty. Pasting several lines puts them in the
@@ -291,27 +298,28 @@ buy by aisle; Bought (collapsed, with Clear).
   `{items: [{name}]}`, never parsed for a count. The snackbar says `Added
   Milk` / `Added 3 items`, or what was not obvious (`Milk is already on the
   list`, `Bread is back on the list`).
-- **Ticking.** A tap anywhere on a row ticks it; it shows ticked at once,
-  stays in its aisle for 0.9 s (a second tap puts it back), then moves to
-  Bought. A tap on a bought row puts it back to buy.
-- **Editing.** The row's edit button (always shown on touch; on hover / focus
-  with a mouse) opens a sheet (from the bottom on a phone, from the side on a
-  wide screen): name, quantity (− / + while it is empty or a number; empty
-  counts as 1), note, aisle chips, Remove. Enter or Done saves the changed
-  fields, a tap outside saves, Escape cancels; a 409 is said in the sheet.
-- **Usuals.** A tap adds the name; right click or a long press offers
+- **Ticking.** A tap on the round check ticks it; it shows ticked (done green) at once with
+  the snackbar's Undo, stays in its aisle for 0.9 s (a second tap puts it back), then moves to
+  Bought. A tap on a bought row's check puts it back to buy.
+- **Editing.** A tap on the row's text opens a sheet (from the bottom on a phone, a floating
+  side sheet on a wide screen; surface high, 28 px corners): name, quantity (− / + while it is
+  empty or a number; empty counts as 1), note, the aisle as a single choice of chips, Remove (text,
+  error colour). Enter or Done saves the changed fields, a tap outside saves, Escape cancels; a
+  409 is said in the sheet. On touch the sheet takes the focus itself (no keyboard pops up).
+- **Often bought** (the usuals). A tap adds the name; right click or a long press offers
   "Don't suggest again".
-- **Invitations.** `Use this list`; when the user's own list (on screen) has
+- **Invitations.** `Use this list` (tonal) and `Not now` (text); when the user's own list (on screen) has
   items to buy, the banner asks inline "Move your 3 items over?" (`Move them`
   / `Leave them`). A read-only invitation offers `Look at it` (the list with
   `?list=`) instead. `Not now` dismisses.
 - **Lists.** The menu switches the active list (`PUT /api/shopping/active`)
   to the user's own or an `edit` list; a `read` list is looked at with
   `?list=` and never becomes active. A read-only list has no add bar, no
-  ticking and no edit buttons.
-- **Share sheet** (owner): the people with `Can edit` / `View only` and
-  Remove, and the other users to add (as `edit`), through
-  `/api/sharing/shopping_list/{id}`.
+  ticking, no editing and no "⋯": the same rows, inert, a dot where the check would be.
+- **Share sheet** (owner): "On the list", the people as joined rows (initials in their hue,
+  the name, their access as a text button that opens a menu: `Can edit`, `View only`, Stop
+  sharing: `shareLevels`), and "Add someone", the other users with a tonal Add (as `edit`),
+  through `/api/sharing/shopping_list/{id}`.
 - **Undo.** Every change that answered with an undo shows one snackbar (six
   seconds, the newest replaces the last) with Undo (`POST /api/undo/{id}`,
   then the screen is read again); a refused undo is said with the server's
@@ -334,12 +342,13 @@ sheet and the add bar's text stay; a row that arrives on the list already
 shown flashes once.
 
 **Text direction.** Names, quantities and notes each have `dir="auto"`; the
-row's layout does not follow them (the check target is always at the start
-of the row, the edit button at the end, every name starts next to the check
-target), so a mixed Hebrew / English list stays one column for the thumb.
+row's layout does not follow them (the check is always at the start of the row, the
+quantity and the "⋯" at the end). The text column has one edge (`docs/design.md`, section 4):
+a Hebrew name aligns to the column's right edge and takes its note with it (the shared
+`.dn-item-text` rule).
 
-**Keyboard.** `/` or `a` focuses the add bar; on a row Space / Enter ticks,
-`e` edits, Delete removes, ↑ / ↓ (or `j` / `k`) move; Escape closes a sheet or
+**Keyboard.** `/` or `a` focuses the add bar; on a row's text Enter / Space edits, `x`
+ticks (Space on the check ticks too), `e` edits, Delete removes, ↑ / ↓ (or `j` / `k`) move; Escape closes a sheet or
 menu. Every control has a visible focus ring and a label; motion is short and
 off with `prefers-reduced-motion`.
 

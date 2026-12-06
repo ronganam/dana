@@ -323,8 +323,8 @@ check("hash: the page's state round-trips", h.startsWith("#money?month=2026-10&v
       { month: "2026-10", view: "sources", tab: "overview", f: { q: "קפה", category: "food", account: "a1", min: "100", max: "", all: true } }));
 check("hash: the current month, the Overview and no filters is just #money", C.stateToHash({ month: "2026-11", view: "page", tab: "overview", f: {} }, "2026-11") === "#money"
       && same(C.stateFromHash("#money"), { month: null, view: "page", tab: "overview", f: plain(C.EMPTY_FILTERS) }));
-check("hash: the view is the path — #money/plan?month=2026-10, #money/spending?category=food — and round-trips; an old #money/cashflow opens Plan",
-      C.stateToHash({ month: "2026-10", view: "page", tab: "plan", f: {} }, "2026-11") === "#money/plan?month=2026-10"
+check("hash: the view is the path — #money/cashflow?month=2026-10 (Cash flow), #money/spending?category=food — and round-trips; an old #money/plan opens Cash flow",
+      C.stateToHash({ month: "2026-10", view: "page", tab: "plan", f: {} }, "2026-11") === "#money/cashflow?month=2026-10"
       && C.stateFromHash("#money/cashflow?month=2026-10").tab === "plan" && C.stateFromHash("#money/cashflow").month === null
       && C.tabOf("cashflow") === "plan" && C.tabOf("spending") === "spending" && C.tabOf("nope") === null
       && C.stateToHash({ month: "2026-11", view: "page", tab: "spending", f: { category: "food" } }, "2026-11") === "#money/spending?category=food"
@@ -334,7 +334,7 @@ check("hash: another tab's hash is not ours; a bad month, amount or view is drop
       && C.stateFromHash("#money?month=2026-13&min=abc").month === null && C.stateFromHash("#money?month=2026-13&min=abc").f.min === ""
       && C.stateFromHash("#money/nope?month=2026-10").tab === "overview" && C.stateFromHash("#money/nope?month=2026-10").month === "2026-10"
       && same(C.TABS, ["overview", "spending", "plan", "save", "investments", "meals", "transactions"])
-      && C.TAB_LABELS.spending === "Where it went" && C.TAB_LABELS.plan === "Plan" && C.TAB_LABELS.cashflow === undefined);
+      && C.TAB_LABELS.spending === "Spending" && C.TAB_LABELS.plan === "Cash flow" && C.stateFromHash("#money/plan").tab === "plan" && C.TAB_LABELS.cashflow === undefined);
 const chips = C.filterChips({ q: "wolt", category: "food", account: ov.cards[1].id, min: "100", max: "500" },
                             { categoryLabel: (k) => C.categoryLabel(taxonomy, k), accountLabel: (id) => C.accountName({ ...ov.cards.find((a) => a.id === id), kind: "card" }) });
 check("chips: the active filters in words", same(chips.map((c) => [c.key, c.label]), [["q", "“wolt”"], ["category", "Food"], ["account", "Sample Card ••8763"], ["amount", "₪100 – ₪500"]]));
@@ -785,7 +785,7 @@ check("save: evidence links — the merchant or category over all time in Transa
       same(plain(C.savingLink(svi(BILL).evidence.link)), { tab: "transactions", f: { ...plain(C.EMPTY_FILTERS), q: "סלולר הצפון", all: true }, label: "See these charges" })
       && plain(C.savingLink(svi("subscriptions").evidence.link)).f.category === "subscriptions"
       && same(plain(C.savingLink(svi(CASH).evidence.link)), { tab: "investments", f: null, label: "Open Investments" }) && C.savingLink(svi("cushion").evidence.link).tab === "plan"
-      && C.savingLink(svi("cushion").evidence.link).label === "Open Plan"
+      && C.savingLink(svi("cushion").evidence.link).label === "Open Cash flow"
       && C.savingLink(svi(FX).evidence.link).label === "Open Transactions" && C.savingLink({ view: "nowhere" }) === null && C.savingLink(null) === null);
 const spk = plain(C.seriesSpark(svi(BILL).evidence.series, { width: 180, height: 44 }, DAY));
 check("save: the evidence sparkline — every point by date, from zero, the dates it covers; under 2 points none",
@@ -834,6 +834,47 @@ check("flag and explanation: the reason in words, the evidence line",
       /^(Bigger than usual|A first charge|Charged twice): /.test(C.flagText(fl.flag))
       && C.evidenceText(ex.explanation.matches[0], "2026-11-18") === "the call with Gal · 14 Nov"
       && plain(C.CHARGE_CHOICES).map((c) => c.value).join() === "expected,one_off,not_mine,quiet");
+
+// ---- the page's words (Dana One): the Overview's headline, Where it went's bars, an insight's action, a row's line ----
+const hl = C.headline(ov, "2026-11-18");
+check("headline: the month in progress with a payday says what is left until it, a day's worth and the pace",
+      hl.amount === ov.payday.left && hl.words === "left until payday" && /^About .+ a day until 10 Dec\. On track\.$/.test(hl.sub) && hl.tone === "good", JSON.stringify(hl));
+const hlOver = C.headline({ ...ov, payday: { ...ov.payday, left: -12000, status: "over" } }, "2026-11-18");
+check("headline: over before payday is the amount over, in the error tone", hlOver.amount === 12000 && hlOver.words === "over before payday" && hlOver.tone === "bad");
+const hlBank = C.headline({ period: { in_progress: true, label: "November 2026" }, forecast: { balance: 100000, soon_low: { balance: 50000, date: "2026-11-25", days: 45 } } }, "2026-11-18");
+check("headline: without a payday, the bank balance and its lowest point ahead",
+      hlBank.amount === 100000 && hlBank.words === "in the bank" && /^Lowest in the next 45 days: .+ on 25 Nov\.$/.test(hlBank.sub), JSON.stringify(hlBank));
+const hlPast = C.headline(past, "2026-11-18");
+check("headline: a past month is its net, kept or more out than in, with what came in and went out",
+      hlPast.amount === Math.abs(past.net || 0) && /^(kept|more out than in) in [A-Z][a-z]+$/.test(hlPast.words) && /^(Earned .+, spent .+\.|No income that month\.)$/.test(hlPast.sub), JSON.stringify(hlPast));
+const bars = C.categoryBars(trends, 6);
+const spentGroups = trends.groups.filter((g) => g.total > 0);
+check("where it went: the groups that spent, largest first, the largest the full width, shares adding up",
+      bars.length === Math.min(6, spentGroups.length) && bars[0].width === 100 && bars.every((b, i) => i === 0 || b.amount <= bars[i - 1].amount || b.key === "")
+      && bars.every((b) => b.width >= 2 && b.width <= 100) && Math.abs(bars.reduce((a, b) => a + b.share, 0) - 100) <= bars.length, JSON.stringify(bars));
+const manyGroups = { groups: Array.from({ length: 9 }, (_, i) => ({ key: `g${i}`, label: `G${i}`, total: (i + 1) * 1000 })) };
+const fold = C.categoryBars(manyGroups, 4);
+check("where it went: past n the rest folds into Everything else; nothing spent is no bars",
+      fold.length === 4 && fold[3].key === "" && fold[3].label === "Everything else" && fold[3].amount === 21000 && fold[0].amount === 9000
+      && C.categoryBars({ groups: [{ key: "x", label: "X", total: 0 }] }).length === 0 && C.categoryBars(null).length === 0);
+check("insights: one action in words from the link",
+      C.insightAction({ view: "transactions", id: "t1" }) === "See it" && C.insightAction({ view: "spending", category: "food" }) === "See spending"
+      && C.insightAction({ view: "cashflow" }) === "Open Cash flow" && C.insightAction({ view: "transactions" }) === "See them"
+      && C.insightAction({ view: "nowhere" }) === "" && C.insightAction(null) === "");
+const txList = body("transactions").transactions;
+const lineOf = (t) => C.rowLine(t, { company: "Sample Card", account: "Card 4580", time: "14:02" });
+const fixedTx = txList.find((t) => t.kind === "fixed" && t.category), uncatTx = txList.find((t) => !t.category && !C.flowChip(t));
+check("rows: the category first, the account and time after; a fixed charge says nothing more",
+      !fixedTx || (lineOf(fixedTx).parts[0] === fixedTx.category_label && !lineOf(fixedTx).parts.includes("Fixed") && lineOf(fixedTx).parts.slice(-2).join() === "Card 4580,14:02" && !lineOf(fixedTx).sort));
+check("rows: an uncategorized charge says so (it needs sorting); a card bill says what it is",
+      (!uncatTx || (lineOf(uncatTx).parts[0] === "Uncategorized" && lineOf(uncatTx).sort))
+      && lineOf({ amount: -100, flow: "card_bill", category: null }).parts[0] === "Card bill" && !lineOf({ amount: -100, flow: "card_bill", category: null }).sort);
+const oneOff = lineOf({ amount: -50000, category: "electronics", category_label: "Electronics", kind: "one_off", badges: [{ type: "installment", number: 2, total: 12 }] });
+check("rows: what matters in words — the payment of a plan, a one-off", oneOff.parts.join(" · ") === "Electronics · payment 2/12 · One-off · Card 4580 · 14:02", oneOff.parts.join(" · "));
+const sh = C.saveHeadline(sv, DAY);
+check("save: the headline is what the open ideas could save a year, or what there is to look at, with the source",
+      typeof sh.words === "string" && sh.words.length > 0 && (sh.amount ? /a year you could save, from \d+ ideas?$/.test(sh.words) : !/a year/.test(sh.words)) && /charges\.$|\)\.$/.test(sh.sub), JSON.stringify(sh));
+check("save: no ideas at all says so", C.saveHeadline({ totals: {}, items: [] }, DAY).words === "Nothing to save on right now");
 
 console.log(`\n${pass}/${pass + failures.length} passed`);
 if (failures.length) process.exit(1);

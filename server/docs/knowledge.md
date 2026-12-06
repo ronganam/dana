@@ -176,18 +176,39 @@ docs/tasks-and-triggers.md, "No time given").
 
 ## The web panel
 
-Three levels (`data-level` on `#panel-projects`): the project list, a project
-(its hero with the countdown and decisions made, the budget card, the
-decision and notes section cards, other items, tasks) and a section (the
-summary card, the options as a compare table — the best value per column
-marked, rejected options faded — or as cards, an add box). An entry opens in
-a sheet: the decision buttons, call / WhatsApp / link chips, its values
-edited in place, details, files (players for audio / video / images,
-transcripts, upload by picker or drop) and moving it to another section. On a
-phone one level shows at a time and the sheet is full screen. A project whose
-titles are Hebrew is laid out right to left and its labels, counts and
-decisions are in Hebrew. The project and section editors (columns, their
-types, the budget column) are sheets too.
+The Projects place, list-detail on the shell's components (`../../docs/design.md`, `docs/web-design.md`). The
+layout follows the panel's width (written as `data-wide` at 840 px and `data-three` at 1240 px on
+`#panel-projects`, so the chat pane's share counts):
+
+- **The list**: the place header "Projects" (a count in words, the one **New project** button), the projects
+  as joined rows (a Lucide folder in the lead slot, the title, one line: the date and the budget in words
+  "12 Mar 2027 · ₪6,800 of ₪40,000", else decisions made or items), archived ones behind "Show archived (n)".
+  Wide, the list stays beside the open project and the open one is selected (accent tint and bar); the first
+  visit opens the first project. Narrow, one level shows at a time.
+- **A project** is one page: its title (in the page header with a back button on a phone), one line with the
+  date, the countdown and the budget in words ("₪6,800 of ₪40,000 used", "· ₪2,000 over"), a thin budget bar
+  (warm when over), the description; "From calls" (the keeper: paid line, proposals with Apply and Dismiss in
+  ⋯, calls, people); then **each section as a section of the page** with its meta in words ("Chosen: X",
+  "2 options · not decided", "3 items") and a ⋯ (write / edit the summary, edit section, delete), its
+  content one tonal group: the summary (Markdown, folded when long), a decision's **compare table** (one
+  option per row, its name and decision word fixed at the start while the values scroll sideways; a column
+  per compared value, then notes and files; the best value per column marked "Lowest" / "Best", rejected
+  options faded and struck through) or a notes section's rows, and an "Add an option… / Add a note…" row.
+  Other items and the project's reminders follow, then one **Add section** text button. The project's ⋯:
+  Add section, Edit project, Archive / Restore, Delete.
+- **An item** opens in a pane beside the page (840 px and wider; below 1240 px the list makes room) or a bottom
+  sheet: its title (click to rename), the section it is in, the decision as a segmented control, Call /
+  WhatsApp / the link as tonal buttons, its values as rows edited in place, "From the link", details
+  (Markdown, click to edit), files (players for audio / video / images, transcripts, upload by picker or
+  drop), moving it to another section and Delete.
+- The project and section editors (name, description, date, budget; a section's kind and its columns, their
+  types, the budget column) are the kit's dialog (a bottom sheet on a phone).
+
+**Mixed direction.** The chrome is always the interface's language and direction: a Hebrew project title does
+not turn its labels, counts or decisions Hebrew, nor mirror the page (nothing detects a title's script). Every
+title, value and paragraph of the user's carries `dir="auto"`, names inside the interface's sentences are
+`<bdi>`; headings, the description and the compare table's cells keep the interface's start edge
+(`-webkit-match-parent`), while the rows of a group follow their title (the shell's text-column rule).
 
 ## Per user
 
