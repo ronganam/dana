@@ -161,7 +161,7 @@ private fun MoreList(viewModel: MainViewModel, selected: MoreItem?) {
         }
     )
     val dana = listOf(
-        MoreRow(MoreItem.ACTIONS, "What Dana did on her own, with undo"),
+        MoreRow(MoreItem.ACTIONS, "Things she did on her own, each with undo"),
         MoreRow(MoreItem.ABOUT, "What Dana knows about you", setOf(MoreItem.ABOUT, MoreItem.MEMORY, MoreItem.SETUP)),
         MoreRow(MoreItem.SETTINGS, "Server, notifications, voice and calls", setOf(MoreItem.SETTINGS, MoreItem.SIGNALS))
     )

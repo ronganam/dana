@@ -90,8 +90,8 @@ class NowListActions(
     val talk: () -> Unit = {}
 )
 
-/** Two columns from this pane width up (the inner screen in landscape). */
-private val TWO_COLUMNS = 800.dp
+/** Two columns from this pane width up (the inner screen in landscape beside the rail, ≈ 790dp). */
+private val TWO_COLUMNS = 760.dp
 
 /** The widest a column of Now reads at. */
 private val COLUMN_MAX = 640.dp
@@ -100,7 +100,7 @@ private val COLUMN_MAX = 640.dp
  * Now: the greeting and the day in one line; the ask field (chat and voice
  * at the centre); then Needs you, Home, Today, Going on and the quieter
  * sections, each a title and one tonal group. One column folded and on a
- * narrow pane; from 800dp two (Needs you + Today | Home + Going on), each
+ * narrow pane; from 760dp two (Needs you + Today | Home + Going on), each
  * capped at a reading width. Pull to refresh. Only the first load's rows
  * arrive staggered; later only new rows rise in.
  */
@@ -151,7 +151,7 @@ fun NowListPane(
                         QuietBlocks(state, actions)
                     }
                     Column(Modifier.weight(1f)) {
-                        HomeBlock(state, actions, columnsWidth = (minOf(paneWidth, COLUMN_MAX * 2 + 24.dp + gutter * 2) - gutter * 2 - 24.dp) / 2)
+                        HomeBlock(state, actions, top = 16.dp, columnsWidth = (minOf(paneWidth, COLUMN_MAX * 2 + 24.dp + gutter * 2) - gutter * 2 - 24.dp) / 2)
                         GoingOnBlock(state, live)
                         EarlierBlock(state, actions)
                     }
@@ -216,13 +216,13 @@ private fun NeedsSection(state: NowListState, handlers: NowHandlers, live: LiveH
 }
 
 @Composable
-private fun HomeBlock(state: NowListState, actions: NowListActions, columnsWidth: androidx.compose.ui.unit.Dp) {
+private fun HomeBlock(state: NowListState, actions: NowListActions, columnsWidth: androidx.compose.ui.unit.Dp, top: androidx.compose.ui.unit.Dp = SECTION_GAP) {
     val home = state.home ?: return
     val h = actions.home ?: return
     if (state.payload == null) return
     HomeSection(
         home, HomeModel.columns(columnsWidth.value), h,
-        Modifier.padding(top = SECTION_GAP),
+        Modifier.padding(top = top),
         maxRows = 2, onAll = actions.allHome
     )
 }

@@ -274,7 +274,7 @@ fun NeedsRow(
             CompositionLocalProvider(LocalNodeSurface provides surface) {
                 NowRowLayout(
                     title = if (item.kind == "approval") isolateRtlRuns(item.title) else item.title,
-                    supporting = remember(item) { NowModel.shortMeta(item) },
+                    supporting = remember(item) { NowModel.shortMeta(item).takeIf { it.isNotEmpty() }?.let { io.github.ronganam.dana.ui.screens.common.isolatedParts(it) } },
                     leading = { ItemLead(item) },
                     selected = selected,
                     onClickLabel = "Open",
@@ -305,7 +305,7 @@ fun LiveWaitingRow(row: NowLiveRow, selected: Boolean, shape: Shape, handlers: L
     Box(modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surfaceContainerLow)) {
         NowRowLayout(
             title = row.title,
-            supporting = NowLive.friendlyLine(row.line),
+            supporting = liveLineShown(row.line),
             leading = { IconCircle(row.glyph.vector(), c.warm) },
             selected = selected,
             onClickLabel = "Open",
@@ -490,4 +490,14 @@ internal fun LiveGlyph.vector(): ImageVector = when (this) {
     LiveGlyph.CAR -> Icons.Outlined.DirectionsCar
     LiveGlyph.TIMER -> Icons.Outlined.Timer
     LiveGlyph.OTHER -> Icons.Outlined.Sync
+}
+
+/** A live line as a row shows it: in words, each part isolated, read left to right (a Hebrew session name first doesn't flip it). */
+internal fun liveLineShown(line: String): String? {
+    val words = NowLive.friendlyLine(line).takeIf { it.isNotBlank() } ?: return null
+    val iso = { s: String -> io.github.ronganam.dana.ui.components.isolate(s) }
+    return "‎" + words.split(" · ").joinToString(" ‎·‎ ") { part ->
+        val label = part.substringBefore(": ", "")
+        if (label.isEmpty()) iso(part) else iso(label) + ":‎ " + iso(part.substringAfter(": "))
+    }
 }

@@ -99,7 +99,7 @@ fun GoingOnSection(rows: List<NowLiveRow>, handlers: LiveHandlers, modifier: Mod
             item(key = r.id) {
                 NowRowLayout(
                     title = r.title,
-                    supporting = NowLive.friendlyLine(r.line).ifBlank { null },
+                    supporting = liveLineShown(r.line),
                     leading = { IconCircle(r.glyph.vector(), c.accent) },
                     trailing = { LiveTrailingView(r.trailing, nowMs) },
                     onClick = { handlers.open(r) }
