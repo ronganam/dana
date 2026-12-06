@@ -90,36 +90,36 @@ private fun ShoppingCard(context: Context, screen: io.github.ronganam.dana.data.
             add(Entry.Item(l))
         }
     }
-    Box(GlanceModifier.fillMaxSize().background(W.surface).cornerRadius(20.dp).padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 10.dp)) {
+    Box(GlanceModifier.fillMaxSize().background(W.surface).cornerRadius(24.dp).padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 10.dp)) {
         Column(GlanceModifier.fillMaxSize()) {
             Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Row(GlanceModifier.defaultWeight().clickable(actionStartActivity(open)).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Shopping", style = style(W.ink, 14, bold = true))
+                Row(GlanceModifier.defaultWeight().height(48.dp).clickable(actionStartActivity(open)), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Shopping", style = style(W.ink, 16, bold = true))
                     Spacer(GlanceModifier.width(8.dp))
                     val trailing = when {
                         screen == null -> ""
-                        !canEdit -> "view only"
+                        !canEdit -> "View only"
                         lines.isEmpty() -> ""
                         else -> "${lines.size} to buy"
                     }
-                    if (trailing.isNotEmpty()) Text(trailing, style = style(W.mute, 12))
+                    if (trailing.isNotEmpty()) Text(trailing, style = style(W.inkSoft, 14))
                 }
                 if (canEdit) Box(
-                    GlanceModifier.size(40.dp).cornerRadius(20.dp).clickable(actionStartActivity(quickAdd(context))),
+                    GlanceModifier.size(48.dp).cornerRadius(24.dp).clickable(actionStartActivity(quickAdd(context))),
                     contentAlignment = Alignment.Center
                 ) { Text("+", style = style(W.accent, 22, bold = true)) }
             }
-            if (waiting > 0) Text("Waiting to sync · $waiting", style = style(W.mute, 11), modifier = GlanceModifier.padding(bottom = 2.dp))
+            if (waiting > 0) Text("Waiting to sync · $waiting", style = style(W.inkSoft, 13), modifier = GlanceModifier.padding(bottom = 2.dp))
             if (lines.isEmpty()) {
                 Spacer(GlanceModifier.height(4.dp))
                 Text(if (screen == null) "Loading…" else "Nothing to buy.", style = style(W.ink, 14))
-                if (screen != null && canEdit) Text("Tap + to add, or tell Dana.", style = style(W.mute, 12))
+                if (screen != null && canEdit) Text("Tap + to add, or tell Dana.", style = style(W.inkSoft, 14))
             } else LazyColumn(GlanceModifier.fillMaxSize()) {
                 items(entries) { e ->
                     when (e) {
                         is Entry.Aisle -> Text(
-                            e.name, style = style(W.mute, 12),
-                            modifier = GlanceModifier.padding(start = 9.dp, top = 8.dp, bottom = 1.dp)
+                            e.name, style = style(W.inkSoft, 14, bold = true),
+                            modifier = GlanceModifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp)
                         )
                         is Entry.Item -> ItemRow(e.line, screen?.list?.id.orEmpty(), canEdit)
                     }
@@ -132,7 +132,7 @@ private fun ShoppingCard(context: Context, screen: io.github.ronganam.dana.data.
 @Composable
 private fun ItemRow(line: ShoppingView.Line, listId: String, canEdit: Boolean) {
     val tick = actionRunCallback<ShoppingTickAction>(actionParametersOf(KeyId to line.id, KeyList to listId, KeyName to line.name))
-    var m = GlanceModifier.fillMaxWidth().height(40.dp)
+    var m = GlanceModifier.fillMaxWidth().height(48.dp)
     if (canEdit) m = m.clickable(tick)
     // The row is laid out left to right whatever the name's language: the ring, then the name
     // (which renders in its own direction), so a mixed list stays one column.
@@ -142,15 +142,15 @@ private fun ItemRow(line: ShoppingView.Line, listId: String, canEdit: Boolean) {
         Text(line.name, style = style(W.ink, 14), maxLines = 1)
         if (line.quantity.isNotEmpty()) {
             Spacer(GlanceModifier.width(6.dp))
-            Text(line.quantity, style = style(W.mute, 12), maxLines = 1)
+            Text(line.quantity, style = style(W.inkSoft, 14), maxLines = 1)
         }
     }
 }
 
-/** The check target: a 22 dp ring in a 40 dp tap box, clearly a control at widget sizes. */
+/** The check target: a 22 dp ring in a 48 dp tap box, clearly a control at widget sizes. */
 @Composable
 private fun CheckRing(tick: androidx.glance.action.Action) {
-    Box(GlanceModifier.size(40.dp).cornerRadius(20.dp).clickable(tick), contentAlignment = Alignment.Center) {
+    Box(GlanceModifier.size(48.dp).cornerRadius(24.dp).clickable(tick), contentAlignment = Alignment.Center) {
         Image(
             ImageProvider(R.drawable.ic_widget_check_ring),
             contentDescription = "Mark as bought",

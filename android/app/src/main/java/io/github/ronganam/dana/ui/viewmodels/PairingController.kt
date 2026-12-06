@@ -24,7 +24,9 @@ import kotlinx.coroutines.launch
  * The Android parts come in as functions: [pair] is `PairingClient.pair`,
  * [store] `DevicePairing.store`, [device] the kept device, [remove]
  * `PairingClient.remove`, [forget] `DevicePairing.unpair` (true when the
- * server was told); [reload] points the app at the config now saved.
+ * server was told); [reload] points the app at the config now saved;
+ * [changed] runs after every pair and unpair (the home-screen widgets drop
+ * the old account's snapshot and read the new one).
  */
 class PairingController(
     private val scope: CoroutineScope,
@@ -36,6 +38,7 @@ class PairingController(
     private val forget: suspend () -> Boolean,
     private val reload: () -> Unit,
     private val notify: (String) -> Unit,
+    private val changed: () -> Unit = {},
 ) {
     /** The form: server, code, servers found on this network, busy, error. */
     val flow = PairingFlow(scope, current().url, pair) { server, paired -> paired(server, paired) }
@@ -75,6 +78,7 @@ class PairingController(
         val old = device()
         store(server, paired)
         reload()
+        changed()
         _requested.value = false
         if (before.isConfigured && old != null && old.id.isNotBlank() && old.id != paired.device.id) {
             scope.launch {
@@ -98,6 +102,7 @@ class PairingController(
     fun unpair(): Job = scope.launch {
         val told = forget()
         reload()
+        changed()
         _requested.value = false
         flow.setCode("")
         if (!told) notify("Unpaired. The server couldn't be reached: remove this phone on Dana's Devices page.")
