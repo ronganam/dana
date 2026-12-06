@@ -1,4 +1,4 @@
-/* The weekly review screen and the Today strip on Tasks (static/review.js). */
+/* The Today strip on Tasks (static/review.js); the weekly review itself is a moment (static/moments.css). */
 
 /* --- Today strip (Tasks) --- */
 /* A row per greeting: its section title ("This morning"), the headline, the points as one supporting line. */
@@ -12,40 +12,6 @@
 .today-card .pts span:not(:first-child)::before { content: "· "; margin-inline-end: 2px; }
 .today-card .acts { display: flex; align-items: center; gap: 6px; flex-shrink: 0; align-self: center; }
 
-/* --- Weekly review (docs/design.md: sections and groups; one filled action) ---
-   The headline and the week's points, then a section per kind of proposal with a group of rows: the checkbox in the
-   leading slot, the title, one supporting line (facts · why), the change at the end (under the text on a phone).
-   Apply is the screen's one filled button, in a bar that stays at the bottom while the list scrolls. */
-.rv-scroll { flex: 1; overflow-y: auto; }
-.rv-place { padding-bottom: 24px; }
-.rv-hero { display: flex; flex-direction: column; gap: 8px; padding-inline: 4px; }
-.rv-headline-big { margin: 0; font-size: var(--fs-page); font-weight: 500; line-height: 1.3; color: var(--ink); }
-.rv-points { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-support); line-height: 1.45; color: var(--ink-soft); }
-.rv-item { align-items: center; }
-.rv-item.off .dn-item-title { color: var(--ink-soft); }
-.rv-item > label { cursor: pointer; }
-.rv-check { background: transparent; }
-.rv-check input { width: 20px; height: 20px; margin: 0; cursor: pointer; }
-.rv-line { white-space: normal; }
-.rv-ctls { flex-wrap: wrap; justify-content: flex-end; gap: 8px; max-width: 50%; }
-.rv-ctl { width: auto; min-height: 40px; padding-block: 8px; font-size: 14px; }
-select.rv-ctl { padding-inline-end: 36px; }
-.rv-bar {
-  position: sticky; bottom: 16px; z-index: 5; display: flex; align-items: center; gap: 8px;
-  padding: 8px 8px 8px 20px; border-radius: var(--radius-full); background: var(--surface-high); box-shadow: var(--shadow);
-}
-.rv-bar-count { flex: 1; font-size: var(--fs-support); color: var(--ink-soft); font-variant-numeric: tabular-nums; }
-.rv-bad { color: var(--error); }
-.rv-lead-bad { background: var(--error-tint); color: var(--error); }
-.rv-headline { margin: 0; }
-
 @media (max-width: 599px) {
-  .rv-item { flex-wrap: wrap; row-gap: 8px; }
-  .rv-item > label { flex: 1 1 calc(100% - 56px); }
-  .rv-ctls { flex: 1 0 100%; max-width: none; justify-content: flex-start; padding-inline-start: 56px; }
-  .rv-bar { bottom: 8px; padding-inline-start: 16px; }
-  #rv-ask { width: var(--tap); padding: 0; }
-  #rv-ask span { display: none; }
-  .rv-bar .btn-text { padding: 0 8px; }
   .today-card { flex-wrap: wrap; }
 }

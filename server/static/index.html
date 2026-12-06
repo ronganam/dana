@@ -21,6 +21,7 @@
     <link rel="stylesheet" href="/static/styles.css">
     <link rel="stylesheet" href="/static/kit.css">
     <link rel="stylesheet" href="/static/review.css">
+    <link rel="stylesheet" href="/static/moments.css">
     <link rel="stylesheet" href="/static/usage.css">
     <link rel="stylesheet" href="/static/attention.css">
     <link rel="stylesheet" href="/static/actions.css">
@@ -49,11 +50,14 @@
     <script src="/static/app-settings.js" defer></script>
     <script src="/static/app-debug.js" defer></script>
     <script src="/static/app-now-core.js" defer></script>
+    <script src="/static/moments-core.js" defer></script>
     <script src="/static/app-now.js" defer></script>
     <script src="/static/app-live-core.js" defer></script>
     <script src="/static/app-live.js" defer></script>
     <script src="/static/notifications.js" defer></script>
     <script src="/static/app.js" defer></script>
+    <script src="/static/moments.js" defer></script>
+    <script src="/static/briefing.js" defer></script>
     <script src="/static/review.js" defer></script>
     <script src="/static/usage.js" defer></script>
     <script src="/static/attention.js" defer></script>
@@ -204,20 +208,30 @@
                 </div>
                 </div>
             </section>
-            <!-- ════ WEEKLY REVIEW (static/review.js) — opened from the Today strip or /#review ════ -->
-            <section class="screen-panel" id="panel-review">
-                <header class="top-bar page-header">
-                    <button type="button" class="icon-btn dn-back" id="rv-back" title="Back" aria-label="Back"><i data-lucide="arrow-left"></i></button>
-                    <div class="ibx-titles">
-                        <h1 class="top-bar-title">Weekly review</h1>
-                        <span class="ibx-kicker" id="rv-kicker"></span>
-                    </div>
-                    <div class="top-bar-actions">
-                        <button type="button" class="btn-tonal" id="rv-ask" title="Ask Dana about this review" aria-label="Ask Dana about this review"><i data-lucide="sparkles"></i><span>Ask Dana</span></button>
+            <!-- ════ MOMENTS (static/moments.js): full-screen, over the rail and the bar; ✕ or Esc goes back ════ -->
+            <!-- The morning briefing (static/briefing.js) — Now's briefing row, the briefing push, /#briefing -->
+            <section class="screen-panel moment" id="panel-briefing" aria-labelledby="mb-bar-title">
+                <div class="moment-scroll" id="mb-scroll">
+                    <header class="moment-bar">
+                        <span class="moment-bar-title" id="mb-bar-title">Morning briefing</span>
+                        <button type="button" class="dn-overflow" id="mb-more" aria-haspopup="menu" aria-expanded="false" aria-label="More for the briefing" title="More" hidden><i data-lucide="more-horizontal"></i></button>
+                        <button type="button" class="icon-btn moment-close" id="mb-close" title="Close (Esc)" aria-label="Close the briefing"><i data-lucide="x"></i></button>
+                    </header>
+                    <div class="moment-body" id="mb-root"></div>
+                </div>
+                <div class="ibx-toast hidden" id="mb-toast" role="status" aria-live="polite"></div>
+            </section>
+            <!-- The weekly review (static/review.js) — Now's review card, the Today strip, the review push, /#review -->
+            <section class="screen-panel moment" id="panel-review" aria-labelledby="rv-bar-title">
+                <div class="moment-scroll" id="rv-scroll">
+                    <header class="moment-bar">
+                        <span class="moment-bar-title" id="rv-bar-title">Weekly review</span>
                         <button type="button" class="dn-overflow" id="rv-more" aria-haspopup="menu" aria-expanded="false" aria-label="More for the review" title="More"><i data-lucide="more-horizontal"></i></button>
-                    </div>
-                </header>
-                <div class="rv-scroll" id="rv-root"></div>
+                        <button type="button" class="icon-btn moment-close" id="rv-close" title="Close (Esc)" aria-label="Close the review"><i data-lucide="x"></i></button>
+                    </header>
+                    <div class="moment-body" id="rv-root"></div>
+                </div>
+                <div class="rv-dock" id="rv-dock"></div>
                 <div class="ibx-toast hidden" id="rv-toast" role="status" aria-live="polite"></div>
             </section>
 

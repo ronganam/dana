@@ -11,7 +11,8 @@
  * Safari tab gets those steps instead of the button. Messages go to the browser when no phone reaches you, and for
  * the kinds ticked under "Also on this browser"; "On tablets and TVs" picks what room screens show.
  *
- * Also: a click on a notification (static/sw.js posts {type: "dana-open"}) opens the chat here.
+ * Also: a click on a notification (static/sw.js posts {type: "dana-open"}) opens what it names here: the briefing
+ * (`/#briefing`) or the weekly review (`/#review`) full screen, else the chat.
  *
  * DanaNotifyCore (pure, tested by tests/test_web_notifications.mjs): the browser's support and the key's bytes.
  */
@@ -161,7 +162,9 @@
       const m = e.data || {};
       if (m.type !== "dana-open") return;
       const sid = m.data && m.data.session_id;
-      if (sid && sid !== "main" && typeof window.danaOpenSession === "function") window.danaOpenSession(sid);
+      const to = window.DanaMoments ? window.DanaMoments.route(m.url) : null;   // "/#briefing", "/#review"
+      if (to && (to.screen === "briefing" || to.screen === "review") && typeof window.danaSwitchTab === "function") window.danaSwitchTab(to.screen, to.arg);
+      else if (sid && sid !== "main" && typeof window.danaOpenSession === "function") window.danaOpenSession(sid);
       else if (typeof switchTab === "function") switchTab(String(m.url || "").includes("chat") ? "chat" : "now");
     });
   }

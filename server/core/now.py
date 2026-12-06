@@ -41,6 +41,8 @@ DAY_FIRST_HOUR = 6
 DAY_LAST_HOUR = 23
 # The morning briefing's headline is the lede only this long after it was made.
 LEDE_BRIEFING_HOURS = 3
+# Now's briefing row shows the morning edition (made or not) until this hour; the evening's once made.
+BRIEFING_ROW_UNTIL_HOUR = 14
 
 # Per user: weather cache.
 _weather: Dict[str, Dict[str, Any]] = {}
@@ -449,6 +451,24 @@ def _fresh_briefing(user: User, now: datetime.datetime) -> Optional[str]:
     return b["headline"].strip().rstrip(".")
 
 
+def briefing_row(user: User, now: datetime.datetime) -> Optional[Dict[str, Any]]:
+    """Now's briefing row (the web opens the full-screen briefing from it): today's evening edition once it is
+    made, else the morning's until :data:`BRIEFING_ROW_UNTIL_HOUR` (``headline`` null while it is not made yet:
+    the row offers to make it); None after that, or for a user who gets no briefing."""
+    if not briefing.available(user):
+        return None
+    day = now.date().isoformat()
+    evening = briefing.get_day(user, day, briefing.EVENING)
+    if evening:
+        return {"edition": briefing.EVENING, "date": day, "for_date": (evening.get("data") or {}).get("for_date"),
+                "headline": evening.get("headline") or None}
+    if now.hour >= BRIEFING_ROW_UNTIL_HOUR:
+        return None
+    morning = briefing.get_day(user, day, briefing.MORNING)
+    return {"edition": briefing.MORNING, "date": day, "for_date": day,
+            "headline": (morning.get("headline") or None) if morning else None}
+
+
 def _within(delta: datetime.timedelta, hours: float) -> bool:
     return datetime.timedelta(0) <= delta <= datetime.timedelta(hours=hours)
 
@@ -535,6 +555,7 @@ async def build(user: User) -> Dict[str, Any]:
                 "now": now.isoformat(timespec="seconds"),
                 **({"home": home} if home is not None else {}),
                 "lede": _lede(user, now, events, weather, items),
+                "briefing": briefing_row(user, now),
                 "items": items,
                 "setup": setup,
                 "quiet": quiet,
