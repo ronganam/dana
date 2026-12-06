@@ -52,7 +52,7 @@ internal fun MemoryDetailPane(
         Spacer(Modifier.height(14.dp))
         Text(
             text = memoryTitle(memory.key),
-            style = MaterialTheme.typography.headlineLarge.auto(),
+            style = MaterialTheme.typography.headlineLarge.auto().copy(textAlign = androidx.compose.ui.text.style.TextAlign.Left),
             color = MaterialTheme.colorScheme.onSurface
         )
         Spacer(Modifier.height(16.dp))

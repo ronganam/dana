@@ -110,8 +110,14 @@ fun mostlyRtl(s: String): Boolean {
     return rtl > ltr
 }
 
-/** A text style laid out by the line's majority script (see [mostlyRtl]). */
-fun TextStyle.byScript(s: String): TextStyle = copy(textDirection = if (mostlyRtl(s)) TextDirection.Rtl else TextDirection.Ltr)
+/**
+ * A title or label laid out by the line's majority script (see [mostlyRtl]),
+ * on the interface's left edge like every row (docs/design.md §4).
+ */
+fun TextStyle.byScript(s: String): TextStyle = copy(
+    textDirection = if (mostlyRtl(s)) TextDirection.Rtl else TextDirection.Ltr,
+    textAlign = androidx.compose.ui.text.style.TextAlign.Left
+)
 
 /**
  * A "WhatsApp · גל · 7 min ago" kicker kept in its order: each part is
