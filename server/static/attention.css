@@ -1,23 +1,27 @@
-/* Needs attention (static/attention.js). Tokens from styles.css: rows on the canvas with a rose dot (grey when
-   the card is ignored), the fix as the quiet pill, the Now screen's italic "All clear." when nothing fails. */
-.att-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.att-row { display: grid; grid-template-columns: 8px minmax(0, 1fr); column-gap: 16px; padding: 16px 4px; }
-.att-row + .att-row { border-top: 1px solid var(--hairline); }
-.att-row.focus { background: rgb(var(--ink-rgb) / .04); border-radius: var(--radius-card); }
-.att-row.ignored .att-title { color: var(--body); }
-.att-dot { width: 8px; height: 8px; margin-top: 23px; border-radius: var(--radius-full); background: var(--rose); }
-.att-row.ignored .att-dot { background: var(--hairline-strong); }
-.att-text { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.att-meta { font-family: var(--font-sans); font-variant-numeric: tabular-nums; font-size: 13px; letter-spacing: 0; color: var(--mute); }
-.att-title { margin: 0; font-size: 16px; font-weight: 500; line-height: 1.4; color: var(--ink); }
-.att-why { margin: 0; font-size: 13.5px; color: var(--mute); line-height: 1.45; }
-.att-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
-.att-actions button[disabled] { opacity: .55; cursor: default; }
-.att-quiet { height: 32px; padding: 0 12px; border-radius: var(--radius-full); font-size: 13px; color: var(--mute); transition: var(--t-state); }
-.att-quiet:hover { color: var(--ink); background: rgb(var(--ink-rgb) / .07); }
-.att-status { margin: 2px 0 0; font-size: 13px; }
-.att-status.ok { color: var(--sage-text); }
-.att-status.bad { color: var(--rose-text); }
-.att-clear { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 16px; padding: 48px 0 8px; }
-.att-clear .now-allclear { font-size: 48px; }
-.att-muted { color: var(--mute); font-size: 13.5px; margin: 0; max-width: 380px; }
+/* Needs attention (static/attention.js; server/docs/web-design.md, "Needs attention"). A centred column: one
+   section "To fix" of joined rows (docs/design.md, "Group and rows"): a warm icon tile (needs you; neutral when its
+   card is ignored), the title, why, one supporting line, the fix as the row's one pill and the "⋯" with the rest. */
+.att-scroll { flex: 1; overflow-y: auto; }
+.att-intro { margin: 0; padding-inline: 4px; }
+.att-row { align-items: flex-start; }
+.att-lead { background: var(--warm-surface-high); color: var(--warm); }
+.att-row.ignored .att-lead { background: var(--surface-high); color: var(--ink-soft); }
+.att-row.ignored .att-title { color: var(--ink-soft); }
+.att-text { gap: 4px; padding-top: 1px; }
+.att-title { margin: 0; }
+.att-why { margin: 0; font-size: var(--fs-support); line-height: 1.45; color: var(--ink-soft); overflow-wrap: anywhere; }
+.att-meta { margin: 0; font-size: 13px; line-height: 1.4; color: var(--mute); font-variant-numeric: tabular-nums; }
+.att-trail { align-self: center; gap: 4px; }
+.att-trail .dn-pill[disabled] { opacity: .6; cursor: default; }
+.att-status { margin: 4px 0 0; font-size: var(--fs-support); }
+.att-status.ok { color: var(--done); }
+.att-status.bad { color: var(--error); }
+.att-skel { height: 180px; border-radius: var(--radius-group); background: var(--surface); }
+@media (max-width: 599px) {
+  /* The pill goes under the text; the "⋯" stays at the row's end (web-design.md, "Rows"). */
+  .att-row { flex-wrap: wrap; column-gap: 16px; row-gap: 8px; padding-inline-end: 8px; }
+  .att-text { flex: 1 1 calc(100% - 120px); }
+  .att-trail { display: contents; }
+  .att-trail .dn-overflow { order: 2; margin-top: -4px; }
+  .att-trail .dn-pill { order: 3; margin-inline-start: 56px; }
+}

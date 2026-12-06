@@ -7,8 +7,8 @@
  *
  * A fix (`fix` of a check) is a server action (the request above) or a client one: `connect` opens the addon's
  * connect flow on the Addons page, `screen` opens that screen, `url` opens an https link in a new tab. Each row
- * shows the check's title, why, what it concerns, since when, and whether its card is ignored. Nothing failing:
- * "All clear." Opened with a check's key (from its Now card), that row is brought into view and marked.
+ * shows the check's title, why, what it concerns, since when, and whether its card is ignored; the fix is the row's
+ * one pill, and "Not today" / "Ignore for a week" / "Show on Now again" sit in its "⋯". Nothing failing: one sentence. Opened with a check's key (from its Now card), that row is brought into view and marked.
  * The navigation place `attention` carries the count of failing checks not ignored, read at start, when the
  * window gets focus, after every fix and every five minutes while the tab is visible.
  *
@@ -75,6 +75,14 @@
     return `${d.getDate()} ${MONTHS[d.getMonth()]} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   }
 
+  /** What the row's "⋯" offers besides the fix: {days, label} (a reconnect: a day; an ignored card: watch it again). */
+  function ignoreChoice(item) {
+    if (item.ignoredUntil) return { days: 0, label: "Show on Now again" };
+    return item.reconnect ? { days: 1, label: "Not today" } : { days: 7, label: "Ignore for a week" };
+  }
+
+  /** One row of the group: a warm icon tile (neutral when its card is ignored), the title, why, one supporting
+   *  line (what it concerns · since · hidden until), then the fix as the row's one pill and the "⋯" with the rest. */
   function renderItem(item, ui) {
     const u = ui || {};
     const busy = u.busy === item.key;
@@ -82,35 +90,36 @@
                   item.ignoredUntil ? `card hidden until ${untilText(item.ignoredUntil)}` : ""].filter(Boolean);
     const fix = item.target
       ? `<button type="button" class="dn-pill" data-fix="${esc(item.key)}"${busy ? " disabled" : ""}>${busy ? "Working…" : esc(item.fix.label)}</button>` : "";
-    const ignore = item.ignoredUntil
-      ? `<button type="button" class="att-quiet" data-ignore="${esc(item.key)}" data-days="0">Show on Now again</button>`
-      : `<button type="button" class="att-quiet" data-ignore="${esc(item.key)}" data-days="${item.reconnect ? 1 : 7}">${item.reconnect ? "Not today" : "Ignore for a week"}</button>`;
+    const ign = ignoreChoice(item);
+    const more = `<button type="button" class="dn-overflow" data-more="${esc(item.key)}" data-days="${ign.days}" data-label="${esc(ign.label)}" aria-haspopup="menu" aria-expanded="false" aria-label="More for ${esc(item.title)}" title="More"><i data-lucide="more-horizontal"></i></button>`;
     const status = u.status && u.status.key === item.key
       ? `<p class="att-status ${esc(u.status.tone)}" role="status" dir="auto">${esc(u.status.text)}</p>` : "";
-    return `<li class="att-row${item.reconnect ? " reconnect" : ""}${u.focus === item.key ? " focus" : ""}${item.ignoredUntil ? " ignored" : ""}" data-key="${esc(item.key)}">
-        <span class="att-dot" aria-hidden="true"></span>
-        <div class="att-text">
-          <span class="att-meta">${meta.map((m) => `<span dir="auto">${esc(m)}</span>`).join(" · ")}</span>
-          <h3 class="att-title" dir="auto">${esc(item.title)}</h3>
+    return `<li class="dn-item att-row${item.reconnect ? " reconnect" : ""}${u.focus === item.key ? " selected" : ""}${item.ignoredUntil ? " ignored" : ""}" data-key="${esc(item.key)}">
+        <span class="dn-item-lead att-lead" aria-hidden="true"><i data-lucide="${item.reconnect ? "plug-zap" : "triangle-alert"}"></i></span>
+        <div class="dn-item-text att-text">
+          <h3 class="dn-item-title att-title" dir="auto">${esc(item.title)}</h3>
           ${item.why ? `<p class="att-why" dir="auto">${esc(item.why)}</p>` : ""}
+          <p class="att-meta">${meta.map((m) => `<bdi>${esc(m)}</bdi>`).join(" · ")}</p>
           ${status}
-          <div class="att-actions">${fix}${ignore}</div>
         </div>
+        <div class="dn-item-trail att-trail">${fix}${more}</div>
       </li>`;
   }
 
-  /** The screen's body: the rows, or "All clear." when nothing fails. */
+  /** The screen's body: one section of rows, or one sentence when nothing fails. */
   function renderList(items, ui) {
     if (!items.length) {
-      return `<div class="att-clear"><p class="now-allclear">All clear.</p>
-        <p class="att-muted">Every connection and signal Dana depends on works. Anything that stops working shows up here, with the button that fixes it.</p></div>`;
+      return `<p class="dn-empty">All clear: every connection and signal Dana depends on works. Anything that stops working shows up here, with the button that fixes it.</p>`;
     }
     const open = items.filter((i) => !i.ignoredUntil).length;
-    return `<h2 class="now-section-h">Needs attention <span class="now-count">· ${open}</span></h2>
-      <ul class="att-list">${items.map((i) => renderItem(i, ui)).join("")}</ul>`;
+    const meta = open ? `${open} to fix` : "All ignored for now";
+    return `<section class="dn-section" aria-labelledby="att-h">
+        <div class="dn-section-head"><h2 class="dn-section-title" id="att-h">To fix</h2><span class="dn-section-meta${open ? " warm" : ""}">${meta}</span></div>
+        <ul class="dn-group att-list">${items.map((i) => renderItem(i, ui)).join("")}</ul>
+      </section>`;
   }
 
-  const core = { sinceText, fixTarget, itemsOf, countOf, untilText, renderItem, renderList };
+  const core = { sinceText, fixTarget, itemsOf, countOf, untilText, ignoreChoice, renderItem, renderList };
   (typeof window !== "undefined" ? window : globalThis).DanaAttentionCore = core;
   if (typeof document === "undefined") return;
 
@@ -139,7 +148,7 @@
     const el = $("att-list");
     if (!el) return;
     if (!S.payload) {
-      el.innerHTML = S.error ? `<p class="att-muted">${esc(S.error)}</p>` : `<div class="dev-skel"></div>`;
+      el.innerHTML = S.error ? `<p class="dn-empty">${esc(S.error)}</p>` : `<div class="att-skel dn-shimmer"></div>`;
       return;
     }
     el.innerHTML = renderList(itemsOf(S.payload, Date.now()), { busy: S.busy, status: S.status, focus: S.focus });
@@ -186,11 +195,16 @@
     $("att-list")?.addEventListener("click", (ev) => {
       const fix = ev.target.closest("[data-fix]");
       if (fix && !S.busy) { runFix(fix.dataset.fix); return; }
-      const ign = ev.target.closest("[data-ignore]");
-      if (ign) ignore(ign.dataset.ignore, Number(ign.dataset.days));
+      const more = ev.target.closest("[data-more]");
+      if (more) {
+        const key = more.dataset.more, days = Number(more.dataset.days);
+        const item = itemsOf(S.payload, Date.now()).find((i) => i.key === key);
+        window.Dana?.menu(more, [
+          { label: more.dataset.label, icon: days ? "eye-off" : "eye", onSelect: () => ignore(key, days) },
+        ], { label: `More for ${item ? item.title : key}` });
+      }
     });
     $("att-refresh")?.addEventListener("click", () => load());
-    $("att-back")?.addEventListener("click", () => window.danaSwitchTab?.("settings"));
   }
 
   let wired = false;
