@@ -111,7 +111,10 @@ span.wch-row-main { cursor: default; }
 }
 .wch-d { padding: 0 28px 120px; max-width: 760px; width: 100%; display: flex; flex-direction: column; gap: 28px; }
 .wch-d .dn-section { gap: 12px; }
-.wch-d-said { font-size: var(--fs-support); line-height: 1.5; color: var(--ink-soft); margin: -16px 0 -4px; overflow-wrap: anywhere; }
+.wch-said { display: flex; flex-direction: column; gap: 2px; margin: -16px 4px -4px; }
+.wch-said-label { font-size: 13px; color: var(--mute); }
+.wch-said-text { font-size: var(--fs-support); line-height: 1.5; color: var(--ink-soft); overflow-wrap: anywhere; }
+.wch-d-top { padding-bottom: 28px; }
 .wch-quiet-line { font-size: var(--fs-support); color: var(--ink-soft); padding: 0 4px; }
 .wch-error-line { color: var(--error); }
 .wch-state.is-off .dn-item-title { color: var(--ink-soft); }
@@ -128,11 +131,11 @@ span.wch-row-main { cursor: default; }
 .wch-step:last-child::before { display: none; }
 .wch-step-node {
   width: 32px; height: 32px; border-radius: var(--radius-full); flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
-  background: var(--accent-container); color: var(--on-accent-container);
+  background: transparent; color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent);
 }
 .wch-step-node svg { width: 16px; height: 16px; }
-.wch-step.is-rule .wch-step-node, .wch-step.is-deadline .wch-step-node { background: var(--wch-card); color: var(--ink-soft); }
-.wch-step.is-ai .wch-step-node { background: var(--plum-tint); color: var(--plum); }
+.wch-step.is-rule .wch-step-node, .wch-step.is-deadline .wch-step-node { color: var(--ink-soft); box-shadow: inset 0 0 0 1.5px var(--outline); }
+.wch-step.is-ai .wch-step-node { color: var(--plum); box-shadow: inset 0 0 0 1.5px var(--plum); }
 .wch-step-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding-top: 5px; }
 .wch-step-label { font-size: 13px; font-weight: 500; color: var(--ink-soft); }
 .wch-step-line { font-size: 15px; line-height: 1.45; color: var(--ink); overflow-wrap: anywhere; }
@@ -334,7 +337,9 @@ span.wch-row-main { cursor: default; }
 
 
 /* ---- narrow ---- */
-@media (max-width: 1100px) {
+/* The feed goes under the diagram when the place is too narrow for both side by side (the chat pane counts). */
+.wch-live { container-type: inline-size; }
+@container (max-width: 1040px) {
   .wch-live-main { grid-template-columns: 1fr; }
   .wch-feed { border-inline-start: 0; border-top: 1px solid var(--hairline); }
   .wch-feed-list { max-height: none; }

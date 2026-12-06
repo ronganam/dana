@@ -148,7 +148,7 @@ check("row status: next, paused, expired, done, watching",
   && C.rowStatus(watches[0], NOW) === "Watching" && C.rowStatus({ status: "active", last_fired_at: "2026-11-18T09:00:00" }, NOW) === "Fired 30 min ago");
 check("row hue: reminders amber, watches sky, an agent plum, paused mute",
   C.rowHue(watches[1]) === "amber" && C.rowHue(watches[0]) === "sky" && C.rowHue({ status: "active", spec: agentSpec }) === "plum" && C.rowHue(watches[2]) === "mute");
-check("kicker: active and paused counts", C.kicker(watches) === "3 active · 1 paused" && C.kicker([]) === "none active");
+check("kicker: active and paused counts", C.kicker(watches) === "3 active · 1 paused" && C.kicker([]) === "Nothing watched yet" && C.kicker([{ status: "paused" }]) === "none active · 1 paused");
 
 // ---------- editing ----------
 
@@ -403,11 +403,11 @@ check("steps: a time-only reminder has no rule or AI step; a deadline action add
   eq(C.steps({ ...reminder, triggers: reminder.triggers.slice(0, 2) }, NOW).map((x) => x.key), ["when", "then"]) && C.steps({ ...reminder, triggers: reminder.triggers.slice(0, 2) }, NOW)[0].icon === "clock"
   && C.steps({ ...transfer, on_deadline: [{ type: "notify", text: "Nothing came" }] }).slice(-1)[0].key === "deadline");
 const groupsOf = C.checkGroups([
-  { outcome: "drop", at: "1" }, { outcome: "fired", at: "2" }, { outcome: "semantic_failed", at: "3" }, { outcome: "cooldown", at: "4" },
-  { outcome: "semantic_no", at: "5" }, { outcome: "something_new", at: "6" },
+  { outcome: "drop", at: "2026-11-18T09:00:00" }, { outcome: "fired", at: "2026-11-18T08:00:00" }, { outcome: "semantic_failed", at: "2026-11-18T07:00:00" }, { outcome: "cooldown", at: "2026-11-18T06:00:00" },
+  { outcome: "semantic_no", at: "2026-11-18T09:20:00" }, { outcome: "something_new", at: "2026-11-18T05:00:00" },
 ]);
-check("checks grouped: fired, couldn't check, held back, didn't match (unknown outcomes too), empty groups left out",
-  eq(groupsOf.map((g) => [g.key, g.items.map((r) => r.at)]), [["fired", ["2"]], ["failed", ["3"]], ["held", ["4"]], ["missed", ["1", "5", "6"]]])
+check("checks grouped: fired, couldn't check, held back, didn't match (unknown outcomes too), newest first, empty groups left out",
+  eq(groupsOf.map((g) => [g.key, g.items.map((r) => r.at.slice(11, 16))]), [["fired", ["08:00"]], ["failed", ["07:00"]], ["held", ["06:00"]], ["missed", ["09:20", "09:00", "05:00"]]])
   && eq(C.checkGroups([{ outcome: "fired" }]).map((g) => g.key), ["fired"]) && C.checkGroups(null).length === 0);
 check("dry run in words", C.dryWords({ t1: { matches: 2 }, t2: { matches: 1 } }) === "Would have matched 3 times in the last 2 weeks"
   && C.dryWords({ t1: { matches: 1 } }) === "Would have matched once in the last 2 weeks"
