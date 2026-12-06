@@ -126,9 +126,10 @@ Most content is Hebrew; the interface is English. The rules (W3C i18n, Compose `
    slot at the start, trailing at the end) never mirror because of content.
 2. **Each content text block takes its own direction** from its first strong character: web `dir="auto"` on the
    element; Compose `textDirection = TextDirection.Content`; inputs too (`dir="auto"` on every text field).
-3. **A row's text column has one edge.** The supporting line aligns with its title: when the title is Hebrew, both
-   lines align to the right edge of the text column (the supporting line's own words stay isolated in their
-   direction). The leading slot and trailing action stay where they are.
+3. **Rows keep the interface's edge.** A row's title and supporting line start at the left edge of the text column,
+   next to the leading slot, whatever their language: a Hebrew title reads right to left inside its line but every
+   row of a list shares one text edge, so a mixed list reads as one column. Page titles too. Only **paragraphs** (a
+   message's body, a chat bubble, notes) align to their own side.
 4. **Inline content inside chrome is isolated**: web `<bdi>`; Android/Kotlin FSI…PDI (`⁨…⁩`) around names
    and titles inside sentences ("Delete the reminder ‘⁨לשלם ארנונה⁩’?"), so quotes and dots land correctly.
 5. **Never translate or mirror the chrome because a title is Hebrew** (a Hebrew project name does not make the
@@ -136,9 +137,10 @@ Most content is Hebrew; the interface is English. The rules (W3C i18n, Compose `
 
 ## 5. Per surface
 
-- **Phone** (Compose, M3): bottom bar folded (Now · Reminders · Watching · Inbox · More), rail unfolded; list-detail
-  on the inner screen; the conversation as a sheet folded and a supporting pane unfolded landscape. Settings is a
-  row in More. Details: `android/DESIGN.md`.
+- **Phone** (Compose, M3): bottom bar folded (Now · Reminders · Watching · Inbox · More). Unfolded: a rail that never
+  changes (Ask Dana filled on top, the places, the Conversation toggle pinned at the bottom; labels beside the icons
+  on a full-width pill from 800dp), the place drawn as rounded panes on a tinted canvas (list | detail when both fit),
+  the conversation a pane at the end only while open. Settings is a row in More. Details: `android/DESIGN.md`.
 - **Assistant sheet and caller card**: the phone's components, thumb-zone, one primary voice control, one way to
   close (the scrim or ✕), the same cards as the thread.
 - **Web**: the phone's places and names. Rail ≥ 840px (with the conversation as a pane from 1200px), bottom bar
