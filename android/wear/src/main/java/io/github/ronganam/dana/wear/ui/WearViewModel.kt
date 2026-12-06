@@ -4,6 +4,7 @@ import io.github.ronganam.dana.protocol.WearPaths
 import io.github.ronganam.dana.protocol.WearReply
 import io.github.ronganam.dana.protocol.WearRunAction
 import io.github.ronganam.dana.protocol.WearSendMessage
+import io.github.ronganam.dana.protocol.WearToolCall
 import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioFormat
@@ -35,12 +36,22 @@ import kotlinx.coroutines.launch
 import io.github.ronganam.dana.wear.debug.DebugSamples
 import java.util.UUID
 
+/**
+ * The call the run waits on, in the approval card's words (server `docs/agent-actions.md` → "The approval card"):
+ * [title] names the target, [body] the exact words under [bodyLabel], [yes] / [no] the buttons. [cut]: the words
+ * were too long for the watch, so only [no] is offered.
+ */
 data class WearToolApproval(
     val toolName: String,
-    val summary: String,
-    val parameters: String
+    val title: String = "",
+    val bodyLabel: String = "",
+    val body: String = "",
+    val yes: String = "",
+    val no: String = "",
+    val cut: Boolean = false,
 )
 
+/** A line of the thread; a tool step ([isToolCall]) carries its step words in [text], [failed] and why ([error]). */
 data class WearChatMessage(
     val id: String,
     val text: String,
@@ -48,7 +59,9 @@ data class WearChatMessage(
     val isToolCall: Boolean = false,
     val toolName: String? = null,
     val toolArgs: String? = null,
-    val isStreaming: Boolean = false
+    val isStreaming: Boolean = false,
+    val failed: Boolean = false,
+    val error: String = "",
 )
 
 data class WearSelectionOption(
@@ -598,7 +611,7 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
             val id = m.id ?: UUID.randomUUID().toString()
             val toolCall = m.toolCall
             when {
-                toolCall != null -> toolCard(id, toolCall.toolName ?: str(R.string.tool))
+                toolCall != null -> toolCard(id, toolCall)
                 m.message.isNotEmpty() -> WearChatMessage(id = id, text = m.message, isUser = m.isUser)
                 else -> null
             }
@@ -637,11 +650,13 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
         // The tools the run used
         val toolCalls = reply.toolCalls.orEmpty()
         if (toolCalls.isNotEmpty()) {
-            _chatMessages.value = _chatMessages.value + toolCalls.map { toolCard(UUID.randomUUID().toString(), it.toolName ?: str(R.string.tool)) }
+            _chatMessages.value = _chatMessages.value + toolCalls.map { toolCard(UUID.randomUUID().toString(), it) }
         }
 
         // The phone bridge forwards prompts the run is blocked on; tool cards carry no approval.
-        _pendingApproval.value = reply.pendingApproval?.let { WearToolApproval(it.toolName ?: str(R.string.action), "", "") }
+        _pendingApproval.value = reply.pendingApproval?.let {
+            WearToolApproval(it.toolName ?: str(R.string.action), it.title, it.bodyLabel, it.body, it.yes, it.no, it.cut)
+        }
         reply.selection?.let { sel ->
             _pendingSelection.value = WearSelectionRequest(
                 prompt = sel.prompt ?: str(R.string.choose_an_option),
@@ -659,8 +674,14 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
         }
     }
 
-    private fun toolCard(id: String, name: String) =
-        WearChatMessage(id = id, text = name, isUser = false, isToolCall = true, toolName = name, toolArgs = name)
+    /** A step line: the phone's words for it ("Checked the calendar", "Couldn't send …"), else the tool's name. */
+    private fun toolCard(id: String, call: WearToolCall): WearChatMessage {
+        val name = call.toolName ?: str(R.string.tool)
+        return WearChatMessage(
+            id = id, text = call.label.ifBlank { name }, isUser = false, isToolCall = true, toolName = name, toolArgs = name,
+            failed = call.failed, error = call.error,
+        )
+    }
 
     private fun sendAction(action: WearRunAction) {
         sendToPhone(WearPaths.APPROVE_ACTION, action.encode().toByteArray())

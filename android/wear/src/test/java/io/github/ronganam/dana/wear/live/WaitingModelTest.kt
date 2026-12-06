@@ -129,6 +129,11 @@ class WaitingModelTest {
         assertEquals(WatchAnswer(WatchAnswer.APPROVAL, "approval:main", "approve", "call_7"), fullButtons[0].answer)
         assertEquals(WatchAnswer(WatchAnswer.APPROVAL, "approval:main", "deny", "call_7"), fullButtons[1].answer)
 
+        // The card's own words when the phone sends them: the outcome verb and the no.
+        val worded = WaitingModel.buttons(WaitingEntry.Approval(approval.copy(yes = "Send", no = "Don't send")), "Approve", "Deny")
+        assertEquals(listOf("Send", "Don't send"), worded.map { it.label })
+        assertEquals(listOf("Keep it"), WaitingModel.buttons(WaitingEntry.Approval(cutApproval.copy(yes = "Delete", no = "Keep it")), "Approve", "Deny").map { it.label })
+
         // Cut approval: ONLY Deny is offered on the watch.
         val cutButtons = WaitingModel.buttons(WaitingEntry.Approval(cutApproval), "Approve", "Deny")
         assertEquals(listOf("Deny"), cutButtons.map { it.label })

@@ -64,6 +64,12 @@ import androidx.wear.compose.foundation.CurvedLayout
 import androidx.wear.compose.material.curvedText
 import androidx.wear.compose.material.Icon
 import androidx.wear.compose.material.Text
+import androidx.compose.ui.semantics.Role
+import io.github.ronganam.dana.wear.ui.components.EdgeButton
+import io.github.ronganam.dana.wear.ui.components.EdgeButtonHeight
+import io.github.ronganam.dana.wear.ui.components.HueDot
+import io.github.ronganam.dana.wear.ui.theme.DanaInsets
+import io.github.ronganam.dana.wear.ui.theme.DanaType
 import io.github.ronganam.dana.wear.ui.theme.DanaWear
 import io.github.ronganam.dana.wear.ui.theme.DanaWearTheme
 import com.google.android.gms.wearable.Wearable
@@ -220,9 +226,10 @@ fun wearSnoozeOptions(context: Context, zones: List<String>): List<WearSnooze> =
 }
 
 /**
- * The watch alarm, in the phone's Ink & Paper language: a curved mono kicker,
- * the serif title, and three round actions — Snooze, Done (the one accent),
- * Dismiss.
+ * The watch alarm, in Dana's shared language: a curved kicker (warm: it needs
+ * you now), the title large in the system sans, Snooze (tonal) and Dismiss
+ * (outlined) as round buttons, and Done as the filled edge button — the one
+ * primary action.
  *
  * Snoozing is the watch's version of the phone's drag dial: turn the crown
  * (or bezel) — or tap Snooze — and the screen becomes a picker. Each click of
@@ -246,7 +253,7 @@ fun WearReminderAlarmScreen(
     var picking by remember { mutableStateOf(false) }
     var index by remember { mutableIntStateOf(1) } // "1 hour" — the usual pick
     val accumulated = remember { FloatArray(1) }
-    val (emoji, cleanTitle) = remember(taskTitle) { extractLeadingEmoji(taskTitle) }
+    val cleanTitle = remember(taskTitle) { extractLeadingEmoji(taskTitle).second }
     val now = remember { java.time.LocalTime.now() }
 
     LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
@@ -296,7 +303,6 @@ fun WearReminderAlarmScreen(
                         if (t == null) stringResource(R.string.reminder_kicker, time) else stringResource(R.string.reminder_kicker_trigger, time, stringResource(t))
                     },
                     priority = priority,
-                    emoji = emoji,
                     title = cleanTitle,
                     onSnooze = { picking = true },
                     onComplete = onComplete,
@@ -320,99 +326,79 @@ private const val ROTARY_STEP_PX = 48f
 private fun AlarmFace(
     kicker: String,
     priority: String,
-    emoji: String?,
     title: String,
     onSnooze: () -> Unit,
     onComplete: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val priorityColor = when (priority.lowercase()) {
-        "high" -> DanaWear.Ember
-        "low" -> DanaWear.Mute
-        else -> DanaWear.Amber
-    }
+    val high = priority.equals("high", ignoreCase = true)
     Box(Modifier.fillMaxSize()) {
-        CurvedLayout(anchor = 270f, modifier = Modifier.padding(top = 6.dp)) {
-            curvedText(
-                text = kicker.uppercase(),
-                fontSize = 10.sp, color = DanaWear.Amber, fontFamily = DanaWear.Mono
-            )
+        CurvedLayout(anchor = 270f, modifier = Modifier.padding(top = 8.dp)) {
+            curvedText(text = kicker, fontSize = 12.sp, color = DanaWear.Warm)
         }
         Column(
             Modifier
                 .fillMaxSize()
-                .padding(horizontal = 22.dp)
-                .padding(top = 30.dp, bottom = 14.dp),
+                .padding(horizontal = DanaInsets.side() + 10.dp)
+                .padding(top = 30.dp, bottom = EdgeButtonHeight + 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(6.dp).clip(CircleShape).background(priorityColor))
-                Spacer(Modifier.width(5.dp))
-                Text(
-                    priority.uppercase(),
-                    fontFamily = DanaWear.Mono, fontSize = 9.sp, color = DanaWear.InkSoft
-                )
+            if (high) Row(verticalAlignment = Alignment.CenterVertically) {
+                HueDot(DanaWear.Warm, 6.dp)
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.reminder_high_priority), style = DanaType.Label, color = DanaWear.Warm)
             }
-            Spacer(Modifier.height(4.dp))
             Column(
                 Modifier.weight(1f).fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                // Emoji inline with the title: a row of its own costs a line of text on a watch.
                 Text(
-                    text = if (emoji != null) "$emoji $title" else title,
-                    fontFamily = DanaWear.Serif,
-                    fontSize = if (title.length > 40) 17.sp else 20.sp,
-                    lineHeight = if (title.length > 40) 19.sp else 22.sp,
+                    text = title,
+                    style = DanaType.Title.copy(
+                        fontSize = if (title.length > 40) 17.sp else 20.sp,
+                        lineHeight = if (title.length > 40) 21.sp else 24.sp,
+                        textDirection = TextDirection.Content
+                    ),
                     color = DanaWear.Ink,
                     textAlign = TextAlign.Center,
                     maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                    style = androidx.wear.compose.material.LocalTextStyle.current.copy(textDirection = TextDirection.Content)
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            Spacer(Modifier.height(6.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.Top
-            ) {
-                RoundAction(Icons.Outlined.Snooze, stringResource(R.string.snooze), size = 42.dp, filled = false, hue = DanaWear.Amber, onClick = onSnooze)
-                RoundAction(Icons.Filled.Check, stringResource(R.string.done), size = 52.dp, filled = true, onClick = onComplete)
-                RoundAction(Icons.Filled.Close, stringResource(R.string.dismiss), size = 42.dp, filled = false, onClick = onDismiss)
+            Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.Top) {
+                RoundAction(Icons.Outlined.Snooze, stringResource(R.string.snooze), tonal = true, onClick = onSnooze)
+                RoundAction(Icons.Filled.Close, stringResource(R.string.dismiss), tonal = false, onClick = onDismiss)
             }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                stringResource(R.string.turn_crown_to_snooze),
-                fontFamily = DanaWear.Mono, fontSize = 8.sp, color = DanaWear.Mute
-            )
+        }
+        EdgeButton(onClick = onComplete, contentDescription = stringResource(R.string.done), modifier = Modifier.align(Alignment.BottomCenter)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Check, contentDescription = null, tint = DanaWear.OnFilled, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.done), style = DanaType.Button, color = DanaWear.OnFilled)
+            }
         }
     }
 }
 
+/** A secondary alarm action: a 48dp round button (tonal, or outlined) with its word under it. */
 @Composable
-private fun RoundAction(icon: ImageVector, label: String, size: Dp, filled: Boolean, hue: Color? = null, onClick: () -> Unit) {
+private fun RoundAction(icon: ImageVector, label: String, tonal: Boolean, onClick: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier
-                .size(size)
+                .size(48.dp)
                 .clip(CircleShape)
                 .then(
-                    if (filled) Modifier.background(DanaWear.Accent)
-                    else if (hue != null) Modifier.background(DanaWear.tint(hue)).border(1.dp, hue, CircleShape)
+                    if (tonal) Modifier.background(DanaWear.AccentContainer)
                     else Modifier.background(DanaWear.Surface).border(1.dp, DanaWear.Outline, CircleShape)
                 )
-                .clickable(onClick = onClick),
+                .clickable(role = Role.Button, onClick = onClick),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                icon, contentDescription = label,
-                tint = if (filled) DanaWear.OnAccent else hue ?: DanaWear.Ink,
-                modifier = Modifier.size(if (filled) 26.dp else 20.dp)
-            )
+            Icon(icon, contentDescription = label, tint = DanaWear.Ink, modifier = Modifier.size(22.dp))
         }
-        Spacer(Modifier.height(2.dp))
-        Text(label, fontSize = 9.sp, color = if (filled) DanaWear.Ink else DanaWear.InkSoft)
+        Text(label, style = DanaType.Label, color = DanaWear.InkSoft, modifier = Modifier.padding(top = 2.dp))
     }
 }
 
@@ -448,24 +434,24 @@ private fun SnoozePicker(
                         )
                         .size(size)
                         .clip(CircleShape)
-                        .then(if (selected) Modifier.background(DanaWear.Accent) else Modifier)
+                        .then(if (selected) Modifier.background(DanaWear.Filled) else Modifier)
                         .clickable { onStep(i - index) },
                     contentAlignment = Alignment.Center
                 ) {
-                    SnoozeMarker(o, tint = if (selected) DanaWear.OnAccent else DanaWear.InkSoft, size = size)
+                    SnoozeMarker(o, tint = if (selected) DanaWear.OnFilled else DanaWear.InkSoft, size = size)
                 }
             }
         }
-        val groupLine = stringResource(R.string.snooze_group, opt.group.uppercase())
+        val groupLine = stringResource(R.string.snooze_group, opt.group)
         CurvedLayout(anchor = 90f, modifier = Modifier.padding(bottom = 16.dp)) {
             curvedText(
                 text = groupLine,
-                fontSize = 10.sp, color = DanaWear.Accent, fontFamily = DanaWear.Mono,
+                fontSize = 12.sp, color = DanaWear.Accent,
                 angularDirection = androidx.wear.compose.foundation.CurvedDirection.Angular.CounterClockwise
             )
         }
         Row(
-            Modifier.fillMaxSize().padding(horizontal = 30.dp),
+            Modifier.fillMaxSize().padding(horizontal = 20.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             StepArrow(Icons.AutoMirrored.Filled.KeyboardArrowLeft, stringResource(R.string.previous), enabled = index > 0) { onStep(-1) }
@@ -479,24 +465,26 @@ private fun SnoozePicker(
             ) {
                 Text(
                     opt.label,
-                    fontFamily = DanaWear.Serif, fontSize = 30.sp, lineHeight = 32.sp,
+                    style = DanaType.Name.copy(fontSize = 28.sp, lineHeight = 32.sp, fontFeatureSettings = "tnum"),
                     color = DanaWear.Ink, textAlign = TextAlign.Center, maxLines = 1
                 )
                 opt.detail?.let {
                     Text(
-                        it, fontFamily = DanaWear.Serif, fontSize = 18.sp, color = DanaWear.InkSoft,
+                        it, color = DanaWear.InkSoft,
                         textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = androidx.wear.compose.material.LocalTextStyle.current.copy(textDirection = TextDirection.Content)
+                        style = DanaType.Body.copy(fontSize = 16.sp)
                     )
                 }
                 Spacer(Modifier.height(10.dp))
                 Box(
                     Modifier
+                        .heightIn(min = 40.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(DanaWear.Accent)
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .background(DanaWear.Filled)
+                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(stringResource(R.string.snooze), fontSize = 13.sp, color = DanaWear.OnAccent)
+                    Text(stringResource(R.string.snooze), style = DanaType.Button, color = DanaWear.OnFilled)
                 }
             }
             StepArrow(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.next), enabled = index < options.lastIndex) { onStep(1) }
@@ -508,9 +496,9 @@ private fun SnoozePicker(
 private fun StepArrow(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
-            .size(32.dp)
+            .size(48.dp)
             .clip(CircleShape)
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(icon, contentDescription = label, tint = if (enabled) DanaWear.InkSoft else Color.Transparent, modifier = Modifier.size(22.dp))
@@ -528,7 +516,7 @@ private fun SnoozeMarker(o: WearSnooze, tint: Color, size: Dp) {
             1440 -> stringResource(R.string.snooze_short_1440)
             else -> stringResource(R.string.snooze_short_minutes, o.minutes)
         }
-        Text(short, fontFamily = DanaWear.Mono, fontSize = (size.value * 0.42f).sp, color = tint, maxLines = 1)
+        Text(short, style = DanaType.Label.copy(fontFeatureSettings = "tnum"), fontSize = (size.value * 0.45f).coerceAtLeast(10f).sp, color = tint, maxLines = 1)
         return
     }
     val icon = when (o.type) {
