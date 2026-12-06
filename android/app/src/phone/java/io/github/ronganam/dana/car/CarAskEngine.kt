@@ -41,7 +41,8 @@ sealed interface CarAskState {
     data class Listening(val partial: String = "") : CarAskState
     data class Thinking(val heard: String = "") : CarAskState
     data class Answer(val text: String) : CarAskState
-    data class Approval(val question: String, val detail: String, val callId: String, val checkable: Boolean = true) : CarAskState
+    /** A call waits for the user: [words] as every surface says it (the question, the exact words, Send / Don't send). */
+    data class Approval(val words: CarApproval, val callId: String) : CarAskState
     data class Ignored(val heard: String, val seq: Int) : CarAskState
     data object NothingHeard : CarAskState
     data object Busy : CarAskState
@@ -329,7 +330,7 @@ class CarAskEngine(
         _state.value = next
         when (next) {
             is CarAskState.Answer -> speaker.speak(next.text)
-            is CarAskState.Approval -> speaker.speak("${next.question} ${next.detail}".trim())
+            is CarAskState.Approval -> speaker.speak(next.words.spoken)
             is CarAskState.Ignored -> speaker.speak(carContext.getString(R.string.car_not_meant))
             else -> {}
         }
@@ -370,8 +371,7 @@ internal class RunCollector {
     var heard: String = ""
     private val streamed = StringBuilder()
     private var finalText: String = ""
-    private var approvalQuestion: String = ""
-    private var approvalDetail: String = ""
+    private var approval: CarApproval? = null
     private var approvalCallId: String = ""
     private var ignoredSeq: Int? = null
     private var noSpeech = false
@@ -389,9 +389,7 @@ internal class RunCollector {
             "final" -> if (ev.content.isNotBlank()) finalText = ev.content.trim()
             "approval_required" -> {
                 approvalCallId = ev.id
-                val card = ev.card
-                approvalQuestion = card?.question?.takeIf { it.isNotBlank() } ?: "Go ahead?"
-                approvalDetail = buildApprovalDetail(card?.title ?: ev.name, card?.facts.orEmpty(), card?.body)
+                approval = CarApprovals.from(ev.name, ev.argsText, ev.card, ev.reason.orEmpty())
             }
             "ignored" -> {
                 if (ev.text.isNotBlank()) heard = ev.text.trim()
@@ -406,8 +404,7 @@ internal class RunCollector {
                 val p = ev.state?.pendingApproval
                 if (p != null && approvalCallId.isEmpty()) {
                     approvalCallId = p.toolCallId
-                    approvalQuestion = p.card?.question?.takeIf { it.isNotBlank() } ?: "Go ahead?"
-                    approvalDetail = buildApprovalDetail(p.card?.title ?: p.toolName.orEmpty(), p.card?.facts.orEmpty(), p.card?.body)
+                    approval = CarApprovals.from(p.toolName.orEmpty(), p.toolArgs.orEmpty(), p.card, p.reason)
                 }
                 val stateErr = ev.state?.error
                 if (errorMsg.isEmpty() && !stateErr.isNullOrBlank()) {
@@ -417,32 +414,18 @@ internal class RunCollector {
         }
     }
 
+    /** The call this run waits on, in the card's words; null when none waits. */
+    fun pendingApproval(): CarAskState.Approval? =
+        if (approvalCallId.isEmpty()) null else CarAskState.Approval(approval ?: CarApprovals.from("", "", null), approvalCallId)
+
     fun toState(context: CarContext): CarAskState = when {
         busy -> CarAskState.Busy
         noSpeech -> CarAskState.NothingHeard
-        approvalCallId.isNotEmpty() -> {
-            val checkable = approvalDetail.length <= CarLive.MAX_COMMAND && !approvalDetail.trimEnd().endsWith("…")
-            CarAskState.Approval(approvalQuestion, approvalDetail, approvalCallId, checkable)
-        }
+        approvalCallId.isNotEmpty() -> pendingApproval()!!
         ignoredSeq != null -> CarAskState.Ignored(heard, ignoredSeq!!)
         finalText.isNotBlank() -> CarAskState.Answer(CarSpeaker.spoken(finalText))
         streamed.isNotBlank() -> CarAskState.Answer(CarSpeaker.spoken(streamed.toString()))
         errorMsg.isNotBlank() -> CarAskState.Error(context.getString(R.string.car_failed, errorMsg))
         else -> CarAskState.NothingHeard
-    }
-
-    private fun buildApprovalDetail(title: String, facts: List<List<String>>, body: String? = null): String {
-        val parts = facts.mapNotNull { pair ->
-            val k = pair.getOrNull(0)?.trim().orEmpty()
-            val v = pair.getOrNull(1)?.trim().orEmpty()
-            when {
-                k.isNotEmpty() && v.isNotEmpty() -> "$k: $v"
-                v.isNotEmpty() -> v
-                k.isNotEmpty() -> k
-                else -> null
-            }
-        }
-        val cleanBody = body?.trim().orEmpty()
-        return listOf(title.trim(), parts.joinToString(" · "), cleanBody).filter { it.isNotEmpty() }.joinToString(" — ")
     }
 }

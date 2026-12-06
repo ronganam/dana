@@ -99,7 +99,7 @@ object DanaConversation {
                     .build()
             )
         for (a in ConversationModel.actions(conv)) {
-            val action = action(context, conv.sessionId, a)
+            val action = action(context, conv, a)
             if (a.visible) builder.addAction(action) else builder.addInvisibleAction(action)
         }
         try {
@@ -109,7 +109,8 @@ object DanaConversation {
         }
     }
 
-    private fun action(context: Context, sessionId: String, a: ConvAction): NotificationCompat.Action {
+    private fun action(context: Context, conv: Conversation, a: ConvAction): NotificationCompat.Action {
+        val sessionId = conv.sessionId
         val (label, icon, receiverAction) = when (a.kind) {
             ConvActionKind.REPLY -> Triple(R.string.conversation_reply, android.R.drawable.ic_menu_send, ConversationReceiver.ACTION_REPLY)
             ConvActionKind.MARK_READ -> Triple(R.string.conversation_mark_read, android.R.drawable.ic_menu_close_clear_cancel, ConversationReceiver.ACTION_READ)
@@ -118,7 +119,13 @@ object DanaConversation {
         }
         // A RemoteInput's result is written into the intent: only that one may be mutable.
         val pi = ConversationReceiver.intent(context, receiverAction, sessionId, mutable = a.remoteInputKey != null)
-        val b = NotificationCompat.Action.Builder(icon, context.getString(label), pi)
+        // An approval's buttons say what the server's card says ("Send" / "Don't send"), as on every surface.
+        val words = when (a.kind) {
+            ConvActionKind.APPROVE -> ConversationModel.buttonWords(conv, true, context.getString(label))
+            ConvActionKind.DENY -> ConversationModel.buttonWords(conv, false, context.getString(label))
+            else -> context.getString(label)
+        }
+        val b = NotificationCompat.Action.Builder(icon, words, pi)
             .setSemanticAction(a.semantic)
             .setShowsUserInterface(a.showsUserInterface)
             .setAuthenticationRequired(a.requiresAuth)

@@ -1,36 +1,29 @@
 package io.github.ronganam.dana.kiosk
 
-import io.github.ronganam.dana.ui.components.MetaLabel
-import io.github.ronganam.dana.ui.components.SectionLabel
-import io.github.ronganam.dana.ui.theme.hues
-import io.github.ronganam.dana.data.network.ServerConfig
-import io.github.ronganam.dana.data.pairing.DevicePairing
-import io.github.ronganam.dana.data.pairing.PairedDevice
-import androidx.compose.material3.AlertDialog
-import androidx.compose.runtime.LaunchedEffect
 import android.content.Intent
 import android.provider.Settings
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.Button
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -40,15 +33,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.ronganam.dana.BuildConfig
+import io.github.ronganam.dana.data.network.ServerConfig
+import io.github.ronganam.dana.data.pairing.DevicePairing
+import io.github.ronganam.dana.data.pairing.PairedDevice
+import io.github.ronganam.dana.ui.components.circuit.GroupedSection
+import io.github.ronganam.dana.ui.theme.circuitColors
+import io.github.ronganam.dana.ui.theme.hues
+import io.github.ronganam.dana.ui.theme.tabular
 import io.github.ronganam.dana.wake.DanaSpeaker
+import io.github.ronganam.dana.wake.GainStream
 import io.github.ronganam.dana.wake.MicHub
 import io.github.ronganam.dana.wake.WakeBus
 import io.github.ronganam.dana.wake.WakePrefs
 
+/**
+ * The tablet's hidden settings (five taps in the top-left corner): the page
+ * title and the app's state, then sections of tonal groups (This tablet,
+ * Dashboard, Wake word, Voice, Open), and at the bottom Unpair (error text),
+ * Cancel and Save & reload, the one filled button. Targets are 64dp.
+ */
 @Composable
 fun KioskSettingsDialog(
     speaker: DanaSpeaker,
@@ -70,72 +79,98 @@ fun KioskSettingsDialog(
     val level by MicHub.level.collectAsState()
     val score by WakeBus.score.collectAsState()
     val status by WakeBus.status.collectAsState()
+    val c = circuitColors
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(
-            shape = MaterialTheme.shapes.extraLarge,
-            color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.widthIn(max = 620.dp).fillMaxWidth().padding(24.dp)
+        Column(
+            Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(24.dp)
+                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(28.dp))
+                .verticalScroll(rememberScrollState())
+                .padding(28.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp)
         ) {
-            Column(
-                Modifier.padding(24.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                MetaLabel("Settings", color = MaterialTheme.colorScheme.primary)
-                Text("Dana kiosk", style = MaterialTheme.typography.headlineSmall)
-                Text("v${BuildConfig.VERSION_NAME} · $status", style = MaterialTheme.typography.bodySmall)
+            Column {
+                Text("Settings", style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold), color = c.ink)
+                Text("Dana kiosk ${BuildConfig.VERSION_NAME} · $status", style = MaterialTheme.typography.bodyLarge, color = c.inkSoft)
+            }
 
-                PairedAs(device, server)
-                OutlinedTextField(path, { path = it }, label = { Text("Dashboard path") }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth())
+            GroupedSection(title = "This tablet") {
+                item { PairedAs(device, server) }
+            }
 
-                SectionLabel("Wake word sensitivity — fires at score ≥ %.2f".format(threshold), hue = hues.amber)
-                Slider(value = threshold, onValueChange = { threshold = it }, valueRange = 0.2f..0.9f)
-                Text("Live score (2 s peak): %.2f".format(score), style = MaterialTheme.typography.bodyMedium)
-                // Amber below the threshold, sage once the score would fire (colour only: the bar just follows the value).
-                val h = hues
-                val fires = score >= threshold
-                LinearProgressIndicator(
-                    progress = { score.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth(),
-                    color = if (fires) h.sage else h.amber, trackColor = h.tint(if (fires) h.sage else h.amber)
-                )
-                val gain = io.github.ronganam.dana.wake.GainStream.gainFor(level.noiseFloor)
-                Text("Mic level %.0f · room noise %.0f (voice gain %.1f×, speech > %.0f raw)".format(
-                    level.rms, level.noiseFloor, gain,
-                    io.github.ronganam.dana.wake.GainStream.thresholdFor(level.noiseFloor) / gain),
-                    style = MaterialTheme.typography.bodyMedium)
-                LinearProgressIndicator(
-                    progress = { (level.rms / 3000.0).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth(),
-                    color = h.teal, trackColor = h.tint(h.teal)
-                )
-
-                ToggleRow("Speak replies", speak) { speak = it }
-                if (!speaker.hebrewAvailable) {
-                    Text("No Hebrew voice installed — Hebrew replies are shown but not spoken. Install “Speech Services by Google” and pick it as the TTS engine.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            GroupedSection(title = "Dashboard") {
+                item {
+                    OutlinedTextField(
+                        path, { path = it }, label = { Text("Dashboard path") }, singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = KioskSize.target).padding(horizontal = 16.dp, vertical = 12.dp)
+                    )
                 }
-                ToggleRow("Listen for a follow-up after replying", followUp) { followUp = it }
+            }
 
-                Spacer(Modifier.height(4.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onTestWake) { Text("Open assistant") }
-                    OutlinedButton(onClick = {
-                        context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    }) { Text("Home app") }
-                    OutlinedButton(onClick = {
-                        context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    }) { Text("Android settings") }
-                }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    if (server.isConfigured) TextButton(onClick = { confirmUnpair = true }) {
-                        Text("Unpair", color = MaterialTheme.colorScheme.error)
+            GroupedSection(title = "Wake word", meta = "Fires at %.2f".format(threshold)) {
+                item {
+                    Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                        Text("Sensitivity", style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp), color = c.ink)
+                        Text("Lower fires more easily; higher needs a clearer “Hey Dana”.", style = MaterialTheme.typography.bodyMedium, color = c.inkSoft)
+                        Slider(value = threshold, onValueChange = { threshold = it }, valueRange = 0.2f..0.9f,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = KioskSize.target))
                     }
-                    Spacer(Modifier.weight(1f))
-                    TextButton(onClick = onDismiss) { Text("Cancel") }
-                    Button(onClick = {
-                        KioskPrefs.save(context, path, threshold, speak, followUp)
-                        onSaved()
-                    }) { Text("Save & reload") }
+                }
+                item {
+                    // The accent below the threshold, done-green once the score would fire (the words say it too).
+                    val h = hues
+                    val fires = score >= threshold
+                    Meter(
+                        "Live score", "%.2f%s".format(score, if (fires) " · would fire" else ""),
+                        score.coerceIn(0f, 1f), if (fires) h.sage else c.accent
+                    )
+                }
+                item {
+                    val gain = GainStream.gainFor(level.noiseFloor)
+                    Meter(
+                        "Microphone",
+                        "level %.0f · room %.0f · gain %.1f× · speech above %.0f".format(
+                            level.rms, level.noiseFloor, gain, GainStream.thresholdFor(level.noiseFloor) / gain),
+                        (level.rms / 3000.0).toFloat().coerceIn(0f, 1f), c.accent
+                    )
+                }
+            }
+
+            GroupedSection(title = "Voice") {
+                item {
+                    KioskSwitchRow(
+                        "Speak replies", speak,
+                        supporting = if (speaker.hebrewAvailable) null
+                        else "No Hebrew voice: Hebrew replies show but aren't spoken. Install Speech Services by Google and pick it as the speech engine.",
+                    ) { speak = it }
+                }
+                item { KioskSwitchRow("Listen for a follow-up after replying", followUp) { followUp = it } }
+            }
+
+            GroupedSection(title = "Open") {
+                item {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        KioskButton("Assistant", Modifier.weight(1f), onClick = onTestWake)
+                        KioskButton("Home app", Modifier.weight(1f)) {
+                            context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }
+                        KioskButton("Android settings", Modifier.weight(1f)) {
+                            context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }
+                    }
+                }
+            }
+
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (server.isConfigured) KioskButton("Unpair", emphasis = KioskEmphasis.TEXT, color = MaterialTheme.colorScheme.error) {
+                    confirmUnpair = true
+                }
+                Spacer(Modifier.weight(1f))
+                KioskButton("Cancel", emphasis = KioskEmphasis.TEXT, onClick = onDismiss)
+                KioskButton("Save & reload", emphasis = KioskEmphasis.FILLED) {
+                    KioskPrefs.save(context, path, threshold, speak, followUp)
+                    onSaved()
                 }
             }
         }
@@ -145,32 +180,46 @@ fun KioskSettingsDialog(
             onDismissRequest = { confirmUnpair = false },
             title = { Text("Unpair this tablet?") },
             text = { Text("It is removed from Dana's devices and its token stops working. Pair it again with a new code.") },
-            confirmButton = { TextButton(onClick = { confirmUnpair = false; onUnpair() }) { Text("Unpair") } },
-            dismissButton = { TextButton(onClick = { confirmUnpair = false }) { Text("Cancel") } },
+            confirmButton = {
+                TextButton(onClick = { confirmUnpair = false; onUnpair() }, modifier = Modifier.heightIn(min = KioskSize.target)) {
+                    Text("Unpair", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmUnpair = false }, modifier = Modifier.heightIn(min = KioskSize.target)) { Text("Keep it paired") }
+            },
+        )
+    }
+}
+
+/** A live meter row: its name and value in words, then the bar. */
+@Composable
+private fun Meter(title: String, value: String, progress: Float, color: androidx.compose.ui.graphics.Color) {
+    val c = circuitColors
+    Column(Modifier.fillMaxWidth().heightIn(min = KioskSize.target).padding(horizontal = 20.dp, vertical = 12.dp)) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(title, style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp), color = c.ink)
+            Spacer(Modifier.weight(1f))
+            Text(value, style = MaterialTheme.typography.bodyMedium.tabular(), color = c.inkSoft, maxLines = 1)
+        }
+        Spacer(Modifier.height(10.dp))
+        LinearProgressIndicator(
+            progress = { progress }, modifier = Modifier.fillMaxWidth().height(8.dp),
+            color = color, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest, drawStopIndicator = {}
         )
     }
 }
 
 @Composable
 private fun PairedAs(device: PairedDevice?, server: ServerConfig) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        SectionLabel("This tablet", hue = hues.sky)
-        if (server.isConfigured) {
-            Text(device?.summary?.ifBlank { null } ?: "Paired", style = MaterialTheme.typography.titleMedium)
-            val whose = device?.userName?.takeIf { it.isNotBlank() }?.let { "$it's device · " }.orEmpty()
-            Text(whose + server.url, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Rename it or change its room and role on Dana's Devices page.", style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else {
-            Text("Not paired", style = MaterialTheme.typography.titleMedium)
+    if (server.isConfigured) {
+        val whose = device?.userName?.takeIf { it.isNotBlank() }?.let { "$it's device · " }.orEmpty()
+        Column {
+            KioskInfoRow(device?.summary?.ifBlank { null } ?: "Paired", whose + server.url)
+            Text("Rename it or change its room and role on Dana's Devices page.", style = MaterialTheme.typography.bodyMedium,
+                color = circuitColors.inkSoft, modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 14.dp))
         }
-    }
-}
-
-@Composable
-private fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-        Switch(checked = checked, onCheckedChange = onChange)
+    } else {
+        KioskInfoRow("Not paired", "Pair it with a code from Dana's Devices page.")
     }
 }

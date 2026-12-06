@@ -1,9 +1,5 @@
 package io.github.ronganam.dana.tv
 
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.ui.graphics.compositeOver
-import io.github.ronganam.dana.ui.theme.Hue
-import io.github.ronganam.dana.ui.theme.hues
 import android.content.Context
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -27,6 +23,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -36,8 +34,6 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Icon
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,9 +47,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
@@ -62,6 +58,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import io.github.ronganam.dana.data.pairing.DevicePairing
 import io.github.ronganam.dana.data.pairing.PairedDevice
+import io.github.ronganam.dana.ui.screens.now.HomeModel as HomeTiles
+import io.github.ronganam.dana.ui.screens.now.vector
+import io.github.ronganam.dana.ui.theme.circuitColors
 import io.github.ronganam.dana.wake.WakeBus
 import kotlinx.coroutines.delay
 import org.json.JSONObject
@@ -69,11 +68,22 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+/** An app's banner (320×180 px at xhdpi): Android TV's standard tile. */
 val TILE_W = 160.dp
 val TILE_H = 90.dp
-private val SAFE_X = 48.dp
-private val ROW_PAD = PaddingValues(horizontal = SAFE_X, vertical = 5.dp)
+/** A home control's and the dashboard's tile: the 4-up width of the TV grid. */
+private val CONTROL_W = 196.dp
+private val CONTROL_H = 100.dp
+/** A camera's snapshot, 16:9. */
+private val CAMERA_W = 178.dp
+private val CAMERA_H = 100.dp
+private val ROW_PAD = PaddingValues(horizontal = TvSafe.x, vertical = 6.dp)
 
+/**
+ * Dana TV's home: the clock and the two header actions, then rows that scroll
+ * with focus (categories go down, items go across): Apps, Home (this TV's
+ * dashboard, then its Home Assistant controls) and Cameras.
+ */
 @Composable
 fun HomeScreen(
     model: HomeModel,
@@ -102,36 +112,36 @@ fun HomeScreen(
     Column(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
             // Scrolls when focus moves to a row below the screen (more rows than fit at 540 dp).
-            .verticalScroll(rememberScrollState()).padding(top = 24.dp, bottom = 24.dp)
+            .verticalScroll(rememberScrollState()).padding(top = TvSafe.y, bottom = TvSafe.y)
     ) {
         Header(onAskDana = onAskDana, onSettings = onSettings)
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(18.dp))
 
-        TvSection("Apps", Modifier.padding(horizontal = SAFE_X))
-        LazyRow(state = appsRow, contentPadding = ROW_PAD, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        TvSection("Apps", Modifier.padding(horizontal = TvSafe.x))
+        LazyRow(state = appsRow, contentPadding = ROW_PAD, horizontalArrangement = Arrangement.spacedBy(TvSafe.gap)) {
             itemsIndexed(favorites, key = { _, a -> a.pkg }) { i, app ->
                 AppTile(app, if (i == 0) firstApp else null) { TvApps.launch(model.context, app.pkg) }
             }
             item(key = "_all") {
                 FocusTile(Modifier.size(TILE_W, TILE_H), focusRequester = if (favorites.isEmpty()) firstApp else null, onClick = onAllApps) { focused ->
                     Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Rounded.Apps, null, Modifier.size(24.dp),
+                        Icon(Icons.Rounded.Apps, null, Modifier.size(26.dp),
                             tint = if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(4.dp))
                         Text("All apps", style = TvType.name, color = MaterialTheme.colorScheme.onSurface)
-                        Text("${apps.size} installed", style = TvType.small, color = MaterialTheme.colorScheme.outline)
+                        Text("${apps.size} installed", style = TvType.small, color = circuitColors.inkSoft)
                     }
                 }
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(14.dp))
 
-        TvSection("Home", Modifier.padding(horizontal = SAFE_X), trailing = model.haError?.let { "Home Assistant $it" })
-        LazyRow(contentPadding = ROW_PAD, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        TvSection("Home", Modifier.padding(horizontal = TvSafe.x), trailing = model.haError, warn = model.haError != null)
+        LazyRow(contentPadding = ROW_PAD, horizontalArrangement = Arrangement.spacedBy(TvSafe.gap)) {
             item(key = "_dashboard") { DashboardTile(onDashboard) }
             items(settings.entities, key = { it }) { id ->
                 val entity = model.entities[id]
-                EntityTile(id, entity) {
+                ControlTile(id, entity) {
                     if (entity?.domain == "climate") climateFor = id else model.runPrimary(id)
                 }
             }
@@ -139,11 +149,11 @@ fun HomeScreen(
                 HintTile("Add controls", "Lights, AC, blinds…", Icons.Rounded.Add, onSettings)
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(14.dp))
 
-        TvSection("Cameras", Modifier.padding(horizontal = SAFE_X), trailing = pipHint(settings))
+        TvSection("Cameras", Modifier.padding(horizontal = TvSafe.x), trailing = pipHint(settings))
         val showing by CameraPip.showing.collectAsState()
-        LazyRow(contentPadding = ROW_PAD, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        LazyRow(contentPadding = ROW_PAD, horizontalArrangement = Arrangement.spacedBy(TvSafe.gap)) {
             items(settings.cameras, key = { it.id }) { cam ->
                 CameraTile(model, cam, live = showing == cam.id) { CameraPip.toggle(model.context, cam.id) }
             }
@@ -158,6 +168,11 @@ fun HomeScreen(
     }
 }
 
+/**
+ * The clock (the brand moment, in the sans display) with the day and date, and
+ * at the end the wake word's state and the two actions: Ask Dana (the one
+ * filled button) and Settings (tonal).
+ */
 @Composable
 private fun Header(onAskDana: () -> Unit, onSettings: () -> Unit) {
     val now by produceState(LocalDateTime.now()) {
@@ -167,23 +182,21 @@ private fun Header(onAskDana: () -> Unit, onSettings: () -> Unit) {
         }
     }
     val listening by WakeBus.listening.collectAsState()
-    Row(Modifier.fillMaxWidth().padding(horizontal = SAFE_X), verticalAlignment = Alignment.Bottom) {
+    val c = circuitColors
+    Row(Modifier.fillMaxWidth().padding(horizontal = TvSafe.x), verticalAlignment = Alignment.CenterVertically) {
         Text(now.format(DateTimeFormatter.ofPattern("HH:mm")), style = TvType.clock, color = MaterialTheme.colorScheme.onSurface)
-        Column(Modifier.padding(start = 16.dp, bottom = 8.dp)) {
+        Column(Modifier.padding(start = 18.dp)) {
             Text(now.format(DateTimeFormatter.ofPattern("EEEE", Locale.ENGLISH)), style = TvType.name,
                 color = MaterialTheme.colorScheme.onSurface)
-            Text(now.format(DateTimeFormatter.ofPattern("d MMMM", Locale.ENGLISH)), style = TvType.body,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(now.format(DateTimeFormatter.ofPattern("d MMMM", Locale.ENGLISH)), style = TvType.body, color = c.inkSoft)
         }
         Spacer(Modifier.weight(1f))
-        Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (listening) "Say “Hey Dana”" else "Wake word off", style = TvType.small,
-                color = if (listening) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
-            Spacer(Modifier.width(16.dp))
-            ChipRow {
-                TvButton("Ask Dana", primary = true, icon = Icons.Rounded.Mic, onClick = onAskDana)
-                TvButton("Settings", icon = Icons.Rounded.Settings, onClick = onSettings)
-            }
+        Text(if (listening) "Say “Hey Dana”" else "Wake word is off", style = TvType.small,
+            color = if (listening) c.inkSoft else MaterialTheme.colorScheme.error)
+        Spacer(Modifier.width(18.dp))
+        ChipRow {
+            TvButton("Ask Dana", primary = true, icon = Icons.Rounded.Mic, onClick = onAskDana)
+            TvButton("Settings", icon = Icons.Rounded.Settings, onClick = onSettings)
         }
     }
 }
@@ -193,27 +206,27 @@ private fun Header(onAskDana: () -> Unit, onSettings: () -> Unit) {
 private fun DashboardTile(onClick: () -> Unit) {
     val context = LocalContext.current
     val device = remember { DevicePairing.device(context) }
-    FocusTile(Modifier.size(TILE_W, TILE_H), background = MaterialTheme.colorScheme.secondaryContainer, onClick = onClick) { focused ->
-        Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 9.dp)) {
-            Icon(Icons.Rounded.Dashboard, null, Modifier.size(22.dp),
-                tint = if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSecondaryContainer)
+    val c = circuitColors
+    FocusTile(Modifier.size(CONTROL_W, CONTROL_H), background = MaterialTheme.colorScheme.surfaceContainerHigh, onClick = onClick) { _ ->
+        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Icon(Icons.Rounded.Dashboard, null, Modifier.size(26.dp), tint = c.accent)
             Spacer(Modifier.weight(1f))
-            Text("Dashboard", style = TvType.name, color = MaterialTheme.colorScheme.onSecondaryContainer)
-            Text(dashboardCaption(device), style = TvType.small, color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f),
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("Dashboard", style = TvType.name, color = c.ink, maxLines = 1)
+            Text(dashboardCaption(device), style = TvType.small, color = c.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
 /** An empty row's tile: what to add, opening Settings. */
 @Composable
-private fun HintTile(title: String, caption: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
-    FocusTile(Modifier.size(TILE_W, TILE_H), background = MaterialTheme.colorScheme.surfaceContainerLow, onClick = onClick) { focused ->
-        Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 9.dp)) {
-            Icon(icon, null, Modifier.size(22.dp), tint = if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
+private fun HintTile(title: String, caption: String, icon: ImageVector, onClick: () -> Unit) {
+    val c = circuitColors
+    FocusTile(Modifier.size(CONTROL_W, CONTROL_H), background = MaterialTheme.colorScheme.surfaceContainerLow, onClick = onClick) { focused ->
+        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Icon(icon, null, Modifier.size(26.dp), tint = if (focused) c.accent else c.inkSoft)
             Spacer(Modifier.weight(1f))
-            Text(title, style = TvType.name, color = MaterialTheme.colorScheme.onSurface)
-            Text(caption, style = TvType.small, color = MaterialTheme.colorScheme.outline, maxLines = 1)
+            Text(title, style = TvType.name, color = c.ink)
+            Text(caption, style = TvType.small, color = c.inkSoft, maxLines = 1)
         }
     }
 }
@@ -229,55 +242,56 @@ fun AppTile(app: TvApp, focusRequester: FocusRequester?, modifier: Modifier = Mo
     val context = LocalContext.current
     val banner by produceState<ImageBitmap?>(null, app.pkg) { value = TvApps.banner(context, app) }
     val hasBanner = remember(app.pkg) { TvApps.hasBanner(context, app) }
-    FocusTile(modifier.size(TILE_W, TILE_H), focusRequester = focusRequester, onClick = onClick) { _ ->
+    FocusTile(modifier.size(TILE_W, TILE_H), shape = RoundedCornerShape(12.dp), focusRequester = focusRequester, onClick = onClick) { _ ->
         banner?.let { Image(it, app.label, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         if (!hasBanner) {
-            Text(app.label, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp, start = 6.dp, end = 6.dp),
+            Text(app.label, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp, start = 8.dp, end = 8.dp),
                 style = TvType.small, color = MaterialTheme.colorScheme.onSurface, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
         }
-        if (marked) Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(8.dp)
+        if (marked) Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(10.dp)
             .background(MaterialTheme.colorScheme.primary, CircleShape))
     }
 }
 
-/**
- * A Home Assistant control's hue (Ember's colour coding, same on every screen):
- * lights amber, climate and sensors sky, switches and fans teal, covers sage,
- * locks and alarms rose, media plum.
- */
-private fun entityHue(id: String, entity: HaEntity?): Hue = when (entity?.domain ?: id.substringBefore('.')) {
-    "light" -> Hue.AMBER
-    "switch", "fan", "input_boolean", "script", "scene", "automation" -> Hue.TEAL
-    "cover", "valve", "vacuum" -> Hue.SAGE
-    "lock", "alarm_control_panel", "siren" -> Hue.ROSE
-    "media_player", "remote" -> Hue.PLUM
-    else -> Hue.SKY
+/** What a control's second line says: its state in words. */
+private fun stateWords(entity: HaEntity?): String = when {
+    entity == null -> "…"
+    !entity.available -> "Not available"
+    else -> entity.displayState()
 }
 
+/**
+ * A Home Assistant control as the phone and the web draw a home tile
+ * (`docs/design.md`, "Home controls"): the domain's glyph, the name and the
+ * state in words (with a detail such as the room's temperature). On = the
+ * accent container with the glyph and the state in the accent; off = the plain
+ * surface. Opaque colours only, nothing moves but focus. OK runs its action
+ * (the climate opens its dialog).
+ */
 @Composable
-private fun EntityTile(id: String, entity: HaEntity?, onClick: () -> Unit) {
-    val active = entity?.active == true
-    val h = hues
-    val hue = h.of(entityHue(id, entity))
-    val rest = MaterialTheme.colorScheme.surfaceContainer
-    // On: the hue's tint as an opaque fill (no alpha layer); always a 3dp start bar in the hue. Static: only focus moves.
-    val fill = remember(active, hue, rest) { if (active) h.tint(hue).compositeOver(rest) else rest }
-    FocusTile(Modifier.size(TILE_W, TILE_H), background = fill, onClick = onClick) { focused ->
-        Box(Modifier.align(Alignment.CenterStart).width(3.dp).fillMaxHeight().background(if (active) hue else hue.copy(alpha = 0.5f)))
-        Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 9.dp)) {
-            Text(entity?.name ?: id, style = TvType.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                color = if (focused) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.weight(1f))
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(entity?.displayState() ?: "…", style = TvType.value, maxLines = 1,
-                    color = if (active) h.text(hue) else MaterialTheme.colorScheme.onSurface)
+private fun ControlTile(id: String, entity: HaEntity?, onClick: () -> Unit) {
+    val c = circuitColors
+    val on = entity?.active == true
+    val domain = entity?.domain ?: id.substringBefore('.')
+    FocusTile(
+        Modifier.size(CONTROL_W, CONTROL_H),
+        background = if (on) c.accentTonal else MaterialTheme.colorScheme.surfaceContainer,
+        onClick = onClick,
+    ) { _ ->
+        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(HomeTiles.glyph(domain).vector(), null, Modifier.size(26.dp), tint = if (on) c.accent else c.inkSoft)
+                Spacer(Modifier.weight(1f))
                 entity?.detail()?.let {
-                    Spacer(Modifier.width(8.dp))
-                    Text(it, Modifier.padding(bottom = 5.dp).weight(1f, fill = false), style = TvType.small,
-                        color = MaterialTheme.colorScheme.outline, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(it, Modifier.padding(start = 8.dp), style = TvType.small, color = if (on) c.onAccentTonal else c.inkSoft,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
+            Spacer(Modifier.weight(1f))
+            Text(entity?.name ?: id, style = TvType.name, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(stateWords(entity), style = TvType.small.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
+                color = if (on) c.accent else c.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -293,18 +307,21 @@ private fun CameraTile(model: HomeModel, cam: Camera, live: Boolean, onClick: ()
             delay(if (focused) 3_000 else 20_000)
         }
     }
-    FocusTile(Modifier.size(TILE_W, TILE_H), onFocus = { focused = it }, onClick = onClick) { _ ->
+    val c = circuitColors
+    FocusTile(Modifier.size(CAMERA_W, CAMERA_H), onFocus = { focused = it }, onClick = onClick) { _ ->
         shot?.let { Image(it, cam.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        if (shot == null) Icon(Icons.Rounded.Videocam, null, Modifier.align(Alignment.Center).size(28.dp), tint = c.inkSoft)
+        // An opaque label (no alpha layer over the picture): the camera's name, and "Showing" while its window is up.
         Row(
             Modifier.align(Alignment.BottomStart).padding(8.dp)
-                .background(Color(0xB313100E), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
+                .background(MaterialTheme.colorScheme.background, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Text(cam.name, style = TvType.small, color = c.ink, maxLines = 1)
             if (live) {
-                Box(Modifier.size(6.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Showing", style = TvType.small, color = c.accent, maxLines = 1)
             }
-            Text(cam.name, style = TvType.small, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
         }
     }
 }
@@ -332,24 +349,24 @@ private fun ClimateDialog(model: HomeModel, entity: HaEntity, onDismiss: () -> U
 
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.width(460.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(18.dp))
+            Modifier.width(500.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(28.dp))
                 .padding(28.dp)
         ) {
-            Text(entity.detail() ?: "Climate", style = TvType.small, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(entity.name, style = TvType.title, color = MaterialTheme.colorScheme.onSurface)
+            Text(entity.name, style = TvType.value, color = MaterialTheme.colorScheme.onSurface)
+            entity.detail()?.let { Text(it, style = TvType.small, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             Spacer(Modifier.height(18.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TvChip("−", focusRequester = first) {
                     target = (target - step).coerceAtLeast(min); pendingTemp = target
                 }
-                Text(HaEntity.formatTemp(target), Modifier.width(120.dp), style = TvType.clock, textAlign = TextAlign.Center,
+                Text(HaEntity.formatTemp(target), Modifier.width(140.dp), style = TvType.clock, textAlign = TextAlign.Center,
                     color = if (mode == "off") MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary)
                 TvChip("+") { target = (target + step).coerceAtMost(max); pendingTemp = target }
             }
             Spacer(Modifier.height(18.dp))
-            Text("Mode", style = TvType.heading, color = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TvSection("Mode")
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 modes.take(6).forEach { m ->
                     TvChip(HaEntity.pretty(m), selected = m == mode) {
                         mode = m
@@ -368,19 +385,19 @@ fun AllAppsScreen(model: HomeModel, onBack: () -> Unit) {
     val settings by TvConfig.settings.collectAsState()
     val first = remember { FocusRequester() }
     LaunchedEffect(model.apps.isNotEmpty()) { if (model.apps.isNotEmpty()) runCatching { first.requestFocus() } }
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(top = 27.dp)) {
-        Row(Modifier.padding(horizontal = SAFE_X), verticalAlignment = Alignment.Bottom) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(top = TvSafe.y)) {
+        Row(Modifier.padding(horizontal = TvSafe.x), verticalAlignment = Alignment.Bottom) {
             Text("All apps", style = TvType.title, color = MaterialTheme.colorScheme.onSurface)
-            Spacer(Modifier.width(14.dp))
+            Spacer(Modifier.width(16.dp))
             Text("A dot marks the apps on the home screen", Modifier.padding(bottom = 6.dp), style = TvType.small,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                color = circuitColors.inkSoft)
         }
         Spacer(Modifier.height(10.dp))
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(TILE_W + 14.dp),
-            contentPadding = PaddingValues(horizontal = SAFE_X, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            columns = GridCells.Adaptive(TILE_W + TvSafe.gap),
+            contentPadding = PaddingValues(start = TvSafe.x, end = TvSafe.x, top = 10.dp, bottom = TvSafe.y),
+            horizontalArrangement = Arrangement.spacedBy(TvSafe.gap),
+            verticalArrangement = Arrangement.spacedBy(TvSafe.gap),
         ) {
             items(model.apps, key = { it.pkg }) { app ->
                 val i = model.apps.indexOf(app)
@@ -393,7 +410,7 @@ fun AllAppsScreen(model: HomeModel, onBack: () -> Unit) {
     }
 }
 
-/** Opens [pkg]'s TV settings page (used from Settings for "Android settings"). */
+/** Opens Android's own settings (used from Settings for "Android settings"). */
 fun openAndroidSettings(context: Context) {
     runCatching {
         context.startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS)

@@ -13,7 +13,7 @@
     <string name="conversation_denied">Denied</string>
     <string name="conversation_busy">I\'m still working on the last one. Try again in a moment.</string>
     <string name="conversation_gone">That was already answered.</string>
-    <string name="conversation_failed">I couldn\'t get that: %1$s</string>
+    <string name="conversation_failed">Couldn\'t send that: %1$s</string>
     <string name="conversation_offline">the server can\'t be reached</string>
     <string name="conversation_shortcut">Dana</string>
 
@@ -29,7 +29,6 @@
     <string name="car_done_speaking">Done</string>
     <string name="car_ask_again">Ask again</string>
     <string name="car_reply">Reply</string>
-    <string name="car_approve">Approve</string>
     <string name="car_deny">Deny</string>
     <string name="car_allow">Allow</string>
     <string name="car_undo">Undo</string>
@@ -38,12 +37,21 @@
     <string name="car_nothing_heard">I didn\'t catch that.</string>
     <string name="car_not_meant">That didn\'t sound meant for me.</string>
     <string name="car_run_anyway">Ask anyway</string>
-    <string name="car_failed">Couldn\'t reach Dana: %1$s</string>
+    <string name="car_failed">Couldn\'t get an answer: %1$s</string>
+    <string name="car_couldnt_load">Couldn\'t load this: %1$s</string>
+    <!-- %1$s: a verb phrase in lower case ("send", "run “open the garage”", "undo"); %2$s: why. -->
+    <string name="car_couldnt_act">Couldn\'t %1$s: %2$s</string>
+    <string name="car_couldnt_switch">Couldn\'t switch %1$s: %2$s</string>
+    <string name="car_approval_too_long">Too long to check while driving: answer on the phone when it\'s safe.</string>
+    <string name="car_home_controls">Controls</string>
+    <string name="car_home_phrases">Phrases</string>
+    <string name="car_home_empty">Nothing here yet. Pin home controls on the phone\'s Now, or say the same home command to Dana a few times.</string>
+    <string name="car_turning_on">Turning on…</string>
+    <string name="car_turning_off">Turning off…</string>
     <string name="car_busy">Dana is still working on the last request.</string>
     <string name="car_not_paired">Pair Dana on the phone first.</string>
     <string name="car_phone_mic">Using the phone\'s microphone: this car can\'t lend its own to apps.</string>
     <string name="car_mic_permission">Allow the microphone for Dana on the phone, then try again.</string>
-    <string name="car_no_phrases">Nothing learned yet. Say the same home command to Dana a few times and it shows up here.</string>
     <string name="car_now_empty">Nothing needs you.</string>
     <string name="car_way_empty">Nothing for this drive.</string>
     <string name="car_live_empty">Nothing live right now.</string>

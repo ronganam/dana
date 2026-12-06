@@ -64,7 +64,7 @@ object TvApps {
                     banner.setBounds(0, 0, BANNER_W, BANNER_H)
                     banner.draw(canvas)
                 } else {
-                    canvas.drawColor(0xFF26201B.toInt()) // DarkSurfaceHigh
+                    canvas.drawColor(0xFF241E30.toInt()) // DarkSurfaceHigh
                     val icon = pm.getActivityIcon(app.intent)
                     val s = 96
                     icon.setBounds((BANNER_W - s) / 2, (BANNER_H - s) / 2 - 12, (BANNER_W + s) / 2, (BANNER_H + s) / 2 - 12)

@@ -1,6 +1,10 @@
 package io.github.ronganam.dana.car
 
+import io.github.ronganam.dana.data.chat.approvalView
+import io.github.ronganam.dana.data.models.ApprovalWords
 import io.github.ronganam.dana.data.models.CalendarEvent
+import io.github.ronganam.dana.data.models.HomeControls
+import io.github.ronganam.dana.ui.screens.now.HomeModel
 import io.github.ronganam.dana.data.models.LiveActivity
 import io.github.ronganam.dana.data.models.NowAction
 import io.github.ronganam.dana.data.models.NowBlock
@@ -91,6 +95,64 @@ object CarNow {
 
     /** Actions that need a picker or a keyboard. */
     private val CAR_SKIPS = setOf("schedule", "reply", "edit", "open")
+}
+
+// --- Approvals ---------------------------------------------------------------------------------
+
+/**
+ * A waiting call as the car shows and says it, in the words of every other surface
+ * (`docs/design.md`, "Approval card"; [approvalView]): [title] the question naming the target
+ * ("Send a WhatsApp to Gal?"), [message] the exact words it would send and its facts, [yes] /
+ * [no] the server's button words ("Send" / "Don't send"). [checkable] false when the words are
+ * too long to read whole on a car screen (or the server cut them): only [no] is offered.
+ */
+data class CarApproval(val title: String, val message: String, val yes: String, val no: String, val checkable: Boolean) {
+    /** What the car says aloud: the question, then the words. */
+    val spoken: String get() = if (message == title) title else "$title $message"
+}
+
+object CarApprovals {
+    fun from(toolName: String, toolArgs: String, card: ApprovalWords?, reason: String = ""): CarApproval {
+        val view = approvalView(toolName, toolArgs, card, reason)
+        val facts = view.details.joinToString("\n") { (k, v) -> if (k.isBlank()) v.trim() else "${k.trim()}: ${v.trim()}" }
+        val message = listOfNotNull(view.body?.trim()?.takeIf { it.isNotEmpty() }, facts.takeIf { it.isNotBlank() })
+            .joinToString("\n").ifEmpty { view.title }
+        val cut = message.length > CarLive.MAX_COMMAND || view.body?.trimEnd()?.endsWith("…") == true || message.trimEnd().endsWith("…")
+        return CarApproval(view.title, message, view.yes, view.no, checkable = !cut)
+    }
+}
+
+object CarWords {
+    /**
+     * The verb a failed action's line uses ("Couldn't send: …"): the button's own word in lower
+     * case ("Send" → "send", "Turn on" → "turn on"); a no ("Don't send", "Keep it", "Deny") or
+     * nothing → "answer".
+     */
+    fun failedVerb(label: String): String {
+        val l = label.trim()
+        if (l.isEmpty() || l.startsWith("Don") || l.startsWith("Keep") || l.equals("Deny", ignoreCase = true) || l.equals("No", ignoreCase = true)) {
+            return "answer"
+        }
+        return l.replaceFirstChar { it.lowercaseChar() }
+    }
+}
+
+// --- Home controls -----------------------------------------------------------------------------
+
+/**
+ * One pinned home control as a car row (server docs/access.md "Pinned home controls"):
+ * [toggle] true when a row toggle switches it (lights, switches, covers… while available), else
+ * the row only shows its state in words (a climate, a sensor). Driving-safe: on / off in the list
+ * row only, nothing else.
+ */
+data class CarControl(val entityId: String, val name: String, val state: String, val on: Boolean, val toggle: Boolean)
+
+object CarHome {
+    /** The pinned tiles as rows, in the owner's order; [max] at most. */
+    fun controls(home: HomeControls?, max: Int = MAX_ROWS): List<CarControl> =
+        home?.pinned.orEmpty().take(max).map { t ->
+            CarControl(t.entityId, short(t.name, 40), HomeModel.stateWords(t), t.isOn == true, t.canToggle && home?.reachable != false)
+        }
 }
 
 // --- On the way ---------------------------------------------------------------------------

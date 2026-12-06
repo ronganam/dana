@@ -1,6 +1,7 @@
 package io.github.ronganam.dana.push
 
 import androidx.core.app.NotificationCompat
+import io.github.ronganam.dana.data.chat.approvalView
 import io.github.ronganam.dana.data.models.DanaReply
 import io.github.ronganam.dana.data.network.FollowupAnswerBody
 import io.github.ronganam.dana.data.network.FollowupReplyBody
@@ -25,6 +26,9 @@ data class Conversation(
     val callId: String = "",
     /** Approve / Deny are offered (an approval waits and nobody answered it here yet). */
     val approvalOpen: Boolean = false,
+    /** The approval's button words from the server's card ("Send" / "Don't send"); "" when it sent none. */
+    val yes: String = "",
+    val no: String = "",
 )
 
 /** What a notification action does. */
@@ -50,8 +54,20 @@ object ConversationModel {
     const val MAX_MESSAGES = 10
     const val REPLY_KEY = "dana_reply_text"
 
-    /** What Dana says in the conversation for [r]: an approval's question first ("Go ahead? Send — Text: …"), a pick's options listed. */
+    /**
+     * What Dana says in the conversation for [r]: an approval in the words of every surface when
+     * the server sent its card (the question naming the target, then the exact words and facts:
+     * "Send a WhatsApp to Gal? on my way"), else its title and text ("Go ahead? Send — Text: …");
+     * a pick's options listed.
+     */
     fun danaText(r: DanaReply): String {
+        val card = r.card
+        if (r.kind == "approval" && card != null && (card.title.isNotBlank() || card.question.isNotBlank())) {
+            val view = approvalView("", "", card, "")
+            val words = listOfNotNull(view.body?.trim()?.takeIf { it.isNotEmpty() }) +
+                view.details.map { (k, v) -> if (k.isBlank()) v.trim() else "${k.trim()}: ${v.trim()}" }
+            return (listOf(view.title) + words).joinToString(" ")
+        }
         val body = r.text.trim()
         val head = r.title.trim().takeIf { it.isNotEmpty() && it != "Dana" }
         val joined = when {
@@ -76,8 +92,13 @@ object ConversationModel {
         return base.copy(
             messages = lines.takeLast(MAX_MESSAGES), token = r.actionToken, kind = r.kind,
             callId = r.callId, approvalOpen = r.isApproval && r.callId.isNotEmpty(),
+            yes = r.card?.yes?.trim().orEmpty(), no = r.card?.no?.trim().orEmpty(),
         )
     }
+
+    /** The words of [conv]'s approval buttons: the server's ("Send" / "Don't send"), else [fallback]'s. */
+    fun buttonWords(conv: Conversation?, approve: Boolean, fallback: String): String =
+        (if (approve) conv?.yes else conv?.no)?.takeIf { it.isNotBlank() } ?: fallback
 
     /** A line from Dana made on the phone (the car brief, a failed send); no token: the device's credentials answer. */
     fun onLocal(conv: Conversation?, sessionId: String, text: String, now: Long, keepAnswer: Boolean = false): Conversation {

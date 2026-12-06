@@ -9,7 +9,6 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Color
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -132,7 +131,8 @@ class KioskActivity : ComponentActivity() {
 
         setContent {
             DanaTheme {
-                Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)) {
+                // The dashboard's canvas (dashboard.css `--canvas`), so the shell and the page are one surface while it loads.
+                Box(Modifier.fillMaxSize().background(io.github.ronganam.dana.ui.theme.DarkCanvas)) {
                     val flow = pairingFlow
                     if (paired) {
                         key(webGeneration) {
@@ -329,7 +329,7 @@ class KioskActivity : ComponentActivity() {
             android.view.ViewGroup.LayoutParams.MATCH_PARENT,
             android.view.ViewGroup.LayoutParams.MATCH_PARENT
         )
-        setBackgroundColor(Color.BLACK)
+        setBackgroundColor(0xFF14101C.toInt()) // DarkCanvas, the dashboard's --canvas
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.mediaPlaybackRequiresUserGesture = false
