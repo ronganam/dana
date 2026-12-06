@@ -415,7 +415,10 @@ private fun rowMenu(n: PhoneNotification, view: InboxModel.View, actions: InboxA
 }
 
 /** A row's ⋯ menu: its [entries], with "Snooze…" (a second list of presets) second when [snooze] is set. */
-class RowMenu(val entries: List<MenuEntry>, val snooze: ((Long) -> Unit)?)
+class RowMenu(val entries: List<MenuEntry>, val snooze: ((Long) -> Unit)?) {
+    /** The row's own action first (no room for its button), without a twin ("Done" and "Dismiss"). */
+    fun withFirst(e: MenuEntry) = RowMenu(listOf(e) + entries.filterNot { it.label == "Dismiss" && e.label == "Done" }, snooze)
+}
 
 @Composable
 private fun RowMenuButton(menu: RowMenu, label: String) {
@@ -556,6 +559,9 @@ private fun NotificationRow(
     val c = circuitColors
     val t = InboxModel.rowText(n)
     val urgent = n.priority == "urgent"
+    // A narrow pane (the list beside the detail) keeps the words: the tonal action moves into ⋯ (and the detail).
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val roomy = maxWidth >= 400.dp
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onOpen).heightIn(min = 72.dp).padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -568,9 +574,8 @@ private fun NotificationRow(
                     t.title,
                     style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content, textAlign = TextAlign.Left),
                     color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
+                    modifier = Modifier.weight(1f)
                 )
-                Spacer(Modifier.weight(0.001f))
                 val time = InboxModel.timeLabel(n.postedAt, now)
                 if (time.isNotEmpty()) Text(
                     time, style = MaterialTheme.typography.bodySmall, color = c.inkSoft, maxLines = 1,
@@ -585,11 +590,12 @@ private fun NotificationRow(
                 modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
             )
         }
-        if (trailing != null) {
+        if (trailing != null && roomy) {
             Spacer(Modifier.width(10.dp))
             ActionPill(trailing.first, onClick = trailing.second)
         }
-        RowMenuButton(menu, t.title)
+        RowMenuButton(if (trailing != null && !roomy) menu.withFirst(MenuEntry(trailing.first, trailing.second)) else menu, t.title)
+    }
     }
 }
 
@@ -673,7 +679,7 @@ private fun AccessRow(onAllow: () -> Unit) {
                 Spacer(Modifier.width(14.dp))
                 ContentTitle(
                     "Notification access is off", Modifier.weight(1f),
-                    supporting = "Nothing new reaches Dana until you allow it.", titleColor = c.ink, supportingColor = c.inkSoft, supportingLines = 2
+                    supporting = "Nothing new reaches Dana until you allow it.", titleColor = c.ink, supportingColor = c.inkSoft, titleLines = 2, supportingLines = 3
                 )
                 Spacer(Modifier.width(8.dp))
                 TextButton(onClick = onAllow, modifier = Modifier.heightIn(min = 48.dp)) { Text("Allow", color = c.accent) }
