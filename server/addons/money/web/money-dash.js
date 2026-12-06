@@ -86,7 +86,7 @@
           ${fc ? `<section class="dn-section mny-up" aria-label="Coming up">${upcomingHtml()}</section>` : ""}
           <section class="dn-section mny-where-ov" aria-label="Where it went">${whereBarsHtml(ov)}</section>
           <section class="dn-section mny-insights" aria-label="Insights">${insightsHtml(ov)}</section>
-          <section class="dn-section mny-pace" aria-label="Everyday pace">${paceHtml()}</section>
+          <section class="mny-card mny-pace" aria-label="Everyday pace">${paceHtml()}</section>
         </div>`;
       drawPace();
     }
@@ -133,7 +133,7 @@
       const ev = C.everydayTile(ov.everyday, Boolean(ov.period && ov.period.in_progress));
       const rows = bars.map((b) => {
         const attrs = b.key ? ` data-link-view="spending" data-link-category="${esc(b.key)}" title="See ${esc(b.label)} in Spending"` : ` data-go="spending" title="Open Spending"`;
-        return `<button class="dn-item mny-bar-row"${attrs}>
+        return `<button class="dn-item mny-bar-row${b.key ? "" : " rest"}"${attrs}>
           <span class="mny-bar-text"><span class="mny-bar-name">${esc(b.label)}</span><span class="mny-bar-share">${b.share}%</span>
             <span class="mny-bar-amt">${whole(b.amount, { sign: "none" })}</span></span>
           <span class="mny-bar-track" aria-hidden="true"><span class="mny-bar-fill" style="width:${b.width}%"></span></span>
