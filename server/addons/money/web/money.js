@@ -51,7 +51,7 @@
   const esc = (v) => C.esc(v);
   const icons = () => { try { window.lucide?.createIcons(); } catch (_) { /* ignore */ } };
   const icon = (name, cls = "") => `<i data-lucide="${name}"${cls ? ` class="${cls}"` : ""}></i>`;
-  const wide = () => window.matchMedia("(min-width: 1180px)").matches;
+  const wide = () => ((document.getElementById("mny-scroll") || {}).clientWidth || window.innerWidth) >= 1008;   // 960 px of content (24 px margins): the list beside its detail pane (money.css: @container mny)
 
   const POLL_MS = 30000, FAST_MS = 5000, PAGE = 50, FAST_FOR_MS = 4 * 60000;
   const CHECK_POLL_MS = 3000, CHECK_POLL_FOR_MS = 90000;
@@ -175,7 +175,7 @@
     alerts: () => "/api/money/alerts",
   };
   const VIEW_NEEDS = {
-    overview: ["insights", "pace", "cashflow"], spending: ["flow", "trends", "months", "merchants", "cashflow"],
+    overview: ["insights", "pace", "cashflow", "trends"], spending: ["flow", "trends", "months", "merchants", "cashflow"],
     plan: ["bills", "balance", "recurring", "overtime", "choices", "alerts"], save: ["savings"], investments: ["portfolio"], meals: ["meals"], transactions: [],
   };
   function wanted() {
@@ -445,11 +445,13 @@
       return;
     }
     ensureFrame();
+    renderTop();                     // again: the toolbar's month switcher is part of the frame
     root.classList.toggle("view-sources", S.view === "sources");
     root.dataset.tab = S.tab;
     $("mny-page").classList.toggle("hidden", S.view !== "page");
     $("mny-sources").classList.toggle("hidden", S.view !== "sources");
     renderBanners();
+    renderTabs();
     if (S.view === "sources") renderSources();
     else renderPageBody();
     // A background refresh redraws only the detail sheet: a form or picker keeps what is typed and its scroll.
@@ -461,12 +463,15 @@
     const root = $("mny-root");
     if ($("mny-page")) return;
     root.innerHTML = `
+      <div class="mny-bar" id="mny-bar">
+        <nav class="mny-tabs" id="mny-tabs" role="tablist" aria-label="Money views">${C.TABS.map((t) =>
+          `<button role="tab" data-tab-go="${t}" id="mny-tab-${t}" aria-controls="mny-view-${t}">${esc(C.TAB_LABELS[t])}</button>`).join("")}<button role="tab" data-act="view-sources" id="mny-tab-accounts" aria-controls="mny-sources">Accounts<span class="mny-dot hidden"></span></button></nav>
+        <div class="mny-month" id="mny-month" role="group" aria-label="Month"></div>
+      </div>
       <div id="mny-banners" class="mny-banners"></div>
       <div id="mny-page">
         <div id="mny-welcome"></div>
         <div id="mny-body">
-          <nav class="mny-tabs" id="mny-tabs" role="tablist" aria-label="Money views">${C.TABS.map((t) =>
-            `<button role="tab" data-tab-go="${t}" id="mny-tab-${t}" aria-controls="mny-view-${t}">${esc(C.TAB_LABELS[t])}</button>`).join("")}</nav>
           <div class="mny-view" id="mny-view-overview" role="tabpanel" aria-labelledby="mny-tab-overview"></div>
           <div class="mny-view" id="mny-view-spending" role="tabpanel" aria-labelledby="mny-tab-spending"></div>
           <div class="mny-view" id="mny-view-plan" role="tabpanel" aria-labelledby="mny-tab-plan"></div>
@@ -475,7 +480,7 @@
           <div class="mny-view" id="mny-view-meals" role="tabpanel" aria-labelledby="mny-tab-meals"></div>
           <div class="mny-view" id="mny-view-transactions" role="tabpanel" aria-labelledby="mny-tab-transactions">
             <div class="mny-tx">
-              <section class="mny-card mny-tx-list" aria-label="Transactions"><div id="mny-txtools"></div><div id="mny-txns"></div></section>
+              <section class="mny-tx-list" aria-label="Transactions"><div id="mny-txtools"></div><div id="mny-txns"></div></section>
               <aside class="mny-tx-detail" id="mny-detail" aria-label="Transaction details"></aside>
             </div>
           </div>
@@ -484,24 +489,26 @@
       <div id="mny-sources" class="hidden"></div>`;
   }
 
+  /** The header (title, "Synced …", Add on Accounts) and the toolbar's month switcher: always in the same place,
+   *  kept but hidden (its room stays) on the views that aren't tied to a month and on Accounts. */
   function renderTop() {
-    const back = $("mny-back"), title = $("mny-title"), month = $("mny-month"), status = $("mny-status"), add = $("mny-add-top"), src = $("mny-sources-btn");
+    const title = $("mny-title"), month = $("mny-month"), status = $("mny-status");
     if (!title) return;
     const sources = S.view === "sources";
-    back.classList.toggle("hidden", !sources);
-    title.textContent = sources ? "Banks & cards" : "Money";
-    add.classList.toggle("hidden", !sources || S.enabled !== true);
-    src.classList.toggle("hidden", sources || S.enabled !== true);
-    month.classList.toggle("hidden", sources || S.enabled !== true || !C.usesMonth(S.tab));
+    const acc = $("mny-tab-accounts");
     const attention = (S.sources || []).some((s) => ["needs_attention", "needs_code", "failing"].includes(s.state));
-    src.querySelector(".mny-dot")?.classList.toggle("hidden", !attention);
-    if (S.enabled === true && !sources) {
+    acc?.querySelector(".mny-dot")?.classList.toggle("hidden", !attention);
+    if (!month) return;
+    const monthless = sources || !C.usesMonth(S.tab);
+    month.classList.toggle("off", monthless);
+    month.setAttribute("aria-hidden", String(monthless));
+    if (S.enabled === true) {
       const m = S.month;
       const next = C.shiftMonth(m, 1);
-      month.innerHTML = `<button class="mny-mbtn" data-month="${C.shiftMonth(m, -1)}" aria-label="Previous month" title="${esc(C.monthLabel(C.shiftMonth(m, -1)))}">${icon("chevron-left")}</button>
-        <button class="mny-mlabel${isCurrent() ? "" : " past"}" data-act="this-month" title="${isCurrent() ? "This month" : "Back to this month"}">
-          <span class="long">${esc(C.monthLabel(m))}</span><span class="short">${esc(C.monthLabel(m, { short: true }))}</span></button>
-        <button class="mny-mbtn" data-month="${next}" aria-label="Next month" ${next > thisMonth() ? "disabled" : ""} title="${esc(C.monthLabel(next))}">${icon("chevron-right")}</button>`;
+      const tab = monthless ? ` tabindex="-1"` : "";
+      month.innerHTML = `<button class="mny-mbtn" data-month="${C.shiftMonth(m, -1)}" aria-label="Previous month" title="${esc(C.monthLabel(C.shiftMonth(m, -1)))}"${tab}>${icon("chevron-left")}</button>
+        <button class="mny-mlabel${isCurrent() ? "" : " past"}" data-act="this-month" title="${isCurrent() ? "This month" : "Back to this month"}"${tab}>${esc(C.monthLabel(m))}</button>
+        <button class="mny-mbtn" data-month="${next}" aria-label="Next month" ${next > thisMonth() ? "disabled" : ""} title="${esc(C.monthLabel(next))}"${tab}>${icon("chevron-right")}</button>`;
     }
     const hs = C.headerStatus(S.sources, Date.now());
     status.innerHTML = S.enabled === true && hs.text
@@ -529,14 +536,16 @@
 
   function renderTabs() {
     const shown = C.visibleTabs({ investments: hasInvestments(), meals: hasMeals() }, S.tab);
+    const acc = $("mny-tab-accounts");
+    if (acc) { const on = S.view === "sources"; acc.classList.toggle("on", on); acc.setAttribute("aria-selected", String(on)); acc.tabIndex = on ? 0 : -1; }
     C.TABS.forEach((t) => {
-      const on = t === S.tab;
+      const on = t === S.tab && S.view !== "sources";
       const b = $(`mny-tab-${t}`);
       if (b) { b.classList.toggle("on", on); b.classList.toggle("hidden", !shown.includes(t)); b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; }
       $(`mny-view-${t}`)?.classList.toggle("hidden", !on);
     });
     // A narrow screen scrolls the strip of views: keep the one on screen in sight.
-    const nav = $("mny-tabs"), cur = $(`mny-tab-${S.tab}`);
+    const nav = $("mny-tabs"), cur = S.view === "sources" ? acc : $(`mny-tab-${S.tab}`);
     if (nav && cur && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = Math.max(0, cur.offsetLeft - (nav.clientWidth - cur.offsetWidth) / 2);
   }
 
@@ -659,24 +668,18 @@
     icons();
   }
 
+  /** A transaction as a joined row: the group's icon · the payee (its own direction) over one line of words
+   *  (category, what matters, account, time) · the amount at the end (sage for money in). */
   function rowHtml(t) {
     const [ic, cls] = rowIcon(t);
-    const flow = C.flowChip(t);
     const tone = C.amountTone(t);
-    const kb = C.kindBadge(t);
-    const badges = C.badges(t, companyOf(t)).map((b) => `<span class="mny-badge b-${b.type}" title="${esc(b.title)}">${b.type === "provisional" ? icon("zap") : ""}${esc(b.text)}</span>`).join("")
-      + (kb ? `<span class="mny-badge b-${kb.type}" title="${esc(kb.title)}">${esc(kb.text)}</span>` : "");
-    const time = C.timeOf(t.occurred_at);
-    const catBtn = flow
-      ? `<span class="mny-catchip flow" title="${esc(C.statusExplain(t, companyOf(t)))}">${esc(flow)}</span>`
-      : `<button class="mny-catchip${t.category ? "" : " none"}" data-cat-for="${esc(t.id)}" title="${esc(t.category ? `${t.category_label}: change the category` : "Pick a category")}">${t.group ? `<span class="mny-sw ${seriesCls(t.group)}"></span>` : ""}<span class="mny-catchip-t">${esc(t.category ? t.category_label : "Uncategorized")}</span></button>`;
-    return `<div class="mny-row dn-row${S.openId === t.id ? " open" : ""}${t.status === "unmatched" ? " unmatched" : ""}" role="button" tabindex="0" data-open-txn="${esc(t.id)}">
-      <span class="mny-row-icon ${cls}">${icon(ic)}</span>
-      <span class="mny-row-main">
-        <span class="mny-row-top"><bdi dir="auto" class="mny-merchant">${esc(t.merchant || t.description || "—")}</bdi>${badges}</span>
-        <span class="mny-row-sub">${catBtn}<span class="mny-row-meta">${esc(acctName(t))}${time ? ` · ${time}` : ""}${t.note ? ` · ${icon("sticky-note", "mny-note-i")}` : ""}</span></span>
-      </span>
-      <span class="mny-row-amt ${tone}">${C.moneyHtml(t.amount, { sign: tone === "in" ? "plus" : "minus" })}</span>
+    const line = C.rowLine(t, { company: companyOf(t), account: acctName(t), time: C.timeOf(t.occurred_at) });
+    const title = esc(C.statusExplain(t, companyOf(t)) || "");
+    return `<div class="dn-item mny-row dn-row${S.openId === t.id ? " selected" : ""}${t.status === "unmatched" ? " unmatched" : ""}" role="button" tabindex="0" data-open-txn="${esc(t.id)}"${S.openId === t.id ? ` aria-current="true"` : ""}>
+      <span class="dn-item-lead mny-row-icon ${cls}">${icon(ic)}</span>
+      <span class="dn-item-text"><bdi dir="auto" class="dn-item-title mny-merchant">${esc(t.merchant || t.description || "—")}</bdi>
+        <span class="dn-item-sub"${title ? ` title="${title}"` : ""}>${line.parts.map((p, i) => `<span class="${i === 0 && line.sort ? "mny-sort-word" : ""}"${i === 0 ? "" : ` dir="auto"`}>${esc(p)}</span>`).join(" · ")}${t.note ? ` · ${icon("sticky-note", "mny-note-i")}` : ""}</span></span>
+      <span class="dn-item-trail mny-amt-trail ${tone}">${C.moneyHtml(t.amount, { sign: tone === "in" ? "plus" : "none" })}</span>
     </div>`;
   }
 
@@ -694,11 +697,12 @@
       return;
     }
     const days = C.groupByDay(shown);
-    el.innerHTML = days.map((d) => `<div class="mny-day">
-        <div class="mny-day-head"><span title="${esc(C.longDate(d.date))}">${esc(C.dayLabel(d.date, today()))}</span>
-          <span class="mny-day-sum">${d.income ? `<span class="in" title="Money in">${C.moneyHtml(d.income, { sign: "plus" })}</span>` : ""}${d.spent > 0 ? `<span title="Spent">${C.moneyHtml(d.spent, { sign: "none" })}</span>`
-            : d.spent < 0 ? `<span class="in" title="Refunds, more than was spent">${C.moneyHtml(-d.spent, { sign: "plus" })}</span>` : ""}</span></div>
-        ${d.items.map(rowHtml).join("")}</div>`).join("") + `<div id="mny-more-slot">${moreHtml()}</div>`;
+    el.innerHTML = days.map((d) => {
+      const meta = `${d.income ? `<span class="in" title="Money in">${C.moneyHtml(d.income, { sign: "plus" })}</span>` : ""}${d.income && d.spent ? " · " : ""}${d.spent > 0 ? `<span title="Spent">${C.moneyHtml(d.spent, { sign: "none" })}</span>`
+        : d.spent < 0 ? `<span class="in" title="Refunds, more than was spent">${C.moneyHtml(-d.spent, { sign: "plus" })}</span>` : ""}`;
+      return `<section class="dn-section mny-day"><div class="dn-section-head"><h3 class="dn-section-title" title="${esc(C.longDate(d.date))}">${esc(C.dayLabel(d.date, today()))}</h3>${meta ? `<span class="dn-section-meta mny-day-sum">${meta}</span>` : ""}</div>
+        <div class="dn-group">${d.items.map(rowHtml).join("")}</div></section>`;
+    }).join("") + `<div id="mny-more-slot">${moreHtml()}</div>`;
     icons();
     observeMore();
   }
@@ -852,47 +856,56 @@
 
   // ---------- sources ----------
 
+  /** Accounts: each login a section (its state as the meta, its accounts as joined rows, its actions under them),
+   *  the statement files, then the ways to add one as rows. */
   function renderSources() {
     const el = $("mny-sources");
     const list = S.sources;
-    if (!list) { el.innerHTML = `<div class="mny-card mny-skel dn-shimmer" style="height:180px"></div>`; return; }
+    if (!list) { el.innerHTML = `<section class="dn-section"><div class="dn-group">${`<div class="dn-item mny-item-skel"><span class="dn-shimmer"></span></div>`.repeat(3)}</div></section>`; return; }
     const now = Date.now();
+    const acctRow = (a, name, right, sub) => {
+      const imp = a.kind === "bank" || a.kind === "card"
+        ? `<button class="icon-btn mny-acct-imp" data-import="${esc(a.id)}" title="Import a statement file" aria-label="Import a statement file into ${esc(name)}">${icon("file-up")}</button>` : "";
+      return `<div class="dn-item mny-acct"><span class="dn-item-lead">${icon(C.kindIcon(a.kind))}</span>
+        <span class="dn-item-text"><bdi class="dn-item-title" dir="auto">${esc(name)}</bdi>${sub ? `<span class="dn-item-sub">${esc(sub)}</span>` : ""}</span>
+        <span class="dn-item-trail">${right ? `<span class="mny-amt-trail">${right}</span>` : ""}${imp}</span></div>`;
+    };
     const cards = list.map((s) => {
       const st = C.sourceStatus(s, now);
       const accts = (s.accounts || []).map((a) => {
         const name = C.accountName({ ...a, company_name: s.company_name });
-        const right = a.kind === "meal"
-          ? (a.balance != null ? `${C.moneyHtml(a.balance, { cents: false })}<em>left, as of ${esc(C.when(a.balance_at, now))}</em>` : "")
-          : a.kind === "bank" || a.kind === "investment"
-          ? (a.balance != null ? `${C.moneyHtml(a.balance, a.kind === "investment" ? { cents: false } : {})}<em>${a.kind === "investment" ? "worth, " : ""}as of ${esc(C.when(a.balance_at, now))}</em>` : "")
-          : (a.next_charge ? `${C.moneyHtml(a.next_charge, { sign: "none" })}<em>bill on ${esc(C.shortDate(a.next_charge_date, today()))}</em>` : `<em>no bill coming</em>`);
-        const imp = a.kind === "bank" || a.kind === "card"
-          ? `<button class="icon-btn mny-acct-imp" data-import="${esc(a.id)}" title="Import a statement file" aria-label="Import a statement file into ${esc(name)}">${icon("file-up")}</button>` : "";
-        return `<li><span class="mny-acct-name">${icon(C.kindIcon(a.kind))}<span>${esc(name)}</span></span><span class="mny-acct-num">${right}</span>${imp}</li>`;
+        if (a.kind === "meal") return acctRow(a, name, a.balance != null ? C.moneyHtml(a.balance, { cents: false }) : "", a.balance != null ? `Left, as of ${C.when(a.balance_at, now)}` : "Meal card");
+        if (a.kind === "bank" || a.kind === "investment") return acctRow(a, name, a.balance != null ? C.moneyHtml(a.balance, a.kind === "investment" ? { cents: false } : {}) : "",
+          a.balance != null ? `${a.kind === "investment" ? "Worth, as" : "As"} of ${C.when(a.balance_at, now)}` : C.kindWord(a.kind));
+        return acctRow(a, name, a.next_charge ? C.moneyHtml(a.next_charge, { sign: "none" }) : "", a.next_charge ? `Bill on ${C.shortDate(a.next_charge_date, today())}` : "No bill coming");
       }).join("");
-      const times = [s.last_ok_at ? `Last good sync ${esc(C.when(s.last_ok_at, now))}` : "Never synced yet",
-                     s.next_sync_at && !["syncing", "needs_attention"].includes(s.state) ? `next ${esc(C.when(s.next_sync_at, now))} (${esc(C.until(s.next_sync_at, now))})` : ""].filter(Boolean).join(" · ");
+      const times = [s.last_ok_at ? `Last good sync ${C.when(s.last_ok_at, now)}` : "Never synced yet",
+                     s.next_sync_at && !["syncing", "needs_attention"].includes(s.state) ? `next ${C.when(s.next_sync_at, now)} (${C.until(s.next_sync_at, now)})` : ""].filter(Boolean).join(" · ");
       const busy = s.state === "syncing" || s.state === "new" || Boolean(S.syncBusy[s.id]);
       const noSync = busy || s.state === "needs_code" || (s.state === "needs_attention" && !s.can_sync);
-      return `<section class="mny-card mny-src">
-        <div class="mny-src-top"><span class="mny-src-icon">${icon(C.kindIcon(sourceKind(s)))}</span>
-          <div class="mny-src-titles"><div class="mny-src-name">${esc(s.company_name)}${s.label ? ` <span class="mny-muted">· <bdi dir="auto">${esc(s.label)}</bdi></span>` : ""}</div>
-            <div class="mny-state tone-${busy ? "busy" : st.tone}">${busy ? `<span class="mny-spin"></span>` : `<span class="mny-sdot"></span>`}${esc(busy && st.tone !== "busy" ? "Syncing…" : st.label)}</div></div></div>
-        ${st.detail ? `<p class="mny-src-reason">${esc(st.detail)}</p>` : ""}
-        <div class="mny-src-times">${times}</div>
-        ${accts ? `<ul class="mny-src-accts">${accts}</ul>` : `<div class="mny-muted mny-src-none">No accounts yet — they appear after the first sync.</div>`}
+      const tone = busy ? "busy" : st.tone;
+      return `<section class="dn-section mny-src">
+        <div class="dn-section-head"><h3 class="dn-section-title">${esc(s.company_name)}${s.label ? ` <span class="mny-src-label">· <bdi dir="auto">${esc(s.label)}</bdi></span>` : ""}</h3>
+          <span class="dn-section-meta mny-state tone-${tone}">${busy ? `<span class="mny-spin"></span>` : ""}${esc(busy && st.tone !== "busy" ? "Syncing…" : st.label)}</span></div>
+        <div class="dn-group">
+          <div class="dn-item mny-src-status"><span class="dn-item-lead">${icon(C.kindIcon(sourceKind(s)))}</span>
+            <span class="dn-item-text"><span class="dn-item-title">${esc(times)}</span>${st.detail ? `<span class="dn-item-sub mny-wrap">${esc(st.detail)}</span>` : ""}</span></div>
+          ${accts || `<div class="dn-item"><span class="dn-item-text"><span class="dn-item-sub">No accounts yet: they appear after the first sync.</span></span></div>`}
+        </div>
         <div class="ibx-btns mny-src-btns">
-          <button class="btn-secondary" data-sync="${esc(s.id)}" ${noSync ? "disabled" : ""} title="${s.state === "needs_attention" && !s.can_sync ? "Update the login first" : s.state === "needs_code" ? "Signing in: waiting for the code" : busy ? "Syncing now" : "Sync now"}">${icon("refresh-cw")}<span>Sync now</span></button>
-          <button class="btn-secondary" data-edit-source="${esc(s.id)}">${icon("key-round")}<span>Update login</span></button>
+          <button class="btn-tonal" data-sync="${esc(s.id)}" ${noSync ? "disabled" : ""} title="${s.state === "needs_attention" && !s.can_sync ? "Update the login first" : s.state === "needs_code" ? "Signing in: waiting for the code" : busy ? "Syncing now" : "Sync now"}">${icon("refresh-cw")}<span>Sync now</span></button>
+          <button class="btn-text" data-edit-source="${esc(s.id)}">Update login</button>
           <button class="btn-ghost-danger" data-remove-source="${esc(s.id)}">Remove</button>
         </div></section>`;
     }).join("");
     const files = filesHtml(now);
-    el.innerHTML = `${list.length ? `<div class="mny-src-intro"><p>Dana signs in to each of these twice a day and when your phone sees a payment. Login details are stored encrypted and never shown again.</p></div>` : ""}
-      ${cards || (files ? "" : welcomeHtml())}
+    const logins = (S.companies || []).length > 0;
+    el.innerHTML = `${cards || (files ? "" : welcomeHtml())}
       ${files}
-      ${list.length || files ? `<div class="mny-add-row">${(S.companies || []).length ? `<button class="mny-add-card" data-act="add-source">${icon("plus")}<span>Add a bank or card</span></button>` : ""}
-        <button class="mny-add-card" data-act="import">${icon("file-up")}<span>Import a statement file</span></button></div>` : ""}`;
+      ${list.length || files ? `<section class="dn-section mny-add"><div class="dn-group">
+          ${logins ? `<button class="dn-item mny-add-row-btn" data-act="add-source"><span class="dn-item-lead">${icon("plus")}</span><span class="dn-item-text"><span class="dn-item-title">Add a bank or card</span><span class="dn-item-sub">Dana signs in twice a day; login details are stored encrypted</span></span></button>` : ""}
+          <button class="dn-item mny-add-row-btn" data-act="import"><span class="dn-item-lead">${icon("file-up")}</span><span class="dn-item-text"><span class="dn-item-title">Import a statement file</span><span class="dn-item-sub">CSV, OFX or QIF from your bank's or card company's site</span></span></button>
+        </div></section>` : ""}`;
     icons();
   }
 
@@ -901,15 +914,14 @@
     const manual = (S.importAccts || []).filter((a) => a.manual);
     if (!manual.length) return "";
     const rows = manual.map((a) => {
-      const right = a.kind === "bank" && a.balance != null ? `${C.moneyHtml(a.balance)}<em>as of ${esc(C.when(a.balance_at, now))}</em>` : "";
-      return `<li><span class="mny-acct-name">${icon(C.kindIcon(a.kind))}<span><bdi dir="auto">${esc(a.label)}</bdi></span></span><span class="mny-acct-num">${right}</span>
-        <button class="icon-btn mny-acct-imp" data-import="${esc(a.id)}" title="Import a statement file" aria-label="Import a statement file into ${esc(a.label)}">${icon("file-up")}</button></li>`;
+      const right = a.kind === "bank" && a.balance != null ? C.moneyHtml(a.balance) : "";
+      return `<div class="dn-item mny-acct"><span class="dn-item-lead">${icon(C.kindIcon(a.kind))}</span>
+        <span class="dn-item-text"><bdi class="dn-item-title" dir="auto">${esc(a.label)}</bdi><span class="dn-item-sub">${right ? `As of ${esc(C.when(a.balance_at, now))}` : esc(C.kindWord(a.kind))}</span></span>
+        <span class="dn-item-trail">${right ? `<span class="mny-amt-trail">${right}</span>` : ""}<button class="icon-btn mny-acct-imp" data-import="${esc(a.id)}" title="Import a statement file" aria-label="Import a statement file into ${esc(a.label)}">${icon("file-up")}</button></span></div>`;
     }).join("");
-    return `<section class="mny-card mny-src">
-      <div class="mny-src-top"><span class="mny-src-icon">${icon("file-text")}</span>
-        <div class="mny-src-titles"><div class="mny-src-name">Statement files</div>
-          <div class="mny-muted">Filled from the files you import: CSV, OFX or QIF</div></div></div>
-      <ul class="mny-src-accts">${rows}</ul></section>`;
+    return `<section class="dn-section mny-src">
+      <div class="dn-section-head"><h3 class="dn-section-title">Statement files</h3><span class="dn-section-meta">Filled from the files you import</span></div>
+      <div class="dn-group">${rows}</div></section>`;
   }
 
   // ---------- sheets: pickers, forms, the phone's detail ----------
@@ -1553,7 +1565,7 @@
       return;
     }
     if ((n = t.closest("[data-scope]"))) { setFilter({ all: n.dataset.scope === "all" }); return; }
-    if ((n = t.closest("[data-tab-go]"))) { setTab(n.dataset.tabGo); return; }
+    if ((n = t.closest("[data-tab-go]"))) { if (S.view === "sources") { S.view = "page"; render(); loadPage(); } setTab(n.dataset.tabGo); return; }
     if ((n = t.closest("[data-go]"))) { setTab(n.dataset.go, { anchor: n.dataset.anchor || null }); return; }
     if ((n = t.closest("[data-link-view]"))) { followLink(n.dataset.linkView, n.dataset.linkCategory || "", n.dataset.linkId || ""); return; }
     if ((n = t.closest("[data-focus]"))) {
@@ -1691,6 +1703,7 @@
       case "import": openImport(""); break;
       case "back-companies": openSheet({ type: "companies" }); break;
       case "view-sources": setView("sources"); break;
+      case "up-all": S.upAll = true; renderView(); break;
       default: break;
     }
   }
@@ -1805,9 +1818,6 @@
     panel.addEventListener("submit", onSubmit);
     panel.addEventListener("change", onChange);
     $("mny-scrim").addEventListener("click", closeSheet);
-    $("mny-back").addEventListener("click", () => setView("page"));
-    $("mny-sources-btn").addEventListener("click", () => setView("sources"));
-    $("mny-add-top").addEventListener("click", openAdd);
     $("mny-refresh").addEventListener("click", () => { if (S.enabled) { refresh(); if (S.view === "sources") loadSources(); } });
     document.addEventListener("keydown", onKey);
     document.addEventListener("visibilitychange", () => { if (S.visible && !document.hidden && S.enabled) poll(); });
@@ -1852,15 +1862,11 @@
 
   const TEMPLATE = `
     <header class="top-bar mny-top">
-        <button class="icon-btn hidden" id="mny-back" title="Back to Money" aria-label="Back to Money"><i data-lucide="arrow-left"></i></button>
         <div class="ibx-titles mny-titles">
             <span class="top-bar-title" id="mny-title">Money</span>
             <span class="mny-status" id="mny-status" aria-live="polite"></span>
         </div>
         <div class="top-bar-actions">
-            <div class="mny-month hidden" id="mny-month" role="group" aria-label="Month"></div>
-            <button class="icon-btn mny-src-btn hidden" id="mny-sources-btn" title="Banks &amp; cards" aria-label="Banks and cards"><i data-lucide="landmark"></i><span class="mny-dot hidden"></span></button>
-            <button class="chip hidden" id="mny-add-top"><i data-lucide="plus" style="width:14px;height:14px;"></i><span>Add</span></button>
             <button class="icon-btn mny-refresh" id="mny-refresh" title="Refresh" aria-label="Refresh"><i data-lucide="refresh-cw"></i></button>
         </div>
     </header>
