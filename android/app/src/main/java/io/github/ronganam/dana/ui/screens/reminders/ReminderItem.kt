@@ -48,6 +48,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
@@ -196,6 +197,8 @@ fun ReminderItem(
     surface: Color = MaterialTheme.colorScheme.surfaceContainerLow,
     shape: Shape = MaterialTheme.shapes.medium,
     titleLines: Int = 1,
+    /** Open on the stage beside the list: the accent tint and a bar on the start edge (as the Inbox's rows). */
+    selected: Boolean = false,
     warmLead: Int = if (late) line.length else 0,
     time: String? = null,
     trailing: (@Composable () -> Unit)? = null,
@@ -222,7 +225,9 @@ fun ReminderItem(
             .graphicsLayer { alpha = 1f - completion.fold.value }
             .fillMaxWidth()
             .clip(shape)
-            .background(surface)
+            .background(if (selected) c.indicator else surface)
+            .then(if (selected) Modifier.selectedBar(MaterialTheme.colorScheme.primary) else Modifier)
+            .semantics { this.selected = selected }
             .clickable(onClick = onOpen)
     ) {
         Row(
@@ -313,4 +318,10 @@ private fun Modifier.strikeThrough(color: Color, rtl: Boolean, line: FloatArray,
         if (rtl) drawLine(color, Offset(right, y), Offset(right - w * p, y), 1.5.dp.toPx())
         else drawLine(color, Offset(left, y), Offset(left + w * p, y), 1.5.dp.toPx())
     }
+}
+
+/** The open row's 3dp accent bar on the start edge. */
+private fun Modifier.selectedBar(color: Color): Modifier = drawBehind {
+    val x = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) size.width - 1.5.dp.toPx() else 1.5.dp.toPx()
+    drawLine(color, Offset(x, 0f), Offset(x, size.height), 3.dp.toPx())
 }

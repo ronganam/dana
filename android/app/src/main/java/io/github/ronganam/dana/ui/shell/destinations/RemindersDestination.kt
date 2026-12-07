@@ -18,10 +18,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import io.github.ronganam.dana.data.models.Task
-import io.github.ronganam.dana.ui.screens.reminders.MomentSheet
 import io.github.ronganam.dana.ui.screens.reminders.ReminderBoard
 import io.github.ronganam.dana.ui.screens.reminders.ReminderEditor
 import io.github.ronganam.dana.ui.screens.reminders.ReminderListPane
@@ -39,11 +40,12 @@ import java.time.LocalDateTime
 
 /**
  * Reminders. Folded: the compact day view, then the list by moment; an item
- * opens the moment sheet, the sheet's pencil the editor (the stage).
- * Unfolded (the day view above the panes): the list beside the editor by
- * default, or — Board in the header — the List's groups as columns (~280dp each, sideways
- * scroll when the pane is narrower; drag onto the day or a column to set a
- * moment). An opened editor always shows as list | editor.
+ * drills into its detail (the editor, with its moments, and a back arrow).
+ * Unfolded (the day view above the panes): the list beside the detail (the
+ * open row lifted in the list), or — Board in the header — the List's groups
+ * as columns (~280dp each, sideways scroll when the pane is narrower; drag
+ * onto the day or a column to set a moment). Opening an item always shows
+ * list | detail. No sheet or dialog: everything is edited on the stage.
  */
 @Composable
 fun rememberRemindersDestination(viewModel: MainViewModel): Destination {
@@ -56,7 +58,6 @@ fun rememberRemindersDestination(viewModel: MainViewModel): Destination {
     val wide = layout != ShellLayout.STACKED
     // The List by default: the board is a choice for wide panes (its columns need ~280dp each).
     var boardMode by rememberSaveable { mutableStateOf(false) }
-    val sheetFor by shell.momentSheet.collectAsState()
     val board = wide && boardMode && pick?.auto != false
 
     LaunchedEffect(Unit) { if (tc.zoneItems.value.isEmpty()) tc.fetchZones() }
@@ -91,12 +92,9 @@ fun rememberRemindersDestination(viewModel: MainViewModel): Destination {
         if (wide) ViewToggle(board = boardMode, onBoard = { boardMode = it; if (it) shell.selectReminder(null) })
         else HeaderAsk(viewModel, conversation = true)
     }
-    val sheetTask = tasks.firstOrNull { it.id == sheetFor }
-    if (sheetFor != null && sheetTask != null) RemindersSheet(viewModel, sheetTask, onEdit = {
-        shell.openMoments(null)
-        shell.selectReminder(sheetTask.id)
-    }, onDismiss = { shell.openMoments(null) })
-    val openSheet: (String) -> Unit = { shell.openMoments(it) }
+    // A row, a day-view dot or a Board card opens the reminder on the stage (folded: drills in).
+    val openSheet: (String) -> Unit = { shell.selectReminder(it) }
+    val selectedId = if (wide && !board) pick?.id else null
 
     return Destination(
         place = Place.REMINDERS,
@@ -111,7 +109,7 @@ fun rememberRemindersDestination(viewModel: MainViewModel): Destination {
                     viewModel.chatController.sendChatMessage("Suggest a moment for each of my reminders that has none. Ask me before changing them.")
                 },
                 headerExtra = toggle
-            ) else if (wide) ReminderListPane(viewModel, onMoments = openSheet, belowHeader = toggle)
+            ) else if (wide) ReminderListPane(viewModel, onMoments = openSheet, belowHeader = toggle, selectedId = selectedId)
             // Folded, the day view heads the list (unfolded it sits above the panes).
             else ReminderListPane(viewModel, onMoments = openSheet, headerExtra = toggle, top = {
                 DayView(viewModel, onNow = { shell.showToday() }, onOpenReminder = openSheet, compact = true)
@@ -146,23 +144,6 @@ private fun ToggleHalf(label: String, icon: ImageVector, on: Boolean, shape: Rou
 }
 
 @Composable
-private fun RemindersSheet(viewModel: MainViewModel, task: Task, onEdit: () -> Unit, onDismiss: () -> Unit) {
-    val tc = viewModel.tasksController
-    val places by tc.zoneItems.collectAsState()
-    val zones by tc.zones.collectAsState()
-    val groups by tc.taskGroups.collectAsState()
-    MomentSheet(
-        task = task,
-        places = places,
-        zones = zones,
-        listName = task.groupId?.let { id -> groups.firstOrNull { it.id == id }?.name } ?: task.groupName,
-        onTriggers = { tc.setTriggers(task.id, it) },
-        onEdit = onEdit,
-        onDismiss = onDismiss
-    )
-}
-
-@Composable
 private fun ReminderStage(viewModel: MainViewModel, onMoments: (String) -> Unit) {
     val shell = viewModel.shellController
     val tc = viewModel.tasksController
@@ -171,16 +152,12 @@ private fun ReminderStage(viewModel: MainViewModel, onMoments: (String) -> Unit)
     val stacked = LocalShellLayout.current == ShellLayout.STACKED
     val task = tasks.firstOrNull { it.id == pick?.id }
 
-    if (task == null) {
-        Column(Modifier.padding(horizontal = 26.dp, vertical = 28.dp)) {
-            Text("Nothing open.", style = MaterialTheme.typography.headlineSmall)
-            Text("Add one on the left, or tell Dana.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    } else OpenReminder(viewModel, task, stacked, onMoments)
+    if (task == null) RemindersNothingPicked(tasks, onOpen = onMoments)
+    else OpenReminder(viewModel, task, stacked)
 }
 
 @Composable
-private fun OpenReminder(viewModel: MainViewModel, task: Task, stacked: Boolean, onMoments: (String) -> Unit) {
+private fun OpenReminder(viewModel: MainViewModel, task: Task, stacked: Boolean) {
     val shell = viewModel.shellController
     val tc = viewModel.tasksController
     val tasks by tc.tasks.collectAsState()
@@ -208,7 +185,50 @@ private fun OpenReminder(viewModel: MainViewModel, task: Task, stacked: Boolean,
             tc.deleteWithUndo(task.id)
         },
         onOpenCall = { io.github.ronganam.dana.CallDebriefActivity.open(context, it) },
-        onAsk = { shell.openThread(ThreadContext("task", task.id, task.title)) },
-        onMoments = { onMoments(task.id) }
+        onAsk = { shell.openThread(ThreadContext("task", task.id, task.title)) }
     )
+}
+
+/**
+ * The stage with nothing open: what the day holds (late, today, open) and
+ * the next few to open, or "Nothing to remember" when the list is empty.
+ */
+@Composable
+private fun RemindersNothingPicked(tasks: List<Task>, onOpen: (String) -> Unit) {
+    val c = circuitColors
+    val now by io.github.ronganam.dana.ui.shell.rememberNow()
+    val sections = remember(tasks, now) { momentSections(tasks.filter(::isOpen), now) }
+    val next = sections.flatMap { s -> s.tasks.map { s.group to it } }.take(4)
+    Column(Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+        io.github.ronganam.dana.ui.components.circuit.PageHeader(
+            if (next.isEmpty()) "Nothing to remember" else "Pick a reminder", onBack = null,
+            supporting = if (next.isEmpty()) "Add one on the left, or tell Dana." else io.github.ronganam.dana.ui.screens.reminders.listSummary(sections)
+        )
+        if (next.isNotEmpty()) Column(Modifier.padding(horizontal = 16.dp).padding(top = 8.dp)) {
+            io.github.ronganam.dana.ui.components.circuit.SectionHeader("Up next")
+            io.github.ronganam.dana.ui.components.circuit.GroupedSection {
+                next.forEach { (group, t) ->
+                    item {
+                        Row(
+                            Modifier.fillMaxWidth().clickable { onOpen(t.id) }.heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    t.title,
+                                    style = MaterialTheme.typography.titleMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
+                                    color = c.ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    group.title, style = MaterialTheme.typography.bodyMedium,
+                                    color = if (group == io.github.ronganam.dana.ui.screens.reminders.MomentGroup.LATE) c.warm else c.inkSoft
+                                )
+                            }
+                            Icon(androidx.compose.material.icons.Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = c.mute)
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
