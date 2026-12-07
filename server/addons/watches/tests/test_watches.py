@@ -667,7 +667,7 @@ async def test_api(client: TestClient) -> None:
     body = await r.json()
     check("POST /api/watches compiles and stores (201)", r.status == 201 and body["watch"]["title"] == "Transfer of ~22k"
           and set(body["watch"]) == {"id", "title", "kind", "status", "request", "spec", "created_at", "window",
-                                     "fires_count", "last_fired_at", "next_time", "task_id", "load"}, body)
+                                     "fires_count", "last_fired_at", "next_time", "task_id", "load", "checks", "noise"}, body)
     bob_id = body["watch"]["id"]
     check("a new watch is on by default", body["watch"]["status"] == "active", body["watch"]["status"])
     COMPILE_REPLIES[:] = [spec_json()]
@@ -1148,6 +1148,83 @@ async def test_trace_api(client: TestClient) -> None:
     check("GET trace: without the addon 403", r.status == 403)
 
 
+async def test_noisy(client: TestClient) -> None:
+    """A watch checked often that rarely fires: narrowed to its own words (and the sources it fired on), then
+    backed off for the day; the payload says so; the user can turn narrowing off; a changed watch counts afresh."""
+    from addons.watches import noise, trace
+    clear(BOB)
+    trace.reset()
+    w = await make(BOB, watch_spec([{"id": "rent", "kind": "event", "event_type": "phone.notification.received",
+                                     "where": [{"field": "app", "op": "eq", "value": "WhatsApp"}],
+                                     "semantic": "Does the landlord say the rent went up?"}],
+                                   repeat="each", cooldown_minutes=0, title="Rent goes up"),
+                   request="tell me when the landlord raises the rent")
+    MATCH_RULE["rule"] = lambda p: question_ids(p) if "rent is now" in p.lower() else []
+    await emit(BOB, "phone.notification.received", **notif(sender="Maya", text="rent is now 10 more"))
+    await emit(BOB, "phone.notification.received", **notif(sender="Tom", text="see you"))
+    row = store.get(BOB, w["id"])
+    check("noise: each model check is counted on the watch", row["checks"] == 2 and row["fires_count"] == 1, row)
+    check("noise: not noisy below the threshold", noise.describe(row)["noisy"] is False and
+          noise.gate(BOB, row, S.Event("phone.notification.received", notif(text="x"), now(), "")) is None)
+
+    with get_db_connection() as conn:
+        conn.execute("UPDATE watches SET checks = 299 WHERE id = ?", (w["id"],))
+        conn.commit()
+    await emit(BOB, "phone.notification.received", **notif(sender="Tom", text="lunch tomorrow?"))
+    row = store.get(BOB, w["id"])
+    state = json.loads(row["noise"])
+    check("noise: the check that makes it noisy narrows it to its words and the sources it fired on",
+          row["checks"] == 300 and "landlord" in state["narrowed"]["words"] and "rent" in state["narrowed"]["words"]
+          and any(x.endswith("|maya") for x in state["narrowed"]["sources"]), state)
+    calls = len(MATCH_CALLS)
+    await emit(BOB, "phone.notification.received", **notif(sender="Tom", text="pizza tonight"))
+    t = store.trace(BOB, w["id"], 1)[0]
+    check("noise: an event without its words, from a new source, is set aside without asking the model",
+          len(MATCH_CALLS) == calls and t["outcome"] == "narrowed" and "landlord" in t["reason"], (t, calls))
+    await emit(BOB, "phone.notification.received", **notif(sender="Tom", text="the landlord called"))
+    check("noise: an event with one of its words is still checked",
+          len(MATCH_CALLS) == calls + 1 and store.trace(BOB, w["id"], 1)[0]["outcome"] == "semantic_no")
+    await emit(BOB, "phone.notification.received", **notif(sender="Maya", text="hi"))
+    check("noise: an event from a source it fired on is still checked", len(MATCH_CALLS) == calls + 2)
+
+    with get_db_connection() as conn:
+        conn.execute("UPDATE watches SET checks_today = ? WHERE id = ?", (noise.NOISY_DAILY_CHECKS, w["id"]))
+        conn.commit()
+    await emit(BOB, "phone.notification.received", **notif(sender="Maya", text="rent is now 20 more"))
+    t = store.trace(BOB, w["id"], 1)[0]
+    check("noise: past the day's checks it backs off", len(MATCH_CALLS) == calls + 2 and t["outcome"] == "backoff", t)
+
+    r = await client.get(f"/api/watches/{w['id']}", headers=h(BOB))
+    nz = (await r.json())["watch"]["noise"]
+    check("payload: checks, fires, noisy, narrowed words and sources, backed off, a suggestion",
+          nz["noisy"] and nz["checks"] == 302 and nz["fires"] == 1 and nz["auto"] and nz["backed_off"]
+          and "rent" in nz["narrowed"]["words"] and "maya" in nz["narrowed"]["sources"]
+          and nz["suggestion"].startswith("Checked 302 times, fired 1"), nz)
+    r = await client.patch(f"/api/watches/{w['id']}", json={"auto_narrow": False}, headers=h(BOB))
+    nz = (await r.json())["watch"]["noise"]
+    check("PATCH auto_narrow false: no narrowing, the counts stay", r.status == 200 and nz["auto"] is False
+          and nz["narrowed"] is None and nz["checks"] == 302, nz)
+    with get_db_connection() as conn:
+        conn.execute("UPDATE watches SET checks_today = 0 WHERE id = ?", (w["id"],))
+        conn.commit()
+    calls = len(MATCH_CALLS)
+    await emit(BOB, "phone.notification.received", **notif(sender="Tom", text="pizza again"))
+    check("auto off: every event is checked again", len(MATCH_CALLS) == calls + 1)
+    r = await client.patch(f"/api/watches/{w['id']}", json={"auto_narrow": True}, headers=h(BOB))
+    nz = (await r.json())["watch"]["noise"]
+    check("PATCH auto_narrow true: narrowed again at once", nz["auto"] and nz["narrowed"], nz)
+    r = await client.patch(f"/api/watches/{w['id']}", json={"auto_narrow": "yes"}, headers=h(BOB))
+    check("PATCH auto_narrow: only a boolean", r.status == 400)
+
+    sp = dict(store.get(BOB, w["id"])["spec"], title="Rent changes")
+    r = await client.patch(f"/api/watches/{w['id']}", json={"spec": sp}, headers=h(BOB))
+    body = (await r.json())["watch"]
+    check("a changed watch counts afresh (the user's choice stays)", body["checks"] == 0
+          and body["noise"]["noisy"] is False and body["noise"]["narrowed"] is None and body["noise"]["auto"], body)
+    check("noisy(): the thresholds", noise.noisy(100, 2) and not noise.noisy(100, 3) and not noise.noisy(99, 0))
+    MATCH_RULE["rule"] = lambda p: []
+
+
 async def main() -> None:
     test_spec()
     await test_tap_path()
@@ -1164,6 +1241,7 @@ async def main() -> None:
     async with TestClient(TestServer(build_app())) as client:
         await test_api(client)
         await test_trace_api(client)
+        await test_noisy(client)
         await test_tools()
         await test_web_fixture(client)
     await events.drain()

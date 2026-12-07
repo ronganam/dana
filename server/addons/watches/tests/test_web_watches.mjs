@@ -393,6 +393,12 @@ check("detail line: since when, how often it fired, when last",
   C.detailLine({ status: "active", kind: "watch", created_at: "2026-11-03T10:00:00", fires_count: 4, last_fired_at: "2026-11-18T07:30:00" }, NOW) === "Watching since 3 Nov · fired 4 times · last 2 h ago"
   && C.detailLine({ status: "paused", created_at: "2026-11-03T10:00:00", fires_count: 0 }, NOW) === "Paused · not fired yet",
   C.detailLine({ status: "active", kind: "watch", created_at: "2026-11-03T10:00:00", fires_count: 4, last_fired_at: "2026-11-18T07:30:00" }, NOW));
+check("noiseWords: null unless noisy; the counts, what it is narrowed to, the choice",
+  C.noiseWords({ noise: { noisy: false } }) === null && C.noiseWords({}) === null
+  && eq(C.noiseWords({ noise: { noisy: true, checks: 680, fires: 3, auto: true, backed_off: true, suggestion: "Narrow it",
+    narrowed: { words: ["rent", "landlord"], sources: ["maya"] } } }),
+  { line: "Checked 680 times, fired 3", suggestion: "Narrow it", narrowed: "Only checks messages with: rent, landlord, maya", backedOff: true, auto: true })
+  && C.noiseWords({ noise: { noisy: true, checks: 120, fires: 1, auto: false, narrowed: null } }).line === "Checked 120 times, fired once");
 const stp = C.steps(courier);
 check("steps: When → Rule → AI check → Then, each with words",
   eq(stp.map((x) => x.label), ["When", "Rule", "AI check", "Then"])

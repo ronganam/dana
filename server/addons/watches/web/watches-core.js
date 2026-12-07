@@ -362,6 +362,24 @@
     ].filter(Boolean).join(" · ");
   }
 
+  /** A noisy watch's words (payload ``noise``; docs/watches.md, "Noisy watches"), or null when it is not noisy:
+   *  {line: "Checked 680 times, fired 3", suggestion, narrowed: "Only checks messages with: rent, lease" | "",
+   *  backedOff, auto}. */
+  function noiseWords(w) {
+    const n = w && w.noise;
+    if (!n || !n.noisy) return null;
+    const fires = Number(n.fires) || 0;
+    const nw = n.narrowed || null;
+    const what = nw ? [...(nw.words || []), ...(nw.sources || [])].filter(Boolean).slice(0, 8) : [];
+    return {
+      line: `Checked ${Number(n.checks) || 0} times, fired ${fires === 1 ? "once" : fires}`,
+      suggestion: n.suggestion || "",
+      narrowed: what.length ? `Only checks messages with: ${what.join(", ")}` : "",
+      backedOff: Boolean(n.backed_off),
+      auto: n.auto !== false,
+    };
+  }
+
   /** The circuit as labelled steps: When → Rule → AI check → Then (→ If nothing happens by the end). Each step
    *  {key, label, icon, lines: [text]}; Rule, AI check and the deadline step only when they say something. */
   function steps(spec, now = new Date()) {
@@ -395,7 +413,7 @@
   const CHECK_GROUPS = [
     { key: "fired", title: "Fired", outcomes: ["fired", "semantic_yes"] },
     { key: "failed", title: "Couldn't check", outcomes: ["semantic_failed"] },
-    { key: "held", title: "Held back", outcomes: ["cooldown", "skipped"] },
+    { key: "held", title: "Held back", outcomes: ["cooldown", "skipped", "narrowed", "backoff"] },
     { key: "missed", title: "Didn't match", outcomes: ["drop", "during", "outside_window", "semantic_no", "unstored"] },
   ];
   /** The recent checks grouped by outcome, newest first in each, empty groups left out:
@@ -727,6 +745,7 @@
     semantic_yes: { label: "AI said yes", hue: "plum" }, semantic_failed: { label: "AI check failed", hue: "rose" },
     fired: { label: "Fired", hue: "ember" }, cooldown: { label: "Cooldown", hue: "amber" },
     skipped: { label: "Skipped", hue: "amber" }, unstored: { label: "Not stored", hue: "mute" },
+    narrowed: { label: "Narrowed out", hue: "amber" }, backoff: { label: "Backed off", hue: "amber" },
   };
   /** The query string of a trace request: "?limit=100" plus the filter when it is not "all". */
   function traceQuery(filter, limit = 100) {
@@ -1066,7 +1085,7 @@
     laneOf, eventLabel, fieldWords, conditionWords, triggerWords, actionWords, triggerChips, actionChips,
     parseWhen, whenWords, agoWords, toInput, fromInput, splitDuring, joinDuring,
     matchesQuery, groupWatches, rowStatus, rowHue, kicker,
-    sourceWords, actionShort, rowLine, rowWhen, detailLine, steps, CHECK_GROUPS, checkGroups, dryWords,
+    sourceWords, actionShort, rowLine, rowWhen, detailLine, noiseWords, steps, CHECK_GROUPS, checkGroups, dryWords,
     clone, same, nextTriggerId, fieldsOf, addTrigger, removeTrigger, setTrigger, addCondition, removeCondition, setCondition,
     addKeyword, removeKeyword, toggleEvidenceType, addAction, removeAction, setAction, setSpec,
     validate, normalizeErrors, errorsAt, errorsElsewhere, loadWords, eventSummary, money, fireActions,

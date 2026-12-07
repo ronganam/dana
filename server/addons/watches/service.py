@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from core import clock, undo
 from core.users import User
-from addons.watches import actions, compiler, engine, store, suggest
+from addons.watches import actions, compiler, engine, noise, store, suggest
 from addons.watches import spec as S
 
 logger = logging.getLogger(__name__)
@@ -27,7 +27,9 @@ def watch_json(user: User, row: Mapping[str, Any], with_load: bool = True) -> Di
             "request": row["request"], "spec": sp, "created_at": row["created_at"],
             "window": {"start": sp.get("window_start"), "end": sp.get("window_end")},
             "fires_count": row["fires_count"], "last_fired_at": row["last_fired_at"], "next_time": row["next_time"],
-            "task_id": row["task_id"], "load": engine.load(user, row) if with_load else {}}
+            "task_id": row["task_id"], "load": engine.load(user, row) if with_load else {},
+            # model checks asked for it, and whether it is noisy (addons/watches/noise.py)
+            "checks": int(row.get("checks") or 0), "noise": noise.describe(row)}
 
 
 def fire_json(f: Mapping[str, Any]) -> Dict[str, Any]:
@@ -102,6 +104,7 @@ async def set_spec(user: User, row: Mapping[str, Any], sp: Dict[str, Any]) -> Di
     task_id = await _with_task(user, sp, row.get("task_id"))
     sp["task_id"] = task_id
     status = row["status"] if row["status"] in (store.ACTIVE, store.PAUSED) else store.ACTIVE
+    noise.reset(user, row["id"])  # a changed watch is counted afresh
     out = store.update(user, row["id"], spec=sp, title=sp["title"], kind=sp["kind"], task_id=task_id,
                        next_time=_next(sp), status=status, closed_at=None)
     return out or dict(row)
