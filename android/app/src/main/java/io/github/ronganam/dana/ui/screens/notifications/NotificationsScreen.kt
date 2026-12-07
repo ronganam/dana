@@ -853,7 +853,7 @@ fun InboxDetail(
             if (mine.isNotEmpty()) {
                 SectionHeader("Dana suggests", Modifier.padding(top = 28.dp))
                 GroupedSection {
-                    mine.forEach { s -> item(key = s.id) { SuggestionRow(s, now, s.id in busySuggestions, { null }, actions) } }
+                    mine.forEach { s -> item(key = s.id) { SuggestionRow(s, now, s.id in busySuggestions, { pkg -> app.takeIf { pkg == n.packageName } }, actions) } }
                 }
             }
 
