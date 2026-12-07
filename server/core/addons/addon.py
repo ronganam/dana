@@ -68,7 +68,7 @@ DAILY = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 # sync or async functions (e.g. ``briefing`` sections that fetch weather, or ``provide``).
 SYNC_HOOKS = ("now_cards", "day_items", "review", "search", "selfcheck", "context", "context_card",
               "context_block", "demo")
-FLEX_HOOKS = ("briefing", "provide", "widget")
+FLEX_HOOKS = ("briefing", "provide", "widget", "screen")
 # Hooks declared for a key (a card prefix, a section key, a check key, an item
 # type, a context kind): one addon per key and kind across every addon (the
 # loader fails the later addon that repeats one). A provider key (``provide``)
@@ -992,6 +992,39 @@ class Addon:
         _short(self.name, "a provider label", label, MAX_LABEL)
         return self._hook("provide", key, rank=int(rank), source=source or self.name, label=label or self.title)
 
+
+    # --- Screens (core/screens.py, docs/screens.md) -------------------------------
+
+    def screen(self, id: str, *, title: str, icon: str = "", description: str = "", order: int = 100,
+               nav: bool = True, refresh: int = 0) -> Callable[[F], F]:
+        """``def f(user, ctx: screens.ScreenContext) -> screens.Screen`` (or async):
+        a screen of this addon that the phone and the web app draw natively
+        (``from core import screens``; server/docs/screens.md): header, sections
+        of rows, a small form, buttons calling its ``@addon.screen_action`` or
+        its own tools. ``id``: unique within the addon. ``nav``: listed in the
+        phone's More and the web navigation (False: opened only from another of
+        its screens, ``screens.Open``), with ``title``, ``icon`` (one of
+        ``core.live.ICONS``), ``description`` (one line) and ``order``.
+        ``refresh``: seconds between reloads while it is on screen (0: when
+        opened and after an action). Only for users who have the addon active."""
+        owner = f"{self.name}: @addon.screen({id!r})"
+        from core import screens  # core.screens imports this module
+        screens.check_screen_declaration(owner, id, title, icon, description, refresh)
+        return self._hook("screen", id, title=title, icon=icon, description=description, order=int(order),
+                          nav=bool(nav), refresh=refresh)
+
+    def screen_action(self, name: str) -> Callable[[F], F]:
+        """``async def f(user, args) -> screens.Done | str | None``: a button of
+        this addon's screens (``screens.Action(label, action=name, args=...)``)
+        was pressed, as ``user`` (``args``: the action's, plus a form's values;
+        they come from the client, so check them). Return ``screens.Done``
+        (message, ``undo`` id, a screen to ``open``), a message or None; raise
+        ``screens.Refused(message, status)`` (or ``ValueError``) to refuse. The
+        screen is drawn again after it. Only for users who have the addon active."""
+        from core import screens
+        if not screens.ACTION_NAME.match(name or ""):
+            raise ValueError(f"{self.name}: @addon.screen_action({name!r}): lower-case letters, digits and _")
+        return self._hook("screen_action", name)
 
     # --- Live activities (core/live.py, docs/live.md) -----------------------------
 
