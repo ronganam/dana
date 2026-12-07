@@ -19,7 +19,7 @@ TRACE_PER_WATCH = 2000
 TRACE_DATA_CHARS = 4000
 TRACE_COLUMNS = "id, watch_id, at, trigger_id, event_type, event_id, summary, data, outcome, reason, near"
 COLUMNS = ("id, user_id, title, kind, status, request, spec, task_id, created_at, updated_at, next_time, "
-           "fires_count, last_fired_at, closed_at")
+           "fires_count, last_fired_at, closed_at, checks, checks_day, checks_today, noise")
 
 # Called with the user after any change to their watches (the engine's cache).
 _listeners: List[Callable[[User], None]] = []
@@ -122,11 +122,12 @@ def restore(user: User, row: Dict[str, Any]) -> None:
     """Put back a watch :func:`delete` returned (undo), with its fires."""
     with get_db_connection() as conn:
         # scoped: the row is the user's own deleted watch, written back with their user id
-        conn.execute(f"INSERT OR REPLACE INTO watches ({COLUMNS}) VALUES ({','.join('?' * 14)})",
+        conn.execute(f"INSERT OR REPLACE INTO watches ({COLUMNS}) VALUES ({','.join('?' * 18)})",
                      (row["id"], user.id, row["title"], row["kind"], row["status"], row["request"],
                       json.dumps(row["spec"], ensure_ascii=False), row["task_id"], row["created_at"],
                       row["updated_at"], row["next_time"], row["fires_count"], row["last_fired_at"],
-                      row["closed_at"]))
+                      row["closed_at"], row.get("checks") or 0, row.get("checks_day"), row.get("checks_today") or 0,
+                      row.get("noise") or "{}"))
         for f in row.get("_fires") or []:
             conn.execute("INSERT OR REPLACE INTO watch_fires (id, watch_id, user_id, at, trigger_id, event_type, "
                          "event, actions) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",

@@ -36,7 +36,7 @@ from core.addons import registry
 from core.addons.hooks import EventType
 from core.text import untrusted
 from core.users import User
-from addons.watches import actions, pipeline, store, trace
+from addons.watches import actions, noise, pipeline, store, trace
 from addons.watches import spec as S
 from addons.watches.addon import ADDON
 
@@ -310,6 +310,13 @@ async def _match(user: User, e: S.Event, summary: str) -> List[Tuple[Dict[str, A
             rows.append(_trace_row(w, t["id"], e, summary, "cooldown" if why.startswith("cooldown") else "skipped",
                                    why, True))
             continue
+        if t.get("semantic"):
+            quiet = noise.gate(user, w, e)  # a noisy watch: narrowed, or backed off for today
+            if quiet:
+                pipeline.record(user.id, "filter", event_type=e.type, event_id=e.id, summary=quiet[1][:120],
+                                watch_id=w["id"], watch_title=w["title"], trigger_id=t["id"], result="drop")
+                rows.append(_trace_row(w, t["id"], e, summary, quiet[0], quiet[1], True))
+                continue
         kept.append((w, t))
     asked = [w for w in evidence if any(f["trigger_id"] == "evidence" for f in store.fires(user, w["id"], 50))]
     rows += [_trace_row(w, "evidence", e, summary, "skipped", "already asked whether it is done", True) for w in asked]
@@ -334,6 +341,11 @@ async def _match(user: User, e: S.Event, summary: str) -> List[Tuple[Dict[str, A
         got, cost, reasons = await semantic_check(e, questions)
         failed = got is None
         yes = got or set()
+        per_watch: Dict[str, int] = {}
+        for w, t in kept:
+            if t.get("semantic"):
+                per_watch[w["id"]] = per_watch.get(w["id"], 0) + 1
+        noise.count(user, per_watch)
     share = (cost / len(questions)) if cost and questions else None
     out: List[Tuple[Dict[str, Any], str, str]] = []
     fired_watches: Set[str] = set()

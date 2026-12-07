@@ -11,7 +11,7 @@
     GET    /api/watches/pipeline/stream    server-sent events: one ``data: <PipelineEvent>`` per step
     GET    /api/watches/{id}               → {watch, fires} (newest first, last 50)
     GET    /api/watches/{id}/trace         ?limit=&outcome=all|near|<outcome> → {trace, unstored}
-    PATCH  /api/watches/{id}               {spec} | {status} | {change} → {watch}; 400 {error, errors}
+    PATCH  /api/watches/{id}               {spec} | {status} | {change} | {auto_narrow} → {watch}; 400 {error, errors}
     DELETE /api/watches/{id}               → {ok, undo_id}
     GET    /watches                        the web app, opened on the Watches page
 
@@ -31,7 +31,7 @@ from core.addons import registry
 from core.addons import store as addon_store
 from core.auth import request_user
 from core.users import User
-from addons.watches import compiler, engine, offers, pipeline, service, store, suggest, trace
+from addons.watches import compiler, engine, noise, offers, pipeline, service, store, suggest, trace
 from addons.watches import spec as S
 from addons.watches.addon import ADDON
 
@@ -135,8 +135,11 @@ async def patch_api(request: web.Request) -> web.Response:
                 row = service.set_status(user, row, str(body["status"]))
             elif str(body.get("change") or "").strip():
                 row = await service.change(user, row, str(body["change"]).strip())
+            elif isinstance(body.get("auto_narrow"), bool):
+                noise.set_auto(user, row["id"], body["auto_narrow"])
+                row = store.get(user, row["id"]) or row
             else:
-                return _invalid(["give spec, status or change"])
+                return _invalid(["give spec, status, change or auto_narrow"])
         except service.Invalid as e:
             return _invalid(e.errors)
         except compiler.CompileError as e:

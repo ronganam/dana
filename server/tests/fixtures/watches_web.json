@@ -2,7 +2,7 @@
  "list": {
   "watches": [
    {
-    "id": "d4cf81e36fef",
+    "id": "f212aacf63b1",
     "title": "Dishwasher finished",
     "kind": "watch",
     "status": "active",
@@ -45,16 +45,16 @@
      "evidence_keywords": [],
      "evidence_question": "",
      "unsupported": "",
-     "window_start": "2026-12-05 13:22",
-     "window_end": "2026-12-12 13:22"
+     "window_start": "2026-12-07 10:12",
+     "window_end": "2026-12-14 10:12"
     },
-    "created_at": "2026-12-05T13:22:24+02:00",
+    "created_at": "2026-12-07T10:12:14+02:00",
     "window": {
-     "start": "2026-12-05 13:22",
-     "end": "2026-12-12 13:22"
+     "start": "2026-12-07 10:12",
+     "end": "2026-12-14 10:12"
     },
     "fires_count": 1,
-    "last_fired_at": "2026-12-05T13:22:24+02:00",
+    "last_fired_at": "2026-12-07T10:12:14+02:00",
     "next_time": null,
     "task_id": null,
     "load": {
@@ -64,10 +64,20 @@
       "semantic": false,
       "over_budget": false
      }
+    },
+    "checks": 0,
+    "noise": {
+     "checks": 0,
+     "fires": 1,
+     "noisy": false,
+     "auto": true,
+     "narrowed": null,
+     "backed_off": false,
+     "suggestion": null
     }
    },
    {
-    "id": "515bb8de9410",
+    "id": "63c3592edef6",
     "title": "Rent from Maya",
     "kind": "watch",
     "status": "done",
@@ -141,16 +151,16 @@
      "evidence_keywords": [],
      "evidence_question": "",
      "unsupported": "",
-     "window_start": "2026-12-05 13:22",
-     "window_end": "2026-12-06 13:22"
+     "window_start": "2026-12-07 10:12",
+     "window_end": "2026-12-08 10:12"
     },
-    "created_at": "2026-12-05T13:22:24+02:00",
+    "created_at": "2026-12-07T10:12:14+02:00",
     "window": {
-     "start": "2026-12-05 13:22",
-     "end": "2026-12-06 13:22"
+     "start": "2026-12-07 10:12",
+     "end": "2026-12-08 10:12"
     },
     "fires_count": 1,
-    "last_fired_at": "2026-12-05T13:22:24+02:00",
+    "last_fired_at": "2026-12-07T10:12:14+02:00",
     "next_time": null,
     "task_id": null,
     "load": {
@@ -166,10 +176,20 @@
       "semantic": true,
       "over_budget": false
      }
+    },
+    "checks": 1,
+    "noise": {
+     "checks": 1,
+     "fires": 1,
+     "noisy": false,
+     "auto": true,
+     "narrowed": null,
+     "backed_off": false,
+     "suggestion": null
     }
    },
    {
-    "id": "8c752b648783",
+    "id": "5ba566d6167a",
     "title": "Pick up Noa",
     "kind": "reminder",
     "status": "active",
@@ -178,12 +198,12 @@
      "title": "Pick up Noa",
      "kind": "reminder",
      "task_title": "Pick up Noa from practice",
-     "task_id": "72e83ede-db46-42a1-950b-c7fcb5b7079d",
+     "task_id": "5a87774e-2862-45be-b230-715f766b0680",
      "triggers": [
       {
        "id": "t2030",
        "kind": "time",
-       "at": "2026-12-05 14:52",
+       "at": "2026-12-07 11:42",
        "every": null
       },
       {
@@ -227,18 +247,18 @@
      ],
      "evidence_question": "Does it show Noa was already picked up?",
      "unsupported": "",
-     "window_start": "2026-12-05 13:22",
-     "window_end": "2026-12-05 23:59"
+     "window_start": "2026-12-07 10:12",
+     "window_end": "2026-12-07 23:59"
     },
-    "created_at": "2026-12-05T13:22:24+02:00",
+    "created_at": "2026-12-07T10:12:14+02:00",
     "window": {
-     "start": "2026-12-05 13:22",
-     "end": "2026-12-05 23:59"
+     "start": "2026-12-07 10:12",
+     "end": "2026-12-07 23:59"
     },
     "fires_count": 1,
-    "last_fired_at": "2026-12-05T13:22:24+02:00",
-    "next_time": "2026-12-05 14:52",
-    "task_id": "72e83ede-db46-42a1-950b-c7fcb5b7079d",
+    "last_fired_at": "2026-12-07T10:12:14+02:00",
+    "next_time": "2026-12-07 11:42",
+    "task_id": "5a87774e-2862-45be-b230-715f766b0680",
     "load": {
      "car": {
       "matches_14d": 0,
@@ -246,13 +266,23 @@
       "semantic": false,
       "over_budget": false
      }
+    },
+    "checks": 0,
+    "noise": {
+     "checks": 0,
+     "fires": 1,
+     "noisy": false,
+     "auto": true,
+     "narrowed": null,
+     "backed_off": false,
+     "suggestion": null
     }
    }
   ]
  },
  "detail": {
   "watch": {
-   "id": "515bb8de9410",
+   "id": "63c3592edef6",
    "title": "Rent from Maya",
    "kind": "watch",
    "status": "done",
@@ -326,16 +356,16 @@
     "evidence_keywords": [],
     "evidence_question": "",
     "unsupported": "",
-    "window_start": "2026-12-05 13:22",
-    "window_end": "2026-12-06 13:22"
+    "window_start": "2026-12-07 10:12",
+    "window_end": "2026-12-08 10:12"
    },
-   "created_at": "2026-12-05T13:22:24+02:00",
+   "created_at": "2026-12-07T10:12:14+02:00",
    "window": {
-    "start": "2026-12-05 13:22",
-    "end": "2026-12-06 13:22"
+    "start": "2026-12-07 10:12",
+    "end": "2026-12-08 10:12"
    },
    "fires_count": 1,
-   "last_fired_at": "2026-12-05T13:22:24+02:00",
+   "last_fired_at": "2026-12-07T10:12:14+02:00",
    "next_time": null,
    "task_id": null,
    "load": {
@@ -351,16 +381,26 @@
      "semantic": true,
      "over_budget": false
     }
+   },
+   "checks": 1,
+   "noise": {
+    "checks": 1,
+    "fires": 1,
+    "noisy": false,
+    "auto": true,
+    "narrowed": null,
+    "backed_off": false,
+    "suggestion": null
    }
   },
   "fires": [
    {
-    "id": "0fd3272f9b78",
-    "at": "2026-12-05T13:22:24+02:00",
+    "id": "6c56a90d2fc0",
+    "at": "2026-12-07T10:12:14+02:00",
     "trigger_id": "push",
     "event_type": "phone.notification.received",
     "event": {
-     "notification_id": "n104735000",
+     "notification_id": "n1110533451",
      "app": "Bank",
      "sender": "",
      "conversation": "",
@@ -385,7 +425,7 @@
  },
  "detail_agent": {
   "watch": {
-   "id": "d4cf81e36fef",
+   "id": "f212aacf63b1",
    "title": "Dishwasher finished",
    "kind": "watch",
    "status": "active",
@@ -428,16 +468,16 @@
     "evidence_keywords": [],
     "evidence_question": "",
     "unsupported": "",
-    "window_start": "2026-12-05 13:22",
-    "window_end": "2026-12-12 13:22"
+    "window_start": "2026-12-07 10:12",
+    "window_end": "2026-12-14 10:12"
    },
-   "created_at": "2026-12-05T13:22:24+02:00",
+   "created_at": "2026-12-07T10:12:14+02:00",
    "window": {
-    "start": "2026-12-05 13:22",
-    "end": "2026-12-12 13:22"
+    "start": "2026-12-07 10:12",
+    "end": "2026-12-14 10:12"
    },
    "fires_count": 1,
-   "last_fired_at": "2026-12-05T13:22:24+02:00",
+   "last_fired_at": "2026-12-07T10:12:14+02:00",
    "next_time": null,
    "task_id": null,
    "load": {
@@ -447,16 +487,26 @@
      "semantic": false,
      "over_budget": false
     }
+   },
+   "checks": 0,
+   "noise": {
+    "checks": 0,
+    "fires": 1,
+    "noisy": false,
+    "auto": true,
+    "narrowed": null,
+    "backed_off": false,
+    "suggestion": null
    }
   },
   "fires": [
    {
-    "id": "8a77e493954b",
-    "at": "2026-12-05T13:22:24+02:00",
+    "id": "9f68942f7ec8",
+    "at": "2026-12-07T10:12:14+02:00",
     "trigger_id": "done",
     "event_type": "phone.notification.received",
     "event": {
-     "notification_id": "n115778780",
+     "notification_id": "n1211584104",
      "app": "Home Assistant",
      "sender": "",
      "conversation": "",
@@ -471,9 +521,9 @@
      {
       "type": "agent",
       "status": "done",
-      "detail": "Dana is on it (session watch-d4cf81e36fef)",
-      "run_id": "c3adcf0f4a6c4d23",
-      "session_id": "watch-d4cf81e36fef"
+      "detail": "Dana is on it (session watch-f212aacf63b1)",
+      "run_id": "46e28c08fc304de4",
+      "session_id": "watch-f212aacf63b1"
      }
     ]
    }
@@ -482,17 +532,17 @@
  "trace": {
   "trace": [
    {
-    "id": 35,
-    "at": "2026-12-05T13:22:24+02:00",
+    "id": 43,
+    "at": "2026-12-07T10:12:14+02:00",
     "trigger_id": "push",
     "event_type": "phone.notification.received",
-    "event_id": "n104735000",
+    "event_id": "n1110533451",
     "summary": "Bank · Transfer received · 2,000",
     "outcome": "fired",
     "reason": "",
     "near": true,
     "data": {
-     "notification_id": "n104735000",
+     "notification_id": "n1110533451",
      "app": "Bank",
      "sender": "",
      "conversation": "",
@@ -509,7 +559,7 @@
  },
  "pipeline": {
   "stats": {
-   "since": "2026-12-05T13:22:24+02:00",
+   "since": "2026-12-07T10:12:14+02:00",
    "events_in": 4,
    "by_type": {
     "phone.notification.received": 3,
@@ -523,17 +573,17 @@
     "notify": 2,
     "agent": 1
    },
-   "avg_filter_us": 69.8,
+   "avg_filter_us": 36.7,
    "cost_usd": 0.000179,
    "clock": 1
   },
   "recent": [
    {
     "seq": 1,
-    "at": "2026-12-05T13:22:24+02:00",
+    "at": "2026-12-07T10:12:14+02:00",
     "stage": "event",
     "event_type": "phone.notification.received",
-    "event_id": "n104735000",
+    "event_id": "n1110533451",
     "summary": "Bank · Transfer received · 2,000",
     "watch_id": null,
     "watch_title": null,
@@ -546,28 +596,28 @@
    },
    {
     "seq": 2,
-    "at": "2026-12-05T13:22:24+02:00",
+    "at": "2026-12-07T10:12:14+02:00",
     "stage": "filter",
     "event_type": "phone.notification.received",
-    "event_id": "n104735000",
+    "event_id": "n1110533451",
     "summary": "Bank · Transfer received · 2,000",
     "watch_id": null,
     "watch_title": null,
     "trigger_id": null,
     "result": "pass",
     "candidates": 1,
-    "us": 84.0,
+    "us": 43.3,
     "cost_usd": null,
     "action_type": null
    },
    {
     "seq": 3,
-    "at": "2026-12-05T13:22:24+02:00",
+    "at": "2026-12-07T10:12:14+02:00",
     "stage": "semantic",
     "event_type": "phone.notification.received",
-    "event_id": "n104735000",
+    "event_id": "n1110533451",
     "summary": "Does it say money arrived from Maya?",
-    "watch_id": "515bb8de9410",
+    "watch_id": "63c3592edef6",
     "watch_title": "Rent from Maya",
     "trigger_id": "push",
     "result": "yes",
@@ -578,12 +628,12 @@
    },
    {
     "seq": 4,
-    "at": "2026-12-05T13:22:24+02:00",
+    "at": "2026-12-07T10:12:14+02:00",
     "stage": "fire",
     "event_type": "phone.notification.received",
-    "event_id": "n104735000",
+    "event_id": "n1110533451",
     "summary": "Bank · Transfer received · 2,000",
-    "watch_id": "515bb8de9410",
+    "watch_id": "63c3592edef6",
     "watch_title": "Rent from Maya",
     "trigger_id": "push",
     "result": null,
@@ -594,12 +644,12 @@
    },
    {
     "seq": 5,
-    "at": "2026-12-05T13:22:24+02:00",
+    "at": "2026-12-07T10:12:14+02:00",
     "stage": "action",
     "event_type": "phone.notification.received",
-    "event_id": "n104735000",
+    "event_id": "n1110533451",
     "summary": "notify: telegram",
-    "watch_id": "515bb8de9410",
+    "watch_id": "63c3592edef6",
     "watch_title": "Rent from Maya",
     "trigger_id": "push",
     "result": "done",
@@ -610,10 +660,10 @@
    },
    {
     "seq": 6,
-    "at": "2026-12-05T13:22:24+02:00",
+    "at": "2026-12-07T10:12:14+02:00",
     "stage": "event",
     "event_type": "phone.notification.received",
-    "event_id": "n115778780",
+    "event_id": "n1211584104",
     "summary": "Home Assistant · Dishwasher",
     "watch_id": null,
     "watch_title": null,
@@ -626,28 +676,28 @@
    },
    {
     "seq": 7,
-    "at": "2026-12-05T13:22:24+02:00",
+    "at": "2026-12-07T10:12:14+02:00",
     "stage": "filter",
     "event_type": "phone.notification.received",
-    "event_id": "n115778780",
+    "event_id": "n1211584104",
     "summary": "Home Assistant · Dishwasher",
     "watch_id": null,
     "watch_title": null,
     "trigger_id": null,
     "result": "pass",
     "candidates": 1,
-    "us": 65.2,
+    "us": 36.4,
     "cost_usd": null,
     "action_type": null
    },
    {
     "seq": 8,
-    "at": "2026-12-05T13:22:24+02:00",
+    "at": "2026-12-07T10:12:14+02:00",
     "stage": "fire",
     "event_type": "phone.notification.received",
-    "event_id": "n115778780",
+    "event_id": "n1211584104",
     "summary": "Home Assistant · Dishwasher",
-    "watch_id": "d4cf81e36fef",
+    "watch_id": "f212aacf63b1",
     "watch_title": "Dishwasher finished",
     "trigger_id": "done",
     "result": null,
@@ -658,12 +708,12 @@
    },
    {
     "seq": 9,
-    "at": "2026-12-05T13:22:24+02:00",
+    "at": "2026-12-07T10:12:14+02:00",
     "stage": "action",
     "event_type": "phone.notification.received",
-    "event_id": "n115778780",
-    "summary": "agent: Dana is on it (session watch-d4cf81e36fef)",
-    "watch_id": "d4cf81e36fef",
+    "event_id": "n1211584104",
+    "summary": "agent: Dana is on it (session watch-f212aacf63b1)",
+    "watch_id": "f212aacf63b1",
     "watch_title": "Dishwasher finished",
     "trigger_id": "done",
     "result": "done",
@@ -674,10 +724,10 @@
    },
    {
     "seq": 10,
-    "at": "2026-12-05T13:22:24+02:00",
+    "at": "2026-12-07T10:12:14+02:00",
     "stage": "event",
     "event_type": "phone.notification.received",
-    "event_id": "n135878783",
+    "event_id": "n1411617831",
     "summary": "WhatsApp · Tom Hadad",
     "watch_id": null,
     "watch_title": null,
@@ -690,28 +740,28 @@
    },
    {
     "seq": 11,
-    "at": "2026-12-05T13:22:24+02:00",
+    "at": "2026-12-07T10:12:14+02:00",
     "stage": "filter",
     "event_type": "phone.notification.received",
-    "event_id": "n135878783",
+    "event_id": "n1411617831",
     "summary": "WhatsApp · Tom Hadad",
     "watch_id": null,
     "watch_title": null,
     "trigger_id": null,
     "result": "drop",
     "candidates": 0,
-    "us": 60.2,
+    "us": 30.4,
     "cost_usd": null,
     "action_type": null
    },
    {
     "seq": 12,
-    "at": "2026-12-05T13:22:24+02:00",
+    "at": "2026-12-07T10:12:14+02:00",
     "stage": "time",
     "event_type": null,
     "event_id": null,
-    "summary": "before at 2026-12-05 14:22",
-    "watch_id": "8c752b648783",
+    "summary": "before at 2026-12-07 11:12",
+    "watch_id": "5ba566d6167a",
     "watch_title": "Pick up Noa",
     "trigger_id": "before",
     "result": "pass",
@@ -722,12 +772,12 @@
    },
    {
     "seq": 13,
-    "at": "2026-12-05T13:22:24+02:00",
+    "at": "2026-12-07T10:12:14+02:00",
     "stage": "fire",
     "event_type": null,
     "event_id": null,
-    "summary": "time 2026-12-05 14:22",
-    "watch_id": "8c752b648783",
+    "summary": "time 2026-12-07 11:12",
+    "watch_id": "5ba566d6167a",
     "watch_title": "Pick up Noa",
     "trigger_id": "before",
     "result": null,
@@ -738,12 +788,12 @@
    },
    {
     "seq": 14,
-    "at": "2026-12-05T13:22:24+02:00",
+    "at": "2026-12-07T10:12:14+02:00",
     "stage": "action",
     "event_type": null,
     "event_id": null,
     "summary": "notify: telegram",
-    "watch_id": "8c752b648783",
+    "watch_id": "5ba566d6167a",
     "watch_title": "Pick up Noa",
     "trigger_id": "before",
     "result": "done",
@@ -860,6 +910,7 @@
   ],
   "tools": [
    "get_current_time",
+   "whats_up",
    "request_user_selection",
    "get_weather",
    "web_search",
@@ -867,6 +918,7 @@
    "run_code",
    "get_dashboard",
    "set_dashboard",
+   "use_tools",
    "add_task",
    "update_task",
    "delete_task",

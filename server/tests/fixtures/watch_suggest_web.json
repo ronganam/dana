@@ -7,7 +7,7 @@
   "suggestions": [
     {
       "watch": {
-        "id": "e7466ff25bf8",
+        "id": "15926cf9d363",
         "title": "Order delivered",
         "kind": "watch",
         "status": "paused",
@@ -49,24 +49,34 @@
           "evidence_keywords": [],
           "evidence_question": "",
           "unsupported": "",
-          "window_start": "2026-12-05 13:18",
-          "window_end": "2026-12-12 13:18",
-          "suggestion": "bc0f62f01f",
+          "window_start": "2026-12-07 10:12",
+          "window_end": "2026-12-14 10:12",
+          "suggestion": "af7199f3bc",
           "from_event": {
             "event_type": "phone.notification.received",
             "id": "order1"
           }
         },
-        "created_at": "2026-12-05T13:18:12+02:00",
+        "created_at": "2026-12-07T10:12:53+02:00",
         "window": {
-          "start": "2026-12-05 13:18",
-          "end": "2026-12-12 13:18"
+          "start": "2026-12-07 10:12",
+          "end": "2026-12-14 10:12"
         },
         "fires_count": 0,
         "last_fired_at": null,
         "next_time": null,
         "task_id": null,
-        "load": {}
+        "load": {},
+        "checks": 0,
+        "noise": {
+          "checks": 0,
+          "fires": 0,
+          "noisy": false,
+          "auto": true,
+          "narrowed": null,
+          "backed_off": false,
+          "suggestion": null
+        }
       },
       "dry_run": {
         "d": {

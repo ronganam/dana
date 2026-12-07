@@ -781,6 +781,32 @@
       </div>`;
   }
 
+  /** A noisy watch: how often it was checked against how often it fired, what it is narrowed to, a way to
+   *  narrow it in words, and the user's choice to let Dana narrow it (nothing is ever deleted). */
+  function noiseHtml(w) {
+    const nz = C.noiseWords(w);
+    if (!nz) return "";
+    return `
+          <div class="dn-group wch-noise">
+            <div class="dn-item">
+              <span class="dn-item-text">
+                <span class="dn-item-title">${esc(nz.line)}</span>
+                <span class="dn-item-sub">${esc([nz.narrowed, nz.backedOff ? "Checking less often today" : "", nz.suggestion].filter(Boolean).join(" · "))}</span>
+              </span>
+              <span class="dn-item-trail"><button type="button" class="btn-text" data-act="auto-narrow">${nz.auto ? "Check everything" : "Let Dana narrow it"}</button></span>
+            </div>
+          </div>`;
+  }
+
+  async function setAutoNarrow(id, on) {
+    const r = await A.json("PATCH", `/api/watches/${encodeURIComponent(id)}`, { auto_narrow: on });
+    if (r.status === 200 && r.body && r.body.watch) {
+      replaceWatch(r.body.watch, { keepDraft: true });
+      if (S.selected === id) renderDetail();
+      toast(on ? "Dana narrows it while it is noisy" : "It checks every message again");
+    } else toast(C.normalizeErrors(r.body)[0]?.message || "Couldn't change it");
+  }
+
   function renderDetail() {
     const pane = $("wch-detail");
     paneMode();
@@ -841,6 +867,7 @@
               <span class="dn-item-trail">${switchHtml(w)}</span>
             </div>
           </div>` : `<p class="wch-quiet-line">${esc(C.detailLine(w))}</p>`}
+          ${noiseHtml(w)}
 
           <section class="dn-section">
             <div class="dn-section-head"><h3 class="dn-section-title">What it does</h3></div>
@@ -1368,6 +1395,7 @@
         case "turn-on": turnOn(n.dataset.id); break;
         case "toggle": { const w = watchOf(S.selected); if (w) setStatus(w.id, w.status === "active" ? "paused" : "active"); break; }
         case "more": detailMenu(n); break;
+        case "auto-narrow": { const w = watchOf(S.selected); if (w) setAutoNarrow(w.id, !C.noiseWords(w).auto); break; }
         case "add-trig": addTriggerMenu(n); break;
         case "rm-trig": setDraft(C.removeTrigger(S.draft, +i)); break;
         case "add-cond": setDraft(C.addCondition(S.draft, +i, S.catalog)); break;
