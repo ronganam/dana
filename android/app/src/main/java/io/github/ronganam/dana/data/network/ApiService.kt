@@ -26,4 +26,5 @@ class ApiService(serverUrl: String, apiToken: String) {
     val loops = LoopsApi(http)
     val home = HomeApi(http)
     val actions = ActionLogApi(http)
+    val screens = io.github.ronganam.dana.data.screens.ScreensApi(http)
 }
