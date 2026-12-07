@@ -45,7 +45,7 @@ A reminder the user gave no time for gets the next natural moment from their own
 2. Otherwise, at least 30 minutes before their evening → a time trigger today ("this evening at 18:20"): their last arrival home when it was between 16:00 and 21:30 (rounded down to 5 minutes), else 19:00.
 3. Later → `wake` when their phone reports waking ("when you wake up"), else a time trigger tomorrow half an hour after their usual wake-up (the median of their last 14 confirmed wakes, `wake_log`; 09:00 without one).
 
-The weekly review offers it too: a task snoozed ≥ `REVIEW_SNOOZE_MIN` (3) times is listed with the moment in its facts and three more actions besides the usual ones: `remind_at_moment` (its triggers become the moment computed when applied, `snooze_count` back to 0), `delete`, and `to_project` (it becomes a note in its own project, else in a new project named after it, through whichever addon provides `project_note`: the knowledge addon; then the task is deleted; without one the action fails and the task stays).
+The weekly review offers it too (and from 5 snoozes, or 60 days untouched, only drop it / someday / break it down: docs/people.md, "Weekly review"): a task snoozed ≥ `REVIEW_SNOOZE_MIN` (3) times is listed with the moment in its facts and three more actions besides the usual ones: `remind_at_moment` (its triggers become the moment computed when applied, `snooze_count` back to 0), `delete`, and `to_project` (it becomes a note in its own project, else in a new project named after it, through whichever addon provides `project_note`: the knowledge addon; then the task is deleted; without one the action fails and the task stays).
 
 ## Moment groups (`service.moment_of`)
 

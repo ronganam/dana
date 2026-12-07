@@ -55,7 +55,7 @@
     return `<section class="dn-section rv-section" aria-labelledby="rv-s${i}" data-section="${esc(g.key)}">
         <div class="dn-section-head rv-section-head">
           <h2 class="dn-section-title" id="rv-s${i}">${esc(g.title)}</h2>
-          <span class="dn-section-meta">${st.on} of ${st.total}${g.more ? ` · ${g.more} more next time` : ""}</span>
+          <span class="dn-section-meta">${st.on} of ${st.total}${g.more ? ` · ${g.more} more next time` : ""}${g.left_out ? ` · ${g.left_out} left out` : ""}</span>
           <button type="button" class="btn-text rv-all" data-all="${all ? "none" : "all"}" data-key="${esc(g.key)}">${all ? "Clear" : "Choose all"}</button>
         </div>
         <ul class="dn-group rv-list">${g.items.map(itemHtml).join("")}</ul>

@@ -40,10 +40,11 @@ import re
 import time
 from typing import Any, Dict, List, Optional
 
-from core import briefing as briefings, cards, clock, notify, now as now_screen, undo
+from core import briefing as briefings, budget, cards, clock, llm, notify, now as now_screen, undo
 from core.addons import BriefingContext, Card, Check, ContextRequest, DayItem, Hit, NowContext, Section, WidgetContext
 from core.addons import helpers, registry, scheduler
 from core.db import get_db_connection
+from core.text import untrusted
 from core.users import User
 from addons.tasks import groups, links, moments, service, triggers
 from addons.tasks.addon import addon
@@ -59,6 +60,12 @@ FIRE_TOLERANCE_SECONDS = 300
 TIME_CHECKER_MINUTES = 5
 STALE_DAYS = int(os.getenv("REVIEW_STALE_DAYS", "21"))
 SNOOZE_MIN = int(os.getenv("REVIEW_SNOOZE_MIN", "3"))
+# Worn out: put off this many times, or untouched this many days. The review offers to drop it,
+# park it on the Someday list or break it down, not another date (docs/weekly-review.md).
+WORN_SNOOZES = int(os.getenv("REVIEW_WORN_SNOOZES", "5"))
+WORN_DAYS = int(os.getenv("REVIEW_WORN_DAYS", "60"))
+WORN_ACTIONS = ("delete", "someday", "break_down")
+SOMEDAY = "Someday"
 
 _STARTED = time.monotonic()
 
@@ -378,9 +385,18 @@ def _review(user: User, now: datetime.datetime) -> Section:
         if t["id"] in seen:
             return
         seen.add(t["id"])
-        items.append({"ref": t["id"], "type": "task", "title": t["title"], "why": why,
-                      "facts": [f for f in facts if f], "group": names.get(t["group_id"] or "", ""),
-                      "due_date": (t["due_date"] or "")[:10] or None, "priority": t["priority"]})
+        entry = {"ref": t["id"], "type": "task", "title": t["title"], "why": why,
+                 "facts": [f for f in facts if f], "group": names.get(t["group_id"] or "", ""),
+                 "due_date": (t["due_date"] or "")[:10] or None, "priority": t["priority"],
+                 # what "changed since the last review" means for a task (core/weekly_review.passed_over)
+                 "state": f"{t['updated_at']}|{t.get('snooze_count') or 0}"}
+        snoozes, age = t.get("snooze_count") or 0, helpers.age_days(t["updated_at"], now)
+        if snoozes >= WORN_SNOOZES or (age is not None and age >= WORN_DAYS):
+            entry.update(why="worn_out", allowed=list(WORN_ACTIONS), default="someday",
+                         default_reason="Put off again and again" if snoozes >= WORN_SNOOZES else "Untouched for months")
+            entry["facts"].append("offer: delete (drop it), someday (no date or reminder, on the Someday list), "
+                                  "or break_down (its first small step as a task of its own)")
+        items.append(entry)
 
     for t in sorted(tasks, key=lambda t: t["due_date"] or "9999"):
         due = (t["due_date"] or "")[:10]
@@ -438,7 +454,7 @@ def review_section(user: User, ctx: BriefingContext) -> Section:
 
 
 @addon.review_action("task", ("complete", "reschedule", "delete", "move_group", "remind_at_moment", "to_project",
-                              "keep"))
+                              "someday", "break_down", "keep"))
 async def apply_review_item(user: User, item: Dict[str, Any], action: str, decision: Dict[str, Any],
                             today: datetime.date) -> str:
     ref = item["ref"]
@@ -467,9 +483,51 @@ async def apply_review_item(user: User, item: Dict[str, Any], action: str, decis
         return f"reminder {moment.words}"
     elif action == "to_project":
         return await to_project(user, ref)
+    elif action == "someday":
+        return await someday(user, ref)
+    elif action == "break_down":
+        return await break_down(user, ref, today)
     if action in ("complete", "delete"):
         await clear_on_phone(user, ref)
     return action
+
+
+async def someday(user: User, task_id: str) -> str:
+    """Park the task: no due date, no reminder, on the user's Someday list (made when missing)."""
+    g = groups.find_group(user, SOMEDAY)
+    gid = g["id"] if g else groups.create_group(user, SOMEDAY, emoji="💭", description="Things for later, without a date")
+    service.save_task(user, task_id, {"due_date": None, "triggers": "{}", "snooze_count": 0, "group_id": gid})
+    await clear_on_phone(user, task_id)
+    return f"on the {SOMEDAY} list"
+
+
+async def first_step(title: str) -> str:
+    """The first small, concrete step of ``title`` (the background model; a plain one without it)."""
+    if llm.configured("briefs") and not budget.holds("weekly_review"):
+        try:
+            text = await llm.complete([{"role": "user", "content": (
+                "A to-do kept being put off because it is too big to start. Write its first small, concrete step "
+                "(a few words, starting with the verb, in the to-do's language), nothing else.\n"
+                + untrusted("the to-do", title))}], job="briefs", purpose="weekly_review", source="tasks",
+                timeout=30)
+            step = re.sub(r"\s+", " ", (text or "").strip().strip('"“”')).strip()
+            if 0 < len(step) <= 120:
+                return step
+        except Exception as e:
+            logger.info(f"No first step from the model ({e})")
+    return f"Pick the first step: {title}"
+
+
+async def break_down(user: User, task_id: str, today: datetime.date) -> str:
+    """The task's first small step becomes a task of its own (same list, due on the week's first day);
+    the task itself loses its date and its count of put-offs."""
+    task = service.writable_task(user, task_id)
+    step = await first_step(task["title"])
+    due = helpers.next_weekday(today, clock.week_start_day()).isoformat()
+    service.create_task(user, title=step, description=f"A first step of: {task['title']}", due_date=due,
+                        priority=task.get("priority") or "medium", group_id=task.get("group_id"))
+    service.save_task(user, task_id, {"due_date": None, "snooze_count": 0})
+    return f"first step: {step} (due {due})"
 
 
 async def to_project(user: User, task_id: str) -> str:

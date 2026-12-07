@@ -292,6 +292,91 @@ async def test_schedule() -> None:
           made.get(ROBIN.id) is True and GAL.id not in made and not made.get(MAYA.id), made)
 
 
+def _past_review(user: Any, days_ago: int, status: str, items: List[Dict[str, Any]], acted: List[str] = (),
+                 week: str = "") -> str:
+    rid = str(uuid.uuid4())
+    at = (NOW - datetime.timedelta(days=days_ago)).isoformat(timespec="seconds")
+    result = {"applied": len(acted), "failed": 0, "items": [{"ref": r, "action": "reschedule", "ok": True} for r in acted]}
+    with get_db_connection() as conn:
+        conn.execute("INSERT INTO weekly_reviews (id, user_id, week, status, headline, data, result, created_at) "
+                     "VALUES (?, ?, ?, ?, 'x', ?, ?, ?)",
+                     (rid, user.id, week or f"2026-W{30 + days_ago}", status, json.dumps({"items": items}),
+                      json.dumps(result) if status == "applied" else None, at))
+        conn.commit()
+    return rid
+
+
+def _set_task(tid: str, **cols: Any) -> None:
+    with get_db_connection() as conn:
+        conn.execute(f"UPDATE tasks SET {', '.join(k + ' = ?' for k in cols)} WHERE id = ?", (*cols.values(), tid))
+        conn.commit()
+
+
+async def test_passed_over_and_worn_out() -> None:
+    with get_db_connection() as conn:
+        conn.execute("DELETE FROM weekly_reviews WHERE user_id = ?", (MAYA.id,))
+        conn.commit()
+    a, b = add_overdue(MAYA, "Return the library books"), add_overdue(MAYA, "Renew the parking permit")
+    now_items = {i["ref"]: i for i in weekly_review.candidates(MAYA)["items"]}
+    _past_review(MAYA, 14, "superseded", [now_items[a], now_items[b]])     # never answered
+    _past_review(MAYA, 7, "applied", [now_items[a], now_items[b]], acted=[b])  # a left unticked
+    c = weekly_review.candidates(MAYA)
+    tasks = next(s for s in c["sections"] if s["key"] == "tasks")
+    check("passed over in the last 2 reviews (never answered, then unticked) and unchanged → left out, and listed",
+          a not in {i["ref"] for i in c["items"]} and b in {i["ref"] for i in c["items"]}
+          and [i["ref"] for i in c["left_out"]] == [a] and tasks["left_out"] == 1, (c["left_out"], tasks))
+    review = await weekly_review.generate(MAYA, week="2026-W50")
+    check("…the review payload lists what it left out", [i["ref"] for i in review["left_out"]] == [a], review["left_out"])
+    with get_db_connection() as conn:
+        conn.execute("UPDATE weekly_reviews SET status = 'superseded', created_at = ? WHERE id = ?",
+                     ((NOW - datetime.timedelta(days=4)).isoformat(timespec="seconds"), review["id"]))
+        conn.commit()
+    check("…and keeps leaving it out while it stays as it was (left out counts as passed over)",
+          a not in {i["ref"] for i in weekly_review.candidates(MAYA)["items"]})
+    _set_task(a, due_date=(TODAY - datetime.timedelta(days=1)).isoformat(), updated_at="2031-01-01 00:00:00")
+    check("…back once it changed (a new date)", a in {i["ref"] for i in weekly_review.candidates(MAYA)["items"]})
+
+    worn = add_overdue(MAYA, "Sort out the photo albums")
+    _set_task(worn, snooze_count=6)
+    old = add_overdue(MAYA, "Plan the garden shed")
+    _set_task(old, updated_at=(NOW - datetime.timedelta(days=70)).astimezone(datetime.timezone.utc).strftime(
+        "%Y-%m-%d %H:%M:%S"), due_date=None)
+    items = {i["ref"]: i for i in weekly_review.candidates(MAYA)["items"]}
+    check("worn out (snoozed ≥ 5 times, untouched > 60 days): offered drop / someday / break down, not a date",
+          items[worn]["why"] == items[old]["why"] == "worn_out"
+          and items[worn]["allowed"] == ["delete", "someday", "break_down"], items.get(worn))
+    review = await weekly_review.generate(MAYA, week="2026-W51")
+    mine = {i["ref"]: i for i in review["items"]}
+    check("…its actions are those three (then snooze, keep); with no model the proposal is someday",
+          mine[worn]["actions"] == ["delete", "someday", "break_down", "snooze", "keep"]
+          and mine[worn]["action"] == "someday" and mine[worn]["enabled"], mine[worn])
+    res = await weekly_review.apply(MAYA, review["id"], [
+        {"ref": worn, "action": "someday", "enabled": True}, {"ref": old, "action": "break_down", "enabled": True},
+        {"ref": b, "action": "reschedule", "enabled": True}] + [
+        {"ref": r, "action": "keep"} for r in mine if r not in (worn, old, b)])
+    from addons.tasks import service as task_service
+    parked, broken = task_service.get_task(MAYA, worn), task_service.get_task(MAYA, old)
+    someday = task_groups.find_group(MAYA, "Someday")
+    with get_db_connection() as conn:
+        step = conn.execute("SELECT title, due_date FROM tasks WHERE user_id = ? AND description LIKE ?",
+                            (MAYA.id, "A first step of: Plan the garden shed%")).fetchone()
+    check("someday: no date, no reminder, on the Someday list (made for it)",
+          someday and parked["group_id"] == someday["id"] and not parked["due_date"] and parked["snooze_count"] == 0, parked)
+    check("break down: its first step is a task of its own, due on the week's first day; the task keeps no date",
+          step is not None and step["due_date"] and not broken["due_date"], (step and dict(step), res))
+
+    # An unanswered review does not linger once a week passes with nothing to make.
+    with get_db_connection() as conn:
+        conn.execute("DELETE FROM tasks WHERE user_id = ?", (MAYA.id,))
+        conn.execute("DELETE FROM weekly_reviews WHERE user_id = ?", (MAYA.id,))
+        conn.commit()
+    stale = _past_review(MAYA, 7, "pending", [], week="2026-W60")
+    made = await weekly_review._scheduled_for(MAYA, NOW, "2026-W61")
+    check("unanswered: the next week with nothing to make supersedes last week's pending review",
+          made is False and weekly_review.get_review(MAYA, stale)["status"] == "superseded"
+          and weekly_review.latest(MAYA) is None)
+
+
 async def main() -> None:
     test_reachable()
     test_since_yesterday()
@@ -300,6 +385,7 @@ async def main() -> None:
         await test_evening(client)
     await test_review()
     await test_schedule()
+    await test_passed_over_and_worn_out()
 
 
 asyncio.run(main())
