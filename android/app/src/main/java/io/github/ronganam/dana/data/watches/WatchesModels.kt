@@ -61,6 +61,22 @@ data class WatchSpec(
     val windowEnd: OptString = null,
 )
 
+/** What a noisy watch's checks are narrowed to (`noise.narrowed`): its own words and the senders it fired on. */
+@Serializable
+data class WatchNarrowed(val words: LenientList<String> = emptyList(), val sources: LenientList<String> = emptyList(), val at: OptString = null)
+
+/** A watch's model checks against its fires (`noise`, server docs/watches.md "Noisy watches"). [auto]: Dana narrows it while noisy. */
+@Serializable
+data class WatchNoise(
+    val checks: Int = 0,
+    val fires: Int = 0,
+    val noisy: Boolean = false,
+    val auto: Boolean = true,
+    val narrowed: WatchNarrowed? = null,
+    val backedOff: Boolean = false,
+    val suggestion: OptString = null,
+)
+
 /** One watch (`GET /api/watches`). [spec] stays raw JSON so it can go back as it is (the dry run). */
 @Serializable
 data class Watch(
@@ -75,6 +91,9 @@ data class Watch(
     val lastFiredAt: OptString = null,
     val nextTime: OptString = null,
     val taskId: OptString = null,
+    /** The model checks asked for it (0 from an older server). */
+    val checks: Int = 0,
+    val noise: WatchNoise? = null,
 ) {
     /** The spec, read. */
     val parsed: WatchSpec by lazy { runCatching { ApiJson.decodeFromJsonElement(WatchSpec.serializer(), spec) }.getOrDefault(WatchSpec()) }

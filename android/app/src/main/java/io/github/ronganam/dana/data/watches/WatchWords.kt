@@ -212,6 +212,22 @@ fun statusWords(w: Watch, now: ZonedDateTime): String {
     ).joinToString(" · ")
 }
 
+/** A noisy watch in words (the web's `noiseWords`): "Checked 680 times, fired 3", what it is narrowed to, the suggestion. */
+data class NoiseWords(val line: String, val narrowed: String?, val suggestion: String?, val backedOff: Boolean, val auto: Boolean)
+
+/** [NoiseWords] of a noisy watch, null otherwise. */
+fun noiseWords(w: Watch): NoiseWords? {
+    val n = w.noise?.takeIf { it.noisy } ?: return null
+    val what = n.narrowed?.let { (it.words + it.sources).filter(String::isNotBlank).take(8) }.orEmpty()
+    return NoiseWords(
+        line = "Checked ${n.checks} times, fired ${if (n.fires == 1) "once" else n.fires.toString()}",
+        narrowed = what.takeIf { it.isNotEmpty() }?.let { "Only checks messages with: ${it.joinToString(", ")}" },
+        suggestion = n.suggestion?.takeIf(String::isNotBlank),
+        backedOff = n.backedOff,
+        auto = n.auto,
+    )
+}
+
 /** One labelled step of what a watch does. */
 enum class StepKind { When, Rule, Ai, Then, Deadline }
 
@@ -331,7 +347,7 @@ fun checkWords(row: TraceRow, fire: WatchFire?): CheckWords {
     }
     return when (row.outcome) {
         "semantic_failed" -> CheckWords(CheckOutcome.Failed, "Couldn't check it: the AI check didn't answer")
-        "cooldown", "skipped" -> CheckWords(CheckOutcome.Held, "Held back" + reasonWords(row).takeIf(String::isNotBlank)?.let { " · $it" }.orEmpty())
+        "cooldown", "skipped", "narrowed", "backoff" -> CheckWords(CheckOutcome.Held, "Held back" + reasonWords(row).takeIf(String::isNotBlank)?.let { " · $it" }.orEmpty())
         "semantic_no" -> CheckWords(CheckOutcome.Missed, "The AI check said no" + reasonWords(row).takeIf(String::isNotBlank)?.let { " · $it" }.orEmpty())
         "semantic_yes" -> CheckWords(CheckOutcome.Fired, "The AI check said yes")
         else -> CheckWords(CheckOutcome.Missed, "Didn't match" + reasonWords(row).takeIf(String::isNotBlank)?.let { " · ${humanizeQuoted(it)}" }.orEmpty())

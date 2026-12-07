@@ -13,6 +13,7 @@ import io.github.ronganam.dana.data.watches.didRows
 import io.github.ronganam.dana.data.watches.humanize
 import io.github.ronganam.dana.data.watches.kickerWords
 import io.github.ronganam.dana.data.watches.limitWords
+import io.github.ronganam.dana.data.watches.noiseWords
 import io.github.ronganam.dana.data.watches.rowWords
 import io.github.ronganam.dana.data.watches.statusWords
 import io.github.ronganam.dana.data.watches.watchSections
@@ -103,5 +104,25 @@ class WatchWordsTest {
         val rows = didRows(misses + fired, misses = 5)
         assertEquals(6, rows.size)
         assertTrue(fired in rows)
+    }
+
+    @Test
+    fun `a noisy watch reads checked N times, fired M, with what it is narrowed to`() {
+        val w = ApiJson.decodeFromString(Watch.serializer(), """{"id": "w1", "title": "Rent goes up", "fires_count": 3, "checks": 680,
+            "noise": {"checks": 680, "fires": 3, "noisy": true, "auto": true, "backed_off": false,
+              "narrowed": {"words": ["rent", "landlord"], "sources": ["maya"], "at": "2026-12-07T10:00:00+02:00"},
+              "suggestion": "Checked 680 times, fired 3. Narrow it."}}""")
+        val nz = noiseWords(w)!!
+        assertEquals("Checked 680 times, fired 3", nz.line)
+        assertEquals("Only checks messages with: rent, landlord, maya", nz.narrowed)
+        assertEquals("Checked 680 times, fired 3. Narrow it.", nz.suggestion)
+        assertTrue(nz.auto)
+        val off = ApiJson.decodeFromString(Watch.serializer(), """{"id": "w2", "noise": {"checks": 120, "fires": 1, "noisy": true, "auto": false, "narrowed": null}}""")
+        assertEquals("Checked 120 times, fired once", noiseWords(off)!!.line)
+        assertEquals(null, noiseWords(off)!!.narrowed)
+        assertEquals(null, noiseWords(ApiJson.decodeFromString(Watch.serializer(), """{"id": "w3", "noise": {"noisy": false}}""")))
+        assertEquals(null, noiseWords(ApiJson.decodeFromString(Watch.serializer(), """{"id": "w4"}""")))
+        assertEquals(CheckOutcome.Held, checkWords(TraceRow(outcome = "narrowed", reason = "narrowed: none of rent"), null).outcome)
+        assertEquals(CheckOutcome.Held, checkWords(TraceRow(outcome = "backoff"), null).outcome)
     }
 }

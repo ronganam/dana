@@ -52,6 +52,10 @@ class WatchesApi(private val http: ApiClient) {
     suspend fun setSpec(id: String, spec: JsonObject): Watch =
         watch(call("PATCH", "/api/watches/${enc(id)}", "Couldn't change the watch", buildJsonObject { put("spec", spec) }))
 
+    /** `PATCH /api/watches/{id} {auto_narrow}`: let Dana narrow it while it is noisy, or check everything. */
+    suspend fun setAutoNarrow(id: String, on: Boolean): Watch =
+        watch(call("PATCH", "/api/watches/${enc(id)}", "Couldn't change the watch", buildJsonObject { put("auto_narrow", on) }))
+
     /** `PATCH /api/watches/{id} {change}`: change it in words (compiled again). */
     suspend fun change(id: String, words: String): Watch =
         watch(call("PATCH", "/api/watches/${enc(id)}", "Couldn't change the watch", buildJsonObject { put("change", words) }))

@@ -250,6 +250,14 @@ class WatchingController(private val ctx: ControllerContext) {
         }
     }
 
+    /** A noisy watch: let Dana narrow it ([on]) or check every event again (`PATCH {auto_narrow}`). */
+    fun setAutoNarrow(id: String, on: Boolean) {
+        ctx.action("Couldn't change it") {
+            replace(ctx.api.watches.setAutoNarrow(id, on))
+            true
+        }
+    }
+
     /** Rename a watch (its spec again with the new title: `PATCH {spec}`). */
     fun rename(id: String, title: String) {
         val w = _watches.value.firstOrNull { it.id == id } ?: _detail.value?.watch?.takeIf { it.id == id } ?: return

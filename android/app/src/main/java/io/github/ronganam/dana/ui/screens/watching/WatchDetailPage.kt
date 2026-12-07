@@ -60,6 +60,7 @@ import io.github.ronganam.dana.data.watches.checkWords
 import io.github.ronganam.dana.data.watches.didRows
 import io.github.ronganam.dana.data.watches.fireOf
 import io.github.ronganam.dana.data.watches.limitWords
+import io.github.ronganam.dana.data.watches.noiseWords
 import io.github.ronganam.dana.data.watches.statusWords
 import io.github.ronganam.dana.data.watches.watchSteps
 import io.github.ronganam.dana.ui.components.circuit.GroupedSection
@@ -135,6 +136,23 @@ fun WatchDetailPage(
                             trailing = { WatchSwitch(on = watch.isActive, title = watch.title) { on -> controller.setPaused(watch.id, !on) } },
                         )
                     }
+                }
+                // A noisy watch: checked often, fired rarely; what it is narrowed to, and the choice (nothing is deleted).
+                noiseWords(watch)?.let { nz ->
+                    GroupedSection(Modifier.padding(top = 12.dp)) {
+                        item {
+                            PlaceRow(
+                                title = nz.line,
+                                supporting = nz.narrowed ?: if (nz.backedOff) "Checking less often today" else null,
+                                trailing = {
+                                    TextButton(onClick = { controller.setAutoNarrow(watch.id, !nz.auto) }) {
+                                        Text(if (nz.auto) "Check everything" else "Let Dana narrow it")
+                                    }
+                                },
+                            )
+                        }
+                    }
+                    nz.suggestion?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp)) }
                 }
                 if (run != null) GroupedSection(Modifier.padding(top = 12.dp)) {
                     item(color = if (run.waiting) c.warmSurface else null) {
