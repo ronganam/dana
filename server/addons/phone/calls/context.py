@@ -89,8 +89,10 @@ def suggestion_feedback(user: Optional[User], days: int = 45, accepted: int = 8,
                         dismissed: int = 12) -> Dict[str, List[str]]:
     """The user's recent decisions on their suggestions, as short lines for the
     prompts: what they accepted (and how they rewrote it) and what they dismissed.
-    Not decisions, so left out: suggestions that expired unanswered and those
-    cleared in bulk (``BULK`` or more resolved in the same second)."""
+    Not decisions, so left out: suggestions that expired unanswered or whose moment
+    passed, those Dana set aside as already known (addons/phone/known.py:
+    ``known:…``, ``superseded:…``) and those cleared in bulk (``BULK`` or more
+    resolved in the same second)."""
     since = (clock.now() - datetime.timedelta(days=days)).strftime("%Y-%m-%d")
     out: Dict[str, List[str]] = {"call": [], "notification": []}
     if user is None:
@@ -99,7 +101,8 @@ def suggestion_feedback(user: Optional[User], days: int = 45, accepted: int = 8,
         with get_db_connection() as conn:
             rows = conn.execute(
                 "SELECT source_type, status, payload FROM call_suggestions s WHERE user_id = ? "
-                "AND status IN ('accepted', 'dismissed') AND COALESCE(result_ref, '') != 'expired' "
+                "AND status IN ('accepted', 'dismissed') AND COALESCE(result_ref, '') NOT IN ('expired', 'passed') "
+                "AND COALESCE(result_ref, '') NOT LIKE 'known:%' AND COALESCE(result_ref, '') NOT LIKE 'superseded:%' "
                 "AND kind != 'alert' AND COALESCE(resolved_at, created_at) >= ? "
                 "AND (status = 'accepted' OR resolved_at IS NULL OR (SELECT COUNT(*) FROM call_suggestions b "
                 "     WHERE b.user_id = s.user_id AND b.status = 'dismissed' AND b.resolved_at = s.resolved_at) < ?) "

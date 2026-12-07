@@ -109,6 +109,8 @@ async def fake_acompletion(**kwargs):
     if props == {"points", "open"}:  # people brief rewritten after a call (addons/people/briefs.py)
         calls_made["briefs"] = calls_made.get("briefs", 0) + 1
         return reply(json.dumps({"points": ["x"], "open": []}))
+    if props == {"items"}:  # a suggestion compared with the open tasks (addons/phone/known.py): nothing alike
+        return reply(json.dumps({"items": []}))
     calls_made["analyze"] += 1
     calls_made["last_prompt"] = content
     return reply(json.dumps(ANALYSIS, ensure_ascii=False))

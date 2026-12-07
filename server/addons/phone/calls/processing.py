@@ -37,7 +37,7 @@ from core.db import get_db_connection
 from core.users import User
 from addons.people import briefs as people_briefs
 from addons.phone import event_types, loops
-from addons.phone import popups as phone_popups
+from addons.phone import known as phone_known, popups as phone_popups
 from addons.phone.calls import store as calls_store
 from addons.phone.calls.analysis import analyze_transcript
 from addons.phone.calls.suggest import replace_pending_suggestions, suggestions_from_analysis
@@ -181,6 +181,9 @@ async def _process(owner: User, call_id: str, custom_instructions: Optional[str]
     # nothing on Now about what was already due back then.
     count = apply_analysis(owner, call_id, analysis,
                            only_future=not recent_call(call, CALL_SUGGESTIONS_MAX_AGE_DAYS * 24))
+    if count:
+        # Already known (an open task, a pending or just-dismissed suggestion)? (addons/phone/known.py)
+        count = await phone_known.screen(owner, "call", call_id)
     logger.info(f"Call {call_id} analysed: labels={analysis['labels']} suggestions={count}")
     if not row["analysis"]:
         event_types.announce_call(owner, call_id)

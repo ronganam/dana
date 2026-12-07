@@ -112,8 +112,16 @@ async def accept_suggestion(user: User, suggestion_id: str,
     if s["status"] != "pending":
         return {"status": s["status"], "id": s["id"], "result_ref": s.get("result_ref"), "already": True}
     payload = dict(s["payload"])
+    overrides = dict(overrides or {})
+    if s["kind"] == "task_update" and overrides.pop("as_new", False):
+        # "A new task instead": the suggestion Dana turned into an update of an open task
+        # (addons/phone/known.py), accepted as the task it first was.
+        original = payload.get("original") or {}
+        s = {**s, "kind": original.get("kind") or "task"}
+        payload = dict(original.get("payload") or {"title": payload.get("title"),
+                                                   "description": payload.get("description")})
     # Keys present in the request win, including null (clears a due date).
-    payload.update(overrides or {})
+    payload.update(overrides)
     # Remember what was suggested when the user rewrote it (feedback for the prompts).
     if text(payload.get("title")) != text(s["payload"].get("title")) and not payload.get("suggested_title"):
         payload["suggested_title"] = s["payload"].get("title")

@@ -7,9 +7,10 @@
 - every 5 minutes: try again the notifications the triage judge did not answer;
 - every 30 seconds: re-nudge unseen alerts, and send the pushes that waited
   while the user slept once they are up (``push.release_held``);
-- every hour: suggestions pending for ``SUGGESTION_EXPIRE_DAYS`` (14) to the
+- every hour: suggestions whose moment passed, or pending for ``SUGGESTION_EXPIRE_DAYS`` (14), to the
   dismissed list; every 5 minutes: the open loops' tick (``loops_hooks.py``,
   with their Now section, briefing and weekly-review sections);
+- ``tasks.task.created``: pending suggestions of the same errand fold into the new task (``known.py``);
 - ``whatsapp.message.received``: the user's own message closes their open loops
   with that person (``loops.py``), voice notes' transcripts go on their Inbox row
   (``notifications/voice.py``), others' make WhatsApp suggestions;
@@ -47,7 +48,7 @@ from core.db import get_db_connection
 from core.notify import Message
 from core.text import mentions_amount
 from core.users import User
-from addons.phone import (agent_sessions, loops, loops_hooks as _loops_hooks, now_cards as _now_cards,  # noqa: F401
+from addons.phone import (agent_sessions, known, loops, loops_hooks as _loops_hooks, now_cards as _now_cards,  # noqa: F401
                           push, signals as phone_signals, suggestions as phone_suggestions)
 from addons.phone.addon import addon
 from addons.phone.calls import (actions as suggestion_actions, chat as phone_chat,
@@ -106,8 +107,16 @@ async def renudge(user: User) -> int:
 
 @addon.job(every=hours(1))
 async def expire_suggestions(user: User) -> int:
-    """``user``'s suggestions pending for ``SUGGESTION_EXPIRE_DAYS`` go to the dismissed list (restorable)."""
-    return suggestion_actions.expire_pending(user, SUGGESTION_EXPIRE_DAYS)
+    """``user``'s suggestions whose moment passed, or pending for ``SUGGESTION_EXPIRE_DAYS``, go to
+    the dismissed list (restorable; addons/phone/known.py)."""
+    return known.retire_passed(user) + suggestion_actions.expire_pending(user, SUGGESTION_EXPIRE_DAYS)
+
+
+@addon.on("tasks.task.created")
+async def fold_into_new_task(user: User, data: Dict[str, Any]) -> None:
+    """A task of ``user``'s was made: their pending suggestions of the same errand fold into it."""
+    if data.get("task_id"):
+        await known.on_task_created(user, data["task_id"])
 
 
 # --- Signals --------------------------------------------------------------------------------

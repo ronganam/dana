@@ -13,7 +13,9 @@ answer) with its attempts counted in ``triage``; :func:`retry_pending` tries
 it again later, and after :data:`MAX_ATTEMPTS` it is ``failed``. When the
 triage finds something to do, the model extracts it into task / event
 suggestions (the ``call_suggestions`` table, ``source_type='notification'``),
-with the user's own context (open tasks, zones, task groups), accepted only by
+with the user's own context (open tasks, zones, task groups), each checked
+against what the user already has (addons/phone/known.py: an update of an open
+task, a newer version of a pending suggestion, or nothing), accepted only by
 them like call suggestions; what the user owes someone as an answer (a
 ``reply`` item), a question left unanswered and a missed call are open loops
 instead (addons/phone/loops.py, :func:`loops.on_notification` after triage).
@@ -31,7 +33,7 @@ from core import budget, clock, events, llm, user_profile, users
 from core.db import get_db_connection
 from core.text import untrusted
 from core.users import User
-from addons.phone import loops, popups, suggestions
+from addons.phone import known, loops, popups, suggestions
 from addons.phone.calls.analysis import analysis_schema, normalize_analysis
 from addons.phone.calls.context import feedback_prompt, gather_context
 from addons.phone.calls.suggest import replace_pending_suggestions, suggestions_from_analysis
@@ -408,7 +410,10 @@ async def extract_suggestions(user: User, n: Dict[str, Any]) -> int:
             conn.execute("UPDATE notifications SET action_status = 'done', updated_at = CURRENT_TIMESTAMP WHERE id = ?",
                          (n["id"],))
             conn.commit()
-        return len(found)
+        if not found:
+            return 0
+        # Already known (an open task, a pending or just-dismissed suggestion)? (addons/phone/known.py)
+        return await known.screen(user, "notification", n["id"])
     except Exception as e:
         logger.warning(f"Suggestion extraction failed for notification {n.get('id')}: {e}")
         with get_db_connection() as conn:

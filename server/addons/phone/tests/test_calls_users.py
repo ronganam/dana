@@ -163,6 +163,8 @@ async def fake_acompletion(**kwargs):
     if isinstance(content, list):  # audio → transcription (core.llm.transcribe)
         SEEN["transcribe"].append(uid)
         kwargs["mock_response"] = TRANSCRIPTS["bob" if uid == BOB.id else "admin"]
+    elif set(((kwargs.get("response_format") or {}).get("json_schema") or {}).get("schema", {}).get("properties", {})) == {"items"}:
+        kwargs["mock_response"] = json.dumps({"items": []})  # a suggestion vs the open tasks (addons/phone/known.py)
     else:
         SEEN["prompts"].append((uid, content))
         kwargs["mock_response"] = json.dumps(analysis_for(NAMES.get(uid, "?")), ensure_ascii=False)
