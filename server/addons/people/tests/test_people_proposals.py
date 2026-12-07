@@ -327,6 +327,78 @@ def test_brief_staleness() -> None:
     check("brief: a new call rewrites it at once", stale())
 
 
+def test_tidy() -> None:
+    """Few proposals: nothing that repeats the person or a pending one; one per single field; stale retired."""
+    person = {"relation": "family", "name": "Gal Bob", "notes": "Address: Herzl 5, Springfield", "birthday": None,
+              "emails": ["Gal.Bob@example.com"], "phones": ["972501112222"]}
+    check("covered: a phone line with the person's own number", proposals.covered(
+        "notes", "Phone: caller number 050-111-2222", person, []))
+    check("covered: an email they have (another case), the relation they have, a line in their notes",
+          proposals.covered("email", "gal.bob@example.com", person, [])
+          and proposals.covered("relation", "Family", person, [])
+          and proposals.covered("notes", "Address: Herzl 5, Springfield", person, []))
+    check("covered: a pending one in other words (same digits; a name inside a longer line)",
+          proposals.covered("notes", "Phone: 0529998888", person, ["Phone: +972 52-999-8888 (office)"])
+          and proposals.covered("notes", "Maya", person, ["Maya, the plumber's assistant"]))
+    check("not covered: something new", not proposals.covered("notes", "Phone: 0531234567", person, [])
+          and not proposals.covered("notes", "Mayan", person, ["Maya, the plumber"]))
+
+    now = NOW
+    people = {"p1": {"relation": "", "name": "Gal", "source": "manual", "birthday": None},
+              "p2": {"relation": "work", "name": "Dan", "source": "manual", "birthday": None}}
+
+    def r(i, pid, field, value, days, set_aside=None):
+        return {"id": i, "person_id": pid, "field": field, "value": value, "created_at": iso(days), "set_aside": set_aside}
+    rows = [r("a", "p1", "relation", "friends", 1), r("b", "p1", "relation", "DJ at the Blue Hall", 1),
+            r("c", "p1", "relation", "family", 3),
+            r("d", "p1", "email", "gal@example.com", 1), r("e", "p1", "email", "GAL@example.com", 2),
+            r("f", "p1", "notes", "Phone: 0529998888", 1), r("g", "p1", "notes", "Phone: +972-52-999-8888 (office)", 2),
+            r("h", "p1", "notes", "Address: Oak Road 12", 1), r("i", "p1", "notes", "She likes chess", 1.5),
+            r("j", "p1", "notes", "She has a dog", 2.5), r("k", "p1", "notes", "She plays the piano", 4, "restored"),
+            r("l", "p1", "notes", "Old fact about the car", 40), r("m", "p2", "relation", "colleague", 1),
+            r("n", "p2", "notes", "Phone: the number he called from", 1), r("o", "p2", "notes", "Noa", 1),
+            r("p", "p2", "name", "Dan", 1)]
+    plan = dict(proposals.plan_tidy(rows, people, now))
+    check("tidy: one relation kept, the newest (the longer of equally new ones)",
+          "b" not in plan and plan.get("a") == "duplicate:b" and plan.get("c") == "duplicate:b", plan)
+    check("tidy: the same email in another case, the same phone digits → the most complete kept",
+          len([x for x in ("d", "e") if x in plan]) == 1 and plan.get("f") == "duplicate:g" and "g" not in plan, plan)
+    check("tidy: at most 3 note lines, the newest (a merged line as new as its newest twin; the one the user restored always stays)",
+          "k" not in plan and "g" not in plan and "h" not in plan and plan.get("i") == plan.get("j") == "limit", plan)
+    check("tidy: stale after STALE_DAYS; a field filled in since → filled",
+          plan.get("l") == "stale" and plan.get("m") == "filled", plan)
+    check("tidy: a note that says nothing (a phone line without a number, a bare name) → thin; a value they have → filled",
+          plan.get("n") == plan.get("o") == "thin" and plan.get("p") == "filled", plan)
+
+    # In the database: set aside, listed with the reason, restorable, and then left alone.
+    with get_db_connection() as conn:
+        conn.execute("DELETE FROM person_proposals WHERE user_id = ?", (EVE.id,))
+        for i, (field, value, days) in enumerate((("notes", "Phone: 0541112233", 1), ("notes", "Phone: 054-111-2233 home", 2),
+                                                   ("notes", "Old fact about his car", 40))):
+            conn.execute("INSERT INTO person_proposals (id, user_id, person_id, field, value, created_at) "
+                         "VALUES (?, ?, ?, ?, ?, ?)", (f"t{i}", EVE.id, DAN, field, value, iso(days)))
+        conn.commit()
+    n = proposals.tidy(EVE)
+    gone = {p["id"]: p for p in proposals.list_proposals(EVE, status="dismissed")}
+    check("tidy: dismissed, not deleted, listed with why (duplicate, stale)",
+          n == 2 and gone.get("t0", {}).get("set_aside") == "duplicate" and gone.get("t2", {}).get("set_aside") == "stale"
+          and [p["id"] for p in proposals.list_proposals(EVE)] == ["t1"], (n, gone))
+    proposals.restore(EVE, "t2")
+    check("restore: back to pending, no reason shown, and tidy leaves it alone",
+          proposals.tidy(EVE) == 0 and proposals.get(EVE, "t2")["status"] == "pending"
+          and proposals.get(EVE, "t2")["set_aside"] is None)
+    proposals.dismiss(EVE, "t1")
+    check("the user's own dismissal has no reason (set_aside None)", proposals.get(EVE, "t1")["set_aside"] is None)
+
+    add_call(EVE, "e-dan-4", "Dan Eve", "0507770000", 0.5, ["friends"],
+             facts=[{"kind": "phone", "text": "Dan's number 050-777-0000"}, {"kind": "phone", "text": "0541112233"}])
+    linking.link_pending(EVE)
+    proposals.refresh(EVE)
+    values = [p["value"] for p in proposals.list_proposals(EVE, person_id=DAN, status=None)]
+    check("refresh: never proposes the person's own number, nor a value already proposed in other words",
+          not any("777" in v for v in values) and values.count("Phone: 0541112233") == 1, values)
+
+
 async def http_tests() -> None:
     async with TestClient(TestServer(build_app())) as c:
         await test_http_and_undo(c)
@@ -337,6 +409,7 @@ run(http_tests())
 test_now_card()
 test_review_and_merge()
 test_brief_staleness()
+test_tidy()
 passed = sum(1 for _, ok in results if ok)
 print(f"\n{passed}/{len(results)} passed")
 sys.exit(0 if passed == len(results) else 1)

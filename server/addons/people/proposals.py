@@ -13,15 +13,30 @@ Google contact the person was filled in from:
   organisation / job title of their Google contact;
 - ``name`` for a hidden number-only person: the one name their calls'
   participants give the other side (the user's own name left out);
-- ``notes``: an address, a phone number or a fact about a person from their
-  calls, one line each (at most :data:`MAX_NOTE_LINES` per person, newest
+- ``notes``: an address, a phone number (with its digits) or a fact about a
+  person that says more than a name, from their calls, one line each (at most :data:`MAX_NOTE_LINES` per person, newest
   first), not already in the notes;
 - ``birthday`` (while they have none): a date fact that says birthday;
 - ``email``: an address in their calls' facts or summaries they do not have.
 
 Rows (``person_proposals``, migration ``m0002_proposals``) are per user and
 unique per person, field and value: a dismissed value is never proposed again
-and stays listed (``status='dismissed'``) until restored. Accepting writes
+and stays listed (``status='dismissed'``) until restored. A value the person
+already has, or one a pending proposal already says in other words (the same
+phone digits, an email differing only in case, a line inside a longer one), is
+not proposed (:func:`covered`).
+
+Keeping them few (:func:`tidy`, after every refresh): of a person's pending
+proposals for one field, one is kept — for ``relation`` / ``name`` /
+``birthday`` the newest (the longest of the newest), for ``notes`` / ``email``
+the most complete of near-duplicates and at most :data:`MAX_NOTE_LINES` lines;
+a proposal pending :data:`STALE_DAYS` days, or whose value is on the person
+since, is retired, and so is a note that says nothing (a phone line without a
+number, a bare name: what :func:`candidates` no longer proposes). Each is
+dismissed, not deleted, with the reason in ``set_aside`` (``duplicate:<kept
+id>``, ``limit``, ``stale``, ``filled``, ``thin``; migration
+``m0003_proposal_set_aside``): listed with the dismissed ones and restorable;
+one the user restored is never set aside again. Accepting writes
 the person record (``store.update_person``), never About you, and registers an
 Undo that puts the person and the proposal back.
 """
@@ -29,6 +44,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import os
 import re
 import sqlite3
 import uuid
@@ -51,6 +67,10 @@ STATUSES = ("pending", "accepted", "dismissed")
 RELATION_LABELS = ("partner", "family", "friends", "work")
 RELATION_SHARE = 0.6
 MAX_NOTE_LINES = 3
+# A proposal nobody answered for this long is retired (dismissed, set_aside 'stale', restorable).
+STALE_DAYS = int(os.getenv("PEOPLE_PROPOSAL_STALE_DAYS", "21"))
+SINGLE = ("relation", "name", "birthday")   # one value per person: one pending proposal at most
+SET_ASIDE = ("duplicate", "limit", "stale", "filled", "thin")
 # The Now card: at most one proposal a day (the ``proposals`` setting: now, page or off).
 SETTING = "proposals"
 CARD_PREFIX = "ppl_prop"
@@ -116,6 +136,15 @@ def _other_names(people: List[Dict[str, Any]], me: str) -> List[str]:
     return out
 
 
+def _worth_a_note(kind: str, text: str) -> bool:
+    """A phone fact with a number in it; a person fact that says more than a name (a role, a relation)."""
+    if kind == "phone":
+        return len(re.sub(r"\D", "", text)) >= 7
+    if kind == "person":
+        return len(text.split()) > 2
+    return True
+
+
 def candidates(user: User, r: sqlite3.Row, calls: List[sqlite3.Row]) -> List[Dict[str, Any]]:
     """What ``user``'s person ``r`` could be filled in with, from their analysed ``calls``
     (newest first): ``[{field, value, reason, sources}]`` (pure: nothing is stored)."""
@@ -168,7 +197,7 @@ def candidates(user: User, r: sqlite3.Row, calls: List[sqlite3.Row]) -> List[Dic
         for c, a in analyses:
             for f in a.get("key_facts") or []:
                 kind, text = str(f.get("kind") or ""), re.sub(r"\s+", " ", str(f.get("text") or "")).strip()
-                if kind not in NOTE_KINDS or not text or len(text) > 200:
+                if kind not in NOTE_KINDS or not text or len(text) > 200 or not _worth_a_note(kind, text):
                     continue
                 line = f"{NOTE_KINDS[kind]}: {text}" if NOTE_KINDS[kind] else text
                 if norm_name(text) in notes or any(norm_name(x["value"]) == norm_name(line) for x in lines):
@@ -197,6 +226,142 @@ def candidates(user: User, r: sqlite3.Row, calls: List[sqlite3.Row]) -> List[Dic
     return out
 
 
+# --- Saying the same thing ----------------------------------------------------------------------
+
+def _key(field: str, value: str) -> str:
+    """What ``value`` says, for comparing: a phone line's last 9 digits, an email in lower case,
+    else the normalised words."""
+    v = value or ""
+    if field == "email":
+        local, _, domain = v.strip().lower().partition("@")
+        return (local.replace(".", "") if domain in ("gmail.com", "googlemail.com") else local) + "@" + domain
+    digits = re.sub(r"\D", "", v)
+    if field == "notes" and v.lower().startswith("phone:") and len(digits) >= 7:
+        return "#" + digits[-9:]
+    return norm_name(v)
+
+
+def _says(field: str, a: str, b: str) -> bool:
+    """``a`` says what ``b`` says (or less): the same key, or a note / name inside the other."""
+    ka, kb = _key(field, a), _key(field, b)
+    if not ka or not kb:
+        return False
+    if ka == kb:
+        return True
+    return (field in ("notes", "relation") and not ka.startswith("#") and not kb.startswith("#")
+            and f" {ka} " in f" {kb} ")
+
+
+def covered(field: str, value: str, person: Dict[str, Any], pending: List[str]) -> bool:
+    """``value`` for ``field`` is already on ``person`` (``{relation, name, notes, birthday,
+    emails, phones}``) or said by one of the ``pending`` values: nothing to propose."""
+    if field == "notes":
+        key = _key(field, value)
+        if key.startswith("#") and any(re.sub(r"\D", "", p)[-9:] == key[1:] for p in person.get("phones") or []):
+            return True
+        if key and key in norm_name(person.get("notes") or ""):
+            return True
+    elif field == "email":
+        if value.strip().lower() in {e.lower() for e in person.get("emails") or []}:
+            return True
+    elif field in ("relation", "name", "birthday"):
+        if _key(field, value) and _key(field, value) == _key(field, str(person.get(field) or "")):
+            return True
+    return any(_says(field, value, p) for p in pending)
+
+
+def plan_tidy(rows: List[Dict[str, Any]], people: Dict[str, Dict[str, Any]],
+              now: datetime.datetime) -> List[Tuple[str, str]]:
+    """Which pending proposals to set aside and why (pure): ``rows`` the user's pending ones
+    (``{id, person_id, field, value, created_at, set_aside}``), ``people`` their people by id
+    (``{relation, name, source, birthday, notes, emails, phones}``). Returns ``[(id, reason)]`` (see the
+    module docstring)."""
+    out: List[Tuple[str, str]] = []
+    gone: set = set()
+    stale = (now - datetime.timedelta(days=STALE_DAYS)).isoformat(timespec="seconds")
+
+    def drop(r: Dict[str, Any], reason: str) -> None:
+        if r["id"] not in gone and r.get("set_aside") != "restored":
+            gone.add(r["id"])
+            out.append((r["id"], reason))
+
+    groups: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
+    for r in rows:
+        person = people.get(r["person_id"])
+        if person is not None and ((r["field"] in SINGLE and not _open(person, r["field"]))
+                                   or covered(r["field"], r["value"], _facts(person), [])):
+            drop(r, "filled")
+        elif r["field"] == "notes" and not _worth_a_note(*_note_kind(r["value"])):
+            drop(r, "thin")
+        elif str(r["created_at"] or "") < stale:
+            drop(r, "stale")
+        else:
+            groups.setdefault((r["person_id"], r["field"]), []).append(r)
+    for (_, field), group in groups.items():
+        group = [r for r in group if r["id"] not in gone]
+        if len(group) < 2:
+            continue
+        # newest first, the longest of equally new ones (most complete)
+        group.sort(key=lambda r: (str(r["created_at"] or "")[:16], len(r["value"] or "")), reverse=True)
+        restored = [r for r in group if r.get("set_aside") == "restored"]
+        if field in SINGLE:
+            keep = restored[0] if restored else group[0]
+            for r in group:
+                if r is not keep:
+                    drop(r, f"duplicate:{keep['id']}")
+            continue
+        kept: List[Dict[str, Any]] = []
+        for r in sorted(group, key=lambda r: (r.get("set_aside") == "restored", len(r["value"] or "")), reverse=True):
+            twin = next((k for k in kept if _says(field, r["value"], k["value"])), None)
+            if twin is not None:
+                drop(r, f"duplicate:{twin['id']}")
+                twin["seen"] = max(twin["seen"], str(r["created_at"] or ""))  # as new as the newest it stands for
+            else:
+                kept.append({**r, "seen": str(r["created_at"] or "")})
+        if field == "notes":
+            kept.sort(key=lambda r: (r.get("set_aside") == "restored", r["seen"][:16], len(r["value"] or "")), reverse=True)
+            for r in kept[MAX_NOTE_LINES:]:
+                drop(r, "limit")
+    return out
+
+
+def _facts(person: Any) -> Dict[str, Any]:
+    keys = person.keys()
+    return {"relation": person["relation"], "name": person["name"], "birthday": person["birthday"],
+            "notes": person["notes"] if "notes" in keys else "",
+            "emails": loads(person["emails"], []) if "emails" in keys and isinstance(person["emails"], str)
+            else (person["emails"] if "emails" in keys else []) or [],
+            "phones": person["phones"] if "phones" in keys else []}
+
+
+def _note_kind(line: str) -> Tuple[str, str]:
+    """(kind, text) of a stored note line ("Phone: …", "Address: …", else a fact about a person)."""
+    for kind, label in NOTE_KINDS.items():
+        if label and line.startswith(f"{label}: "):
+            return kind, line[len(label) + 2:]
+    return "person", line
+
+
+def tidy(user: User, now: Optional[datetime.datetime] = None) -> int:
+    """Set aside ``user``'s pending proposals that repeat another, went stale or were filled in
+    (:func:`plan_tidy`): dismissed with the reason in ``set_aside``, restorable. Returns how many."""
+    now = now or clock.now()
+    with get_db_connection() as conn:
+        rows = [dict(r) for r in conn.execute(
+            "SELECT id, person_id, field, value, created_at, set_aside FROM person_proposals "
+            "WHERE user_id = ? AND status = 'pending'", (user.id,))]
+        phones: Dict[str, List[str]] = {}
+        for x in conn.execute("SELECT person_id, phone FROM person_phones WHERE user_id = ?", (user.id,)):
+            phones.setdefault(x["person_id"], []).append(x["phone"])
+        people = {r["id"]: {**dict(r), "phones": phones.get(r["id"], [])} for r in store.rows(conn, user)}
+        plan = plan_tidy(rows, people, now)
+        for pid, reason in plan:
+            conn.execute("UPDATE person_proposals SET status = 'dismissed', set_aside = ?, resolved_at = ? "
+                         "WHERE id = ? AND user_id = ? AND status = 'pending'", (reason, now_iso(), pid, user.id))
+        conn.commit()
+    return len(plan)
+
+
 # --- Storing ---------------------------------------------------------------------------------
 
 def refresh(user: User, person_ids: Optional[List[str]] = None) -> int:
@@ -212,7 +377,17 @@ def refresh(user: User, person_ids: Optional[List[str]] = None) -> int:
             calls = activity.analysed_calls(conn, user, pid)
             if not calls:
                 continue
-            for c in candidates(user, people[pid], calls):
+            r = people[pid]
+            person = {"relation": r["relation"], "name": r["name"], "notes": r["notes"], "birthday": r["birthday"],
+                      "emails": loads(r["emails"], []), "phones": store.phones_of(conn, pid)}
+            pending: Dict[str, List[str]] = {}
+            for x in conn.execute("SELECT field, value FROM person_proposals WHERE user_id = ? AND person_id = ? "
+                                  "AND status = 'pending'", (user.id, pid)):
+                pending.setdefault(x["field"], []).append(x["value"])
+            for c in candidates(user, r, calls):
+                if covered(c["field"], c["value"], person, pending.get(c["field"], [])):
+                    continue
+                pending.setdefault(c["field"], []).append(c["value"])
                 cur = conn.execute(
                     "INSERT OR IGNORE INTO person_proposals (id, user_id, person_id, field, value, reason, sources, "
                     "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -220,6 +395,7 @@ def refresh(user: User, person_ids: Optional[List[str]] = None) -> int:
                      json.dumps(c["sources"]), now_iso()))
                 added += cur.rowcount
         conn.commit()
+    tidy(user)
     return added
 
 
@@ -227,7 +403,17 @@ def _payload(r: sqlite3.Row, person: Optional[sqlite3.Row] = None) -> Dict[str, 
     return {"id": r["id"], "person_id": r["person_id"], "person_name": person["name"] if person else "",
             "field": r["field"], "value": r["value"], "accepted_value": r["accepted_value"],
             "reason": r["reason"], "sources": loads(r["sources"], []), "status": r["status"],
-            "created_at": r["created_at"], "resolved_at": r["resolved_at"]}
+            "created_at": r["created_at"], "resolved_at": r["resolved_at"],
+            # why Dana set it aside (duplicate / limit / stale / filled); None: the user's own choice
+            "set_aside": _reason(r)}
+
+
+def _reason(r: sqlite3.Row) -> Optional[str]:
+    raw = r["set_aside"] if "set_aside" in r.keys() else None
+    if r["status"] != "dismissed" or not raw:
+        return None
+    reason = str(raw).split(":", 1)[0]
+    return reason if reason in SET_ASIDE else None
 
 
 def _open(person: sqlite3.Row, field: str) -> bool:
@@ -278,12 +464,12 @@ def get(user: User, proposal_id: str) -> Optional[Dict[str, Any]]:
 
 
 def _set_status(user: User, proposal_id: str, status: str, *, accepted_value: Optional[str] = None,
-                previous: Optional[Dict[str, Any]] = None) -> None:
+                previous: Optional[Dict[str, Any]] = None, set_aside: Optional[str] = None) -> None:
     with get_db_connection() as conn:
-        conn.execute("UPDATE person_proposals SET status = ?, accepted_value = ?, previous = ?, resolved_at = ? "
-                     "WHERE id = ? AND user_id = ?",
+        conn.execute("UPDATE person_proposals SET status = ?, accepted_value = ?, previous = ?, resolved_at = ?, "
+                     "set_aside = ? WHERE id = ? AND user_id = ?",
                      (status, accepted_value, json.dumps(previous, ensure_ascii=False) if previous else None,
-                      None if status == "pending" else now_iso(), proposal_id, user.id))
+                      None if status == "pending" else now_iso(), set_aside, proposal_id, user.id))
         conn.commit()
 
 
@@ -377,7 +563,8 @@ def restore(user: User, proposal_id: str) -> Dict[str, Any]:
     if p["status"] == "accepted":
         raise ValueError("This proposal was accepted; change the person instead")
     if p["status"] == "dismissed":
-        _set_status(user, proposal_id, "pending")
+        # the user's choice: tidy() never sets it aside again
+        _set_status(user, proposal_id, "pending", set_aside="restored")
     return get(user, proposal_id) or p
 
 

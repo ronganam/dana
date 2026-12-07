@@ -2,13 +2,14 @@
  "person_proposals": [
   {
    "accepted_value": null,
-   "created_at": "2026-12-05T11:01:27+00:00",
+   "created_at": "2026-12-07T07:44:56+00:00",
    "field": "relation",
-   "id": "31121b7e-f181-48a3-954e-e25593cb8772",
-   "person_id": "3eba5f82-5040-4c77-b1e0-c776742581de",
+   "id": "2e226a1d-38e4-45e8-b5be-747fe30cd774",
+   "person_id": "7f35f175-3981-469b-a9ac-0bbf3edca075",
    "person_name": "Gal Bob",
    "reason": "3 of 4 calls are about family",
    "resolved_at": null,
+   "set_aside": null,
    "sources": [
     "b-gal-2",
     "b-gal-1",
@@ -19,13 +20,14 @@
   },
   {
    "accepted_value": null,
-   "created_at": "2026-12-05T11:01:27+00:00",
+   "created_at": "2026-12-07T07:44:56+00:00",
    "field": "notes",
-   "id": "35d91338-d435-4392-8c84-49d2aa9fb140",
-   "person_id": "3eba5f82-5040-4c77-b1e0-c776742581de",
+   "id": "2f19f495-c6dc-4337-b4ad-f81299f3be91",
+   "person_id": "7f35f175-3981-469b-a9ac-0bbf3edca075",
    "person_name": "Gal Bob",
-   "reason": "From the call on 2026-11-25",
+   "reason": "From the call on 2026-11-27",
    "resolved_at": null,
+   "set_aside": null,
    "sources": [
     "b-gal-0"
    ],
@@ -34,13 +36,14 @@
   },
   {
    "accepted_value": "1990-03-14",
-   "created_at": "2026-12-05T11:01:27+00:00",
+   "created_at": "2026-12-07T07:44:56+00:00",
    "field": "birthday",
-   "id": "4a649238-3060-4523-8425-baad2fff6848",
-   "person_id": "3eba5f82-5040-4c77-b1e0-c776742581de",
+   "id": "616268d7-9ac5-4d1a-bca5-2db09b3149a0",
+   "person_id": "7f35f175-3981-469b-a9ac-0bbf3edca075",
    "person_name": "Gal Bob",
-   "reason": "Said in the call on 2026-11-25",
-   "resolved_at": "2026-12-05T11:01:27+00:00",
+   "reason": "Said in the call on 2026-11-27",
+   "resolved_at": "2026-12-07T07:44:56+00:00",
+   "set_aside": null,
    "sources": [
     "b-gal-0"
    ],
@@ -49,13 +52,14 @@
   },
   {
    "accepted_value": null,
-   "created_at": "2026-12-05T11:01:27+00:00",
+   "created_at": "2026-12-07T07:44:56+00:00",
    "field": "email",
-   "id": "1880937a-5098-41c4-b703-a8a01b52729e",
-   "person_id": "3eba5f82-5040-4c77-b1e0-c776742581de",
+   "id": "eb452dea-057c-4358-9d43-22edb8ade842",
+   "person_id": "7f35f175-3981-469b-a9ac-0bbf3edca075",
    "person_name": "Gal Bob",
-   "reason": "Said in the call on 2026-11-26",
+   "reason": "Said in the call on 2026-11-28",
    "resolved_at": null,
+   "set_aside": null,
    "sources": [
     "b-gal-1"
    ],
@@ -67,13 +71,14 @@
   "proposals": [
    {
     "accepted_value": null,
-    "created_at": "2026-12-05T11:01:27+00:00",
+    "created_at": "2026-12-07T07:44:56+00:00",
     "field": "relation",
-    "id": "31121b7e-f181-48a3-954e-e25593cb8772",
-    "person_id": "3eba5f82-5040-4c77-b1e0-c776742581de",
+    "id": "2e226a1d-38e4-45e8-b5be-747fe30cd774",
+    "person_id": "7f35f175-3981-469b-a9ac-0bbf3edca075",
     "person_name": "Gal Bob",
     "reason": "3 of 4 calls are about family",
     "resolved_at": null,
+    "set_aside": null,
     "sources": [
      "b-gal-2",
      "b-gal-1",
@@ -84,13 +89,14 @@
    },
    {
     "accepted_value": null,
-    "created_at": "2026-12-05T11:01:27+00:00",
+    "created_at": "2026-12-07T07:44:56+00:00",
     "field": "notes",
-    "id": "35d91338-d435-4392-8c84-49d2aa9fb140",
-    "person_id": "3eba5f82-5040-4c77-b1e0-c776742581de",
+    "id": "2f19f495-c6dc-4337-b4ad-f81299f3be91",
+    "person_id": "7f35f175-3981-469b-a9ac-0bbf3edca075",
     "person_name": "Gal Bob",
-    "reason": "From the call on 2026-11-25",
+    "reason": "From the call on 2026-11-27",
     "resolved_at": null,
+    "set_aside": null,
     "sources": [
      "b-gal-0"
     ],
@@ -99,13 +105,14 @@
    },
    {
     "accepted_value": "1990-03-14",
-    "created_at": "2026-12-05T11:01:27+00:00",
+    "created_at": "2026-12-07T07:44:56+00:00",
     "field": "birthday",
-    "id": "4a649238-3060-4523-8425-baad2fff6848",
-    "person_id": "3eba5f82-5040-4c77-b1e0-c776742581de",
+    "id": "616268d7-9ac5-4d1a-bca5-2db09b3149a0",
+    "person_id": "7f35f175-3981-469b-a9ac-0bbf3edca075",
     "person_name": "Gal Bob",
-    "reason": "Said in the call on 2026-11-25",
-    "resolved_at": "2026-12-05T11:01:27+00:00",
+    "reason": "Said in the call on 2026-11-27",
+    "resolved_at": "2026-12-07T07:44:56+00:00",
+    "set_aside": null,
     "sources": [
      "b-gal-0"
     ],
@@ -114,13 +121,14 @@
    },
    {
     "accepted_value": null,
-    "created_at": "2026-12-05T11:01:27+00:00",
+    "created_at": "2026-12-07T07:44:56+00:00",
     "field": "email",
-    "id": "1880937a-5098-41c4-b703-a8a01b52729e",
-    "person_id": "3eba5f82-5040-4c77-b1e0-c776742581de",
+    "id": "eb452dea-057c-4358-9d43-22edb8ade842",
+    "person_id": "7f35f175-3981-469b-a9ac-0bbf3edca075",
     "person_name": "Gal Bob",
-    "reason": "Said in the call on 2026-11-26",
+    "reason": "Said in the call on 2026-11-28",
     "resolved_at": null,
+    "set_aside": null,
     "sources": [
      "b-gal-1"
     ],
@@ -129,13 +137,14 @@
    },
    {
     "accepted_value": "Maya Cohen",
-    "created_at": "2026-12-05T11:01:27+00:00",
+    "created_at": "2026-12-07T07:44:56+00:00",
     "field": "name",
-    "id": "e7f4048a-8a66-44a1-a6b7-a3e4ee0f4437",
-    "person_id": "8a507e96-5df8-4edc-824e-b40d3659a7bc",
+    "id": "5fc8901b-ed48-4718-b6dd-40d274e95ebb",
+    "person_id": "05dc3bf0-d31f-4ce4-a961-2e388202bd49",
     "person_name": "Maya Cohen",
     "reason": "Named in 2 of 2 calls",
-    "resolved_at": "2026-12-05T11:01:27+00:00",
+    "resolved_at": "2026-12-07T07:44:56+00:00",
+    "set_aside": null,
     "sources": [
      "b-num-2",
      "b-num-1"
