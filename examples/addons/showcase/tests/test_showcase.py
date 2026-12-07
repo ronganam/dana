@@ -369,7 +369,8 @@ async def app_screens() -> None:
     forget = detail["sections"][1]["rows"][0]["trailing"]["action"]
     check("screens: a plant's screen; Forget runs the confirm tool and carries its approval question",
           detail["title"] == "Fern" and forget["tool"] == "showcase_forget" and forget["destructive"]
-          and forget["confirm"] == "Forget Fern. Forget it and its watering history?", forget)
+          and forget["confirm"].startswith("Forget ") and "Fern" in forget["confirm"]  # the name may be quoted, isolated
+          and forget["confirm"].endswith(". Forget it and its watering history?"), forget)
     try:
         await screens.render(ROBIN, "showcase", "plant", {"id": str(fern["id"])})
         hidden = False

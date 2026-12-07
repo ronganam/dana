@@ -286,8 +286,8 @@ def render() -> str:
         out.append(fields_table(cls))
     out.append("## Screens\n")
     out.append("From `core.screens` (`from core import screens`; server/docs/screens.md): what `@addon.screen` "
-               "returns and `@addon.screen_action` answers. The phone and the web app draw it natively; no code of "
-               "the addon runs on a client. Dana validates it (`screens.ScreenError`, logged; the client is told "
+               "returns and `@addon.screen_action` answers. Dana's phone app draws it natively (More → Add-ons); no "
+               "code of the addon runs on a client. Dana validates it (`screens.ScreenError`, logged; the client is told "
                f"`screen_invalid`); the wire schema is version {screens.VERSION}. Icons: Dana's (above); tones: "
                f"{', '.join(f'`{t}`' for t in screens.TONES)}; input types: "
                f"{', '.join(f'`{t}`' for t in screens.INPUT_TYPES)}.\n")

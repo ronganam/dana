@@ -25,8 +25,8 @@ opens another of its screens. Dana validates everything (:class:`ScreenError`)
 before it leaves the server; :data:`VERSION` is the wire schema's version.
 
 ``core/screens_api.py`` serves them (``GET /api/screens``, the screen, its
-actions); the phone (``ui/screens/addons/``) and the web app
-(``static/app-screens.js``) draw them. Nothing here imports an addon.
+actions); the phone draws them (``ui/screens/addons/``; the web shows an
+addon's own pages). Nothing here imports an addon.
 """
 
 import asyncio
