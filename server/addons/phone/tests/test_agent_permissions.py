@@ -349,6 +349,13 @@ async def run_hook(agent: str, event: Dict[str, Any], base: str, user, wait: int
     return code, out.decode().strip(), time.monotonic() - started
 
 
+async def eventually(cond, timeout: float = 5.0) -> None:
+    """Until ``cond()`` holds (the hook's background report lands), at most ``timeout`` seconds."""
+    deadline = time.monotonic() + timeout
+    while not cond() and time.monotonic() < deadline:
+        await asyncio.sleep(0.05)
+
+
 async def test_hook_script() -> None:
     clear()
     app = web.Application()
@@ -388,13 +395,13 @@ async def test_hook_script() -> None:
               and any(x["title"] == "Bash: ls" for x in log), (out, took))
         code, out, took = await run_hook("claude", claude("PreToolUse", sid="h-4", tool_name="Read",
                                                           tool_input={"file_path": "/x/a.py"}), base, ANN)
-        await asyncio.sleep(1.0)
+        await eventually(lambda: any(e["id"] == "claude:h-4" for e in agent_sessions.snapshot(ANN)))
         check("hook: other events go in the background, exit 0 at once, print nothing",
               code == 0 and out == "" and took < 5 and any(e["id"] == "claude:h-4" for e in agent_sessions.snapshot(ANN)),
               (out, took))
         code, out, took = await run_hook("claude", claude("PermissionRequest", sid="h-5", tool_name="Bash",
                                                           tool_input={"command": "ls"}), base, ANN, wait=0)
-        await asyncio.sleep(1.0)
+        await eventually(lambda: any(e["id"] == "claude:h-5" for e in agent_sessions.snapshot(ANN)))
         check("hook: DANA_PERMISSION_WAIT=0 only reports (no wait, no request)",
               code == 0 and out == "" and took < 5 and agent_permissions.pending(ANN, ["claude:h-5"]) is None
               and any(e["id"] == "claude:h-5" and e["status"] == "waiting" for e in agent_sessions.snapshot(ANN)),
