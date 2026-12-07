@@ -88,6 +88,7 @@ const st = C.suggText({ kind: "task", call: { contact: "Dr. Hale" }, payload: { 
 check("suggestion: words, no emoji, no ISO", st.title === "Book the dentist" && st.line === "Reminder · from a call with Dr. Hale · Tomorrow 09:00" && st.action === "Add reminder", st);
 check("suggestion: an event adds to the calendar", C.suggText({ kind: "event", payload: { title: "Dinner" } }, now).action === "Add to calendar");
 check("suggestion: from a notification", C.suggText({ kind: "task", notification: { app_name: "WhatsApp", sender: "גל" }, payload: { title: "x", triggers: { wake: true } } }, now).line === "Reminder · from WhatsApp · גל · on waking");
+check("suggestion: an update names the reminder it adds to", (() => { const u = C.suggText({ kind: "task_update", payload: { title: "x", task_title: "Cancel the gym" } }, now); return u.action === "Add to the reminder" && u.line.startsWith("Already on your list: Cancel the gym"); })());
 
 // Loops
 const loops = [
