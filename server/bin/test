@@ -250,7 +250,9 @@ class ForkServer:
             s.connect(self.sock)
             s.sendall((json.dumps({"script": name, "log": str(log), "cwd": str(ROOT), "env": env()}) + "\n").encode())
             data = b"".join(iter(lambda: s.recv(65536), b""))
-        return json.loads(data)[0] if data else 1
+        rc, cpu = json.loads(data) if data else (1, 0.0)
+        CPU[name] = cpu
+        return rc
 
     def close(self) -> None:
         import shutil
@@ -260,6 +262,7 @@ class ForkServer:
 
 
 FORK: ForkServer | None = None
+CPU: dict[str, float] = {}             # script → CPU seconds it used (--times)
 
 
 def run(name: str, logdir: Path, suffix: str = "") -> tuple[str, int, float, Path]:
@@ -269,7 +272,11 @@ def run(name: str, logdir: Path, suffix: str = "") -> tuple[str, int, float, Pat
         return name, FORK.run(name, log), time.monotonic() - start, log
     cmd = ["node", name] if name.endswith(".mjs") else [python(), name]
     with log.open("w") as fh:
-        rc = subprocess.run(cmd, cwd=ROOT, env=env(), stdout=fh, stderr=subprocess.STDOUT).returncode
+        proc = subprocess.Popen(cmd, cwd=ROOT, env=env(), stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+        _, status, usage = os.wait4(proc.pid, 0)
+        proc.returncode = rc = os.waitstatus_to_exitcode(status)
+    if not suffix:
+        CPU[name] = usage.ru_utime + usage.ru_stime
     return name, rc, time.monotonic() - start, log
 
 
