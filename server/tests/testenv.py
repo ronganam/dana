@@ -108,6 +108,7 @@ def isolate(name: str) -> str:
     """Clean the environment for a test process and point ``DATABASE_PATH``
     at ``<scratch dir>/<name>.sqlite3``. Returns that path."""
     os.environ["LITELLM_MODE"] = "PRODUCTION"
+    os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"  # LiteLLM's bundled prices, not fetched from GitHub at import
     os.environ["DANA_ENV_FILE"] = ""  # a subprocess (bin/dana) never reads a real server/.env
     for env in ADDON_ENV + IDENTITY_ENV + GIT_LOCATION_ENV:
         os.environ.pop(env, None)
