@@ -1179,11 +1179,10 @@ ROUTE_MODULES = tuple(module.__name__ for module in server.route_modules())
 
 def test_route_modules() -> None:
     """A route module (core's or an official addon's api.py) that cannot be imported makes the server's
-    startup fail (it is never skipped silently): one blocked in a fresh interpreter (the first of core's and
-    of the addons'; each one in the full tier); the unblocked import as the control."""
+    startup fail (it is never skipped silently): one blocked in a fresh interpreter (the first addon's: core's
+    are imported by core.server itself; each one in the full tier); the unblocked import as the control."""
     core_routes = {m.__name__ for m in server.ROUTE_MODULES}
-    blocked_ones = ROUTE_MODULES if testenv.FULL else (
-        next(m for m in ROUTE_MODULES if m in core_routes), next(m for m in ROUTE_MODULES if m not in core_routes))
+    blocked_ones = ROUTE_MODULES if testenv.FULL else (next(m for m in ROUTE_MODULES if m not in core_routes),)
 
     def boot(blocked: str) -> subprocess.Popen:
         code = ("import sys, testenv; testenv.isolate('routes_boot'); "
