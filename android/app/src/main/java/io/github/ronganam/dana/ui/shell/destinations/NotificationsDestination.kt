@@ -55,6 +55,7 @@ fun rememberNotificationsDestination(viewModel: MainViewModel): Destination {
     val choices by oc.choices.collectAsState()
     val pick by shell.notifItem.collectAsState()
     val loopsOpen by shell.notifLoopsOpen.collectAsState()
+    val suggestionPick by shell.notifSuggestion.collectAsState()
     val addons by viewModel.addons.collectAsState()
     val loopCounts by viewModel.loopsController.counts.collectAsState()
 
@@ -119,6 +120,12 @@ fun rememberNotificationsDestination(viewModel: MainViewModel): Destination {
             setRule = { n, action -> nc.setRule(n.packageName, InboxModel.appName(n), action) },
             stopCapturing = { n -> nc.stopCapturing(n.packageName); shell.selectNotifItem(null) },
             acceptSuggestion = { s -> nc.acceptSuggestion(s) },
+            acceptEdited = { s, edits -> nc.acceptSuggestion(s, edits) },
+            openSuggestion = { s -> shell.selectNotifSuggestion(s.id) },
+            openSuggestionSource = { s ->
+                if (s.fromNotification) shell.selectNotifItem(s.sourceId)
+                else io.github.ronganam.dana.CallDebriefActivity.open(context, s.sourceId)
+            },
             dismissSuggestions = nc::dismissSuggestions,
             askSuggestion = { s -> shell.openThread(ThreadContext("suggestion", s.id, s.title)) },
             allowAccess = { NotificationSettings.openAccessSettings(context) },
@@ -130,16 +137,24 @@ fun rememberNotificationsDestination(viewModel: MainViewModel): Destination {
     }
 
     val userPicked = pick != null && pick?.auto == false
+    // The open suggestion (pending, from the Inbox's list).
+    val openSuggestion = suggestionPick?.let { id -> suggestions.firstOrNull { it.id == id } }
+    // Added or dismissed (here or elsewhere): close it.
+    LaunchedEffect(suggestionPick, openSuggestion == null, loadedOnce) {
+        if (suggestionPick != null && openSuggestion == null && loadedOnce) shell.selectNotifSuggestion(null)
+    }
     return Destination(
         place = Place.INBOX,
-        picked = loopsOpen || (userPicked && picked != null),
+        picked = loopsOpen || openSuggestion != null || (userPicked && picked != null),
         onBack = { shell.clearPick(Place.INBOX) },
         list = {
             // Only inside the pane does the layout say whether the stage is beside the list.
             val wide = LocalShellLayout.current != ShellLayout.STACKED
-            InboxAutoPick(viewModel, order.map { it.id }, wide, loopsOpen)
+            InboxAutoPick(viewModel, order.map { it.id }, wide, loopsOpen || openSuggestion != null)
             InboxListPane(
-                state, if (wide && !loopsOpen) pick?.id else null, loading, actions,
+                state, if (wide && !loopsOpen && openSuggestion == null) pick?.id else null,
+                selectedSuggestion = if (wide) openSuggestion?.id else null,
+                loading = loading, actions = actions,
                 headerAsk = if (!wide) ({ HeaderAsk(viewModel, conversation = true) }) else null,
                 loopsOpen = wide && loopsOpen
             )
@@ -150,6 +165,13 @@ fun rememberNotificationsDestination(viewModel: MainViewModel): Destination {
             val n = picked
             when {
                 loopsOpen -> io.github.ronganam.dana.ui.screens.loops.LoopsScreen(viewModel, onBack = if (wide) null else ({ shell.clearPick(Place.INBOX) }))
+                openSuggestion != null -> io.github.ronganam.dana.ui.screens.notifications.SuggestionDetail(
+                    openSuggestion,
+                    busy = openSuggestion.id in busy,
+                    appOf = state::appOf,
+                    onBack = if (wide) null else ({ shell.selectNotifSuggestion(null) }),
+                    actions = actions
+                )
                 n != null -> InboxDetail(
                     n,
                     // The view it belongs to decides its actions (a snoozed one: Wake now).
