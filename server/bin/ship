@@ -2,7 +2,7 @@
 # Ship the committed HEAD to your own Dana in about two minutes, without a release
 # (docs/operations.md, "Shipping without a release").
 #
-#   bin/ship               quick tests of what changed since the last ship, build, deploy, wait for the pod
+#   bin/ship               tests of what changed (bin/test --changed) since the last ship, build, deploy, wait for the pod
 #   bin/ship --no-test     skip the tests (they also run on push)
 #   bin/ship --no-wait     return once the deploy commit is pushed
 #
@@ -43,7 +43,7 @@ if [ "$test" = 1 ]; then
   git cat-file -e "${base:-x}^{commit}" 2>/dev/null || base="$(git merge-base HEAD origin/master 2>/dev/null || echo HEAD~1)"
   py=.venv/bin/python; [ -x "$py" ] || py=python3
   echo "ship: quick tests of what changed since ${base:0:7}"
-  "$py" bin/test --changed "$base" --quick || { echo "ship: tests failed; nothing shipped (--no-test to skip)" >&2; exit 1; }
+  "$py" bin/test --changed "$base" || { echo "ship: tests failed; nothing shipped (--no-test to skip)" >&2; exit 1; }
 fi
 
 echo "ship: building $image"

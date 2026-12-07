@@ -72,6 +72,8 @@ from core.db import get_db_connection
 from core.addons import registry
 from addons.shopping import aisles, api, events, items, lists, names, values
 
+events.PUSH_EVERY = 0.1  # the phone push window (10 s; its rules: test_shopping_users): the last drain waits for it
+
 results: List[Tuple[str, bool]] = []
 
 

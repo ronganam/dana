@@ -35,7 +35,7 @@ FROM base AS test
 RUN apt-get update && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/*
 COPY . .
-RUN python bin/test
+RUN python bin/test --full
 
 FROM base AS app
 

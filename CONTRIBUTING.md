@@ -25,7 +25,8 @@ Android: JDK 21 and the Android SDK; open `android/` in Android Studio or use `.
 ```bash
 cd server
 bin/test --changed      # while working: only what your change touches (seconds)
-bin/test                # before you open a pull request (about 75 s on 16 threads, a little longer the first time)
+bin/test                # before you open a pull request: the quick tier (about a minute on 16 threads)
+bin/test --full         # everything CI runs: the add-on kit's scripts and every sweep (about 2 min)
 bin/test --list         # what each test script covers
 
 cd android

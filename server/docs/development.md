@@ -6,14 +6,24 @@ How to iterate on Dana quickly without losing quality. It covers the inner loop,
 
 | Step | Command | Time |
 |---|---|---|
-| While editing | `bin/test --changed` (only the scripts touched by, or importing, what changed) or `bin/test <word>` | seconds |
-| Before a commit | `bin/test` (everything, side by side; prints only failures) | ~75 s (16 threads) |
-| On push to master | the pre-push hook runs `bin/test` (and the image's test stage when the Dockerfile or requirements change) on your machine; it deploys nothing | ~2.5 min |
+| While editing | `bin/test --changed` (only the scripts naming what changed) or `bin/test <word>` | 10-20 s |
+| Before a commit | `bin/test` (the quick tier, side by side; prints only failures) | ~1 min (16 threads) |
+| On push to master | the pre-push hook runs `bin/test --changed` on the pushed commit (`DANA_FULL_TESTS=1`: the full tier, and the image's test stage when the Dockerfile or requirements change) on your machine; it deploys nothing | seconds to a minute |
+| CI | `bin/test --full`: everything, the add-on kit's scripts and every sweep whole | ~2 min |
 | A release | bump `VERSION` and the app versions, push the tag `v<version>` (the release workflow publishes the image), then `bin/deploy <version> --wait` (`docs/operations.md`, "Releasing", "Deploying") | ~15 min + rollout |
 
 - Don't run the suite "to see where we are" at the start of a task. The last commit passed the suite, so a failure you see is yours.
 - A script that fails once in parallel and passes alone is reported as **flaky**, not failed. Look at it when it happens often, but it doesn't block.
-- Measured on 2026-11-21 on 16 threads: 72 scripts in 74-75 s, longest `test_composers_users` (~45 s), `test_addon_loading` (~40 s) and `test_imports` (~30 s: fork servers that load LiteLLM, aiogram and Telethon once, then fork a child per module). The first run after installing is a few seconds slower (78 s measured) because Python compiles the libraries' bytecode once; fewer cores take longer.
+- Measured on 2026-12-07 on 16 threads with other work running: the quick tier 146 scripts in about 60 s (670 CPU-seconds), the full tier 148 in about 2 min (1400 CPU-seconds, `test_imports` importing each module alone the longest), `--changed` for a one-file change 10-20 s. The suite is CPU-bound: a sleep costs little, CPU does. `bin/test --times` shows where it goes.
+
+### Keeping the tests fast
+
+- **The fork server** (`bin/test`): one process imports the heavy libraries once (LiteLLM, aiogram, the OpenAI and MCP SDKs, pydantic: about 5 s of CPU each time), and each Python script runs in a fork of it, importing the app itself fresh. A failed script's retry runs in a new interpreter; `--no-fork` runs every script that way.
+- **A fresh interpreter in a test**: `testenv.run_fresh(code, env)` runs `python -c code` in a fork of the test process while it has not imported the app (addons load once per process: the loading and isolation tests use it), else in a new interpreter.
+- **Tiers**: an exhaustive sweep (every module imported alone, every route module blocked, every scaffold tested) checks a sample unless `testenv.FULL` (`bin/test --full`, CI). A new slow sweep follows the same pattern instead of slowing every run.
+- **No real waits, no network**: `testenv.isolate` makes a failed model call retry at once (`DANA_LLM_RETRY_SECONDS=0`) and LiteLLM use its bundled price map (no fetch from GitHub at import); a fake service that should be down is `http://127.0.0.1:9` (refused at once), never a name such as `homeassistant.local` (a 10 s mDNS lookup). Wait for a condition by polling it (a few ms each), not with a fixed sleep; patch a module's interval constant (as `wake.WAKE_CONFIRM_SECONDS = 0`) rather than waiting it out.
+- **One test per behaviour**: check a rule at the layer that owns it; a second script repeating it (two lints of the same rule, the same `bin/dana` run three times) is merged or dropped.
+- `bin/test --changed` maps each changed file to the scripts naming its module, or, when none does, to those naming a module that imports it (a few levels up); an addon's files to its own tests, `static/` to the web pages' tests, fixtures to the scripts reading them. A shared foundation (`EVERYTHING` in `bin/test`: the database, the addon framework's core, users, auth, the agent, the server) runs the quick tier.
 - `bin/test` runs one script per CPU, fewer when free memory is short (about 400 MB each). With emulators, Gradle or a Docker build running, don't start a second suite (a local `bin/test` and `docker build --target test` at once); run them one after the other.
 - `bin/test --list` says what each script covers. Read it to find the script for an area instead of searching the code.
 - **Running the real server:**
@@ -95,7 +105,7 @@ Hard rules
   to dodge a circular import. Leave unrelated changes alone.
 
 Tests
-- While working: bin/test --changed (or bin/test <word>). At the end: bin/test, once.
+- While working: bin/test --changed (or bin/test <word>). At the end: bin/test (the quick tier), once.
   Do not run the suite before you start; the base passed.
 - New behaviour gets checks that assert on data. Per-user features: two users with the
   kind plus one without (isolation both ways, 403 not_connected).

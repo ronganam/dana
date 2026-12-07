@@ -143,6 +143,11 @@ jobs = {
 if SHOWCASE.is_dir():
     jobs["showcase_check"] = lambda: dana("addons", "check", str(SHOWCASE), "--json")
     jobs["showcase_test"] = lambda: dana("addons", "test", str(SHOWCASE))
+# Each of these starts Python processes of its own (seconds each) for what another job also covers
+# (publish runs the check and the tests; another publish variant; the showcase's check): the full tier only.
+if not testenv.FULL:
+    for name in ("test", "publish_own", "showcase_check"):
+        jobs.pop(name, None)
 with ThreadPoolExecutor(max_workers=6) as pool:
     futures = {name: pool.submit(job) for name, job in jobs.items()}
 R = {name: f.result() for name, f in futures.items()}
@@ -153,7 +158,7 @@ report = json.loads(out) if out.startswith("{") else {}
 check("check --json: the new addon passes (no errors, no warnings)", rc == 0 and report.get("ok")
       and report["problems"] == [] and report["name"] == "tides" and report["version"] == "0.1.0"
       and report["touches"]["hosts"] == ["api.example.com"], out + err)
-rc, out, err = R["test"]
+rc, out, err = R.get("test") or R["publish"]
 check("test: its tests pass against Dana's harness", rc == 0 and "PASS  tests/test_tides.py" in out
       and "1 passed, 0 failed" in out, out + err)
 done = R["alone"]
@@ -226,8 +231,9 @@ else:
 
 # --- 4. The showcase example -------------------------------------------------------------------------
 if SHOWCASE.is_dir():
-    rc, out, err = R["showcase_check"]
-    check("showcase: check passes with nothing to say", rc == 0 and json.loads(out)["problems"] == [], out + err)
+    if "showcase_check" in R:
+        rc, out, err = R["showcase_check"]
+        check("showcase: check passes with nothing to say", rc == 0 and json.loads(out)["problems"] == [], out + err)
     rc, out, err = R["showcase_test"]
     check("showcase: its tests pass (every capability once)", rc == 0 and "1 passed, 0 failed" in out, out + err)
     template = SERVER / "cli" / "template" / "tests"
@@ -260,10 +266,11 @@ check("publish --dry-run: the catalog entry is pinned to the full commit, with i
       and entry.get("author") == "robin-example", entry)
 check("publish --dry-run: nothing was done (no tag)", publish.git(["tag"], TIDES) == ""
       and "Dry run: nothing was published" in out)
-rc, mine, err = R["publish_own"]
-check("publish --dry-run: your own catalog repository needs no fork; --repo names the addon's", rc == 0
-      and "gh repo fork" not in mine and "git push origin addon-tides-0.1.0" in mine
-      and "gh repo create robin-example/tides" in mine, mine + err)
+if "publish_own" in R:
+    rc, mine, err = R["publish_own"]
+    check("publish --dry-run: your own catalog repository needs no fork; --repo names the addon's", rc == 0
+          and "gh repo fork" not in mine and "git push origin addon-tides-0.1.0" in mine
+          and "gh repo create robin-example/tides" in mine, mine + err)
 rc, out, err = R["dirty"]
 check("publish: refused with uncommitted changes, before anything else", rc == 1 and "uncommitted changes" in err
       and "would run" not in out, out + err)

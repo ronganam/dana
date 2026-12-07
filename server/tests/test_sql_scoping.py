@@ -1,4 +1,4 @@
-"""SQL scoping lint: every statement on a table with a ``user_id`` column is scoped to a user, or says why not.
+"""SQL scoping lint: every statement on a table with a ``user_id`` column is scoped to a user, or says why not; core.addons.data.UserTable's per-user CRUD.
 
 A user's rows are reached only through their ``user_id`` (docs/access.md,
 "Security rules"; AGENTS.md "User context"). This test reads every SQL string
@@ -29,7 +29,8 @@ from typing import Dict, Iterator, List, Set, Tuple
 import testenv  # first: clean env, temp DB removed at exit, no .env (see testenv.py)
 DB_PATH = testenv.isolate("sql_scoping_test")
 
-from core import db  # noqa: E402
+from core import db, users  # noqa: E402
+from core.addons.data import UserTable  # noqa: E402
 
 SERVER = testenv.SERVER
 SKIP_DIRS = {"tests", "migrations", ".venv", ".cache", "node_modules", "__pycache__", "scratch", "static"}
@@ -143,9 +144,86 @@ check("the schema has user-scoped tables to check", {"tasks", "notifications", "
 trees = {rel: (ast.parse(text), text) for rel, text in sources()}
 helpers = scope_helpers(trees)
 check("scope helpers found (visible_sql, owned_sql…)", {"visible_sql", "owned_sql"} <= helpers, helpers)
+PROBE = (
+    "def bad(conn):\n"
+    "    conn.execute('SELECT * FROM tasks WHERE id = ?', ('1',))\n"
+    "def ok_uid(conn):\n"
+    "    conn.execute('SELECT * FROM tasks WHERE id = ? AND user_id = ?', ('1', 'u1'))\n"
+    "def ok_helper(conn, user):\n"
+    "    where, args = visible_sql(user, 'tasks')\n"
+    "    conn.execute(f'SELECT * FROM tasks WHERE {where}', args)\n"
+    "def ok_comment(conn):\n"
+    "    # scoped: verified above\n"
+    "    conn.execute('DELETE FROM tasks WHERE id = ?', ('1',))\n")
+hits = violations("probe.py", ast.parse(PROBE), PROBE, tables, helpers)
+check("the lint flags an unscoped statement and passes user_id, a scope helper or '# scoped:'",
+      len(hits) == 1 and "probe.py:2 " in hits[0], hits)
 found = [v for rel, (tree, text) in trees.items() for v in violations(rel, tree, text, tables, helpers)]
 check(f"every SQL statement on a user-scoped table is scoped or says why (# scoped: <reason>): "
       f"{len(found)} not", not found, "\n".join(found))
 
+
+
+def test_user_table() -> None:
+    users.bootstrap()
+    u1 = users.first_admin()
+    u2 = users.create("Maya")
+    assert u1 is not None
+
+    with db.get_db_connection() as conn:
+        conn.execute("CREATE TABLE _ut_demo (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, title TEXT NOT NULL, done INTEGER DEFAULT 0)")
+        conn.commit()
+
+    tbl = UserTable("_ut_demo")
+    check("UserTable: insert returns id", tbl.insert(u1, {"id": "a1", "title": "First"}) == "a1")
+    tbl.insert(u1, {"id": "a2", "title": "Second", "done": 1})
+    tbl.insert(u2, {"id": "b1", "title": "Maya item"})
+
+    check("UserTable: get returns own row and hides other user's row",
+          (tbl.get(u1, "a1") or {}).get("title") == "First"
+          and tbl.get(u1, "b1") is None
+          and tbl.get(u2, "a1") is None)
+    check("UserTable: exists scoped per user",
+          tbl.exists(u1, "a1") and not tbl.exists(u1, "b1") and tbl.exists(u2, "b1"))
+    check("UserTable: list with where/order/limit scoped per user",
+          [r["id"] for r in tbl.list(u1, order="id")] == ["a1", "a2"]
+          and [r["id"] for r in tbl.list(u1, where="done = ?", params=(0,))] == ["a1"]
+          and len(tbl.list(u1, limit=1)) == 1
+          and [r["id"] for r in tbl.list(u2)] == ["b1"])
+    check("UserTable: count scoped per user",
+          tbl.count(u1) == 2 and tbl.count(u1, where="done = 1") == 1 and tbl.count(u2) == 1)
+    check("UserTable: update modifies own row only",
+          tbl.update(u1, "a1", {"done": 1}) is True
+          and tbl.update(u1, "b1", {"done": 1}) is False
+          and (tbl.get(u2, "b1") or {}).get("done") == 0)
+    check("UserTable: delete removes own row only",
+          tbl.delete(u1, "b1") is False
+          and tbl.exists(u2, "b1") is True
+          and tbl.delete(u1, "a2") is True
+          and tbl.exists(u1, "a2") is False)
+    check("UserTable: delete_where removes only user's matching rows",
+          tbl.delete_where(u1) == 1 and tbl.count(u1) == 0 and tbl.count(u2) == 1)
+
+    bad_ident = False
+    try:
+        UserTable("bad; DROP TABLE users")
+    except ValueError:
+        bad_ident = True
+    check("UserTable: rejects non-identifier table name", bad_ident)
+
+    bad_user_update = False
+    try:
+        tbl.update(u2, "b1", {"user_id": u1.id})
+    except ValueError:
+        bad_user_update = True
+    check("UserTable: refuses changing user_id in update", bad_user_update)
+
+    with db.get_db_connection() as conn:
+        conn.execute("DROP TABLE _ut_demo")
+        conn.commit()
+
+
+
+test_user_table()
 print(f"\n{'All checks passed' if not failures else f'{failures} check(s) failed'}")
 raise SystemExit(1 if failures else 0)

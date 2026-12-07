@@ -2,17 +2,19 @@
 
 Run: bin/test test_addon_scaffold
 
-End to end, as an author does it: ``bin/dana addons new`` (a subprocess, the
-real command line) run in a temp folder writes ``./<name>`` there, then
+End to end, as an author does it: ``bin/dana addons new`` (the real command line
+once, its main() in-process for the other cases) run in a temp folder writes ``./<name>`` there, then
 ``bin/dana addons test <name>`` (a subprocess too) runs each new addon's tests
 and they pass as written. ``examples/addons/hello`` has every code file the
 scaffold writes with ``--web``, at the same path (the kit's files, AGENTS.md,
 REFERENCE.md and the tests' harness, are checked by ``test_addon_kit.py``).
 """
 
+import io
 import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import testenv  # first: clean env, temp DB removed at exit, no .env (see testenv.py)
@@ -37,6 +39,21 @@ def dana(*args: str) -> subprocess.CompletedProcess:
                           capture_output=True, text=True, timeout=300)
 
 
+def dana_here(*args: str) -> subprocess.CompletedProcess:
+    """``bin/dana`` called in this process (the same main(), without starting an interpreter)."""
+    from cli.main import main
+    out, err = io.StringIO(), io.StringIO()
+    cwd = os.getcwd()
+    os.chdir(ADDONS)
+    try:
+        rc = main(list(args), stdout=out, stderr=err)
+    except SystemExit as e:
+        rc = e.code if isinstance(e.code, int) else 1
+    finally:
+        os.chdir(cwd)
+    return subprocess.CompletedProcess(list(args), rc, out.getvalue(), err.getvalue())
+
+
 def files(folder: Path) -> list:
     return sorted(str(p.relative_to(folder)) for p in folder.rglob("*")
                   if p.is_file() and "__pycache__" not in p.parts and ".git" not in p.parts)
@@ -55,7 +72,7 @@ check("new: the name is filled in everywhere, no page or worker",
       "{{" not in "".join((ADDONS / "weather" / f).read_text() for f in files(ADDONS / "weather"))
       and 'Addon(\n    "weather"' in weather and "web=" not in weather and "worker=" not in weather, weather)
 
-r = dana("addons", "new", "tide_chart", "--web", "--worker", "--title", "Tide chart")
+r = dana_here("addons", "new", "tide_chart", "--web", "--worker", "--title", "Tide chart")
 made = files(ADDONS / "tide_chart")
 check("new --web --worker: a page and the route it reads, a worker and a tool calling it", r.returncode == 0 and made == sorted(
     KIT + ["api.py", "tests/test_tide_chart.py", "tools.py", "web/tide_chart.css", "web/tide_chart.js",
@@ -65,19 +82,22 @@ check("new --web --worker: the manifest declares the page (its id from the name)
       'web=(Page("tide-chart", panel="tide_chart.js", style="tide_chart.css", nav=Nav("Tide chart"' in tide
       and 'worker=Worker(port=8091, url_env="TIDE_CHART_WORKER_URL")' in tide and "{{" not in tide, tide)
 
-r = dana("addons", "new", "pager", "--web")
+r = dana_here("addons", "new", "pager", "--web")
 check("new --web: no worker files", r.returncode == 0 and not (ADDONS / "pager" / "worker").exists()
       and "worker" not in (ADDONS / "pager" / "tools.py").read_text() and (ADDONS / "pager" / "web" / "pager.js").is_file())
 
-for name in ("weather", "tide_chart", "pager"):
-    run = dana("addons", "test", name)
+# The richest one (a page, a route, a worker) by default; each of them in the full tier.
+tested = ("weather", "tide_chart", "pager") if testenv.FULL else ("tide_chart",)
+with ThreadPoolExecutor(3) as pool:
+    runs = dict(zip(tested, pool.map(lambda n: dana("addons", "test", n), tested)))
+for name, run in runs.items():
     check(f"bin/dana addons test {name}: its tests pass as written",
           run.returncode == 0 and "1 passed, 0 failed" in run.stdout, run.stdout[-1500:] + run.stderr[-800:])
 
 for name, why in (("weather", "already exists"), ("tasks", "official"), ("Bad-Name", "not a usable addon name"),
                   ("_hidden", "not a usable addon name"), ("settings", "not a usable addon name"),
                   ("core", "not a usable addon name")):
-    r = dana("addons", "new", name)
+    r = (dana if name == "weather" else dana_here)("addons", "new", name)   # one through the real command line
     check(f"new {name}: refused ({why})", r.returncode == 1 and why in r.stderr, r.stdout + r.stderr)
 
 # The example lives at the repository root, outside the image's server/ (the container's test stage).

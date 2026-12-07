@@ -35,7 +35,7 @@ from addons.tasks.groups import ensure_default_groups_for_everyone
 db.migrate()
 users.bootstrap()
 addons_bootstrap.bootstrap()  # the first admin's default addons
-testenv.connect_admin("homeassistant", credentials={"host": "http://homeassistant.local:8123", "token": "test-ha"})
+testenv.connect_admin("homeassistant", credentials={"host": "http://127.0.0.1:9", "token": "test-ha"})
 OWNER = users.first_admin()
 ensure_default_groups_for_everyone()
 from core import sessions_api
