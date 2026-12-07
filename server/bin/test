@@ -169,7 +169,8 @@ def new_python_files(ref: str) -> set[str]:
 # then each Python script runs in a fork of it, which starts in a fraction of a second.
 # None of the app's own modules is loaded there, so each script still imports the app
 # (and reads its environment) fresh, as from `python script.py`; a preloaded library binds
-# no name in a script. The libraries are imported with LITELLM_MODE=PRODUCTION (no .env).
+# no name in a script. The libraries are imported as testenv.isolate() has them: LITELLM_MODE=PRODUCTION
+# (no .env) and LiteLLM's bundled price map (none fetched from GitHub).
 PRELOAD = ("litellm", "aiogram", "aiogram.types", "aiogram.methods", "aiohttp", "aiohttp.web", "aiohttp.test_utils",
            "openai", "mcp", "mcp.server", "httpx", "pydantic", "pydantic_settings", "googleapiclient.discovery",
            "google.oauth2.credentials", "google_auth_httplib2", "cryptography.fernet", "yaml", "jinja2", "tiktoken",
@@ -185,7 +186,7 @@ def zygote(sock_path: str) -> dict:
     import json
     import signal
     import socket
-    os.environ.update(LITELLM_MODE="PRODUCTION", DANA_ENV_FILE="")
+    os.environ.update(LITELLM_MODE="PRODUCTION", LITELLM_LOCAL_MODEL_COST_MAP="True", DANA_ENV_FILE="")
     for lib in PRELOAD:
         try:
             importlib.import_module(lib)
