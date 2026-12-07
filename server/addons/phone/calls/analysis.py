@@ -9,7 +9,7 @@ from typing import Any, Dict, Optional
 from core import budget, clock, llm, user_profile
 from core.text import untrusted
 from core.users import User
-from addons.phone.calls.context import feedback_prompt, gather_context
+from addons.phone.calls.context import feedback_prompt, gather_context, known_block, refs_of
 from addons.phone.calls.labels import LABEL_IDS, catalog_for_prompt, clean_labels
 from addons.phone.calls.values import MAX_TRANSCRIPT_CHARS, text
 
@@ -60,12 +60,23 @@ def analysis_schema() -> Dict[str, Any]:
                 "group": ns,
                 "confidence": {"type": "number"},
                 "evidence": s,
+                # One field only: a second nullable one makes the schema too complex for structured output.
+                "about": ns,
             }, "required": ["text", "owner", "kind", "priority", "confidence"]}},
             "project_id": ns,
             "security_alert": ns,
         },
         "required": ["title", "summary", "labels", "importance", "participants", "key_facts", "action_items"],
     }
+
+
+def pointer_rule(me: str) -> str:
+    """The rule (call and notification prompts alike) for items about what the user already has."""
+    return (f"What {me} already has is listed below, numbered (t…: open tasks, s…: suggestions waiting for "
+            f"{me}'s answer). Do not return an item that is already there with nothing new. When an item you "
+            f"return is about one of them anyway (the same errand, or a step, date or detail of the same purchase, "
+            f"booking, payment, document or problem), set about to its number (\"t3\", \"s1\"); otherwise "
+            f"about is null.")
 
 
 def build_analysis_prompt(user: Optional[User], transcript: str, call: Dict[str, Any], ctx: Dict[str, Any],
@@ -80,7 +91,6 @@ def build_analysis_prompt(user: Optional[User], transcript: str, call: Dict[str,
     phone = f" ({call['phone_number']})" if call.get("phone_number") else ""
     people = "\n".join(f"- {p}" for p in ctx.get("people") or []) or "- (none saved)"
     projects = "\n".join(f"- {p['id']}: {p['title']}" for p in ctx.get("projects") or []) or "- (none)"
-    open_tasks = "\n".join(f"- {t['title']}" for t in ctx.get("open_tasks") or []) or "- (none)"
     zones = ", ".join(ctx.get("zones") or []) or "(unavailable — do not set location triggers)"
     groups = ", ".join(ctx.get("groups") or [])
     extra = (f"\nExtra instructions from {me} (follow them):\n{custom_instructions.strip()}\n"
@@ -121,8 +131,8 @@ Return JSON matching the schema. Rules:
   * group: one of: {groups}.
   * confidence 0-1: how sure you are {me} wants this tracked as a task. Chit-chat ideas → low.
   * evidence: a short quote or paraphrase from the call that supports it.
-  * Do not repeat things already on {me}'s open task list:
-{open_tasks}
+  * {pointer_rule(me)}
+{known_block(ctx)}
 {feedback_prompt(user, ctx, "call")}- project_id: the id of one of {me}'s active projects if the call clearly belongs to it, else null:
 {projects}
 - security_alert: one sentence when the call shows fraud, scam, account takeover or social-engineering signs (fake support, requests for codes, unexpected account changes); else null.
@@ -211,6 +221,10 @@ def normalize_analysis(raw: Dict[str, Any], ctx: Optional[Dict[str, Any]] = None
             "confidence": round(conf, 2),
             "evidence": text(it.get("evidence")),
         }
+        # What it is about among what the user already has (the prompt's numbers): addons/phone/known.py.
+        ref = refs_of(ctx).get(text(it.get("about")).lower())
+        if ref:
+            item["about"] = {"type": ref["type"], "id": ref["id"]}
         if item["location_zone"] and not item["location_event"]:
             item["location_event"] = "arrive"
         items.append(item)

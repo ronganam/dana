@@ -34,8 +34,8 @@ from core.db import get_db_connection
 from core.text import untrusted
 from core.users import User
 from addons.phone import known, loops, popups, suggestions
-from addons.phone.calls.analysis import analysis_schema, normalize_analysis
-from addons.phone.calls.context import feedback_prompt, gather_context
+from addons.phone.calls.analysis import analysis_schema, normalize_analysis, pointer_rule
+from addons.phone.calls.context import feedback_prompt, gather_context, known_block
 from addons.phone.calls.suggest import replace_pending_suggestions, suggestions_from_analysis
 from addons.phone.calls.values import MIN_SUGGESTION_CONFIDENCE
 from addons.phone.notifications import escalation, judges, rules, triage
@@ -330,7 +330,6 @@ def build_extraction_prompt(user: User, n: Dict[str, Any], ctx: Dict[str, Any]) 
     he, him, himself = who_am_i.pronoun, who_am_i.obj, who_am_i.reflexive
     has, does = who_am_i.agree("has", "have"), who_am_i.agree("does", "do")
     answers = who_am_i.agree("answers", "answer")
-    open_tasks = "\n".join(f"- {t['title']}" for t in ctx.get("open_tasks") or []) or "- (none)"
     zones = ", ".join(ctx.get("zones") or []) or "(unavailable — do not set location triggers)"
     groups = ", ".join(ctx.get("groups") or [])
     who = n.get("sender") or n.get("title") or ""
@@ -367,8 +366,8 @@ Rules for an item you do return:
 - priority high only for deadlines within 2 days or security issues. group one of: {groups}.
 - confidence 0-1: how sure you are {me} wants this tracked. Below 0.6 if you hesitate.
 - evidence: the words from the notification that support it.
-{feedback_prompt(user, ctx, "notification")}- Skip anything already on {me}'s open task list:
-{open_tasks}"""
+{feedback_prompt(user, ctx, "notification")}- {pointer_rule(me)}
+{known_block(ctx)}"""
 
 
 async def _model_items(user: User, n: Dict[str, Any], ctx: Dict[str, Any]) -> List[Dict[str, Any]]:

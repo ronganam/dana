@@ -4,7 +4,8 @@ background model, with the deeper look for TypeSafe's unsettled answers), the de
 and becomes an update of an open task, a newer version of a pending suggestion, or nothing; accepting
 an update (and "a new task instead"); retired suggestions stay restorable and out of the prompts'
 feedback; pending suggestions whose moment passed are retired; a task the user writes folds the pending
-suggestions of the same errand; isolation.
+suggestions of the same errand; the extraction points at what the user has (numbered in the prompts,
+`about` → `payload.points_at`), the pointed item is judged first, and acted on alone only when no judge answered; isolation.
 
 Robin (the first admin) and Gal have tasks and phone. The judges are fakes. Every name and task is made up.
 
@@ -320,6 +321,75 @@ async def test_task_written_by_the_user() -> None:
     check("…but not the suggestion of the source the task came from", row(own)["status"] == "pending", row(own))
 
 
+async def test_extraction_points() -> None:
+    """The extraction sees what the user has, numbered, and may point at it; screen() takes it from there."""
+    from addons.phone.calls import analysis
+    from addons.phone.notifications import processing
+    clear(ROBIN)
+    ins = task(ROBIN, "🐶 Get insurance for the dog")
+    old = suggestion(ROBIN, "Buy a gift for Maya's housewarming", "n30")
+    ctx = await call_context.gather_context(ROBIN)
+    refs = ctx["refs"]
+    check("context: open tasks and pending suggestions are numbered (t…, s…) with their ids",
+          refs.get("t1", {}).get("id") == ins and refs.get("s1", {}).get("id") == old, refs)
+    prompt = processing.build_extraction_prompt(ROBIN, {"id": "n31", "app_name": "WhatsApp", "title": "Maya",
+                                                        "text": "did you sort the policy?"}, ctx)
+    check("the notification prompt lists them by number and asks which one an item is about",
+          "- t1: 🐶 Get insurance for the dog" in prompt and "- s1: Buy a gift for Maya's housewarming" in prompt
+          and "set about to its number" in prompt, prompt[-900:])
+    call_prompt = analysis.build_analysis_prompt(ROBIN, "…", {"contact": "Maya"}, ctx)
+    check("…and so does the call analysis prompt", "- t1: 🐶 Get insurance for the dog" in call_prompt
+          and "set about to its number" in call_prompt)
+    props = analysis.analysis_schema()["properties"]["action_items"]["items"]["properties"]
+    unions = [k for k, v in props.items() if "anyOf" in v or isinstance(v.get("type"), list)]
+    check("schema: one pointer field and no more than 11 nullable ones in an action item (a 12th is 'too complex' "
+          "for the provider's structured output)", "about" in props and len(unions) <= 11, unions)
+    norm = analysis.normalize_analysis({"action_items": [
+        {"text": "Compare the two pet insurers", "owner": "me", "kind": "task", "priority": "medium",
+         "confidence": 0.9, "about": "T1"},
+        {"text": "Something", "owner": "me", "kind": "task", "priority": "medium", "confidence": 0.9,
+         "about": "t99"}]}, ctx)
+    items = norm["action_items"]
+    check("normalize: a number from the list becomes the item it names; an unknown number is dropped",
+          items[0].get("about") == {"type": "task", "id": ins} and "about" not in items[1], items)
+    rows = suggest.suggestions_from_analysis(ROBIN, {"contact": "Maya"}, norm, origin="From a WhatsApp notification")
+    check("suggestions carry the pointer (points_at: type, id)",
+          rows[0]["payload"].get("points_at") == {"type": "task", "id": ins}
+          and "points_at" not in rows[1]["payload"], rows)
+
+    t = {"type": "task", "id": ins, "text": "Get insurance for the dog", "state": "open task", "due": ""}
+    check("decide: the pointed task, judged unrelated → new (the judge has the last word)",
+          known.decide({}, [(t, {"same": 0.1, "matter": 0.2})], pointed=t)[0] == "new")
+    check("decide: the pointed task, no judge answered → update (shown, never hidden on the pointer alone)",
+          known.decide({}, [(t, None)], pointed=t)[0] == "update")
+
+    # Nothing in common in words: the candidates would miss it; the pointer brings it to the judge.
+    ans = Answers({("policy", "insurance"): {"same": 0.8, "matter": 0.9}})
+    with patch.object(judges, "api_key", lambda: "ts-key"), patch.object(judges, "send", fake_typesafe(ans)):
+        s1 = suggestion(ROBIN, "Sign the policy papers", "n32", points_at={"type": "task", "id": ins})
+        await known.screen(ROBIN, "notification", "n32")
+    check("screen: the pointed task is judged even with no word in common → an update of it",
+          ("Sign the policy papers", "Get insurance for the dog") in ans.asked and row(s1)["kind"] == "task_update"
+          and row(s1)["payload"]["task_id"] == ins, (ans.asked, row(s1)))
+
+    async def down(*a, **kw):
+        raise RuntimeError("judge down")
+    with patch.object(judges, "api_key", lambda: "ts-key"), patch.object(judges, "send", down), \
+            patch.object(known.llm, "complete_json", down):
+        s2 = suggestion(ROBIN, "Pick a wrapping paper", "n33", points_at={"type": "suggestion", "id": old})
+        await known.screen(ROBIN, "notification", "n33")
+    check("screen: judges down, a pointer at a pending suggestion → the newer one supersedes it (both visible)",
+          row(old)["status"] == "dismissed" and row(old)["result_ref"] == f"superseded:{s2}"
+          and row(s2)["status"] == "pending" and row(s2)["payload"]["known"]["by"] == "extract",
+          (row(old), row(s2)))
+    with patch.object(judges, "api_key", lambda: "ts-key"), patch.object(judges, "send", down), \
+            patch.object(known.llm, "complete_json", down):
+        s3 = suggestion(ROBIN, "Water the ferns", "n34", points_at={"type": "task", "id": "not-mine"})
+        await known.screen(ROBIN, "notification", "n34")
+    check("screen: a pointer at something the user does not have is ignored",
+          row(s3)["status"] == "pending" and row(s3)["kind"] == "task", row(s3))
+
+
 async def main() -> None:
     test_candidates()
     test_decide()
@@ -330,6 +400,7 @@ async def main() -> None:
     test_restore_and_feedback()
     test_retire_passed()
     await test_task_written_by_the_user()
+    await test_extraction_points()
     await events.drain()
 
 

@@ -49,7 +49,10 @@ Return JSON matching the schema. Rules:
   * group: one of: .
   * confidence 0-1: how sure you are Robin wants this tracked as a task. Chit-chat ideas → low.
   * evidence: a short quote or paraphrase from the call that supports it.
-  * Do not repeat things already on Robin's open task list:
+  * What Robin already has is listed below, numbered (t…: open tasks, s…: suggestions waiting for Robin's answer). Do not return an item that is already there with nothing new. When an item you return is about one of them anyway (the same errand, or a step, date or detail of the same purchase, booking, payment, document or problem), set about to its number ("t3", "s1"); otherwise about is null.
+Open tasks:
+- (none)
+Suggestions waiting for an answer:
 - (none)
 - project_id: the id of one of Robin's active projects if the call clearly belongs to it, else null:
 - (none)
