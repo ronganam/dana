@@ -1225,7 +1225,21 @@ async def test_noisy(client: TestClient) -> None:
     MATCH_RULE["rule"] = lambda p: []
 
 
+def test_builder_fixes() -> None:
+    """Two production misses: the double-brace field the builder sometimes writes, and a home with more
+    Home Assistant entities than the builder is shown (the asked-about one must be among those shown)."""
+    ev = S.Event(type="money.transaction", data={"merchant": "Gym", "amount": "120"}, ts=dt.datetime.now(), id="e1")
+    check("builder: {{field}} fills like {field}", actions.fill("{{merchant}} {amount}", ev) == "Gym 120",
+          actions.fill("{{merchant}} {amount}", ev))
+    many = [f"sensor.thing_{i}" for i in range(400)] + ["sensor.watch_battery"]
+    shown = compiler.known_catalog({"ha.state": {"entity_id": many}}, "tell me when my watch battery is low")
+    ids = shown["ha.state"]["entity_id"]
+    check("builder: the asked-about entity is shown past the cap",
+          "sensor.watch_battery" in ids and len(ids) == compiler.MAX_KNOWN_VALUES, ids[:3])
+
+
 async def main() -> None:
+    test_builder_fixes()
     test_spec()
     await test_tap_path()
     await test_each_cooldown_and_same_thing()

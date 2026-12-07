@@ -16,6 +16,7 @@ compiles again from the old spec plus the change in plain words.
 import collections
 import datetime as dt
 import json
+import re
 import logging
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Set
@@ -174,16 +175,35 @@ def people(hist: Mapping[str, List[S.Event]], limit: int = 60) -> List[str]:
     return [v for v, _ in c.most_common(limit)]
 
 
-def known_catalog(known: Mapping[str, Mapping[str, List[str]]]) -> Dict[str, Dict[str, List[str]]]:
-    """The known values as the model sees them: at most :data:`MAX_KNOWN_VALUES` per field, most relevant first."""
-    return {n: {k: list(v[:MAX_KNOWN_VALUES]) for k, v in fields.items()} for n, fields in known.items()}
+_WORD = re.compile(r"[^\W_]{3,}", re.UNICODE)
+
+
+def _words(text: str) -> set:
+    return {w.lower() for w in _WORD.findall(text or "")}
+
+
+def known_catalog(known: Mapping[str, Mapping[str, List[str]]], request: str = "") -> Dict[str, Dict[str, List[str]]]:
+    """The known values as the model sees them: at most :data:`MAX_KNOWN_VALUES` per field, most relevant first.
+    A field with more values than that (a home's hundreds of Home Assistant entities) first keeps the ones
+    sharing a word with ``request`` ("watch battery" → ``sensor.watch_battery``), so the builder sees the real
+    one instead of guessing."""
+    asked = _words(request)
+
+    def pick(values: List[str]) -> List[str]:
+        if len(values) <= MAX_KNOWN_VALUES or not asked:
+            return list(values[:MAX_KNOWN_VALUES])
+        hits = [v for v in values if asked & _words(str(v).replace(".", " "))]
+        rest = [v for v in values if v not in set(hits)]
+        return (hits + rest)[:MAX_KNOWN_VALUES]
+    return {n: {k: pick(list(v)) for k, v in fields.items()} for n, fields in known.items()}
 
 
 def system_prompt(user: User, types: Mapping[str, EventType], hist: Mapping[str, List[S.Event]],
                   tools: List[str], now: dt.datetime,
-                  known: Optional[Mapping[str, Mapping[str, List[str]]]] = None) -> str:
-    """The compiler's instructions for ``user`` now (``known``: :func:`spec.known_values`)."""
-    shown = known_catalog(known or {})
+                  known: Optional[Mapping[str, Mapping[str, List[str]]]] = None, request: str = "") -> str:
+    """The compiler's instructions for ``user`` now (``known``: :func:`spec.known_values`; ``request``: the
+    user's words, to pick which known values to show when there are too many)."""
+    shown = known_catalog(known or {}, request)
     cat: List[Dict[str, Any]] = []
     for n, e in types.items():
         entry: Dict[str, Any] = {"event_type": n, "about": e.about, "fields": {
@@ -238,7 +258,7 @@ async def compile_request(user: User, text: str, *, old: Optional[Mapping[str, A
                "Answer with the whole updated spec.")
     else:
         ask = text
-    msgs: List[Dict[str, Any]] = [{"role": "system", "content": system_prompt(user, types, hist, tools, now, known)},
+    msgs: List[Dict[str, Any]] = [{"role": "system", "content": system_prompt(user, types, hist, tools, now, known, text)},
                                   {"role": "user", "content": ask}]
     errors: List[str] = ["no answer"]
     for attempt in range(MAX_ATTEMPTS):

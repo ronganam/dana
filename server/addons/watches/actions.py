@@ -59,7 +59,8 @@ def _event_lines(event: Optional[S.Event]) -> str:
     return f"{event.type} at {event.ts.strftime('%Y-%m-%d %H:%M')}: {json.dumps(data, ensure_ascii=False)}"
 
 
-_FIELD = re.compile(r"\{([a-z_][a-z0-9_]*)\}")
+# ``{{field}}`` too: the watch builder sometimes writes the double-brace form (seen in production).
+_FIELD = re.compile(r"\{\{?([a-z_][a-z0-9_]*)\}?\}")
 
 
 def fill(text: str, event: Optional[S.Event]) -> str:
