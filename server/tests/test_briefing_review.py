@@ -345,6 +345,11 @@ async def test_passed_over_and_worn_out() -> None:
     check("worn out (snoozed ≥ 5 times, untouched > 60 days): offered drop / someday / break down, not a date",
           items[worn]["why"] == items[old]["why"] == "worn_out"
           and items[worn]["allowed"] == ["delete", "someday", "break_down"], items.get(worn))
+    c = weekly_review.candidates(MAYA)
+    check("…the prompt explains worn-out items only when there are some",
+          "is worn out" in weekly_review.review_prompt(c, None, TODAY, MAYA)
+          and "is worn out" not in weekly_review.review_prompt({**c, "items": [i for i in c["items"] if i["why"] != "worn_out"]},
+                                                               None, TODAY, MAYA))
     review = await weekly_review.generate(MAYA, week="2026-W51")
     mine = {i["ref"]: i for i in review["items"]}
     check("…its actions are those three (then snooze, keep); with no model the proposal is someday",

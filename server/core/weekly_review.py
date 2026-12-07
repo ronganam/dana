@@ -323,6 +323,9 @@ def review_prompt(c: Dict[str, Any], nw: Optional[Dict[str, Any]], today: dateti
                 "group": i.get("group"), "allowed": list(allowed_for(i))} for i in c["items"]]
     mlines = money_lines(c.get("money"))
     money = f"Money this week: {'; '.join(mlines)}\n" if mlines else ""
+    worn = ("- An item allowed only delete / someday / break_down is worn out (put off again and again, or untouched "
+            "for months): delete when it no longer matters, someday to park it without a date, break_down when it is "
+            "too big to start.\n") if any(i.get("why") == "worn_out" for i in c["items"]) else ""
     return f"""You're helping {who.name} with {his} weekly review (Saturday evening, before the week ahead).
 
 {who.about()}Today: {clock.describe_now()}
@@ -338,8 +341,7 @@ For every item return one entry in `items` with its `ref`, an `action` from its 
 - move_group → `group` (one of the task groups).
 - reach_out → `due_date` for a "call / message them" task.
 - complete only when the title or facts suggest it's already done or no longer relevant; delete for clearly dead items; keep when unsure.
-- An item allowed only delete / someday / break_down is worn out (put off again and again, or untouched for months): delete when it no longer matters, someday to park it without a date, break_down when it is too big to start.
-- Dismiss suggestions that are old and vague; accept ones still clearly useful.
+{worn}- Dismiss suggestions that are old and vague; accept ones still clearly useful.
 Also return `headline` (3–8 words on the week) and `summary`: 1–3 short fragments about the week and the one coming (no advice-speak, no emoji).
 Write in {user_locale.language_name(user_locale.languages(user)[0], native=False)}; keep titles and names as written."""
 
