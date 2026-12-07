@@ -105,7 +105,7 @@ fun isOpen(task: Task) = task.status != "completed"
 fun doneRecently(tasks: List<Task>, limit: Int = 20): List<Task> =
     tasks.filter { !isOpen(it) }.sortedByDescending { it.updatedAt ?: it.createdAt ?: "" }.take(limit)
 
-/** The plain sentence that says when a reminder reaches you (the moment sheet, the editor). */
+/** The plain sentence that says when a reminder reaches you (the detail's moments). */
 fun sentence(task: Task, now: LocalDateTime): String {
     val whens = remindWhens(task)
     if (whens.isEmpty()) {
@@ -158,7 +158,7 @@ fun quickTimes(now: LocalDateTime): List<Pair<String, LocalDateTime>> {
 /**
  * The moments offered right after a reminder is added by hand, one tap each:
  * tonight 20:00 (while still ahead), tomorrow 09:00, on waking, and arriving
- * home when there is a home place. "More…" (the moment sheet) is the screen's.
+ * home when there is a home place. "More…" (the detail) is the screen's.
  */
 fun quickMoments(now: LocalDateTime, zones: List<String>): List<Pair<String, RemindWhen>> = buildList {
     quickTimes(now).take(2).forEach { (label, at) -> add(label to RemindWhen.At(at)) }

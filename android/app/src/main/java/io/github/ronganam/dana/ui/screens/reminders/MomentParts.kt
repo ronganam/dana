@@ -57,7 +57,7 @@ fun momentIcon(w: RemindWhen): ImageVector? = when (w) {
 /**
  * The suggestions the owner chose to keep, per reminder and snooze count: a
  * kept one leaves the list (the row still says how often it was snoozed, and
- * the moment sheet still offers it); it comes back after the next snooze.
+ * the detail's moments still offer it); it comes back after the next snooze.
  */
 class KeptSuggestions(context: Context) {
     private val prefs = context.getSharedPreferences("reminder_suggestions", Context.MODE_PRIVATE)

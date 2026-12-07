@@ -55,7 +55,7 @@ private val MIN_COLUMN: Dp = 280.dp
  * Unfolded Reminders, the board: the List's groups as four columns —
  * Needs a moment (Late, No moment) | Next (Today, On waking) | Places & car
  * | Later — with the same group headers and the same items ([GroupItem]):
- * the circle completes, a tap opens the moment sheet. Long-press an item and
+ * the circle completes, a tap opens it (list | detail). Long-press an item and
  * drop it on the day view above (a time, waking, home), on Needs a moment
  * (no moment), or on a place or the car (Places & car shows them while
  * dragging); each drop is saved with Undo. The day view is the one timeline;

@@ -20,7 +20,7 @@ import java.time.LocalDateTime
 
 /*
  * What the List and the Board share: the same group headers, the same
- * joined items, the same actions (open the moment sheet, complete with
+ * joined items, the same actions (open the detail, complete with
  * Undo, take Dana's suggestion, drop on a moment).
  */
 
