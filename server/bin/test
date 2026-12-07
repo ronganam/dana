@@ -319,6 +319,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("-v", "--verbose", action="store_true")
     ap.add_argument("-j", "--jobs", type=int, default=default_jobs())
     ap.add_argument("--no-fork", action="store_true")
+    ap.add_argument("--times", action="store_true")
     ap.add_argument("--zygote", help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
     if args.zygote:
@@ -379,6 +380,11 @@ def main(argv: list[str]) -> int:
           f"  (slowest: {', '.join(f'{n} {d:.0f}s' for n, _, d, _ in slowest)})")
     for name, log, _ in flaky:
         print(f"  flaky: {name} failed once in parallel, passed alone (first log: {log})")
+    if args.times:
+        print("  wall s   CPU s  script")
+        for name, _, d, _ in sorted(results, key=lambda r: -CPU.get(r[0], 0))[:25]:
+            print(f"  {d:6.1f}  {CPU.get(name, 0):6.1f}  {name}")
+        print(f"  CPU in all: {sum(CPU.values()):.0f} s")
     print(f"  logs: {logdir}")
     return 1 if broken else 0
 
