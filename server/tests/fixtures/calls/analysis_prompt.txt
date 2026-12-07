@@ -50,9 +50,12 @@ Return JSON matching the schema. Rules:
   * group: one of: General, Home, Work.
   * confidence 0-1: how sure you are Robin wants this tracked as a task. Chit-chat ideas → low.
   * evidence: a short quote or paraphrase from the call that supports it.
-  * Do not repeat things already on Robin's open task list:
-- Buy milk
-- Fix the gate
+  * What Robin already has is listed below, numbered (t…: open tasks, s…: suggestions waiting for Robin's answer). Do not return an item that is already there with nothing new. When an item you return is about one of them anyway (the same errand, or a step, date or detail of the same purchase, booking, payment, document or problem), set about to its number ("t3", "s1"); otherwise about is null.
+Open tasks:
+- t1: Buy milk
+- t2: Fix the gate
+Suggestions waiting for an answer:
+- (none)
 
 Robin's recent decisions on suggestions like these (learn what he finds useful; don't suggest things like the dismissed ones):
 - accepted: “Call the plumber” (From the call with Sam)

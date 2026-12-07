@@ -1,6 +1,7 @@
 """What the call and notification prompts know about their user: their saved
-contacts, open tasks, task lists, active projects, zones and
-recent decisions on suggestions.
+contacts, open tasks and pending suggestions (numbered, so an extracted item
+can point at the one it is about), task lists, active projects,
+zones and recent decisions on suggestions.
 
 Every piece comes from that user's own addons through the functions
 the other addons offer, and is simply absent when they lack the addon; nothing
@@ -55,6 +56,53 @@ def open_tasks(user: Optional[User]) -> List[Dict[str, str]]:
         return []
 
 
+# How many of the user's pending suggestions the prompts list (the newest).
+MAX_PROMPT_SUGGESTIONS = 20
+
+
+def pending_suggestions(user: Optional[User], limit: int = MAX_PROMPT_SUGGESTIONS) -> List[Dict[str, str]]:
+    """The user's newest pending task / event suggestions (id, title), for the prompts."""
+    if user is None:
+        return []
+    with get_db_connection() as conn:
+        rows = conn.execute("SELECT id, payload FROM call_suggestions WHERE user_id = ? AND status = 'pending' "
+                            "AND kind IN ('task', 'event', 'task_update') ORDER BY created_at DESC LIMIT ?",
+                            (user.id, limit)).fetchall()
+    out = []
+    for r in rows:
+        try:
+            title = text(json.loads(r["payload"] or "{}").get("title"))
+        except (ValueError, TypeError, AttributeError):
+            continue
+        if title:
+            out.append({"id": r["id"], "title": title})
+    return out
+
+
+def known_refs(tasks: List[Dict[str, str]], pending: List[Dict[str, str]]) -> Dict[str, Dict[str, str]]:
+    """Short numbers for what the user already has, as the prompts list it: ``t1``… their open
+    tasks, ``s1``… their pending suggestions → ``{type, id, title}``. An extracted item about one
+    of them names its number (``about``; addons/phone/known.py takes it from there)."""
+    refs = {f"t{i + 1}": {"type": "task", "id": t["id"], "title": t["title"]} for i, t in enumerate(tasks)}
+    refs.update({f"s{i + 1}": {"type": "suggestion", "id": s["id"], "title": s["title"]}
+                 for i, s in enumerate(pending)})
+    return refs
+
+
+def refs_of(ctx: Dict[str, Any]) -> Dict[str, Dict[str, str]]:
+    """The context's numbers (:func:`known_refs`), worked out from its lists when it has none."""
+    return ctx.get("refs") or known_refs(ctx.get("open_tasks") or [], ctx.get("pending") or [])
+
+
+def known_block(ctx: Dict[str, Any]) -> str:
+    """The prompts' numbered list of what the user already has (:func:`known_refs`)."""
+    refs = refs_of(ctx)
+    tasks = [f"- {k}: {v['title'][:100]}" for k, v in refs.items() if v["type"] == "task"]
+    sugg = [f"- {k}: {v['title'][:100]}" for k, v in refs.items() if v["type"] == "suggestion"]
+    return ("Open tasks:\n" + ("\n".join(tasks) or "- (none)") + "\nSuggestions waiting for an answer:\n"
+            + ("\n".join(sugg) or "- (none)"))
+
+
 def task_group_names(user: Optional[User]) -> List[str]:
     """Names of the user's task lists (the defaults when there are none)."""
     try:
@@ -71,10 +119,13 @@ def zone_names(user: Optional[User]) -> List[str]:
 
 async def gather_context(user: Optional[User]) -> Dict[str, Any]:
     """Everything the prompts use about ``user`` (see the module docstring)."""
+    tasks, pending = open_tasks(user), pending_suggestions(user)
     return {
         "people": known_people(user),
         "projects": active_projects(user),
-        "open_tasks": open_tasks(user),
+        "open_tasks": tasks,
+        "pending": pending,
+        "refs": known_refs(tasks, pending),
         "groups": task_group_names(user),
         "zones": zone_names(user),
         "feedback": suggestion_feedback(user),

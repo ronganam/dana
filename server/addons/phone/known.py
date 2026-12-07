@@ -9,9 +9,13 @@ list worded differently), and the old fuzzy title match caught almost none of it
 
 The check, cheapest first (``docs/notifications.md``, "What Dana already knows"):
 
-1. **Candidates in code**: the known items that share a content word with the new
-   one (Hebrew prefixes stripped, a common 4-letter stem counts) or whose titles
-   are alike; at most :data:`MAX_CANDIDATES`. None: nothing more is asked.
+0. **The extraction points**: the prompt that made the suggestion listed the open
+   tasks and pending suggestions, numbered, and the item names the one it is about
+   (``payload.points_at``: :func:`pointed_item`).
+1. **Candidates in code**: the item pointed at, then the known items that share a
+   content word with the new one (Hebrew prefixes stripped, a common 4-letter stem
+   counts) or whose titles are alike; at most :data:`MAX_CANDIDATES`. None:
+   nothing more is asked.
 2. **Typed judgments**: two questions per (new, known) pair — the same errand? the
    same matter? — answered by TypeSafe (Jev; when the phone addon's TypeSafe key is
    set, one request per pair) or else by the background model (one call for all the
@@ -369,10 +373,34 @@ def brings_a_date(payload: Dict[str, Any], item: Dict[str, Any]) -> bool:
     return bool(mine) and mine != str(item.get("due") or "")[:10]
 
 
+def pointed_item(payload: Dict[str, Any], items: Sequence[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The known item (an open task, a pending suggestion) the extraction said the new suggestion
+    is about (``payload.points_at``: addons/phone/calls/suggest.py), None when there is none."""
+    pt = payload.get("points_at")
+    if not isinstance(pt, dict) or not pt.get("id"):
+        return None
+    for it in items:
+        if it["id"] == pt["id"] and it["type"] == pt.get("type") and it["state"] in ("open task", "pending suggestion"):
+            return it
+    return None
+
+
+def with_pointed(cands: List[Dict[str, Any]], pointed: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The candidates to judge: the item the extraction pointed at first (when the word / title match
+    missed it), then the others, at most :data:`MAX_CANDIDATES`."""
+    if pointed is None or any(c is pointed for c in cands):
+        return cands
+    return [pointed, *cands][:MAX_CANDIDATES]
+
+
 def decide(payload: Dict[str, Any], judged: Sequence[Tuple[Dict[str, Any], Optional[Dict[str, float]]]],
-           now: Optional[datetime.datetime] = None) -> Tuple[str, Optional[Dict[str, Any]]]:
+           now: Optional[datetime.datetime] = None,
+           pointed: Optional[Dict[str, Any]] = None) -> Tuple[str, Optional[Dict[str, Any]]]:
     """``new`` | ``fold`` | ``update`` | ``supersede`` | ``hold`` for the new suggestion ``payload``,
-    and the known item it is about. ``judged``: (item, answers) pairs (answers None: not answered)."""
+    and the known item it is about. ``judged``: (item, answers) pairs (answers None: not answered).
+    ``pointed``: the item the extraction said it is about (:func:`pointed_item`); judged like the
+    others, and when no judge answered about it, an update of that task / a newer version of that
+    suggestion (shown: never hidden on the model's word alone)."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
     ranked = sorted([(it, a) for it, a in judged if a], key=lambda x: -max(x[1]["same"], x[1]["matter"]))
     for item, a in ranked:
@@ -393,7 +421,14 @@ def decide(payload: Dict[str, Any], judged: Sequence[Tuple[Dict[str, Any], Optio
                 continue
             if now - when < datetime.timedelta(days=HOLD_DAYS):
                 return "hold", item
+    if pointed is not None and not any(a for it, a in judged if it is pointed):
+        return ("update" if pointed["state"] == "open task" else "supersede"), pointed
     return "new", None
+
+
+def pointer_answer(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """The record (``payload.known``) of a decision taken on the extraction's pointer alone."""
+    return {"same": 0.0, "matter": 0.0, "by": "extract"}
 
 
 # --- Applying it -----------------------------------------------------------------------------
@@ -475,10 +510,14 @@ async def screen(user: User, source_type: str, source_id: str) -> int:
         try:
             p = row["payload"]
             new = {"text": p.get("title") or "", "origin": _origin(p), "evidence": p.get("evidence") or ""}
-            cands = candidates(new["text"], known_items(user, skip=[row["id"], *later]))
+            items = known_items(user, skip=[row["id"], *later])
+            pointed = pointed_item(p, items)
+            cands = with_pointed(candidates(new["text"], items), pointed)
             answers = await judge(user, new, cands) if cands else []
-            action, item = decide(p, list(zip(cands, answers)))
+            action, item = decide(p, list(zip(cands, answers)), pointed=pointed)
             a = next((x for it, x in zip(cands, answers) if item is not None and it is item), None)
+            if a is None and item is not None and item is pointed:
+                a = pointer_answer(p)
             if action != "new":
                 logger.info(f"Suggestion {row['id']} of user {user.id}: {action} ({item and item['type']} {item and item['id']})")
             apply(user, row, action, item, a)

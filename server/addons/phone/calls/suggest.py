@@ -50,6 +50,15 @@ def _item_moment(item: Dict[str, Any]) -> Optional[datetime.datetime]:
     return None
 
 
+def _points_at(item: Dict[str, Any]) -> Dict[str, Any]:
+    """``{"points_at": {type, id}}`` when the model said the item is about something the user
+    already has (``about``: one of the prompts' numbers), for addons/phone/known.py; else {}."""
+    ref = item.get("about")
+    if isinstance(ref, dict) and ref.get("id"):
+        return {"points_at": {"type": ref.get("type") or "task", "id": ref["id"]}}
+    return {}
+
+
 def suggestions_from_analysis(user: Optional[User], call: Dict[str, Any], analysis: Dict[str, Any], *,
                               only_future: bool = False, open_tasks: Optional[List[Dict[str, str]]] = None,
                               origin: Optional[str] = None,
@@ -102,6 +111,7 @@ def suggestions_from_analysis(user: Optional[User], call: Dict[str, Any], analys
                 "title": item["text"], "start": start, "end": end,
                 "location": item.get("event_location"), "description": description,
                 "confidence": item["confidence"], "evidence": item.get("evidence") or "",
+                **_points_at(item),
             }})
             continue
 
@@ -136,6 +146,7 @@ def suggestions_from_analysis(user: Optional[User], call: Dict[str, Any], analys
         }
         if picked:
             payload["moment"] = picked
+        payload.update(_points_at(item))
         out.append({"kind": "task", "payload": payload})
     if origin is None and not only_future:
         # Other addons' proposals from a fresh call: ``f(user, call, analysis) -> [{kind, payload}]``.
