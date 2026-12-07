@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Test on this machine before pushing (docs: server/docs/operations.md, "Releasing").
 #
-# Pushing master/main runs the server's `bin/test --changed <remote> --quick` (only the scripts the
-# pushed change touches, the slow ones left out; DANA_FULL_TESTS=1 runs everything) on a clean
+# Pushing master/main runs the server's `bin/test --changed <remote>` (only the scripts the pushed
+# change touches; DANA_FULL_TESTS=1 runs the full tier, `bin/test --full`) on a clean
 # checkout of the pushed commit when it changes anything under server/ or examples/ besides docs; when it changes
 # server/Dockerfile or server/requirements.lock also the image's `test` stage (the suite on
 # the exact image), after bin/test, never at once. It deploys nothing: a release is a pushed
@@ -52,8 +52,8 @@ git worktree add --detach -q "$checkout" "$tested"
 python="$root/server/.venv/bin/python"; [ -x "$python" ] || python=python3
 
 args=()
-if [ -z "${DANA_FULL_TESTS:-}" ] && [ -n "$base" ]; then args=(--changed "$base" --quick); fi
-echo "pre-push: bin/test ${args[*]:-(everything)} on ${tested:0:7} (DANA_FULL_TESTS=1 for all; skip with --no-verify)"
+if [ -n "${DANA_FULL_TESTS:-}" ]; then args=(--full); elif [ -n "$base" ]; then args=(--changed "$base"); fi
+echo "pre-push: bin/test ${args[*]:-(the quick tier)} on ${tested:0:7} (DANA_FULL_TESTS=1 for all; skip with --no-verify)"
 (cd "$checkout/server" && "$python" bin/test "${args[@]}") || { echo "pre-push: tests failed; nothing pushed."; exit 1; }
 
 if [ -n "${DANA_FULL_TESTS:-}" ] && grep -qE '^(server/Dockerfile|server/requirements\.(txt|lock)|\(everything\))$' <<< "$changed"; then
