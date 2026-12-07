@@ -303,6 +303,8 @@ data class CallSuggestion(
     val moment: String? get() = payload.text("moment")?.takeIf { it == "due" || it == "habit" }
     /** Another addon's kind (`entry_update`): the words of its one Apply button. */
     val actionLabel: String? get() = payload.text("action_label")?.takeIf { it.isNotBlank() }
+    /** `task_update` (server addons/phone/known.py): the title of the open reminder this adds a detail to. */
+    val taskTitle: String? get() = payload.text("task_title")?.takeIf { it.isNotBlank() }
     /** A kind Dana's own apps don't edit (not task / event / alert): Apply as proposed, or dismiss. */
     val isAddonKind: Boolean get() = kind !in setOf("task", "event", "alert")
 }
