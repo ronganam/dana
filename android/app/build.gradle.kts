@@ -64,11 +64,11 @@ android {
         applicationId = "io.github.ronganam.dana"
         minSdk = 26
         targetSdk = 36
-        versionCode = 73
+        versionCode = 74
         // The release number above × 1000 + a dev build (bin/deploy-app.sh --dev passes -PdanaBuild=N): an
         // in-app update between releases needs a higher code, so dev builds count up without a bump.
         versionCode = (versionCode ?: 0) * 1000 + ((project.findProperty("danaBuild") as String?)?.toIntOrNull() ?: 0)
-        versionName = "10.10.0"
+        versionName = "10.11.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // LAN resolvers the TV asks when the system DNS has no answer (comma-separated).
         buildConfigField("String", "LAN_DNS_SERVERS", quoted(siteValue("LAN_DNS_SERVERS")))
