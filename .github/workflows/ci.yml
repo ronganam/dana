@@ -68,7 +68,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: pip install -r requirements.txt
       - run: bin/fetch-python-wasi  # run_code's sandbox runtime (docs/sandbox.md)
-      - run: python bin/test
+      - run: python bin/test --full  # the full tier: the add-on kit scripts and every sweep
 
   android:
     needs: changes
