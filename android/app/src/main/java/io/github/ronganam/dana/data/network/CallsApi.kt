@@ -53,6 +53,11 @@ sealed class SuggestionEdits {
         override fun toJson() = JsonObject(emptyMap())
     }
 
+    /** An update to an existing reminder (kind `task_update`) added as a new reminder instead. */
+    object AsNew : SuggestionEdits() {
+        override fun toJson() = buildJsonObject { put("as_new", true) }
+    }
+
     data class Event(val title: String, val start: String, val end: String?, val location: String?) : SuggestionEdits() {
         override fun toJson() = buildJsonObject {
             put("title", title)

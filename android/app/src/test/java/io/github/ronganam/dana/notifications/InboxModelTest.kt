@@ -122,6 +122,8 @@ class InboxModelTest {
         val up = InboxModel.suggText(sugg("task_update", """{"title":"x","task_title":"Cancel the gym"}"""), now)
         assertEquals("Add to the reminder", up.action)
         assertTrue(up.line.startsWith("Already on your list: Cancel the gym"))
+        // ⋯ "A new task instead": the accept route gets {as_new: true}.
+        assertEquals("""{"as_new":true}""", io.github.ronganam.dana.data.network.SuggestionEdits.AsNew.toJson().toString())
     }
 
     @Test

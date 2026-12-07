@@ -64,7 +64,9 @@ import java.time.LocalDateTime
  * when, the due day, priority, list and notes for a reminder; start, end and
  * place for an event — its one filled verb (Add reminder / Add to calendar,
  * with what was changed) beside Dismiss, and **Why**: the message or call it
- * came from, its whole text with the words Dana read marked. Ask Dana is in ⋯.
+ * came from, its whole text with the words Dana read marked. Ask Dana is in ⋯;
+ * for an update to a reminder already on the list ("Already on your list: …",
+ * "Add to the reminder"), ⋯ also offers "A new task instead" (accept `{as_new}`).
  */
 @Composable
 fun SuggestionDetail(
@@ -126,7 +128,11 @@ fun SuggestionDetail(
             modifier = Modifier.widthIn(max = 760.dp)
         ) {
             OverflowMenu(
-                listOf(MenuEntry("Ask Dana") { actions.askSuggestion(s) }, MenuEntry("Dismiss") { actions.dismissSuggestions(listOf(s)) }),
+                listOfNotNull(
+                    MenuEntry("A new task instead") { actions.acceptEdited(s, SuggestionEdits.AsNew) }.takeIf { s.kind == "task_update" && !busy },
+                    MenuEntry("Ask Dana") { actions.askSuggestion(s) },
+                    MenuEntry("Dismiss") { actions.dismissSuggestions(listOf(s)) }
+                ),
                 label = "More for ${s.title}"
             )
         }
