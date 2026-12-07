@@ -140,7 +140,7 @@ fun DanaShell(viewModel: MainViewModel) {
                 // Folded only: unfolded the rail beside the frame has the places.
                 nav = { if (layout == ShellLayout.STACKED) ShellNav(place, places, inboxBadge, onPlace = { shell.go(it) }) },
                 // The day view belongs to Reminders (drop a reminder on a time); the other places have their own day.
-                strip = { if (dest.place == Place.REMINDERS) DayView(viewModel, onNow = { shell.showToday() }, onOpenReminder = { shell.openMoments(it) }) },
+                strip = { if (dest.place == Place.REMINDERS) DayView(viewModel, onNow = { shell.showToday() }, onOpenReminder = { shell.selectReminder(it) }) },
                 headerAsk = { HeaderAsk(viewModel, conversation = true) },
                 snackbar = snackbar,
                 snackbarLift = shell.snackbarLift

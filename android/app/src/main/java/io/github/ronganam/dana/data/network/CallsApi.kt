@@ -62,12 +62,14 @@ sealed class SuggestionEdits {
         }
     }
 
-    data class Task(val title: String, val dueDate: String?, val priority: String, val group: String?, val triggers: Triggers) : SuggestionEdits() {
+    /** [description]: the reminder's notes (null leaves the suggestion's). */
+    data class Task(val title: String, val dueDate: String?, val priority: String, val group: String?, val triggers: Triggers, val description: String? = null) : SuggestionEdits() {
         override fun toJson() = buildJsonObject {
             put("title", title)
             put("due_date", dueDate)
             put("priority", priority)
             if (!group.isNullOrBlank()) put("group", group)
+            if (description != null) put("description", description)
             put("triggers", ApiJson.encodeToJsonElement(Triggers.serializer(), triggers))
         }
     }
