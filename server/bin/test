@@ -348,7 +348,8 @@ def main(argv: list[str]) -> int:
     print(f"Running {len(scripts)} script(s) ({why}), {args.jobs} at a time …", flush=True)
     start = time.monotonic()
     global FORK
-    if not args.no_fork and hasattr(os, "fork") and any(s.endswith(".py") for s in scripts):
+    # (Not for one or two: the preload costs what they would spend importing it themselves.)
+    if not args.no_fork and hasattr(os, "fork") and sum(s.endswith(".py") for s in scripts) > 2:
         try:
             FORK = ForkServer()
         except (OSError, RuntimeError) as e:

@@ -377,7 +377,10 @@ def pings_of(user, type_: str) -> List[Dict[str, Any]]:
 async def drain() -> None:
     for _ in range(3):
         await asyncio.sleep(0)
-    pending = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+    # Not LiteLLM's logging worker nor the test server's open keep-alive connections: they never end.
+    lasting = ("LoggingWorker._worker_loop", "RequestHandler.start")
+    pending = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()
+               and getattr(t.get_coro(), "__qualname__", "") not in lasting]
     if pending:
         await asyncio.wait(pending, timeout=5)
 
