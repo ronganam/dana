@@ -71,6 +71,11 @@ OWNER_ENV = {"OWNER_NAME": OWNER_NAME, "OWNER_PRONOUN": OWNER_PRONOUN,
              "OWNER_OTHER_NAMES": OWNER_OTHER_NAMES, "OWNER_CONTEXT": OWNER_CONTEXT,
              "OWNER_LANGUAGES": OWNER_LANGUAGES, "OWNER_CURRENCY": OWNER_CURRENCY}
 
+# The full tier (`bin/test --full`, DANA_FULL_TESTS=1; CI and the image's test stage): a
+# script that checks one representative case of an exhaustive sweep (every module, every
+# route module…) by default checks them all here.
+FULL = bool(os.environ.get("DANA_FULL_TESTS"))
+
 _dir: Optional[str] = None
 
 
