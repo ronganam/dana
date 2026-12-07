@@ -164,13 +164,134 @@ def new_python_files(ref: str) -> set[str]:
     return set(out) | set(new)
 
 
+# The fork server: one process imports the heavy third-party libraries once (LiteLLM,
+# aiogram, the OpenAI and MCP SDKs, pydantic …: about 5 s of CPU per script otherwise),
+# then each Python script runs in a fork of it, which starts in a fraction of a second.
+# None of the app's own modules is loaded there, so each script still imports the app
+# (and reads its environment) fresh, as from `python script.py`; a preloaded library binds
+# no name in a script. The libraries are imported with LITELLM_MODE=PRODUCTION (no .env).
+PRELOAD = ("litellm", "aiogram", "aiogram.types", "aiogram.methods", "aiohttp", "aiohttp.web", "aiohttp.test_utils",
+           "openai", "mcp", "mcp.server", "httpx", "pydantic", "pydantic_settings", "googleapiclient.discovery",
+           "google.oauth2.credentials", "google_auth_httplib2", "cryptography.fernet", "yaml", "jinja2", "tiktoken",
+           "starlette", "uvicorn", "sse_starlette", "requests", "sqlite3", "unittest.mock", "asyncio", "email",
+           "zoneinfo", "telethon")
+
+
+def zygote(sock_path: str) -> dict:
+    """The fork server (bin/test --zygote SOCKET): preload, then for each request on the socket
+    fork a watcher that forks the script's process and sends back its exit code. Returns, in
+    the script's process only, the request it is to run."""
+    import importlib
+    import json
+    import signal
+    import socket
+    os.environ.update(LITELLM_MODE="PRODUCTION", DANA_ENV_FILE="")
+    for lib in PRELOAD:
+        try:
+            importlib.import_module(lib)
+        except Exception:
+            pass                                      # not installed: the script that needs it fails as before
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    srv.bind(sock_path)
+    srv.listen(256)
+    signal.signal(signal.SIGCHLD, signal.SIG_IGN)     # the watchers are reaped by the kernel
+    print("ready", flush=True)
+    while True:
+        conn, _ = srv.accept()
+        req = json.loads(conn.makefile("r").readline())
+        if os.fork() == 0:                            # the watcher
+            srv.close()
+            signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+            pid = os.fork()
+            if pid == 0:                              # the script's process
+                conn.close()
+                return req
+            _, status, usage = os.wait4(pid, 0)
+            conn.sendall(json.dumps([os.waitstatus_to_exitcode(status), usage.ru_utime + usage.ru_stime]).encode())
+            os._exit(0)
+        conn.close()
+
+
+def run_forked(req: dict) -> None:
+    """In the forked process: become `python <script>` and run it (an uncaught exception or
+    SystemExit ends the process as it would end that interpreter)."""
+    import random
+    import runpy
+    fd = os.open(req["log"], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+    os.dup2(fd, 1)
+    os.dup2(fd, 2)
+    os.close(fd)
+    null = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(null, 0)
+    os.close(null)
+    os.chdir(req["cwd"])
+    os.environ.clear()
+    os.environ.update(req["env"])
+    script = str(Path(req["cwd"]) / req["script"])
+    sys.argv = [req["script"]]
+    sys.path[0] = str(Path(script).parent)
+    random.seed()
+    runpy.run_path(script, run_name="__main__")
+
+
+class ForkServer:
+    def __init__(self) -> None:
+        self.dir = tempfile.mkdtemp(prefix="dana-zygote-")
+        self.sock = os.path.join(self.dir, "s")
+        self.proc = subprocess.Popen([python(), str(Path(__file__).resolve()), "--zygote", self.sock], cwd=ROOT,
+                                     env=env(), stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
+        if self.proc.stdout.readline().strip() != b"ready":
+            raise RuntimeError("the fork server did not start")
+
+    def run(self, name: str, log: Path) -> int:
+        import json
+        import socket
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.connect(self.sock)
+            s.sendall((json.dumps({"script": name, "log": str(log), "cwd": str(ROOT), "env": env()}) + "\n").encode())
+            data = b"".join(iter(lambda: s.recv(65536), b""))
+        return json.loads(data)[0] if data else 1
+
+    def close(self) -> None:
+        import shutil
+        self.proc.kill()
+        self.proc.wait()
+        shutil.rmtree(self.dir, True)
+
+
+FORK: ForkServer | None = None
+
+
 def run(name: str, logdir: Path, suffix: str = "") -> tuple[str, int, float, Path]:
-    cmd = ["node", name] if name.endswith(".mjs") else [python(), name]
     log = logdir / f"{name.strip('/').replace('/', '__')}{suffix}.log"
     start = time.monotonic()
+    if FORK and name.endswith(".py") and not suffix:   # a retry runs in a fresh interpreter
+        return name, FORK.run(name, log), time.monotonic() - start, log
+    cmd = ["node", name] if name.endswith(".mjs") else [python(), name]
     with log.open("w") as fh:
         rc = subprocess.run(cmd, cwd=ROOT, env=env(), stdout=fh, stderr=subprocess.STDOUT).returncode
     return name, rc, time.monotonic() - start, log
+
+
+TIMES = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "dana-tests" / "durations.json"
+
+
+def load_times() -> dict[str, float]:
+    import json
+    try:
+        return {k: float(v) for k, v in json.loads(TIMES.read_text()).items()}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def save_times(times: dict[str, float], results: list) -> None:
+    import json
+    times.update({name: round(d, 1) for name, rc, d, _ in results if rc == 0})
+    try:
+        TIMES.parent.mkdir(parents=True, exist_ok=True)
+        TIMES.write_text(json.dumps(times, indent=0, sort_keys=True))
+    except OSError:
+        pass
 
 
 def tail(log: Path, verbose: bool) -> str:
@@ -190,7 +311,12 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--list", action="store_true")
     ap.add_argument("-v", "--verbose", action="store_true")
     ap.add_argument("-j", "--jobs", type=int, default=default_jobs())
+    ap.add_argument("--no-fork", action="store_true")
+    ap.add_argument("--zygote", help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
+    if args.zygote:
+        run_forked(zygote(args.zygote))
+        return 0
 
     scripts = all_scripts()
     if args.list:
@@ -213,10 +339,23 @@ def main(argv: list[str]) -> int:
     logdir = Path(tempfile.mkdtemp(prefix="dana-tests-"))
     print(f"Running {len(scripts)} script(s) ({why}), {args.jobs} at a time …", flush=True)
     start = time.monotonic()
-    # Slowest first so the long one is not the last to start.
-    order = sorted(scripts, key=lambda s: Path(s).name not in SLOW)
-    with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        results = list(pool.map(lambda s: run(s, logdir), order))
+    global FORK
+    if not args.no_fork and hasattr(os, "fork") and any(s.endswith(".py") for s in scripts):
+        try:
+            FORK = ForkServer()
+        except (OSError, RuntimeError) as e:
+            print(f"(no fork server: {e}; each script in its own interpreter)")
+    # Slowest first (the last run's durations) so the long ones are not the last to start.
+    times = load_times()
+    order = sorted(scripts, key=lambda s: (-times.get(s, 1000 if Path(s).name in SLOW else 5), s))
+    try:
+        with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+            results = list(pool.map(lambda s: run(s, logdir), order))
+    finally:
+        if FORK:
+            FORK.close()
+            FORK = None
+    save_times(times, results)
 
     failed = [r for r in results if r[1] != 0]
     flaky, broken = [], []
