@@ -111,6 +111,10 @@ class ShellController(
     /** The notification open in the Inbox's detail (its id). */
     val notifItem: StateFlow<Pick?> = _notifItem.asStateFlow()
 
+    private val _notifSuggestion = MutableStateFlow<String?>(null)
+    /** The suggestion open in the Inbox's detail (its id): the stage unfolded, a page folded. */
+    val notifSuggestion: StateFlow<String?> = _notifSuggestion.asStateFlow()
+
     private val _notifLoopsOpen = MutableStateFlow(false)
     /** Inbox: Open loops is open on the stage (they live in the Inbox, not in More). */
     val notifLoopsOpen: StateFlow<Boolean> = _notifLoopsOpen.asStateFlow()
@@ -319,14 +323,20 @@ class ShellController(
 
     /** The notification [id] in the Inbox's detail ([auto]: the layout picked it, unfolded), or none. */
     fun selectNotifItem(id: String?, auto: Boolean = false) {
-        if (id != null) _notifLoopsOpen.value = false
+        if (id != null) { _notifLoopsOpen.value = false; _notifSuggestion.value = null }
         _notifItem.value = id?.let { Pick(it, auto) }
     }
 
     /** Open or close Open loops on the Inbox's stage. */
     fun selectNotifLoops(open: Boolean) {
         _notifLoopsOpen.value = open
-        if (open) _notifItem.value = null
+        if (open) { _notifItem.value = null; _notifSuggestion.value = null }
+    }
+
+    /** Open Dana's suggestion [id] in the Inbox's detail (null closes it). */
+    fun selectNotifSuggestion(id: String?) {
+        _notifSuggestion.value = id
+        if (id != null) { _notifLoopsOpen.value = false; _notifItem.value = null }
     }
 
     /** Open notification [id] in the Inbox (from search, Money, Now). */
@@ -355,6 +365,7 @@ class ShellController(
             Place.INBOX -> {
                 _notifItem.value = null
                 _notifLoopsOpen.value = false
+                _notifSuggestion.value = null
             }
             // Phase 2 gives Watching its picks.
             Place.WATCHING -> Unit

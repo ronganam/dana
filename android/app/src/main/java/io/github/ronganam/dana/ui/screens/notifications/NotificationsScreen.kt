@@ -135,6 +135,12 @@ class InboxActions(
     val setRule: (PhoneNotification, String) -> Unit,
     val stopCapturing: (PhoneNotification) -> Unit,
     val acceptSuggestion: (CallSuggestion) -> Unit,
+    /** Add it with what was changed in its detail. */
+    val acceptEdited: (CallSuggestion, io.github.ronganam.dana.data.network.SuggestionEdits) -> Unit,
+    /** Show a suggestion in the detail (unfolded: the stage; folded: drill in). */
+    val openSuggestion: (CallSuggestion) -> Unit,
+    /** The notification (or call) a suggestion came from. */
+    val openSuggestionSource: (CallSuggestion) -> Unit,
     val dismissSuggestions: (List<CallSuggestion>) -> Unit,
     val askSuggestion: (CallSuggestion) -> Unit,
     val allowAccess: () -> Unit,
@@ -199,6 +205,8 @@ data class InboxState(
 fun InboxListPane(
     state: InboxState,
     selectedId: String?,
+    /** The suggestion open on the stage beside the list (its row is lifted). */
+    selectedSuggestion: String? = null,
     loading: Boolean,
     actions: InboxActions,
     headerAsk: (@Composable () -> Unit)? = null,
@@ -244,7 +252,7 @@ fun InboxListPane(
                     Calm("Can't reach Dana.", "Your notifications show here once the server answers.")
                 }
                 !state.loadedOnce -> item(key = "loading") { Quiet("Looking…", Modifier.padding(horizontal = GUTTER)) }
-                state.view == InboxModel.View.INBOX -> inboxView(state, selectedId, now, actions, loopsOpen)
+                state.view == InboxModel.View.INBOX -> inboxView(state, selectedId, selectedSuggestion, now, actions, loopsOpen)
                 else -> otherView(state, selectedId, now, actions)
             }
         }
@@ -252,7 +260,7 @@ fun InboxListPane(
 }
 
 /** The Inbox view: Needs you · Dana suggests · Everything else, then the folded rows (To clear, Open loops). */
-private fun LazyListScope.inboxView(state: InboxState, selectedId: String?, now: Long, actions: InboxActions, loopsOpen: Boolean) {
+private fun LazyListScope.inboxView(state: InboxState, selectedId: String?, selectedSuggestion: String?, now: Long, actions: InboxActions, loopsOpen: Boolean) {
     val searching = state.query.isNotBlank()
     val secs = InboxModel.sections(state.items, if (searching) emptyList() else state.suggestions)
     if (secs.sections.isEmpty()) item(key = "empty") {
@@ -264,7 +272,7 @@ private fun LazyListScope.inboxView(state: InboxState, selectedId: String?, now:
     var arrival = 0
     secs.sections.forEach { s ->
         if (s.suggestions.isNotEmpty()) {
-            suggestionsSection(s.suggestions, state, now, actions)
+            suggestionsSection(s.suggestions, state, selectedSuggestion, now, actions)
             return@forEach
         }
         item(key = "h_" + s.key) {
@@ -312,7 +320,7 @@ private fun loopsLine(l: LoopCounts): String = listOfNotNull(
 ).joinToString(" · ").ifEmpty { "Nothing open" }
 
 /** Dana suggests: the first three (Show n more), "Dismiss all" in the header when there are several. */
-private fun LazyListScope.suggestionsSection(list: List<CallSuggestion>, state: InboxState, now: Long, actions: InboxActions) {
+private fun LazyListScope.suggestionsSection(list: List<CallSuggestion>, state: InboxState, selected: String?, now: Long, actions: InboxActions) {
     item(key = "h_suggest") {
         SectionHeader(
             "Dana suggests", Modifier.padding(horizontal = GUTTER).padding(top = 24.dp),
@@ -328,7 +336,13 @@ private fun LazyListScope.suggestionsSection(list: List<CallSuggestion>, state: 
         Column(Modifier.padding(horizontal = GUTTER), verticalArrangement = Arrangement.spacedBy(Group.gap)) {
             val count = shown.size + if (more > 0) 1 else 0
             shown.forEachIndexed { i, s ->
-                Box(Modifier.fillMaxWidth().clip(groupItemShape(i, count)).background(MaterialTheme.colorScheme.surfaceContainerLow)) {
+                val on = s.id == selected
+                val accent = MaterialTheme.colorScheme.primary
+                Box(
+                    Modifier.fillMaxWidth().clip(groupItemShape(i, count))
+                        .background(if (on) hues.tint(accent) else MaterialTheme.colorScheme.surfaceContainerLow)
+                        .then(if (on) Modifier.drawBehind { drawLine(accent, Offset(1.5.dp.toPx(), 0f), Offset(1.5.dp.toPx(), size.height), 3.dp.toPx()) } else Modifier)
+                ) {
                     SuggestionRow(s, now, busy = s.id in state.busySuggestions, appOf = state::appOf, actions = actions)
                 }
             }
@@ -587,14 +601,18 @@ private fun NotificationRow(
     }
 }
 
-/** A suggestion's row: a tonal icon circle, what it would add, from where and when, its one action and ⋯ (Ask Dana, Dismiss). */
+/** A suggestion's row: a tonal icon circle, what it would add, from where and when, its one action and ⋯ (Ask Dana, Dismiss); a tap opens it ([SuggestionDetail]). */
 @Composable
 private fun SuggestionRow(s: CallSuggestion, now: Long, busy: Boolean, appOf: (String) -> String?, actions: InboxActions) {
     val c = circuitColors
     val t = InboxModel.suggText(s, now, appOf)
     val hue = if (s.kind == "event") hues.sky else hues.plum
+    // Narrow (the list beside the stage, the cover), the row keeps its words: Add moves into ⋯.
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val roomy = maxWidth >= 440.dp
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+        Modifier.fillMaxWidth().clickable(onClickLabel = "Open") { actions.openSuggestion(s) }
+            .heightIn(min = 72.dp).padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.size(40.dp).clip(CircleShape).background(hues.tint(hue)), contentAlignment = Alignment.Center) {
@@ -602,12 +620,15 @@ private fun SuggestionRow(s: CallSuggestion, now: Long, busy: Boolean, appOf: (S
         }
         Spacer(Modifier.width(14.dp))
         ContentTitle(t.title, Modifier.weight(1f), supporting = t.line, titleColor = c.ink, supportingColor = c.inkSoft)
-        Spacer(Modifier.width(10.dp))
-        ActionPill(if (t.action == "Add reminder") "Add" else t.action.removePrefix("Add to "), enabled = !busy) { actions.acceptSuggestion(s) }
+        if (roomy) {
+            Spacer(Modifier.width(10.dp))
+            ActionPill("Add", enabled = !busy) { actions.acceptSuggestion(s) }
+        }
         OverflowMenu(
-            listOf(MenuEntry(t.action) { actions.acceptSuggestion(s) }, MenuEntry("Ask Dana") { actions.askSuggestion(s) }, MenuEntry("Dismiss") { actions.dismissSuggestions(listOf(s)) }),
+            listOf(MenuEntry(t.action) { actions.acceptSuggestion(s) }, MenuEntry("Edit, then add") { actions.openSuggestion(s) }, MenuEntry("Ask Dana") { actions.askSuggestion(s) }, MenuEntry("Dismiss") { actions.dismissSuggestions(listOf(s)) }),
             label = "More for ${t.title}"
         )
+    }
     }
 }
 
@@ -678,7 +699,7 @@ private fun AccessRow(onAllow: () -> Unit) {
 
 /** A region's one filled button. */
 @Composable
-private fun FilledButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun FilledButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     val c = circuitColors
     Button(
         onClick = onClick, enabled = enabled,
@@ -689,7 +710,7 @@ private fun FilledButton(text: String, modifier: Modifier = Modifier, enabled: B
 
 /** A tonal button (every action after the region's one filled). */
 @Composable
-private fun TonalButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun TonalButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     val c = circuitColors
     Button(
         onClick = onClick, enabled = enabled,
