@@ -340,7 +340,7 @@ private fun LazyListScope.suggestionsSection(list: List<CallSuggestion>, state: 
                 val accent = MaterialTheme.colorScheme.primary
                 Box(
                     Modifier.fillMaxWidth().clip(groupItemShape(i, count))
-                        .background(if (on) hues.tint(accent) else MaterialTheme.colorScheme.surfaceContainerLow)
+                        .background(if (on) circuitColors.indicator else MaterialTheme.colorScheme.surfaceContainerLow)
                         .then(if (on) Modifier.drawBehind { drawLine(accent, Offset(1.5.dp.toPx(), 0f), Offset(1.5.dp.toPx(), size.height), 3.dp.toPx()) } else Modifier)
                 ) {
                     SuggestionRow(s, now, busy = s.id in state.busySuggestions, appOf = state::appOf, actions = actions)
@@ -535,7 +535,7 @@ private fun GroupTile(index: Int, count: Int, selected: Boolean, modifier: Modif
             .padding(bottom = if (index < count - 1) Group.gap else 0.dp)
             .fillMaxWidth()
             .clip(groupItemShape(index, count))
-            .background(if (selected) hues.tint(accent) else MaterialTheme.colorScheme.surfaceContainerLow)
+            .background(if (selected) circuitColors.indicator else MaterialTheme.colorScheme.surfaceContainerLow)
             .then(
                 if (selected) Modifier.drawBehind {
                     drawLine(accent, Offset(1.5.dp.toPx(), 0f), Offset(1.5.dp.toPx(), size.height), 3.dp.toPx())
