@@ -17,6 +17,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -87,10 +88,20 @@ private fun AddonScreenPage(controller: AddonScreensController, state: io.github
     }
     Column(Modifier.fillMaxSize()) {
         PageHeader(screen?.title ?: "", onBack = back, supporting = screen?.subtitle?.takeIf { it.isNotBlank() })
+        screen?.filters?.takeIf { it.inputs.isNotEmpty() }?.let { f ->
+            ScreenFilterBar(f, enabled = !busy, onApply = { values -> controller.applyFilters(f.inputs, values) })
+        }
+        // Loading again over what is shown (a filter changed, a refresh): a thin bar, the old answer stays.
+        Box(Modifier.fillMaxWidth().height(3.dp)) {
+            if (screen != null && state.loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(CircleShape))
+        }
         when {
-            screen != null -> ScreenBody(screen, state.ref, busy, done, onPress = { action, inputs, values ->
-                controller.press(screen.addon, action, inputs, values)
-            }, onOpen = { controller.push(it) })
+            // The old answer dimmed while the new one comes (a filter changed): never mistaken for it.
+            screen != null -> Box(Modifier.fillMaxSize().alpha(if (state.loading) 0.45f else 1f)) {
+                ScreenBody(screen, state.ref, busy || state.loading, done, onPress = { action, inputs, values ->
+                    controller.press(screen.addon, action, inputs, values)
+                }, onOpen = { controller.push(it) })
+            }
             state.error != null -> QuietEmptyState(state.error, "", actionLabel = "Try again", onAction = { controller.reload() })
             else -> Text(
                 "Opening…", style = MaterialTheme.typography.bodyMedium, color = circuitColors.inkSoft,
@@ -248,8 +259,10 @@ private fun toneColor(tone: String): Color {
 /** A form: its inputs as rows of one tonal group, the submit as a tonal button under it. */
 @Composable
 private fun FormGroup(inputs: List<ScreenInput>, submit: ScreenAction?, key: String, busy: Boolean, onSubmit: (Map<String, String>) -> Unit) {
-    val initial = remember(key, inputs) { ScreenForms.initialValues(inputs) }
-    val values = remember(key, inputs) { mutableStateMapOf<String, String>().apply { putAll(initial) } }
+    // Kept across the screen's own refresh (a time input that follows the clock must not undo what was picked);
+    // starts over when another screen is shown or an action went through ([key]).
+    val shape = inputs.map { it.name to it.type }
+    val values = remember(key, shape) { mutableStateMapOf<String, String>().apply { putAll(ScreenForms.initialValues(inputs)) } }
     GroupedSection {
         inputs.forEach { input ->
             item(key = input.name) { InputRow(input, values[input.name].orEmpty()) { values[input.name] = it } }
@@ -287,7 +300,7 @@ private fun InputRow(input: ScreenInput, value: String, onChange: (String) -> Un
                 onClick = { picking = true }
             )
             if (picking) when (input.type) {
-                "choice" -> ChoiceDialog(input, value, onPick = { onChange(it); picking = false }, onDismiss = { picking = false })
+                "choice" -> ChoiceSheet(input, value, onPick = { onChange(it); picking = false }, onDismiss = { picking = false })
                 "date" -> DateDialog(value, onPick = { onChange(it); picking = false }, onDismiss = { picking = false })
                 else -> TimeDialog(value, onPick = { onChange(it); picking = false }, onDismiss = { picking = false })
             }
@@ -318,59 +331,9 @@ private fun InputRow(input: ScreenInput, value: String, onChange: (String) -> Un
     }
 }
 
-/** A choice's options; a search field on top when there are many (stations, cities). */
-@Composable
-private fun ChoiceDialog(input: ScreenInput, value: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
-    val c = circuitColors
-    var query by remember { mutableStateOf("") }
-    val shown = remember(query, input.options) {
-        val q = query.trim().lowercase()
-        if (q.isEmpty()) input.options else input.options.filter { it.label.lowercase().contains(q) || it.value.lowercase().contains(q) }
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(input.label) },
-        text = {
-            Column {
-                if (input.options.size > 8) {
-                    BasicTextField(
-                        value = query, onValueChange = { query = it }, singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.ink, textDirection = TextDirection.Content),
-                        cursorBrush = SolidColor(c.accent),
-                        decorationBox = { inner ->
-                            Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
-                                if (query.isEmpty()) Text("Search", style = MaterialTheme.typography.bodyLarge, color = c.mute)
-                                Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) { inner() }
-                            }
-                        }
-                    )
-                    Spacer(Modifier.height(8.dp))
-                }
-                LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                    items(shown, key = { it.value }) { o ->
-                        Row(
-                            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable { onPick(o.value) }.padding(horizontal = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                o.label, style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content, textAlign = TextAlign.Left),
-                                color = c.ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis
-                            )
-                            if (o.value == value) Icon(Icons.Filled.Check, contentDescription = "Picked", tint = c.accent, modifier = Modifier.size(20.dp))
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        containerColor = MaterialTheme.colorScheme.surface
-    )
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DateDialog(value: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun DateDialog(value: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
     val start = remember(value) {
         runCatching { java.time.LocalDate.parse(value) }.getOrNull()?.atStartOfDay(java.time.ZoneOffset.UTC)?.toInstant()?.toEpochMilli()
     }
@@ -390,7 +353,7 @@ private fun DateDialog(value: String, onPick: (String) -> Unit, onDismiss: () ->
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TimeDialog(value: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun TimeDialog(value: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
     val now = java.time.LocalTime.now()
     val (h, m) = remember(value) {
         runCatching { java.time.LocalTime.parse(value).let { it.hour to it.minute } }.getOrNull() ?: (now.hour to now.minute)
@@ -400,7 +363,12 @@ private fun TimeDialog(value: String, onPick: (String) -> Unit, onDismiss: () ->
         onDismissRequest = onDismiss,
         text = { TimePicker(picker) },
         confirmButton = { TextButton(onClick = { onPick("%02d:%02d".format(picker.hour, picker.minute)) }) { Text("OK") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { val n = java.time.LocalTime.now(); onPick("%02d:%02d".format(n.hour, n.minute)) }) { Text("Now") }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
         containerColor = MaterialTheme.colorScheme.surface
     )
 }

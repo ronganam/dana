@@ -1433,14 +1433,15 @@ A stored live activity, as hooks get it: `id` is `<addon>:<key>`,
 
 ## Screens
 
-From `core.screens` (`from core import screens`; server/docs/screens.md): what `@addon.screen` returns and `@addon.screen_action` answers. Dana's phone app draws it natively (More → Add-ons); no code of the addon runs on a client. Dana validates it (`screens.ScreenError`, logged; the client is told `screen_invalid`); the wire schema is version 1. Icons: Dana's (above); tones: `neutral`, `good`, `warn`, `bad`, `muted`; input types: `text`, `number`, `choice`, `toggle`, `date`, `time`.
+From `core.screens` (`from core import screens`; server/docs/screens.md): what `@addon.screen` returns and `@addon.screen_action` answers. Dana's phone app draws it natively (More → Add-ons); no code of the addon runs on a client. Dana validates it (`screens.ScreenError`, logged; the client is told `screen_invalid`); the wire schema is version 2. Icons: Dana's (above); tones: `neutral`, `good`, `warn`, `bad`, `muted`; input types: `text`, `number`, `choice`, `toggle`, `date`, `time`.
 
 ### screens.Screen
 
 What a screen shows now: its `title` and one supporting line
-(`subtitle`), its `sections` in order, `primary`: the one filled button
-of the screen (optional), `refresh`: seconds between reloads while it is
-on screen (None: the decorator's; 0: only when opened or after an action).
+(`subtitle`), its `filters` (optional, drawn at the top), its
+`sections` in order, `primary`: the one filled button of the screen
+(optional), `refresh`: seconds between reloads while it is on screen
+(None: the decorator's; 0: only when opened or after an action).
 
 | Field | Type | Default |
 |---|---|---|
@@ -1449,6 +1450,22 @@ on screen (None: the decorator's; 0: only when opened or after an action).
 | `sections` | list of Section | `()` |
 | `primary` | Action or None | `None` |
 | `refresh` | int or None | `None` |
+| `filters` | Filters or None | `None` |
+
+### screens.Filters
+
+What the screen shows, chosen at its top (version 2): `inputs` drawn
+compactly under the header (a choice of many as a field, of up to four as a
+segmented row, a date or a time as a button, a toggle as a switch chip);
+changing one opens the same screen again at once, with every filter's
+value merged over its current params (no submit button). `swap`: the
+names of two inputs the client offers to exchange with one button
+(from ⇄ to).
+
+| Field | Type | Default |
+|---|---|---|
+| `inputs` | list of Input | `()` |
+| `swap` | list of str | `()` |
 
 ### screens.Section
 
@@ -1535,12 +1552,14 @@ HH:MM); `value` its current value; `name` its key in the values sent.
 
 ### screens.Option
 
-A choice of a `choice` input: the `value` sent, the `label` shown.
+A choice of a `choice` input: the `value` sent, the `label` shown,
+a `hint` under it in the picker (another name, a place; searched too).
 
 | Field | Type | Default |
 |---|---|---|
 | `value` | str | required |
 | `label` | str | `''` |
+| `hint` | str | `''` |
 
 ### screens.Done
 
