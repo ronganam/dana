@@ -1,0 +1,176 @@
+package io.github.ronganam.dana.ui.viewmodels
+
+import io.github.ronganam.dana.data.models.AddonScreen
+import io.github.ronganam.dana.data.models.AddonScreenEntry
+import io.github.ronganam.dana.data.models.ScreenAction
+import io.github.ronganam.dana.data.models.ScreenInput
+import io.github.ronganam.dana.data.models.ScreenRef
+import io.github.ronganam.dana.data.network.ApiException
+import io.github.ronganam.dana.data.network.UndoOutcome
+import io.github.ronganam.dana.data.screens.ScreenActAnswer
+import io.github.ronganam.dana.data.screens.ScreenForms
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+/** The screen on top of the stack: what it is, what it shows (null while loading), why it failed. */
+data class AddonScreenState(val ref: ScreenRef, val screen: AddonScreen? = null, val loading: Boolean = true, val error: String? = null)
+
+/** A question to ask before an action runs (its `confirm`, or a tool asking first). */
+data class ScreenConfirm(val question: String, val addon: String, val action: ScreenAction, val inputs: List<ScreenInput>, val values: Map<String, String>, val destructive: Boolean)
+
+/**
+ * Add-on screens (More → an add-on's screen; server `docs/screens.md`): the
+ * user's list (`GET /api/screens`), a stack of opened screens (a row's `open`
+ * pushes one, Back pops), pressing an action — its `confirm` asked first, the
+ * answer's message with Undo, then its next screen or this one drawn again.
+ * Nothing here knows any add-on.
+ */
+class AddonScreensController(private val ctx: ControllerContext) {
+
+    private val _entries = MutableStateFlow<List<AddonScreenEntry>>(emptyList())
+    /** The screens in the user's navigation, in order (More lists them). */
+    val entries: StateFlow<List<AddonScreenEntry>> = _entries.asStateFlow()
+
+    private val _stack = MutableStateFlow<List<AddonScreenState>>(emptyList())
+    /** The opened screens, the shown one last (empty: none). */
+    val stack: StateFlow<List<AddonScreenState>> = _stack.asStateFlow()
+
+    private val _confirm = MutableStateFlow<ScreenConfirm?>(null)
+    val confirm: StateFlow<ScreenConfirm?> = _confirm.asStateFlow()
+
+    private val _busy = MutableStateFlow(false)
+    /** An action is on its way (its button waits). */
+    val busy: StateFlow<Boolean> = _busy.asStateFlow()
+
+    private var loadJob: Job? = null
+
+    fun fetchEntries() {
+        ctx.scope.launch {
+            ctx.load("AddonScreens") { ctx.api.screens.list() }?.let { _entries.value = it }
+        }
+    }
+
+    /** Open [ref] as the only screen (from More). */
+    fun open(ref: ScreenRef) {
+        _stack.value = listOf(AddonScreenState(ref))
+        load(ref)
+    }
+
+    /** Show [ref] over the current one (a row's open, an answer's next screen); the same screen is replaced. */
+    fun push(ref: ScreenRef) {
+        val top = _stack.value.lastOrNull()
+        _stack.value = if (top != null && top.ref.addon == ref.addon && top.ref.id == ref.id) _stack.value.dropLast(1) + AddonScreenState(ref, top.screen)
+        else _stack.value + AddonScreenState(ref)
+        load(ref)
+    }
+
+    /** Back one screen; false when there was none to go back to. */
+    fun back(): Boolean {
+        if (_stack.value.size <= 1) return false
+        _stack.value = _stack.value.dropLast(1)
+        _stack.value.lastOrNull()?.let { load(it.ref) }
+        return true
+    }
+
+    fun close() {
+        loadJob?.cancel()
+        _stack.value = emptyList()
+    }
+
+    /** Read the shown screen again (its refresh, after an action). */
+    fun reload() {
+        _stack.value.lastOrNull()?.let { load(it.ref, quiet = true) }
+    }
+
+    private fun load(ref: ScreenRef, quiet: Boolean = false) {
+        loadJob?.cancel()
+        if (!quiet) update(ref) { it.copy(loading = true, error = null) }
+        loadJob = ctx.scope.launch {
+            try {
+                val screen = ctx.api.screens.screen(ref)
+                update(ref) { it.copy(screen = screen, loading = false, error = null) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiException) {
+                // A screen opened from another that is gone now (a plant forgotten): back to the one before.
+                if (e.code == 404 && _stack.value.size > 1 && _stack.value.last().ref == ref) {
+                    _stack.value = _stack.value.dropLast(1)
+                    _stack.value.lastOrNull()?.let { load(it.ref, quiet = true) }
+                } else update(ref) { it.copy(loading = false, error = if (e.code == 502) "This add-on's screen couldn't be drawn." else e.message) }
+            } catch (e: Exception) {
+                update(ref) { it.copy(loading = false, error = ctx.texts.reason(e)) }
+            }
+        }
+    }
+
+    private fun update(ref: ScreenRef, change: (AddonScreenState) -> AddonScreenState) {
+        _stack.value = _stack.value.map { if (it.ref == ref) change(it) else it }
+    }
+
+    /**
+     * [action] pressed on the shown screen of [addon] (a form's submit with its
+     * [inputs] and [values]). An `open` shows the next screen; anything with a
+     * question waits for [confirmed].
+     */
+    fun press(addon: String, action: ScreenAction, inputs: List<ScreenInput> = emptyList(), values: Map<String, String> = emptyMap()) {
+        val missing = ScreenForms.missing(inputs, values)
+        if (missing.isNotEmpty()) {
+            ctx.messages.post("Fill in ${missing.joinToString(", ")}")
+            return
+        }
+        ScreenForms.openFor(addon, action, inputs, values)?.let { push(it); return }
+        if (action.confirm.isNotBlank()) {
+            _confirm.value = ScreenConfirm(action.confirm, addon, action, inputs, values, action.destructive)
+            return
+        }
+        run(addon, action, inputs, values, confirmed = false)
+    }
+
+    /** The question was answered: Yes runs it. */
+    fun answer(yes: Boolean) {
+        val c = _confirm.value ?: return
+        _confirm.value = null
+        if (yes) run(c.addon, c.action, c.inputs, c.values, confirmed = true)
+    }
+
+    private fun run(addon: String, action: ScreenAction, inputs: List<ScreenInput>, values: Map<String, String>, confirmed: Boolean) {
+        if (_busy.value) return
+        _busy.value = true
+        ctx.action("Couldn't ${action.label.lowercase()}") {
+            try {
+                when (val a = ctx.api.screens.act(addon, action, ScreenForms.argsFor(action, inputs, values), confirmed)) {
+                    is ScreenActAnswer.Confirm ->
+                        _confirm.value = ScreenConfirm(a.question, addon, action, inputs, values, true)
+                    is ScreenActAnswer.Refused -> ctx.messages.post(a.message)
+                    is ScreenActAnswer.Done -> {
+                        val r = a.result
+                        say(r.message.ifBlank { "Done" }, r.undoId)
+                        val next = r.open
+                        if (next != null && next.screen.isNotBlank()) push(ScreenRef(addon, next.screen, next.params)) else reload()
+                    }
+                }
+                true
+            } finally {
+                _busy.value = false
+            }
+        }
+    }
+
+    private fun say(message: String, undoId: String?) {
+        if (undoId == null) {
+            ctx.messages.post(message)
+            return
+        }
+        ctx.messages.postUndoable(message, onUndo = {
+            ctx.action("Couldn't undo") {
+                if (ctx.api.now.undo(undoId) == UndoOutcome.TOO_LATE) ctx.messages.post("Too late to undo that")
+                reload()
+                true
+            }
+        })
+    }
+}
