@@ -119,6 +119,9 @@ class InboxModelTest {
         val fromWa = SuggestionSource(callId = "", title = null, contact = null, callTimestamp = null, labels = emptyList(), sender = "גל", packageName = "com.whatsapp")
         val line = InboxModel.suggText(sugg("task", """{"title":"x","triggers":{"wake":true}}""", fromWa, sourceType = "notification"), now) { "WhatsApp" }.line
         assertEquals("Reminder · from WhatsApp · גל · on waking", line)
+        val up = InboxModel.suggText(sugg("task_update", """{"title":"x","task_title":"Cancel the gym"}"""), now)
+        assertEquals("Add to the reminder", up.action)
+        assertTrue(up.line.startsWith("Already on your list: Cancel the gym"))
     }
 
     @Test

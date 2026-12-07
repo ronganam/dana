@@ -180,7 +180,13 @@ object InboxModel {
     fun suggText(s: CallSuggestion, nowMs: Long, appOf: (String) -> String? = { null }): SuggText {
         val t = s.triggers
         val src = s.source
-        val bits = mutableListOf(if (s.kind == "event") "Event" else "Reminder")
+        val own = s.kind in setOf("task", "event", "alert", "task_update")
+        val bits = mutableListOf(when {
+            s.kind == "event" -> "Event"
+            s.kind == "task_update" -> "Already on your list: ${s.taskTitle ?: "a reminder"}"
+            own -> "Reminder"
+            else -> "Suggestion"
+        })
         if (s.fromNotification) {
             val who = src?.sender?.takeIf { it.isNotBlank() } ?: src?.title?.takeIf { it.isNotBlank() }
             val app = src?.packageName?.let { appOf(it) ?: appName(null, it) }
@@ -192,7 +198,13 @@ object InboxModel {
         if (t.wake == true) bits += "on waking"
         t.location?.location?.let { bits += "${if (t.location.event == "leave") "leaving" else "arriving"} $it" }
         t.car?.let { bits += if (it == "leave") "leaving the car" else "in the car" }
-        return SuggText(s.title, bits.filter { it.isNotBlank() }.joinToString(" · "), if (s.kind == "event") "Add to calendar" else "Add reminder")
+        val action = when {
+            s.kind == "event" -> "Add to calendar"
+            s.kind == "task_update" -> "Add to the reminder"
+            own -> "Add reminder"
+            else -> s.actionLabel ?: "Apply"
+        }
+        return SuggText(s.title, bits.filter { it.isNotBlank() }.joinToString(" · "), action)
     }
 
     // --- Times -------------------------------------------------------------------------

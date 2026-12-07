@@ -129,6 +129,7 @@ fun CallSuggestion.kindLabel(): String = when (kind) {
 /** The accept button's words: "Add to calendar", an addon kind's own (`action_label`, else "Apply"), else [task]. */
 fun CallSuggestion.acceptLabel(task: String): String = when {
     kind == "event" -> "Add to calendar"
+    kind == "task_update" -> "Add to the reminder"
     isAddonKind -> actionLabel ?: "Apply"
     else -> task
 }
@@ -664,10 +665,10 @@ fun SuggestionEditSheet(
                     groups.forEach { g -> InkChip(g, selected = group.equals(g, true), onClick = { group = g }) }
                 }
             }
+            val cal = Calendar.getInstance()
             Spacer(Modifier.height(18.dp))
             MetaLabel("Remind me")
             Spacer(Modifier.height(6.dp))
-            val cal = Calendar.getInstance()
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = {
                     DatePickerDialog(context, { _, y, m, d ->
