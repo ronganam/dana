@@ -91,7 +91,8 @@ fun GroupItem(
     actions: ReminderActions,
     modifier: Modifier = Modifier,
     surface: Color = MaterialTheme.colorScheme.surfaceContainerLow,
-    titleLines: Int = 1
+    titleLines: Int = 1,
+    selected: Boolean = false
 ) {
     val suggestion = remember(task, zones) { snoozeSuggestion(task, zones) }?.takeIf { !actions.isKept(task) }
     val words = remember(task, now, listName, group) { reminderRowWords(task, now, listName, group) }
@@ -106,6 +107,7 @@ fun GroupItem(
         onComplete = { actions.complete(task) },
         shape = groupItemShape(index, count),
         surface = surface,
+        selected = selected,
         modifier = modifier.dragToDay(task.title) { slot -> actions.drop(task, slot) }
     ) {
         if (suggestion != null) SuggestionCard(

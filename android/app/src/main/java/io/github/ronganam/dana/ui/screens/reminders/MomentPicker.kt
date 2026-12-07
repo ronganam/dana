@@ -5,7 +5,6 @@ import android.app.TimePickerDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -14,23 +13,15 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,7 +35,6 @@ import androidx.compose.ui.unit.dp
 import io.github.ronganam.dana.data.models.Task
 import io.github.ronganam.dana.data.models.Triggers
 import io.github.ronganam.dana.data.models.ZoneItem
-import io.github.ronganam.dana.ui.components.ContentTitle
 import io.github.ronganam.dana.ui.components.circuit.LineNode
 import io.github.ronganam.dana.ui.components.circuit.LocalNodeSurface
 import io.github.ronganam.dana.ui.components.circuit.NodeLine
@@ -56,71 +46,52 @@ import io.github.ronganam.dana.ui.theme.circuitColors
 import java.time.LocalDateTime
 
 /**
- * The moment picker: a sheet that sets when a reminder reaches you, with the
- * moments the server has — one saved place (arrive or leave), waking up,
- * the car (getting in or out) and a time — any of them together (whichever
- * comes first). The current moments head it as a line with the sentence
- * that says what will happen. Every tap saves ([onTriggers]); Done closes.
+ * The moment picker, inline in the reminder's detail (the stage unfolded, the
+ * page folded): when it reaches you, with the moments the server has — one
+ * saved place (arrive or leave), waking up, the car (getting in or out) and a
+ * time — any of them together (whichever comes first). The current moments
+ * head it as a line with the sentence that says what will happen. Every tap
+ * saves ([onTriggers]).
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun MomentSheet(
+fun MomentPicker(
     task: Task,
     places: List<ZoneItem>,
     zones: List<String>,
-    listName: String?,
     onTriggers: (Triggers) -> Unit,
-    onEdit: () -> Unit,
-    onDismiss: () -> Unit
+    modifier: Modifier = Modifier
 ) {
     val c = circuitColors
     val now by rememberNow()
     val context = LocalContext.current
-    val sheetSurface = MaterialTheme.colorScheme.surfaceContainer
-    val group = MaterialTheme.colorScheme.surfaceContainerHigh
+    val group = MaterialTheme.colorScheme.surfaceContainerLow
     val t = task.triggers
     val whens = remindWhens(task)
     fun set(next: Triggers) = onTriggers(next)
     val suggestion = remember(task, zones) { snoozeSuggestion(task, zones) }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = sheetSurface
-    ) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
-            // Title, its list and due date; edit the rest; close.
-            Row(verticalAlignment = Alignment.Top) {
-                // The title in its own direction, its list and due date on the same edge (as in the list).
-                ContentTitle(
-                    task.title,
-                    Modifier.weight(1f).padding(start = 8.dp, top = 4.dp),
-                    supporting = sheetSubtitle(task, listName),
-                    titleStyle = MaterialTheme.typography.titleLarge,
-                    titleColor = c.ink,
-                    supportingColor = c.inkSoft,
-                    titleLines = 3,
-                    supportingLines = 2
-                )
-                IconButton(onClick = onEdit) { Icon(Icons.Outlined.Edit, contentDescription = "Edit the reminder", tint = c.inkSoft) }
-                IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, contentDescription = "Close", tint = c.inkSoft) }
-            }
-
+        Column(modifier.fillMaxWidth()) {
+            SectionHeader("When it reaches you")
             // What reaches you now.
-            Column(Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(group).padding(16.dp)) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(group).padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp)) {
                 if (whens.isNotEmpty()) CompositionLocalProvider(LocalNodeSurface provides group) {
                     NodeLine(
                         whens.map { LineNode(NodeShape.Circle, NodeState.Done, label = momentPhrase(it, now), icon = momentIcon(it)) },
-                        modifier = Modifier.padding(bottom = 10.dp),
+                        modifier = Modifier.padding(bottom = 10.dp, end = 8.dp),
                         pulseSegment = null,
                         labelStyle = MaterialTheme.typography.bodySmall
                     )
                 }
-                Text(
-                    sentence(task, now) + if (whens.size > 1) " Whichever comes first." else "",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = c.ink
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        sentence(task, now) + if (whens.size > 1) " Whichever comes first." else "",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = c.ink,
+                        modifier = Modifier.weight(1f).padding(vertical = 4.dp)
+                    )
+                    if (whens.isNotEmpty()) TextButton(onClick = { set(Triggers()) }) { Text("Clear", color = c.accent) }
+                }
             }
 
             if (suggestion != null) SuggestionCard(suggestion, now, onMove = { set(t.applying(suggestion)) }, onKeep = null, modifier = Modifier.padding(top = 12.dp))
@@ -128,7 +99,7 @@ fun MomentSheet(
             // Place: one saved place, arriving or leaving.
             val placeList = places.map { it.name to it.isHome }.ifEmpty { zones.map { it to isHomeZone(it) } }
             val loc = whens.filterIsInstance<RemindWhen.Place>().firstOrNull()
-            SectionHeader("Place", modifier = Modifier.padding(top = 20.dp, start = 8.dp))
+            SectionHeader("Place", modifier = Modifier.padding(top = 8.dp))
             SheetGroup(group) {
                 if (placeList.isEmpty()) Text(
                     "No saved places yet. Add them on Dana's web app.",
@@ -156,7 +127,7 @@ fun MomentSheet(
             }
 
             // Also: waking, the car, a time.
-            SectionHeader("Also", meta = "Any one of them reaches you", modifier = Modifier.padding(top = 20.dp, start = 8.dp))
+            SectionHeader("Also", meta = "Any one reaches you", modifier = Modifier.padding(top = 8.dp))
             SheetGroup(group) {
                 SheetRow(
                     icon = momentIcon(RemindWhen.Wake), title = "On waking",
@@ -200,17 +171,7 @@ fun MomentSheet(
                 }
             }
 
-            Row(Modifier.fillMaxWidth().padding(top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { set(Triggers()) }, enabled = whens.isNotEmpty()) { Text("Clear moments") }
-                Spacer(Modifier.weight(1f))
-                Button(
-                    onClick = onDismiss,
-                    colors = ButtonDefaults.buttonColors(containerColor = c.accentFilled, contentColor = c.onAccentFilled),
-                    contentPadding = PaddingValues(horizontal = 28.dp, vertical = 12.dp)
-                ) { Text("Done") }
-            }
         }
-    }
 }
 
 @Composable
