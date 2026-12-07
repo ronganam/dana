@@ -2,7 +2,7 @@
 
 Run: bin/test test_addon_loading
 
-Each case runs in a fresh interpreter: addons load once, when ``addons`` is imported.
+Each case runs in a fresh interpreter (testenv.run_fresh: a fork of this one, with none of the app imported): addons load once, when ``addons`` is imported.
 """
 
 import os
@@ -56,8 +56,7 @@ def run(script: str, addon_dirs: Optional[str], database: Optional[str] = None) 
     env.pop("DANA_ADDON_DIRS", None)
     if addon_dirs is not None:
         env["DANA_ADDON_DIRS"] = addon_dirs
-    return subprocess.run([sys.executable, "-c", textwrap.dedent(script)], cwd=ROOT, env=env,
-                          capture_output=True, text=True, timeout=120)
+    return testenv.run_fresh(textwrap.dedent(script), env)
 
 
 def lines_of(out: subprocess.CompletedProcess) -> dict:
@@ -157,8 +156,8 @@ check("sources: official and installed only", out.stdout.strip() == "['official'
 EXAMPLE_TEST = ROOT.parent / "examples" / "addons" / "hello" / "tests" / "test_hello.py"
 if EXAMPLE_TEST.is_file():
     env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(ROOT), str(ROOT / "tests")]))
-    proc = subprocess.run([sys.executable, str(EXAMPLE_TEST)], cwd=ROOT, env=env, capture_output=True, text=True,
-                          timeout=300)
+    proc = testenv.run_fresh(f"import runpy, sys; sys.argv = [{str(EXAMPLE_TEST)!r}]; "
+                             f"runpy.run_path({str(EXAMPLE_TEST)!r}, run_name='__main__')", env, timeout=300)
     check("example: examples/addons/hello, installed from its folder, passes its own test "
           "(tool, job, event, Now card, route, migration)",
           proc.returncode == 0, (proc.stdout + proc.stderr)[-2500:])

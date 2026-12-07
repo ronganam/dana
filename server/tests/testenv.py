@@ -31,7 +31,12 @@ store or use the developer's real credentials, so this:
 import atexit
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
+import threading
+import time
+import traceback
 from pathlib import Path
 from typing import Optional
 
@@ -113,6 +118,72 @@ def isolate(name: str) -> str:
     path = scratch_path(f"{name}.sqlite3")
     os.environ["DATABASE_PATH"] = path
     return path
+
+
+APP_PACKAGES = ("core", "addons", "cli", "main")
+
+
+def run_fresh(code: str, env: Optional[dict] = None, timeout: float = 120) -> subprocess.CompletedProcess:
+    """``python -c code`` from the server folder with ``env`` (default: this environment), output captured.
+
+    In a fork of this process while it has imported none of the app's modules and runs no other
+    thread: the app is then imported fresh in the fork, as in a new interpreter, while the
+    third-party libraries this process loaded (bin/test preloads LiteLLM, aiogram …) are not
+    imported again: about 5 s of CPU saved per call. Otherwise in a new interpreter."""
+    env = dict(os.environ if env is None else env)
+    app_loaded = any(m.split(".")[0] in APP_PACKAGES for m in sys.modules)
+    if not hasattr(os, "fork") or app_loaded or threading.active_count() > 1:
+        return subprocess.run([sys.executable, "-c", code], cwd=str(SERVER), env=env, capture_output=True,
+                              text=True, timeout=timeout)
+    out_path, err_path = scratch_path(f"fresh-{os.getpid()}-{time.monotonic_ns()}.out"), scratch_path(
+        f"fresh-{os.getpid()}-{time.monotonic_ns()}.err")
+    sys.stdout.flush()
+    sys.stderr.flush()
+    pid = os.fork()
+    if pid == 0:  # the child: never returns
+        status = 1
+        try:
+            atexit._clear()  # this process's exit handlers (the scratch dir's removal) stay the parent's
+            for fd, path in ((1, out_path), (2, err_path)):
+                f = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+                os.dup2(f, fd)
+                os.close(f)
+            os.chdir(SERVER)
+            os.environ.clear()
+            os.environ.update(env)
+            sys.argv = ["-c"]
+            sys.path[0] = ""
+            try:
+                exec(compile(code, "<string>", "exec"), {"__name__": "__main__", "__builtins__": __builtins__})
+                status = 0
+            except SystemExit as e:
+                if e.code is None or isinstance(e.code, int):
+                    status = e.code or 0
+                else:
+                    print(e.code, file=sys.stderr)
+            except BaseException:
+                traceback.print_exc()
+            atexit._run_exitfuncs()
+        finally:
+            try:
+                sys.stdout.flush()
+                sys.stderr.flush()
+            finally:
+                os._exit(status)
+    deadline = time.monotonic() + timeout
+    while True:
+        done, wait_status = os.waitpid(pid, os.WNOHANG)
+        if done:
+            break
+        if time.monotonic() > deadline:
+            os.kill(pid, 9)
+            os.waitpid(pid, 0)
+            raise subprocess.TimeoutExpired(["-c", code], timeout)
+        time.sleep(0.02)
+    out, err = Path(out_path).read_text(errors="replace"), Path(err_path).read_text(errors="replace")
+    os.remove(out_path)
+    os.remove(err_path)
+    return subprocess.CompletedProcess([sys.executable, "-c", code], os.waitstatus_to_exitcode(wait_status), out, err)
 
 
 def connect_admin(addon: str, credentials: Optional[dict] = None, settings: Optional[dict] = None) -> None:
