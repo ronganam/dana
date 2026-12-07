@@ -225,7 +225,7 @@ fun ReminderItem(
             .graphicsLayer { alpha = 1f - completion.fold.value }
             .fillMaxWidth()
             .clip(shape)
-            .background(if (selected) io.github.ronganam.dana.ui.theme.hues.tint(MaterialTheme.colorScheme.primary) else surface)
+            .background(if (selected) c.indicator else surface)
             .then(if (selected) Modifier.selectedBar(MaterialTheme.colorScheme.primary) else Modifier)
             .semantics { this.selected = selected }
             .clickable(onClick = onOpen)
