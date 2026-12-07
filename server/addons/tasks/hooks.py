@@ -21,6 +21,9 @@ docs/now.md; the hooks: docs/writing-an-addon.md):
 - the dashboard's Reminders widget (``reminders``: due today, overdue, high
   priority, today's timed reminders, and the morning's briefing; drawn by
   ``web/widget.js``);
+- accepting a ``task_update`` suggestion (``suggestion_kind:task_update``: a new
+  detail for a task already on the list, from addons/phone/known.py) adds its
+  note and due date, with an Undo;
 - the global search ("reminder" results), the "Reminder checks" self-check
   (the time-trigger job is alive; a check of the server), the context of a
   chat opened from a task.
@@ -558,3 +561,25 @@ def task_context(user: User, ref_id: str, req: ContextRequest) -> Optional[str]:
         if call_block:
             block += f"\n\n### Source call\n{call_block}"
     return block
+
+
+@addon.provide("suggestion_kind:task_update")
+async def accept_task_update(user: User, payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Accepting a ``task_update`` suggestion (a new detail about a task already on the list,
+    addons/phone/known.py): its note goes under the task's description, its due date on a task
+    without one, with an Undo. Raises LookupError / service.ReadOnly as :func:`service.save_task`."""
+    task = service.writable_task(user, payload.get("task_id"))
+    note = str(payload.get("note") or payload.get("title") or "").strip()
+    fields: Dict[str, Any] = {}
+    description = task.get("description") or ""
+    if note and note not in description:
+        line = f"{clock.now().strftime('%d/%m')}: {note}"
+        fields["description"] = f"{description.rstrip()}\n{line}" if description.strip() else line
+    if payload.get("due_date") and not task.get("due_date"):
+        fields["due_date"] = str(payload["due_date"])[:10]
+    if not fields:
+        return {"message": f"“{task['title']}” already has it", "result_ref": f"task:{task['id']}", "undo_id": None}
+    before = service.save_task(user, task["id"], fields)
+    after = service.get_task(user, task["id"]) or {}
+    undo_id = service.record_change_undo(user, f"Updated “{task['title']}”", task["id"], before, after, "task_update")
+    return {"message": f"Added to “{task['title']}”", "result_ref": f"task:{task['id']}", "undo_id": undo_id}

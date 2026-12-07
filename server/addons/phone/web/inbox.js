@@ -329,11 +329,15 @@
     const p = s.payload || {};
     const src = s.notification ? [s.notification.app_name, s.notification.sender || s.notification.title].filter(Boolean).join(" · ")
       : s.call ? `Call · ${s.call.contact || ""}` : "";
-    const kind = s.kind === "event" ? "Event" : s.kind === "alert" ? "Alert" : "Task";
+    // task_update: a new detail for a task already on the list (server/addons/phone/known.py); other add-ons'
+    // kinds (entry_update) carry their button's words in payload.action_label.
+    const addonKind = !["task", "event", "alert"].includes(s.kind);
+    const kind = s.kind === "event" ? "Event" : s.kind === "alert" ? "Alert" : s.kind === "task_update" ? "Update" : addonKind ? "Suggestion" : "Task";
     const trigs = trigList(p);
     // A row (server/docs/web-design.md, "Rows, not boxes"): a dot, the title, one muted line, the one visible
     // action and the rest (Edit, Ask Dana, Dismiss) in its "⋯" menu.
-    const meta = [`${kind}${src ? ` · from ${src}` : ""}`, ...trigs];
+    const meta = [`${kind}${src ? ` · from ${src}` : ""}`, ...(p.task_title ? [`already on your list: ${p.task_title}`] : []), ...trigs];
+    const acceptLabel = s.kind === "event" ? "Add to calendar" : addonKind ? (p.action_label || "Apply") : "Create task";
     return `<div class="ibx-sugg" data-sugg="${esc(s.id)}" style="--hue: var(--${s.kind === "event" ? "sky" : "plum"})">
       <span class="ibx-sugg-dot" aria-hidden="true"></span>
       <div class="ibx-sugg-body">
@@ -342,7 +346,7 @@
         ${p.evidence ? `<div class="ibx-sugg-ev" dir="auto">“${esc(p.evidence)}”</div>` : ""}
       </div>
       <div class="ibx-sugg-acts">
-        <button type="button" class="dn-pill small" data-act="sugg-accept">${s.kind === "event" ? "Add to calendar" : "Create task"}</button>
+        <button type="button" class="dn-pill small" data-act="sugg-accept">${esc(acceptLabel)}</button>
         <button type="button" class="dn-overflow" data-act="sugg-menu" aria-haspopup="menu" aria-expanded="false" aria-label="More for ${esc(p.title || "this suggestion")}" title="More"><i data-lucide="more-horizontal" aria-hidden="true"></i></button>
       </div>
     </div>`;
@@ -750,8 +754,8 @@
   async function acceptSugg(id, overrides = {}) {
     const s = findSugg(id);
     try {
-      await api(`/api/suggestions/${encodeURIComponent(id)}/accept`, { body: overrides });
-      toast(s?.kind === "event" ? "Added to your calendar" : "Task created");
+      const r = await api(`/api/suggestions/${encodeURIComponent(id)}/accept`, { body: overrides });
+      toast(s?.kind === "event" ? "Added to your calendar" : r?.message || "Task created");
     } catch (e) { toast(`Failed: ${e.message}`); }
     load({ quiet: true });
   }
@@ -903,8 +907,10 @@
 
   function suggAction(act, id, btn) {
     if (act === "sugg-menu") {
+      const s = findSugg(id);
       return A.menu(btn, [
-        { label: "Edit", icon: "pencil", onSelect: () => editSugg(id) },
+        ...(s?.kind === "task_update" ? [{ label: "A new task instead", icon: "plus", onSelect: () => acceptSugg(id, { as_new: true }) }]
+          : [{ label: "Edit", icon: "pencil", onSelect: () => editSugg(id) }]),
         { label: "Ask Dana", icon: "sparkles", onSelect: () => askDana("suggestion", id) },
         null,
         { label: "Dismiss", icon: "x", danger: true, onSelect: () => dismissSugg([id]) },

@@ -66,7 +66,7 @@ class Judge(Protocol):
 def judge() -> Judge:
     """TypeSafe when the phone addon's ``typesafe_api_key`` server setting (env
     ``TYPESAFE_API_KEY``) is set, else the LLM (read on every call)."""
-    key = store.get_addon("phone").server_value("typesafe_api_key").strip()
+    key = api_key()
     return TypeSafeJudge(key) if key else LlmJudge()
 
 
@@ -248,7 +248,22 @@ async def ask(state: Dict[str, Any], *, me: str, pronoun: str = "they", api_key:
 
 async def _post(state: Dict[str, Any], *, me: str, pronoun: str, api_key: str,
                 client: Optional[httpx.AsyncClient], retries: int) -> Dict[str, Any]:
-    payload = {"model": TYPESAFE_MODEL, "state": state, "questions": triage.questions(me, pronoun)}
+    answers = await send(state, triage.questions(me, pronoun), api_key=api_key, client=client, retries=retries)
+    missing = [q for q in triage.QUESTION_IDS if q not in answers and q not in triage.OPTIONAL_QUESTIONS]
+    if missing:
+        raise TriageError(f"TypeSafe answer missing {missing}")
+    return answers
+
+
+async def send(state: Dict[str, Any], questions: Dict[str, Any], *, api_key: str,
+               client: Optional[httpx.AsyncClient] = None, retries: int = 3) -> Dict[str, Any]:
+    """POST ``questions`` about ``state`` to TypeSafe (any questions: the triage's, the
+    suggestion matcher's in addons/phone/known.py) and return its ``answers``, retrying
+    network errors, 429 and 5xx. Raises :class:`TriageError` (never a guessed answer).
+    Not tracked: the caller records the usage."""
+    if not api_key:
+        raise TriageError("No TypeSafe key is set")
+    payload = {"model": TYPESAFE_MODEL, "state": state, "questions": questions}
     logger.debug("TypeSafe request: %s", payload)
     last: Optional[str] = None
     own = client is None
@@ -271,15 +286,17 @@ async def _post(state: Dict[str, Any], *, me: str, pronoun: str, api_key: str,
                 continue
             if resp.status_code != 200:
                 raise TriageError(f"TypeSafe HTTP {resp.status_code}: {resp.text[:300]}")
-            answers = (resp.json() or {}).get("answers") or {}
-            missing = [q for q in triage.QUESTION_IDS if q not in answers and q not in triage.OPTIONAL_QUESTIONS]
-            if missing:
-                raise TriageError(f"TypeSafe answer missing {missing}")
-            return answers
+            return (resp.json() or {}).get("answers") or {}
     finally:
         if own:
             await client.aclose()
     raise TriageError(f"TypeSafe failed after {retries} attempts ({last})")
+
+
+def api_key() -> str:
+    """The TypeSafe key (the phone addon's ``typesafe_api_key`` server setting, env
+    ``TYPESAFE_API_KEY``), "" when none is set."""
+    return store.get_addon("phone").server_value("typesafe_api_key").strip()
 
 
 class TypeSafeJudge:

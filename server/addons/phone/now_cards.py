@@ -193,6 +193,8 @@ def _suggestion_card(user: User, s: Dict[str, Any], now: datetime.datetime, tran
         secondary = [cards.action("dismiss", "Dismiss")]
         if p.get("project_title"):
             why = " · ".join(x for x in (p["project_title"], cards.clip(p.get("evidence") or "", 120)) if x)
+        if s["kind"] == "task_update" and p.get("task_title"):  # addons/phone/known.py
+            why = f"Already on your list: {cards.clip(p['task_title'], 100)}"
     else:
         trig = p.get("triggers") or {}
         primary = cards.action("accept", now_screen.remind_label(trig, now), {"triggers": trig})
