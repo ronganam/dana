@@ -231,6 +231,8 @@ def run_forked(req: dict) -> None:
     sys.argv = [req["script"]]
     sys.path[0] = str(Path(script).parent)
     random.seed()
+    if os.environ.get("SLEEPSPY"):
+        runpy.run_path("/tmp/claude-1000/-home-ronganam-Documents-projects-dana/c08798e1-e77d-407c-b4fd-c0137a4ebd3b/scratchpad/sleepspy.py")
     runpy.run_path(script, run_name="__main__")
 
 

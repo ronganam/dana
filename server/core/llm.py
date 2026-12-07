@@ -98,6 +98,8 @@ _JOB_EFFORT: Dict[str, str] = {"chat": "low", "search": "medium"}
 # Background work (summaries, briefs, triage, extraction, the learner, watch checks) is
 # simple and frequent: it thinks at low effort unless its purpose says otherwise.
 BACKGROUND_EFFORT = "low"
+# The wait before retrying a failed call, times the attempt (the tests set DANA_LLM_RETRY_SECONDS=0).
+RETRY_SECONDS = float(os.environ.get("DANA_LLM_RETRY_SECONDS") or 1.5)
 # Thinking shares max_tokens with the answer: a 5-token cap would leave no answer.
 _CLAUDE_MIN_TOKENS = 2048
 
@@ -415,7 +417,7 @@ async def complete_json(prompt: str, schema: Dict[str, Any], *, job: Optional[st
                 break
             if attempt < attempts - 1:
                 logger.warning(f"{purpose} ({name}) attempt {attempt + 1} failed: {_error_text(e)}")
-                await asyncio.sleep(1.5 * (attempt + 1))
+                await asyncio.sleep(RETRY_SECONDS * (attempt + 1))
     raise RuntimeError(f"{name} failed: {_error_text(last) if last else 'unknown'}")
 
 
@@ -544,7 +546,7 @@ async def search(prompt: str, *, purpose: str, ref: str = "", source: str = "",
             if attempt or not retryable(e):
                 raise RuntimeError(f"{name} failed: {_error_text(e)}") from e
             logger.warning(f"search ({name}) attempt 1 failed: {_error_text(e)}")
-            await asyncio.sleep(1.5)
+            await asyncio.sleep(RETRY_SECONDS)
     sources = search_sources(response)
     if not sources:
         raise NoSearch(f"{name} answered without searching the web")

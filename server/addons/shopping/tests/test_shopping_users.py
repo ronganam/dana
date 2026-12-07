@@ -76,6 +76,8 @@ from core.addons import registry, sharing, store
 from addons.phone import push
 from addons.shopping import api, events, lists
 
+events.PUSH_EVERY = 0.6  # the push window (10 s): short, so draining the pushes of a burst takes no time
+
 results: List[Tuple[str, bool]] = []
 
 
@@ -346,7 +348,6 @@ async def test_edit_share(client: TestClient) -> None:
 # --- 4. Live: both change one list ------------------------------------------------------------
 
 async def test_live(client: TestClient) -> None:
-    events.PUSH_EVERY = 0.6
     PINGS.clear()
     a_stream = await client.get("/api/shopping/events", headers=h(ADMIN))
     b_stream = await client.get("/api/shopping/events", headers=h(BOB))
@@ -383,7 +384,6 @@ async def test_live(client: TestClient) -> None:
           "jam" in [s["name"] for s in (await resp.json())["suggestions"]])
     for s in (a_stream, b_stream, e_stream):
         s.close()
-    events.PUSH_EVERY = 10.0
 
 
 # --- 5. Unsharing --------------------------------------------------------------------------
