@@ -60,8 +60,8 @@ private val GUTTER = 16.dp
  * Reminders, the list: every open reminder grouped by the moment it reaches
  * you (Late · On waking · Today · Places & car · Later · No moment), each
  * group a header over joined items ([GroupItem], the Board's items too):
- * the circle completes it (Undo in the message), a tap opens the moment
- * sheet ([onMoments]), Dana's suggestion opens under one snoozed again and
+ * the circle completes it (Undo in the message), a tap opens it on the
+ * stage ([onMoments]; [selectedId] is lifted), Dana's suggestion opens under one snoozed again and
  * again. The lists filter at the top; "Done recently" stays at the end (its
  * circles bring one back). [top] goes under the header (the folded day view);
  * unfolded, an item can be dragged onto the day view above.
@@ -73,7 +73,9 @@ fun ReminderListPane(
     onMoments: (String) -> Unit,
     headerExtra: (@Composable () -> Unit)? = null,
     belowHeader: (@Composable () -> Unit)? = null,
-    top: (@Composable () -> Unit)? = null
+    top: (@Composable () -> Unit)? = null,
+    /** The reminder open on the stage beside the list (its row is lifted). */
+    selectedId: String? = null
 ) {
     val tc = viewModel.tasksController
     val tasks by tc.tasks.collectAsState()
@@ -187,6 +189,7 @@ fun ReminderListPane(
                     zones = zones,
                     actions = actions,
                     surface = itemSurface,
+                    selected = t.id == selectedId,
                     modifier = Modifier
                         .padding(horizontal = GUTTER)
                         .padding(top = if (i == 0) 0.dp else 2.dp)
@@ -214,6 +217,7 @@ fun ReminderListPane(
                     onComplete = { actions.complete(t) },
                     shape = groupItemShape(i, done.size),
                     surface = itemSurface,
+                    selected = t.id == selectedId,
                     titleLines = 1,
                     modifier = Modifier.padding(horizontal = GUTTER).padding(top = if (i == 0) 0.dp else 2.dp)
                         .animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = placement)
