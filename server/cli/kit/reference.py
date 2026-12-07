@@ -20,7 +20,7 @@ import typing
 from pathlib import Path
 from typing import Any, Dict, List, Sequence, Tuple
 
-from core import live
+from core import live, screens
 from core.addons import hooks as hook_types
 from core.addons.addon import Addon
 from cli.kit import schema
@@ -57,6 +57,8 @@ HOOKS: Tuple[Tuple[str, Sequence[str], str], ...] = (
     ("widget", ("widget", "widget_web"), ""),
     ("live_refresh", ("live",), ""),
     ("live_action", (), "live_refresh"),
+    ("screen", ("screen",), ""),
+    ("screen_action", (), "screen"),
     ("webhook", ("webhook",), ""),
     ("telegram_button", (), ""),
 )
@@ -74,6 +76,9 @@ RESULT_TYPES = (hook_types.Card, hook_types.DayItem, hook_types.NowContext, hook
 # What a live activity is made of (core/live.py).
 LIVE_TYPES = (live.Activity, live.Countdown, live.Progress, live.Seg, live.Point, live.Action, live.Choice, live.Final,
               live.Current)
+# What an add-on screen is made of (core/screens.py).
+SCREEN_TYPES = (screens.Screen, screens.Section, screens.Row, screens.Action, screens.Open, screens.Input,
+                screens.Option, screens.Done, screens.ScreenContext)
 # More examples: (heading, showcase keys, words before them).
 MORE = (
     ("Settings and credentials", ("manifest",), "Declared on the manifest (`settings=`, `credentials=`); a tool reads "
@@ -212,6 +217,7 @@ def render() -> str:
         "- [The folder](#the-folder)\n- [The manifest](#the-manifest)\n- [Manifest values](#manifest-values)\n"
         "- [Functions on the manifest](#functions-on-the-manifest)\n- [Hooks](#hooks)\n"
         "- [What hooks get and return](#what-hooks-get-and-return)\n- [Live activities](#live-activities)\n"
+        "- [Screens](#screens)\n"
         "- [More examples](#more-examples)\n"
         "- [The manifest as JSON](#the-manifest-as-json)\n",
         "## The folder\n",
@@ -252,8 +258,8 @@ def render() -> str:
     out.append("Declared with a decorator on the `addon` object, in any module the loader imports. Composer "
                "hooks (`now_cards`, `day_items`, `review`, `search`, `selfcheck`, `context*`) are plain functions; "
                "jobs, services, handlers, channels, the action hooks and the live hooks are `async`; `briefing`, "
-               "`provide` and "
-               "`widget` may be either. Keys (a card prefix, a section, a check, a widget) are unique across "
+               "`provide`, "
+               "`widget` and `screen` may be either. Keys (a card prefix, a section, a check, a widget) are unique across "
                "addons; a provider key may be declared by several, ranked.\n")
     for name, keys, see in HOOKS:
         out.append(f"### `{decorator_signature(name)}`\n")
@@ -276,6 +282,17 @@ def render() -> str:
                f"{', '.join(f'`{i}`' for i in live.ICONS)}.\n")
     for cls in LIVE_TYPES:
         out.append(f"### live.{cls.__name__}\n")
+        out.append(md(inspect.cleandoc(cls.__doc__ or "")) + "\n")
+        out.append(fields_table(cls))
+    out.append("## Screens\n")
+    out.append("From `core.screens` (`from core import screens`; server/docs/screens.md): what `@addon.screen` "
+               "returns and `@addon.screen_action` answers. Dana's phone app draws it natively (More → Add-ons); no "
+               "code of the addon runs on a client. Dana validates it (`screens.ScreenError`, logged; the client is told "
+               f"`screen_invalid`); the wire schema is version {screens.VERSION}. Icons: Dana's (above); tones: "
+               f"{', '.join(f'`{t}`' for t in screens.TONES)}; input types: "
+               f"{', '.join(f'`{t}`' for t in screens.INPUT_TYPES)}.\n")
+    for cls in SCREEN_TYPES:
+        out.append(f"### screens.{cls.__name__}\n")
         out.append(md(inspect.cleandoc(cls.__doc__ or "")) + "\n")
         out.append(fields_table(cls))
     out.append("## More examples\n")

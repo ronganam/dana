@@ -455,6 +455,13 @@ def addon_hook(kind: str, addon: str, user: User) -> Optional[Hook]:
     return next((h for h in hooks(kind, user) if h.addon == addon), None)
 
 
+def addon_hook_keyed(kind: str, addon: str, key: str, user: User) -> Optional[Hook]:
+    """Addon ``addon``'s hook of ``kind`` for ``key`` (its ``screen`` /
+    ``screen_action`` of that name: core/screens.py) when the addon is active
+    for ``user``; None when it is not, or declares none."""
+    return next((h for h in hooks(kind, user) if h.addon == addon and h.key == key), None)
+
+
 def providers(key: str, user: Optional[User]) -> List[Hook]:
     """Every ``@addon.provide(key)`` hook of the addons active for ``user``
     (``user`` None: of every addon enabled on the server), ranked: lower

@@ -1,0 +1,129 @@
+package io.github.ronganam.dana.data.models
+
+import io.github.ronganam.dana.data.network.JsonText
+import io.github.ronganam.dana.data.network.LenientList
+import io.github.ronganam.dana.data.network.OptString
+import kotlinx.serialization.Serializable
+
+/**
+ * Add-on screens (server `core/screens.py`, `docs/screens.md`; fixture
+ * `server/tests/fixtures/screens_web.json`): a page an add-on describes as
+ * data and the phone draws with its own components — no add-on code runs
+ * here. These classes are their own wire form: omitted fields take the
+ * defaults, unknown keys are ignored, a malformed row or action is dropped
+ * (a newer server's additions never break an older app).
+ */
+
+/** The wire schema the app knows; a newer screen still draws what this version has. */
+const val SCREEN_SCHEMA_VERSION = 1
+
+/** A screen in the user's navigation (`GET /api/screens`): More lists one row each. */
+@Serializable
+data class AddonScreenEntry(
+    val addon: String = "",
+    val id: String = "",
+    val title: String = "",
+    val icon: String = "",
+    val text: String = "",
+    val order: Int = 100,
+) {
+    val ref: ScreenRef get() = ScreenRef(addon, id)
+}
+
+@Serializable
+data class AddonScreenList(val version: Int = SCREEN_SCHEMA_VERSION, val screens: LenientList<AddonScreenEntry> = emptyList())
+
+/** Which screen, with which params (what an [ScreenOpen] or a form asked for). */
+data class ScreenRef(val addon: String, val id: String, val params: Map<String, String> = emptyMap())
+
+/** Opens another screen of the same add-on. */
+@Serializable
+data class ScreenOpen(val screen: String = "", val params: Map<String, String> = emptyMap())
+
+/**
+ * A button: exactly one of [action] (the add-on's screen action), [tool] (one
+ * of its tools) or [open]. [args] is its JSON object as text. [confirm]: ask
+ * this before doing it.
+ */
+@Serializable
+data class ScreenAction(
+    val label: String = "",
+    val action: OptString = null,
+    val tool: OptString = null,
+    val open: ScreenOpen? = null,
+    val args: JsonText = null,
+    val confirm: String = "",
+    val destructive: Boolean = false,
+) {
+    /** Something the app can do with it (an unknown kind from a newer server is not drawn). */
+    val usable: Boolean get() = label.isNotBlank() && (action != null || tool != null || open?.screen?.isNotBlank() == true)
+}
+
+/** A row's one trailing thing: a [value], a [state] word in a [tone], or one button. */
+@Serializable
+data class ScreenTrailing(
+    val value: OptString = null,
+    val state: OptString = null,
+    val tone: String = "neutral",
+    val action: ScreenAction? = null,
+)
+
+@Serializable
+data class ScreenRow(
+    val title: String = "",
+    val text: String = "",
+    val icon: String = "",
+    val initials: String = "",
+    val trailing: ScreenTrailing? = null,
+    val open: ScreenOpen? = null,
+    val menu: LenientList<ScreenAction> = emptyList(),
+)
+
+@Serializable
+data class ScreenOption(val value: String = "", val label: String = "")
+
+/** A form field; [value] is its text ("2", "false", "08:30"); [type] text / number / choice / toggle / date / time. */
+@Serializable
+data class ScreenInput(
+    val name: String = "",
+    val label: String = "",
+    val type: String = "text",
+    val value: OptString = null,
+    val placeholder: String = "",
+    val options: LenientList<ScreenOption> = emptyList(),
+    val required: Boolean = false,
+)
+
+@Serializable
+data class ScreenForm(val inputs: LenientList<ScreenInput> = emptyList(), val submit: ScreenAction? = null)
+
+@Serializable
+data class ScreenSection(
+    val title: String = "",
+    val text: String = "",
+    val rows: LenientList<ScreenRow> = emptyList(),
+    val empty: String = "",
+    val form: ScreenForm? = null,
+)
+
+@Serializable
+data class AddonScreen(
+    val version: Int = SCREEN_SCHEMA_VERSION,
+    val addon: String = "",
+    val id: String = "",
+    val title: String = "",
+    val subtitle: String = "",
+    val icon: String = "",
+    val refresh: Int = 0,
+    val primary: ScreenAction? = null,
+    val sections: LenientList<ScreenSection> = emptyList(),
+)
+
+/** What an action answered: its [message], an Undo id, a screen to show next. */
+@Serializable
+data class ScreenActResult(
+    val ok: Boolean = true,
+    val message: String = "",
+    val undoId: OptString = null,
+    val open: ScreenOpen? = null,
+)

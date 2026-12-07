@@ -38,7 +38,9 @@ enum class SettingsPage(val title: String) {
 enum class MoreItem(val label: String) {
     SHOPPING("Shopping"), MONEY("Money"), PROJECTS("Projects"), CALLS("Calls"), PEOPLE("People"), LOOPS("Open loops"),
     ACTIONS("What Dana did"), ABOUT("About you"), HOME("Home controls"),
-    SETTINGS("Settings"), SIGNALS("Signals"), MEMORY("Memory"), BRIEFING("Today's briefing"), REVIEW("Weekly review"), SETUP("Dana's setup");
+    SETTINGS("Settings"), SIGNALS("Signals"), MEMORY("Memory"), BRIEFING("Today's briefing"), REVIEW("Weekly review"), SETUP("Dana's setup"),
+    /** An add-on's screen ([ShellController.addonScreen] says which; server docs/screens.md). */
+    ADDON("Add-on");
 
     /** Items with their own list + stage, shown in place of More's list. */
     val takesOver: Boolean get() = this == SHOPPING || this == MONEY || this == PROJECTS
@@ -263,6 +265,16 @@ class ShellController(
 
     fun closeFullPage() { _fullPage.value = null }
 
+    private val _addonScreen = MutableStateFlow<io.github.ronganam.dana.data.models.ScreenRef?>(null)
+    /** The add-on screen More shows ([MoreItem.ADDON]): which add-on, which of its screens. */
+    val addonScreen: StateFlow<io.github.ronganam.dana.data.models.ScreenRef?> = _addonScreen.asStateFlow()
+
+    /** Open an add-on's screen in More (its row, a "/screens/<addon>/<id>" link). */
+    fun openAddonScreen(ref: io.github.ronganam.dana.data.models.ScreenRef) {
+        _addonScreen.value = ref
+        selectMore(MoreItem.ADDON)
+    }
+
     fun selectMore(item: MoreItem?) {
         // Today's briefing and the weekly review are full pages, not More's stage.
         item?.fullPage?.let { openFullPage(it); return }
@@ -389,6 +401,14 @@ class ShellController(
      * "memory", "about", "settings", "signals", "setup" (Dana's setup checks); "review", "briefing" / "morning", "evening" open a full page ([FullPage]).
      */
     fun openRoute(route: String) {
+        // "screens/<addon>/<id>": an add-on's screen (a live activity's or a card's link).
+        val parts = route.trim('/').split('/')
+        if (parts.size == 3 && parts[0] == "screens" && parts[1].isNotBlank() && parts[2].isNotBlank()) {
+            closeThread()
+            _place.value = Place.MORE
+            openAddonScreen(io.github.ronganam.dana.data.models.ScreenRef(parts[1], parts[2]))
+            return
+        }
         when (route) {
             "chat" -> openThread()
             "tasks" -> { closeThread(); _place.value = Place.REMINDERS }
