@@ -46,6 +46,10 @@ class AddonScreensController(private val ctx: ControllerContext) {
     /** An action is on its way (its button waits). */
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
 
+    private val _done = MutableStateFlow(0)
+    /** Counts the actions that went through: a form starts over after its submit worked. */
+    val done: StateFlow<Int> = _done.asStateFlow()
+
     private var loadJob: Job? = null
 
     fun fetchEntries() {
@@ -148,6 +152,7 @@ class AddonScreensController(private val ctx: ControllerContext) {
                     is ScreenActAnswer.Refused -> ctx.messages.post(a.message)
                     is ScreenActAnswer.Done -> {
                         val r = a.result
+                        _done.value += 1
                         say(r.message.ifBlank { "Done" }, r.undoId)
                         val next = r.open
                         if (next != null && next.screen.isNotBlank()) push(ScreenRef(addon, next.screen, next.params)) else reload()

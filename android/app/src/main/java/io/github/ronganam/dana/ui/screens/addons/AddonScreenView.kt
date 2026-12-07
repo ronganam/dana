@@ -72,6 +72,7 @@ fun AddonScreenView(controller: AddonScreensController, onBack: (() -> Unit)?) {
 private fun AddonScreenPage(controller: AddonScreensController, state: io.github.ronganam.dana.ui.viewmodels.AddonScreenState, canPop: Boolean, onBack: (() -> Unit)?) {
     val confirm by controller.confirm.collectAsState()
     val busy by controller.busy.collectAsState()
+    val done by controller.done.collectAsState()
     val back: (() -> Unit)? = if (canPop) ({ controller.back() }) else onBack
     if (canPop) BackHandler { controller.back() }
     val screen = state.screen
@@ -87,7 +88,7 @@ private fun AddonScreenPage(controller: AddonScreensController, state: io.github
     Column(Modifier.fillMaxSize()) {
         PageHeader(screen?.title ?: "", onBack = back, supporting = screen?.subtitle?.takeIf { it.isNotBlank() })
         when {
-            screen != null -> ScreenBody(screen, state.ref, busy, onPress = { action, inputs, values ->
+            screen != null -> ScreenBody(screen, state.ref, busy, done, onPress = { action, inputs, values ->
                 controller.press(screen.addon, action, inputs, values)
             }, onOpen = { controller.push(it) })
             state.error != null -> QuietEmptyState(state.error, "", actionLabel = "Try again", onAction = { controller.reload() })
@@ -119,6 +120,7 @@ private fun ScreenBody(
     screen: AddonScreen,
     ref: ScreenRef,
     busy: Boolean,
+    done: Int,
     onPress: (ScreenAction, List<ScreenInput>, Map<String, String>) -> Unit,
     onOpen: (ScreenRef) -> Unit
 ) {
@@ -143,7 +145,7 @@ private fun ScreenBody(
                     )
                     SectionRows(section, si, screen.addon, busy, onPress, onOpen)
                     section.form?.let { form ->
-                        FormGroup(form.inputs, form.submit, key = "${ref}#$si", busy = busy, onSubmit = { values ->
+                        FormGroup(form.inputs, form.submit, key = "${ref}#$si#$done", busy = busy, onSubmit = { values ->
                             form.submit?.let { onPress(it, form.inputs, values) }
                         })
                     }
