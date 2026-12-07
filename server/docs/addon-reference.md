@@ -11,6 +11,7 @@ Generated from Dana's code by `bin/dana addons reference` (`server/cli/kit/refer
 - [Hooks](#hooks)
 - [What hooks get and return](#what-hooks-get-and-return)
 - [Live activities](#live-activities)
+- [Screens](#screens)
 - [More examples](#more-examples)
 - [The manifest as JSON](#the-manifest-as-json)
 
@@ -115,7 +116,7 @@ addon = Addon(
     llm_jobs={"showcase_poem": LlmJob("fast", "Plant poems")},
     web=(Page("plants", panel="plants.js", style="plants.css", nav=Nav("Plants", icon="sprout", order=85)),),
     worker=Worker(port=8092, url_env="SHOWCASE_WORKER_URL"),
-    modules=("now", "watering"),         # more modules the loader imports (tools.py and hooks.py go without saying)
+    modules=("now", "watering", "screens"),         # more modules the loader imports (tools.py and hooks.py go without saying)
     on_connect=welcome,
     test=check_connection,
     options=setting_options,
@@ -412,7 +413,7 @@ Called with the user right after `update` changed the stored credentials (anothe
 
 ## Hooks
 
-Declared with a decorator on the `addon` object, in any module the loader imports. Composer hooks (`now_cards`, `day_items`, `review`, `search`, `selfcheck`, `context*`) are plain functions; jobs, services, handlers, channels, the action hooks and the live hooks are `async`; `briefing`, `provide` and `widget` may be either. Keys (a card prefix, a section, a check, a widget) are unique across addons; a provider key may be declared by several, ranked.
+Declared with a decorator on the `addon` object, in any module the loader imports. Composer hooks (`now_cards`, `day_items`, `review`, `search`, `selfcheck`, `context*`) are plain functions; jobs, services, handlers, channels, the action hooks and the live hooks are `async`; `briefing`, `provide`, `widget` and `screen` may be either. Keys (a card prefix, a section, a check, a widget) are unique across addons; a provider key may be declared by several, ranked.
 
 ### `@addon.tool(name=None, *, is_write=False, confirm=False, acts_outside=False, needs=(), available=None, untrusted_result=False, describe=None, shortcut=False, shortcut_prep=False, shortcut_describe=None)`
 
@@ -976,6 +977,75 @@ failure is logged. One per addon; only for users who have the addon active.
 
 Example: under `@addon.live_refresh`.
 
+### `@addon.screen(id, *, title, icon='', description='', order=100, nav=True, refresh=0)`
+
+`def f(user, ctx: screens.ScreenContext) -> screens.Screen` (or async):
+a screen of this addon that the phone and the web app draw natively
+(`from core import screens`; server/docs/screens.md): header, sections
+of rows, a small form, buttons calling its `@addon.screen_action` or
+its own tools. `id`: unique within the addon. `nav`: listed in the
+phone's More and the web navigation (False: opened only from another of
+its screens, `screens.Open`), with `title`, `icon` (one of
+`core.live.ICONS`), `description` (one line) and `order`.
+`refresh`: seconds between reloads while it is on screen (0: when
+opened and after an action). Only for users who have the addon active.
+
+From [`examples/addons/showcase/screens.py`](https://github.com/ronganam/dana/blob/master/examples/addons/showcase/screens.py):
+
+```python
+@addon.screen("plants", title="Plants", icon="sprout", description="What needs water, every plant, add one",
+              order=85)
+def plants_screen(user: User, ctx: ScreenContext) -> Screen:
+    """The user's plants: those that need water (a tool button each), all of them, and a form to add one."""
+    plants, due = store.plants(user), store.due(user, ctx.now)
+    thirsty = [Row(p["name"], f"Every {p['every_days']} days · {_last(p, ctx.now)}", icon="droplets",
+                   action=Action("Watered", tool="showcase_water", args={"plant_id": p["id"]}),
+                   open=Open("plant", {"id": p["id"]}))
+               for p in due]
+    every = [Row(p["name"], _last(p, ctx.now).capitalize(), icon="sprout", value=f"Every {p['every_days']} d",
+                 open=Open("plant", {"id": p["id"]}))
+             for p in plants]
+    return Screen(
+        "Plants",
+        f"{len(plants)} plant{'s' if len(plants) != 1 else ''} · {len(due)} need water",
+        sections=[
+            Section("Need water", rows=thirsty, empty="Every plant has water."),
+            Section("All plants", rows=every, empty="No plants yet: add one below."),
+            Section("Add a plant", inputs=[
+                Input("name", "Name", placeholder="Basil", required=True),
+                Input("every_days", "Water every (days)", type="number", value=3),
+            ], submit=Action("Add", action="add")),
+        ],
+        primary=Action("Water all", action="water_all") if due else None,
+    )
+
+
+@addon.screen_action("add")
+async def add(user: User, args: Dict[str, Any]) -> Done:
+    """The form's values: a new plant (values come from the client: checked here)."""
+    name = str(args.get("name") or "").strip()
+    try:
+        every = int(args.get("every_days") or 3)
+    except (TypeError, ValueError):
+        raise screens.Refused("Water every: give a number of days.")
+    if not name or not 1 <= every <= 60:
+        raise screens.Refused("Give the plant a name, watered every 1 to 60 days.")
+    plant_id = store.add_plant(user, name[:60], every)
+    return Done(f"Added {name}", undo.record(f"Add {name}", lambda: store.remove(user, plant_id), source="showcase"))
+```
+
+### `@addon.screen_action(name)`
+
+`async def f(user, args) -> screens.Done | str | None`: a button of
+this addon's screens (`screens.Action(label, action=name, args=...)`)
+was pressed, as `user` (`args`: the action's, plus a form's values;
+they come from the client, so check them). Return `screens.Done`
+(message, `undo` id, a screen to `open`), a message or None; raise
+`screens.Refused(message, status)` (or `ValueError`) to refuse. The
+screen is drawn again after it. Only for users who have the addon active.
+
+Example: under `@addon.screen`.
+
 ### `@addon.webhook(path, *, verify)`
 
 `async def f(call: WebhookCall) -> dict | None`: an inbound
@@ -1360,6 +1430,140 @@ A stored live activity, as hooks get it: `id` is `<addon>:<key>`,
 | `updated_at` | datetime | required |
 | `ended_at` | datetime or None | `None` |
 | `final` | Final or None | `None` |
+
+## Screens
+
+From `core.screens` (`from core import screens`; server/docs/screens.md): what `@addon.screen` returns and `@addon.screen_action` answers. The phone and the web app draw it natively; no code of the addon runs on a client. Dana validates it (`screens.ScreenError`, logged; the client is told `screen_invalid`); the wire schema is version 1. Icons: Dana's (above); tones: `neutral`, `good`, `warn`, `bad`, `muted`; input types: `text`, `number`, `choice`, `toggle`, `date`, `time`.
+
+### screens.Screen
+
+What a screen shows now: its `title` and one supporting line
+(`subtitle`), its `sections` in order, `primary`: the one filled button
+of the screen (optional), `refresh`: seconds between reloads while it is
+on screen (None: the decorator's; 0: only when opened or after an action).
+
+| Field | Type | Default |
+|---|---|---|
+| `title` | str | required |
+| `subtitle` | str | `''` |
+| `sections` | list of Section | `()` |
+| `primary` | Action or None | `None` |
+| `refresh` | int or None | `None` |
+
+### screens.Section
+
+A named section: an optional paragraph (`text`), its `rows` (one
+tonal group; `empty` is said when there are none), or a form: `inputs`
+and the `submit` action that sends their values.
+
+| Field | Type | Default |
+|---|---|---|
+| `title` | str | `''` |
+| `rows` | list of Row | `()` |
+| `text` | str | `''` |
+| `empty` | str | `''` |
+| `inputs` | list of Input | `()` |
+| `submit` | Action or None | `None` |
+
+### screens.Row
+
+A row: a leading `icon` (one of `ICONS`) or `initials`
+(an avatar in a hue of the name), the `title` (one line) and one supporting
+line (`text`), and at most ONE trailing thing: a short `value` ("17:59"),
+a `state` word coloured by `tone` ("On time", "Late"), or one button
+(`action`). `open`: tapping the row opens another screen; `menu`: up
+to four more actions behind ⋯.
+
+| Field | Type | Default |
+|---|---|---|
+| `title` | str | required |
+| `text` | str | `''` |
+| `icon` | str | `''` |
+| `initials` | str | `''` |
+| `value` | str | `''` |
+| `state` | str | `''` |
+| `tone` | str | `'neutral'` |
+| `action` | Action or None | `None` |
+| `open` | Open or None | `None` |
+| `menu` | list of Action | `()` |
+
+### screens.Action
+
+A button. Exactly one of: `action` (the addon's `@addon.screen_action`
+of that name, called with `args`), `tool` (one of the addon's own tools,
+run as the person with `args`; a tool that needs the person's OK asks with
+its approval card's words) or `open` (another of its screens). `confirm`:
+a question asked before it runs ("Stop watching the 17:59?");
+`destructive`: drawn as a warning. On a form, the inputs' values join
+`args` (or `open`'s params).
+
+| Field | Type | Default |
+|---|---|---|
+| `label` | str | required |
+| `action` | str | `''` |
+| `tool` | str | `''` |
+| `open` | Open or None | `None` |
+| `args` | dict of str → any | `{}` |
+| `confirm` | str | `''` |
+| `destructive` | bool | `False` |
+
+### screens.Open
+
+Opens another screen of the same addon (`screen`, one it declares) with
+`params` (text values; its function reads them in `ctx.params`).
+
+| Field | Type | Default |
+|---|---|---|
+| `screen` | str | required |
+| `params` | dict of str → any | `{}` |
+
+### screens.Input
+
+A form field: `type` one of `INPUT_TYPES` (`text`, `number`,
+`choice` with `options`, `toggle`, `date` YYYY-MM-DD, `time`
+HH:MM); `value` its current value; `name` its key in the values sent.
+
+| Field | Type | Default |
+|---|---|---|
+| `name` | str | required |
+| `label` | str | required |
+| `type` | str | `'text'` |
+| `value` | any | `''` |
+| `placeholder` | str | `''` |
+| `options` | list of Option | `()` |
+| `required` | bool | `False` |
+
+### screens.Option
+
+A choice of a `choice` input: the `value` sent, the `label` shown.
+
+| Field | Type | Default |
+|---|---|---|
+| `value` | str | required |
+| `label` | str | `''` |
+
+### screens.Done
+
+What a `screen_action` answers: the `message` shown, an `undo` id
+(`core.undo.record`: the client offers Undo), `open`: a screen to show
+next (else the current one is drawn again).
+
+| Field | Type | Default |
+|---|---|---|
+| `message` | str | `''` |
+| `undo` | str or None | `None` |
+| `open` | Open or None | `None` |
+
+### screens.ScreenContext
+
+What a screen function gets besides the user: `params` (text values
+from the `Open` or the form that opened it; never trust them) and `now`
+(aware, the user's zone).
+
+| Field | Type | Default |
+|---|---|---|
+| `params` | dict of str → str | required |
+| `now` | datetime | required |
 
 ## More examples
 
