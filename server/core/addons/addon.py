@@ -998,7 +998,7 @@ class Addon:
     def screen(self, id: str, *, title: str, icon: str = "", description: str = "", order: int = 100,
                nav: bool = True, refresh: int = 0) -> Callable[[F], F]:
         """``def f(user, ctx: screens.ScreenContext) -> screens.Screen`` (or async):
-        a screen of this addon that the phone and the web app draw natively
+        a screen of this addon that Dana's phone app draws natively
         (``from core import screens``; server/docs/screens.md): header, sections
         of rows, a small form, buttons calling its ``@addon.screen_action`` or
         its own tools. ``id``: unique within the addon. ``nav``: listed in the

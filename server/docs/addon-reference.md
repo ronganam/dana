@@ -980,7 +980,7 @@ Example: under `@addon.live_refresh`.
 ### `@addon.screen(id, *, title, icon='', description='', order=100, nav=True, refresh=0)`
 
 `def f(user, ctx: screens.ScreenContext) -> screens.Screen` (or async):
-a screen of this addon that the phone and the web app draw natively
+a screen of this addon that Dana's phone app draws natively
 (`from core import screens`; server/docs/screens.md): header, sections
 of rows, a small form, buttons calling its `@addon.screen_action` or
 its own tools. `id`: unique within the addon. `nav`: listed in the
@@ -1433,7 +1433,7 @@ A stored live activity, as hooks get it: `id` is `<addon>:<key>`,
 
 ## Screens
 
-From `core.screens` (`from core import screens`; server/docs/screens.md): what `@addon.screen` returns and `@addon.screen_action` answers. The phone and the web app draw it natively; no code of the addon runs on a client. Dana validates it (`screens.ScreenError`, logged; the client is told `screen_invalid`); the wire schema is version 1. Icons: Dana's (above); tones: `neutral`, `good`, `warn`, `bad`, `muted`; input types: `text`, `number`, `choice`, `toggle`, `date`, `time`.
+From `core.screens` (`from core import screens`; server/docs/screens.md): what `@addon.screen` returns and `@addon.screen_action` answers. Dana's phone app draws it natively (More → Add-ons); no code of the addon runs on a client. Dana validates it (`screens.ScreenError`, logged; the client is told `screen_invalid`); the wire schema is version 1. Icons: Dana's (above); tones: `neutral`, `good`, `warn`, `bad`, `muted`; input types: `text`, `number`, `choice`, `toggle`, `date`, `time`.
 
 ### screens.Screen
 
