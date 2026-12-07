@@ -7,7 +7,6 @@ Each case runs in a fresh interpreter (testenv.run_fresh: a fork of this one, wi
 
 import os
 import subprocess
-import sys
 import textwrap
 from pathlib import Path
 from typing import Optional

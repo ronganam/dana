@@ -2,13 +2,11 @@
 
 Run: bin/test test_addon_isolation
 
-Each case runs in a fresh interpreter (addons load once, when ``addons`` is
+Each case runs in a fresh interpreter (testenv.run_fresh; addons load once, when ``addons`` is
 imported), with its own temp addon folder named in DANA_ADDON_DIRS.
 """
 
 import os
-import subprocess
-import sys
 import textwrap
 from pathlib import Path
 from typing import Dict
@@ -58,8 +56,7 @@ def echo_tool(name: str, flags: str = "") -> str:
 def run(case: str, script: str) -> Dict[str, str]:
     """``script`` in a fresh interpreter with ``BASE/case`` as the only addon folder (DANA_ADDON_DIRS); its ``KEY value`` lines."""
     env = dict(os.environ, DATABASE_PATH=testenv.scratch_path(f"{case}.sqlite3"), DANA_ADDON_DIRS=str(BASE / case))
-    proc = subprocess.run([sys.executable, "-c", textwrap.dedent(script)], cwd=ROOT, env=env, capture_output=True,
-                          text=True, timeout=180)
+    proc = testenv.run_fresh(textwrap.dedent(script), env, timeout=180)
     out = dict(line.split(" ", 1) for line in proc.stdout.splitlines() if " " in line)
     out["_rc"] = str(proc.returncode)
     out["_err"] = proc.stderr[-1500:]
