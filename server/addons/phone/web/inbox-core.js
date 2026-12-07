@@ -169,7 +169,12 @@
   function suggText(s, nowMs) {
     const p = (s && s.payload) || {};
     const t = p.triggers || {};
-    const bits = [s && s.kind === "event" ? "Event" : "Reminder"];
+    const kind = s && s.kind;
+    // task_update: a new detail for a reminder already on the list (addons/phone/known.py); other add-ons'
+    // kinds carry their button's words in payload.action_label.
+    const own = ["task", "event", "alert", "task_update"].includes(kind);
+    const bits = [kind === "event" ? "Event" : kind === "task_update" ? `Already on your list: ${p.task_title || "a reminder"}`
+      : own ? "Reminder" : "Suggestion"];
     if (s && s.notification) {
       const who = s.notification.sender || s.notification.title;
       bits.push(`from ${[s.notification.app_name, who].filter(Boolean).join(" · ")}`);
@@ -181,7 +186,8 @@
     if (t.location) bits.push(`${t.location.event === "leave" ? "leaving" : "arriving"} ${t.location.location}`);
     if (t.car) bits.push(t.car === "leave" ? "leaving the car" : "in the car");
     return { title: p.title || "Untitled", line: bits.filter(Boolean).join(" · "),
-             action: s && s.kind === "event" ? "Add to calendar" : "Add reminder" };
+             action: kind === "event" ? "Add to calendar" : kind === "task_update" ? "Add to the reminder"
+               : own ? "Add reminder" : (p.action_label || "Apply") };
   }
 
   // ---------- Loops ----------

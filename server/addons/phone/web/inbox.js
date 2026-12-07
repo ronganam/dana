@@ -683,7 +683,7 @@
       const r = await api(`/api/suggestions/${encodeURIComponent(id)}/accept`, { body: overrides });
       const title = s?.payload?.title || "";
       const undo = r && r.undo_id ? async () => { await api(`/api/undo/${encodeURIComponent(r.undo_id)}`, { method: "POST" }); load({ quiet: true }); } : null;
-      toast(s?.kind === "event" ? `Added ‘${title}’ to your calendar` : `Added ‘${title}’`, undo);
+      toast(s?.kind === "event" ? `Added ‘${title}’ to your calendar` : r?.message || `Added ‘${title}’`, undo);
     } catch (e) { toast(`Couldn't add it: ${e.message}`, null, true); }
     load({ quiet: true });
   }
@@ -829,8 +829,10 @@
 
   function suggAction(act, id, btn) {
     if (act === "sugg-menu") {
+      const s = findSugg(id);
       return A.menu(btn, [
-        { label: "Edit, then add", icon: "pencil", onSelect: () => editSugg(id) },
+        ...(s?.kind === "task_update" ? [{ label: "A new task instead", icon: "plus", onSelect: () => acceptSugg(id, { as_new: true }) }]
+          : [{ label: "Edit, then add", icon: "pencil", onSelect: () => editSugg(id) }]),
         { label: "Ask Dana", icon: "sparkles", onSelect: () => askDana("suggestion", id) },
         null,
         { label: "Dismiss", icon: "x", onSelect: () => dismissSugg([id]) },
