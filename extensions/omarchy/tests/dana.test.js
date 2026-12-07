@@ -70,7 +70,8 @@ test("golden.sse replays into the final answer and state", () => {
   }
   assert.strictEqual(run.answer, "Both lookups done.")
   assert.strictEqual(run.status, "idle")
-  assert.strictEqual(run.runId, "68c7d1f0de43435c")
+  // The fixture is re-recorded from a real run now and then: its run id is whatever run_start says.
+  assert.strictEqual(run.runId, frames.find((f) => f.type === "run_start").run_id)
   assert.strictEqual(run.lastSeq, 16)
   assert.ok(activities.includes("Slow lookup"))
   assert.deepStrictEqual(run.tools.map((t) => t.state), ["done", "done"])
