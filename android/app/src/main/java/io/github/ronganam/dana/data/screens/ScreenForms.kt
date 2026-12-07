@@ -55,4 +55,32 @@ object ScreenForms {
         }
         return ScreenRef(addon, open.screen, open.params + given)
     }
+
+    /** [ref] again with the filters' [values] merged over its params (a toggle as "1" / "0"). */
+    fun filtered(ref: ScreenRef, inputs: List<ScreenInput>, values: Map<String, String>): ScreenRef {
+        val given = inputs.associate { i ->
+            i.name to if (i.type == "toggle") (if (isOn(values[i.name])) "1" else "0") else values[i.name].orEmpty().trim()
+        }
+        return ref.copy(params = ref.params + given)
+    }
+
+    /** The filters' values with the two [swap] inputs exchanged. */
+    fun swapped(values: Map<String, String>, swap: List<String>): Map<String, String> {
+        if (swap.size != 2) return values
+        val (a, b) = swap
+        return values + mapOf(a to values[b].orEmpty(), b to values[a].orEmpty())
+    }
+
+    /** A choice's options matching [query]: every word in the label, the hint or the value, ignoring case, dashes and quotes. */
+    fun matching(options: List<io.github.ronganam.dana.data.models.ScreenOption>, query: String): List<io.github.ronganam.dana.data.models.ScreenOption> {
+        val words = fold(query).split(' ').filter { it.isNotEmpty() }
+        if (words.isEmpty()) return options
+        return options.filter { o ->
+            val hay = fold("${o.label} ${o.hint} ${o.value}")
+            words.all { hay.contains(it) }
+        }
+    }
+
+    private fun fold(text: String): String =
+        text.lowercase().replace(Regex("['\"׳״`’]"), "").replace(Regex("[\\-.,()/]"), " ").replace(Regex("\\s+"), " ").trim()
 }

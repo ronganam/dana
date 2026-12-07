@@ -77,7 +77,7 @@ RESULT_TYPES = (hook_types.Card, hook_types.DayItem, hook_types.NowContext, hook
 LIVE_TYPES = (live.Activity, live.Countdown, live.Progress, live.Seg, live.Point, live.Action, live.Choice, live.Final,
               live.Current)
 # What an add-on screen is made of (core/screens.py).
-SCREEN_TYPES = (screens.Screen, screens.Section, screens.Row, screens.Action, screens.Open, screens.Input,
+SCREEN_TYPES = (screens.Screen, screens.Filters, screens.Section, screens.Row, screens.Action, screens.Open, screens.Input,
                 screens.Option, screens.Done, screens.ScreenContext)
 # More examples: (heading, showcase keys, words before them).
 MORE = (

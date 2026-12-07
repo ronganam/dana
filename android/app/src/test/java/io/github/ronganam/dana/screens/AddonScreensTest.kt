@@ -116,6 +116,43 @@ class AddonScreensTest {
     }
 
     @Test
+    fun filtersAreReadAndApplyOverTheScreensParams() {
+        val screen = ScreensApi.parse(fixture.getValue("screen"))
+        val f = screen.filters!!
+        assertEquals(listOf("from_bed", "to_bed", "when"), f.inputs.map { it.name })
+        assertEquals(listOf("from_bed", "to_bed"), f.swap)
+        assertEquals("ערוגה צפונית", f.inputs[0].options[0].hint)
+        val values = ScreenForms.initialValues(f.inputs)
+        val swapped = ScreenForms.swapped(values, f.swap)
+        assertEquals("south", swapped["from_bed"])
+        assertEquals("north", swapped["to_bed"])
+        val ref = ScreenForms.filtered(io.github.ronganam.dana.data.models.ScreenRef("garden", "beds", mapOf("season" to "autumn")), f.inputs, swapped + ("when" to "later"))
+        assertEquals(mapOf("season" to "autumn", "from_bed" to "south", "to_bed" to "north", "when" to "later"), ref.params)
+    }
+
+    @Test
+    fun aChoiceSearchMatchesEveryWordInLabelOrHint() {
+        val options = listOf(
+            io.github.ronganam.dana.data.models.ScreenOption("1", "Tel Aviv-Savidor Center", "תל אביב סבידור מרכז"),
+            io.github.ronganam.dana.data.models.ScreenOption("2", "Haifa-Hof HaKarmel (Razi'el)", "חיפה חוף הכרמל"),
+        )
+        assertEquals(listOf("1"), ScreenForms.matching(options, "aviv sav").map { it.value })
+        assertEquals(listOf("2"), ScreenForms.matching(options, "חוף").map { it.value })
+        assertEquals(listOf("2"), ScreenForms.matching(options, "raziel").map { it.value })
+        assertEquals(2, ScreenForms.matching(options, "  ").size)
+        assertTrue(ScreenForms.matching(options, "eilat").isEmpty())
+    }
+
+    @Test
+    fun aDayReadsAsWords() {
+        val today = java.time.LocalDate.of(2026, 12, 7)
+        assertEquals("Today", io.github.ronganam.dana.ui.screens.addons.dayWords("2026-12-07", today))
+        assertEquals("Tomorrow", io.github.ronganam.dana.ui.screens.addons.dayWords("2026-12-08", today))
+        assertEquals("Wed 9 Dec", io.github.ronganam.dana.ui.screens.addons.dayWords("2026-12-09", today))
+        assertEquals("", io.github.ronganam.dana.ui.screens.addons.dayWords("soon", today))
+    }
+
+    @Test
     fun aScreenLinkOpensItsScreen() {
         assertEquals(LiveActivities.Open.Screen("screens/israel_rail/trains"), LiveActivities.openTarget("/screens/israel_rail/trains", "https://dana.example"))
         assertEquals(LiveActivities.Open.Web("https://dana.example/screens/x"), LiveActivities.openTarget("/screens/x", "https://dana.example"))

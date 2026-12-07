@@ -15,7 +15,7 @@ import kotlinx.serialization.Serializable
  */
 
 /** The wire schema the app knows; a newer screen still draws what this version has. */
-const val SCREEN_SCHEMA_VERSION = 1
+const val SCREEN_SCHEMA_VERSION = 2
 
 /** A screen in the user's navigation (`GET /api/screens`): More lists one row each. */
 @Serializable
@@ -80,7 +80,7 @@ data class ScreenRow(
 )
 
 @Serializable
-data class ScreenOption(val value: String = "", val label: String = "")
+data class ScreenOption(val value: String = "", val label: String = "", val hint: String = "")
 
 /** A form field; [value] is its text ("2", "false", "08:30"); [type] text / number / choice / toggle / date / time. */
 @Serializable
@@ -96,6 +96,14 @@ data class ScreenInput(
 
 @Serializable
 data class ScreenForm(val inputs: LenientList<ScreenInput> = emptyList(), val submit: ScreenAction? = null)
+
+/**
+ * The screen's filters (version 2), drawn under its header: changing one opens
+ * the same screen again with every filter's value as its params. [swap]: two
+ * inputs' names one button exchanges (from ⇄ to).
+ */
+@Serializable
+data class ScreenFilters(val inputs: LenientList<ScreenInput> = emptyList(), val swap: List<String> = emptyList())
 
 @Serializable
 data class ScreenSection(
@@ -117,6 +125,7 @@ data class AddonScreen(
     val refresh: Int = 0,
     val primary: ScreenAction? = null,
     val sections: LenientList<ScreenSection> = emptyList(),
+    val filters: ScreenFilters? = null,
 )
 
 /** What an action answered: its [message], an Undo id, a screen to show next. */

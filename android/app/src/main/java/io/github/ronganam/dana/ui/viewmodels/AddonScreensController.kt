@@ -72,6 +72,13 @@ class AddonScreensController(private val ctx: ControllerContext) {
         load(ref)
     }
 
+    /** The shown screen's filters changed: show it again with their [values] (Back still goes one level up). */
+    fun applyFilters(inputs: List<ScreenInput>, values: Map<String, String>) {
+        val top = _stack.value.lastOrNull() ?: return
+        val next = ScreenForms.filtered(top.ref, inputs, values)
+        if (next != top.ref) push(next)
+    }
+
     /** Back one screen; false when there was none to go back to. */
     fun back(): Boolean {
         if (_stack.value.size <= 1) return false

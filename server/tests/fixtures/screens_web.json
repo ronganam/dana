@@ -1,6 +1,6 @@
 {
   "list": {
-    "version": 1,
+    "version": 2,
     "screens": [
       {
         "addon": "garden",
@@ -13,7 +13,7 @@
     ]
   },
   "screen": {
-    "version": 1,
+    "version": 2,
     "addon": "garden",
     "id": "beds",
     "title": "Garden",
@@ -151,10 +151,68 @@
           }
         }
       }
-    ]
+    ],
+    "filters": {
+      "inputs": [
+        {
+          "name": "from_bed",
+          "label": "From",
+          "type": "choice",
+          "value": "north",
+          "options": [
+            {
+              "value": "north",
+              "label": "North bed",
+              "hint": "ערוגה צפונית"
+            },
+            {
+              "value": "south",
+              "label": "South bed"
+            }
+          ]
+        },
+        {
+          "name": "to_bed",
+          "label": "To",
+          "type": "choice",
+          "value": "south",
+          "options": [
+            {
+              "value": "north",
+              "label": "North bed",
+              "hint": "ערוגה צפונית"
+            },
+            {
+              "value": "south",
+              "label": "South bed"
+            }
+          ]
+        },
+        {
+          "name": "when",
+          "label": "When",
+          "type": "choice",
+          "value": "now",
+          "options": [
+            {
+              "value": "now",
+              "label": "Now"
+            },
+            {
+              "value": "later",
+              "label": "Later"
+            }
+          ]
+        }
+      ],
+      "swap": [
+        "from_bed",
+        "to_bed"
+      ]
+    }
   },
   "detail": {
-    "version": 1,
+    "version": 2,
     "addon": "garden",
     "id": "bed",
     "title": "ערוגת עגבניות",

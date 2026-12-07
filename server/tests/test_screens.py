@@ -54,10 +54,11 @@ for name in ("garden", "shed"):
     '''))
 (ROOT / "garden" / "hooks.py").write_text(textwrap.dedent('''\
     from core import screens, undo
-    from core.screens import Action, Done, Input, Open, Option, Row, Screen, Section
+    from core.screens import Action, Done, Filters, Input, Open, Option, Row, Screen, Section
     from addons.garden.addon import addon
 
     CALLS = []
+    BED_CHOICES = [Option("north", "North bed", hint="ערוגה צפונית"), Option("south", "South bed")]
 
     @addon.screen("beds", title="Garden", icon="sprout", description="Your beds", order=20, refresh=60)
     def beds(user, ctx):
@@ -82,7 +83,12 @@ for name in ("garden", "shed"):
                 Input("at", "At", type="time", value="08:30", placeholder="HH:MM"),
                 Input("name", "Name", required=True, placeholder="A bed"),
             ], submit=Action("Show", open=Open("beds"))),
-        ], primary=Action("Add a bed", action="add", args={"kind": "raised"}))
+        ], primary=Action("Add a bed", action="add", args={"kind": "raised"}),
+           filters=Filters([Input("from_bed", "From", type="choice", value="north", options=BED_CHOICES),
+                            Input("to_bed", "To", type="choice", value="south", options=BED_CHOICES),
+                            Input("when", "When", type="choice", value="now",
+                                  options=[Option("now", "Now"), Option("later", "Later")])],
+                           swap=("from_bed", "to_bed")))
 
     @addon.screen("bed", title="A bed", nav=False)
     def bed(user, ctx):
@@ -112,7 +118,7 @@ for name in ("garden", "shed"):
     '''))
 (ROOT / "shed" / "addon.py").write_text("from core.addons import Addon\naddon = Addon('shed', description='Broken')\n")
 (ROOT / "shed" / "hooks.py").write_text(textwrap.dedent('''\
-    from core.screens import Action, Row, Screen, Section
+    from core.screens import Action, Filters, Input, Row, Screen, Section
     from addons.shed.addon import addon
 
     MODE = {"m": "two"}
@@ -128,6 +134,8 @@ for name in ("garden", "shed"):
             return Screen("Shed", sections=[Section("", rows=[Row("Rake", action=Action("Weed", tool="garden_weed"))])])
         if m == "action":
             return Screen("Shed", sections=[Section("", rows=[Row("Rake", action=Action("Go", action="nope"))])])
+        if m == "swap":  # swapping a filter with one that is not there
+            return Screen("Shed", filters=Filters([Input("a", "A")], swap=("a", "b")))
         if m == "dict":
             return {"title": "Shed"}
         return Screen("Shed")
@@ -237,6 +245,12 @@ async def test_list_and_render() -> None:
           and form["inputs"][0]["value"] == "autumn" and form["inputs"][1]["value"] == 2
           and form["inputs"][2]["value"] is False and form["inputs"][5]["required"] is True
           and form["submit"] == {"label": "Show", "open": {"screen": "beds", "params": {}}}, form)
+    filters = wire["filters"]
+    check("render: the filters (version 2): their inputs typed and the pair to swap",
+          screens.VERSION == 2 and [i["name"] for i in filters["inputs"]] == ["from_bed", "to_bed", "when"]
+          and filters["inputs"][2]["options"][1] == {"value": "later", "label": "Later"}
+          and filters["inputs"][0]["options"][0]["hint"] == "ערוגה צפונית"
+          and filters["swap"] == ["from_bed", "to_bed"], filters)
     check("render: a text section", wire["sections"][1]["text"].startswith("Water before nine")
           and wire["sections"][1]["rows"] == [])
     try:
@@ -256,7 +270,8 @@ async def test_list_and_render() -> None:
 
 async def test_validation() -> None:
     for mode, words in (("two", "one trailing thing"), ("icon", "icons"), ("tool", "not a tool of the shed"),
-                        ("action", "not a @addon.screen_action"), ("dict", "must return a Screen")):
+                        ("action", "not a @addon.screen_action"), ("dict", "must return a Screen"),
+                        ("swap", "swap names two different filters")):
         shed.MODE["m"] = mode
         try:
             await screens.render(ROBIN, "shed", "tools", {})

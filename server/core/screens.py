@@ -47,7 +47,7 @@ from core.users import User
 logger = logging.getLogger(__name__)
 
 # The wire schema's version: a client that knows an older one still draws what it knows.
-VERSION = 1
+VERSION = 2
 TONES = ("neutral", "good", "warn", "bad", "muted")
 INPUT_TYPES = ("text", "number", "choice", "toggle", "date", "time")
 SCREEN_ID = re.compile(r"^[a-z][a-z0-9_-]{0,39}$")
@@ -122,9 +122,11 @@ class Row:
 
 @dataclass(frozen=True)
 class Option:
-    """A choice of a ``choice`` input: the ``value`` sent, the ``label`` shown."""
+    """A choice of a ``choice`` input: the ``value`` sent, the ``label`` shown,
+    a ``hint`` under it in the picker (another name, a place; searched too)."""
     value: str
     label: str = ""
+    hint: str = ""
 
 
 @dataclass(frozen=True)
@@ -155,16 +157,31 @@ class Section:
 
 
 @dataclass(frozen=True)
+class Filters:
+    """What the screen shows, chosen at its top (version 2): ``inputs`` drawn
+    compactly under the header (a choice of many as a field, of up to four as a
+    segmented row, a date or a time as a button, a toggle as a switch chip);
+    changing one opens the same screen again at once, with every filter's
+    value merged over its current params (no submit button). ``swap``: the
+    names of two inputs the client offers to exchange with one button
+    (from ⇄ to)."""
+    inputs: Sequence[Input] = ()
+    swap: Sequence[str] = ()
+
+
+@dataclass(frozen=True)
 class Screen:
     """What a screen shows now: its ``title`` and one supporting line
-    (``subtitle``), its ``sections`` in order, ``primary``: the one filled button
-    of the screen (optional), ``refresh``: seconds between reloads while it is
-    on screen (None: the decorator's; 0: only when opened or after an action)."""
+    (``subtitle``), its ``filters`` (optional, drawn at the top), its
+    ``sections`` in order, ``primary``: the one filled button of the screen
+    (optional), ``refresh``: seconds between reloads while it is on screen
+    (None: the decorator's; 0: only when opened or after an action)."""
     title: str
     subtitle: str = ""
     sections: Sequence[Section] = ()
     primary: Optional[Action] = None
     refresh: Optional[int] = None
+    filters: Optional[Filters] = None
 
 
 @dataclass(frozen=True)
@@ -346,8 +363,11 @@ class _Wire:
             for o in options:
                 if not isinstance(o, Option):
                     raise ScreenError(f"{what} {i.name}: options are Option")
-                out["options"].append({"value": _words("an option value", o.value, MAX_TEXT, required=True),
-                                       "label": _words("an option label", o.label or o.value, MAX_TITLE)})
+                option = {"value": _words("an option value", o.value, MAX_TEXT, required=True),
+                          "label": _words("an option label", o.label or o.value, MAX_TITLE)}
+                if o.hint:
+                    option["hint"] = _words("an option hint", o.hint, MAX_TITLE)
+                out["options"].append(option)
         elif options:
             raise ScreenError(f"{what} {i.name}: only a choice has options")
         if i.required:
@@ -380,6 +400,27 @@ class _Wire:
                            "submit": self.action(s.submit, f"{what} submit")}
         return out
 
+    def filters(self, f: Any) -> Dict[str, Any]:
+        if not isinstance(f, Filters):
+            raise ScreenError("filters must be Filters")
+        inputs = list(f.inputs or ())
+        if not inputs or len(inputs) > MAX_INPUTS:
+            raise ScreenError(f"filters have 1 to {MAX_INPUTS} inputs")
+        wired = [self.input(i, "a filter") for i in inputs]
+        names = [i["name"] for i in wired]
+        if len(set(names)) != len(names):
+            raise ScreenError("filters: input names must differ")
+        out: Dict[str, Any] = {"inputs": wired}
+        swap = list(f.swap or ())
+        if swap:
+            if len(swap) != 2 or swap[0] == swap[1] or any(n not in names for n in swap):
+                raise ScreenError("filters: swap names two different filters")
+            types = {i["name"]: i["type"] for i in wired}
+            if types[swap[0]] != types[swap[1]]:
+                raise ScreenError("filters: swap two filters of the same type")
+            out["swap"] = swap
+        return out
+
     def screen(self, sc: Any, screen_id: str, default_refresh: int) -> Dict[str, Any]:
         if not isinstance(sc, Screen):
             raise ScreenError(f"the {self.addon} screen {screen_id!r} must return a Screen")
@@ -389,7 +430,7 @@ class _Wire:
         refresh = default_refresh if sc.refresh is None else sc.refresh
         check_refresh(f"the {self.addon} screen {screen_id!r}", refresh)
         hook = _hook(self.addon, screen_id)
-        return {
+        out = {
             "version": VERSION, "addon": self.addon, "id": screen_id,
             "title": _words("the screen title", sc.title, MAX_TITLE, required=True),
             "subtitle": _words("the screen subtitle", sc.subtitle, MAX_TEXT),
@@ -398,6 +439,9 @@ class _Wire:
             "primary": self.action(sc.primary, "the primary action") if sc.primary is not None else None,
             "sections": [self.section(s, "a section") for s in sections],
         }
+        if sc.filters is not None:
+            out["filters"] = self.filters(sc.filters)
+        return out
 
 
 def check_refresh(what: str, refresh: Any) -> None:
@@ -583,5 +627,5 @@ def check_screen_declaration(owner: str, screen_id: str, title: str, icon: str, 
         raise ValueError(str(e)) from None
 
 
-__all__ = ["Action", "Done", "Input", "NeedsConfirmation", "Open", "Option", "Refused", "Row", "Screen",
+__all__ = ["Action", "Done", "Filters", "Input", "NeedsConfirmation", "Open", "Option", "Refused", "Row", "Screen",
            "ScreenContext", "ScreenError", "Section", "VERSION", "act", "listed", "render"]
