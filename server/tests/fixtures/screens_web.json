@@ -1,0 +1,187 @@
+{
+  "list": {
+    "version": 1,
+    "screens": [
+      {
+        "addon": "garden",
+        "id": "beds",
+        "title": "Garden",
+        "icon": "sprout",
+        "text": "Your beds",
+        "order": 20
+      }
+    ]
+  },
+  "screen": {
+    "version": 1,
+    "addon": "garden",
+    "id": "beds",
+    "title": "Garden",
+    "subtitle": "Season: spring",
+    "icon": "sprout",
+    "refresh": 60,
+    "primary": {
+      "label": "Add a bed",
+      "action": "add",
+      "args": {
+        "kind": "raised"
+      }
+    },
+    "sections": [
+      {
+        "title": "Beds",
+        "rows": [
+          {
+            "title": "ערוגת עגבניות",
+            "text": "Tomatoes · watered today",
+            "icon": "sprout",
+            "trailing": {
+              "state": "Fine",
+              "tone": "good"
+            },
+            "open": {
+              "screen": "bed",
+              "params": {
+                "id": "1"
+              }
+            }
+          },
+          {
+            "title": "Herbs",
+            "text": "Basil, mint",
+            "initials": "HB",
+            "trailing": {
+              "value": "3 plants"
+            },
+            "menu": [
+              {
+                "label": "Dig up",
+                "tool": "garden_dig_up",
+                "args": {
+                  "bed": "Herbs"
+                },
+                "confirm": "Garden dig up. Go ahead?",
+                "destructive": true
+              }
+            ]
+          },
+          {
+            "title": "Back bed",
+            "text": "Weeds coming",
+            "icon": "flame",
+            "trailing": {
+              "action": {
+                "label": "Weed",
+                "tool": "garden_weed",
+                "args": {
+                  "bed": "Back bed"
+                }
+              }
+            }
+          }
+        ],
+        "empty": "No beds yet."
+      },
+      {
+        "title": "Notes",
+        "text": "Water before nine; the hose is by the shed.",
+        "rows": []
+      },
+      {
+        "title": "Show",
+        "rows": [],
+        "form": {
+          "inputs": [
+            {
+              "name": "season",
+              "label": "Season",
+              "type": "choice",
+              "value": "spring",
+              "options": [
+                {
+                  "value": "spring",
+                  "label": "Spring"
+                },
+                {
+                  "value": "autumn",
+                  "label": "Autumn"
+                }
+              ]
+            },
+            {
+              "name": "count",
+              "label": "How many",
+              "type": "number",
+              "value": 2
+            },
+            {
+              "name": "wet",
+              "label": "Only wet beds",
+              "type": "toggle",
+              "value": false
+            },
+            {
+              "name": "day",
+              "label": "Day",
+              "type": "date",
+              "value": "2026-12-07"
+            },
+            {
+              "name": "at",
+              "label": "At",
+              "type": "time",
+              "value": "08:30",
+              "placeholder": "HH:MM"
+            },
+            {
+              "name": "name",
+              "label": "Name",
+              "type": "text",
+              "value": "",
+              "placeholder": "A bed",
+              "required": true
+            }
+          ],
+          "submit": {
+            "label": "Show",
+            "open": {
+              "screen": "beds",
+              "params": {}
+            }
+          }
+        }
+      }
+    ]
+  },
+  "detail": {
+    "version": 1,
+    "addon": "garden",
+    "id": "bed",
+    "title": "ערוגת עגבניות",
+    "subtitle": "Tomatoes",
+    "icon": "",
+    "refresh": 0,
+    "primary": {
+      "label": "Done",
+      "action": "done",
+      "confirm": "Mark it done?"
+    },
+    "sections": [
+      {
+        "title": "",
+        "rows": [
+          {
+            "title": "Water",
+            "trailing": {
+              "value": "Daily"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "result": {
+    "ok": true,
+    "message": "Marked done"
+  }
+}

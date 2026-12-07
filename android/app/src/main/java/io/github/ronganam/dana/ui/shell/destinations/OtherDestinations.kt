@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Extension
 import io.github.ronganam.dana.ui.screens.now.IconCircle
 import io.github.ronganam.dana.ui.screens.now.NowRowLayout
 import io.github.ronganam.dana.ui.components.circuit.SectionHeader
@@ -214,6 +215,11 @@ private fun MoreList(viewModel: MainViewModel, selected: MoreItem?) {
         MoreRow(MoreItem.ABOUT, "What Dana knows about you", setOf(MoreItem.ABOUT, MoreItem.MEMORY, MoreItem.SETUP)),
         MoreRow(MoreItem.SETTINGS, "Server, notifications, voice and calls", setOf(MoreItem.SETTINGS, MoreItem.SIGNALS))
     )
+    // Add-ons' own screens (server docs/screens.md): whatever the user's add-ons describe, none named here.
+    val screens = viewModel.addonScreensController
+    val addonEntries by screens.entries.collectAsState()
+    val addonOpen by shell.addonScreen.collectAsState()
+    LaunchedEffect(addons) { screens.fetchEntries() }
     val search by viewModel.searchController.state.collectAsState()
     val query = shell.searchDraft.text
     Column(Modifier.fillMaxSize()) {
@@ -245,6 +251,10 @@ private fun MoreList(viewModel: MainViewModel, selected: MoreItem?) {
             }
         } else Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp)) {
             MoreGroup("Your things", yours, selected, wide, 0) { shell.selectMore(it) }
+            if (addonEntries.isNotEmpty()) AddonGroup(
+                addonEntries, open = addonOpen?.takeIf { wide && selected == MoreItem.ADDON }, arriveFrom = yours.size,
+                modifier = Modifier.padding(top = 24.dp)
+            ) { shell.openAddonScreen(it.ref) }
             MoreGroup("Your days", days, selected, wide, yours.size, Modifier.padding(top = 24.dp)) { shell.selectMore(it) }
             MoreGroup("Dana", dana, selected, wide, yours.size + days.size, Modifier.padding(top = 24.dp)) { shell.selectMore(it) }
         }
@@ -274,6 +284,42 @@ private fun MoreGroup(title: String, rows: List<MoreRow>, selected: MoreItem?, w
     }
 }
 
+/** "Add-ons": a row per screen the user's add-ons list (its icon from Dana's set, its title and one line). */
+@Composable
+private fun AddonGroup(
+    entries: List<io.github.ronganam.dana.data.models.AddonScreenEntry>,
+    open: io.github.ronganam.dana.data.models.ScreenRef?,
+    arriveFrom: Int,
+    modifier: Modifier = Modifier,
+    onSelect: (io.github.ronganam.dana.data.models.AddonScreenEntry) -> Unit
+) {
+    val c = circuitColors
+    Column(modifier.fillMaxWidth()) {
+        SectionHeader("Add-ons")
+        Spacer(Modifier.height(4.dp))
+        GroupedSection {
+            entries.forEachIndexed { index, e ->
+                item(key = "addon:${e.addon}/${e.id}", modifier = Modifier.arrive("more", arriveFrom + index)) {
+                    NowRowLayout(
+                        title = e.title,
+                        supporting = e.text.ifBlank { null },
+                        leading = {
+                            Box(Modifier.size(40.dp).clip(CircleShape).background(hues.tint(c.accent)), contentAlignment = Alignment.Center) {
+                                Icon(
+                                    androidx.compose.ui.res.painterResource(io.github.ronganam.dana.push.LiveActivities.icon(e.icon)),
+                                    contentDescription = null, tint = c.accent, modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        },
+                        selected = open?.addon == e.addon && open.id == e.id,
+                        onClick = { onSelect(e) }
+                    )
+                }
+            }
+        }
+    }
+}
+
 /** A More item's icon (Material Symbols, outlined). */
 private fun MoreItem.icon(): ImageVector = when (this) {
     MoreItem.SHOPPING -> Icons.Outlined.ShoppingCart
@@ -289,6 +335,7 @@ private fun MoreItem.icon(): ImageVector = when (this) {
     MoreItem.SETUP -> Icons.Outlined.Person
     MoreItem.HOME -> Icons.Outlined.Home
     MoreItem.SETTINGS, MoreItem.SIGNALS -> Icons.Outlined.Settings
+    MoreItem.ADDON -> Icons.Outlined.Extension
 }
 
 /** More's search field: a tonal pill with a search icon and × to clear. */
@@ -370,6 +417,17 @@ private fun MoreItemStage(viewModel: MainViewModel, item: MoreItem, stacked: Boo
                 MoreItem.SIGNALS -> io.github.ronganam.dana.ui.screens.signals.SignalsScreen(viewModel, onBack = back)
                 // Full pages over the shell (ShellController.selectMore opens them); never shown in this stage.
                 MoreItem.BRIEFING, MoreItem.REVIEW -> Unit
+                MoreItem.ADDON -> {
+                    val ref by shell.addonScreen.collectAsState()
+                    val screens = viewModel.addonScreensController
+                    // Opened from More's row or a link; a fold / unfold keeps the screens opened from it.
+                    LaunchedEffect(ref) {
+                        val r = ref
+                        val first = screens.stack.value.firstOrNull()?.ref
+                        if (r != null && (first == null || first.addon != r.addon || first.id != r.id)) screens.open(r)
+                    }
+                    io.github.ronganam.dana.ui.screens.addons.AddonScreenView(screens, onBack = coverBack)
+                }
                 MoreItem.HOME -> {
                     val homeState = rememberHomeState(viewModel)
                     LaunchedEffect(Unit) { viewModel.nowController.refresh() }

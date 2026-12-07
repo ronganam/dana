@@ -336,6 +336,27 @@ async def act(user, current: live.Current, action: str, choice: str) -> live.Hoo
 
 Tests end-to-end without the phone: `await live.tick()` runs the loop once (expiry, due refreshes, pushes) with `core.clock.now` patched; `live.to_json(live.get(user, addon, key))` is what clients get.
 
+### Screens on the phone
+
+An addon's own screen in Dana's phone app (More → Add-ons), with no code on the phone: describe it as data, Dana validates it and the app draws it in its own look; buttons call the addon's screen actions or its tools (`docs/screens.md`; the showcase's Plants screen in the reference):
+
+```python
+from core import screens, undo
+from core.screens import Action, Done, Open, Row, Screen, ScreenContext, Section
+
+@addon.screen("tides", title="Tides", icon="ship")
+def tides(user, ctx: ScreenContext) -> Screen:
+    return Screen("Tides", sections=[Section("Today", rows=[
+        Row("High tide 14:20", "1.2 m", icon="ship", action=Action("Remind me", action="remind", args={"at": "14:20"}))])])
+
+@addon.screen_action("remind")
+async def remind(user, args) -> Done:
+    ...
+    return Done("I'll remind you at 14:00", undo_id)
+```
+
+Tests without the phone: `await screens.render(user, addon, "tides", {})` is what the app gets, `await screens.act(user, addon, action="remind", args={...})` an action's answer.
+
 ### Data
 
 ```python

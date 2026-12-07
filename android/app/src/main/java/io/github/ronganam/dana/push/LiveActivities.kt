@@ -210,9 +210,12 @@ object LiveActivities {
         open.startsWith("https://") -> Open.Web(open)
         open.startsWith("/") && sessionOf(open) != null -> sessionOf(open)!!.let { if (it == "main") Open.Screen("chat") else Open.Session(it) }
         open.startsWith("/") -> {
-            val first = open.removePrefix("/").split('/', '?', '#').first().lowercase()
+            val parts = open.removePrefix("/").substringBefore('?').substringBefore('#').split('/')
+            val first = parts.first().lowercase()
             when {
                 first in SCREENS -> Open.Screen(first)
+                // An add-on's screen (server docs/screens.md): "/screens/<addon>/<id>".
+                first == "screens" && parts.size == 3 && parts.all { it.isNotBlank() } -> Open.Screen("screens/${parts[1]}/${parts[2]}")
                 serverUrl.isNotBlank() && first.isNotEmpty() -> Open.Web(serverUrl.trimEnd('/') + open)
                 else -> Open.Home
             }

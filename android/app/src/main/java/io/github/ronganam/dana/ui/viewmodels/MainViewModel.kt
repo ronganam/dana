@@ -102,6 +102,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val loopsController = LoopsController(ctx)
     /** What Dana did (Settings → What Dana did; route "actions"). */
     val actionLogController = ActionLogController(ctx)
+    /** Add-ons' own screens (More → an add-on; server docs/screens.md). */
+    val addonScreensController = AddonScreensController(ctx)
     /** Settings → Signals: where each signal comes from, the wake window, the phone sources. */
     val signalsController = SignalsController(ctx, appContext)
     /** The addons the user has connected (`/api/me`), as they change: which places and More rows show. */

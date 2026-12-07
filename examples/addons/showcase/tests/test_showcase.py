@@ -1,4 +1,4 @@
-"""The showcase example addon: every capability once (tools, approval, undo, blocked, settings rule, connection test, options, prompt, model, HTTP service, worker, job, service, event, channel, Now card and action, day item, briefing, review, search, self-check, context, provider, route, page, dashboard widget, live activity, migration), for the users who have it only.
+"""The showcase example addon: every capability once (tools, approval, undo, blocked, settings rule, connection test, options, prompt, model, HTTP service, worker, job, service, event, channel, Now card and action, day item, briefing, review, search, self-check, context, provider, route, page, dashboard widget, live activity, screens, migration), for the users who have it only.
 
 Run from server/: bin/dana addons test ../examples/addons/showcase (``tests/test_addon_kit.py``
 runs it in Dana's suite). Robin (the first admin) and Gal turn it on, Maya does not.
@@ -344,12 +344,56 @@ async def live_activity() -> None:
     await live.drain()
 
 
+async def app_screens() -> None:
+    from core import screens
+    check("screens: Plants is listed for Gal (not the plant's own screen), nothing for Maya",
+          [(s["addon"], s["id"]) for s in screens.listed(GAL) if s["addon"] == "showcase"] == [("showcase", "plants")]
+          and not any(s["addon"] == "showcase" for s in screens.listed(MAYA)))
+    wire = await screens.render(GAL, "showcase", "plants", {})
+    names = [r["title"] for r in wire["sections"][1]["rows"]]
+    check("screens: Plants lists Gal's plants only, with the add form", "Basil" in names
+          and all(n not in names for n in (p["name"] for p in plants.plants(ROBIN)) if n not in
+                  {p["name"] for p in plants.plants(GAL)})
+          and [i["name"] for i in wire["sections"][2]["form"]["inputs"]] == ["name", "every_days"], wire)
+    out = await screens.act(GAL, "showcase", action="add", args={"name": "Fern", "every_days": 4})
+    fern = next((p for p in plants.plants(GAL) if p["name"] == "Fern"), None)
+    check("screens: the form's Add makes a plant with an Undo", out["message"] == "Added Fern" and out.get("undo_id")
+          and fern is not None and fern["every_days"] == 4, out)
+    try:
+        await screens.act(GAL, "showcase", action="add", args={"name": "", "every_days": "x"})
+        refused = False
+    except screens.Refused:
+        refused = True
+    check("screens: Add refuses values it cannot read", refused)
+    detail = await screens.render(GAL, "showcase", "plant", {"id": str(fern["id"])})
+    forget = detail["sections"][1]["rows"][0]["trailing"]["action"]
+    check("screens: a plant's screen; Forget runs the confirm tool and carries its approval question",
+          detail["title"] == "Fern" and forget["tool"] == "showcase_forget" and forget["destructive"]
+          and forget["confirm"].startswith("Forget ") and "Fern" in forget["confirm"]  # the name may be quoted, isolated
+          and forget["confirm"].endswith(". Forget it and its watering history?"), forget)
+    try:
+        await screens.render(ROBIN, "showcase", "plant", {"id": str(fern["id"])})
+        hidden = False
+    except screens.Refused as e:
+        hidden = e.status == 404
+    check("screens: another user's plant is 'No such plant' (404)", hidden)
+    try:
+        await screens.act(GAL, "showcase", tool="showcase_forget", args={"plant_id": fern["id"]})
+        asked = False
+    except screens.NeedsConfirmation:
+        asked = True
+    out = await screens.act(GAL, "showcase", tool="showcase_forget", args={"plant_id": fern["id"]}, confirmed=True)
+    check("screens: Forget asks first, then forgets", asked and out["message"] == "Forgotten."
+          and plants.plant(GAL, fern["id"]) is None)
+
+
 async def main() -> None:
     await tools_and_manifest()
     await outside()
     await background()
     await composers()
     await live_activity()
+    await app_screens()
     await web_parts()
 
 
