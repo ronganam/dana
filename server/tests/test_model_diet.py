@@ -41,7 +41,7 @@ db.migrate()
 users.bootstrap()
 addons_bootstrap.bootstrap()
 # The test household: Robin (the first admin) with the parity fixtures' addons on top of the defaults.
-testenv.connect_admin("homeassistant", credentials={"host": "http://homeassistant.local:8123", "token": "diet-token"})
+testenv.connect_admin("homeassistant", credentials={"host": "http://127.0.0.1:9", "token": "diet-token"})
 testenv.connect_admin("whatsapp", credentials={"url": "https://waha.example.com/api/", "api_key": "diet-waha-key",
                                                "session": "default"})
 testenv.connect_admin("calendar", credentials={"refresh_token": "diet-refresh-token"})

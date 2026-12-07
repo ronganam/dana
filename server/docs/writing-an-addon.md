@@ -344,7 +344,7 @@ VERSION, NAME = 1, "baseline"
 def up(conn): conn.execute("CREATE TABLE tides_places (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL)")
 ```
 
-Numbered 1, 2, 3… per addon, applied at start (after a snapshot) inside the runner's transaction (never commit); a change is the next file, never an edit. Every query filters by the user: `tests/test_sql_scope.py` fails a query on a table with a `user_id` column that does not name `user_id`, unless it carries a `# scoped:` comment with the reason. Never `CREATE TABLE` outside a migration.
+Numbered 1, 2, 3… per addon, applied at start (after a snapshot) inside the runner's transaction (never commit); a change is the next file, never an edit. Every query filters by the user: `tests/test_sql_scoping.py` fails a query on a table with a `user_id` column that does not name `user_id`, unless it carries a `# scoped:` comment with the reason. Never `CREATE TABLE` outside a migration.
 
 ### Routes
 

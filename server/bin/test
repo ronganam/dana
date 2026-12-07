@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Run the test scripts side by side and print only what needs attention.
 
-    bin/test                     every script (test_*.py except test_agent.py, test_*.mjs)
+    bin/test                     the quick tier: every script (test_*.py except test_agent.py, test_*.mjs)
+                                 but the add-on kit's two (kit, scaffold), each sweep on a sample
+    bin/test --full              the full tier: everything, each sweep whole (DANA_FULL_TESTS=1: CI, the image)
     bin/test shopping users      only scripts whose path contains one of the words
-    bin/test --changed           only scripts touched by, or importing, what changed since HEAD
+    bin/test --changed           only scripts touched by, or naming, what changed since HEAD
     bin/test --changed master    … since another ref (e.g. the branch point)
-    bin/test --quick             leave out the slow scripts (imports smoke test, addon scaffold, addon loading)
     bin/test --list              each script and the first line of its docstring
+    bin/test --times             also the scripts that took the most CPU
     bin/test -v                  print the whole output of failed scripts, not the tail
     bin/test -j 4                at most 4 at a time (default: one per CPU, fewer when memory is short)
 
@@ -15,6 +17,16 @@ addons/<name>/worker/test/ (an addon's worker's .mjs); an installed addon's own 
 with `bin/dana addons test PATH`. Each runs from this
 folder with it and tests/ on PYTHONPATH (so `import testenv` and the app's modules
 resolve); a script is named by its path from here (addons/tasks/tests/test_tasks_users.py).
+
+Python scripts run in forks of one process that imported the heavy libraries once (the
+fork server below; --no-fork: each in its own interpreter). The full tier sets
+DANA_FULL_TESTS=1 for the scripts: a script with an exhaustive sweep (every module, every
+route module …) checks a sample of it by default (testenv.FULL).
+
+--changed maps each changed file to the scripts naming its module (or, when none does, a
+module importing it, a few levels up), an addon's files to its tests, static/ to the web
+pages' tests, fixtures to the scripts reading them; a shared foundation (EVERYTHING), or a
+file nothing maps to, runs the quick tier.
 
 A script that fails is run once more on its own (some checks are timing-based and
 can trip under load); one that then passes is reported as flaky, not failed.
@@ -26,6 +38,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import functools
 import os
 import re
 import subprocess
@@ -37,11 +50,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 NEVER = {"test_agent.py"}            # calls the real model
-SLOW = {"test_imports.py", "test_addon_scaffold.py", "test_addon_loading.py"}  # 75-100 s each: --quick leaves them out
 # Changing one of these can break anything: --changed runs everything.
-EVERYTHING = ("tests/testenv.py", "tests/testfakes.py", "requirements.txt", "main.py", "core/db/",
-              "core/addons/", "addons/__init__.py", "core/users.py", "core/auth.py",
-              "core/agent.py", "core/server.py", "tests/fixtures/db_8_1_0.sql", "bin/test")
+EVERYTHING = ("tests/testenv.py", "tests/testfakes.py", "requirements.txt", "requirements.lock", "main.py",
+              "core/db/", "core/addons/__init__.py", "core/addons/addon.py", "core/addons/loader.py",
+              "core/addons/registry.py", "core/addons/store.py", "addons/__init__.py", "core/users.py",
+              "core/auth.py", "core/agent.py", "core/server.py", "tests/fixtures/db_8_1_0.sql", "bin/test")
+# Not run for a change unless it names them (--full or their own words run them): what changes them is
+# the add-on kit and its scaffold (cli/), which --changed maps to them.
+KIT_SCRIPTS = {"tests/test_addon_kit.py", "tests/test_addon_scaffold.py"}
 
 
 MB_PER_JOB = 400                     # a test script with the app imported peaks around 250 MB
@@ -118,42 +134,93 @@ def module_of(path: str) -> str | None:
 
 
 def select_changed(ref: str, scripts: list[str]) -> tuple[list[str], str]:
-    files = changed_files(ref)
+    return select_for(changed_files(ref), scripts, new_python_files(ref))
+
+
+def select_for(files: list[str], scripts: list[str], new: set[str] = frozenset()) -> tuple[list[str], str]:
+    """The scripts to run for changed ``files`` (paths from this folder; ``new``: the added ones)."""
     if not files:
         return [], "nothing changed"
     if any(f.startswith(EVERYTHING) for f in files):
         return scripts, "a shared foundation changed"
     picked: set[str] = set()
     sources = {s: (ROOT / s).read_text() for s in scripts}
+    importers: dict[str, set[str]] | None = None
     for f in files:
+        hits: set[str] = set()
         if f in sources:                                      # a test script itself
-            picked.add(f)
+            hits.add(f)
         if f.startswith("static/"):
-            picked.update(s for s in scripts if Path(s).name.startswith("test_web_"))
+            hits.update(s for s in scripts if Path(s).name.startswith("test_web_"))
         if f.startswith("tests/fixtures/"):
             stem = Path(f).parts[2] if len(Path(f).parts) > 3 else Path(f).stem
-            picked.update(s for s, src in sources.items() if stem in src)
+            hits.update(s for s, src in sources.items() if stem in src)
         if f.startswith("../examples/"):
-            picked.add("tests/test_addon_loading.py")
+            hits.update({"tests/test_addon_loading.py", "tests/test_addon_kit.py", "tests/test_addon_scaffold.py"})
         if f.startswith(("bin/dana", "cli/")):
-            picked.update({"tests/test_dana_cli.py", "tests/test_addon_market.py"})
+            hits.update({"tests/test_dana_cli.py", "tests/test_addon_market.py"})
+        if f.startswith(("cli/kit/", "cli/template/", "cli/addons.py")):
+            hits.update(KIT_SCRIPTS)
         if f.startswith("addons/") and len(Path(f).parts) > 2:
             name = Path(f).parts[1]                           # addons/<name>/…: its tests, and scripts named after it
-            picked.update(s for s in scripts if s.startswith(f"addons/{name}/") or name in Path(s).name)
+            hits.update(s for s in scripts if s.startswith(f"addons/{name}/") or name in Path(s).name)
         module = module_of(f)
         if module:
-            # Scripts naming the module (`import core.now`, `core.now.x` in a patch)
-            # or importing it from its package (`from core import now`).
-            parent, _, leaf = module.rpartition(".")
-            pattern = re.compile(rf"\b{re.escape(module)}\b"
-                                 + (rf"|from\s+{re.escape(parent)}\s+import\s+[^\n]*\b{re.escape(leaf)}\b" if parent else ""))
-            hits = {s for s, src in sources.items() if pattern.search(src)}
-            if not hits:
-                return scripts, f"nothing names {module}: running everything"
-            picked.update(hits)
-        if module and f in new_python_files(ref):
-            picked.add("tests/test_imports.py")
+            named = naming(module, sources)
+            # Nothing names it: the scripts naming a module that imports it (and so on, a few levels up).
+            frontier, seen = {module}, {module}
+            for _ in range(4):
+                if named:
+                    break
+                if importers is None:
+                    importers = import_graph()
+                frontier = {m for n in frontier for m in importers.get(n, ())} - seen
+                seen |= frontier
+                named = {s for m in frontier for s in naming(m, sources)}
+            hits.update(named)
+            if module and f in new:
+                hits.add("tests/test_imports.py")
+        if not hits and f.endswith(".py") and not f.startswith("../"):
+            return scripts, f"nothing tests {f}: running everything"
+        picked |= hits
     return sorted(picked), f"{len(files)} changed file(s)"
+
+
+def naming(module: str, sources: dict[str, str]) -> set[str]:
+    """Scripts naming ``module`` (`import core.now`, `core.now.x` in a patch) or importing it from its
+    package (`from core import now`)."""
+    parent, _, leaf = module.rpartition(".")
+    pattern = re.compile(rf"\b{re.escape(module)}\b"
+                         + (rf"|from\s+{re.escape(parent)}\s+import\s+[^\n]*\b{re.escape(leaf)}\b" if parent else ""))
+    return {s for s, src in sources.items() if pattern.search(src)}
+
+
+@functools.cache
+def import_graph() -> dict[str, set[str]]:
+    """module → the app's modules importing it (core/, addons/, cli/; tests left out)."""
+    importers: dict[str, set[str]] = {}
+    for path in [*ROOT.glob("core/**/*.py"), *ROOT.glob("addons/**/*.py"), *ROOT.glob("cli/**/*.py")]:
+        me = module_of(str(path.relative_to(ROOT)))
+        if not me:
+            continue
+        try:
+            tree = ast.parse(path.read_text())
+        except (SyntaxError, UnicodeDecodeError):
+            continue
+        package = me if path.name == "__init__.py" else me.rpartition(".")[0]
+        for node in ast.walk(tree):
+            names: list[str] = []
+            if isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                base = node.module or ""
+                if node.level:
+                    parts = package.split(".")
+                    base = ".".join(parts[:len(parts) - node.level + 1] + ([base] if base else []))
+                names = [base] + [f"{base}.{a.name}" for a in node.names]
+            for name in names:
+                importers.setdefault(name, set()).add(me)
+    return importers
 
 
 def new_python_files(ref: str) -> set[str]:
@@ -164,13 +231,142 @@ def new_python_files(ref: str) -> set[str]:
     return set(out) | set(new)
 
 
+# The fork server: one process imports the heavy third-party libraries once (LiteLLM,
+# aiogram, the OpenAI and MCP SDKs, pydantic …: about 5 s of CPU per script otherwise),
+# then each Python script runs in a fork of it, which starts in a fraction of a second.
+# None of the app's own modules is loaded there, so each script still imports the app
+# (and reads its environment) fresh, as from `python script.py`; a preloaded library binds
+# no name in a script. The libraries are imported as testenv.isolate() has them: LITELLM_MODE=PRODUCTION
+# (no .env) and LiteLLM's bundled price map (none fetched from GitHub).
+PRELOAD = ("litellm", "aiogram", "aiogram.types", "aiogram.methods", "aiohttp", "aiohttp.web", "aiohttp.test_utils",
+           "openai", "mcp", "mcp.server", "httpx", "pydantic", "pydantic_settings", "googleapiclient.discovery",
+           "google.oauth2.credentials", "google_auth_httplib2", "cryptography.fernet", "yaml", "jinja2", "tiktoken",
+           "starlette", "uvicorn", "sse_starlette", "requests", "sqlite3", "unittest.mock", "asyncio", "email",
+           "zoneinfo", "telethon")
+
+
+def zygote(sock_path: str) -> dict:
+    """The fork server (bin/test --zygote SOCKET): preload, then for each request on the socket
+    fork a watcher that forks the script's process and sends back its exit code. Returns, in
+    the script's process only, the request it is to run."""
+    import importlib
+    import json
+    import signal
+    import socket
+    os.environ.update(LITELLM_MODE="PRODUCTION", LITELLM_LOCAL_MODEL_COST_MAP="True", DANA_ENV_FILE="")
+    for lib in PRELOAD:
+        try:
+            importlib.import_module(lib)
+        except Exception:
+            pass                                      # not installed: the script that needs it fails as before
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    srv.bind(sock_path)
+    srv.listen(256)
+    signal.signal(signal.SIGCHLD, signal.SIG_IGN)     # the watchers are reaped by the kernel
+    print("ready", flush=True)
+    while True:
+        conn, _ = srv.accept()
+        req = json.loads(conn.makefile("r").readline())
+        if os.fork() == 0:                            # the watcher
+            srv.close()
+            signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+            pid = os.fork()
+            if pid == 0:                              # the script's process
+                conn.close()
+                return req
+            _, status, usage = os.wait4(pid, 0)
+            conn.sendall(json.dumps([os.waitstatus_to_exitcode(status), usage.ru_utime + usage.ru_stime]).encode())
+            os._exit(0)
+        conn.close()
+
+
+def run_forked(req: dict) -> None:
+    """In the forked process: become `python <script>` and run it (an uncaught exception or
+    SystemExit ends the process as it would end that interpreter)."""
+    import random
+    import runpy
+    fd = os.open(req["log"], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+    os.dup2(fd, 1)
+    os.dup2(fd, 2)
+    os.close(fd)
+    null = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(null, 0)
+    os.close(null)
+    os.chdir(req["cwd"])
+    os.environ.clear()
+    os.environ.update(req["env"])
+    script = str(Path(req["cwd"]) / req["script"])
+    sys.argv = [req["script"]]
+    sys.path[0] = str(Path(script).parent)
+    random.seed()
+    runpy.run_path(script, run_name="__main__")
+
+
+class ForkServer:
+    def __init__(self) -> None:
+        self.dir = tempfile.mkdtemp(prefix="dana-zygote-")
+        self.sock = os.path.join(self.dir, "s")
+        self.proc = subprocess.Popen([python(), str(Path(__file__).resolve()), "--zygote", self.sock], cwd=ROOT,
+                                     env=env(), stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
+        if self.proc.stdout.readline().strip() != b"ready":
+            raise RuntimeError("the fork server did not start")
+
+    def run(self, name: str, log: Path) -> int:
+        import json
+        import socket
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.connect(self.sock)
+            s.sendall((json.dumps({"script": name, "log": str(log), "cwd": str(ROOT), "env": env()}) + "\n").encode())
+            data = b"".join(iter(lambda: s.recv(65536), b""))
+        rc, cpu = json.loads(data) if data else (1, 0.0)
+        CPU[name] = cpu
+        return rc
+
+    def close(self) -> None:
+        import shutil
+        self.proc.kill()
+        self.proc.wait()
+        shutil.rmtree(self.dir, True)
+
+
+FORK: ForkServer | None = None
+CPU: dict[str, float] = {}             # script → CPU seconds it used (--times)
+
+
 def run(name: str, logdir: Path, suffix: str = "") -> tuple[str, int, float, Path]:
-    cmd = ["node", name] if name.endswith(".mjs") else [python(), name]
     log = logdir / f"{name.strip('/').replace('/', '__')}{suffix}.log"
     start = time.monotonic()
+    if FORK and name.endswith(".py") and not suffix:   # a retry runs in a fresh interpreter
+        return name, FORK.run(name, log), time.monotonic() - start, log
+    cmd = ["node", name] if name.endswith(".mjs") else [python(), name]
     with log.open("w") as fh:
-        rc = subprocess.run(cmd, cwd=ROOT, env=env(), stdout=fh, stderr=subprocess.STDOUT).returncode
+        proc = subprocess.Popen(cmd, cwd=ROOT, env=env(), stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+        _, status, usage = os.wait4(proc.pid, 0)
+        proc.returncode = rc = os.waitstatus_to_exitcode(status)
+    if not suffix:
+        CPU[name] = usage.ru_utime + usage.ru_stime
     return name, rc, time.monotonic() - start, log
+
+
+TIMES = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "dana-tests" / "durations.json"
+
+
+def load_times() -> dict[str, float]:
+    import json
+    try:
+        return {k: float(v) for k, v in json.loads(TIMES.read_text()).items()}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def save_times(times: dict[str, float], results: list) -> None:
+    import json
+    times.update({name: round(d, 1) for name, rc, d, _ in results if rc == 0})
+    try:
+        TIMES.parent.mkdir(parents=True, exist_ok=True)
+        TIMES.write_text(json.dumps(times, indent=0, sort_keys=True))
+    except OSError:
+        pass
 
 
 def tail(log: Path, verbose: bool) -> str:
@@ -186,11 +382,18 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("words", nargs="*", help="run only scripts whose name contains one of these")
     ap.add_argument("--changed", nargs="?", const="HEAD", metavar="REF")
-    ap.add_argument("--quick", action="store_true")
+    ap.add_argument("--full", action="store_true")
+    ap.add_argument("--quick", action="store_true", help=argparse.SUPPRESS)  # the default now (older callers pass it)
     ap.add_argument("--list", action="store_true")
     ap.add_argument("-v", "--verbose", action="store_true")
     ap.add_argument("-j", "--jobs", type=int, default=default_jobs())
+    ap.add_argument("--no-fork", action="store_true")
+    ap.add_argument("--times", action="store_true")
+    ap.add_argument("--zygote", help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
+    if args.zygote:
+        run_forked(zygote(args.zygote))
+        return 0
 
     scripts = all_scripts()
     if args.list:
@@ -198,14 +401,18 @@ def main(argv: list[str]) -> int:
         for s in scripts:
             print(f"{s:<{width}}  {describe(s)}")
         return 0
-    why = "all scripts"
+    full = args.full or bool(os.environ.get("DANA_FULL_TESTS"))
+    if full:
+        os.environ["DANA_FULL_TESTS"] = "1"          # the scripts' exhaustive sweeps (testenv.FULL)
+    why = "the full tier" if full else "the quick tier: --full adds the add-on kit's scripts and the sweeps"
+    every = len(scripts)
     if args.changed:
         scripts, why = select_changed(args.changed, scripts)
     if args.words:
         scripts = [s for s in scripts if any(w in s for w in args.words)]
         why = f"matching {' '.join(args.words)}"
-    if args.quick:
-        scripts = [s for s in scripts if Path(s).name not in SLOW]
+    elif not full and len(scripts) == every:
+        scripts = [s for s in scripts if s not in KIT_SCRIPTS]
     if not scripts:
         print(f"No test scripts to run ({why}).")
         return 0
@@ -213,10 +420,24 @@ def main(argv: list[str]) -> int:
     logdir = Path(tempfile.mkdtemp(prefix="dana-tests-"))
     print(f"Running {len(scripts)} script(s) ({why}), {args.jobs} at a time …", flush=True)
     start = time.monotonic()
-    # Slowest first so the long one is not the last to start.
-    order = sorted(scripts, key=lambda s: Path(s).name not in SLOW)
-    with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        results = list(pool.map(lambda s: run(s, logdir), order))
+    global FORK
+    # (Not for one or two: the preload costs what they would spend importing it themselves.)
+    if not args.no_fork and hasattr(os, "fork") and sum(s.endswith(".py") for s in scripts) > 2:
+        try:
+            FORK = ForkServer()
+        except (OSError, RuntimeError) as e:
+            print(f"(no fork server: {e}; each script in its own interpreter)")
+    # Slowest first (the last run's durations) so the long ones are not the last to start.
+    times = load_times()
+    order = sorted(scripts, key=lambda s: (-times.get(s, 5), s))
+    try:
+        with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+            results = list(pool.map(lambda s: run(s, logdir), order))
+    finally:
+        if FORK:
+            FORK.close()
+            FORK = None
+    save_times(times, results)
 
     failed = [r for r in results if r[1] != 0]
     flaky, broken = [], []
@@ -233,6 +454,11 @@ def main(argv: list[str]) -> int:
           f"  (slowest: {', '.join(f'{n} {d:.0f}s' for n, _, d, _ in slowest)})")
     for name, log, _ in flaky:
         print(f"  flaky: {name} failed once in parallel, passed alone (first log: {log})")
+    if args.times:
+        print("  wall s   CPU s  script")
+        for name, _, d, _ in sorted(results, key=lambda r: -CPU.get(r[0], 0))[:25]:
+            print(f"  {d:6.1f}  {CPU.get(name, 0):6.1f}  {name}")
+        print(f"  CPU in all: {sum(CPU.values()):.0f} s")
     print(f"  logs: {logdir}")
     return 1 if broken else 0
 

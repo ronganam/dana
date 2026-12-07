@@ -82,7 +82,7 @@ FACTS = [
 db.migrate()
 users.bootstrap()
 addons_bootstrap.bootstrap()
-testenv.connect_admin("homeassistant", credentials={"host": "http://homeassistant.local:8123",
+testenv.connect_admin("homeassistant", credentials={"host": "http://127.0.0.1:9",
                                                     "token": "parity-token"})  # never used: the home map is set directly
 testenv.connect_admin("whatsapp", credentials={"url": "https://waha.example.com/api/", "api_key": "parity-waha-key",
                                                "session": "default"})
