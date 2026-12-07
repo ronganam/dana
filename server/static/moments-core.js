@@ -305,11 +305,12 @@
   const LABELS = {
     complete: "Mark done", reschedule: "Reschedule", delete: "Delete", move_group: "Move to a group", keep: "Keep as is",
     remind_at_moment: "Remind at a natural moment", to_project: "Make it a project note",
+    someday: "Someday (no date)", break_down: "Break it down",
     accept: "Accept", dismiss: "Dismiss", reach_out: "Remind me to reach out", snooze: "Snooze",
   };
   const ICONS = {
     complete: "check", reschedule: "calendar", delete: "trash-2", move_group: "folder-input", keep: "minus",
-    remind_at_moment: "bell", to_project: "folder", accept: "check", dismiss: "x", reach_out: "phone",
+    remind_at_moment: "bell", to_project: "folder", someday: "cloud", break_down: "list-tree", accept: "check", dismiss: "x", reach_out: "phone",
     snooze: "alarm-clock",
   };
   // The actions that take a date (snooze: until when; the rest: the new due date).
@@ -438,6 +439,11 @@
       case "accept": return "Accepted";
       case "dismiss": return "Dismissed";
       case "to_project": return "Made a project note";
+      case "someday": return "Moved to Someday";
+      case "break_down": {
+        const s = /^first step: (.+?)(?: \(due [^)]*\))?$/i.exec(r);
+        return s ? `First step added: ${s[1]}` : "First step added";
+      }
       case "remind_at_moment": return /^reminder/i.test(r) ? cap(r) : "Reminder at a natural moment";
       default: return r && !/^[0-9a-f-]{20,}$/i.test(r) ? cap(r) : actionLabel(action);
     }

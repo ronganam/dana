@@ -24,6 +24,7 @@ object ReviewWords {
     private val LABELS = mapOf(
         "complete" to "Mark done", "reschedule" to "Give it a new date", "delete" to "Delete", "move_group" to "Move to another list",
         "keep" to "Keep as is", "remind_at_moment" to "Remind me at a good moment", "to_project" to "Make it a project note",
+        "someday" to "Someday (no date)", "break_down" to "Break it down",
         "accept" to "Accept", "dismiss" to "Dismiss", "reach_out" to "Remind me to reach out", "snooze" to "Snooze until…",
     )
 
@@ -56,6 +57,8 @@ object ReviewWords {
             "keep" -> "Keep"
             "remind_at_moment" -> "Good moment"
             "to_project" -> "Project note"
+            "someday" -> "Someday"
+            "break_down" -> "Break it down"
             else -> menuLabel(item.action)
         }
     }
@@ -65,6 +68,7 @@ object ReviewWords {
         "overdue" -> "Overdue" to true
         "snoozed_often" -> "Snoozed a lot" to true
         "stale" -> "Untouched for weeks" to false
+        "worn_out" -> "Put off for too long" to true
         "old_suggestion" -> "Waiting on you" to false
         "drifting" -> "Been a while" to true
         "" -> "" to false
@@ -144,6 +148,9 @@ object ReviewWords {
             "dismiss" -> "Dismissed"
             "remind_at_moment" -> "Dana reminds you at a good moment"
             "to_project" -> "Made a project note"
+            "someday" -> "Moved to Someday"
+            "break_down" -> o.result?.removePrefix("first step: ")?.substringBefore(" (due ")
+                ?.takeIf { it.isNotBlank() }?.let { "First step added: $it" } ?: "First step added"
             else -> o.result?.takeIf { it.isNotBlank() } ?: "Done"
         }
     }
