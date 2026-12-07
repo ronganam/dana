@@ -761,8 +761,10 @@ async def main():
         new = seen["summary_prompts"][calls:]
         check("summaries: after the debounce a poll rewrites the app; the briefing waits its own hour",
               [f for f, _ in new] == ["summary"], [f for f, _ in new])
+        await settle()  # nothing of the earlier posts still running (a busy machine finished them late)
         calls = len(seen["summary_prompts"])
         await client.post("/api/notifications/status", json={"ids": [row_by_key("s5")["id"]], "status": "dismissed"})
+        await settle()
         sm = await (await client.get("/api/notifications/summaries?refresh=1")).json()
         check("summaries: a notification that left rewrites nothing", not sm["apps"]["com.slack"]["stale"]
               and not sm["refreshing"] and len(seen["summary_prompts"]) == calls, sm["apps"]["com.slack"])
