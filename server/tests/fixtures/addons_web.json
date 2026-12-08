@@ -1,7 +1,7 @@
 {
  "catalog_admin": {
   "body": {
-   "dana_version": "10.10.0",
+   "dana_version": "10.12.0",
    "entries": [
     {
      "author": "Someone",
@@ -1984,6 +1984,114 @@
     },
     {
      "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
+     "description": "Dana uses a web browser for you, and you can watch it, take over and hand back",
+     "disconnect_warning": "Turning it off deletes your browser profiles: you will need to sign in to sites again.",
+     "everyone": false,
+     "examples": [
+      "Check the opening hours of the city pool on its site",
+      "Find the cheapest flight to Athens next Thursday",
+      "Renew my library books (I'll sign in when you need me)"
+     ],
+     "features": [
+      "Looks things up, compares and fills in forms on real sites",
+      "Keeps you signed in with persistent profiles, or browses in a sandbox that keeps nothing",
+      "Watch it live from the app or the web, take over to sign in, hand it back",
+      "You decide when it asks first: never, when it matters, or every step"
+     ],
+     "icon": "globe",
+     "name": "browser",
+     "needs": [
+      {
+       "kind": "hardware",
+       "optional": false,
+       "what": "the browser worker",
+       "why": "Chromium runs in Dana's browser worker sidecar"
+      },
+      {
+       "kind": "env",
+       "optional": true,
+       "what": "BROWSER_WORKER_URL",
+       "why": "Where Dana reaches the worker (default http://127.0.0.1:8093)"
+      }
+     ],
+     "options": false,
+     "pages": [
+      "Browser"
+     ],
+     "requires": null,
+     "server_settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": "auto",
+       "description": "When Dana asks before a step: never, auto (when it matters) or always",
+       "help": "never, auto (before buying, sending, booking, deleting) or always (every step).",
+       "label": "Ask before acting",
+       "name": "ask",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "auto",
+       "why_not": null
+      },
+      {
+       "can_change": true,
+       "default": true,
+       "description": "The browser may open addresses on your home network",
+       "help": "true lets it open local addresses (a router, Home Assistant).",
+       "label": "Home network",
+       "name": "lan",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": true,
+       "why_not": null
+      },
+      {
+       "can_change": true,
+       "default": "",
+       "description": "Where browse tasks run when Dana is not told: a profile id or fresh",
+       "help": "Empty: your first profile.",
+       "label": "Default session",
+       "name": "default_session",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "",
+       "why_not": null
+      }
+     ],
+     "setup": [
+      "The browser runs in its worker: compose --profile browser, or the worker sidecar in Kubernetes (docs/operations.md, \"Workers\")."
+     ],
+     "source": "official",
+     "state": "available",
+     "title": "Browser",
+     "touches": {
+      "acts_outside": true,
+      "hosts": [
+       "any site you or Dana open"
+      ],
+      "reads": [],
+      "stores_credentials": true
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": true
+    },
+    {
+     "account": null,
      "can_change": false,
      "check": false,
      "connect_label": null,
@@ -3484,6 +3592,114 @@
      "webhooks": [],
      "why_not": null,
      "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
+     "description": "Dana uses a web browser for you, and you can watch it, take over and hand back",
+     "disconnect_warning": "Turning it off deletes your browser profiles: you will need to sign in to sites again.",
+     "everyone": false,
+     "examples": [
+      "Check the opening hours of the city pool on its site",
+      "Find the cheapest flight to Athens next Thursday",
+      "Renew my library books (I'll sign in when you need me)"
+     ],
+     "features": [
+      "Looks things up, compares and fills in forms on real sites",
+      "Keeps you signed in with persistent profiles, or browses in a sandbox that keeps nothing",
+      "Watch it live from the app or the web, take over to sign in, hand it back",
+      "You decide when it asks first: never, when it matters, or every step"
+     ],
+     "icon": "globe",
+     "name": "browser",
+     "needs": [
+      {
+       "kind": "hardware",
+       "optional": false,
+       "what": "the browser worker",
+       "why": "Chromium runs in Dana's browser worker sidecar"
+      },
+      {
+       "kind": "env",
+       "optional": true,
+       "what": "BROWSER_WORKER_URL",
+       "why": "Where Dana reaches the worker (default http://127.0.0.1:8093)"
+      }
+     ],
+     "options": false,
+     "pages": [
+      "Browser"
+     ],
+     "requires": null,
+     "server_settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": "auto",
+       "description": "When Dana asks before a step: never, auto (when it matters) or always",
+       "help": "never, auto (before buying, sending, booking, deleting) or always (every step).",
+       "label": "Ask before acting",
+       "name": "ask",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "auto",
+       "why_not": null
+      },
+      {
+       "can_change": true,
+       "default": true,
+       "description": "The browser may open addresses on your home network",
+       "help": "true lets it open local addresses (a router, Home Assistant).",
+       "label": "Home network",
+       "name": "lan",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": true,
+       "why_not": null
+      },
+      {
+       "can_change": true,
+       "default": "",
+       "description": "Where browse tasks run when Dana is not told: a profile id or fresh",
+       "help": "Empty: your first profile.",
+       "label": "Default session",
+       "name": "default_session",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "",
+       "why_not": null
+      }
+     ],
+     "setup": [
+      "The browser runs in its worker: compose --profile browser, or the worker sidecar in Kubernetes (docs/operations.md, \"Workers\")."
+     ],
+     "source": "official",
+     "state": "available",
+     "title": "Browser",
+     "touches": {
+      "acts_outside": true,
+      "hosts": [
+       "any site you or Dana open"
+      ],
+      "reads": [],
+      "stores_credentials": true
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": true
     },
     {
      "account": null,
@@ -4994,6 +5210,114 @@
     },
     {
      "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
+     "description": "Dana uses a web browser for you, and you can watch it, take over and hand back",
+     "disconnect_warning": "Turning it off deletes your browser profiles: you will need to sign in to sites again.",
+     "everyone": false,
+     "examples": [
+      "Check the opening hours of the city pool on its site",
+      "Find the cheapest flight to Athens next Thursday",
+      "Renew my library books (I'll sign in when you need me)"
+     ],
+     "features": [
+      "Looks things up, compares and fills in forms on real sites",
+      "Keeps you signed in with persistent profiles, or browses in a sandbox that keeps nothing",
+      "Watch it live from the app or the web, take over to sign in, hand it back",
+      "You decide when it asks first: never, when it matters, or every step"
+     ],
+     "icon": "globe",
+     "name": "browser",
+     "needs": [
+      {
+       "kind": "hardware",
+       "optional": false,
+       "what": "the browser worker",
+       "why": "Chromium runs in Dana's browser worker sidecar"
+      },
+      {
+       "kind": "env",
+       "optional": true,
+       "what": "BROWSER_WORKER_URL",
+       "why": "Where Dana reaches the worker (default http://127.0.0.1:8093)"
+      }
+     ],
+     "options": false,
+     "pages": [
+      "Browser"
+     ],
+     "requires": null,
+     "server_settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": "auto",
+       "description": "When Dana asks before a step: never, auto (when it matters) or always",
+       "help": "never, auto (before buying, sending, booking, deleting) or always (every step).",
+       "label": "Ask before acting",
+       "name": "ask",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "auto",
+       "why_not": null
+      },
+      {
+       "can_change": true,
+       "default": true,
+       "description": "The browser may open addresses on your home network",
+       "help": "true lets it open local addresses (a router, Home Assistant).",
+       "label": "Home network",
+       "name": "lan",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": true,
+       "why_not": null
+      },
+      {
+       "can_change": true,
+       "default": "",
+       "description": "Where browse tasks run when Dana is not told: a profile id or fresh",
+       "help": "Empty: your first profile.",
+       "label": "Default session",
+       "name": "default_session",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "",
+       "why_not": null
+      }
+     ],
+     "setup": [
+      "The browser runs in its worker: compose --profile browser, or the worker sidecar in Kubernetes (docs/operations.md, \"Workers\")."
+     ],
+     "source": "official",
+     "state": "available",
+     "title": "Browser",
+     "touches": {
+      "acts_outside": true,
+      "hosts": [
+       "any site you or Dana open"
+      ],
+      "reads": [],
+      "stores_credentials": true
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": true
+    },
+    {
+     "account": null,
      "can_change": false,
      "check": false,
      "connect_label": null,
@@ -6438,6 +6762,114 @@
     },
     {
      "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
+     "description": "Dana uses a web browser for you, and you can watch it, take over and hand back",
+     "disconnect_warning": "Turning it off deletes your browser profiles: you will need to sign in to sites again.",
+     "everyone": false,
+     "examples": [
+      "Check the opening hours of the city pool on its site",
+      "Find the cheapest flight to Athens next Thursday",
+      "Renew my library books (I'll sign in when you need me)"
+     ],
+     "features": [
+      "Looks things up, compares and fills in forms on real sites",
+      "Keeps you signed in with persistent profiles, or browses in a sandbox that keeps nothing",
+      "Watch it live from the app or the web, take over to sign in, hand it back",
+      "You decide when it asks first: never, when it matters, or every step"
+     ],
+     "icon": "globe",
+     "name": "browser",
+     "needs": [
+      {
+       "kind": "hardware",
+       "optional": false,
+       "what": "the browser worker",
+       "why": "Chromium runs in Dana's browser worker sidecar"
+      },
+      {
+       "kind": "env",
+       "optional": true,
+       "what": "BROWSER_WORKER_URL",
+       "why": "Where Dana reaches the worker (default http://127.0.0.1:8093)"
+      }
+     ],
+     "options": false,
+     "pages": [
+      "Browser"
+     ],
+     "requires": null,
+     "server_settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": "auto",
+       "description": "When Dana asks before a step: never, auto (when it matters) or always",
+       "help": "never, auto (before buying, sending, booking, deleting) or always (every step).",
+       "label": "Ask before acting",
+       "name": "ask",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "auto",
+       "why_not": null
+      },
+      {
+       "can_change": true,
+       "default": true,
+       "description": "The browser may open addresses on your home network",
+       "help": "true lets it open local addresses (a router, Home Assistant).",
+       "label": "Home network",
+       "name": "lan",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": true,
+       "why_not": null
+      },
+      {
+       "can_change": true,
+       "default": "",
+       "description": "Where browse tasks run when Dana is not told: a profile id or fresh",
+       "help": "Empty: your first profile.",
+       "label": "Default session",
+       "name": "default_session",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "",
+       "why_not": null
+      }
+     ],
+     "setup": [
+      "The browser runs in its worker: compose --profile browser, or the worker sidecar in Kubernetes (docs/operations.md, \"Workers\")."
+     ],
+     "source": "official",
+     "state": "available",
+     "title": "Browser",
+     "touches": {
+      "acts_outside": true,
+      "hosts": [
+       "any site you or Dana open"
+      ],
+      "reads": [],
+      "stores_credentials": true
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": true
+    },
+    {
+     "account": null,
      "can_change": false,
      "check": false,
      "connect_label": null,
@@ -6480,7 +6912,8 @@
      "gmail",
      "telegram_account",
      "money",
-     "mcp"
+     "mcp",
+     "browser"
     ]
    }
   },
@@ -7886,6 +8319,114 @@
     },
     {
      "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
+     "description": "Dana uses a web browser for you, and you can watch it, take over and hand back",
+     "disconnect_warning": "Turning it off deletes your browser profiles: you will need to sign in to sites again.",
+     "everyone": false,
+     "examples": [
+      "Check the opening hours of the city pool on its site",
+      "Find the cheapest flight to Athens next Thursday",
+      "Renew my library books (I'll sign in when you need me)"
+     ],
+     "features": [
+      "Looks things up, compares and fills in forms on real sites",
+      "Keeps you signed in with persistent profiles, or browses in a sandbox that keeps nothing",
+      "Watch it live from the app or the web, take over to sign in, hand it back",
+      "You decide when it asks first: never, when it matters, or every step"
+     ],
+     "icon": "globe",
+     "name": "browser",
+     "needs": [
+      {
+       "kind": "hardware",
+       "optional": false,
+       "what": "the browser worker",
+       "why": "Chromium runs in Dana's browser worker sidecar"
+      },
+      {
+       "kind": "env",
+       "optional": true,
+       "what": "BROWSER_WORKER_URL",
+       "why": "Where Dana reaches the worker (default http://127.0.0.1:8093)"
+      }
+     ],
+     "options": false,
+     "pages": [
+      "Browser"
+     ],
+     "requires": null,
+     "server_settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": "auto",
+       "description": "When Dana asks before a step: never, auto (when it matters) or always",
+       "help": "never, auto (before buying, sending, booking, deleting) or always (every step).",
+       "label": "Ask before acting",
+       "name": "ask",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "auto",
+       "why_not": null
+      },
+      {
+       "can_change": true,
+       "default": true,
+       "description": "The browser may open addresses on your home network",
+       "help": "true lets it open local addresses (a router, Home Assistant).",
+       "label": "Home network",
+       "name": "lan",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": true,
+       "why_not": null
+      },
+      {
+       "can_change": true,
+       "default": "",
+       "description": "Where browse tasks run when Dana is not told: a profile id or fresh",
+       "help": "Empty: your first profile.",
+       "label": "Default session",
+       "name": "default_session",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "",
+       "why_not": null
+      }
+     ],
+     "setup": [
+      "The browser runs in its worker: compose --profile browser, or the worker sidecar in Kubernetes (docs/operations.md, \"Workers\")."
+     ],
+     "source": "official",
+     "state": "available",
+     "title": "Browser",
+     "touches": {
+      "acts_outside": true,
+      "hosts": [
+       "any site you or Dana open"
+      ],
+      "reads": [],
+      "stores_credentials": true
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": true
+    },
+    {
+     "account": null,
      "can_change": false,
      "check": false,
      "connect_label": null,
@@ -7928,7 +8469,8 @@
      "gmail",
      "telegram_account",
      "money",
-     "mcp"
+     "mcp",
+     "browser"
     ]
    }
   },
@@ -9319,6 +9861,114 @@
      "webhooks": [],
      "why_not": null,
      "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
+     "description": "Dana uses a web browser for you, and you can watch it, take over and hand back",
+     "disconnect_warning": "Turning it off deletes your browser profiles: you will need to sign in to sites again.",
+     "everyone": false,
+     "examples": [
+      "Check the opening hours of the city pool on its site",
+      "Find the cheapest flight to Athens next Thursday",
+      "Renew my library books (I'll sign in when you need me)"
+     ],
+     "features": [
+      "Looks things up, compares and fills in forms on real sites",
+      "Keeps you signed in with persistent profiles, or browses in a sandbox that keeps nothing",
+      "Watch it live from the app or the web, take over to sign in, hand it back",
+      "You decide when it asks first: never, when it matters, or every step"
+     ],
+     "icon": "globe",
+     "name": "browser",
+     "needs": [
+      {
+       "kind": "hardware",
+       "optional": false,
+       "what": "the browser worker",
+       "why": "Chromium runs in Dana's browser worker sidecar"
+      },
+      {
+       "kind": "env",
+       "optional": true,
+       "what": "BROWSER_WORKER_URL",
+       "why": "Where Dana reaches the worker (default http://127.0.0.1:8093)"
+      }
+     ],
+     "options": false,
+     "pages": [
+      "Browser"
+     ],
+     "requires": null,
+     "server_settings": [],
+     "settings": [
+      {
+       "can_change": true,
+       "default": "auto",
+       "description": "When Dana asks before a step: never, auto (when it matters) or always",
+       "help": "never, auto (before buying, sending, booking, deleting) or always (every step).",
+       "label": "Ask before acting",
+       "name": "ask",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "auto",
+       "why_not": null
+      },
+      {
+       "can_change": true,
+       "default": true,
+       "description": "The browser may open addresses on your home network",
+       "help": "true lets it open local addresses (a router, Home Assistant).",
+       "label": "Home network",
+       "name": "lan",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": true,
+       "why_not": null
+      },
+      {
+       "can_change": true,
+       "default": "",
+       "description": "Where browse tasks run when Dana is not told: a profile id or fresh",
+       "help": "Empty: your first profile.",
+       "label": "Default session",
+       "name": "default_session",
+       "placeholder": "",
+       "rule": null,
+       "type": "text",
+       "url": null,
+       "value": "",
+       "why_not": null
+      }
+     ],
+     "setup": [
+      "The browser runs in its worker: compose --profile browser, or the worker sidecar in Kubernetes (docs/operations.md, \"Workers\")."
+     ],
+     "source": "official",
+     "state": "available",
+     "title": "Browser",
+     "touches": {
+      "acts_outside": true,
+      "hosts": [
+       "any site you or Dana open"
+      ],
+      "reads": [],
+      "stores_credentials": true
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": true
     },
     {
      "account": null,

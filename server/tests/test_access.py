@@ -295,10 +295,10 @@ async def test_tool_lists(client):
     fake.load(answer("Hi admin."))
     await send(client, ADMIN_TOKEN, "s_list_a", "hello")
     check("lists: the admin's model request has every tool of their addons, in order (all but contacts, which "
-          "only the Google sign-in connects, money, which is turned on by hand, and telegram_account, which "
-          "only the QR sign-in connects)",
+          "only the Google sign-in connects, money and browser, which are turned on by hand, and telegram_account, "
+          "which only the QR sign-in connects)",
           tool_names(fake.calls[-1]) == admin_tools() + [ESCALATE_TOOL] and {t.addon for t in all_tools()} - set(
-              store.connected_addons(ADMIN)) == {"contacts", "money", "telegram_account"},
+              store.connected_addons(ADMIN)) == {"contacts", "money", "telegram_account", "browser"},
           f"{len(tool_names(fake.calls[-1]))} vs {len(admin_tools())}")
 
 

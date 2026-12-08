@@ -100,7 +100,7 @@ def test_startup_without_key():
 # --- 2. Discovery and schemas -----------------------------------------------------------
 
 EXPECTED_ORDER = ["essentials", "tasks", "shopping", "knowledge", "about", "people", "phone", "homeassistant", "whatsapp",
-                  "calendar", "contacts", "gmail", "telegram_account", "money", "cameras", "ops", "mcp", "watches"]
+                  "calendar", "contacts", "gmail", "telegram_account", "money", "cameras", "ops", "mcp", "watches", "browser"]
 
 
 def test_discovery():
@@ -108,7 +108,7 @@ def test_discovery():
           str([k.name for k in all_addons()]))
     check("discovery: the loader's order is the order", list(loader.loaded()) == EXPECTED_ORDER)
     tools = all_tools()
-    check("discovery: 124 tools", len(tools) == 124, str(len(tools)))
+    check("discovery: 128 tools", len(tools) == 128, str(len(tools)))
     check("discovery: tool names unique", len({t.name for t in tools}) == len(tools))
     check("discovery: cameras (no tools) and mcp (its tools come from each user's servers at run time) have none, "
           "every other addon has some", not get_addon("cameras").tools and not get_addon("mcp").tools

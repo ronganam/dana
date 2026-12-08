@@ -13,7 +13,8 @@ holds:
   uploads, knowledge files, installed addons, money's folder…), except
   ``snapshots/`` (copies of the database), ``app-updates/`` (offered APKs,
   downloaded again from releases or uploaded again), ``backups/`` and
-  ``.backup-work/`` (backups themselves), the live database's files, symbolic
+  ``.backup-work/`` (backups themselves), ``browser/`` (browser profiles: sign-ins in
+  plain files, docs/browser.md), the live database's files, symbolic
   links and half-written ``*.tmp`` / ``*.partial`` files;
 - ``manifest.json``: the format, Dana's version, each owner's schema version,
   when, the server's timezone, where the key comes from, what is inside.
@@ -284,7 +285,7 @@ def _excluded_names() -> set:
     db_name = paths.DATABASE_PATH.name
     return {db_name, f"{db_name}-wal", f"{db_name}-shm", f"{db_name}-journal",
             paths.SNAPSHOTS_DIR.name, paths.APP_UPDATES_DIR.name, paths.BACKUPS_DIR.name,
-            paths.BACKUP_WORK_DIR.name, paths.CREDENTIALS_KEY_FILE.name}
+            paths.BACKUP_WORK_DIR.name, paths.CREDENTIALS_KEY_FILE.name, paths.BROWSER_DIR.name}
 
 
 def _kept(name: str) -> bool:

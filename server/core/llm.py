@@ -359,6 +359,21 @@ async def complete(messages: List[Dict[str, Any]], *, job: Optional[str] = None,
     return _text(response)
 
 
+async def complete_tools(messages: List[Dict[str, Any]], tools: List[Dict[str, Any]], *, purpose: str,
+                         ref: str = "", source: str = "", **kwargs: Any) -> Any:
+    """One completion that may call ``tools`` (OpenAI-style schemas): returns the model's message
+    (``content``, ``tool_calls``, Claude's ``thinking_blocks``), for an add-on's own tool loop
+    (the browser's sub-agent). The tools are the cached prefix (:func:`cacheable_tools`); the
+    initial request is retried on rate limits and 5xx. Raises on API failure, for an unknown
+    purpose and with ``budget.Paused``."""
+    purpose, name = _call_checked(purpose, None)
+    response = await litellm.acompletion(model=name, messages=messages, tools=cacheable_tools(tools, name),
+                                         tool_choice="auto", drop_params=True, num_retries=2,
+                                         litellm_metadata=usage.meta(purpose, ref, source),
+                                         **thinking_kwargs(name, effort_for(purpose), kwargs))
+    return response.choices[0].message
+
+
 async def check_model(name: str, *, api_key: str = "", api_base: str = "", timeout: float = 30.0) -> None:
     """A tiny completion with ``name`` (and the given key / server address
     instead of the configured ones), filed under the purpose ``setup_check``:
