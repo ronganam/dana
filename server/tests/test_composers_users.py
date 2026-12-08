@@ -895,7 +895,7 @@ async def test_loops() -> None:
         conn.execute("DELETE FROM weekly_reviews")
         conn.commit()
     await clear_usage()
-    for u in (ADMIN, CARL):  # something to decide on that Saturday too: the model is asked for both
+    for u in (ADMIN, BOB, CARL):  # something to decide on that Saturday too, whatever weekday the test runs
         add_task(u, f"Long overdue {NAMES[u.id]}", due=(TODAY - datetime.timedelta(days=10)).isoformat())
     SEEN["telegram"].clear()
     SEEN["pings"].clear()
