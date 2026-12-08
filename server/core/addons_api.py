@@ -213,7 +213,7 @@ def _web(addon: Addon) -> List[Dict[str, Any]]:
     base = f"/addons/{addon.name}/web/"
     return [{"id": p.id, "panel": base + p.panel, "style": base + p.style if p.style else None,
              "nav": {"label": p.nav.label, "icon": p.nav.icon, "order": p.nav.order, "primary": p.nav.primary}
-             if p.nav is not None else None}
+             if p.nav is not None else None, "watch": list(p.watch)}
             for p in addon.web]
 
 

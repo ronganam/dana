@@ -359,7 +359,8 @@
       "primary": false
      },
      "panel": "/addons/shopping/web/shopping.js",
-     "style": "/addons/shopping/web/shopping.css"
+     "style": "/addons/shopping/web/shopping.css",
+     "watch": []
     }
    ],
    "webhooks": [],
@@ -508,7 +509,8 @@
         "primary": true
        },
        "panel": "/addons/tasks/web/tasks.js",
-       "style": "/addons/tasks/web/tasks.css"
+       "style": "/addons/tasks/web/tasks.css",
+       "watch": []
       }
      ],
      "webhooks": [],
@@ -588,7 +590,8 @@
         "primary": false
        },
        "panel": "/addons/shopping/web/shopping.js",
-       "style": "/addons/shopping/web/shopping.css"
+       "style": "/addons/shopping/web/shopping.css",
+       "watch": []
       }
      ],
      "webhooks": [],
@@ -654,7 +657,8 @@
         "primary": false
        },
        "panel": "/addons/knowledge/web/projects.js",
-       "style": "/addons/knowledge/web/projects.css"
+       "style": "/addons/knowledge/web/projects.css",
+       "watch": []
       }
      ],
      "webhooks": [],
@@ -724,7 +728,8 @@
         "primary": false
        },
        "panel": "/addons/about/web/about.js",
-       "style": "/addons/about/web/about.css"
+       "style": "/addons/about/web/about.css",
+       "watch": []
       }
      ],
      "webhooks": [],
@@ -811,7 +816,8 @@
         "primary": false
        },
        "panel": "/addons/people/web/people.js",
-       "style": "/addons/people/web/people.css"
+       "style": "/addons/people/web/people.css",
+       "watch": []
       }
      ],
      "webhooks": [],
@@ -953,19 +959,22 @@
         "primary": true
        },
        "panel": "/addons/phone/web/inbox.js",
-       "style": "/addons/phone/web/inbox.css"
+       "style": "/addons/phone/web/inbox.css",
+       "watch": []
       },
       {
        "id": "board",
        "nav": null,
        "panel": "/addons/phone/web/board.js",
-       "style": "/addons/phone/web/board.css"
+       "style": "/addons/phone/web/board.css",
+       "watch": []
       },
       {
        "id": "loops",
        "nav": null,
        "panel": "/addons/phone/web/loops.js",
-       "style": "/addons/phone/web/loops.css"
+       "style": "/addons/phone/web/loops.css",
+       "watch": []
       },
       {
        "id": "calls",
@@ -976,7 +985,8 @@
         "primary": false
        },
        "panel": "/addons/phone/web/calls.js",
-       "style": "/addons/phone/web/calls.css"
+       "style": "/addons/phone/web/calls.css",
+       "watch": []
       }
      ],
      "webhooks": [],
@@ -1975,7 +1985,8 @@
         "primary": true
        },
        "panel": "/addons/watches/web/watches.js",
-       "style": "/addons/watches/web/watches.css"
+       "style": "/addons/watches/web/watches.css",
+       "watch": []
       }
      ],
      "webhooks": [],
@@ -3062,7 +3073,8 @@
         "primary": false
        },
        "panel": "/addons/calendar/web/calendar.js",
-       "style": null
+       "style": null,
+       "watch": []
       }
      ],
      "webhooks": [],
@@ -3865,7 +3877,8 @@
         "primary": true
        },
        "panel": "/addons/tasks/web/tasks.js",
-       "style": "/addons/tasks/web/tasks.css"
+       "style": "/addons/tasks/web/tasks.css",
+       "watch": []
       }
      ],
      "webhooks": [],
@@ -3945,7 +3958,8 @@
         "primary": false
        },
        "panel": "/addons/shopping/web/shopping.js",
-       "style": "/addons/shopping/web/shopping.css"
+       "style": "/addons/shopping/web/shopping.css",
+       "watch": []
       }
      ],
      "webhooks": [],
@@ -6229,7 +6243,8 @@
         "primary": false
        },
        "panel": "/addons/calendar/web/calendar.js",
-       "style": null
+       "style": null,
+       "watch": []
       }
      ],
      "webhooks": [],
@@ -7786,7 +7801,8 @@
         "primary": false
        },
        "panel": "/addons/calendar/web/calendar.js",
-       "style": null
+       "style": null,
+       "watch": []
       }
      ],
      "webhooks": [],

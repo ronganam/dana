@@ -33,6 +33,7 @@ function panelEntries(payload) {
                 primary: Boolean(nav && nav.primary),
                 panel: page.panel,
                 style: page.style || null,
+                watch: Array.isArray(page.watch) ? page.watch.filter(t => typeof t === "string") : [],
             });
         }
     }
@@ -184,6 +185,7 @@ function refreshPanels() {
         const [me, addons] = await Promise.all([fetchJson("/api/me"), fetchJson("/api/addons")]);
         if (me) panelHost.me = me;
         if (addons) panelHost.entries = panelEntries(addons);
+        if (addons) DanaCards.setWatchScreens(panelHost.entries);   // "Watch" on a running step (app-chat.js)
         if (addons) panelHost.addonsOn = (addons.addons || []).filter(a => a && a.state === "on").map(a => a.name);
         setNavPlaces(panelHost.entries, panelHost.me);   // the navigation's places (app-nav.js)
         if (!addons) return;

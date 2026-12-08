@@ -59,11 +59,15 @@ class Page:
     are paths inside the addon's ``web/`` folder, served at
     ``/addons/<name>/web/`` and listed by ``GET /api/addons``
     (core/addons_api.py); ``nav`` puts a button in the navigation (None: the
-    page opens only from a link or another page)."""
+    page opens only from a link or another page). ``watch``: tools of the
+    addon whose running steps this page shows live (the chat's step line
+    offers "Watch", opening this page with ``{tool, args}``: the browser's
+    ``browse``)."""
     id: str
     panel: str
     style: str = ""
     nav: Optional[Nav] = None
+    watch: Tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not PAGE_ID.match(self.id):
@@ -72,6 +76,8 @@ class Page:
             raise ValueError(f"Page id {self.id!r} is a core screen's")
         if not self.panel:
             raise ValueError(f"Page {self.id!r} needs its panel script")
+        if not isinstance(self.watch, tuple) or not all(isinstance(t, str) and t for t in self.watch):
+            raise ValueError(f"Page {self.id!r}: watch is a tuple of tool names: watch=(\"browse\",)")
 
 
 @dataclass(frozen=True)
