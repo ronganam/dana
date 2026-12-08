@@ -115,6 +115,8 @@ test('a fresh session: snapshot, type and submit by ref, a link to a new tab, a 
   let r = await act('s1', { action: 'navigate', url: `${siteUrl}/` });
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.equal(r.page.title, 'Home');
+  // A normal browser to sites: no automation flag (reCAPTCHA never let the user through with it).
+  assert.equal(await worker.manager.get('s1').activePage().evaluate(() => navigator.webdriver), false);
   let s = await snap('s1');
   assert.match(s.snapshot, /heading "Test site"/);
   r = await act('s1', { action: 'type', ref: refOf(s.snapshot, /textbox "Name"/), text: 'Robin', submit: true });

@@ -20,7 +20,11 @@ export class HttpError extends Error {
   }
 }
 
-const ARGS = ['--disable-quic', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp'];
+const ARGS = ['--disable-quic', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+  // A normal browser to sites: no navigator.webdriver (with it Google's reCAPTCHA never lets the user through).
+  '--disable-blink-features=AutomationControlled'];
+// Playwright's --enable-automation sets navigator.webdriver and the "controlled by automated software" bar.
+const IGNORE_ARGS = ['--enable-automation'];
 const DIALOG_TIMEOUT = 60_000;
 
 /** @param {number} ms */
@@ -344,12 +348,14 @@ export class Session extends EventEmitter {
 /** All sessions of the worker, and the Chromium they run in. */
 export class SessionManager {
   /**
-   * @param {{dataDir: string, maxSessions: number, proxy: import('./proxy.js').EgressProxy, idleMs?: number}} options
+   * @param {{dataDir: string, maxSessions: number, proxy: import('./proxy.js').EgressProxy, idleMs?: number,
+   *          headless?: boolean}} options
    */
   constructor(options) {
     this.dataDir = options.dataDir;
     this.maxSessions = options.maxSessions;
     this.proxy = options.proxy;
+    this.headless = options.headless ?? true;   // false on a virtual screen (display.js)
     this.idleMs = options.idleMs ?? 60 * 60_000;
     /** @type {Map<string, Session>} */
     this.sessions = new Map();
@@ -379,10 +385,11 @@ export class SessionManager {
   sharedBrowser() {
     if (!this.shared) {
       const launching = chromium.launch({
-        headless: true,
+        headless: this.headless,
         channel: 'chromium',
         chromiumSandbox: false,
         args: ARGS,
+        ignoreDefaultArgs: IGNORE_ARGS,
         proxy: SessionManager.proxyAt(this.proxy.port),
       }).then((browser) => {
         browser.on('disconnected', () => {
@@ -440,7 +447,8 @@ export class SessionManager {
         await Promise.all(['SingletonLock', 'SingletonSocket', 'SingletonCookie']
           .map((f) => rm(path.join(profileAbs, f), { force: true }).catch(() => {})));
         context = await chromium.launchPersistentContext(profileAbs, {
-          ...options, headless: true, channel: 'chromium', chromiumSandbox: false, args: ARGS,
+          ...options, headless: this.headless, channel: 'chromium', chromiumSandbox: false, args: ARGS,
+          ignoreDefaultArgs: IGNORE_ARGS,
         });
       } else {
         await mkdir(/** @type {string} */ (tmpDir), { recursive: true });

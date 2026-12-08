@@ -9,13 +9,14 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
-# Chromium (the full build, run in its new headless mode: no separate headless shell) with its
-# system libraries, and fonts for Hebrew, Arabic, emoji and CJK pages.
+# Chromium (the full build: it runs headful on Xvfb, src/display.js, so sites see a normal browser) with
+# its system libraries, Xvfb, and fonts for Hebrew, Arabic, emoji and CJK pages.
 RUN npx playwright-core install --with-deps --no-shell chromium \
     && apt-get update \
-    && apt-get install -y --no-install-recommends fonts-noto-core fonts-noto-color-emoji fonts-liberation \
+    && apt-get install -y --no-install-recommends fonts-noto-core fonts-noto-color-emoji fonts-liberation xvfb \
     && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/* /tmp/* \
-    && mkdir -p /data && chown 1001:1001 /data
+    && mkdir -p /data && chown 1001:1001 /data \
+    && mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
 
 COPY src ./src
 
