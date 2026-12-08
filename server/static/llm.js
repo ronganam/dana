@@ -5,6 +5,7 @@
  *                   key: {set, from_env, last4}, base_url, model, models}
  *   PUT /api/llm   {provider, key?, base_url?, model?}: tested on the spot, then stored (the key encrypted)
  *   GET / PUT /api/llm/tools {mode: "auto" | "all", from_env}: which tools each chat call gets (Settings only)
+ *   GET / PUT /api/llm/search {choice, active, from_env, engines}: the engine behind web search (Settings only)
  *
  * The key is never shown again: only "set" and its last four characters. Server side: core/llm_api.py,
  * core/llm_provider.py, server/docs/configuration.md ("Models").
@@ -129,6 +130,27 @@
     draw();
   }
 
+  /** The engine behind web search (server/docs/configuration.md, "Web search"): Auto or one whose key is set. */
+  async function mountSearch(el) {
+    let state;
+    try { state = await api("GET", "/api/llm/search"); } catch (_) { return; }
+    const draw = () => {
+      const label = (id) => (state.engines.find((e) => e.id === id) || {}).label || id;
+      const options = [{ id: "auto", label: "Auto", ready: true }, ...state.engines];
+      el.innerHTML = `
+        <label class="settings-label">Web search</label>
+        <div class="segmented-control" role="radiogroup" aria-label="Web search">${options.map((o) => `
+          <button type="button" class="segmented-btn${state.choice === o.id ? " active" : ""}" role="radio" aria-checked="${state.choice === o.id}" data-choice="${o.id}"${state.from_env || !o.ready ? " disabled" : ""}${o.ready ? "" : ' title="Needs this provider\'s key"'}>${o.label}</button>`).join("")}</div>
+        <span class="profile-hint">${state.from_env ? `Set on the server (WEB_SEARCH). Searching with ${label(state.active)}.`
+          : `Searching with ${label(state.active)}.${state.choice === "auto" ? " Auto uses the first provider whose key is set." : ""} A provider's search answers from the pages it found; DuckDuckGo gives snippets only.`}</span>`;
+      el.querySelectorAll("[data-choice]").forEach((b) => b.addEventListener("click", async () => {
+        if (b.dataset.choice === state.choice) return;
+        try { state = await api("PUT", "/api/llm/search", { choice: b.dataset.choice }); draw(); } catch (_) { /* unchanged */ }
+      }));
+    };
+    draw();
+  }
+
   const card = document.getElementById("llm-card");
   if (!card) return;
   card.classList.add("hidden");
@@ -138,5 +160,7 @@
     mount(document.getElementById("llm-box"));
     const tools = document.getElementById("llm-tools-box");
     if (tools) mountTools(tools);
+    const search = document.getElementById("llm-search-box");
+    if (search) mountSearch(search);
   }).catch(() => {});
 })();

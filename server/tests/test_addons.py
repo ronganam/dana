@@ -145,7 +145,8 @@ def test_schemas():
           add_task["required"] == ["title"] and "priority" in add_task["properties"], str(add_task["required"]))
     ws = find_tool("web_search").schema["function"]
     check("schema: docstring descriptions (web_search query)",
-          ws["parameters"]["properties"]["query"] == {"type": "string", "description": "The search query string."}
+          ws["parameters"]["properties"]["query"]["type"] == "string"
+          and ws["parameters"]["properties"]["query"]["description"].startswith("What to find")
           and ws["description"].startswith("Search the web"))
     forget = find_tool("forget_info").schema["function"]["parameters"]["properties"]
     check("schema: **kwargs is not a parameter", "kwargs" not in forget, str(list(forget)))

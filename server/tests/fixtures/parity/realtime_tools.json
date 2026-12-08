@@ -68,13 +68,13 @@
   {
     "type": "function",
     "name": "web_search",
-    "description": "Search the web (DuckDuckGo) for public, general information: business hours, addresses, news, product specs. Never for the user's own data (memories, calendar, calls, contacts have their own tools).",
+    "description": "Search the web for public, general information: business hours, addresses, prices, news, product specs, lists of places or options. Returns an answer written from the pages found, with numbered sources. Never for the user's own data (memories, calendar, calls, contacts have their own tools).",
     "parameters": {
       "type": "object",
       "properties": {
         "query": {
           "type": "string",
-          "description": "The search query string."
+          "description": "What to find, as a person would type it into a search engine (in the language the results should be in)."
         }
       },
       "required": [
