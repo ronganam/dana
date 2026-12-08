@@ -26,7 +26,7 @@ import aiohttp
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-from core import db, live, paths, users
+from core import approval_text, db, live, paths, users
 db.migrate()
 users.bootstrap()
 from addons import bootstrap as addons_bootstrap
@@ -68,6 +68,7 @@ class FakeWorker:
         self.created: List[Dict[str, Any]] = []
         self.bad_keys = 0
         self.slow_snapshots = 0  # the next n snapshots answer only after Dana stopped waiting
+        self.max_sessions: Optional[int] = None  # BROWSER_MAX_SESSIONS: more answer 429 too_many
         self.runner: Optional[web.AppRunner] = None
 
     def _ok(self, request: web.Request) -> bool:
@@ -111,6 +112,8 @@ class FakeWorker:
         if not self._ok(request):
             return web.json_response({"error": "bad_key"}, status=401)
         body = await request.json()
+        if self.max_sessions is not None and len(self.sessions) >= self.max_sessions:
+            return web.json_response({"error": "too_many", "message": "At most n sessions can be open"}, status=429)
         self.created.append(body)
         self.sessions[body["id"]] = {**body, "url": "about:blank"}
         return web.json_response(self.info(body["id"]))
@@ -124,6 +127,8 @@ class FakeWorker:
         if self.slow_snapshots:
             self.slow_snapshots -= 1
             await asyncio.sleep(worker.READ_TIMEOUT + 1)
+        if sid not in self.sessions:  # closed meanwhile
+            return web.json_response({"error": "not_found"}, status=404)
         return web.json_response({"page": self.page(sid), "dialog": None,
                                   "snapshot": f"- heading \"{self.sessions[sid]['url']}\" [ref=e1]\n"
                                               "- button \"Place order\" [ref=e2]\n- textbox \"Search\" [ref=e3]"})
@@ -465,6 +470,187 @@ async def test_slow_page(client: TestClient) -> None:
           and any("did not answer in time" in str(m.get("content")) for m in t.messages), (t.status, t.result))
 
 
+# --- Several tasks at once -----------------------------------------------------------------------
+
+class PageChecker:
+    """A model for tasks side by side: each task (told apart by its text) opens the address in it,
+    finds the words, notes, finishes. ``gate``: first calls wait on it; ``arrived``: tasks whose first
+    call came (all of them before any went on proves they ran at the same time)."""
+
+    def __init__(self, expect: int = 0, gate: Optional[asyncio.Event] = None) -> None:
+        self.calls: Dict[str, int] = {}
+        self.arrived: set = set()
+        self.expect = expect
+        self.gate = gate
+        self.together = False
+
+    async def __call__(self, messages, tools, *, purpose, ref="", source="", **kwargs):
+        task = str(messages[1]["content"]).split("\n", 1)[0][len("Task: "):]
+        n = self.calls[task] = self.calls.get(task, 0) + 1
+        if n == 1:
+            self.arrived.add(task)
+            if self.expect:
+                self.together = await until(lambda: len(self.arrived) >= self.expect, 3) or self.together
+            if self.gate is not None:
+                await self.gate.wait()
+        url = next(w for w in task.split() if w.startswith("https://"))
+        step = [call("navigate", url=url, what=f"Open {url}", commits=False), call("find", text="voucher|coupon"),
+                call("note", text=f"{url}: no voucher")]
+        return step[n - 1] if n <= len(step) else call("finish", result=f"{url}: no voucher mentioned.")
+
+
+async def test_fan_out(client: TestClient) -> None:
+    texts = [f"Check https://shop-{x}.example for a voucher" for x in "abc"]
+    with users.acting_as(ADMIN):
+        asks = registry.needs_confirmation("browse", {"tasks": texts}, untrusted=True)
+    card = approval_text.describe("browse", {"tasks": texts}, ADMIN)
+    check("an untrusted turn asks once for the whole set, the card lists every task", asks
+          and "3 browser tasks" in card["title"] and all(x in card["body"] for x in texts), card)
+    model = PageChecker(expect=3)
+    original = agent.llm.complete_tools
+    agent.llm.complete_tools = model
+    before = len(FAKE.created)
+    try:
+        out = await tool(ADMIN, "browse", tasks=texts)
+    finally:
+        agent.llm.complete_tools = original
+    created = FAKE.created[before:]
+    check("each task got its own fresh sandbox", len(created) == 3 and all(c["profile_dir"] is None for c in created)
+          and len({c["id"] for c in created}) == 3, created)
+    check("the tasks ran side by side", model.together, model.arrived)
+    tasks = [t for t in agent._tasks.values() if t.text in texts]
+    check("one answer with each task's id, state and result", len(tasks) == 3 and all(
+        t.id in out and t.status == agent.DONE and f"{t.text.split()[1]}: no voucher mentioned." in out for t in tasks)
+          and out.startswith("3 browser tasks"), out)
+    t = tasks[0]
+    found = [m for m in t.messages if m.get("role") == "tool" and str(m.get("content")).startswith(agent.FOUND)]
+    check("find searches the page's whole text and says plainly when nothing matches",
+          found and "none for voucher|coupon" in found[0]["content"], found)
+    check("a note is a step the user sees", any(s["text"].startswith("Noted: https://shop-") for s in t.steps))
+    check("the sessions are free again for other tasks (none held, no task)",
+          all(sessions.idle(sessions.get(ADMIN, x.session_id)) for x in tasks if sessions.get(ADMIN, x.session_id)))
+    profile = store.list_profiles(ADMIN)[0]
+    model = PageChecker()
+    agent.llm.complete_tools = model
+    before = len(FAKE.created)
+    try:
+        await tool(ADMIN, "browse", tasks=texts[:2], session=profile["name"])
+    finally:
+        agent.llm.complete_tools = original
+    dirs = [c["profile_dir"] for c in FAKE.created[before:]]
+    check("with a profile asked for, at most one task uses it, the others get sandboxes",
+          dirs.count(None) >= 1 and sum(1 for d in dirs if d) <= 1, dirs)
+
+
+async def test_limits_and_queue(client: TestClient) -> None:
+    maya = users.create("Maya", telegram_ids=[444])
+    addon_store.connect(maya, "browser")
+    saved = sessions.PER_USER
+    sessions.PER_USER = 2
+    gate = asyncio.Event()
+    model = PageChecker(gate=gate)
+    original = agent.llm.complete_tools
+    agent.llm.complete_tools = model
+    try:
+        idle_one = await sessions.open_session(maya, fresh=True, control=sessions.USER)
+        texts = [f"Check https://ring-{x}.example for a voucher" for x in "abc"]
+        call_ = asyncio.get_running_loop().create_task(tool(maya, "browse", tasks=texts))
+        await until(lambda: len(model.arrived) == 2 and len(agent.queued(maya)) == 1)
+        running = [t for t in agent._tasks.values() if t.user_id == maya.id]
+        check("at the cap: the idle browser was closed to make room, two run, the third waits",
+              sessions.get(maya, idle_one.id) is None and len(running) == 2 and len(agent.queued(maya)) == 1,
+              (len(running), agent.queued(maya)))
+        listed = await tool(maya, "browser_tasks")
+        check("browser_tasks names the queued task", "Queued browser task" in listed and "ring-" in listed, listed)
+        with users.acting_as(maya):
+            refused = await tool(maya, "browse", task="Open https://other.example")
+        check("one more task while all browsers work fails clearly and stops nothing",
+              refused.startswith("Error") and "busy" in refused and all(t.status == agent.RUNNING for t in running),
+              refused)
+        gate.set()
+        out = await call_
+        mine = [t for t in agent._tasks.values() if t.user_id == maya.id]
+        check("when a task ends the queued one starts (in the freed room) and all three finish",
+              len(mine) == 3 and all(t.status == agent.DONE for t in mine) and out.count("no voucher mentioned") == 3,
+              out)
+        check("no running task's browser was ever closed for room",
+              not any("closed" in t.result.lower() for t in mine), [t.result for t in mine])
+        gate.clear()
+        call_ = asyncio.get_running_loop().create_task(tool(maya, "browse", tasks=[x.replace("ring-", "band-")
+                                                                                   for x in texts]))
+        await until(lambda: len(model.arrived) == 5 and len(agent.queued(maya)) == 1)
+        out = await tool(maya, "browser_stop")
+        result = await call_
+        check("browser_stop stops the running tasks and drops the queued one",
+              "Stopped 3" in out and "Stopped before it started" in result and not agent.queued(maya), (out, result))
+    finally:
+        gate.set()
+        agent.llm.complete_tools = original
+        sessions.PER_USER = saved
+
+
+async def test_worker_full(client: TestClient) -> None:
+    others = {sid for sid, s in FAKE.sessions.items() if s["owner"]["user"] != ADMIN.id}
+    FAKE.max_sessions = len(FAKE.sessions)
+    model = PageChecker()
+    original = agent.llm.complete_tools
+    agent.llm.complete_tools = model
+    try:
+        texts = [f"Check https://full-{x}.example for a voucher" for x in "ab"]
+        out = await tool(ADMIN, "browse", tasks=texts)
+    finally:
+        agent.llm.complete_tools = original
+        FAKE.max_sessions = None
+    check("a full server (the worker's 429): the user's own idle browsers make room, others' are left alone",
+          out.count("no voucher mentioned") == 2 and others <= set(FAKE.sessions), out)
+
+
+def test_compact_cache() -> None:
+    page = lambda n: f"Done.\nPage: Shop {n} — https://shop-{n}.example\n" + "The text between the UNTRUSTED_TEXT " \
+                     f"x fences …\n<<<UNTRUSTED_TEXT x\n- button \"Buy {n}\" [ref=e{n}]\nUNTRUSTED_TEXT x>>>"
+    a = lambda n: {"role": "assistant", "content": "", "tool_calls": [{"id": f"c{n}"}]}
+    first = {"role": "user", "content": "Task: check the shops\n\n" + page(0)}
+    found = {"role": "tool", "tool_call_id": "c2", "content": f"{agent.FOUND} https://shop-1.example for x:\n"
+                                                              "<<<UNTRUSTED_TEXT y\nfree shipping\nUNTRUSTED_TEXT y>>>"}
+    msgs = [{"role": "system", "content": "s"}, first, a(1), {"role": "tool", "tool_call_id": "c1", "content": page(1)},
+            a(2), found, a(3), {"role": "tool", "tool_call_id": "c3", "content": page(3)}]
+    sent = agent._compact(msgs, cache=True)
+    check("compact: the task's first look is cut too, its task line and the page's address kept",
+          sent[1]["content"].startswith("Task: check the shops") and "https://shop-0.example" in sent[1]["content"]
+          and "Buy 0" not in sent[1]["content"], sent[1]["content"])
+    check("compact: a find's matches stay whole (small, what was found)", sent[5]["content"] == found["content"])
+    check("compact: cache breakpoints before the newest page and on the last message, nowhere else",
+          [i for i, m in enumerate(sent) if "cache_control" in m] == [5, 7])
+    check("compact: the stored context is never marked", not any("cache_control" in m for m in msgs))
+    check("compact: no breakpoints for models without them", not any("cache_control" in m for m in agent._compact(msgs)))
+
+
+async def test_wrap_up(client: TestClient) -> None:
+    saved = agent.MAX_STEPS, agent.WRAP_UP_AT
+    agent.MAX_STEPS, agent.WRAP_UP_AT = 4, 2
+    told: List[str] = []
+
+    async def wanders(messages, tools, **kw):
+        last = str(messages[-1].get("content"))
+        told.append(last)
+        if last.startswith("No steps left"):
+            return call("finish", result="Shop A: 30 ₪; shop B not checked.")
+        return call("snapshot")
+
+    original = agent.llm.complete_tools
+    agent.llm.complete_tools = wanders
+    try:
+        resp = await client.post("/api/browser/tasks", headers=h(ADMIN), json={"text": "Compare shops", "fresh": True})
+        t = agent._tasks[(await resp.json())["task"]["id"]]
+        await until(lambda: t.status in agent.ENDED)
+    finally:
+        agent.llm.complete_tools = original
+        agent.MAX_STEPS, agent.WRAP_UP_AT = saved
+    check("near the step limit the sub-agent is told to wrap up", any(x.startswith("Only 2 steps left") for x in told))
+    check("out of steps: what it found still reaches the user", t.status == agent.FAILED
+          and "Shop A: 30 ₪" in t.result and t.result.startswith("Stopped after 4 steps"), t.result)
+
+
 async def test_profiles_settings_isolation(client: TestClient) -> None:
     resp = await client.post("/api/browser/profiles", headers=h(BOB), json={"name": "Shopping"})
     prof = (await resp.json())["profile"]
@@ -514,11 +700,11 @@ async def test_turn_off(client: TestClient) -> None:
 
 
 async def test_adopt(client: TestClient) -> None:
-    mine = {s.id for s in sessions.for_user(ADMIN)}
+    mine = {s.id for s in sessions._sessions.values()}
     sessions._sessions.clear()
     n = await sessions.adopt()
     check("after a restart Dana adopts the worker's sessions of users who still have the addon",
-          {s.id for s in sessions.for_user(ADMIN)} == mine and n == len(mine), (n, mine))
+          set(sessions._sessions) == mine and n == len(mine), (n, mine))
 
 
 def keys(value: Any) -> Any:
@@ -565,6 +751,11 @@ async def main() -> None:
         await test_continue_note_and_stop(client)
         test_compact_thinking()
         await test_slow_page(client)
+        await test_fan_out(client)
+        await test_limits_and_queue(client)
+        await test_worker_full(client)
+        test_compact_cache()
+        await test_wrap_up(client)
         await test_profiles_settings_isolation(client)
         await test_turn_off(client)
         await test_adopt(client)

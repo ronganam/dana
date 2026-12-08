@@ -18,7 +18,9 @@ from addons.browser.addon import ADDON, ASK_MODES, DEFAULT_ASK, addon
 
 logger = logging.getLogger(__name__)
 
-PER_USER = 3
+# Open sessions per user (each is its own Chromium: about 400–500 MB on real pages, docs/browser.md
+# "Configuration"); the worker's BROWSER_MAX_SESSIONS caps the server.
+PER_USER = 5
 IDLE_SECONDS = 15 * 60
 VIEWPORT = {"width": 1280, "height": 800}
 AGENT, USER = "agent", "user"
@@ -39,6 +41,8 @@ class Session:
     task_id: Optional[str] = None
     last_active: float = field(default_factory=time.monotonic)
     viewers: int = 0
+    # Opened for a task that is about to start: not idle, so never closed to make room.
+    held: bool = False
     # Dana's own messages to the session's viewers ({type: session | task}), one queue per viewer.
     queues: Set[asyncio.Queue] = field(default_factory=set)
     # Set whenever control changes, so a waiting task looks again.
@@ -46,6 +50,11 @@ class Session:
 
 
 _sessions: Dict[str, Session] = {}
+# Per user: one opening at a time decides on room (and what to close for it); sessions being created count.
+_locks: Dict[str, asyncio.Lock] = {}
+_opening: Dict[str, int] = {}
+# Set (and replaced) whenever a session closes or a task in one ends: queued tasks try again.
+_freed: Optional[asyncio.Event] = None
 # Called with (user, session) before a session closes: the agent stops the session's task.
 on_close: List[Callable[[User, Session], Awaitable[None]]] = []
 # Called with (user, session) when the user hands control back: the agent resumes a waiting task.
@@ -72,6 +81,30 @@ def get(user: User, session_id: str) -> Optional[Session]:
 
 def for_user(user: User) -> List[Session]:
     return sorted((s for s in _sessions.values() if s.user_id == user.id), key=lambda s: s.created_at)
+
+
+def idle(s: Session) -> bool:
+    """No task, none about to start, nobody watching: it may be closed to make room."""
+    return s.task_id is None and not s.held and s.viewers == 0
+
+
+def freed() -> None:
+    """A session closed or a task in one ended: wake whoever waits for room."""
+    global _freed
+    if _freed is not None:
+        _freed.set()
+    _freed = None
+
+
+async def wait_freed(timeout: float) -> None:
+    """Until a session closes or a task ends (or ``timeout`` seconds)."""
+    global _freed
+    if _freed is None:
+        _freed = asyncio.Event()
+    try:
+        await asyncio.wait_for(_freed.wait(), timeout=timeout)
+    except asyncio.TimeoutError:
+        pass
 
 
 def of_profile(user: User, profile_id: str) -> Optional[Session]:
@@ -117,35 +150,57 @@ def _locale(user: User) -> str:
 
 
 async def open_session(user: User, *, profile_id: Optional[str] = None, fresh: bool = False,
-                       control: str = AGENT) -> Session:
+                       control: str = AGENT, hold: bool = False) -> Session:
     """An open session for ``user``: the profile's own when it is open already, else a new
-    one in the worker. Raises :class:`store.StoreError` (no such profile, too many) or
-    :class:`worker.WorkerError`."""
+    one in the worker. With :data:`PER_USER` open, the least recently used :func:`idle` one is
+    closed to make room, never one with a task. ``hold``: it is for a task about to start
+    (:func:`agent.start` takes it), so nothing closes it meanwhile. Raises
+    :class:`store.StoreError` (no such profile; ``too_many``: all of the user's are busy) or
+    :class:`worker.WorkerError` (``too_many``: the server's are)."""
+    profile: Optional[Dict[str, Any]] = None
     if not fresh:
         profile = store.get_profile(user, profile_id or "") if profile_id else store.ensure_default_profile(user)
         if profile is None:
             raise store.StoreError("not_found", "No such profile.")
-        found = of_profile(user, profile["id"])
-        if found is not None:
-            return found
-    mine = for_user(user)
-    if len(mine) >= PER_USER:
-        idle = [s for s in mine if s.task_id is None and s.viewers == 0]
-        if not idle:
-            raise store.StoreError("too_many", f"You can keep {PER_USER} browsers open; close one first.")
-        await close(user, min(idle, key=lambda s: s.last_active).id, "Closed to make room for a new one")
-    sid = store.new_id("s", 8)
-    pid = None if fresh else profile["id"]
-    info = await worker.request("POST", "/sessions", body={
-        "id": sid, "owner": {"user": user.id, "profile": pid},
-        "profile_dir": None if fresh else store.profile_rel(user, pid),
-        "viewport": dict(VIEWPORT), "lan": settings(user)["lan"], "locale": _locale(user),
-        "timezone": str(clock.get_timezone())}, timeout=60)
-    s = Session(id=sid, user_id=user.id, kind=FRESH if fresh else PERSISTENT, profile_id=pid, control=control,
-                created_at=store.stamp())
-    set_page(s, (info or {}).get("page"))
-    s.viewport = dict((info or {}).get("viewport") or VIEWPORT)
-    _sessions[sid] = s
+    # One decision on room at a time per user (sessions still being created count), so tasks opened
+    # side by side neither pass the cap nor close each other's new sessions.
+    async with _locks.setdefault(user.id, asyncio.Lock()):
+        if profile is not None:
+            found = of_profile(user, profile["id"])
+            if found is not None:
+                found.held = found.held or hold
+                return found
+        mine = for_user(user)
+        if len(mine) + _opening.get(user.id, 0) >= PER_USER:
+            spare = [s for s in mine if idle(s)]
+            if not spare:
+                raise store.StoreError("too_many", f"All {PER_USER} of your browsers are busy; stop a task or "
+                                                   "wait for one to end.")
+            await close(user, min(spare, key=lambda s: s.last_active).id, "Closed to make room for a new one")
+        _opening[user.id] = _opening.get(user.id, 0) + 1
+    pid = None if profile is None else profile["id"]
+    try:
+        sid = store.new_id("s", 8)
+        body = {"id": sid, "owner": {"user": user.id, "profile": pid},
+                "profile_dir": None if pid is None else store.profile_rel(user, pid),
+                "viewport": dict(VIEWPORT), "lan": settings(user)["lan"], "locale": _locale(user),
+                "timezone": str(clock.get_timezone())}
+        try:
+            info = await worker.request("POST", "/sessions", body=body, timeout=60)
+        except worker.WorkerError as e:
+            spare = [s for s in for_user(user) if idle(s)]
+            if e.code != "too_many" or not spare:
+                raise
+            # The server is full: one of the user's own idle browsers makes room.
+            await close(user, min(spare, key=lambda s: s.last_active).id, "Closed to make room for a new one")
+            info = await worker.request("POST", "/sessions", body=body, timeout=60)
+        s = Session(id=sid, user_id=user.id, kind=FRESH if pid is None else PERSISTENT, profile_id=pid,
+                    control=control, created_at=store.stamp(), held=hold)
+        set_page(s, (info or {}).get("page"))
+        s.viewport = dict((info or {}).get("viewport") or VIEWPORT)
+        _sessions[sid] = s
+    finally:
+        _opening[user.id] -= 1
     if pid:
         store.touch_profile(user, pid)
     logger.info(f"browser session {sid} opened for user {user.id} ({s.kind})")
@@ -165,6 +220,7 @@ async def close(user: User, session_id: str, reason: str = "Closed") -> bool:
     except worker.WorkerError as e:
         logger.warning(f"browser session {s.id}: the worker did not close it: {e}")
     logger.info(f"browser session {s.id} closed ({reason})")
+    freed()
     return True
 
 
@@ -240,7 +296,7 @@ async def keeper(app: Any) -> None:
         await asyncio.sleep(60)
         now = time.monotonic()
         for s in list(_sessions.values()):
-            if s.task_id is None and s.viewers == 0 and now - s.last_active > IDLE_SECONDS:
+            if idle(s) and now - s.last_active > IDLE_SECONDS:
                 user = users.get(s.user_id)
                 if user is not None:
                     await close(user, s.id, "Closed after 15 minutes unused")
