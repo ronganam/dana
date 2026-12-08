@@ -162,7 +162,9 @@ fun FloatingAssistantOverlay(
      * so the session hands it to a helper activity. Null (kiosk): this
      * composable's own launchers.
      */
-    onPhoto: ((camera: Boolean) -> Unit)? = null
+    onPhoto: ((camera: Boolean) -> Unit)? = null,
+    /** A running step's "Watch" (the browser): opens that screen of the app. Null hides it (the kiosk). */
+    onWatch: ((route: String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -484,6 +486,7 @@ fun FloatingAssistantOverlay(
                                                 item,
                                                 modifier = anim.then(if (item.forgotten) Modifier.alpha(FORGOTTEN_ALPHA) else Modifier),
                                                 onRetry = if (item.key == lastToolsKey && !isStreaming) ({ chat.retryLast() }) else null,
+                                                onWatch = onWatch,
                                                 reply = item.reply?.let { r ->
                                                     {
                                                         ConversationMessage(

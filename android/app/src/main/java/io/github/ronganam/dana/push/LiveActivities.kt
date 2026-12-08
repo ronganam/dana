@@ -146,12 +146,13 @@ object LiveActivities {
         "house" to R.drawable.ic_live_house,
         "sparkles" to R.drawable.ic_live_sparkles,
         "zap" to R.drawable.ic_live_zap,
+        "globe" to R.drawable.ic_live_globe,
     )
 
     /** The app's screens a "/path" can name (`ShellController.openRoute`); other paths open the web app. */
     private val SCREENS = setOf(
         "chat", "now", "tasks", "inbox", "notifications", "projects", "calls", "people", "shopping",
-        "money", "memory", "about", "settings", "signals", "review",
+        "money", "memory", "about", "settings", "signals", "review", "browser",
     )
 
     @DrawableRes

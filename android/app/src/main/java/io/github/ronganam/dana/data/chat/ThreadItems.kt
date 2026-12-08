@@ -129,6 +129,8 @@ private val NAMED: Map<String, Triple<String, String, String>> = mapOf(
     "get_current_time" to Triple("Checking the time", "Checked the time", "check the time"),
     "get_weather" to Triple("Checking the weather", "Checked the weather", "check the weather"),
     "web_search" to Triple("Searching the web", "Searched the web", "search the web"),
+    "browse" to Triple("Working in the browser", "Worked in the browser", "work in the browser"),
+    "browser_continue" to Triple("Working in the browser", "Worked in the browser", "go on in the browser"),
     "get_zones" to Triple("Reading your places", "Read your places", "read your places"),
     "add_task" to Triple("Adding a reminder", "Added a reminder", "add the reminder"),
     "update_task" to Triple("Changing a reminder", "Changed a reminder", "change the reminder"),
