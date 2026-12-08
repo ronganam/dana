@@ -187,6 +187,56 @@ def _thinking_for(messages: List[Dict[str, Any]], tools_key: Tuple[str, ...]) ->
     return out
 
 
+UNANSWERED_CALL = "Not done: this call never ran (the turn stopped before it). Do it again only if it is still needed."
+
+
+def _call_id(tc: Any) -> str:
+    return str((tc.get("id") if isinstance(tc, dict) else getattr(tc, "id", None)) or "")
+
+
+def _call_name(tc: Any) -> str:
+    fn = tc.get("function") if isinstance(tc, dict) else getattr(tc, "function", None)
+    return str((fn.get("name") if isinstance(fn, dict) else getattr(fn, "name", None)) or "")
+
+
+def paired(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """``messages`` with every tool call answered right after the message that made it, as
+    every provider requires: a call without a result gets :data:`UNANSWERED_CALL`, a result
+    that answers no call of the message before it is left out. A history stored by a turn
+    that stopped part-way (or by an older version) then still works; each repair is logged."""
+    out: List[Dict[str, Any]] = []
+    i = 0
+    while i < len(messages):
+        m = messages[i]
+        i += 1
+        if not isinstance(m, dict) or m.get("role") == "tool":
+            if isinstance(m, dict):
+                logger.warning(f"History repair: left out a tool result that answers no call ({m.get('tool_call_id')})")
+            else:
+                out.append(m)
+            continue
+        out.append(m)
+        calls = [tc for tc in (m.get("tool_calls") or []) if m.get("role") == "assistant" and _call_id(tc)]
+        if not calls:
+            continue
+        wanted = {_call_id(tc): tc for tc in calls}
+        answered = set()
+        while i < len(messages) and isinstance(messages[i], dict) and messages[i].get("role") == "tool":
+            result = messages[i]
+            i += 1
+            tid = str(result.get("tool_call_id") or "")
+            if tid in wanted and tid not in answered:
+                answered.add(tid)
+                out.append(result)
+            else:
+                logger.warning(f"History repair: left out a tool result that answers no call ({tid})")
+        for tid, tc in wanted.items():
+            if tid not in answered:
+                logger.warning(f"History repair: answered tool call {tid} ({_call_name(tc)}) that never got a result")
+                out.append({"role": "tool", "tool_call_id": tid, "name": _call_name(tc), "content": UNANSWERED_CALL})
+    return out
+
+
 @dataclass(frozen=True)
 class Slot:
     """A place in Dana's instructions that addons fill (``PromptPart(slot, …)``)
@@ -504,7 +554,7 @@ class AgentOrchestrator:
         _LAST_TOOLS_KEY.set(tools_key)
         kwargs: Dict[str, Any] = {
             **profile.completion_kwargs(),
-            "messages": _thinking_for(messages, tools_key),
+            "messages": paired(_thinking_for(messages, tools_key)),
             "stream": True,
             # Retries the initial request (rate limits, 5xx). Mid-stream
             # failures are handled by the loop below.
@@ -694,7 +744,9 @@ class AgentOrchestrator:
         _route.set({"profile": profile.id, "model": profile.model})
         if target is not None and self._starts_hard(messages):
             handover_why = "a long request"
-        while iteration < max_iterations:
+        # Calls already made (the rest of an answered approval's batch) run even on the last
+        # step: the budget counts model calls, and a call left without a result breaks the turn.
+        while pending_tool_calls or iteration < max_iterations:
             if pending_tool_calls:
                 tool_calls_to_process = pending_tool_calls
                 pending_tool_calls = None
