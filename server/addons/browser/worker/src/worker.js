@@ -9,7 +9,7 @@ import { SessionManager } from './sessions.js';
 /**
  * Start a worker.
  * @param {{dataDir: string, port?: number, host?: string, maxSessions?: number, version?: string,
- *          idleMs?: number, resolve?: import('./proxy.js').Resolve}} options
+ *          idleMs?: number, resolve?: import('./proxy.js').Resolve, headless?: boolean}} options
  * @returns {Promise<{port: number, proxyPort: number, manager: SessionManager, close: (reason?: string) => Promise<void>}>}
  */
 export async function startWorker(options) {
@@ -21,7 +21,7 @@ export async function startWorker(options) {
   const proxy = new EgressProxy({ resolve: options.resolve });
   const proxyPort = await proxy.listen();
   const manager = new SessionManager({
-    dataDir, maxSessions: options.maxSessions ?? 4, proxy, idleMs: options.idleMs,
+    dataDir, maxSessions: options.maxSessions ?? 4, proxy, idleMs: options.idleMs, headless: options.headless,
   });
   const version = options.version ?? await packageVersion();
   const server = createServer({ manager, keys: new KeyStore(path.join(dataDir, 'worker.key')), version });

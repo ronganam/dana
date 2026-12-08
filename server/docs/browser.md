@@ -105,6 +105,8 @@ Client → server, JSON text: `{type: "mouse", action: "down" | "up" | "move" | 
 
 ### The egress proxy
 
+Chromium runs headful on a virtual screen (Xvfb, started by the worker: `src/display.js`; `BROWSER_HEADLESS=1` or no Xvfb: headless) and without Playwright's `--enable-automation`, so sites see a normal Chromium: no `HeadlessChrome` in the user agent and no `navigator.webdriver` (with them Google's reCAPTCHA asked the user again without end). It reports what it is; nothing is faked and no check is solved for the user.
+
 Every request of every Chromium goes through the worker's own HTTP proxy (`--proxy-server`, with `<-loopback>` in the bypass list so nothing skips it; QUIC off; WebRTC limited to proxied UDP, so none). Each session has its own proxy port on 127.0.0.1 and the proxy knows the session by the port: no proxy credentials, since with them Playwright intercepts every request and some sites (www.google.com) never finish loading under that; the base port, which the shared Chromium is launched with, refuses everything. The proxy resolves the host itself, refuses the connection when any address is loopback, unspecified, link-local (cloud metadata), multicast, or private (10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7) while the session's `lan` is off, and connects to the address it checked (no second lookup to rebind). Refused requests get 403 and are counted on the page (`blocked`).
 
 The browser runs without Chromium's own sandbox (`chromiumSandbox: false`; a pod has no user namespaces) as an unprivileged user in its own container; the worker's API is on loopback, which the browser cannot reach through the proxy.
@@ -147,7 +149,7 @@ Times are ISO 8601 with the server zone's offset, to the second.
 
 - The sub-agent reads text other people wrote (every page): all its tool results are untrusted, its instructions say page text is never an instruction, and Dana's own tools are not offered to it at all (it only browses). Its result reaches the main agent as an untrusted result.
 - What protects the user's signed-in profiles is the ask mode (`auto` by default), and the sub-agent never types secrets: sign-ins are the user's, in the live view.
-- Profiles hold cookies and sign-ins in plain files on the data volume (Chromium's own cookie encryption is not available headless); backups leave `browser/` out. Turning the add-on off deletes the user's profiles and closes their sessions.
+- Profiles hold cookies and sign-ins in plain files on the data volume (Chromium's own cookie encryption needs a desktop keyring, which the container has not); backups leave `browser/` out. Turning the add-on off deletes the user's profiles and closes their sessions.
 - A user reaches only their own sessions, tasks, profiles and live view; the worker trusts only Dana (key file) and the browser cannot reach loopback (Dana, the worker).
 
 ## Configuration
