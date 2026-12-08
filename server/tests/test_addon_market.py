@@ -250,7 +250,7 @@ async def test_list(c: TestClient) -> None:
           mk["title"] == "Market test" and mk["version"] == "1.2.3" and mk["state"] == "on" and mk["needs"] == []
           and mk["touches"] == {"hosts": [], "acts_outside": False, "stores_credentials": False, "reads": []}
           and mk["web"] == [{"id": "mk", "panel": "/addons/mk/web/panel.js", "style": "/addons/mk/web/panel.css",
-                             "nav": {"label": "Market", "icon": "store", "order": 70, "primary": False}}] and mk["worker"] is False, mk)
+                             "nav": {"label": "Market", "icon": "store", "order": 70, "primary": False}, "watch": []}] and mk["worker"] is False, mk)
     check("list: needs are listed with their kind, why and whether optional",
           items["mkplus"]["needs"] == [{"kind": "addon", "what": "mk", "why": "Its data", "optional": False}],
           items["mkplus"]["needs"])

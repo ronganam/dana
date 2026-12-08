@@ -244,7 +244,10 @@ addons, not a core screen's), `panel` (JavaScript) and `style` (CSS)
 are paths inside the addon's `web/` folder, served at
 `/addons/<name>/web/` and listed by `GET /api/addons`
 (core/addons_api.py); `nav` puts a button in the navigation (None: the
-page opens only from a link or another page).
+page opens only from a link or another page). `watch`: tools of the
+addon whose running steps this page shows live (the chat's step line
+offers "Watch", opening this page with `{tool, args}`: the browser's
+`browse`).
 
 | Field | Type | Default |
 |---|---|---|
@@ -252,6 +255,7 @@ page opens only from a link or another page).
 | `panel` | str | required |
 | `style` | str | `''` |
 | `nav` | Nav or None | `None` |
+| `watch` | list of str | `()` |
 
 ### Nav
 
@@ -1302,7 +1306,7 @@ Where a check's secret comes from: the addon's server setting or the connection'
 
 ## Live activities
 
-From `core.live` (`from core import live`; server/docs/live.md): `await live.start(user, addon, key, Activity(...))`, `live.update(...)`, `live.end(user, addon, key, Final(...))`, `live.get`, `live.active`. Dana validates them (`live.LiveError`), drops updates that change nothing, batches the pushes and expires them. Tones: `neutral`, `good`, `warn`, `bad`, `muted`. Icons: `train-front`, `tram-front`, `bus`, `car`, `bike`, `footprints`, `plane`, `ship`, `timer`, `clock`, `bot`, `terminal`, `package`, `truck`, `chef-hat`, `utensils`, `shopping-cart`, `dumbbell`, `sprout`, `droplets`, `flame`, `bell`, `map-pin`, `house`, `sparkles`, `zap`.
+From `core.live` (`from core import live`; server/docs/live.md): `await live.start(user, addon, key, Activity(...))`, `live.update(...)`, `live.end(user, addon, key, Final(...))`, `live.get`, `live.active`. Dana validates them (`live.LiveError`), drops updates that change nothing, batches the pushes and expires them. Tones: `neutral`, `good`, `warn`, `bad`, `muted`. Icons: `train-front`, `tram-front`, `bus`, `car`, `bike`, `footprints`, `plane`, `ship`, `timer`, `clock`, `bot`, `terminal`, `package`, `truck`, `chef-hat`, `utensils`, `shopping-cart`, `dumbbell`, `sprout`, `droplets`, `flame`, `bell`, `map-pin`, `house`, `sparkles`, `zap`, `globe`.
 
 ### live.Activity
 
@@ -2141,7 +2145,7 @@ The manifest's plain values (functions left out) follow this JSON schema, genera
   },
   "Page": {
    "type": "object",
-   "description": "A page of the addon in the web app: ``id`` names the screen (its ``#panel-<id>`` element, ``/<id>`` and ``#<id>`` open it; unique across addons, not a core screen's), ``panel`` (JavaScript) and ``style`` (CSS) are paths inside the addon's ``web/`` folder, served at ``/addons/<name>/web/`` and listed by ``GET /api/addons`` (core/addons_api.py); ``nav`` puts a button in the navigation (None: the page opens only from a link or another page).",
+   "description": "A page of the addon in the web app: ``id`` names the screen (its ``#panel-<id>`` element, ``/<id>`` and ``#<id>`` open it; unique across addons, not a core screen's), ``panel`` (JavaScript) and ``style`` (CSS) are paths inside the addon's ``web/`` folder, served at ``/addons/<name>/web/`` and listed by ``GET /api/addons`` (core/addons_api.py); ``nav`` puts a button in the navigation (None: the page opens only from a link or another page). ``watch``: tools of the addon whose running steps this page shows live (the chat's step line offers \"Watch\", opening this page with ``{tool, args}``: the browser's ``browse``).",
    "properties": {
     "id": {
      "type": "string",
@@ -2162,6 +2166,12 @@ The manifest's plain values (functions left out) follow this JSON schema, genera
        "type": "null"
       }
      ]
+    },
+    "watch": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
     }
    },
    "required": [
