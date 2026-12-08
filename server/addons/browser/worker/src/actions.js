@@ -15,7 +15,7 @@ const STALE = 'That ref is not on the page any more: take a new snapshot.';
 /**
  * Wait for a page to settle: its DOM loaded, then up to 3 s for the network to be quiet.
  * @param {import('./sessions.js').Session} session
- * @param {import('playwright-core').Page} page
+ * @param {import('patchright-core').Page} page
  */
 export async function settle(session, page) {
   await page.waitForLoadState('domcontentloaded', { timeout: 15_000 }).catch(() => {});
@@ -111,7 +111,7 @@ export async function act(session, body) {
 /**
  * Do the action. Returns a message for an action that could not be done (answered as ok: false).
  * @param {import('./sessions.js').Session} session
- * @param {import('playwright-core').Page} page
+ * @param {import('patchright-core').Page} page
  * @param {any} b
  * @returns {Promise<string | void>}
  */

@@ -2,7 +2,7 @@
 
 Dana can use a real web browser: open sites, read them, click, type and fill in forms, in a **persistent profile** (cookies and sign-ins kept, like the user's own browser) or a **fresh sandbox** (nothing kept, removed when it closes). The user can watch any session live, take over (to sign in, solve a captcha, help), hand it back, and decide how often Dana asks before it acts.
 
-Code: the official `browser` add-on (`addons/browser/`) and its worker (`addons/browser/worker/`, Node + Playwright + Chromium, published as `ghcr.io/ronganam/dana-browser-worker:<Dana version>`). Tests: `addons/browser/tests/test_browser.py` (the add-on against a fake worker and a scripted model), `addons/browser/worker/test/test_*.mjs` (the worker's own; the ones needing Chromium skip without it). The wire contract is `tests/fixtures/browser_web.json` (read by the Android contract tests and `tests/test_web_browser.mjs`).
+Code: the official `browser` add-on (`addons/browser/`) and its worker (`addons/browser/worker/`, Node + Patchright (Playwright) + Chromium, published as `ghcr.io/ronganam/dana-browser-worker:<Dana version>`). Tests: `addons/browser/tests/test_browser.py` (the add-on against a fake worker and a scripted model), `addons/browser/worker/test/test_*.mjs` (the worker's own; the ones needing Chromium skip without it). The wire contract is `tests/fixtures/browser_web.json` (read by the Android contract tests and `tests/test_web_browser.mjs`).
 
 ## How it fits together
 
@@ -15,7 +15,7 @@ Code: the official `browser` add-on (`addons/browser/`) and its worker (`addons/
         │                ── live activity per task, push when it needs the user
         │   HTTP + WS on 127.0.0.1:8093, key file <data>/browser/worker.key
         ▼
- browser worker (sidecar)  Playwright → Chromium (one per persistent profile, one shared for sandboxes)
+ browser worker (sidecar)  Patchright → Chromium (one per session, each on its own profile folder)
                            CDP screencast → JPEG frames; input → CDP
                            egress proxy: every request of the browser; loopback / link-local refused,
                            private ranges only with LAN on
@@ -59,7 +59,7 @@ When a task ends, asks or needs the user while no `browse` / `browser_continue` 
 
 ## The worker
 
-`addons/browser/worker/`: Node 24, `playwright-core` 1.65.2 and its Chromium (installed into the image), no other dependencies. It listens on `127.0.0.1:${PORT:-8093}` and keeps everything under `BROWSER_DATA` (default `/data`, the data volume's `browser/` folder: `profiles/`, `tmp/`, `downloads/`). Every request carries `X-Browser-Key`, the contents of `<data>/worker.key` (Dana writes it once, 32 random bytes hex, mode 600; the worker re-reads it when a key does not match), else 401.
+`addons/browser/worker/`: Node 24, `patchright-core` 1.64.3 (Playwright with the page-visible automation leaks removed: no `Runtime.enable`, no console hooks) and its Chromium (installed into the image), `ws`, and uBlock Origin Lite (pinned and checked in the Dockerfile). Every session is its own Chromium on a profile folder: a persistent one's under `profiles/`, a fresh one's under `tmp/<id>/`, deleted when it closes. It listens on `127.0.0.1:${PORT:-8093}` and keeps everything under `BROWSER_DATA` (default `/data`, the data volume's `browser/` folder: `profiles/`, `tmp/`, `downloads/`). Every request carries `X-Browser-Key`, the contents of `<data>/worker.key` (Dana writes it once, 32 random bytes hex, mode 600; the worker re-reads it when a key does not match), else 401.
 
 ### HTTP
 
@@ -105,9 +105,17 @@ Client → server, JSON text: `{type: "mouse", action: "down" | "up" | "move" | 
 
 ### The egress proxy
 
-Chromium runs headful on a virtual screen (Xvfb, started by the worker: `src/display.js`; `BROWSER_HEADLESS=1` or no Xvfb: headless) and without Playwright's `--enable-automation`, so sites see a normal Chromium: no `HeadlessChrome` in the user agent and no `navigator.webdriver` (with them Google's reCAPTCHA asked the user again without end). It reports what it is; nothing is faked and no check is solved for the user.
+**Looking like a person's browser.** The browser is the user's own, mostly watched or driven by them, and anti-bot checks that never let them through make it useless, so it avoids the usual automation tells:
 
-Every request of every Chromium goes through the worker's own HTTP proxy (`--proxy-server`, with `<-loopback>` in the bypass list so nothing skips it; QUIC off; WebRTC limited to proxied UDP, so none). Each session has its own proxy port on 127.0.0.1 and the proxy knows the session by the port: no proxy credentials, since with them Playwright intercepts every request and some sites (www.google.com) never finish loading under that; the base port, which the shared Chromium is launched with, refuses everything. The proxy resolves the host itself, refuses the connection when any address is loopback, unspecified, link-local (cloud metadata), multicast, or private (10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7) while the session's `lan` is off, and connects to the address it checked (no second lookup to rebind). Refused requests get 403 and are counted on the page (`blocked`).
+- Chromium runs headful on a virtual screen (Xvfb, started by the worker: `src/display.js`; `BROWSER_HEADLESS=1` or no Xvfb: headless): no `HeadlessChrome` in the user agent.
+- Without Playwright's `--enable-automation` and with `AutomationControlled` off: no `navigator.webdriver`.
+- Patchright instead of Playwright: page scripts cannot see the DevTools session (`Runtime.enable`, console hooks).
+- Languages from Chromium's own `--lang` / `--accept-lang` (he-IL → `he-IL,he,en-US,en`), not Playwright's locale emulation, which reports one; the timezone is the user's.
+- An ad blocker (uBlock Origin Lite) in every session: fewer trackers and fingerprinting scripts, and less noise in the snapshots the model reads. Its rules are Chromium's own `declarativeNetRequest`, no request interception.
+
+What remains: WebGL reports the software renderer (SwiftShader: the server has no GPU). Nothing else is faked, and no check is solved for the user: they solve it in the live view.
+
+Every request of every Chromium goes through the worker's own HTTP proxy (`--proxy-server`, with `<-loopback>` in the bypass list so nothing skips it; QUIC off; WebRTC limited to proxied UDP, so none). Each session has its own proxy port on 127.0.0.1 and the proxy knows the session by the port: no proxy credentials, since with them Playwright intercepts every request and some sites (www.google.com) never finish loading under that; the base port refuses everything. The proxy resolves the host itself, refuses the connection when any address is loopback, unspecified, link-local (cloud metadata), multicast, or private (10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7) while the session's `lan` is off, and connects to the address it checked (no second lookup to rebind). Refused requests get 403 and are counted on the page (`blocked`).
 
 The browser runs without Chromium's own sandbox (`chromiumSandbox: false`; a pod has no user namespaces) as an unprivileged user in its own container; the worker's API is on loopback, which the browser cannot reach through the proxy.
 

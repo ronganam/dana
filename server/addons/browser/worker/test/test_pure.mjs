@@ -206,10 +206,10 @@ test("the proxy: each session's own port; the base port refuses; 403 (counted) f
   await assert.rejects(get('http://example.test/'), /ECONNREFUSED/, 'a closed session has no port');
 });
 
-// actions.js loads playwright-core (through sessions.js): skipped where it is not installed.
-const hasPlaywright = await import('playwright-core').then(() => true, () => false);
+// actions.js loads patchright-core (through sessions.js): skipped where it is not installed.
+const hasPlaywright = await import('patchright-core').then(() => true, () => false);
 
-test('navigation errors read as what happened', { skip: !hasPlaywright && 'no playwright-core' }, async () => {
+test('navigation errors read as what happened', { skip: !hasPlaywright && 'no patchright-core' }, async () => {
   const { explain } = await import('../src/actions.js');
   assert.match(explain(new Error('page.goto: net::ERR_HTTP_RESPONSE_CODE_FAILURE at http://x/')), /answered with an error/);
   assert.match(explain(new Error('page.goto: net::ERR_TUNNEL_CONNECTION_FAILED at https://x/')), /not reachable/);
@@ -217,7 +217,17 @@ test('navigation errors read as what happened', { skip: !hasPlaywright && 'no pl
 });
 
 test("a context's proxy carries no credentials (with them Playwright intercepts every request, and www.google.com never loaded)",
-  { skip: !hasPlaywright && 'no playwright-core' }, async () => {
+  { skip: !hasPlaywright && 'no patchright-core' }, async () => {
     const { SessionManager } = await import('../src/sessions.js');
     assert.deepEqual(SessionManager.proxyAt(4321), { server: 'http://127.0.0.1:4321', bypass: '<-loopback>' });
   });
+
+test("a browser's languages, as a real one sends them", { skip: !hasPlaywright && 'no patchright-core' }, async () => {
+  const { acceptLanguages, launchArgs } = await import('../src/sessions.js');
+  assert.equal(acceptLanguages('he-IL'), 'he-IL,he,en-US,en');
+  assert.equal(acceptLanguages('en-US'), 'en-US,en');
+  assert.equal(acceptLanguages('ar'), 'ar,en-US,en');
+  const args = launchArgs({ locale: 'he-IL' }, ['/opt/extensions/ublock']);
+  assert.ok(args.includes('--load-extension=/opt/extensions/ublock') && args.includes('--accept-lang=he-IL,he,en-US,en'));
+  assert.ok(launchArgs({ locale: 'en-US' }, []).includes('--disable-extensions'));
+});

@@ -1,6 +1,6 @@
 /** The worker with a real Chromium against a small local site: sessions, snapshot, click / type by ref,
  * tabs, a dialog, a download, the live view (frames, input), the egress proxy, persistent profiles.
- * Skips without playwright-core and its Chromium (npm ci; npx playwright-core install chromium).
+ * Skips without patchright-core and its Chromium (npm ci; npx patchright-core install chromium).
  * Run: npm test */
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
@@ -11,14 +11,15 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { refusal } from '../src/ip.js';
 
-const pw = await import('playwright-core').catch(() => null);
+const pw = await import('patchright-core').catch(() => null);
 const ws = await import('ws').catch(() => null);
 const chromiumPath = pw?.chromium.executablePath();
+const extension = process.env.BROWSER_TEST_EXTENSION || '';
 // The site is served on this machine's own network address (the proxy refuses loopback): a session
 // with LAN on reaches it, one with LAN off is refused when it is private.
 const siteHost = Object.values(os.networkInterfaces()).flat()
   .find((i) => i && i.family === 'IPv4' && !i.internal && !refusal(i.address, true))?.address;
-const why = !pw || !ws ? 'no node_modules (npm ci)' : !existsSync(chromiumPath) ? 'no Chromium (npx playwright-core install chromium)'
+const why = !pw || !ws ? 'no node_modules (npm ci)' : !existsSync(chromiumPath) ? 'no Chromium (npx patchright-core install chromium)'
   : !siteHost ? 'no network address to serve the test site on' : '';
 const opts = why ? { skip: why } : {};
 
@@ -63,7 +64,8 @@ before(async () => {
   key = 'k'.repeat(64);
   await writeFile(path.join(dataDir, 'worker.key'), key);
   const { startWorker } = await import('../src/worker.js');
-  worker = await startWorker({ dataDir, maxSessions: 3, version: 'test' });
+  // BROWSER_TEST_EXTENSION: an unpacked extension folder (the image's ad blocker) to load in every session.
+  worker = await startWorker({ dataDir, maxSessions: 3, version: 'test', extensions: extension ? [extension] : [] });
   base = `http://127.0.0.1:${worker.port}`;
 });
 
@@ -116,7 +118,11 @@ test('a fresh session: snapshot, type and submit by ref, a link to a new tab, a 
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.equal(r.page.title, 'Home');
   // A normal browser to sites: no automation flag (reCAPTCHA never let the user through with it).
-  assert.equal(await worker.manager.get('s1').activePage().evaluate(() => navigator.webdriver), false);
+  const looks = await worker.manager.get('s1').activePage()
+    .evaluate(() => ({ webdriver: navigator.webdriver, languages: navigator.languages }));
+  assert.equal(looks.webdriver, false);
+  // A real browser's languages (Chromium's --accept-lang), not the single one of locale emulation.
+  assert.deepEqual(looks.languages, ['en-US', 'en'], JSON.stringify(looks));
   let s = await snap('s1');
   assert.match(s.snapshot, /heading "Test site"/);
   r = await act('s1', { action: 'type', ref: refOf(s.snapshot, /textbox "Name"/), text: 'Robin', submit: true });
@@ -254,4 +260,14 @@ test('persistent profiles: one session each, kept on disk; the session limit', o
   assert.ok(existsSync(path.join(dataDir, 'profiles', 'u1', 'p1', 'Default')));
   assert.equal((await persistent('p2', 'profiles/u1/p1')).status, 200);   // free again
   await call('DELETE', '/sessions/p2');
+});
+
+test('an extension (the ad blocker) runs in fresh sessions too', { ...opts, skip: opts.skip || (!extension && 'no BROWSER_TEST_EXTENSION') }, async () => {
+  assert.equal((await fresh('x1')).status, 200);
+  const context = worker.manager.get('x1').context;
+  const worker_ = context.serviceWorkers().find((w) => w.url().startsWith('chrome-extension://'))
+    ?? await context.waitForEvent('serviceworker', { timeout: 10_000 });
+  assert.match(worker_.url(), /^chrome-extension:\/\//);
+  assert.equal(worker.manager.get('x1').tabs.size, 1, 'no first-run tab of the extension');
+  await call('DELETE', '/sessions/x1');
 });
