@@ -16,9 +16,9 @@ export class View {
     this.session = session;
     /** @type {Set<import('ws').WebSocket>} */
     this.viewers = new Set();
-    /** @type {import('playwright-core').CDPSession | null} */
+    /** @type {import('patchright-core').CDPSession | null} */
     this.cdp = null;
-    /** @type {import('playwright-core').Page | null} */
+    /** @type {import('patchright-core').Page | null} */
     this.cdpPage = null;
     /** @type {Buffer | null} */
     this.lastFrame = null;

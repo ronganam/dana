@@ -1,10 +1,12 @@
-// Open browsers: a persistent session is its own Chromium on a profile folder; fresh sessions are
-// contexts of one shared Chromium. Each session tracks its tabs, the dialog it waits on, its downloads
-// and how busy its pages' network is (docs/browser.md, "The worker").
+// Open browsers: every session is its own Chromium on a profile folder (a persistent session's under
+// profiles/, a fresh one's under tmp/, removed when it closes), so extensions (the ad blocker) run in
+// both and both look the same to sites. Each session tracks its tabs, the dialog it waits on, its
+// downloads and how busy its pages' network is (docs/browser.md, "The worker").
 import { EventEmitter } from 'node:events';
 import { access, mkdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { chromium } from 'playwright-core';
+// Patchright: Playwright with the page-visible automation leaks (Runtime.enable, console hooks) removed.
+import { chromium } from 'patchright-core';
 import { log, logError } from './log.js';
 import { Invalid } from './messages.js';
 import { resolveProfileDir, safeFileName } from './paths.js';
@@ -23,8 +25,33 @@ export class HttpError extends Error {
 const ARGS = ['--disable-quic', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
   // A normal browser to sites: no navigator.webdriver (with it Google's reCAPTCHA never lets the user through).
   '--disable-blink-features=AutomationControlled'];
-// Playwright's --enable-automation sets navigator.webdriver and the "controlled by automated software" bar.
-const IGNORE_ARGS = ['--enable-automation'];
+// Playwright's --enable-automation sets navigator.webdriver and the "controlled by automated software"
+// bar; its --disable-extensions would turn the ad blocker off.
+const IGNORE_ARGS = ['--enable-automation', '--disable-extensions'];
+
+/**
+ * The languages a browser of `locale` sends, as a real one does: he-IL → he-IL,he,en-US,en.
+ * @param {string} locale
+ */
+export function acceptLanguages(locale) {
+  const base = locale.split('-')[0];
+  return [...new Set([locale, base, 'en-US', 'en'])].join(',');
+}
+
+/**
+ * Chromium's switches for a session.
+ * @param {{locale: string}} spec
+ * @param {string[]} extensions unpacked extension folders to load
+ */
+export function launchArgs(spec, extensions) {
+  const args = [...ARGS, `--lang=${spec.locale}`, `--accept-lang=${acceptLanguages(spec.locale)}`];
+  if (extensions.length) {
+    args.push(`--disable-extensions-except=${extensions.join(',')}`, `--load-extension=${extensions.join(',')}`);
+  } else {
+    args.push('--disable-extensions');
+  }
+  return args;
+}
 const DIALOG_TIMEOUT = 60_000;
 
 /** @param {number} ms */
@@ -69,17 +96,17 @@ export class Session extends EventEmitter {
     this.createdAt = new Date().toISOString();
     this.blocked = 0;
     this.lastUsed = Date.now();
-    /** @type {import('playwright-core').BrowserContext | null} */
+    /** @type {import('patchright-core').BrowserContext | null} */
     this.context = null;
-    /** @type {Map<string, import('playwright-core').Page>} */
+    /** @type {Map<string, import('patchright-core').Page>} */
     this.tabs = new Map();
-    /** @type {Map<import('playwright-core').Page, {id: string, inflight: number, loading: boolean, title: string}>} */
+    /** @type {Map<import('patchright-core').Page, {id: string, inflight: number, loading: boolean, title: string}>} */
     this.pages = new Map();
     /** @type {string[]} tab ids, the most recently shown last */
     this.order = [];
     this.activeId = '';
     this.nextTab = 1;
-    /** @type {{dialog: import('playwright-core').Dialog, type: string, message: string, default: string, timer: NodeJS.Timeout} | null} */
+    /** @type {{dialog: import('patchright-core').Dialog, type: string, message: string, default: string, timer: NodeJS.Timeout} | null} */
     this.dialog = null;
     /** @type {Promise<{name: string, size: number} | null>[]} */
     this.downloads = [];
@@ -112,7 +139,7 @@ export class Session extends EventEmitter {
 
   /**
    * Take over a context: its pages become tabs, and every page opened later becomes the active tab.
-   * @param {import('playwright-core').BrowserContext} context
+   * @param {import('patchright-core').BrowserContext} context
    */
   async adopt(context) {
     this.context = context;
@@ -126,7 +153,7 @@ export class Session extends EventEmitter {
 
   /**
    * Start tracking a page as a tab.
-   * @param {import('playwright-core').Page} page
+   * @param {import('patchright-core').Page} page
    * @returns {string} its tab id
    */
   attach(page) {
@@ -157,7 +184,7 @@ export class Session extends EventEmitter {
     return state.id;
   }
 
-  /** @param {import('playwright-core').Page} page */
+  /** @param {import('patchright-core').Page} page */
   detach(page) {
     const state = this.pages.get(page);
     if (!state) return;
@@ -194,7 +221,7 @@ export class Session extends EventEmitter {
     return true;
   }
 
-  /** @returns {import('playwright-core').Page} the active tab's page */
+  /** @returns {import('patchright-core').Page} the active tab's page */
   activePage() {
     const page = this.tabs.get(this.activeId) ?? [...this.tabs.values()].at(-1);
     if (!page) throw new HttpError(409, 'no_page', 'The session has no open tab');
@@ -203,13 +230,13 @@ export class Session extends EventEmitter {
 
   /**
    * How many requests of a page are still running.
-   * @param {import('playwright-core').Page} page
+   * @param {import('patchright-core').Page} page
    */
   inflight(page) {
     return this.pages.get(page)?.inflight ?? 0;
   }
 
-  /** @param {import('playwright-core').Dialog} dialog */
+  /** @param {import('patchright-core').Dialog} dialog */
   onDialog(dialog) {
     if (this.dialog) {                               // one at a time: a second one is dismissed
       dialog.dismiss().catch(() => {});
@@ -255,7 +282,7 @@ export class Session extends EventEmitter {
 
   /**
    * Save a download to downloads/<session>/<name> (a free name).
-   * @param {import('playwright-core').Download} download
+   * @param {import('patchright-core').Download} download
    * @returns {Promise<{name: string, size: number} | null>}
    */
   async saveDownload(download) {
@@ -281,7 +308,7 @@ export class Session extends EventEmitter {
 
   /**
    * A tab's title, without waiting long (a page behind a dialog does not answer).
-   * @param {import('playwright-core').Page} page
+   * @param {import('patchright-core').Page} page
    */
   async titleOf(page) {
     const state = this.pages.get(page);
@@ -349,20 +376,19 @@ export class Session extends EventEmitter {
 export class SessionManager {
   /**
    * @param {{dataDir: string, maxSessions: number, proxy: import('./proxy.js').EgressProxy, idleMs?: number,
-   *          headless?: boolean}} options
+   *          headless?: boolean, extensions?: string[]}} options
    */
   constructor(options) {
     this.dataDir = options.dataDir;
     this.maxSessions = options.maxSessions;
     this.proxy = options.proxy;
     this.headless = options.headless ?? true;   // false on a virtual screen (display.js)
+    this.extensions = options.extensions ?? [];  // unpacked extension folders (the ad blocker)
     this.idleMs = options.idleMs ?? 60 * 60_000;
     /** @type {Map<string, Session>} */
     this.sessions = new Map();
     /** @type {Map<string, string | null>} sessions being opened: id → profile folder */
     this.opening = new Map();
-    /** @type {Promise<import('playwright-core').Browser> | null} */
-    this.shared = null;
     this.sweeper = setInterval(() => this.sweep(), 60_000);
     this.sweeper.unref();
   }
@@ -379,30 +405,6 @@ export class SessionManager {
   /** A context's proxy: the session's own port on the egress proxy. @param {number} port */
   static proxyAt(port) {
     return { server: `http://127.0.0.1:${port}`, bypass: '<-loopback>' };
-  }
-
-  /** The shared Chromium of fresh sessions, launched when the first one opens. */
-  sharedBrowser() {
-    if (!this.shared) {
-      const launching = chromium.launch({
-        headless: this.headless,
-        channel: 'chromium',
-        chromiumSandbox: false,
-        args: ARGS,
-        ignoreDefaultArgs: IGNORE_ARGS,
-        proxy: SessionManager.proxyAt(this.proxy.port),
-      }).then((browser) => {
-        browser.on('disconnected', () => {
-          if (this.shared === launching) this.shared = null;
-        });
-        return browser;
-      }, (e) => {
-        if (this.shared === launching) this.shared = null;
-        throw e;
-      });
-      this.shared = launching;
-    }
-    return this.shared;
   }
 
   /**
@@ -433,27 +435,24 @@ export class SessionManager {
     });
     session.once('closed', () => this.proxy.release(session.id));
     try {
-      const options = {
+      const folder = profileAbs ?? path.join(/** @type {string} */ (tmpDir), 'profile');
+      await mkdir(folder, { recursive: true });
+      // Only this worker opens a profile (one session each): a lock left by a crash is stale.
+      await Promise.all(['SingletonLock', 'SingletonSocket', 'SingletonCookie']
+        .map((f) => rm(path.join(folder, f), { force: true }).catch(() => {})));
+      // The language comes from Chromium's own switches (launchArgs), not Playwright's locale emulation,
+      // which reports a single language.
+      const context = await chromium.launchPersistentContext(folder, {
         viewport: spec.viewport,
-        locale: spec.locale,
         timezoneId: spec.timezone,
         acceptDownloads: true,
         proxy: SessionManager.proxyAt(await this.proxy.open(session)),
-      };
-      let context;
-      if (profileAbs) {
-        await mkdir(profileAbs, { recursive: true });
-        // Only this worker opens a profile (one session each): a lock left by a crash is stale.
-        await Promise.all(['SingletonLock', 'SingletonSocket', 'SingletonCookie']
-          .map((f) => rm(path.join(profileAbs, f), { force: true }).catch(() => {})));
-        context = await chromium.launchPersistentContext(profileAbs, {
-          ...options, headless: this.headless, channel: 'chromium', chromiumSandbox: false, args: ARGS,
-          ignoreDefaultArgs: IGNORE_ARGS,
-        });
-      } else {
-        await mkdir(/** @type {string} */ (tmpDir), { recursive: true });
-        context = await (await this.sharedBrowser()).newContext(options);
-      }
+        headless: this.headless,
+        channel: 'chromium',
+        chromiumSandbox: false,
+        args: launchArgs(spec, this.extensions),
+        ignoreDefaultArgs: IGNORE_ARGS,
+      });
       this.sessions.set(spec.id, session);
       await session.adopt(context);
     } catch (e) {
@@ -485,13 +484,6 @@ export class SessionManager {
     this.sessions.delete(id);
     await session.close(reason);
     log('session close', { id, kind: session.kind, reason: JSON.stringify(reason), sessions: this.sessions.size });
-    // The shared Chromium is let go with the last fresh session (it holds ~150 MB doing nothing).
-    const freshLeft = [...this.sessions.values(), ...this.opening.values()].some((s) => s === null || s?.kind === 'fresh');
-    if (session.kind === 'fresh' && !freshLeft && this.shared) {
-      const shared = this.shared;
-      this.shared = null;
-      (await shared.catch(() => null))?.close().catch(() => {});
-    }
     return true;
   }
 
@@ -508,8 +500,6 @@ export class SessionManager {
   async closeAll(reason) {
     clearInterval(this.sweeper);
     await Promise.all([...this.sessions.keys()].map((id) => this.close(id, reason)));
-    const shared = await this.shared?.catch(() => null);
-    await shared?.close().catch(() => {});
   }
 }
 

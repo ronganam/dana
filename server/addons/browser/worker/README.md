@@ -1,6 +1,6 @@
 # Browser worker
 
-The sidecar of Dana's `browser` add-on: Node 24, `playwright-core` and its Chromium. It opens browser
+The sidecar of Dana's `browser` add-on: Node 24, `patchright-core` (Playwright without the page-visible automation leaks) and its Chromium. It opens browser
 sessions (a persistent profile, or a fresh sandbox), runs the browsing actions Dana sends, streams a
 live view over a WebSocket, and sends every request of every browser through its own egress proxy
 (loopback and link-local refused; private ranges only with LAN on). The contract — routes, actions,
@@ -18,13 +18,14 @@ workflow; Dana reaches it on `127.0.0.1:8093` with the key in `<data>/browser/wo
 | `src/actions.js` | the actions, snapshot, text, screenshot; settling after each action |
 | `src/view.js` | the live view: CDP screencast, viewers' input |
 | `src/proxy.js`, `src/ip.js` | the egress proxy and its address rules |
+| `src/display.js` | the virtual screen (Xvfb) Chromium runs headful on |
 | `src/key.js`, `src/paths.js`, `src/keys.js`, `src/messages.js` | the key, path checks, key codes, message checks |
 
 ## Run it locally
 
 ```bash
 npm ci
-npx playwright-core install chromium        # once: the Chromium of this playwright-core
+npx patchright-core install chromium        # once: the Chromium of this patchright-core
 mkdir -p /tmp/bw && node -e "process.stdout.write(require('crypto').randomBytes(32).toString('hex'))" > /tmp/bw/worker.key
 BROWSER_DATA=/tmp/bw PORT=8093 npm start
 curl -s localhost:8093/health

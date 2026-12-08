@@ -172,7 +172,7 @@ jobs:
           cache: npm
           cache-dependency-path: server/addons/browser/worker/package-lock.json
       - run: npm ci
-      - run: npx playwright-core install --with-deps --no-shell chromium
+      - run: npx patchright-core install --with-deps --no-shell chromium
       - run: npm test
       - uses: docker/setup-buildx-action@v3
       - uses: docker/build-push-action@v6
