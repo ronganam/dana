@@ -36,7 +36,7 @@ enum class SettingsPage(val title: String) {
 }
 
 enum class MoreItem(val label: String) {
-    SHOPPING("Shopping"), MONEY("Money"), PROJECTS("Projects"), CALLS("Calls"), PEOPLE("People"), LOOPS("Open loops"),
+    SHOPPING("Shopping"), MONEY("Money"), PROJECTS("Projects"), BROWSER("Browser"), CALLS("Calls"), PEOPLE("People"), LOOPS("Open loops"),
     ACTIONS("What Dana did"), ABOUT("About you"), HOME("Home controls"),
     SETTINGS("Settings"), SIGNALS("Signals"), MEMORY("Memory"), BRIEFING("Today's briefing"), REVIEW("Weekly review"), SETUP("Dana's setup"),
     /** An add-on's screen ([ShellController.addonScreen] says which; server docs/screens.md). */
@@ -275,6 +275,10 @@ class ShellController(
         selectMore(MoreItem.ADDON)
     }
 
+    private val _browserFocus = MutableStateFlow(0)
+    /** Counts "browser" routes (the live activity, a push, the chat's Watch): the Browser screen shows the session that needs you. */
+    val browserFocus: StateFlow<Int> = _browserFocus.asStateFlow()
+
     fun selectMore(item: MoreItem?) {
         // Today's briefing and the weekly review are full pages, not More's stage.
         item?.fullPage?.let { openFullPage(it); return }
@@ -397,7 +401,7 @@ class ShellController(
      * Routes used by deep links, notifications and older code
      * (`MainViewModel.navigateTo`): "chat", "now", "tasks", "inbox" /
      * "notifications", "watching" / "watches", "shopping", "money", "projects"
-     * (under More), "calls", "people", "loops" (Open loops), "actions" (What Dana did),
+     * (under More), "browser" (More → Browser, the session that needs you or runs in front), "calls", "people", "loops" (Open loops), "actions" (What Dana did),
      * "memory", "about", "settings", "signals", "setup" (Dana's setup checks); "review", "briefing" / "morning", "evening" open a full page ([FullPage]).
      */
     fun openRoute(route: String) {
@@ -428,6 +432,7 @@ class ShellController(
                     "shopping" -> MoreItem.SHOPPING
                     "money" -> MoreItem.MONEY
                     "projects" -> MoreItem.PROJECTS
+                    "browser" -> MoreItem.BROWSER.also { _browserFocus.value++ }
                     "memory" -> MoreItem.MEMORY
                     "about" -> MoreItem.ABOUT
                     "settings" -> MoreItem.SETTINGS
