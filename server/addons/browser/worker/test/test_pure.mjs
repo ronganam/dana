@@ -210,3 +210,10 @@ test('the proxy: 407 without the session credentials, 403 (counted) for refused 
   assert.equal(res.statusCode, 400);
   assert.equal(session.blocked, 4);
 });
+
+test('navigation errors read as what happened', async () => {
+  const { explain } = await import('../src/actions.js');
+  assert.match(explain(new Error('page.goto: net::ERR_HTTP_RESPONSE_CODE_FAILURE at http://x/')), /answered with an error/);
+  assert.match(explain(new Error('page.goto: net::ERR_TUNNEL_CONNECTION_FAILED at https://x/')), /not reachable/);
+  assert.match(explain(new Error('page.goto: net::ERR_NAME_NOT_RESOLVED at https://x/')), /does not resolve/);
+});
