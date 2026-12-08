@@ -230,6 +230,7 @@ fun ThreadPane(viewModel: MainViewModel, onClose: (() -> Unit)?, modifier: Modif
                         item,
                         modifier = anim.riseIn(item.key in fresh).then(if (item.forgotten) Modifier.alpha(FORGOTTEN_ALPHA) else Modifier),
                         onRetry = if (item.key == lastToolsKey && !isStreaming) ({ chat.retryLast() }) else null,
+                        onWatch = { route -> viewModel.navigateTo(route) },
                         reply = item.reply?.let { r ->
                             {
                                 ConversationMessage(

@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -41,6 +42,12 @@ import io.github.ronganam.dana.ui.theme.circuitColors
 /** Widest a conversation's column grows (a reply, a card) on a wide pane, the kiosk or the TV. */
 val CARD_MAX = 560.dp
 
+/**
+ * Tools whose running step can be watched on a screen of the app: tool name →
+ * its route (`ShellController.openRoute`). The step shows "Watch" while it runs.
+ */
+val WATCH_ROUTES: Map<String, String> = mapOf("browse" to "browser", "browser_continue" to "browser")
+
 /** More steps than this fold under "N steps" (the running or failed one stays out). */
 private const val OPEN_STEPS = 2
 
@@ -56,6 +63,8 @@ fun ToolTurn(
     item: ThreadItem.Tools,
     modifier: Modifier = Modifier,
     onRetry: (() -> Unit)? = null,
+    /** Opens a [WATCH_ROUTES] screen; null hides "Watch". */
+    onWatch: ((route: String) -> Unit)? = null,
     reply: (@Composable () -> Unit)? = null
 ) {
     val c = circuitColors
@@ -98,6 +107,14 @@ fun ToolTurn(
                 reason = s.reason?.takeIf { s === failed },
                 onRetry = onRetry?.takeIf { s === failed }
             )
+        }
+        val watch = running?.let { WATCH_ROUTES[it.entry.toolName] }
+        if (onWatch != null && watch != null) androidx.compose.material3.TextButton(
+            onClick = { onWatch(watch) },
+            modifier = Modifier.padding(start = 14.dp).heightIn(min = 48.dp)
+        ) {
+            Icon(androidx.compose.material.icons.Icons.Outlined.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text("Watch", modifier = Modifier.padding(start = 8.dp))
         }
         val answer = if (reply != null) null else last.takeIf { it.state == ToolStep.State.Done }?.let { resultWords(it.entry.response) }
         if (reply != null) Box(Modifier.padding(top = 12.dp)) { reply() }

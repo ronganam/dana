@@ -70,6 +70,19 @@ object HttpClients {
             .build()
     }
 
+    /**
+     * The browser's live view (`/api/browser/sessions/{id}/view`): frames come
+     * only when the page changes, so a quiet page is not a dead socket; pings
+     * find a dead one instead.
+     */
+    val liveView: OkHttpClient by lazy {
+        base.newBuilder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(0, TimeUnit.SECONDS)
+            .pingInterval(20, TimeUnit.SECONDS)
+            .build()
+    }
+
     /** Watch voice proxy WebSocket: the server can take a while to answer. */
     val wearProxyWebSocket: OkHttpClient by lazy {
         base.newBuilder()
