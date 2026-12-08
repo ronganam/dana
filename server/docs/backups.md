@@ -18,6 +18,7 @@ listing, pruning, the schedule, restoring), `core/backups_api.py` (the API), `cl
 
 Left out on purpose: `snapshots/` (copies of the database itself, taken before migrations), `app-updates/` (offered
 Android APKs: read again from GitHub Releases or uploaded again), `backups/` and `.backup-work/` (backups themselves),
+`browser/` (the browser add-on's profiles: sign-ins kept as plain files, docs/browser.md; sign in again after a restore),
 the live database's own files (`-wal`, `-shm`, `-journal`), symbolic links and half-written `*.tmp` / `*.partial`
 files. An archive holds every user's data and the key that decrypts their credentials: keep it as safe as the server.
 

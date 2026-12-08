@@ -1,0 +1,246 @@
+"""Open browser sessions: who owns which browser in the worker, who has control, the
+page it shows, and the viewers following it (docs/browser.md, "How it fits together").
+
+Sessions live in memory here and in the worker; the worker keeps each one's owner, so
+after a Dana restart :func:`adopt` takes them back."""
+
+import asyncio
+import logging
+import time
+from dataclasses import dataclass, field
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Set
+
+from core import clock, user_locale, users
+from core.addons import store as addon_store
+from core.users import User
+from addons.browser import store, worker
+from addons.browser.addon import ADDON, ASK_MODES, DEFAULT_ASK, addon
+
+logger = logging.getLogger(__name__)
+
+PER_USER = 3
+IDLE_SECONDS = 15 * 60
+VIEWPORT = {"width": 1280, "height": 800}
+AGENT, USER = "agent", "user"
+PERSISTENT, FRESH = "persistent", "fresh"
+
+
+@dataclass
+class Session:
+    id: str
+    user_id: str
+    kind: str
+    profile_id: Optional[str]
+    control: str = AGENT
+    page: Dict[str, Any] = field(default_factory=lambda: {"url": "about:blank", "title": "", "loading": False,
+                                                          "tabs": []})
+    viewport: Dict[str, int] = field(default_factory=lambda: dict(VIEWPORT))
+    created_at: str = ""
+    task_id: Optional[str] = None
+    last_active: float = field(default_factory=time.monotonic)
+    viewers: int = 0
+    # Dana's own messages to the session's viewers ({type: session | task}), one queue per viewer.
+    queues: Set[asyncio.Queue] = field(default_factory=set)
+    # Set whenever control changes, so a waiting task looks again.
+    control_changed: asyncio.Event = field(default_factory=asyncio.Event)
+
+
+_sessions: Dict[str, Session] = {}
+# Called with (user, session) before a session closes: the agent stops the session's task.
+on_close: List[Callable[[User, Session], Awaitable[None]]] = []
+# Called with (user, session) when the user hands control back: the agent resumes a waiting task.
+on_hand_back: List[Callable[[User, Session], Awaitable[None]]] = []
+
+
+def settings(user: User) -> Dict[str, Any]:
+    """The user's browser settings, valid values only."""
+    conn = addon_store.get(user, ADDON)
+    s = dict(conn.settings) if conn else {}
+    ask = s.get("ask") if s.get("ask") in ASK_MODES else DEFAULT_ASK
+    lan = s.get("lan") if isinstance(s.get("lan"), bool) else True
+    default = str(s.get("default_session") or "")
+    if default not in ("", FRESH) and store.get_profile(user, default) is None:
+        default = ""
+    return {"ask": ask, "lan": lan, "default_session": default}
+
+
+def get(user: User, session_id: str) -> Optional[Session]:
+    """The user's open session (another user's answers None, like a missing one)."""
+    s = _sessions.get(session_id or "")
+    return s if s is not None and s.user_id == user.id else None
+
+
+def for_user(user: User) -> List[Session]:
+    return sorted((s for s in _sessions.values() if s.user_id == user.id), key=lambda s: s.created_at)
+
+
+def of_profile(user: User, profile_id: str) -> Optional[Session]:
+    return next((s for s in for_user(user) if s.profile_id == profile_id), None)
+
+
+def to_json(s: Session) -> Dict[str, Any]:
+    profile = None
+    if s.profile_id:
+        user = users.get(s.user_id)
+        row = store.get_profile(user, s.profile_id) if user else None
+        profile = {"id": s.profile_id, "name": row["name"] if row else ""}
+    return {"id": s.id, "kind": s.kind, "profile": profile, "control": s.control, "page": s.page,
+            "viewport": s.viewport, "task_id": s.task_id, "created_at": s.created_at}
+
+
+def publish(s: Session, message: Dict[str, Any]) -> None:
+    """Send one of Dana's messages to every viewer of ``s`` (a slow viewer drops its oldest)."""
+    for q in list(s.queues):
+        if q.full():
+            try:
+                q.get_nowait()
+            except asyncio.QueueEmpty:
+                pass
+        q.put_nowait(message)
+
+
+def changed(s: Session) -> None:
+    s.last_active = time.monotonic()
+    publish(s, {"type": "session", "session": to_json(s)})
+
+
+def set_page(s: Session, page: Optional[Dict[str, Any]]) -> None:
+    if isinstance(page, dict) and page != s.page:
+        s.page = {"url": str(page.get("url") or ""), "title": str(page.get("title") or ""),
+                  "loading": bool(page.get("loading")), "tabs": list(page.get("tabs") or [])}
+        changed(s)
+
+
+def _locale(user: User) -> str:
+    lang = (user_locale.languages(user) or ("en",))[0]
+    return {"he": "he-IL", "en": "en-US", "ar": "ar", "ru": "ru-RU"}.get(lang, lang)
+
+
+async def open_session(user: User, *, profile_id: Optional[str] = None, fresh: bool = False,
+                       control: str = AGENT) -> Session:
+    """An open session for ``user``: the profile's own when it is open already, else a new
+    one in the worker. Raises :class:`store.StoreError` (no such profile, too many) or
+    :class:`worker.WorkerError`."""
+    if not fresh:
+        profile = store.get_profile(user, profile_id or "") if profile_id else store.ensure_default_profile(user)
+        if profile is None:
+            raise store.StoreError("not_found", "No such profile.")
+        found = of_profile(user, profile["id"])
+        if found is not None:
+            return found
+    mine = for_user(user)
+    if len(mine) >= PER_USER:
+        idle = [s for s in mine if s.task_id is None and s.viewers == 0]
+        if not idle:
+            raise store.StoreError("too_many", f"You can keep {PER_USER} browsers open; close one first.")
+        await close(user, min(idle, key=lambda s: s.last_active).id, "Closed to make room for a new one")
+    sid = store.new_id("s", 8)
+    pid = None if fresh else profile["id"]
+    info = await worker.request("POST", "/sessions", body={
+        "id": sid, "owner": {"user": user.id, "profile": pid},
+        "profile_dir": None if fresh else store.profile_rel(user, pid),
+        "viewport": dict(VIEWPORT), "lan": settings(user)["lan"], "locale": _locale(user),
+        "timezone": str(clock.get_timezone())}, timeout=60)
+    s = Session(id=sid, user_id=user.id, kind=FRESH if fresh else PERSISTENT, profile_id=pid, control=control,
+                created_at=store.stamp())
+    set_page(s, (info or {}).get("page"))
+    s.viewport = dict((info or {}).get("viewport") or VIEWPORT)
+    _sessions[sid] = s
+    if pid:
+        store.touch_profile(user, pid)
+    logger.info(f"browser session {sid} opened for user {user.id} ({s.kind})")
+    return s
+
+
+async def close(user: User, session_id: str, reason: str = "Closed") -> bool:
+    s = get(user, session_id)
+    if s is None:
+        return False
+    for hook in on_close:
+        await hook(user, s)
+    _sessions.pop(s.id, None)
+    publish(s, {"type": "closed", "reason": reason})
+    try:
+        await worker.request("DELETE", f"/sessions/{s.id}")
+    except worker.WorkerError as e:
+        logger.warning(f"browser session {s.id}: the worker did not close it: {e}")
+    logger.info(f"browser session {s.id} closed ({reason})")
+    return True
+
+
+async def set_control(user: User, s: Session, control: str) -> None:
+    """Give the browser to the user or back to Dana (a task waiting on the user goes on)."""
+    if control not in (AGENT, USER) or s.control == control:
+        return
+    s.control = control
+    s.control_changed.set()
+    s.control_changed = asyncio.Event()
+    changed(s)
+    if control == AGENT:
+        for hook in on_hand_back:
+            await hook(user, s)
+
+
+async def adopt() -> int:
+    """Take back the worker's open sessions after a Dana restart (closing those of users
+    who no longer have the addon)."""
+    try:
+        data = await worker.request("GET", "/sessions")
+    except worker.WorkerError:
+        return 0
+    adopted = 0
+    for info in (data or {}).get("sessions") or []:
+        owner = info.get("owner") or {}
+        user = users.get(str(owner.get("user") or ""))
+        sid = str(info.get("id") or "")
+        if not sid or sid in _sessions:
+            continue
+        if user is None or addon_store.get(user, ADDON) is None:
+            try:
+                await worker.request("DELETE", f"/sessions/{sid}")
+            except worker.WorkerError:
+                pass
+            continue
+        pid = owner.get("profile") or None
+        s = Session(id=sid, user_id=user.id, kind=PERSISTENT if pid else FRESH, profile_id=pid,
+                    control=USER, created_at=str(info.get("created_at") or store.stamp()))
+        set_page(s, info.get("page"))
+        s.viewport = dict(info.get("viewport") or VIEWPORT)
+        _sessions[sid] = s
+        adopted += 1
+    return adopted
+
+
+def after_change(user: User) -> None:
+    """The addon was connected, changed or turned off for ``user``: turned off closes their
+    sessions and deletes their profiles."""
+    if addon_store.get(user, ADDON) is not None:
+        return
+
+    async def forget() -> None:
+        for s in for_user(user):
+            await close(user, s.id, "The browser was turned off")
+        store.forget_user(user)
+
+    try:
+        asyncio.get_running_loop().create_task(forget())
+    except RuntimeError:  # no loop (the CLI): nothing can be open here
+        store.forget_user(user)
+
+
+@addon.service
+async def keeper(app: Any) -> None:
+    """Once per server: adopt the worker's sessions, end tasks a restart cut off, then close
+    idle sessions every minute."""
+    failed = store.fail_unfinished()
+    if failed:
+        logger.info(f"browser: {failed} task(s) cut off by a restart marked failed")
+    await adopt()
+    while True:
+        await asyncio.sleep(60)
+        now = time.monotonic()
+        for s in list(_sessions.values()):
+            if s.task_id is None and s.viewers == 0 and now - s.last_active > IDLE_SECONDS:
+                user = users.get(s.user_id)
+                if user is not None:
+                    await close(user, s.id, "Closed after 15 minutes unused")

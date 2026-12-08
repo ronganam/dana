@@ -31,6 +31,9 @@ APP_ICONS_DIR = DATA_DIR / "app-icons"
 ADDONS_DIR = DATA_DIR / "addons"
 # Backups (core/backups.py): the default destination when no /backups mount exists, and the
 # scratch folder where a backup for the browser is built (both left out of every backup).
+# The browser add-on's profiles (sign-ins in plain files), downloads, temporary folders and the
+# worker's key (docs/browser.md); left out of backups.
+BROWSER_DIR = DATA_DIR / "browser"
 BACKUPS_DIR = DATA_DIR / "backups"
 BACKUP_WORK_DIR = DATA_DIR / ".backup-work"
 # The credentials key generated at the first start when CREDENTIALS_KEY is not set (core/addons/crypto.py).

@@ -59,7 +59,7 @@ TONES = ("neutral", "good", "warn", "bad", "muted")
 # Lucide icon names; the phone app ships each one as a drawable.
 ICONS = ("train-front", "tram-front", "bus", "car", "bike", "footprints", "plane", "ship", "timer", "clock",
          "bot", "terminal", "package", "truck", "chef-hat", "utensils", "shopping-cart", "dumbbell", "sprout",
-         "droplets", "flame", "bell", "map-pin", "house", "sparkles", "zap")
+         "droplets", "flame", "bell", "map-pin", "house", "sparkles", "zap", "globe")
 ACTION_KINDS = ("server", "next", "prev", "stop")
 # Action ids a server action may not take: live_action gets them for selections and stops.
 RESERVED_ACTIONS = ("select", "stop")
