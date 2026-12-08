@@ -52,6 +52,16 @@ ctx="$(mktemp -d)"; trap 'rm -rf "$ctx"' EXIT
 git -C "$(git rev-parse --show-toplevel)" archive --format=tar HEAD:server | tar -x -C "$ctx"
 DOCKER_BUILDKIT=1 docker build -q --target app -t "$image" "$ctx" >/dev/null
 docker push -q "$image" >/dev/null
+# The official add-ons' workers (addons/*/worker), beside it: "<DANA_DEV_IMAGE's folder>/<image name>:<tag>"
+# (bin/deploy pins them the same way).
+for manifest in "$ctx"/addons/*/addon.py; do
+  wimage="$(grep -oE 'image="[^"]+-worker"' "$manifest" | head -1 | sed -E 's/^image="(.*)"$/\1/')" || true
+  [ -n "$wimage" ] && [ -f "$(dirname "$manifest")/worker/Dockerfile" ] || continue
+  wref="${DANA_DEV_IMAGE%/*}/${wimage##*/}:$tag"
+  DOCKER_BUILDKIT=1 docker build -q -t "$wref" "$(dirname "$manifest")/worker" >/dev/null
+  docker push -q "$wref" >/dev/null
+  echo "ship: $wref built and pushed"
+done
 echo "ship: $image built and pushed in $((SECONDS - start)) s"
 git rev-parse HEAD > "$state/last"
 DANA_IMAGE="$DANA_DEV_IMAGE" "$server/bin/deploy" "$tag" "${wait[@]}"

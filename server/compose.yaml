@@ -3,6 +3,7 @@
 #   cp .env.example .env            # fill in the LLM key
 #   docker compose up -d            # http://localhost:8080 (this machine only, see ports below)
 #   docker compose logs dana | grep setup  # open the setup link to create your admin account
+#   docker compose --profile browser up -d    # also the browser add-on's worker (docs/browser.md)
 #   docker compose --profile money_il up -d   # also money_il's worker: the Israeli bank syncs, once the
 #                                             # money_il addon is installed from the catalog
 #
@@ -65,6 +66,33 @@ services:
       dana:
         condition: service_started
       money-il-dir:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  # The browser add-on's worker (addons/browser/worker, docs/browser.md), built from this checkout:
+  # shares the dana service's network (127.0.0.1:8093, BROWSER_WORKER_URL) and only the browser/ folder.
+  browser-dir:
+    profiles: [browser]
+    build: addons/browser/worker
+    command: ["mkdir", "-p", "/data/browser"]
+    volumes:
+      - data:/data
+    depends_on: [dana]
+    restart: "no"
+  browser-worker:
+    profiles: [browser]
+    build: addons/browser/worker
+    network_mode: "service:dana"
+    volumes:
+      - type: volume
+        source: data
+        target: /data
+        volume:
+          subpath: browser
+    depends_on:
+      dana:
+        condition: service_started
+      browser-dir:
         condition: service_completed_successfully
     restart: unless-stopped
 

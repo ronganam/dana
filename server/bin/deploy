@@ -15,11 +15,12 @@
 #     dev images and releases take turns; DANA_ARGO_APP=<namespace>/<app> asks ArgoCD to refresh
 #     right away), and each installed add-on's worker image
 #     (`image: <published image>:<tag>`) is pinned to what `dana addons workers --json`
-#     says where Dana runs ($DANA_EXEC, e.g. kubectl -n dana exec deploy/dana -c dana --);
+#     says where Dana runs ($DANA_EXEC, e.g. kubectl -n dana exec deploy/dana -c dana --), and
+#     each official add-on's worker (browser) to "<its image>:<version>", published with Dana;
 #     the commit is pushed for the GitOps tool (ArgoCD, Flux) to roll the pod. It is made in
 #     a private clone (~/.cache/dana-deploy/gitops), never in your own checkout.
 #   - Compose (DANA_COMPOSE_DIR set: the folder of the compose.yaml at the repository root):
-#     DANA_VERSION=<version> in its .env (the image tag), each worker's <ADDON>_WORKER_TAG
+#     DANA_VERSION=<version> in its .env (the image tag, official workers' too), each worker's <ADDON>_WORKER_TAG
 #     likewise, then `docker compose pull` and `up -d`.
 #   - Neither: it only says the image is ready; roll it out yourself.
 # --wait (GitOps): until the pod runs that image and is ready.
@@ -107,6 +108,27 @@ else
   echo "deploy: no DANA_EXEC in $config: worker images are left as they are"
 fi
 
+# The official add-ons' workers (an addons/*/addon.py naming `image="…-worker"`) are published with
+# Dana itself (release.yml): "<image>:<version>". With another DANA_IMAGE (bin/ship's dev images) they
+# sit beside it: "<DANA_IMAGE's folder>/<image's name>:<version>". "name image-name ref" lines.
+official=()
+for manifest in "$server"/addons/*/addon.py; do
+  wimage="$(grep -oE 'image="[^"]+-worker"' "$manifest" | head -1 | sed -E 's/^image="(.*)"$/\1/')" || true
+  [ -n "$wimage" ] || continue
+  base="${wimage##*/}"
+  [ "$DANA_IMAGE" = "ghcr.io/ronganam/dana" ] || wimage="${DANA_IMAGE%/*}/$base"
+  official+=("$(basename "$(dirname "$manifest")") $base $wimage:$version")
+done
+for w in "${official[@]}"; do
+  read -r name base ref <<< "$w"
+  waited=0
+  until docker manifest inspect "$ref" >/dev/null 2>&1; do
+    [ "$waited" -ge "$DANA_IMAGE_WAIT" ] && { echo "deploy: $ref does not exist" >&2; exit 1; }
+    sleep 20; waited=$((waited + 20))
+  done
+  echo "deploy: the $name worker runs $ref (published with Dana)"
+done
+
 if [ -n "$DANA_GITOPS_REPO" ]; then
   : "${DANA_GITOPS_VALUES:?deploy: set DANA_GITOPS_VALUES in $config}"
   app="$(basename "$(dirname "$DANA_GITOPS_VALUES")")"
@@ -127,6 +149,11 @@ if [ -n "$DANA_GITOPS_REPO" ]; then
       read -r name wimage tag <<< "$w"
       ref="$wimage:$tag"; [ "${tag#@}" != "$tag" ] && ref="$wimage$tag"
       sed -i -E -e "s#(image:\s*\"?)$wimage[:@][^\"[:space:]]*#\1$ref#" "$GITOPS/$DANA_GITOPS_VALUES"
+    done
+    # Each official worker's image, whichever registry the line names now (a release or a dev image).
+    for w in "${official[@]}"; do
+      read -r name base ref <<< "$w"
+      sed -i -E -e "s#(image:\s*\"?)[^\"[:space:]]*/$base[:@][^\"[:space:]]*#\1$ref#" "$GITOPS/$DANA_GITOPS_VALUES"
     done
     if git -C "$GITOPS" diff --quiet -- "$DANA_GITOPS_VALUES"; then
       echo "deploy: $DANA_GITOPS_VALUES already runs $version"

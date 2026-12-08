@@ -55,7 +55,7 @@ The sub-agent hands the browser to the user when only a person can go on: signin
 
 The add-on's prompt section names the user's tasks that wait on them or ended in the last six hours (id, request, status; never page text), so "what happened with the flight search?" finds it.
 
-When a task ends, asks or needs the user while no `browse` / `browser_continue` call waits for it, Dana tells the user: the live activity updates (an alert for a question; a final for the end) and a message goes out (`notify.send`, kind `browser`: the phone's push, Telegram).
+When a task ends, asks or needs the user while no `browse` / `browser_continue` call waits for it, Dana tells the user: the live activity updates (an alert for a question; a final for the end) and a message goes out (`notify.send`, kind `browser` with `{task_id, status, title, text, open}`: the phone's push, Telegram). The phone shows it as a notification only for `done` / `failed` (its Live Update already alerts for a question).
 
 ## The worker
 
