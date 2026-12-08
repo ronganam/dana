@@ -170,7 +170,8 @@ class DanaVoiceInteractionSession(context: Context) : VoiceInteractionSession(co
                             },
                             screenShare = screenShare,
                             onOpenAssistSettings = { openAssistSettings() },
-                            onPhoto = { camera -> openPhoto(camera) }
+                            onPhoto = { camera -> openPhoto(camera) },
+                            onWatch = { route -> moveToApp(route) }
                         )
                     }
                 }
@@ -401,11 +402,11 @@ class DanaVoiceInteractionSession(context: Context) : VoiceInteractionSession(co
         screenShare.closed()
     }
 
-    fun moveToApp() {
-        // The app opens on the thread, where this conversation goes on.
+    /** Open the app on [screen]: the thread by default, where this conversation goes on (a step's "Watch": its screen). */
+    fun moveToApp(screen: String = "chat") {
         val intent = android.content.Intent(context, MainActivity::class.java).apply {
             addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            putExtra(EXTRA_OPEN_SCREEN, "chat")
+            putExtra(EXTRA_OPEN_SCREEN, screen)
         }
         try {
             startAssistantActivity(intent)

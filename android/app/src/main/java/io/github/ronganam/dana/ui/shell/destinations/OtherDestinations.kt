@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Extension
+import androidx.compose.material.icons.outlined.Language
 import io.github.ronganam.dana.ui.screens.now.IconCircle
 import io.github.ronganam.dana.ui.screens.now.NowRowLayout
 import io.github.ronganam.dana.ui.components.circuit.SectionHeader
@@ -89,13 +90,15 @@ fun rememberMoreDestination(viewModel: MainViewModel): Destination {
     // Its addon went away (turned off): back to More's list.
     LaunchedEffect(item, addons) {
         if ((item == MoreItem.SHOPPING && "shopping" !in addons) || (item == MoreItem.MONEY && "money" !in addons) ||
-            (item == MoreItem.PROJECTS && "knowledge" !in addons)
+            (item == MoreItem.PROJECTS && "knowledge" !in addons) ||
+            (item == MoreItem.BROWSER && io.github.ronganam.dana.ui.viewmodels.BrowserController.ADDON !in addons)
         ) toMore()
     }
     return when (item) {
         MoreItem.SHOPPING -> takeOver(rememberShoppingDestination(viewModel), toMore)
         MoreItem.MONEY -> takeOver(rememberMoneyDestination(viewModel), toMore)
         MoreItem.PROJECTS -> takeOver(rememberProjectsDestination(viewModel), toMore)
+        MoreItem.BROWSER -> takeOver(rememberBrowserDestination(viewModel), toMore)
         MoreItem.PEOPLE -> takeOver(rememberPeopleDestination(viewModel), toMore)
         MoreItem.CALLS -> takeOver(io.github.ronganam.dana.ui.screens.rememberCallsDestination(viewModel), toMore)
         // Settings is a page of its own: it takes the whole place (one pane, its back arrow to More), unfolded as on the cover.
@@ -163,6 +166,20 @@ private fun takeOver(inner: Destination, toMore: () -> Unit) = Destination(
 /** One row of More: the item, what is in it in one line, and the items whose pages mark it as open. */
 private class MoreRow(val item: MoreItem, val line: String, val matches: Set<MoreItem> = setOf(item))
 
+/** More's Browser row: what waits on you or runs, else what it is. */
+@Composable
+private fun browserLine(viewModel: MainViewModel): String {
+    val overview by viewModel.browserController.overview.collectAsState()
+    val tasks = overview?.tasks.orEmpty()
+    val waiting = tasks.count { it.status.waits }
+    val running = tasks.count { it.status == io.github.ronganam.dana.data.browser.BrowserTaskStatus.RUNNING }
+    return when {
+        waiting > 0 -> if (waiting == 1) "1 task needs you" else "$waiting tasks need you"
+        running > 0 -> if (running == 1) "Dana is browsing" else "$running tasks running"
+        else -> "Watch Dana browse, or browse yourself"
+    }
+}
+
 /** "1 person" / "12 people". */
 private fun count(n: Int, one: String, many: String) = if (n == 1) "1 $one" else "$n $many"
 
@@ -184,6 +201,7 @@ private fun MoreList(viewModel: MainViewModel, selected: MoreItem?) {
         MoreRow(MoreItem.SHOPPING, if (toBuy > 0) "$toBuy to buy" else "Your shopping list").takeIf { "shopping" in addons },
         MoreRow(MoreItem.MONEY, "Spending, accounts and savings").takeIf { "money" in addons },
         MoreRow(MoreItem.PROJECTS, "Plans, decisions and files").takeIf { "knowledge" in addons },
+        MoreRow(MoreItem.BROWSER, browserLine(viewModel)).takeIf { io.github.ronganam.dana.ui.viewmodels.BrowserController.ADDON in addons },
         MoreRow(MoreItem.PEOPLE, if (people.isNotEmpty()) count(people.size, "person", "people") else "The people in your life"),
         MoreRow(MoreItem.CALLS, if (calls.isNotEmpty()) count(calls.size, "call recorded", "calls recorded") else "Your recorded calls and their notes"),
         home?.let { h ->
@@ -325,6 +343,7 @@ private fun MoreItem.icon(): ImageVector = when (this) {
     MoreItem.SHOPPING -> Icons.Outlined.ShoppingCart
     MoreItem.MONEY -> Icons.Outlined.AccountBalanceWallet
     MoreItem.PROJECTS -> Icons.Outlined.FolderOpen
+    MoreItem.BROWSER -> Icons.Outlined.Language
     MoreItem.CALLS -> Icons.Outlined.Call
     MoreItem.PEOPLE -> Icons.Outlined.People
     MoreItem.LOOPS -> Icons.Outlined.Autorenew
@@ -400,7 +419,7 @@ private fun MoreItemStage(viewModel: MainViewModel, item: MoreItem, stacked: Boo
         PaneWindow(Modifier.fillMaxSize()) {
             when (item) {
                 // They take over the place (rememberMoreDestination); never shown in this stage.
-                MoreItem.SHOPPING, MoreItem.MONEY, MoreItem.PROJECTS, MoreItem.PEOPLE, MoreItem.CALLS -> Unit
+                MoreItem.SHOPPING, MoreItem.MONEY, MoreItem.PROJECTS, MoreItem.BROWSER, MoreItem.PEOPLE, MoreItem.CALLS -> Unit
                 MoreItem.MEMORY -> MemoryScreen(viewModel, onBack = back)
                 MoreItem.ABOUT -> AboutScreen(viewModel, onBack = coverBack, onOpenSetup = { shell.openSetupFromAbout() })
                 // From About you (Back returns there) or Now's "Dana needs setup" row.

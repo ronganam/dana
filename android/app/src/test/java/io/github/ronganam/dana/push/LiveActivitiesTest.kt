@@ -126,6 +126,7 @@ class LiveActivitiesTest {
         val server = "https://dana.example.org/"
         assertEquals(Open.Web("https://trains.example.org/x"), LiveActivities.openTarget("https://trains.example.org/x", server))
         assertEquals(Open.Screen("money"), LiveActivities.openTarget("/money/plan", server))
+        assertEquals(Open.Screen("browser"), LiveActivities.openTarget("/browser", server))
         assertEquals(Open.Web("https://dana.example.org/israel_rail"), LiveActivities.openTarget("/israel_rail", server))
         assertEquals(Open.Home, LiveActivities.openTarget("", server))
         assertEquals(Open.Home, LiveActivities.openTarget("http://plain.example.org", server))
@@ -161,7 +162,7 @@ class LiveActivitiesTest {
     fun everyServerIconHasADrawable() {
         val server = listOf("train-front", "tram-front", "bus", "car", "bike", "footprints", "plane", "ship", "timer", "clock",
             "bot", "terminal", "package", "truck", "chef-hat", "utensils", "shopping-cart", "dumbbell", "sprout",
-            "droplets", "flame", "bell", "map-pin", "house", "sparkles", "zap")
+            "droplets", "flame", "bell", "map-pin", "house", "sparkles", "zap", "globe")
         assertEquals(server.toSet(), LiveActivities.ICONS.keys)
         assertEquals(io.github.ronganam.dana.R.drawable.ic_launcher_monochrome, LiveActivities.icon("unicorn"))
     }

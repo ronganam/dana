@@ -50,7 +50,7 @@ object PhoneEvents {
     private const val REFRESH_MS = 7L * 24 * 3600 * 1000
     private val lock = Mutex()
     /** Events that change what Now / Notifications show (they refresh when one arrives). */
-    private val REFRESHING = setOf("alert", "suggestions", "reminder", "reminder_clear", "briefing", "weekly_review", "context_card")
+    private val REFRESHING = setOf("alert", "suggestions", "reminder", "reminder_clear", "briefing", "weekly_review", "context_card", "browser")
 
     private fun configured(context: Context): Boolean = ServerConfig.load(context).isConfigured
 
@@ -193,6 +193,11 @@ object PhoneEvents {
             // Dana's server is signing in to a bank that texts a code: watch for that SMS (only the id travels).
             "otp_request" -> s("request_id")?.let { io.github.ronganam.dana.data.money.MoneyCodes.handle(context, it) }
             "notify" -> notify(context, s("title") ?: "Dana", s("text").orEmpty(), s("tag"), s("channel") ?: "messages")
+            // A browser task ended, asks or needs the user (server docs/browser.md): opens the Browser screen.
+            "browser" -> notify(
+                context, s("title") ?: "Dana · Browser", s("text") ?: s("result") ?: s("request").orEmpty(),
+                "browser-" + (s("task_id") ?: "task"), "messages", openScreen = "browser"
+            )
             // The shopping list changed (silent): refresh the cache, the widget and the watch.
             "shopping" -> s("list_id")?.let { io.github.ronganam.dana.data.shopping.ShoppingSync.onPush(context, it, d.long("version") ?: 0L) }
             "briefing" -> io.github.ronganam.dana.DanaCards.showBriefing(context, PeopleApi.briefing(d))
@@ -227,15 +232,16 @@ object PhoneEvents {
     )
 
     /** A plain notification from the server (voice transcripts, the digest, …). */
-    private fun notify(context: Context, title: String, text: String, tag: String?, channel: String) {
+    private fun notify(context: Context, title: String, text: String, tag: String?, channel: String, openScreen: String? = null) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val (id, name, importance) = channels[channel] ?: channels.getValue("messages")
         nm.createNotificationChannel(NotificationChannel(id, context.getString(name), importance))
         // "Robin shared their shopping list with you" opens Shopping (under More).
-        val open = if (tag?.startsWith("shopping-invite-") == true) {
+        val screen = openScreen ?: "shopping".takeIf { tag?.startsWith("shopping-invite-") == true }
+        val open = if (screen != null) {
             android.content.Intent(context, io.github.ronganam.dana.MainActivity::class.java)
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                .putExtra(io.github.ronganam.dana.EXTRA_OPEN_SCREEN, "shopping")
+                .putExtra(io.github.ronganam.dana.EXTRA_OPEN_SCREEN, screen)
         } else context.packageManager.getLaunchIntentForPackage(context.packageName)
         val builder = NotificationCompat.Builder(context, id)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
