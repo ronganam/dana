@@ -4,7 +4,7 @@ Covers: Auto takes the first engine whose key is set (Gemini, then Claude, then 
 then DuckDuckGo with no key); a chosen engine searches with its provider's model; a
 chosen engine whose key is gone counts as Auto; WEB_SEARCH in env wins; a model engine's
 answer comes back with numbered sources; a failing one falls back to DuckDuckGo and says
-so; DuckDuckGo with nothing found is not an error; GET / PUT /api/llm/search (admins only,
+so; one that answered without searching is asked again; DuckDuckGo with nothing found is not an error; GET / PUT /api/llm/search (admins only,
 400 for an unknown choice).
 Run: bin/test test_web_search
 """
@@ -55,6 +55,8 @@ async def fake_search(prompt, *, purpose, model="", timeout=0, **_):
     CALLS.append((purpose, model, prompt))
     if "explode" in prompt:
         raise RuntimeError("provider down")
+    if "lazy" in prompt and sum(1 for c in CALLS if "lazy" in c[2]) == 1:
+        raise llm.NoSearch("answered without searching the web")
     return {"text": "Two workshops: A in Tel Aviv [1] and B in Haifa [2].",
             "sources": [{"title": "Workshop A", "url": "https://example.com/a"},
                         {"title": "Workshop B", "url": "https://example.com/b"}]}
@@ -94,6 +96,9 @@ async def main() -> None:
     await web_search.search("ring workshops")
     check("Claude: searches with Claude's fast model", CALLS[-1][1] == "anthropic/claude-haiku-5-5", CALLS[-1])
 
+    out = await web_search.search("lazy question")
+    check("a model that answered without searching is asked once more",
+          sum(1 for c in CALLS if "lazy" in c[2]) == 2 and "[1] Workshop A" in out, out)
     out = await web_search.search("explode please")
     check("a failing engine falls back to DuckDuckGo and says so",
           "did not answer; DuckDuckGo instead" in out and "https://example.com/a" in out, out)
@@ -106,11 +111,13 @@ async def main() -> None:
     os.environ["WEB_SEARCH"] = "duckduckgo"
     check("WEB_SEARCH in env wins", web_search.choice() == "duckduckgo" and web_search.active().id == "duckduckgo")
     keys("GEMINI_API_KEY")
-    os.environ["MODEL_WEB_SEARCH"] = "gemini/gemini-3.1-flash-lite"
-    check("MODEL_WEB_SEARCH picks the engine's model", web_search.model_of(web_search.active()) == "gemini/gemini-3.1-flash-lite")
+    check("Gemini searches with its fast model by default",
+          web_search.model_of(web_search.active()) == "gemini/gemini-3.1-flash-lite")
+    os.environ["MODEL_WEB_SEARCH"] = "gemini/gemini-3.5-flash"
+    check("MODEL_WEB_SEARCH picks the engine's model", web_search.model_of(web_search.active()) == "gemini/gemini-3.5-flash")
     os.environ["MODEL_WEB_SEARCH"] = "anthropic/claude-sonnet-5-5"
     check("MODEL_WEB_SEARCH of another provider is ignored",
-          web_search.model_of(web_search.active()) == "gemini/gemini-3.5-flash")
+          web_search.model_of(web_search.active()) == "gemini/gemini-3.1-flash-lite")
     keys("GEMINI_API_KEY")
 
     app = web.Application()

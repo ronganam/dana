@@ -47,7 +47,7 @@ class Engine:
 # In ``auto`` order: Google's index first (best for local businesses and other
 # languages), DuckDuckGo last (no key, snippets only).
 ENGINES = (
-    Engine("gemini", "Google (Gemini)", "gemini", "balanced"),
+    Engine("gemini", "Google (Gemini)", "gemini", "fast"),
     Engine("claude", "Claude", "claude", "fast"),
     Engine("openai", "OpenAI", "openai", "fast"),
     Engine(DUCKDUCKGO, "DuckDuckGo"),
@@ -57,10 +57,11 @@ CHOICES = (AUTO,) + tuple(_BY_ID)
 
 PROMPT = (
     "Search the web for: {query}\n\n"
-    "Answer from what you find, in the language of the query. Give the concrete facts a person "
+    "Answer from what you find, in the same language as the query. Give the concrete facts a person "
     "would act on: names, addresses, phone numbers, prices, dates, opening hours and the page each "
     "came from. When the query asks for options, list every good match you find, not just one. "
-    "Say plainly when the pages do not answer it. No preamble."
+    "Say plainly when the pages do not answer it. No preamble, and no links in the answer: the "
+    "sources are listed after it."
 )
 
 
@@ -146,21 +147,55 @@ async def _duckduckgo(query: str) -> str:
     return "\n".join(lines)
 
 
+REDIRECT = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/"
+REDIRECT_TIMEOUT = 3.0
+
+
+async def _real_urls(sources: List[Dict[str, str]]) -> List[Dict[str, str]]:
+    """Gemini's sources point at Google's redirect pages: each one's real address (its
+    ``Location``), asked for all at once; a source that does not answer in time keeps its own."""
+    import aiohttp
+
+    async def resolve(session: Any, source: Dict[str, str]) -> Dict[str, str]:
+        if not source["url"].startswith(REDIRECT):
+            return source
+        try:
+            async with session.head(source["url"], allow_redirects=False) as r:
+                where = r.headers.get("Location", "")
+        except Exception:
+            return source
+        return {**source, "url": where} if where.startswith(("http://", "https://")) else source
+
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=REDIRECT_TIMEOUT)) as session:
+            return list(await asyncio.gather(*(resolve(session, s) for s in sources)))
+    except Exception:
+        return sources
+
+
 async def search(query: str) -> str:
     """The ``web_search`` tool's result for ``query``: an answer with numbered sources from the
-    active engine, or DuckDuckGo's results (also when the model engine failed)."""
+    active engine, or DuckDuckGo's results (also when the model engine failed). A model that
+    answered without searching is asked once more."""
     engine = active()
     if not engine.provider:
         return await _duckduckgo(query)
-    try:
-        found = await llm.search(PROMPT.format(query=query), purpose=PURPOSE, model=model_of(engine),
-                                 timeout=MODEL_TIMEOUT)
-    except asyncio.CancelledError:
-        raise
-    except Exception as e:
-        logger.warning(f"Web search ({engine.label}) failed, using DuckDuckGo: {e}")
+    found = None
+    for attempt in range(2):
+        try:
+            found = await llm.search(PROMPT.format(query=query), purpose=PURPOSE, model=model_of(engine),
+                                     timeout=MODEL_TIMEOUT)
+            break
+        except asyncio.CancelledError:
+            raise
+        except llm.NoSearch as e:
+            logger.info(f"Web search ({engine.label}) attempt {attempt + 1}: {e}")
+        except Exception as e:
+            logger.warning(f"Web search ({engine.label}) failed: {e}")
+            break
+    if found is None:
         return f"({engine.label} search did not answer; DuckDuckGo instead.)\n" + await _duckduckgo(query)
     lines = [f"Web search ({engine.label}) for '{query}':", found["text"].strip(), "", "Sources:"]
-    for n, s in enumerate(found["sources"][:MAX_SOURCES], 1):
+    for n, s in enumerate(await _real_urls(found["sources"][:MAX_SOURCES]), 1):
         lines.append(f"[{n}] {s['title']} — {s['url']}")
     return "\n".join(lines)
