@@ -434,6 +434,19 @@ async def test_continue_note_and_stop(client: TestClient) -> None:
     check("stop ends a running task at once", body["task"]["status"] == "stopped", body)
 
 
+def test_compact_thinking() -> None:
+    snap = lambda n: {"role": "tool", "tool_call_id": f"c{n}", "content": f"Page {n}\n<<<UNTRUSTED_TEXT page {n}>>>"}
+    think = lambda n: {"role": "assistant", "content": "", "tool_calls": [{"id": f"c{n}"}],
+                       "thinking_blocks": [{"type": "thinking", "thinking": "…", "signature": f"s{n}"}]}
+    sent = agent._compact([{"role": "user", "content": "Task"}, think(1), snap(1), think(2), snap(2), think(3), snap(3)])
+    check("compact: older snapshots cut, the newest whole",
+          "removed" in sent[2]["content"] and "removed" in sent[4]["content"] and "UNTRUSTED_TEXT" in sent[6]["content"])
+    check("compact: thinking before the first cut kept, after it dropped (Claude binds a block to what came before)",
+          "thinking_blocks" in sent[1] and "thinking_blocks" not in sent[3] and "thinking_blocks" not in sent[5])
+    whole = agent._compact([{"role": "user", "content": "Task"}, think(1), snap(1)])
+    check("compact: nothing cut, every thinking block kept", "thinking_blocks" in whole[1])
+
+
 async def test_slow_page(client: TestClient) -> None:
     say(call("navigate", url="https://slow.example", what="Open slow.example", commits=False),
         call("finish", result="Opened on the second try."))
@@ -550,6 +563,7 @@ async def main() -> None:
         await test_needs_user_and_view(client)
         await test_take_over_pauses(client)
         await test_continue_note_and_stop(client)
+        test_compact_thinking()
         await test_slow_page(client)
         await test_profiles_settings_isolation(client)
         await test_turn_off(client)
