@@ -20,7 +20,7 @@ _session: Optional[aiohttp.ClientSession] = None
 
 
 class WorkerError(RuntimeError):
-    """The worker refused or could not be reached: ``code`` (``unreachable``, ``too_many``,
+    """The worker refused or could not be reached: ``code`` (``unreachable``, ``timeout``, ``too_many``,
     ``profile_busy``, ``not_found``…) and a sentence for people."""
 
     def __init__(self, code: str, message: str, status: int = 0) -> None:
@@ -75,11 +75,11 @@ async def close() -> None:
 
 
 async def request(method: str, path: str, *, body: Optional[Dict[str, Any]] = None,
-                  timeout: float = READ_TIMEOUT) -> Any:
+                  timeout: Optional[float] = None) -> Any:
     """One JSON call to the worker; raises :class:`WorkerError` for an error answer or no answer."""
     try:
         async with _client().request(method, base_url() + path, json=body, headers=headers(),
-                                     timeout=aiohttp.ClientTimeout(total=timeout)) as r:
+                                     timeout=aiohttp.ClientTimeout(total=timeout or READ_TIMEOUT)) as r:
             data = await r.json(content_type=None) if r.content_type == "application/json" else None
             if r.status >= 400:
                 data = data if isinstance(data, dict) else {}
@@ -88,7 +88,9 @@ async def request(method: str, path: str, *, body: Optional[Dict[str, Any]] = No
             return data
     except WorkerError:
         raise
-    except (aiohttp.ClientError, TimeoutError, OSError) as e:
+    except TimeoutError as e:
+        raise WorkerError("timeout", "The browser did not answer in time (a page may still be loading).") from e
+    except (aiohttp.ClientError, OSError) as e:
         raise WorkerError("unreachable", "The browser worker is not running or did not answer "
                           f"({type(e).__name__}).") from e
 
@@ -103,7 +105,9 @@ async def screenshot(session_id: str) -> bytes:
             return await r.read()
     except WorkerError:
         raise
-    except (aiohttp.ClientError, TimeoutError, OSError) as e:
+    except TimeoutError as e:
+        raise WorkerError("timeout", "The browser did not answer in time (a page may still be loading).") from e
+    except (aiohttp.ClientError, OSError) as e:
         raise WorkerError("unreachable", "The browser worker did not answer.") from e
 
 

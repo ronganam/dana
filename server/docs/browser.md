@@ -75,7 +75,7 @@ When a task ends, asks or needs the user while no `browse` / `browser_continue` 
 | `POST /sessions/{id}/act` | `{action, …}` → `{ok, error?, page, download?}`; see below |
 | `POST /sessions/{id}/viewport` | `{width, height}` → `<info>` |
 
-`<info>` = `{id, owner, profile_dir, lan, viewport, page, created_at}`; `page` = `{url, title, loading, tabs: [{id, url, title, active}]}`. Errors are `{error: "<code>", message}` with 4xx; an action that fails on the page (no such ref, a timeout) answers 200 with `ok: false` and a `message` the model can read.
+`<info>` = `{id, owner, profile_dir, lan, viewport, page, created_at}`; `page` = `{url, title, loading, tabs: [{id, url, title, active}]}`. Errors are `{error: "<code>", message}` with 4xx; an action that fails on the page (no such ref, a timeout) answers 200 with `ok: false` and a `message` the model can read. A snapshot answers within about 17 s even while a page never finishes loading (with what it has); when the worker still does not answer in Dana's wait (30 s, 45 s for an action), Dana's API answers 504 `timeout` (503 `worker_unavailable` when the worker is not running) and the browsing agent is told the page did not answer, so the task goes on.
 
 **Actions** (each waits for the page to settle: load state `domcontentloaded`, then up to 3 s of network quiet; a click that opens a tab switches to it):
 
@@ -105,7 +105,7 @@ Client → server, JSON text: `{type: "mouse", action: "down" | "up" | "move" | 
 
 ### The egress proxy
 
-Every request of every Chromium goes through the worker's own HTTP proxy (`--proxy-server`, with `<-loopback>` in the bypass list so nothing skips it; QUIC off; WebRTC limited to proxied UDP, so none). The proxy knows the session by the proxy credentials Chromium sends (`username` = session id), resolves the host itself, refuses the connection when any address is loopback, unspecified, link-local (cloud metadata), multicast, or private (10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7) while the session's `lan` is off, and connects to the address it checked (no second lookup to rebind). Refused requests get 403 and are counted on the page (`blocked`).
+Every request of every Chromium goes through the worker's own HTTP proxy (`--proxy-server`, with `<-loopback>` in the bypass list so nothing skips it; QUIC off; WebRTC limited to proxied UDP, so none). Each session has its own proxy port on 127.0.0.1 and the proxy knows the session by the port: no proxy credentials, since with them Playwright intercepts every request and some sites (www.google.com) never finish loading under that; the base port, which the shared Chromium is launched with, refuses everything. The proxy resolves the host itself, refuses the connection when any address is loopback, unspecified, link-local (cloud metadata), multicast, or private (10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7) while the session's `lan` is off, and connects to the address it checked (no second lookup to rebind). Refused requests get 403 and are counted on the page (`blocked`).
 
 The browser runs without Chromium's own sandbox (`chromiumSandbox: false`; a pod has no user namespaces) as an unprivileged user in its own container; the worker's API is on loopback, which the browser cannot reach through the proxy.
 

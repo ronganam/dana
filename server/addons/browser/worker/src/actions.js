@@ -225,11 +225,12 @@ export async function snapshot(session) {
   if (session.dialog) {
     text = await within(page.ariaSnapshot({ mode: 'ai', timeout: 1500 }), 2000, '');
   } else {
+    // At most ~17 s in all (Dana waits 30 s): a page that never loads answers with what it has.
     try {
-      text = await page.ariaSnapshot({ mode: 'ai', timeout: 15_000 });
+      text = await page.ariaSnapshot({ mode: 'ai', timeout: 5_000 });
     } catch {
-      await settle(session, page);                   // navigating right now: once more when it has loaded
-      text = await within(page.ariaSnapshot({ mode: 'ai', timeout: 15_000 }), 16_000, '');
+      await within(settle(session, page), 6_000, undefined);   // navigating right now: once more when loaded
+      text = await within(page.ariaSnapshot({ mode: 'ai', timeout: 5_000 }), 6_000, '');
     }
   }
   return { page: await session.pageInfo(), snapshot: text, dialog: session.dialogInfo() };

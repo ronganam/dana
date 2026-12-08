@@ -1,30 +1,17 @@
-// The egress proxy every Chromium goes through (docs/browser.md, "The egress proxy"): it knows the
-// session by the proxy credentials, resolves the host itself, refuses loopback / link-local /
-// multicast / (without LAN) private addresses, and connects to the very address it checked.
+// The egress proxy every Chromium goes through (docs/browser.md, "The egress proxy"): each session has
+// its own port on 127.0.0.1 and the proxy knows the session by the port (no proxy credentials: with
+// them Playwright intercepts every request, and some sites never finish loading under that). It
+// resolves the host itself, refuses loopback / link-local / multicast / (without LAN) private
+// addresses, and connects to the very address it checked.
 import { lookup as dnsLookup } from 'node:dns/promises';
 import http from 'node:http';
 import net from 'node:net';
-import { sameKey } from './key.js';
 import { refusal } from './ip.js';
 
 /**
- * @typedef {{id: string, proxyPassword: string, lan: boolean, blocked: number}} ProxySession
- * @typedef {(id: string) => ProxySession | undefined} FindSession
+ * @typedef {{id: string, lan: boolean, blocked: number}} ProxySession
  * @typedef {(host: string) => Promise<{address: string, family: number}[]>} Resolve
  */
-
-/**
- * Parse a Proxy-Authorization Basic header.
- * @param {string | undefined} header
- * @returns {{user: string, password: string} | null}
- */
-export function basicAuth(header) {
-  const m = /^Basic\s+([A-Za-z0-9+/=]+)\s*$/i.exec(header ?? '');
-  if (!m) return null;
-  const text = Buffer.from(m[1], 'base64').toString('utf8');
-  const colon = text.indexOf(':');
-  return colon < 0 ? null : { user: text.slice(0, colon), password: text.slice(colon + 1) };
-}
 
 /**
  * Split a CONNECT target (`host:443`, `[::1]:443`) into host and port.
@@ -64,56 +51,82 @@ export async function checkHost(host, lan, resolve) {
   return { address: addresses[0].address };
 }
 
-/** The proxy: an HTTP server on 127.0.0.1 that tunnels CONNECT and forwards absolute-URI requests. */
+/** The proxy: one HTTP server on 127.0.0.1 per session, tunnelling CONNECT and forwarding
+ * absolute-URI requests; plus the base port, which refuses everything (the shared Chromium's launch
+ * proxy: each of its contexts names its own session's port). */
 export class EgressProxy {
   /**
-   * @param {FindSession} findSession
-   * @param {{resolve?: Resolve, log?: (line: string) => void}} [options]
+   * @param {{resolve?: Resolve}} [options]
    */
-  constructor(findSession, options = {}) {
-    this.findSession = findSession;
+  constructor(options = {}) {
     this.resolve = options.resolve ?? ((host) => dnsLookup(host, { all: true }));
-    this.server = http.createServer((req, res) => this.forward(req, res));
-    this.server.on('connect', (req, socket, head) => this.tunnel(req, socket, head));
-    this.server.on('clientError', (_err, socket) => socket.destroy());
+    /** @type {Map<string, http.Server>} session id → its server */
+    this.servers = new Map();
+    this.base = this.serverFor(null);
     this.port = 0;
   }
 
-  /** Listen on a random loopback port; returns the port. */
-  async listen() {
+  /**
+   * An HTTP server whose requests are the session's (null: refused).
+   * @param {ProxySession | null} session
+   */
+  serverFor(session) {
+    const server = http.createServer((req, res) => this.forward(session, req, res));
+    server.on('connect', (req, socket, head) => this.tunnel(session, req, socket, head));
+    server.on('clientError', (_err, socket) => socket.destroy());
+    return server;
+  }
+
+  /** @param {http.Server} server @returns {Promise<number>} */
+  static async listenOn(server) {
     await new Promise((resolve, reject) => {
-      this.server.once('error', reject);
-      this.server.listen(0, '127.0.0.1', resolve);
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', resolve);
     });
-    this.port = /** @type {net.AddressInfo} */ (this.server.address()).port;
+    return /** @type {net.AddressInfo} */ (server.address()).port;
+  }
+
+  /** Listen on the base port; returns it. */
+  async listen() {
+    this.port = await EgressProxy.listenOn(this.base);
     return this.port;
+  }
+
+  /**
+   * Give a session its own port; returns it.
+   * @param {ProxySession} session
+   */
+  async open(session) {
+    this.release(session.id);
+    const server = this.serverFor(session);
+    this.servers.set(session.id, server);
+    return EgressProxy.listenOn(server);
+  }
+
+  /** Close a session's port and its connections. @param {string} id */
+  release(id) {
+    const server = this.servers.get(id);
+    if (!server) return;
+    this.servers.delete(id);
+    server.close();
+    server.closeAllConnections?.();
   }
 
   /** Stop listening. */
   close() {
-    this.server.close();
-    this.server.closeAllConnections?.();
+    for (const id of [...this.servers.keys()]) this.release(id);
+    this.base.close();
+    this.base.closeAllConnections?.();
   }
 
   /**
-   * The session a request belongs to, by its proxy credentials.
-   * @param {http.IncomingMessage} req
-   * @returns {ProxySession | null}
+   * @param {ProxySession | null} session
+   * @param {http.IncomingMessage} req @param {net.Socket} socket @param {Buffer} head
    */
-  sessionOf(req) {
-    const auth = basicAuth(req.headers['proxy-authorization']);
-    if (!auth) return null;
-    const session = this.findSession(auth.user);
-    return session && sameKey(auth.password, session.proxyPassword) ? session : null;
-  }
-
-  /** @param {http.IncomingMessage} req @param {net.Socket} socket @param {Buffer} head */
-  async tunnel(req, socket, head) {
+  async tunnel(session, req, socket, head) {
     socket.on('error', () => {});
-    const session = this.sessionOf(req);
     if (!session) {
-      socket.end('HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="dana"\r\n'
-        + 'Content-Length: 0\r\nConnection: close\r\n\r\n');
+      socket.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
       return;
     }
     const target = splitHostPort(req.url ?? '');
@@ -144,11 +157,13 @@ export class EgressProxy {
     });
   }
 
-  /** @param {http.IncomingMessage} req @param {http.ServerResponse} res */
-  async forward(req, res) {
-    const session = this.sessionOf(req);
+  /**
+   * @param {ProxySession | null} session
+   * @param {http.IncomingMessage} req @param {http.ServerResponse} res
+   */
+  async forward(session, req, res) {
     if (!session) {
-      res.writeHead(407, { 'Proxy-Authenticate': 'Basic realm="dana"', 'Content-Length': 0 }).end();
+      res.writeHead(403, { 'Content-Length': 0 }).end();
       return;
     }
     let url;

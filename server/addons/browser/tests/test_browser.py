@@ -67,6 +67,7 @@ class FakeWorker:
         self.inputs: List[Dict[str, Any]] = []
         self.created: List[Dict[str, Any]] = []
         self.bad_keys = 0
+        self.slow_snapshots = 0  # the next n snapshots answer only after Dana stopped waiting
         self.runner: Optional[web.AppRunner] = None
 
     def _ok(self, request: web.Request) -> bool:
@@ -120,6 +121,9 @@ class FakeWorker:
 
     async def snapshot(self, request):
         sid = request.match_info["id"]
+        if self.slow_snapshots:
+            self.slow_snapshots -= 1
+            await asyncio.sleep(worker.READ_TIMEOUT + 1)
         return web.json_response({"page": self.page(sid), "dialog": None,
                                   "snapshot": f"- heading \"{self.sessions[sid]['url']}\" [ref=e1]\n"
                                               "- button \"Place order\" [ref=e2]\n- textbox \"Search\" [ref=e3]"})
@@ -430,6 +434,24 @@ async def test_continue_note_and_stop(client: TestClient) -> None:
     check("stop ends a running task at once", body["task"]["status"] == "stopped", body)
 
 
+async def test_slow_page(client: TestClient) -> None:
+    say(call("navigate", url="https://slow.example", what="Open slow.example", commits=False),
+        call("finish", result="Opened on the second try."))
+    FAKE.slow_snapshots = 1
+    saved = worker.READ_TIMEOUT
+    worker.READ_TIMEOUT = 0.3
+    try:
+        resp = await client.post("/api/browser/tasks", headers=h(ADMIN), json={"text": "Open slow.example", "fresh": True})
+        t = agent._tasks[(await resp.json())["task"]["id"]]
+        await until(lambda: t.status in agent.ENDED)
+    finally:
+        worker.READ_TIMEOUT = saved
+        FAKE.slow_snapshots = 0
+    check("a page that does not answer in time is told to the sub-agent, not the end of the task",
+          t.status == agent.DONE and t.result == "Opened on the second try."
+          and any("did not answer in time" in str(m.get("content")) for m in t.messages), (t.status, t.result))
+
+
 async def test_profiles_settings_isolation(client: TestClient) -> None:
     resp = await client.post("/api/browser/profiles", headers=h(BOB), json={"name": "Shopping"})
     prof = (await resp.json())["profile"]
@@ -528,6 +550,7 @@ async def main() -> None:
         await test_needs_user_and_view(client)
         await test_take_over_pauses(client)
         await test_continue_note_and_stop(client)
+        await test_slow_page(client)
         await test_profiles_settings_isolation(client)
         await test_turn_off(client)
         await test_adopt(client)

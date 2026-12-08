@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 INPUT_TYPES = ("mouse", "key", "text", "navigate", "back", "forward", "reload", "tab", "resize")
 MAX_INPUT = 8192
 _STATUS = {"not_found": 404, "exists": 409, "busy": 409, "closed": 409, "not_waiting": 409, "too_many": 429,
-           "invalid": 400, "profile_busy": 409}
+           "invalid": 400, "profile_busy": 409, "timeout": 504}
 
 
 def _user(request: web.Request) -> User:
