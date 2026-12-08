@@ -42,6 +42,8 @@ The choice sets every job's default (`llm.model`, `llm.model_for`: chat → bala
 | `MODEL_<PURPOSE>` | the model of one LLM purpose alone (`MODEL_TASK_EMOJI`, `MODEL_PEOPLE_BRIEF`…), above every variable here. Purposes: core's in `core/purposes.py`, each addon's in its manifest (`llm_jobs=`); an unknown purpose is an error, not a fallback |
 | `EFFORT_<PURPOSE>` | how hard the model thinks for one LLM purpose (`low` / `medium` / `high`), above the purpose's own effort (background purposes: `low`; `docs/usage.md`, "Where the tokens go") |
 | `AGENT_TOOLS` | `all`: every chat call gets every tool the user has; `auto` (the default): the always-on tools and the favourites, the rest loaded with `use_tools`. Above the setting in Settings → The model (`docs/usage.md`, "Where the tokens go") |
+| `WEB_SEARCH` | the engine of the `web_search` tool: `auto` (the default), `gemini`, `claude`, `openai` or `duckduckgo`; above the setting in Settings → The model (below, "Web search") |
+| `MODEL_WEB_SEARCH` | the model a provider's web search answers with (same provider as the engine; below) |
 | `AGENT_FAVOURITE_TOOLS` | how many of a user's most-called tools every chat call carries (12) |
 
 ### Transcription
@@ -55,6 +57,17 @@ Voice notes (WhatsApp, Telegram), call recordings, the tablet / TV / web voice t
 5. none: transcription is unavailable. `llm.transcribe` raises `llm.TranscriptionUnavailable` (`code` `no_transcription_model`) before sending anything, and each feature says so: the voice upload answers 503 `{"error", "code": "no_transcription_model"}`, the voice stream sends `{"type": "error", "code": "no_transcription_model"}`, Telegram replies with the reason, a call recording is marked failed with "Needs a transcription model" (analyse it again once one is set), a WhatsApp voice note is kept without text, and the `transcription` self-check (admins) turns red once a transcription was refused. The Phone, WhatsApp and Projects addons list it among their optional needs. Startup logs the transcription model or warns that there is none.
 
 Push-to-talk on the phone uses the phone's own speech recognition and needs none of this.
+
+### Web search
+
+The `web_search` tool (every user has it, Essentials) searches with one engine (`core/web_search.py`), chosen in Settings → The model → Web search by an admin (`GET`/`PUT /api/llm/search`, server setting `web_search`) or by `WEB_SEARCH` in env:
+
+- **Google (Gemini)**: Google Search grounding through `GEMINI_API_KEY`, answered by Gemini's balanced model (`gemini/gemini-3.5-flash`). Google's index: the best for local businesses and other languages. Google bills grounding per request beyond a monthly free allowance;
+- **Claude**: Claude's web search tool through `ANTHROPIC_API_KEY`, answered by Haiku (Anthropic bills each search on top of the tokens);
+- **OpenAI**: OpenAI's web search through `OPENAI_API_KEY`, answered by its fast model;
+- **DuckDuckGo**: no key; titles and one-line snippets of the first five results.
+
+**Auto** (the default) takes the first of them, in that order, whose key is set (a key entered in the app counts). A chosen engine whose key is gone counts as Auto. A provider's search returns an answer written from the pages it found, then the numbered sources (title — URL); when it fails or answers without searching, that search falls back to DuckDuckGo and says so. `MODEL_WEB_SEARCH` picks another model of the same provider. Its calls are filed under the purpose `web_search` (`docs/usage.md`). `SEARCH_MODEL` (the money price checks) is separate.
 
 Chat profiles (`core/models.py`): `auto` (the default: `fast`'s model, handing a turn over to `balanced` when it needs more; `docs/usage.md`, "Where the tokens go"), `fast` Claude Haiku 5.5 at low effort (thinking hidden), `balanced` Claude Sonnet 5.5 and `deep` Claude Opus 5.5, both at high effort with their thinking summary streamed (LiteLLM turns `reasoning_effort` into adaptive thinking, a summarized display and `output_config.effort`; Sonnet at medium often answers without thinking, so nothing would show). Any catalog with a `fast` and a `balanced` profile gets `auto` first (a provider's, `ASSISTANT_MODELS`; an entry may name its own `escalate_to`). A run that names no profile (a client without a pick, Telegram, triggers) gets its user's default.
 

@@ -77,7 +77,7 @@ A centred column (`static/usage.js`, `usage.css`; the design system of `docs/web
 
 ## Not covered
 
-Anything that does not bill per call: Home Assistant, Google Calendar, WAHA, FCM, DuckDuckGo search. The Android app has no screen for this yet (it would use the two endpoints above).
+Anything that does not bill per call: Home Assistant, Google Calendar, WAHA, FCM, DuckDuckGo search (a model engine's web search is filed under `web_search`: docs/configuration.md, "Web search"). The Android app has no screen for this yet (it would use the two endpoints above).
 
 ## Prices checked
 

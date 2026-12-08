@@ -6,7 +6,8 @@ from core.addons import Addon, PromptPart, Touches
 # instructions (core/agent.py) are the ones every user gets.
 addon = Addon(
     "essentials", order=10, everyone=True, title="Essentials", icon="sparkles",
-    touches=Touches(hosts=("DuckDuckGo and other public search engines", "api.open-meteo.com")),
+    touches=Touches(hosts=("The web search chosen in Settings (Google, Claude, OpenAI or DuckDuckGo)",
+                           "api.open-meteo.com")),
     description="The time, what's going on, asking you to pick, web search, the weather at Home, Python in a sandbox, "
                 "your dashboards",
     prompt_parts=(

@@ -537,14 +537,15 @@ def search_sources(response: Any) -> List[Dict[str, str]]:
 
 
 async def search(prompt: str, *, purpose: str, ref: str = "", source: str = "",
-                 timeout: float = 90.0) -> Dict[str, Any]:
+                 timeout: float = 90.0, model: str = "") -> Dict[str, Any]:
     """Answer ``prompt`` with the ``search`` model searching the web; returns
     ``{"text", "sources": [{"title", "url"}]}``, the text with `` [n]`` after a
     passage the provider tied to source n (Gemini; OpenAI links inline). Retries
     a network error, 5xx or 429 once. Raises :class:`NoSearch` when no source
     came back (the model did not search, or the provider dropped the option),
-    RuntimeError when the call failed."""
-    name = model_for(purpose, "search")
+    RuntimeError when the call failed. ``model``: this model instead of the
+    ``search`` job's (core/web_search.py picks the engine)."""
+    name = model or model_for(purpose, "search")
     budget.check(purpose)
     tag = usage.meta(purpose, ref, source)
     response: Any = None

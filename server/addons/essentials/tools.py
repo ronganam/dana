@@ -20,8 +20,6 @@ from addons.essentials.addon import addon
 
 logger = logging.getLogger(__name__)
 
-SEARCH_RESULTS = 5
-SEARCH_TIMEOUT = 20  # seconds for the whole search (each engine gets half)
 
 
 @addon.tool()
@@ -97,13 +95,6 @@ async def request_user_selection(
             f"Options:\n{option_lines}")
 
 
-def _search(query: str) -> List[Dict[str, Any]]:
-    from ddgs import DDGS
-
-    with DDGS(timeout=SEARCH_TIMEOUT // 2) as ddgs:
-        return list(ddgs.text(query, max_results=SEARCH_RESULTS))
-
-
 @addon.tool()
 async def get_weather(conn: Connection) -> str:
     """The weather now and today at the user's Home zone (condition, temperature, high / low, rain chance). Use this for any "what's the weather" — not web search."""
@@ -122,24 +113,15 @@ async def get_weather(conn: Connection) -> str:
 
 @addon.tool(untrusted_result=True)
 async def web_search(conn: Connection, query: str) -> str:
-    """Search the web (DuckDuckGo) for public, general information: business hours, addresses, news, product specs. Never for the user's own data (memories, calendar, calls, contacts have their own tools).
+    """Search the web for public, general information: business hours, addresses, prices, news, product specs, lists of places or options. Returns an answer written from the pages found, with numbered sources. Never for the user's own data (memories, calendar, calls, contacts have their own tools).
 
     Args:
-        query: The search query string.
+        query: What to find, as a person would type it into a search engine (in the language the results should be in).
     """
     if not (query or "").strip():
         return "Error: the search query is empty."
-    try:
-        results = await asyncio.wait_for(asyncio.to_thread(_search, query), SEARCH_TIMEOUT)
-    except Exception as e:
-        logger.warning(f"Web search failed: {e!r}", exc_info=True)
-        return f"Error: the web search failed ({str(e)[:200] or type(e).__name__}). Rephrase the query or try later."
-    if not results:
-        return f"No search results for '{query}'."
-    lines = [f"Search results for '{query}':"]
-    for i, res in enumerate(results, 1):
-        lines.append(f"{i}. {res.get('title') or 'No title'} - {res.get('body') or ''} (URL: {res.get('href') or '-'})")
-    return "\n".join(lines)
+    from core import web_search as engine
+    return await engine.search(query.strip())
 
 
 def _find_user(owner: User, name: str) -> Optional[User]:

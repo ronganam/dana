@@ -54,6 +54,7 @@ CORE: Dict[str, tuple] = {
     "speech_check": ("fast", "Is this speech meant for Dana", False),
     "wake_briefing": ("fast", "Wake briefing", True),
     "weekly_review": ("fast", "Weekly review", True),
+    "web_search": ("fast", "Web search", False),
     "setup_check": ("fast", "Testing a new LLM key", False),
     "other": ("fast", "Other (untagged)", False),
 }

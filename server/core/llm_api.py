@@ -13,6 +13,10 @@ core/llm_provider.py). ``manage_server`` only: the key is the server's.
                     ``auto`` (the always-on ones, the rest loaded as needed) or ``all``;
                     ``from_env``: ``AGENT_TOOLS`` decides (the setting is then kept but unused)
     PUT /api/llm/tools {mode} → the same; 400 ``invalid`` for another mode.
+    GET /api/llm/search → {choice, active, from_env, engines: [{id, label, ready}]}: the engine
+                    behind the ``web_search`` tool (core/web_search.py); ``choice`` ``auto`` or an
+                    engine id, ``active`` the one searches use now, ``ready`` its key is set
+    PUT /api/llm/search {choice} → the same; 400 ``invalid`` for another value.
 
 The key is never in an answer or a log line: answers carry ``last4`` only, and
 a failed check is described by its kind (refused, unknown model, unreachable),
@@ -25,7 +29,7 @@ import os
 
 from aiohttp import web
 
-from core import llm, llm_provider, tool_usage
+from core import llm, llm_provider, tool_usage, web_search
 from core.addons import crypto
 from core.auth import request_user, requires
 
@@ -111,9 +115,32 @@ async def put_llm_tools_api(request: web.Request) -> web.Response:
     return web.json_response(_tools())
 
 
+@requires("manage_server")
+async def get_llm_search_api(request: web.Request) -> web.Response:
+    """GET /api/llm/search"""
+    return web.json_response(web_search.status())
+
+
+@requires("manage_server")
+async def put_llm_search_api(request: web.Request) -> web.Response:
+    """PUT /api/llm/search"""
+    try:
+        body = await request.json()
+    except (json.JSONDecodeError, ValueError):
+        body = None
+    value = body.get("choice") if isinstance(body, dict) else None
+    if value not in web_search.CHOICES:
+        return web.json_response({"error": "invalid", "field": "choice",
+                                  "detail": f"One of {', '.join(web_search.CHOICES)}."}, status=400)
+    web_search.set_choice(value, by=request_user(request).id)
+    return web.json_response(web_search.status())
+
+
 def setup(app: web.Application) -> None:
     """Register the LLM provider routes."""
     app.router.add_get("/api/llm", get_llm_api)
     app.router.add_put("/api/llm", put_llm_api)
     app.router.add_get("/api/llm/tools", get_llm_tools_api)
     app.router.add_put("/api/llm/tools", put_llm_tools_api)
+    app.router.add_get("/api/llm/search", get_llm_search_api)
+    app.router.add_put("/api/llm/search", put_llm_search_api)

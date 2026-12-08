@@ -411,7 +411,7 @@
       "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery). Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
       "Ask the user to pick one or more options from a list; their pick comes back to you as the answer.",
       "The weather now and today at the user's Home zone (condition, temperature, high / low, rain chance). Use this for any \"what's the weather\" — not web search.",
-      "Search the web (DuckDuckGo) for public, general information: business hours, addresses, news, product specs. Never for the user's own data (memories, calendar, calls, contacts have their own tools).",
+      "Search the web for public, general information: business hours, addresses, prices, news, product specs, lists of places or options. Returns an answer written from the pages found, with numbered sources. Never for the user's own data (memories, calendar, calls, contacts have their own tools).",
       "Share one of the user's own items with another person who uses Dana, change what they may do with it, or stop sharing it.",
       "Run Python 3 in a sandbox and get back what it prints. For calculations, parsing or reshaping data, many similar tool calls in a loop, and edge cases no tool covers. Prefer a dedicated tool when one fits.",
       "Show the dashboard of the user's tablet or TV (its widgets in order, with their sizes and settings) and the widgets that can go on it, with the values each setting takes. Read it before set_dashboard."
@@ -431,7 +431,7 @@
      "touches": {
       "acts_outside": false,
       "hosts": [
-       "DuckDuckGo and other public search engines",
+       "The web search chosen in Settings (Google, Claude, OpenAI or DuckDuckGo)",
        "api.open-meteo.com"
       ],
       "reads": [],
@@ -2176,7 +2176,7 @@
       "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery). Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
       "Ask the user to pick one or more options from a list; their pick comes back to you as the answer.",
       "The weather now and today at the user's Home zone (condition, temperature, high / low, rain chance). Use this for any \"what's the weather\" — not web search.",
-      "Search the web (DuckDuckGo) for public, general information: business hours, addresses, news, product specs. Never for the user's own data (memories, calendar, calls, contacts have their own tools).",
+      "Search the web for public, general information: business hours, addresses, prices, news, product specs, lists of places or options. Returns an answer written from the pages found, with numbered sources. Never for the user's own data (memories, calendar, calls, contacts have their own tools).",
       "Share one of the user's own items with another person who uses Dana, change what they may do with it, or stop sharing it.",
       "Run Python 3 in a sandbox and get back what it prints. For calculations, parsing or reshaping data, many similar tool calls in a loop, and edge cases no tool covers. Prefer a dedicated tool when one fits.",
       "Show the dashboard of the user's tablet or TV (its widgets in order, with their sizes and settings) and the widgets that can go on it, with the values each setting takes. Read it before set_dashboard."
@@ -2196,7 +2196,7 @@
      "touches": {
       "acts_outside": false,
       "hosts": [
-       "DuckDuckGo and other public search engines",
+       "The web search chosen in Settings (Google, Claude, OpenAI or DuckDuckGo)",
        "api.open-meteo.com"
       ],
       "reads": [],
@@ -3779,7 +3779,7 @@
       "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery). Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
       "Ask the user to pick one or more options from a list; their pick comes back to you as the answer.",
       "The weather now and today at the user's Home zone (condition, temperature, high / low, rain chance). Use this for any \"what's the weather\" — not web search.",
-      "Search the web (DuckDuckGo) for public, general information: business hours, addresses, news, product specs. Never for the user's own data (memories, calendar, calls, contacts have their own tools).",
+      "Search the web for public, general information: business hours, addresses, prices, news, product specs, lists of places or options. Returns an answer written from the pages found, with numbered sources. Never for the user's own data (memories, calendar, calls, contacts have their own tools).",
       "Share one of the user's own items with another person who uses Dana, change what they may do with it, or stop sharing it.",
       "Run Python 3 in a sandbox and get back what it prints. For calculations, parsing or reshaping data, many similar tool calls in a loop, and edge cases no tool covers. Prefer a dedicated tool when one fits.",
       "Show the dashboard of the user's tablet or TV (its widgets in order, with their sizes and settings) and the widgets that can go on it, with the values each setting takes. Read it before set_dashboard."
@@ -3799,7 +3799,7 @@
      "touches": {
       "acts_outside": false,
       "hosts": [
-       "DuckDuckGo and other public search engines",
+       "The web search chosen in Settings (Google, Claude, OpenAI or DuckDuckGo)",
        "api.open-meteo.com"
       ],
       "reads": [],
@@ -5396,7 +5396,7 @@
       "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery). Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
       "Ask the user to pick one or more options from a list; their pick comes back to you as the answer.",
       "The weather now and today at the user's Home zone (condition, temperature, high / low, rain chance). Use this for any \"what's the weather\" — not web search.",
-      "Search the web (DuckDuckGo) for public, general information: business hours, addresses, news, product specs. Never for the user's own data (memories, calendar, calls, contacts have their own tools).",
+      "Search the web for public, general information: business hours, addresses, prices, news, product specs, lists of places or options. Returns an answer written from the pages found, with numbered sources. Never for the user's own data (memories, calendar, calls, contacts have their own tools).",
       "Share one of the user's own items with another person who uses Dana, change what they may do with it, or stop sharing it.",
       "Run Python 3 in a sandbox and get back what it prints. For calculations, parsing or reshaping data, many similar tool calls in a loop, and edge cases no tool covers. Prefer a dedicated tool when one fits.",
       "Show the dashboard of the user's tablet or TV (its widgets in order, with their sizes and settings) and the widgets that can go on it, with the values each setting takes. Read it before set_dashboard."
@@ -5416,7 +5416,7 @@
      "touches": {
       "acts_outside": false,
       "hosts": [
-       "DuckDuckGo and other public search engines",
+       "The web search chosen in Settings (Google, Claude, OpenAI or DuckDuckGo)",
        "api.open-meteo.com"
       ],
       "reads": [],
@@ -6954,7 +6954,7 @@
       "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery). Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
       "Ask the user to pick one or more options from a list; their pick comes back to you as the answer.",
       "The weather now and today at the user's Home zone (condition, temperature, high / low, rain chance). Use this for any \"what's the weather\" — not web search.",
-      "Search the web (DuckDuckGo) for public, general information: business hours, addresses, news, product specs. Never for the user's own data (memories, calendar, calls, contacts have their own tools).",
+      "Search the web for public, general information: business hours, addresses, prices, news, product specs, lists of places or options. Returns an answer written from the pages found, with numbered sources. Never for the user's own data (memories, calendar, calls, contacts have their own tools).",
       "Share one of the user's own items with another person who uses Dana, change what they may do with it, or stop sharing it.",
       "Run Python 3 in a sandbox and get back what it prints. For calculations, parsing or reshaping data, many similar tool calls in a loop, and edge cases no tool covers. Prefer a dedicated tool when one fits.",
       "Show the dashboard of the user's tablet or TV (its widgets in order, with their sizes and settings) and the widgets that can go on it, with the values each setting takes. Read it before set_dashboard."
@@ -6974,7 +6974,7 @@
      "touches": {
       "acts_outside": false,
       "hosts": [
-       "DuckDuckGo and other public search engines",
+       "The web search chosen in Settings (Google, Claude, OpenAI or DuckDuckGo)",
        "api.open-meteo.com"
       ],
       "reads": [],
@@ -8512,7 +8512,7 @@
       "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery). Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
       "Ask the user to pick one or more options from a list; their pick comes back to you as the answer.",
       "The weather now and today at the user's Home zone (condition, temperature, high / low, rain chance). Use this for any \"what's the weather\" — not web search.",
-      "Search the web (DuckDuckGo) for public, general information: business hours, addresses, news, product specs. Never for the user's own data (memories, calendar, calls, contacts have their own tools).",
+      "Search the web for public, general information: business hours, addresses, prices, news, product specs, lists of places or options. Returns an answer written from the pages found, with numbered sources. Never for the user's own data (memories, calendar, calls, contacts have their own tools).",
       "Share one of the user's own items with another person who uses Dana, change what they may do with it, or stop sharing it.",
       "Run Python 3 in a sandbox and get back what it prints. For calculations, parsing or reshaping data, many similar tool calls in a loop, and edge cases no tool covers. Prefer a dedicated tool when one fits.",
       "Show the dashboard of the user's tablet or TV (its widgets in order, with their sizes and settings) and the widgets that can go on it, with the values each setting takes. Read it before set_dashboard."
@@ -8532,7 +8532,7 @@
      "touches": {
       "acts_outside": false,
       "hosts": [
-       "DuckDuckGo and other public search engines",
+       "The web search chosen in Settings (Google, Claude, OpenAI or DuckDuckGo)",
        "api.open-meteo.com"
       ],
       "reads": [],
