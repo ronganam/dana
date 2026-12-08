@@ -47,7 +47,10 @@ export function explain(e) {
     }
     return 'The page did not answer in time.';
   }
-  if (/ERR_TUNNEL_CONNECTION_FAILED|ERR_PROXY_CONNECTION_FAILED|ERR_HTTP_RESPONSE_CODE_FAILURE/.test(text)) {
+  if (/ERR_HTTP_RESPONSE_CODE_FAILURE/.test(text)) {
+    return 'The site answered with an error and no page (for example 404 Not Found): check the address.';
+  }
+  if (/ERR_TUNNEL_CONNECTION_FAILED|ERR_PROXY_CONNECTION_FAILED/.test(text)) {
     return 'That address is not reachable from this browser (a local or private network address, or no such site).';
   }
   if (/net::ERR_NAME_NOT_RESOLVED/.test(text)) return 'No such site (the name does not resolve).';
