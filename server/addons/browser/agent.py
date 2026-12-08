@@ -650,20 +650,29 @@ async def _tool(t: Task, name: str, args: Dict[str, Any]) -> Tuple[str, Optional
 
 
 def _compact(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """The context as sent: only the newest page snapshot and screenshot stay whole."""
+    """The context as sent: only the newest page snapshot and screenshot stay whole. Claude's
+    thinking blocks are bound to the exact conversation before them, so an assistant message after
+    a cut one is sent without them (as the main agent does when its tools change: core/agent.py)."""
     out = list(messages)
     seen_page = seen_image = False
+    first_cut = len(out)
     for i in range(len(out) - 1, -1, -1):
         m = out[i]
         if m.get("role") == "tool" and isinstance(m.get("content"), str) and "UNTRUSTED_TEXT" in m["content"]:
             if seen_page:
                 first = m["content"].split("\n", 1)[0]
                 out[i] = {**m, "content": first + "\n[older page content removed; see the newer one below]"}
+                first_cut = i
             seen_page = True
         elif m.get("role") == "user" and isinstance(m.get("content"), list):
             if seen_image:
                 out[i] = {**m, "content": "[older screenshot removed]"}
+                first_cut = i
             seen_image = True
+    for i in range(first_cut + 1, len(out)):
+        m = out[i]
+        if m.get("role") == "assistant" and ("thinking_blocks" in m or "provider_specific_fields" in m):
+            out[i] = {k: v for k, v in m.items() if k not in ("thinking_blocks", "provider_specific_fields")}
     return out
 
 
