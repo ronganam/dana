@@ -193,9 +193,10 @@ object PhoneEvents {
             // Dana's server is signing in to a bank that texts a code: watch for that SMS (only the id travels).
             "otp_request" -> s("request_id")?.let { io.github.ronganam.dana.data.money.MoneyCodes.handle(context, it) }
             "notify" -> notify(context, s("title") ?: "Dana", s("text").orEmpty(), s("tag"), s("channel") ?: "messages")
-            // A browser task ended, asks or needs the user (server docs/browser.md): opens the Browser screen.
-            "browser" -> notify(
-                context, s("title") ?: "Dana · Browser", s("text") ?: s("result") ?: s("request").orEmpty(),
+            // A browser task ended (server docs/browser.md): a notification opening the Browser screen. One that asks
+            // or needs the user is already alerting as its Live Update, so it only refreshes.
+            "browser" -> if (s("status") == "done" || s("status") == "failed") notify(
+                context, s("title") ?: "Dana · Browser", s("text").orEmpty(),
                 "browser-" + (s("task_id") ?: "task"), "messages", openScreen = "browser"
             )
             // The shopping list changed (silent): refresh the cache, the widget and the watch.
