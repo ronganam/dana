@@ -56,6 +56,7 @@ No linter/formatter/typecheck — only `pyrightconfig.json` (points to `.venv`).
   | cameras | Frigate behind `/api/frigate/*` (no tools) and the dashboards' Camera widget | `docs/dashboard.md` |
   | mcp | MCP client (connect any user's streamable HTTP or admin stdio MCP servers as Dana tools) and MCP server (`/mcp` with `mcp`-scoped tokens) | `docs/mcp.md` |
   | ops | read-only kubectl + Python on the server that asks first (admin only, opt-in; not a sandbox) | `docs/access.md` (Security rules) |
+  | browser | a real browser for Dana: persistent profiles or fresh sandboxes in the worker sidecar (Playwright + Chromium, `addons/browser/worker`), a browsing sub-agent per task, ask modes, the live view the user can take over (web and phone Browser screens) | `docs/browser.md` |
   | *installed addons* | every other addon, in `<data dir>/addons/`: from the catalog, a git commit or an uploaded folder (`DANA_ADDON_DIRS` for tests/dev); tested examples in `../examples/addons/hello/` (the smallest) and `../examples/addons/showcase/` (every capability once) | `../docs/addons.md`, `docs/writing-an-addon.md` |
 
 - **Database** SQLite through `core/db` (`get_db_connection()`); per-addon ordered migrations in `core/db/migrations/` and `addons/<name>/migrations/` (`mNNNN_<name>.py`, found by name, each docstring says what it changes), applied at startup after a snapshot → `docs/operations.md` (Database schema). Per-user CRUD helpers: `core/addons/data.py` (`UserTable`); SQL user-scoping lint: `tests/test_sql_scoping.py`.
@@ -106,6 +107,7 @@ No linter/formatter/typecheck — only `pyrightconfig.json` (points to `.venv`).
 | `docs/signals.md` | Signals and their ranked sources (Dana's phone app, Open-Meteo), `POST` / `GET /api/signals`, the per-user wake window, battery and privacy rules |
 | `docs/agent-actions.md` | Approval policy, undo events, the shared thread, screen context, learned phrases |
 | `docs/live.md` | Live activities: `core/live.py` (`live.start` / `update` / `end`, validation, no-op updates dropped, batched `live` pushes through the phone's push channel, expiry, the refresh loop), the hooks `@addon.live_refresh` / `@addon.live_action`, `/api/live`, the wire JSON (`tests/fixtures/live_web.json`) |
+| `docs/browser.md` | The browser add-on: sessions and profiles, the browsing sub-agent, ask modes and approvals, needs-you, the worker's HTTP / WS contract and egress proxy, the API and live view, clients |
 | `docs/screens.md` | Add-on screens: `@addon.screen` / `@addon.screen_action` (`core/screens.py`: the parts, validation, limits, versions), `/api/screens` (`core/screens_api.py`), the wire JSON (`tests/fixtures/screens_web.json`), the phone's renderer in More → Add-ons |
 | `docs/now.md` | Now screen (`/api/now`, `/api/now/act`), notifications overview / rule suggestions, self-checks and their fixes, Reconnect (`store.needs_reconnect` / `reconnected` / `reconnects`), Needs attention (web `static/attention.js`), search |
 | `docs/about.md` | About you facts, prompt section, learner, `/api/about`, old `/api/memories` |

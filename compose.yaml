@@ -10,6 +10,8 @@
 # Add-ons beyond the official ones are installed into the data volume (Settings → Addons, or
 # `docker compose exec dana dana addons install NAME`) and survive upgrades.
 #
+# A browser for Dana (server/docs/browser.md): docker compose --profile browser up -d
+#
 # Transcription without an OpenAI or Gemini key (Claude does not hear audio): a local Whisper server,
 #   docker compose --profile whisper up -d
 # with WHISPER_URL=http://whisper:8000 in .env (server/docs/configuration.md, "Transcription").
@@ -45,6 +47,36 @@ services:
       timeout: 5s
       start_period: 60s
       retries: 3
+    restart: unless-stopped
+
+  # Optional: the browser add-on's worker (server/docs/browser.md): Chromium that Dana drives and you can
+  # watch. Shares the dana service's network (Dana reaches it on 127.0.0.1:8093) and only the browser/
+  # folder of the data (profiles, downloads), which browser-dir creates first. Then turn on Browser in
+  # Settings → Add-ons.
+  #   docker compose --profile browser up -d
+  browser-dir:
+    profiles: [browser]
+    image: ghcr.io/ronganam/dana-browser-worker:${DANA_VERSION:-latest}
+    command: ["mkdir", "-p", "/data/browser"]
+    volumes:
+      - data:/data
+    depends_on: [dana]   # Dana creates the volume first, owned by its user
+    restart: "no"
+  browser-worker:
+    profiles: [browser]
+    image: ghcr.io/ronganam/dana-browser-worker:${DANA_VERSION:-latest}
+    network_mode: "service:dana"
+    volumes:
+      - type: volume
+        source: data
+        target: /data
+        volume:
+          subpath: browser
+    depends_on:
+      dana:
+        condition: service_started
+      browser-dir:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   # Optional: speech-to-text on this machine (an OpenAI-compatible /v1/audio/transcriptions).

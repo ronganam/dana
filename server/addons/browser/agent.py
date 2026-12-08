@@ -301,8 +301,10 @@ async def _tell(t: Task) -> None:
     else:
         return
     try:
-        await notify.send(user, notify.Message(text=text[:3500], kind="browser",
-                                               data={"task_id": t.id, "status": t.status, "open": "/browser"}))
+        title, _, body = text.partition("\n")
+        await notify.send(user, notify.Message(text=text[:3500], kind="browser", data={
+            "task_id": t.id, "status": t.status, "title": title[:120], "text": (body or title)[:300],
+            "open": "/browser"}))
     except Exception:
         logger.warning(f"browser task {t.id}: notice failed", exc_info=True)
 
