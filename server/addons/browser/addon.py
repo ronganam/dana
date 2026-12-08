@@ -64,7 +64,8 @@ addon = Addon(
               Field("default_session", "Where browse tasks run when Dana is not told: a profile id or fresh",
                     default="", label="Default session", help="Empty: your first profile.")),
     llm_jobs={"browser_agent": LlmJob("balanced", "Browsing for you")},
-    web=(Page("browser", panel="browser.js", style="browser.css", nav=Nav("Browser", icon="globe", order=70)),),
+    web=(Page("browser", panel="browser.js", style="browser.css", nav=Nav("Browser", icon="globe", order=70),
+              watch=("browse", "browser_continue")),),
     worker=Worker(port=8093, url_env="BROWSER_WORKER_URL", image="ghcr.io/ronganam/dana-browser-worker"),
     prompt_parts=(
         PromptPart("tools", "a web browser (sites, forms, sign-ins)", rank=60),

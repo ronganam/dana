@@ -71,7 +71,8 @@ check("denied: \"Didn't …: you said no\", not a failure",
       && run("delete_task", { approved: false }).text === "Didn't delete a reminder: you said no");
 check("brand names keep their capitals", C.stepPhrases("forward_whatsapp_message")[1] === "Forwarded a WhatsApp message"
       && C.stepPhrases("read_gmail_thread")[1] === "Read a Gmail thread" && C.stepPhrases("call_ha_service")[0] === "Changing something at home");
-check("a running browse / browser_continue step can be watched on the browser screen; other tools can't",
+C.setWatchScreens([{ id: "browser", watch: ["browse", "browser_continue"] }, { id: "plants", watch: [] }]);
+check("a running step can be watched on the page that declares its tool (Page(watch=…)); other tools can't",
       C.watchScreen("browse") === "browser" && C.watchScreen("browser_continue") === "browser"
       && C.watchScreen("browser_tasks") === null && C.watchScreen("web_search") === null && C.watchScreen("toString") === null
       && run("browse", { isRunning: true }).text === "Browsing the web…");

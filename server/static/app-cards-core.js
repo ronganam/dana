@@ -169,11 +169,17 @@
     browser_stop: ["Stopping the browser", "Stopped the browser", "stop the browser"],
   };
 
-  // A running step that can be watched live: the tool → the screen that shows it ("Watch" on the step line;
-  // the screen gets {tool, args} as its arg, docs/browser.md "Clients").
-  const WATCH_SCREENS = { browse: "browser", browser_continue: "browser" };
+  // A running step that can be watched live: the tool → the add-on page that shows it ("Watch" on the step line;
+  // the page gets {tool, args} as its arg). Pages declare their tools (`Page(watch=…)`, GET /api/addons).
+  let WATCH_SCREENS = Object.create(null);
+  /** Learn which page watches which tool from the pages' entries ([{id, watch: [tool…]}], app-panels.js). */
+  const setWatchScreens = (entries) => {
+    const map = Object.create(null);
+    for (const e of entries || []) for (const tool of (e && e.watch) || []) map[tool] = e.id;
+    WATCH_SCREENS = map;
+  };
   /** The screen a running step of `toolName` can be watched on, or null. */
-  const watchScreen = (toolName) => (Object.prototype.hasOwnProperty.call(WATCH_SCREENS, toolName) ? WATCH_SCREENS[toolName] : null);
+  const watchScreen = (toolName) => WATCH_SCREENS[toolName] || null;
 
   // Brand and short names written as people write them.
   const WORDS = {
@@ -272,6 +278,6 @@
 
   globalThis.DanaCards = {
     approvalKind, approvalWhy, approvalView, approvalHtml, factPairs, stepPhrases, stepLine, stepsSummary,
-    receiptLabel, suggestions, watchScreen, esc,
+    receiptLabel, suggestions, watchScreen, setWatchScreens, esc,
   };
 })();
