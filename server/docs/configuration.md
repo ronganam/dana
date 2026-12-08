@@ -62,7 +62,7 @@ Push-to-talk on the phone uses the phone's own speech recognition and needs none
 
 The `web_search` tool (every user has it, Essentials) searches with one engine (`core/web_search.py`), chosen in Settings → The model → Web search by an admin (`GET`/`PUT /api/llm/search`, server setting `web_search`) or by `WEB_SEARCH` in env:
 
-- **Google (Gemini)**: Google Search grounding through `GEMINI_API_KEY`, answered by Gemini's balanced model (`gemini/gemini-3.5-flash`). Google's index: the best for local businesses and other languages. Google bills grounding per request beyond a monthly free allowance;
+- **Google (Gemini)**: Google Search grounding through `GEMINI_API_KEY`, answered by Gemini's fast model (`gemini/gemini-3.1-flash-lite`: a few seconds; Flash took ~30 s with no better answers). Google's index: the best for local businesses and other languages. Google bills grounding per request beyond a monthly free allowance;
 - **Claude**: Claude's web search tool through `ANTHROPIC_API_KEY`, answered by Haiku (Anthropic bills each search on top of the tokens);
 - **OpenAI**: OpenAI's web search through `OPENAI_API_KEY`, answered by its fast model;
 - **DuckDuckGo**: no key; titles and one-line snippets of the first five results.
