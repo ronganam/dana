@@ -18,11 +18,10 @@ export async function startWorker(options) {
   await rm(path.join(dataDir, 'tmp'), { recursive: true, force: true });
   for (const dir of ['profiles', 'tmp', 'downloads']) await mkdir(path.join(dataDir, dir), { recursive: true });
 
-  let manager;
-  const proxy = new EgressProxy((id) => manager.findForProxy(id), { resolve: options.resolve });
+  const proxy = new EgressProxy({ resolve: options.resolve });
   const proxyPort = await proxy.listen();
-  manager = new SessionManager({
-    dataDir, maxSessions: options.maxSessions ?? 4, proxyPort: () => proxyPort, idleMs: options.idleMs,
+  const manager = new SessionManager({
+    dataDir, maxSessions: options.maxSessions ?? 4, proxy, idleMs: options.idleMs,
   });
   const version = options.version ?? await packageVersion();
   const server = createServer({ manager, keys: new KeyStore(path.join(dataDir, 'worker.key')), version });

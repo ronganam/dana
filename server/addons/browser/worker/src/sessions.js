@@ -1,7 +1,6 @@
 // Open browsers: a persistent session is its own Chromium on a profile folder; fresh sessions are
 // contexts of one shared Chromium. Each session tracks its tabs, the dialog it waits on, its downloads
 // and how busy its pages' network is (docs/browser.md, "The worker").
-import { randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { access, mkdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
@@ -64,7 +63,6 @@ export class Session extends EventEmitter {
     this.locale = spec.locale;
     this.timezone = spec.timezone;
     this.createdAt = new Date().toISOString();
-    this.proxyPassword = randomBytes(24).toString('hex');
     this.blocked = 0;
     this.lastUsed = Date.now();
     /** @type {import('playwright-core').BrowserContext | null} */
@@ -346,12 +344,12 @@ export class Session extends EventEmitter {
 /** All sessions of the worker, and the Chromium they run in. */
 export class SessionManager {
   /**
-   * @param {{dataDir: string, maxSessions: number, proxyPort: () => number, idleMs?: number}} options
+   * @param {{dataDir: string, maxSessions: number, proxy: import('./proxy.js').EgressProxy, idleMs?: number}} options
    */
   constructor(options) {
     this.dataDir = options.dataDir;
     this.maxSessions = options.maxSessions;
-    this.proxyPort = options.proxyPort;
+    this.proxy = options.proxy;
     this.idleMs = options.idleMs ?? 60 * 60_000;
     /** @type {Map<string, Session>} */
     this.sessions = new Map();
@@ -372,19 +370,9 @@ export class SessionManager {
     return [...this.sessions.values()];
   }
 
-  /** The session the proxy credentials name (closing ones too: their last requests still pass). */
-  findForProxy(id) {
-    return this.sessions.get(id);
-  }
-
-  /** @param {Session} session */
-  proxyOf(session) {
-    return {
-      server: `http://127.0.0.1:${this.proxyPort()}`,
-      bypass: '<-loopback>',
-      username: session.id,
-      password: session.proxyPassword,
-    };
+  /** A context's proxy: the session's own port on the egress proxy. @param {number} port */
+  static proxyAt(port) {
+    return { server: `http://127.0.0.1:${port}`, bypass: '<-loopback>' };
   }
 
   /** The shared Chromium of fresh sessions, launched when the first one opens. */
@@ -395,7 +383,7 @@ export class SessionManager {
         channel: 'chromium',
         chromiumSandbox: false,
         args: ARGS,
-        proxy: { server: `http://127.0.0.1:${this.proxyPort()}`, bypass: '<-loopback>' },
+        proxy: SessionManager.proxyAt(this.proxy.port),
       }).then((browser) => {
         browser.on('disconnected', () => {
           if (this.shared === launching) this.shared = null;
@@ -436,13 +424,14 @@ export class SessionManager {
     const session = new Session(spec, {
       profileAbs, tmpDir, downloadsDir: path.join(this.dataDir, 'downloads', spec.id),
     });
+    session.once('closed', () => this.proxy.release(session.id));
     try {
       const options = {
         viewport: spec.viewport,
         locale: spec.locale,
         timezoneId: spec.timezone,
         acceptDownloads: true,
-        proxy: this.proxyOf(session),
+        proxy: SessionManager.proxyAt(await this.proxy.open(session)),
       };
       let context;
       if (profileAbs) {
@@ -457,7 +446,7 @@ export class SessionManager {
         await mkdir(/** @type {string} */ (tmpDir), { recursive: true });
         context = await (await this.sharedBrowser()).newContext(options);
       }
-      this.sessions.set(spec.id, session);           // the proxy knows it from here on
+      this.sessions.set(spec.id, session);
       await session.adopt(context);
     } catch (e) {
       this.sessions.delete(spec.id);

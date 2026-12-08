@@ -10,7 +10,7 @@ import { KeyStore, sameKey } from '../src/key.js';
 import { keyEvent } from '../src/keys.js';
 import { Invalid, actionProblem, newSession, viewMessage, viewport, webUrl } from '../src/messages.js';
 import { resolveProfileDir, resolveUpload, safeFileName } from '../src/paths.js';
-import { EgressProxy, basicAuth, checkHost, splitHostPort } from '../src/proxy.js';
+import { EgressProxy, checkHost, splitHostPort } from '../src/proxy.js';
 
 const tmp = await mkdtemp(path.join(os.tmpdir(), 'browser-worker-'));
 after(() => rm(tmp, { recursive: true, force: true }));
@@ -143,11 +143,7 @@ test("a viewer's messages: the fixture's shapes pass, anything else is dropped",
   }
 });
 
-test('proxy parsing: Basic credentials, CONNECT targets', () => {
-  const header = `Basic ${Buffer.from('s1:pa:ss').toString('base64')}`;
-  assert.deepEqual(basicAuth(header), { user: 's1', password: 'pa:ss' });
-  assert.equal(basicAuth('Bearer x'), null);
-  assert.equal(basicAuth(undefined), null);
+test('proxy parsing: CONNECT targets', () => {
   assert.deepEqual(splitHostPort('example.com:443'), { host: 'example.com', port: 443 });
   assert.deepEqual(splitHostPort('[::1]:8080'), { host: '::1', port: 8080 });
   for (const bad of ['example.com', 'example.com:0', 'example.com:70000', '::1:443', '']) {
@@ -171,44 +167,43 @@ test('the host check: every address must pass, and the checked one is used', asy
   assert.deepEqual(await checkHost('nowhere.test', true, resolve), { refused: 'unresolved' });
 });
 
-test('the proxy: 407 without the session credentials, 403 (counted) for refused addresses', async () => {
-  const session = { id: 's1', proxyPassword: 'secret', lan: false, blocked: 0 };
-  const proxy = new EgressProxy((id) => (id === 's1' ? session : undefined), {
+test("the proxy: each session's own port; the base port refuses; 403 (counted) for refused addresses", async () => {
+  const session = { id: 's1', lan: false, blocked: 0 };
+  const proxy = new EgressProxy({
     resolve: async (h) => (h === 'lan.test' ? [{ address: '10.1.2.3', family: 4 }] : [{ address: '127.0.0.1', family: 4 }]),
   });
-  const port = await proxy.listen();
+  const base = await proxy.listen();
+  const port = await proxy.open(session);
   after(() => proxy.close());
-  const auth = (user, pass) => `Basic ${Buffer.from(`${user}:${pass}`).toString('base64')}`;
-  const get = (target, headers) => new Promise((resolve, reject) => {
-    http.get({ host: '127.0.0.1', port, path: target, headers }, (res) => { res.resume(); resolve(res); }).on('error', reject);
+  assert.notEqual(port, base);
+  const get = (target, p = port) => new Promise((resolve, reject) => {
+    http.get({ host: '127.0.0.1', port: p, path: target }, (res) => { res.resume(); resolve(res); }).on('error', reject);
   });
-  const connect = (target, headers) => new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, method: 'CONNECT', path: target, headers });
+  const connect = (target, p = port) => new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port: p, method: 'CONNECT', path: target });
     req.on('connect', (res, socket) => { socket.destroy(); resolve(res); });
     req.on('response', (res) => { res.resume(); resolve(res); });
     req.on('error', reject);
     req.end();
   });
-  let res = await get('http://example.test/', {});
-  assert.equal(res.statusCode, 407);
-  assert.match(res.headers['proxy-authenticate'], /Basic/);
-  res = await get('http://example.test/', { 'Proxy-Authorization': auth('s1', 'wrong') });
-  assert.equal(res.statusCode, 407);
-  res = await get('http://example.test/', { 'Proxy-Authorization': auth('s9', 'secret') });
-  assert.equal(res.statusCode, 407);
-  res = await get('http://localhost.test/', { 'Proxy-Authorization': auth('s1', 'secret') });
+  let res = await get('http://example.test/', base);
   assert.equal(res.statusCode, 403);
-  res = await get('http://127.0.0.1:1/', { 'Proxy-Authorization': auth('s1', 'secret') });
+  res = await connect('example.test:443', base);
   assert.equal(res.statusCode, 403);
-  res = await connect('lan.test:443', { 'Proxy-Authorization': auth('s1', 'secret') });
+  assert.equal(session.blocked, 0, 'the base port counts on no session');
+  res = await get('http://localhost.test/');
   assert.equal(res.statusCode, 403);
-  res = await connect('[::1]:443', { 'Proxy-Authorization': auth('s1', 'secret') });
+  res = await get('http://127.0.0.1:1/');
   assert.equal(res.statusCode, 403);
-  res = await connect('lan.test:443', {});
-  assert.equal(res.statusCode, 407);
-  res = await get('ftp://example.test/', { 'Proxy-Authorization': auth('s1', 'secret') });
+  res = await connect('lan.test:443');
+  assert.equal(res.statusCode, 403);
+  res = await connect('[::1]:443');
+  assert.equal(res.statusCode, 403);
+  res = await get('ftp://example.test/');
   assert.equal(res.statusCode, 400);
   assert.equal(session.blocked, 4);
+  proxy.release('s1');
+  await assert.rejects(get('http://example.test/'), /ECONNREFUSED/, 'a closed session has no port');
 });
 
 // actions.js loads playwright-core (through sessions.js): skipped where it is not installed.
@@ -220,3 +215,9 @@ test('navigation errors read as what happened', { skip: !hasPlaywright && 'no pl
   assert.match(explain(new Error('page.goto: net::ERR_TUNNEL_CONNECTION_FAILED at https://x/')), /not reachable/);
   assert.match(explain(new Error('page.goto: net::ERR_NAME_NOT_RESOLVED at https://x/')), /does not resolve/);
 });
+
+test("a context's proxy carries no credentials (with them Playwright intercepts every request, and www.google.com never loaded)",
+  { skip: !hasPlaywright && 'no playwright-core' }, async () => {
+    const { SessionManager } = await import('../src/sessions.js');
+    assert.deepEqual(SessionManager.proxyAt(4321), { server: 'http://127.0.0.1:4321', bypass: '<-loopback>' });
+  });

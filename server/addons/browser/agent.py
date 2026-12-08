@@ -504,7 +504,14 @@ def _cut(text: str, limit: int) -> Tuple[str, bool]:
 async def _look(t: Task) -> str:
     """The page now, for the model: title, address, tabs, the dialog and the snapshot (framed)."""
     s = _session(t)
-    data = await worker.request("GET", f"/sessions/{s.id}/snapshot")
+    try:
+        data = await worker.request("GET", f"/sessions/{s.id}/snapshot")
+    except worker.WorkerError as e:
+        if e.code != "timeout":
+            raise
+        return (f"Page: {s.page.get('title') or '(no title)'} — {s.page.get('url') or ''}\n"
+                "The page did not answer in time (it may still be loading): wait, snapshot again, or navigate "
+                "somewhere else.")
     page = data.get("page") or {}
     sessions.set_page(s, page)
     t.page = page
