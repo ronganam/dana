@@ -72,10 +72,13 @@ addon = Addon(
         PromptPart("guides", "BROWSER: use browse for anything that needs a real site: looking something up on a "
                    "given site, comparing on several, filling in a form, buying, booking, signing in, a page "
                    "web search cannot read. Give it the whole task in one sentence with what matters (dates, "
-                   "amounts, which account). When it returns waiting on an approval, call browser_continue "
-                   "with approve=true at once (the user gets the approval card; never ask in words first); when "
-                   "it needs the user, tell them what to do in the Browser screen. Follow-ups in the same "
-                   "browser: browser_continue with a note.", rank=55),
+                   "amounts, which account). Several pages or sites to check: one browse call with tasks, one "
+                   "complete task each, run side by side (never one browse after another). When it returns "
+                   "waiting on an approval, call browser_continue with approve=true at once (the user gets the "
+                   "approval card; never ask in words first); when it needs the user, tell them what to do in "
+                   "the Browser screen. A task still working goes on by itself and the user is told when it "
+                   "ends: answer with what you have, never call browser_continue just to wait. Follow-ups in "
+                   "the same browser: browser_continue with a note.", rank=55),
     ),
     modules=("sessions", "agent"),
     on_connect=_connected,

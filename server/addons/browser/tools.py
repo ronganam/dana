@@ -3,7 +3,7 @@ start a task, answer or continue one, read them, stop one. The browsing itself i
 sub-agent's (agent.py)."""
 
 import asyncio
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from core import users
 from core.addons import Approval, Connection
@@ -12,18 +12,25 @@ from addons.browser import agent, sessions, store, worker
 from addons.browser.addon import ASK_MODES, addon
 
 
+_SANDBOX = (sessions.FRESH, "sandbox", "new")
+
+
+def _profile(user: User, wanted: str) -> Dict[str, Any]:
+    profile = store.find_profile(user, wanted)
+    if profile is None:
+        names = ", ".join(p["name"] for p in store.list_profiles(user)) or "none"
+        raise store.StoreError("not_found", f"No browser profile called {wanted} (profiles: {names}; or fresh).")
+    return profile
+
+
 async def _open(user: User, session: str) -> sessions.Session:
     wanted = (session or "").strip()
     if not wanted:
         wanted = sessions.settings(user)["default_session"]
-    if wanted.casefold() in (sessions.FRESH, "sandbox", "new"):
+    if wanted.casefold() in _SANDBOX:
         return await sessions.open_session(user, fresh=True)
     if wanted:
-        profile = store.find_profile(user, wanted)
-        if profile is None:
-            names = ", ".join(p["name"] for p in store.list_profiles(user)) or "none"
-            raise store.StoreError("not_found", f"No browser profile called {wanted} (profiles: {names}; or fresh).")
-        return await sessions.open_session(user, profile_id=profile["id"])
+        return await sessions.open_session(user, profile_id=_profile(user, wanted)["id"])
     return await sessions.open_session(user)
 
 
@@ -32,26 +39,65 @@ def _ask(value: str) -> str:
     return v if v in ASK_MODES else ""
 
 
-@addon.tool(acts_outside=True, untrusted_result=True)
-async def browse(conn: Connection, task: str, session: str = "", ask: str = "") -> str:
+def _texts(args: Dict[str, Any]) -> List[str]:
+    """What browse was given to do: ``task`` and / or each of ``tasks``."""
+    many = args.get("tasks")
+    many = many if isinstance(many, list) else []
+    return [str(x).strip() for x in [args.get("task") or "", *many] if str(x or "").strip()]
+
+
+def _describe_browse(user: Optional[User], args: Dict[str, Any]) -> Approval:
+    """The card of a browse that asks first (a turn that read text from others): every task it starts."""
+    texts = _texts(args)[:agent.MAX_TASKS]
+    where = str(args.get("session") or "").strip()
+    if len(texts) > 1:
+        where = (f"{where} (the first), sandboxes (the others)" if where and where.casefold() not in _SANDBOX
+                 else "A sandbox each")
+        return Approval(title=f"Dana: {len(texts)} browser tasks at once", heading="Browser", emoji="🌐",
+                        question=f"Start these {len(texts)} browser tasks?", body_label="Tasks",
+                        body="\n".join(f"{n}. {x}" for n, x in enumerate(texts, 1)), facts=(("In", where),),
+                        yes="Start", no="Don't")
+    return Approval(title="Dana: a browser task", heading="Browser", emoji="🌐", question="Start this browser task?",
+                    body_label="Task", body=texts[0] if texts else "", facts=(("In", where),), yes="Start", no="Don't")
+
+
+@addon.tool(acts_outside=True, untrusted_result=True, describe=_describe_browse)
+async def browse(conn: Connection, task: str = "", tasks: Optional[List[str]] = None, session: str = "",
+                 ask: str = "") -> str:
     """Do something in a real web browser: look something up on a site, compare, fill in a form,
-    buy, book, sign in. A browsing agent works the task and the user can watch and take over.
-    Waits up to two minutes, then tells where the task stands.
+    buy, book, sign in. A browsing agent works each task and the user can watch and take over.
+    Several independent things (checking several shops, pages or sites) go in ONE call as tasks:
+    they run at the same time, each in its own browser; never one browse after another for them.
+    Waits up to two minutes, then tells where each task stands; unfinished ones go on by themselves.
 
     Args:
         task: The whole task in one sentence with what matters (site, dates, amounts, which account).
+        tasks: Instead of task: several independent tasks (up to 8), each complete on its own (its site
+            or address and what to report), e.g. one per page to check. Each runs in a sandbox.
         session: A browser profile's name (stays signed in), "fresh" for a sandbox that keeps
-            nothing, or "" for the user's default.
+            nothing, or "" for the user's default (with tasks: sandboxes; a profile goes to the first).
         ask: When to ask the user before a step: "never", "auto" (before buying, sending, booking,
             deleting), "always" (every step), or "" for the user's own setting. Only set it when the
             user said so in their own words.
     """
     user = conn.user
-    if not task.strip():
+    texts = _texts({"task": task, "tasks": tasks})
+    if not texts:
         return "Error: say what to do in the browser."
+    if len(texts) > 1:
+        wanted = (session or "").strip()
+        try:
+            pid = _profile(user, wanted)["id"] if wanted and wanted.casefold() not in _SANDBOX else None
+        except store.StoreError as e:
+            return f"Error: {e}"
+        items = agent.fan_out(user, texts, pid, _ask(ask))
+        await agent.wait_all(items)
+        more = len(texts) - len(items)
+        return agent.describe_set(items) + (f"\n{more} more not started: at most {agent.MAX_TASKS} at once."
+                                            if more > 0 else "")
     try:
         s = await _open(user, session)
-        t = await agent.start(user, task, s, _ask(ask))
+        t = await agent.start(user, texts[0], s, _ask(ask))
     except (store.StoreError, worker.WorkerError) as e:
         return f"Error: {e}"
     await agent.wait(t)
@@ -78,12 +124,13 @@ async def browser_continue(conn: Connection, task_id: str, approve: Optional[boo
     """Answer or continue a browser task, then wait for it like browse. approve=true allows the
     step it waits on (the user gets an approval card), approve=false refuses it; note resumes a
     task that waits for the user, or gives a running or finished task more to do in the same
-    browser ("now open the second result"); ask changes when it asks first.
+    browser ("now open the second result"); ask changes when it asks first. Not for waiting: a
+    running task goes on by itself and the user is told when it ends.
 
     Args:
         task_id: The task's id (from browse or browser_tasks).
         approve: True to allow the waiting step, False to refuse it; leave out otherwise.
-        note: What to tell the browsing agent, or what to do next in the same browser.
+        note: New instructions for the browsing agent, or what to do next in the same browser.
         ask: "never", "auto" or "always" when the user asks to change it in their own words; else "".
     """
     user = conn.user
@@ -123,6 +170,8 @@ def browser_tasks(conn: Connection) -> str:
         name = (sessions.to_json(s)["profile"] or {}).get("name") or "sandbox"
         lines.append(f"Open browser {s.id} ({name}, {s.control} has control): {s.page.get('title') or ''} — "
                      f"{s.page.get('url') or ''}")
+    for q in agent.queued(user):
+        lines.append(f"Queued browser task ({q.text[:200]}): waits for a free browser, starts by itself.")
     for t in agent.recent(user, 10):
         lines.append(agent.describe(t))
     return "\n\n".join(lines) or "No browser tasks and no open browsers."
@@ -133,12 +182,12 @@ async def browser_stop(conn: Connection, task_id: str = "", close: bool = False)
     """Stop a browser task, and close its browser when asked (a profile keeps its sign-ins).
 
     Args:
-        task_id: The task's id; "" for every running task of the user.
+        task_id: The task's id; "" for every running or queued task of the user.
         close: Also close the browser it ran in.
     """
     user = conn.user
     ids = [task_id] if task_id else [s.task_id for s in sessions.for_user(user) if s.task_id]
-    stopped = 0
+    stopped = 0 if task_id else agent.cancel_queued(user)
     for tid in ids:
         t = await agent.stop(user, tid)
         if t is None:
