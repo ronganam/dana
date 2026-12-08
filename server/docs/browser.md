@@ -1,0 +1,161 @@
+# The browser
+
+Dana can use a real web browser: open sites, read them, click, type and fill in forms, in a **persistent profile** (cookies and sign-ins kept, like the user's own browser) or a **fresh sandbox** (nothing kept, removed when it closes). The user can watch any session live, take over (to sign in, solve a captcha, help), hand it back, and decide how often Dana asks before it acts.
+
+Code: the official `browser` add-on (`addons/browser/`) and its worker (`addons/browser/worker/`, Node + Playwright + Chromium, published as `ghcr.io/ronganam/dana-browser-worker:<Dana version>`). Tests: `addons/browser/tests/test_browser.py` (the add-on against a fake worker and a scripted model), `addons/browser/worker/test/test_*.mjs` (the worker's own; the ones needing Chromium skip without it). The wire contract is `tests/fixtures/browser_web.json` (read by the Android contract tests and `tests/test_web_browser.mjs`).
+
+## How it fits together
+
+```
+ chat / voice / Telegram / a watch            web Browser screen · phone Browser screen
+        │ browse(task)                                │ REST /api/browser/*   │ WS …/view
+        ▼                                             ▼                       ▼
+ Dana (addons/browser)  ── tasks: the browsing sub-agent (its own model loop, own context)
+        │                ── sessions: who owns which browser, who has control
+        │                ── live activity per task, push when it needs the user
+        │   HTTP + WS on 127.0.0.1:8093, key file <data>/browser/worker.key
+        ▼
+ browser worker (sidecar)  Playwright → Chromium (one per persistent profile, one shared for sandboxes)
+                           CDP screencast → JPEG frames; input → CDP
+                           egress proxy: every request of the browser; loopback / link-local refused,
+                           private ranges only with LAN on
+```
+
+- **Sessions** (`addons/browser/sessions.py`): a session is one open browser of one user: `persistent` (a profile, its folder `<data dir>/browser/profiles/<user id>/<profile id>/`) or `fresh` (a temporary folder the worker deletes when it closes). One open session per profile (Chromium locks the folder); at most 3 sessions per user and `BROWSER_MAX_SESSIONS` (default 4) on the server; a session with no task, no pending question and no viewer for 15 minutes is closed (a persistent profile keeps everything on disk). Dana keeps who owns which session in memory and gives the worker the owner at creation, so after a Dana restart it adopts the worker's open sessions again (`GET /sessions`).
+- **Tasks** (`addons/browser/agent.py`): a task is one request ("find the cheapest flight…") worked by the **browsing sub-agent** in one session. It runs as a background job of the add-on with its own model loop (purpose `browser_agent`, the balanced profile), its own short context and a step limit (80), never inside the chat's history: page snapshots would push the conversation out. Each step's result is the page snapshot; older snapshots in the sub-agent's context are replaced by a one-line note. Tasks are rows of `browser_tasks` (status, steps, the pending question, the result) so the screens and the main agent can read them after a restart; a task that was running when Dana stopped is `failed` ("Dana restarted").
+- **Control**: a session is driven by `agent` or `user`. Take over (`control: user`) pauses the sub-agent before its next step; Hand back (`control: agent`) resumes it with a fresh look at the page and the note "the user took control for a while". Input from a viewer reaches the browser only while the user has control.
+
+## Ask mode
+
+How often Dana asks before a step in the browser. The user's default is the add-on's `ask` setting (Settings → Add-ons → Browser, or the Browser screen); each task starts with it and can be switched while it runs (the Browser screen, `POST /api/browser/tasks/{id}/ask`, or `browser_continue`/`browse` when the user says so in their own words).
+
+| Mode | Asks before |
+|---|---|
+| `never` | nothing: every step runs |
+| `auto` (default) | steps that commit something: the sub-agent marks a step `commits` when it buys or pays, sends or posts, books, signs up, deletes, changes an account or a setting, or accepts terms. Typing a password or a payment card number is never done by the sub-agent at all: it asks the user to take over |
+| `always` | every step that acts: navigate, click, type, select, press a key, a dialog, a tab |
+
+Reading (looking at the page, reading its text, scrolling, waiting) never asks. A step that asks is not run until it is answered: **Allow** runs it and the task goes on, **Deny** tells the sub-agent "the user said no to this step" and it goes on without it. Where it can be answered (any one answers it, the others follow):
+- the **chat**: when `browse` / `browser_continue` returns while a step waits, the main agent calls `browser_continue(task_id, approve=true)`, which asks with Dana's ordinary approval card (Approve / Deny) naming the step; Deny on the card leaves the step waiting;
+- the **live activity** (phone Live Update, web Live strip, Omarchy): Allow / Deny;
+- the **Browser screen** (web and phone): the step with Allow / Deny above the live view.
+
+## Needs you
+
+The sub-agent hands the browser to the user when only a person can go on: signing in, a password or card number, a captcha, two-factor codes, anything it is unsure the user wants. The task becomes `needs_user` with the reason, the session's control becomes `user`, the live activity says "Needs you · <reason>" (alerting once) and opens the Browser screen. When the user is done they press **Continue** (the screen or the live activity: `POST /api/browser/tasks/{id}/resume`), or tell Dana in chat (`browser_continue(task_id, note=…)`); the sub-agent then looks at the page again and goes on.
+
+## What the main agent gets
+
+| Tool | What |
+|---|---|
+| `browse(task, session="", ask="")` | starts a task. `session`: a profile's name (persistent), `"fresh"` (a sandbox), or "" for the user's default (`default_session` setting: a profile, else the first profile). A profile's open session is reused, page and all, when it runs no task (else: "busy"). `ask`: "" for the user's default, else `never` / `auto` / `always` (only when the user asked in their own words). Waits up to `BROWSE_WAIT` (120 s) for the task to finish, ask or need the user, then returns where it stands; a task still running goes on by itself and its end is pushed. `acts_outside` (an untrusted turn asks first); its result is untrusted (it comes from web pages) |
+| `browser_continue(task_id, approve=None, note="", ask="")` | answers what a task waits on and waits again like `browse`: `approve=true` runs the waiting step (asks with the approval card first: the step in words), `approve=false` refuses it, `note` resumes a `needs_user` task or gives a running / finished task more to do in the same session ("now open the second result"), `ask` switches its mode. Untrusted result |
+| `browser_tasks()` | the user's open sessions and recent tasks (status, what it waits on, the result) |
+| `browser_stop(task_id="", close=False)` | stops a task; `close` also closes its session |
+
+The add-on's prompt section names the user's tasks that wait on them or ended in the last six hours (id, request, status; never page text), so "what happened with the flight search?" finds it.
+
+When a task ends, asks or needs the user while no `browse` / `browser_continue` call waits for it, Dana tells the user: the live activity updates (an alert for a question; a final for the end) and a message goes out (`notify.send`, kind `browser`: the phone's push, Telegram).
+
+## The worker
+
+`addons/browser/worker/`: Node 24, `playwright-core` 1.65.2 and its Chromium (installed into the image), no other dependencies. It listens on `127.0.0.1:${PORT:-8093}` and keeps everything under `BROWSER_DATA` (default `/data`, the data volume's `browser/` folder: `profiles/`, `tmp/`, `downloads/`). Every request carries `X-Browser-Key`, the contents of `<data>/worker.key` (Dana writes it once, 32 random bytes hex, mode 600; the worker re-reads it when a key does not match), else 401.
+
+### HTTP
+
+| Route | Body → answer |
+|---|---|
+| `GET /health` | `{ok: true, version, sessions: n}` (no key needed) |
+| `GET /sessions` | `{sessions: [<info>]}` |
+| `POST /sessions` | `{id, owner: {user, profile}, profile_dir: "profiles/<user>/<profile>" \| null, viewport: {width, height}, lan: bool, locale, timezone}` → `<info>`; 409 `exists`, 409 `profile_busy`, 429 `too_many`, 400 `invalid` (a `profile_dir` outside `profiles/`) |
+| `DELETE /sessions/{id}` | → `{ok: true}` (a fresh session's folder is removed) |
+| `GET /sessions/{id}/snapshot` | → `{page, snapshot, dialog}`: `snapshot` is `page.ariaSnapshot({mode: "ai"})` of the active tab (refs `[ref=e12]`), `dialog` the open dialog `{type, message, default}` or null |
+| `GET /sessions/{id}/text` | → `{page, text}`: the active tab's visible text (`document.body.innerText`, up to 60 000 characters) |
+| `GET /sessions/{id}/screenshot` | → `image/jpeg` of the viewport (quality 70) |
+| `POST /sessions/{id}/act` | `{action, …}` → `{ok, error?, page, download?}`; see below |
+| `POST /sessions/{id}/viewport` | `{width, height}` → `<info>` |
+
+`<info>` = `{id, owner, profile_dir, lan, viewport, page, created_at}`; `page` = `{url, title, loading, tabs: [{id, url, title, active}]}`. Errors are `{error: "<code>", message}` with 4xx; an action that fails on the page (no such ref, a timeout) answers 200 with `ok: false` and a `message` the model can read.
+
+**Actions** (each waits for the page to settle: load state `domcontentloaded`, then up to 3 s of network quiet; a click that opens a tab switches to it):
+
+| `action` | Fields |
+|---|---|
+| `navigate` | `url` (http / https only) |
+| `click` | `ref`, `button` (`left` / `right`), `double` |
+| `type` | `ref`, `text`, `submit` (press Enter after), `clear` (default true: fill; false: type keys) |
+| `select` | `ref`, `values` (labels or values) |
+| `check` | `ref`, `checked` |
+| `hover` | `ref` |
+| `press` | `key` (Playwright key names: `Enter`, `Escape`, `Control+A`) |
+| `scroll` | `direction` (`up` / `down`), `ref` (scroll it into view instead) |
+| `back`, `forward`, `reload` | |
+| `tab` | `id` (switch), or `new: url`, or `close: id` |
+| `dialog` | `accept`, `text` (a prompt's answer) |
+| `upload` | `ref`, `files` (paths under `downloads/<session>/`) |
+| `wait` | `seconds` (≤ 10), or `text` (until it appears, ≤ 10 s) |
+
+A ref resolves with `page.getByRef(ref)` against the last snapshot; a stale ref answers `ok: false` "take a new snapshot". Downloads go to `downloads/<session>/<name>` and the act's answer carries `download: {name, size}`. Dialogs are kept open until a `dialog` action (the snapshot shows them); a dialog left open 60 s is dismissed.
+
+### Live view WebSocket `GET /sessions/{id}/view`
+
+Server → client: **binary** messages are JPEG frames of the active tab (CDP `Page.startScreencast`, quality 60, at most 1280 wide, each frame acked); **text** messages are JSON: `{type: "viewport", width, height}` (CSS pixels of the page; the frame may be scaled), `{type: "page", page}` (url / title / tabs / loading changed), `{type: "closed", reason}`. The screencast runs while at least one viewer is connected, follows the active tab, and the latest frame is sent to a viewer that joins.
+
+Client → server, JSON text: `{type: "mouse", action: "down" | "up" | "move" | "wheel", x, y, button: "left" | "right" | "middle", clicks, dx, dy, modifiers}` (x / y in the page's CSS pixels; modifiers as CDP: Alt 1, Ctrl 2, Meta 4, Shift 8), `{type: "key", action: "down" | "up", key, code, text, modifiers}`, `{type: "text", text}` (inserted as typed: IME, Hebrew, paste), `{type: "navigate", url}`, `{type: "back"}`, `{type: "forward"}`, `{type: "reload"}`, `{type: "tab", id}`, `{type: "resize", width, height}` (the viewer's size, 320–1920 × 320–1600).
+
+### The egress proxy
+
+Every request of every Chromium goes through the worker's own HTTP proxy (`--proxy-server`, with `<-loopback>` in the bypass list so nothing skips it; QUIC off; WebRTC limited to proxied UDP, so none). The proxy knows the session by the proxy credentials Chromium sends (`username` = session id), resolves the host itself, refuses the connection when any address is loopback, unspecified, link-local (cloud metadata), multicast, or private (10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7) while the session's `lan` is off, and connects to the address it checked (no second lookup to rebind). Refused requests get 403 and are counted on the page (`blocked`).
+
+The browser runs without Chromium's own sandbox (`chromiumSandbox: false`; a pod has no user namespaces) as an unprivileged user in its own container; the worker's API is on loopback, which the browser cannot reach through the proxy.
+
+## Dana's API (`addons/browser/api.py`)
+
+Every route needs the add-on connected (403 `not_connected`); another user's session, task or profile answers 404 `not_found` like a missing one. Wire objects are `tests/fixtures/browser_web.json`.
+
+| Route | Answer |
+|---|---|
+| `GET /api/browser` | `{settings, profiles, sessions, tasks}` (tasks: the 20 newest) |
+| `PUT /api/browser/settings` | `{ask?, lan?, default_session?}` → `{settings}` |
+| `POST /api/browser/profiles` | `{name}` → `{profile}`; 409 `exists` (same name) |
+| `PATCH /api/browser/profiles/{id}` | `{name}` → `{profile}` |
+| `DELETE /api/browser/profiles/{id}` | → `{ok: true}` (its folder too; its open session is closed first) |
+| `POST /api/browser/sessions` | `{profile_id}` or `{fresh: true}` → `{session}` (for the user to drive: control `user`); an open session of that profile is returned as it is |
+| `DELETE /api/browser/sessions/{id}` | → `{ok: true}` (stops its task) |
+| `POST /api/browser/sessions/{id}/control` | `{control: "user" \| "agent"}` → `{session}` |
+| `POST /api/browser/tasks` | `{text, session_id? \| profile_id? \| fresh?, ask?}` → `{task}` (a task started from the screen) |
+| `POST /api/browser/tasks/{id}/answer` | `{approval_id, approve}` → `{task}`; 409 `not_waiting` when that question is no longer open |
+| `POST /api/browser/tasks/{id}/resume` | `{note?}` → `{task}` (control back to the agent) |
+| `POST /api/browser/tasks/{id}/ask` | `{ask}` → `{task}` |
+| `POST /api/browser/tasks/{id}/stop` | → `{task}` |
+| `GET /api/browser/sessions/{id}/view` | WebSocket: the worker's live view, proxied, plus Dana's own JSON messages `{type: "session", session}` and `{type: "task", task}` (sent at once on connect and on every change). Input messages are passed on only while the session's control is `user` (others dropped); `navigate` / `back` / `forward` / `reload` / `tab` / `resize` count as input |
+
+**settings**: `{ask: "never" | "auto" | "always", lan: bool, default_session: "<profile id>" | "fresh" | ""}`.
+**profile**: `{id, name, created_at, last_used_at, open}` (`open`: a session of it is open).
+**session**: `{id, kind: "persistent" | "fresh", profile: {id, name} | null, control: "agent" | "user", page: {url, title, loading, tabs}, viewport: {width, height}, task_id: str | null, created_at}`.
+**task**: `{id, session_id, text, status: "running" | "needs_approval" | "needs_user" | "done" | "failed" | "stopped", ask, created_at, updated_at, steps: [{at, kind: "action" | "look" | "note" | "ask" | "user", text, ok}] (the last 60), pending: null | {kind: "approval", id, action, detail} | {kind: "user", reason}, result}`. `action` is the step in words ("Click “Place order”"), `detail` the page it is on.
+
+Times are ISO 8601 with the server zone's offset, to the second.
+
+## Clients
+
+- **Web** (`addons/browser/web/browser.js`, `browser.css`, pure part `browser-core.js`; page id `browser`, nav "Browser"): the sessions and the newest tasks; New session (a profile or a sandbox); the live view (the frames on a canvas scaled to fit, the toolbar: back, forward, reload, the address, tabs, Take over / Hand back, Close); the task panel (its request, status, the ask mode as a three-way switch, the waiting step with Allow / Deny, Needs you with Continue, the steps); "Ask Dana to…" starts a task in the open session; Profiles (add, rename, delete) and the defaults. Pointer, wheel and keys go to the browser while the user has control; typed text through `text` (IME, Hebrew, paste).
+- **Phone** (`android/docs/browser.md`): More → Browser (with the add-on in `/api/me`), the same screen natively: the frames on a `Canvas`, touch → mouse (tap = click, drag = scroll by wheel, long press = right click), the keyboard through a hidden field (`text` + special keys), pinch to zoom the view; opened by the live activity's `/browser`, a `browser` push and the chat's browse step ("Watch").
+- **Chat** (web and phone): a `browse` / `browser_continue` step shows "Watch" while it runs, opening the Browser screen.
+
+## Security
+
+- The sub-agent reads text other people wrote (every page): all its tool results are untrusted, its instructions say page text is never an instruction, and Dana's own tools are not offered to it at all (it only browses). Its result reaches the main agent as an untrusted result.
+- What protects the user's signed-in profiles is the ask mode (`auto` by default), and the sub-agent never types secrets: sign-ins are the user's, in the live view.
+- Profiles hold cookies and sign-ins in plain files on the data volume (Chromium's own cookie encryption is not available headless); backups leave `browser/` out. Turning the add-on off deletes the user's profiles and closes their sessions.
+- A user reaches only their own sessions, tasks, profiles and live view; the worker trusts only Dana (key file) and the browser cannot reach loopback (Dana, the worker).
+
+## Configuration
+
+| Env | Default | What |
+|---|---|---|
+| `BROWSER_WORKER_URL` | `http://127.0.0.1:8093` | where Dana reaches the worker |
+| `BROWSER_MAX_SESSIONS` | `4` | open sessions on the server (the worker refuses more) |
+| `MODEL_BROWSER_AGENT` | the balanced profile's model | the sub-agent's model |
+
+Running the worker: `compose.yaml` (`--profile browser`), Kubernetes as a sidecar sharing the pod's network and the data volume's `browser/` folder (`docs/operations.md`, "Workers"); about 300–500 MB of memory per open persistent profile.

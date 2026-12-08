@@ -1,0 +1,102 @@
+{
+  "overview": {
+    "settings": {"ask": "auto", "lan": true, "default_session": ""},
+    "profiles": [
+      {"id": "p1a2b3c4d5e6", "name": "Default", "created_at": "2026-12-08T09:00:00+02:00", "last_used_at": "2026-12-08T09:30:00+02:00", "open": true},
+      {"id": "p6e5d4c3b2a1", "name": "Shopping", "created_at": "2026-12-08T09:05:00+02:00", "last_used_at": null, "open": false}
+    ],
+    "sessions": [
+      {
+        "id": "s0123456789abcdef",
+        "kind": "persistent",
+        "profile": {"id": "p1a2b3c4d5e6", "name": "Default"},
+        "control": "agent",
+        "page": {
+          "url": "https://shop.example/cart",
+          "title": "Your cart",
+          "loading": false,
+          "tabs": [
+            {"id": "t1", "url": "https://shop.example/cart", "title": "Your cart", "active": true},
+            {"id": "t2", "url": "https://shop.example/help", "title": "Help", "active": false}
+          ]
+        },
+        "viewport": {"width": 1280, "height": 800},
+        "task_id": "k0123456789ab",
+        "created_at": "2026-12-08T09:30:00+02:00"
+      },
+      {
+        "id": "sfedcba9876543210",
+        "kind": "fresh",
+        "profile": null,
+        "control": "user",
+        "page": {"url": "about:blank", "title": "", "loading": false, "tabs": [{"id": "t1", "url": "about:blank", "title": "", "active": true}]},
+        "viewport": {"width": 412, "height": 800},
+        "task_id": null,
+        "created_at": "2026-12-08T09:40:00+02:00"
+      }
+    ],
+    "tasks": [
+      {
+        "id": "k0123456789ab",
+        "session_id": "s0123456789abcdef",
+        "text": "Order two packs of AA batteries from shop.example",
+        "status": "needs_approval",
+        "ask": "auto",
+        "created_at": "2026-12-08T09:30:00+02:00",
+        "updated_at": "2026-12-08T09:32:10+02:00",
+        "steps": [
+          {"at": "2026-12-08T09:30:02+02:00", "kind": "action", "text": "Open shop.example", "ok": true},
+          {"at": "2026-12-08T09:30:20+02:00", "kind": "action", "text": "Type “AA batteries” in Search", "ok": true},
+          {"at": "2026-12-08T09:31:00+02:00", "kind": "action", "text": "Click “Add to cart”", "ok": true},
+          {"at": "2026-12-08T09:31:30+02:00", "kind": "look", "text": "Read the cart", "ok": true},
+          {"at": "2026-12-08T09:32:10+02:00", "kind": "ask", "text": "Asks: Click “Place order”", "ok": true}
+        ],
+        "pending": {"kind": "approval", "id": "a01234567", "action": "Click “Place order”", "detail": "Your cart · shop.example · total 42.00"},
+        "result": ""
+      },
+      {
+        "id": "k9876543210fe",
+        "session_id": "sfedcba9876543210",
+        "text": "Sign in to the library site and renew my books",
+        "status": "needs_user",
+        "ask": "always",
+        "created_at": "2026-12-08T09:40:00+02:00",
+        "updated_at": "2026-12-08T09:40:30+02:00",
+        "steps": [
+          {"at": "2026-12-08T09:40:05+02:00", "kind": "action", "text": "Open library.example", "ok": true},
+          {"at": "2026-12-08T09:40:30+02:00", "kind": "user", "text": "Needs you: Sign in to the library", "ok": true}
+        ],
+        "pending": {"kind": "user", "reason": "Sign in to the library"},
+        "result": ""
+      },
+      {
+        "id": "kaaaabbbbcccc",
+        "session_id": "sfedcba9876543210",
+        "text": "What are the opening hours of the city pool?",
+        "status": "done",
+        "ask": "auto",
+        "created_at": "2026-12-08T08:00:00+02:00",
+        "updated_at": "2026-12-08T08:01:00+02:00",
+        "steps": [
+          {"at": "2026-12-08T08:00:05+02:00", "kind": "action", "text": "Open pool.example", "ok": true},
+          {"at": "2026-12-08T08:00:40+02:00", "kind": "note", "text": "Found the opening hours", "ok": true}
+        ],
+        "pending": null,
+        "result": "The pool is open Sunday to Thursday 06:00–21:00, Friday 06:00–16:00."
+      }
+    ]
+  },
+  "view_messages": [
+    {"type": "viewport", "width": 1280, "height": 800},
+    {"type": "page", "page": {"url": "https://shop.example/cart", "title": "Your cart", "loading": false, "tabs": [{"id": "t1", "url": "https://shop.example/cart", "title": "Your cart", "active": true}]}},
+    {"type": "closed", "reason": "Closed by the user"}
+  ],
+  "input_messages": [
+    {"type": "mouse", "action": "down", "x": 640, "y": 400, "button": "left", "clicks": 1, "dx": 0, "dy": 0, "modifiers": 0},
+    {"type": "mouse", "action": "wheel", "x": 640, "y": 400, "button": "left", "clicks": 0, "dx": 0, "dy": 240, "modifiers": 0},
+    {"type": "key", "action": "down", "key": "Enter", "code": "Enter", "text": "\r", "modifiers": 0},
+    {"type": "text", "text": "שלום"},
+    {"type": "navigate", "url": "https://example.com"},
+    {"type": "resize", "width": 412, "height": 800}
+  ]
+}
