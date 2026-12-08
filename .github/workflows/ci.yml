@@ -21,6 +21,7 @@ jobs:
       raycast: ${{ steps.filter.outputs.raycast }}
       omarchy: ${{ steps.filter.outputs.omarchy }}
       docker: ${{ steps.filter.outputs.docker }}
+      browser_worker: ${{ steps.filter.outputs.browser_worker }}
     steps:
       - uses: actions/checkout@v4
       - id: filter
@@ -46,6 +47,10 @@ jobs:
             docker:
               - 'server/Dockerfile'
               - 'server/requirements.*'
+              - '.github/workflows/ci.yml'
+            browser_worker:
+              - 'server/addons/browser/worker/**'
+              - 'server/tests/fixtures/browser_web.json'
               - '.github/workflows/ci.yml'
 
   server:
@@ -149,3 +154,30 @@ jobs:
           push: false
           cache-from: type=gha,scope=server
           cache-to: type=gha,scope=server,mode=min
+
+  # The browser add-on's worker (server/addons/browser/worker): its tests with Chromium (the server
+  # job runs only the pure ones: no node_modules there), and its image built, not pushed.
+  browser-worker:
+    needs: changes
+    if: needs.changes.outputs.browser_worker == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server/addons/browser/worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: server/addons/browser/worker/package-lock.json
+      - run: npm ci
+      - run: npx playwright-core install --with-deps --no-shell chromium
+      - run: npm test
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: server/addons/browser/worker
+          push: false
+          cache-from: type=gha,scope=browser-worker
+          cache-to: type=gha,scope=browser-worker,mode=min
