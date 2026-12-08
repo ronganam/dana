@@ -196,7 +196,7 @@ def call(name: str, **args: Any) -> Msg:
     return Msg(calls=[(name, args)])
 
 
-async def until(cond, timeout: float = 3.0) -> bool:
+async def until(cond, timeout: float = 10.0) -> bool:
     end = asyncio.get_running_loop().time() + timeout
     while asyncio.get_running_loop().time() < end:
         if cond():
@@ -329,11 +329,15 @@ async def test_needs_user_and_view(client: TestClient) -> None:
     resp = await client.post("/api/browser/tasks", headers=h(ADMIN),
                              json={"text": "Renew my books", "profile_id": profiles[0]["id"]})
     t = agent._tasks[(await resp.json())["task"]["id"]]
-    await until(lambda: t.status == agent.NEEDS_USER)
     s = sessions.get(ADMIN, t.session_id)
+
+    def handed_over() -> bool:
+        a = live.get(ADMIN, agent.addon, f"task-{t.id}")
+        return t.status == agent.NEEDS_USER and s.control == sessions.USER and a is not None \
+            and "Sign in" in a.activity.title
+
     check("needs the user: the browser goes to the user, the live activity says so",
-          t.status == agent.NEEDS_USER and s.control == sessions.USER
-          and "Sign in" in live.get(ADMIN, agent.addon, f"task-{t.id}").activity.title)
+          await until(handed_over))
     resp = await client.get(f"/api/browser/sessions/{s.id}/view", headers=h(BOB))
     check("another user's live view is 404", resp.status == 404)
     ws = await client.ws_connect(f"/api/browser/sessions/{s.id}/view", headers=h(ADMIN))

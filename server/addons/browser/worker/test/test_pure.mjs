@@ -211,7 +211,10 @@ test('the proxy: 407 without the session credentials, 403 (counted) for refused 
   assert.equal(session.blocked, 4);
 });
 
-test('navigation errors read as what happened', async () => {
+// actions.js loads playwright-core (through sessions.js): skipped where it is not installed.
+const hasPlaywright = await import('playwright-core').then(() => true, () => false);
+
+test('navigation errors read as what happened', { skip: !hasPlaywright && 'no playwright-core' }, async () => {
   const { explain } = await import('../src/actions.js');
   assert.match(explain(new Error('page.goto: net::ERR_HTTP_RESPONSE_CODE_FAILURE at http://x/')), /answered with an error/);
   assert.match(explain(new Error('page.goto: net::ERR_TUNNEL_CONNECTION_FAILED at https://x/')), /not reachable/);
