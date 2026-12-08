@@ -163,7 +163,17 @@
     money_summary: ["Reading your money", "Read your money", "read your money"],
     money_forecast: ["Reading the forecast", "Read the forecast", "read the forecast"],
     can_i_afford: ["Checking what you can afford", "Checked what you can afford", "check what you can afford"],
+    browse: ["Browsing the web", "Browsed the web", "browse the web"],
+    browser_continue: ["Working in the browser", "Worked in the browser", "work in the browser"],
+    browser_tasks: ["Checking the browser", "Checked the browser", "check the browser"],
+    browser_stop: ["Stopping the browser", "Stopped the browser", "stop the browser"],
   };
+
+  // A running step that can be watched live: the tool → the screen that shows it ("Watch" on the step line;
+  // the screen gets {tool, args} as its arg, docs/browser.md "Clients").
+  const WATCH_SCREENS = { browse: "browser", browser_continue: "browser" };
+  /** The screen a running step of `toolName` can be watched on, or null. */
+  const watchScreen = (toolName) => (Object.prototype.hasOwnProperty.call(WATCH_SCREENS, toolName) ? WATCH_SCREENS[toolName] : null);
 
   // Brand and short names written as people write them.
   const WORDS = {
@@ -262,6 +272,6 @@
 
   globalThis.DanaCards = {
     approvalKind, approvalWhy, approvalView, approvalHtml, factPairs, stepPhrases, stepLine, stepsSummary,
-    receiptLabel, suggestions, esc,
+    receiptLabel, suggestions, watchScreen, esc,
   };
 })();
