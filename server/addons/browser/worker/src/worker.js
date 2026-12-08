@@ -21,7 +21,7 @@ export async function startWorker(options) {
   const proxy = new EgressProxy({ resolve: options.resolve });
   const proxyPort = await proxy.listen();
   const manager = new SessionManager({
-    dataDir, maxSessions: options.maxSessions ?? 4, proxy, idleMs: options.idleMs, headless: options.headless,
+    dataDir, maxSessions: options.maxSessions ?? 6, proxy, idleMs: options.idleMs, headless: options.headless,
     extensions: options.extensions,
   });
   const version = options.version ?? await packageVersion();
