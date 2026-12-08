@@ -378,6 +378,67 @@ async def test_approval_keeps_model(client):
           fake.calls[-1]["model"] == "anthropic/claude-opus-5-5", fake.calls[-1]["model"])
 
 
+def _sent_pairs_ok(kwargs) -> bool:
+    """Every tool call in a request is answered in the messages right after it."""
+    msgs = kwargs["messages"]
+    for i, m in enumerate(msgs):
+        ids = [tc["id"] for tc in (m.get("tool_calls") or [])]
+        if ids:
+            after = []
+            for n in msgs[i + 1:]:
+                if n.get("role") != "tool":
+                    break
+                after.append(n["tool_call_id"])
+            if sorted(after) != sorted(ids):
+                return False
+        elif m.get("role") == "tool" and (i == 0 or msgs[i - 1].get("role") not in ("assistant", "tool")):
+            return False
+    return True
+
+
+async def test_approval_on_last_step():
+    """An approval answered on the step budget's last step still runs the rest of its batch
+    (the turn that failed with "tool_use ids were found without tool_result blocks")."""
+    agent = AgentOrchestrator(model="gemini/server-default")
+    fake.load([tool_chunk(0, "call_w1", "zz_write_thing", {"value": "x"}),
+               tool_chunk(1, "call_l1", "zz_slow_lookup", {"query": "q"}, finish="tool_calls")],
+              answer_script(["Both done."]))
+    with users.acting_as(OWNER):
+        r = await agent.run("write x and look up q", [], max_iterations=1)
+        check("last step: suspends for the approval", isinstance(r, dict) and r["status"] == "pending_approval")
+        r = await agent.resume_run(messages=r["messages"], new_entries=[], iteration=r["iteration"], max_iterations=1,
+                                   tool_result_str="wrote x", tool_call_id="call_w1", tool_name="zz_write_thing",
+                                   pending_tool_calls=r["pending_tool_calls"])
+        check("last step: the rest of the batch ran before the step limit",
+              isinstance(r, dict) and r["status"] == "iterations_exceeded"
+              and any(m.get("tool_call_id") == "call_l1" for m in r["new_entries"]), str(r)[:300])
+        r = await agent.resume_iterations(messages=r["messages"], iteration=r["iteration"], max_iterations=2)
+    check("last step: the extended turn finishes", isinstance(r, tuple) and r[0] == "Both done.", str(r)[:200])
+    check("last step: every call answered in the request", _sent_pairs_ok(fake.calls[-1]))
+
+
+async def test_broken_history_repaired():
+    """A history stored with a call that never got a result (and a stray result) still works."""
+    agent = AgentOrchestrator(model="gemini/server-default")
+    history = [
+        {"role": "user", "content": "check two pages"},
+        {"role": "assistant", "content": None, "tool_calls": [
+            {"id": "call_a", "type": "function", "function": {"name": "zz_slow_lookup", "arguments": "{}"}},
+            {"id": "call_b", "type": "function", "function": {"name": "zz_slow_lookup", "arguments": "{}"}}]},
+        {"role": "tool", "tool_call_id": "call_a", "name": "zz_slow_lookup", "content": "page a"},
+        {"role": "assistant", "content": "Sorry, I couldn't get an answer from the AI model. Try again in a moment."},
+        {"role": "tool", "tool_call_id": "call_zz", "name": "zz_slow_lookup", "content": "stray"},
+    ]
+    fake.load(answer_script(["Picking up."]))
+    with users.acting_as(OWNER):
+        r = await agent.run("go on", history)
+    sent = fake.calls[-1]["messages"]
+    check("repair: the conversation continues", isinstance(r, tuple) and r[0] == "Picking up.", str(r)[:200])
+    check("repair: the call without a result is answered, the stray result left out",
+          _sent_pairs_ok(fake.calls[-1]) and not any(m.get("tool_call_id") == "call_zz" for m in sent)
+          and any(m.get("tool_call_id") == "call_b" and "Not done" in m["content"] for m in sent))
+
+
 async def test_change_runs_at_once_with_undo(client):
     CHANGED["value"] = "old"
     fake.load([tool_chunk(0, "call_c", "zz_change_thing", {"value": "new"}, finish="tool_calls")],
@@ -498,6 +559,8 @@ async def main():
         await test_reattach(client)
         await test_busy(client)
         await test_approval_keeps_model(client)
+        await test_approval_on_last_step()
+        await test_broken_history_repaired()
         await test_change_runs_at_once_with_undo(client)
         await test_retry(client)
         await test_missing_key(client)
