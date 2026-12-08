@@ -1596,6 +1596,8 @@ body.chat-pane-on #panel-chat .selection-option-row { background: var(--surface-
 .chat-step-error { color: var(--error); line-height: 1.45; }
 .chat-step-acts { display: flex; margin-inline-start: -12px; }
 .chat-step-acts .btn-text { color: var(--error); }
+.chat-step-acts .btn-text.chat-step-watch { color: var(--accent); gap: 6px; }
+.chat-step-watch svg { width: 16px; height: 16px; }
 .chat-step-more { flex-shrink: 0; color: var(--ink-soft); }
 .chat-step-more svg { transition: transform var(--dur-fast) var(--ease-standard); }
 .chat-step-more[aria-expanded="true"] svg { transform: rotate(180deg); }

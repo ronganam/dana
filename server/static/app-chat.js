@@ -370,12 +370,15 @@ function renderChatMessage(msg) {
         const row = document.createElement("div");
         row.className = `chat-step ${line.state}`;
         const details = !msg.isCollapsed && (msg.parameters || msg.response);
+        // A running step that can be watched (the browser) offers Watch: its screen, with the step's tool and args.
+        const watch = line.state === "running" ? DanaCards.watchScreen(msg.toolName) : null;
         row.innerHTML = `
                 <span class="chat-step-icon" aria-hidden="true">${line.state === "running" ? `<span class="tool-spinner"></span>` : `<i data-lucide="${icon}"></i>`}</span>
                 <div class="chat-step-text">
                     <span class="chat-step-line">${escapeHtml(line.text)}</span>
                     ${line.error ? `<span class="chat-step-error" dir="auto">${escapeHtml(line.error)}</span>` : ""}
                     ${line.state === "failed" ? `<span class="chat-step-acts"><button type="button" class="btn-text chat-step-retry">Retry</button></span>` : ""}
+                    ${watch ? `<span class="chat-step-acts"><button type="button" class="btn-text chat-step-watch"><i data-lucide="eye" aria-hidden="true"></i>Watch</button></span>` : ""}
                     ${details ? `<div class="chat-step-details">
                         ${msg.parameters ? `<span class="chat-step-label">Asked with</span><pre class="chat-step-code" dir="auto">${escapeHtml(msg.parameters)}</pre>` : ""}
                         ${msg.response ? `<span class="chat-step-label">Answer</span><pre class="chat-step-code" dir="auto">${escapeHtml(msg.response)}</pre>` : ""}
@@ -386,6 +389,11 @@ function renderChatMessage(msg) {
         row.querySelector(".chat-step-more")?.addEventListener("click", () => {
             msg.isCollapsed = !msg.isCollapsed;
             renderChatMessages();
+        });
+        row.querySelector(".chat-step-watch")?.addEventListener("click", () => {
+            let args = null;
+            try { args = msg.parameters ? JSON.parse(msg.parameters) : null; } catch (_) { args = null; }
+            window.danaSwitchTab(watch, { tool: msg.toolName, args });
         });
         row.querySelector(".chat-step-retry")?.addEventListener("click", () => {
             if (assistantStreamAbort) return;
