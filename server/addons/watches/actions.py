@@ -137,7 +137,10 @@ def _agent_message(user: User, watch: Dict[str, Any], instructions: str, autonom
              "This is the watch's own session, not the user's chat: the user is not here to answer now.",
              identity.about_user(user, tools) + ("\n" + identity.home_line(user) if identity.home_line(user) else ""),
              f"What to do: {instructions}",
-             "Reply with one short line saying what you did or prepared."]
+             "Your reply is what the user gets: it ends this watch's run as their notification (phone, watch, "
+             "the web), and tapping it opens this session. So when you are asked to notify, send or tell the "
+             "user, your reply is that message: write it for them, there is no other tool for it. Otherwise "
+             "reply with one short line saying what you did or prepared."]
     if autonomy == "act_and_tell":
         lines.append("The user said to just do it and tell them after.")
     else:

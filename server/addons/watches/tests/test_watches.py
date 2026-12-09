@@ -631,6 +631,8 @@ async def test_actions() -> None:
     check("the agent message starts with who the user is",
           "The user: Bob Builder" in AGENT_TEXTS[0][2] and "Never take another person" in AGENT_TEXTS[0][2]
           and "watch's own session" in AGENT_TEXTS[0][2], AGENT_TEXTS[0][2][:400])
+    check("the agent is told its reply is the user's notification (no tool to look for)",
+          "Your reply is what the user gets" in AGENT_TEXTS[0][2], AGENT_TEXTS[0][2][-600:])
     from core.session import list_all_sessions
     listed = {x["session_id"]: x["title"] for x in list_all_sessions(BOB.id)}
     check("GET /api/sessions lists the watch's session with its title",
