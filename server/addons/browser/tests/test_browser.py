@@ -188,7 +188,7 @@ COUNTED: List[str] = []
 
 
 async def scripted(messages, tools, *, purpose, ref="", source="", **kwargs):
-    assert purpose == "browser_agent"
+    assert purpose in ("browser_agent", "browser_agent_hard")
     SEEN.append(messages)
     COUNTED.append(usage.conversation())
     if not SCRIPT:
@@ -651,13 +651,15 @@ def test_compact_cache() -> None:
 
 
 async def test_wrap_up(client: TestClient) -> None:
-    saved = agent.MAX_STEPS, agent.WRAP_UP_AT
-    agent.MAX_STEPS, agent.WRAP_UP_AT = 4, 2
+    saved = agent.MAX_STEPS, agent.WRAP_UP_AT, agent.ESCALATE_AT
+    agent.MAX_STEPS, agent.WRAP_UP_AT, agent.ESCALATE_AT = 4, 2, 2
     told: List[str] = []
+    used: List[str] = []
 
-    async def wanders(messages, tools, **kw):
+    async def wanders(messages, tools, *, purpose, **kw):
         last = str(messages[-1].get("content"))
         told.append(last)
+        used.append(purpose)
         if last.startswith("No steps left"):
             return call("finish", result="Shop A: 30 ₪; shop B not checked.")
         return call("snapshot")
@@ -670,10 +672,32 @@ async def test_wrap_up(client: TestClient) -> None:
         await until(lambda: t.status in agent.ENDED)
     finally:
         agent.llm.complete_tools = original
-        agent.MAX_STEPS, agent.WRAP_UP_AT = saved
+        agent.MAX_STEPS, agent.WRAP_UP_AT, agent.ESCALATE_AT = saved
+    check("a task starts on the fast model and goes on on the stronger one when it is not done in time",
+          used[:2] == ["browser_agent"] * 2 and set(used[2:]) == {"browser_agent_hard"}
+          and any(x["text"].startswith("Switched to a stronger model") for x in t.steps), used)
     check("near the step limit the sub-agent is told to wrap up", any(x.startswith("Only 2 steps left") for x in told))
     check("out of steps: what it found still reaches the user", t.status == agent.FAILED
           and "Shop A: 30 ₪" in t.result and t.result.startswith("Stopped after 4 steps"), t.result)
+
+
+async def test_fast_fails(client: TestClient) -> None:
+    used: List[str] = []
+
+    async def flaky(messages, tools, *, purpose, **kw):
+        used.append(purpose)
+        if purpose == "browser_agent":
+            raise RuntimeError("tool call the fast model got wrong")
+        return call("finish", result="Open until 18:00.")
+
+    original = agent.llm.complete_tools
+    agent.llm.complete_tools = flaky
+    try:
+        out = await tool(ADMIN, "browse", task="Opening hours of the pool", ask="never")
+    finally:
+        agent.llm.complete_tools = original
+    check("a failed fast call is retried on the stronger model and the task goes on there",
+          used == ["browser_agent", "browser_agent_hard"] and "Open until 18:00." in out, (used, out))
 
 
 async def test_profiles_settings_isolation(client: TestClient) -> None:
@@ -782,6 +806,7 @@ async def main() -> None:
         await test_worker_full(client)
         test_compact_cache()
         await test_wrap_up(client)
+        await test_fast_fails(client)
         await test_profiles_settings_isolation(client)
         await test_turn_off(client)
         await test_adopt(client)

@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
-from core import live, llm, notify, usage, users
+from core import budget, live, llm, notify, usage, users
 from core.text import untrusted
 from core.users import User
 from addons.browser import sessions, store, worker
@@ -27,6 +27,10 @@ from addons.browser.addon import ASK_MODES, addon
 logger = logging.getLogger(__name__)
 
 PURPOSE = "browser_agent"
+# A task runs on the fast model; one that is not done after ESCALATE_AT model calls, or whose fast call
+# fails, goes on from where it is on the stronger one (HARD), so only hard pages pay its price.
+HARD = "browser_agent_hard"
+ESCALATE_AT = 20
 MAX_STEPS = 60
 # With this many model calls left the sub-agent is told to wrap up; at the end it gets one more call
 # that can only finish (what it found and what is left), so a long task never ends with nothing.
@@ -185,6 +189,8 @@ class Task:
     live_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     # The chat that started (or last resumed) the task: what it spends counts for it (docs/usage.md).
     conversation: str = ""
+    # On the stronger model (HARD) since a step of this run.
+    hard: bool = False
 
     def to_json(self) -> Dict[str, Any]:
         return {"id": self.id, "session_id": self.session_id, "text": self.text, "status": self.status,
@@ -943,12 +949,48 @@ def _compact(messages: List[Dict[str, Any]], cache: bool = False) -> List[Dict[s
     return out
 
 
-def _caches() -> bool:
+def _caches(purpose: str = PURPOSE) -> bool:
     """The sub-agent's model takes cache breakpoints in messages (Claude)."""
     try:
-        return llm.is_claude(llm.model_for(PURPOSE))
+        return llm.is_claude(llm.model_for(purpose))
     except Exception:
         return False
+
+
+def _purpose(t: Task) -> str:
+    return HARD if t.hard else PURPOSE
+
+
+def _escalate(t: Task, why: str) -> bool:
+    """Go on with the stronger model (False: already on it, or it is the same model). Earlier thinking
+    blocks are bound to the model that wrote them, so they are dropped."""
+    if t.hard:
+        return False
+    try:
+        if llm.model_for(HARD) == llm.model_for(PURPOSE):
+            return False
+    except Exception:
+        return False
+    t.hard = True
+    t.messages = [{k: v for k, v in m.items() if k not in ("thinking_blocks", "provider_specific_fields")}
+                  if m.get("role") == "assistant" else m for m in t.messages]
+    _step(t, "note", f"Switched to a stronger model ({why})")
+    logger.info(f"browser task {t.id}: escalated ({why})")
+    return True
+
+
+async def _complete(t: Task, max_tokens: int) -> Any:
+    """One sub-agent call on the task's model; a failed fast call is retried once on the stronger one."""
+    try:
+        return await llm.complete_tools(_compact(t.messages, _caches(_purpose(t))), TOOLS, purpose=_purpose(t),
+                                        ref=f"browser:{t.id}", max_tokens=max_tokens)
+    except budget.Paused:
+        raise
+    except Exception as e:
+        if not _escalate(t, f"the fast model failed: {type(e).__name__}"):
+            raise
+    return await llm.complete_tools(_compact(t.messages, _caches(HARD)), TOOLS, purpose=HARD,
+                                    ref=f"browser:{t.id}", max_tokens=max_tokens)
 
 
 def _parse(call: Any) -> Tuple[str, str, Dict[str, Any]]:
@@ -1001,8 +1043,10 @@ async def _run(t: Task) -> None:
 
 async def _loop(t: Task) -> str:
     """The model loop: returns the result for the user, or raises :class:`_Stop`."""
-    cache = _caches()
+    t.hard = False
     for step in range(MAX_STEPS):
+        if step == ESCALATE_AT:
+            _escalate(t, f"not done after {ESCALATE_AT} steps")
         if await _agent_has_control(t):
             t.messages.append({"role": "user", "content": "The user had the browser for a while.\n" + await _look(t)})
         while t.notes:
@@ -1010,8 +1054,7 @@ async def _loop(t: Task) -> str:
         if step == MAX_STEPS - WRAP_UP_AT:
             t.messages.append({"role": "user", "content": f"Only {WRAP_UP_AT} steps left: get what is still "
                                "missing only if it is quick, then call finish with what you found."})
-        msg = await llm.complete_tools(_compact(t.messages, cache), TOOLS, purpose=PURPOSE, ref=f"browser:{t.id}",
-                                       max_tokens=4000)
+        msg = await _complete(t, 4000)
         entry = msg.model_dump(exclude_none=True) if hasattr(msg, "model_dump") else dict(msg)
         entry.pop("reasoning_content", None)
         calls = entry.get("tool_calls") or []
@@ -1047,18 +1090,17 @@ async def _loop(t: Task) -> str:
         if result is not None:
             return result
         _changed(t)
-    raise _Stop(FAILED, await _wrap_up(t, cache))
+    raise _Stop(FAILED, await _wrap_up(t))
 
 
-async def _wrap_up(t: Task, cache: bool) -> str:
+async def _wrap_up(t: Task) -> str:
     """Out of steps: one last call for finish (no other tool runs), so what was found still reaches
     the user."""
     head = f"Stopped after {MAX_STEPS} steps without finishing."
     t.messages.append({"role": "user", "content": "No steps left: no other tool will run. Call finish now with "
                        "what you found (exact figures, quotes, links) and what is still missing."})
     try:
-        msg = await llm.complete_tools(_compact(t.messages, cache), TOOLS, purpose=PURPOSE, ref=f"browser:{t.id}",
-                                       max_tokens=2000)
+        msg = await _complete(t, 2000)
     except Exception:
         logger.warning(f"browser task {t.id}: the wrap-up call failed", exc_info=True)
         return head
