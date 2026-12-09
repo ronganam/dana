@@ -504,6 +504,7 @@ class PageChecker:
         self.together = False
 
     async def __call__(self, messages, tools, *, purpose, ref="", source="", **kwargs):
+        COUNTED.append(usage.conversation())
         task = str(messages[1]["content"]).split("\n", 1)[0][len("Task: "):]
         n = self.calls[task] = self.calls.get(task, 0) + 1
         if n == 1:
@@ -529,10 +530,15 @@ async def test_fan_out(client: TestClient) -> None:
     original = agent.llm.complete_tools
     agent.llm.complete_tools = model
     before = len(FAKE.created)
+    COUNTED.clear()
+    token = runs._current_run.set(runs.Run(ADMIN, "web_set", "message"))
     try:
         out = await tool(ADMIN, "browse", tasks=texts)
     finally:
+        runs._current_run.reset(token)
         agent.llm.complete_tools = original
+    check("a set started in a chat counts every task's spending for that chat",
+          COUNTED and set(COUNTED) == {"web_set"}, COUNTED)
     created = FAKE.created[before:]
     check("each task got its own fresh sandbox", len(created) == 3 and all(c["profile_dir"] is None for c in created)
           and len({c["id"] for c in created}) == 3, created)
