@@ -97,6 +97,7 @@ fun ThreadPane(viewModel: MainViewModel, onClose: (() -> Unit)?, modifier: Modif
     val currentSession by chat.currentSessionId.collectAsState()
     val conversations by viewModel.conversationsController.state.collectAsState()
     var showConversations by remember { mutableStateOf(false) }
+    val cost by chat.cost.collectAsState()
     val memoryNow = rememberMemoryNow(memory)
     val context = LocalContext.current
     val speech = remember(context) { TapToSpeech(context) }
@@ -152,7 +153,11 @@ fun ThreadPane(viewModel: MainViewModel, onClose: (() -> Unit)?, modifier: Modif
             model = chatModel,
             onModel = { chat.setChatModel(it) },
             menu = menu,
-            onClose = onClose
+            onClose = onClose,
+            // What this conversation has cost (the thread: its current topic), the browsing it started included.
+            cost = cost,
+            costIsTopic = currentSession == ThreadModel.MAIN,
+            onCostOpen = { chat.refreshCost() }
         )
         // A conversation opened from elsewhere (Now, a notification): fetch the list once to name it.
         LaunchedEffect(currentSession, inThread) {

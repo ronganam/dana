@@ -5,6 +5,7 @@ CRUD routes, reattaching to a run, and context chats (docs/agent-actions.md).
 - ``GET /api/sessions`` — the caller's sessions (the older list: no thread, nothing hidden)
 - ``GET /api/sessions/{session_id}`` — the session state (``main``: ``?before=&limit=`` pages backwards)
 - ``GET /api/sessions/{session_id}/stream?after=&run_id=`` → SSE (reattach to the current run)
+- ``GET /api/sessions/{session_id}/cost`` — what the conversation has cost (:func:`conversation_cost`)
 - ``POST /api/sessions``, ``DELETE /api/sessions/{session_id}``
 - ``POST /api/chat/context {kind, id}`` → ``{session_id, title, context}``
 
@@ -21,7 +22,7 @@ from typing import Any, Dict, Optional
 
 from aiohttp import web
 
-from core import context_chats, conversations, thread
+from core import context_chats, conversations, thread, usage
 from core.agent import AgentOrchestrator
 from core.auth import request_user
 from core.runs import Run, live_undos, runs, sse_frame
@@ -84,6 +85,23 @@ def _fresh_context(user: User, ctx: Optional[Dict[str, Any]]) -> Optional[Dict[s
         return ctx
 
 
+def conversation_cost(user: User, session_id: str) -> Dict[str, Any]:
+    """What the conversation has cost, for its state payload (docs/usage.md, "Per
+    conversation"): an ordinary chat all of it; the shared thread, which never
+    ends, its current topic (since :func:`core.thread.topic_started`; nothing
+    yet right after "New topic"). Never raises: a failed read is a zero cost."""
+    try:
+        if thread.is_thread(session_id):
+            since = thread.topic_started(user.id, session_id)
+            if since is None:
+                return {"total": 0.0, "unpriced": 0, "since": None, "parts": []}
+            return usage.conversation_cost(user.id, session_id, since=since)
+        return usage.conversation_cost(user.id, session_id)
+    except Exception:
+        logger.warning(f"Could not read the cost of session {session_id}", exc_info=True)
+        return {"total": 0.0, "unpriced": 0, "since": None, "parts": []}
+
+
 def build_state_payload(user: User, session_id: str, transcription: Optional[str] = None,
                          before: Optional[int] = None, limit: Optional[int] = None) -> Dict[str, Any]:
     """Build the authoritative session state a client should apply at stream end.
@@ -128,6 +146,8 @@ def build_state_payload(user: User, session_id: str, transcription: Optional[str
     latest = runs.latest(user.id, session_id)
     payload["undos"] = live_undos(latest)
     payload["shortcut"] = bool(latest and latest.shortcut)
+    # What the conversation has cost so far, the work it started included.
+    payload["cost"] = conversation_cost(user, session_id)
     if thread.is_thread(session_id):
         # The shared thread: a page of messages with ts/device, pageable backwards.
         payload.update(thread_state_fields(user.id, session_id, before=before, limit=limit or thread.PAGE_DEFAULT,
@@ -306,6 +326,17 @@ async def get_session_detail_api(request: web.Request) -> web.Response:
         return web.json_response({"error": str(e)}, status=500)
 
 
+async def session_cost_api(request: web.Request) -> web.Response:
+    """GET /api/sessions/{session_id}/cost — the ``cost`` of the session state
+    alone, for clients to refresh it cheaply while work the chat started (a
+    browsing task) keeps spending after the run ended."""
+    session_id = request.match_info.get("session_id")
+    user = session_of(request, session_id)
+    if user is None:
+        return not_found()
+    return web.json_response(conversation_cost(user, session_id))
+
+
 async def create_session_api(request: web.Request) -> web.Response:
     """POST /api/sessions"""
     request_user(request)
@@ -408,6 +439,7 @@ def setup(app: web.Application) -> None:
     app.router.add_get("/api/sessions", get_sessions_api)
     app.router.add_get("/api/sessions/{session_id}", get_session_detail_api)
     app.router.add_get("/api/sessions/{session_id}/stream", session_stream_api)
+    app.router.add_get("/api/sessions/{session_id}/cost", session_cost_api)
     app.router.add_post("/api/sessions", create_session_api)
     app.router.add_delete("/api/sessions/{session_id}", delete_session_api)
     app.router.add_post("/api/sessions/{session_id}/clear", clear_thread_api)

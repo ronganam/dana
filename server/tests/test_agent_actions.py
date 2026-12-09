@@ -44,7 +44,7 @@ from core.addons import registry, store
 from core.addons.addon import all_tools, find_tool
 
 from core import assistant_api, sessions_api
-from core import session, session_runner, shortcuts, thread, undo
+from core import session, session_runner, shortcuts, thread, undo, usage
 from core.agent import AgentOrchestrator
 from core.auth import setup_auth
 from core.session import get_history, get_session_state, list_all_sessions
@@ -152,6 +152,7 @@ def build_app():
     app.router.add_get("/api/sessions/{session_id}", sessions_api.get_session_detail_api)
     app.router.add_delete("/api/sessions/{session_id}", sessions_api.delete_session_api)
     app.router.add_post("/api/sessions/{session_id}/clear", sessions_api.clear_thread_api)
+    app.router.add_get("/api/sessions/{session_id}/cost", sessions_api.session_cost_api)
     from core import actions_api
     actions_api.setup(app)
     return app
@@ -405,9 +406,33 @@ async def test_thread(client):
           and detail.get("context_expires_at", 0) > time.time(), json.dumps({k: detail.get(k) for k in (
               "context_from_seq", "context_expires_at")}))
 
+    # What the thread cost: the current topic only (since the message after the quiet gap), the work it
+    # started included (a browsing task's calls carry the session, not a session ref).
+    topic = thread.topic_started(OWNER.id)
+    usage.record(kind="llm", purpose="browser_agent", model="m", cost=1.25, ref="browser:k9", session="main",
+                 user_id=OWNER.id)
+    usage.record(kind="llm", purpose="browser_agent", model="m", cost=0.5, ref="browser:k8", session="s_plain",
+                 user_id=OWNER.id)
+    usage.flush_sync()
+    with get_db_connection() as conn:  # an earlier topic's spending
+        conn.execute("INSERT INTO usage_events (ts, day, kind, purpose, model, user_id, session, cost) "
+                     "VALUES (?, '2026-01-01', 'llm', 'browser_agent', 'm', ?, 'main', 4.0)", (topic - 60, OWNER.id))
+        conn.commit()
+    detail = await (await client.get("/api/sessions/main")).json()
+    browsing = [p for p in detail["cost"]["parts"] if p["key"] == "browser_agent"]
+    check("thread: the state carries the current topic's cost, the browsing it started included",
+          detail["cost"]["since"] == round(topic, 3) and browsing and abs(browsing[0]["cost"] - 1.25) < 1e-9
+          and detail["cost"]["total"] >= 1.25, json.dumps(detail.get("cost")))
+    alone = await (await client.get("/api/sessions/main/cost")).json()
+    check("thread: GET /api/sessions/main/cost answers the same", alone == detail["cost"], json.dumps(alone))
+    check("thread: the topic starts at the first message after the gap",
+          next(m for m in detail["messages"] if m["message"] == "open the fridge camera")["ts"] == round(topic, 3))
+
     # "New topic": Dana forgets, the messages stay.
     r = await client.post("/api/sessions/main/clear", json={"device": "web"})
     cleared = await r.json()
+    check("thread: a new topic starts at no cost", cleared["cost"] == {"total": 0.0, "unpriced": 0, "since": None,
+                                                                         "parts": []}, json.dumps(cleared.get("cost")))
     check("thread: clear answers the state with no memory",
           r.status == 200 and cleared["context_from_seq"] is None and cleared["context_expires_at"] is None
           and any(m["message"] == "Fresh." for m in cleared["messages"]), str(r.status))
@@ -476,6 +501,10 @@ async def test_thread(client):
     check("thread: ordinary sessions keep their JSON history, no ts/device",
           [m["content"] for m in stored] == ["hi there", "Old style."]
           and all("device" not in m and "ts" not in m for m in plain["messages"]) and "thread" not in plain)
+    plain_browsing = [p for p in plain["cost"]["parts"] if p["key"] == "browser_agent"]
+    check("an ordinary chat's state carries all it cost, the work it started included",
+          plain["cost"]["since"] is None and plain_browsing and abs(plain_browsing[0]["cost"] - 0.5) < 1e-9,
+          json.dumps(plain.get("cost")))
 
     fake.load([0.5, *answer("busy test")])
     res = await client.post("/api/assistant/message", json={"session_id": "main", "message": "one", "device": "phone"})
