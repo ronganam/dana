@@ -72,6 +72,8 @@ fun AssistantScreen(
     val pendingApproval by viewModel.pendingApproval.collectAsState()
     val pendingSelection by viewModel.pendingSelection.collectAsState()
     val pendingExtension by viewModel.pendingExtension.collectAsState()
+    val conversationTitle by viewModel.conversationTitle.collectAsState()
+    val currentSession by viewModel.currentSessionId.collectAsState()
 
     if (isRecording) {
         // DanaPerf: the first frame that shows the listening state.
@@ -90,7 +92,9 @@ fun AssistantScreen(
     }
 
     val prompt = pendingApproval != null || pendingSelection != null || pendingExtension != null
-    val idle = chatMessages.isEmpty() && !prompt
+    // A conversation picked from the list is never the idle day view: its title heads the screen.
+    val picked = conversationTitle != null
+    val idle = chatMessages.isEmpty() && !prompt && !picked
     val listState = rememberScalingLazyListState()
     val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
     val coroutineScope = rememberCoroutineScope()
@@ -138,10 +142,23 @@ fun AssistantScreen(
                     item(key = "today") { TodayBlock(today, status = status.takeIf { it != ready }) }
                 }
 
+                // A conversation picked from the list: its title, and the one way back to the shared thread.
+                conversationTitle?.let { title ->
+                    item(key = "picked") {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                title, style = DanaType.Title.copy(textDirection = TextDirection.Content), color = DanaWear.Ink,
+                                textAlign = TextAlign.Center, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            )
+                            TextButton(stringResource(R.string.back_to_thread), onClick = { viewModel.showThread() })
+                        }
+                    }
+                }
+
                 items(chatMessages, key = { it.id }) { msg ->
                     ThreadLine(msg, onOpenOnPhone = {
                         coroutineScope.launch {
-                            val ok = PhoneHandoff.openThread(context)
+                            val ok = PhoneHandoff.openThread(context, currentSession)
                             Toast.makeText(context, if (ok) R.string.opened_on_phone else R.string.phone_not_reachable, Toast.LENGTH_SHORT).show()
                         }
                     })
@@ -156,7 +173,7 @@ fun AssistantScreen(
                             onAnswer = { viewModel.approveAction(it) },
                             onOpenOnPhone = {
                                 coroutineScope.launch {
-                                    val ok = PhoneHandoff.openThread(context)
+                                    val ok = PhoneHandoff.openThread(context, currentSession)
                                     Toast.makeText(context, if (ok) R.string.opened_on_phone else R.string.phone_not_reachable, Toast.LENGTH_SHORT).show()
                                 }
                             }

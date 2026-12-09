@@ -1,5 +1,6 @@
 package io.github.ronganam.dana.wear.ui
 
+import io.github.ronganam.dana.protocol.WearConversationList
 import io.github.ronganam.dana.protocol.WearPaths
 import io.github.ronganam.dana.protocol.WearReply
 import io.github.ronganam.dana.protocol.WearRunAction
@@ -112,6 +113,14 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
     private val _currentSessionId = MutableStateFlow("")
     val currentSessionId: StateFlow<String> = _currentSessionId.asStateFlow()
 
+    private val _conversationTitle = MutableStateFlow<String?>(null)
+    /** The title of the conversation picked from the list; null in the shared thread. */
+    val conversationTitle: StateFlow<String?> = _conversationTitle.asStateFlow()
+
+    private val _conversations = MutableStateFlow(WatchConversationsState())
+    /** Side menu → Conversations: every conversation from any device, through the phone. */
+    val conversations: StateFlow<WatchConversationsState> = _conversations.asStateFlow()
+
     private val _speakReplies = MutableStateFlow(true)
     val speakReplies: StateFlow<Boolean> = _speakReplies.asStateFlow()
 
@@ -135,11 +144,20 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
         }
 
     /**
-     * The conversation: always Dana's one shared thread (`main`). The phone
-     * bridge sends it with `device: "watch"`, so the phone, the Mac and the
-     * watch all read the same conversation.
+     * The conversation: Dana's one shared thread (`main`) unless one was picked
+     * from Conversations ([openConversation]). The phone bridge sends it with
+     * `device: "watch"`, so the phone, the Mac and the watch all read the same
+     * conversation.
      */
-    private val sessionId: String get() = THREAD_ID
+    private var conversation: String = THREAD_ID
+    private val sessionId: String get() = conversation
+
+    /** Back to the shared thread (every way of starting over leads there). */
+    private fun toThread() {
+        conversation = THREAD_ID
+        _conversationTitle.value = null
+        _currentSessionId.value = THREAD_ID
+    }
 
     fun initialize(context: Context) {
         if (initialized) return
@@ -191,7 +209,7 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
         if (isMidConversation()) {
             if (_currentSessionId.value.isEmpty()) {
                 // Fresh process: pick the conversation back up.
-                _currentSessionId.value = THREAD_ID
+                toThread()
                 _statusText.value = str(R.string.status_loading_chat)
                 loadSessionHistory(THREAD_ID)
             }
@@ -234,14 +252,52 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
     }
 
     private fun loadSessionHistory(sessionId: String) {
-        sendToPhone(WearPaths.GET_SESSION_DETAIL, sessionId.toByteArray())
+        sendToPhone(WearPaths.GET_SESSION_DETAIL, WatchConversationRules.ref(sessionId))
+    }
+
+    /** Ask the phone for the conversation list (side menu → Conversations). */
+    fun loadConversations() {
+        if (!initialized) return
+        _conversations.value = _conversations.value.loading()
+        PhoneNode.get(appContext) { nodeId ->
+            if (nodeId == null) {
+                _conversations.value = _conversations.value.failed(str(R.string.phone_not_found))
+                return@get
+            }
+            Wearable.getMessageClient(appContext).sendMessage(nodeId, WearPaths.GET_CONVERSATIONS, null)
+                .addOnFailureListener {
+                    PhoneNode.invalidate()
+                    _conversations.value = _conversations.value.failed(str(R.string.phone_not_reachable))
+                }
+        }
+    }
+
+    /**
+     * Open [id] from the list: its latest messages and what it waits for come
+     * from the phone; what is said or answered next goes to it. The shared
+     * thread is [showThread].
+     */
+    fun openConversation(id: String, title: String) {
+        if (WatchConversationRules.isThread(id)) {
+            showThread()
+            return
+        }
+        speaker?.stop()
+        lastTurnWasSpoken = false
+        resetConversationState()
+        conversation = id
+        _conversationTitle.value = title.ifBlank { null }
+        _currentSessionId.value = id
+        markActivity()
+        _statusText.value = str(R.string.status_loading_chat)
+        loadSessionHistory(id)
     }
 
     /** Show the latest turns of the shared thread (from the phone, any device). */
     fun showThread() {
         speaker?.stop()
         lastTurnWasSpoken = false
-        _currentSessionId.value = THREAD_ID
+        toThread()
         markActivity()
         _pendingApproval.value = null
         _statusText.value = str(R.string.status_loading_chat)
@@ -252,7 +308,7 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
     fun startNewChat() {
         speaker?.stop()
         lastTurnWasSpoken = false
-        _currentSessionId.value = THREAD_ID
+        toThread()
         resetConversationState()
         _lastAssistantResponse.value = str(R.string.tap_mic_to_speak)
         _statusText.value = str(R.string.status_ready)
@@ -269,7 +325,7 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
     fun startNewSessionAndListen(handsFree: Boolean = true) {
         if (_isRecording.value) return // already listening (button pressed twice)
         // Mic first: every millisecond before the recorder runs loses words.
-        _currentSessionId.value = THREAD_ID
+        toThread()
         if (awaitingReply) {
             _pendingApproval.value = null
             _pendingSelection.value = null
@@ -447,7 +503,7 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
         }
         WearPerf.mark("phone node")
         try {
-            client.sendMessage(phoneId, WearPaths.VOICE_START, turn.sessionId.toByteArray()).addOnFailureListener { PhoneNode.invalidate() }
+            client.sendMessage(phoneId, WearPaths.VOICE_START, WatchConversationRules.ref(turn.sessionId)).addOnFailureListener { PhoneNode.invalidate() }
             var sentAny = false
             for (chunk in turn.chunks) {
                 if (turn.endPath == WearPaths.VOICE_CANCEL) continue // drain without sending
@@ -457,7 +513,7 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
                     WearPerf.mark("first audio sent")
                 }
             }
-            client.sendMessage(phoneId, turn.endPath ?: WearPaths.VOICE_CANCEL, turn.sessionId.toByteArray())
+            client.sendMessage(phoneId, turn.endPath ?: WearPaths.VOICE_CANCEL, WatchConversationRules.ref(turn.sessionId))
         } catch (e: Exception) {
             Log.e("WearViewModel", "Streaming voice to phone failed", e)
         }
@@ -525,7 +581,10 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
         val userMsg = WearChatMessage(UUID.randomUUID().toString(), text, true)
         _chatMessages.value = _chatMessages.value + userMsg
 
-        sendToPhone(WearPaths.SEND_MESSAGE, WearSendMessage(sessionId, text, if (spoken) "spoken" else "typed").encode().toByteArray())
+        sendToPhone(
+            WearPaths.SEND_MESSAGE,
+            WearSendMessage(sessionId, text, if (spoken) "spoken" else "typed", WatchConversationRules.wire(sessionId)).encode().toByteArray()
+        )
     }
 
     fun approveAction(approved: Boolean) {
@@ -534,7 +593,7 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
         awaitingReply = true
         markActivity()
 
-        sendAction(WearRunAction(sessionId, if (approved) "approve" else "deny"))
+        sendAction(WearRunAction(sessionId, if (approved) "approve" else "deny", conversation = WatchConversationRules.wire(sessionId)))
     }
 
     override fun onMessageReceived(messageEvent: MessageEvent) =
@@ -545,8 +604,19 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
             try {
                 when (path) {
                     WearPaths.response(WearPaths.GET_SESSION_DETAIL) -> {
-                        showReply(reply(jsonString) ?: return@launch)
+                        val detail = reply(jsonString) ?: return@launch
+                        // A conversation left meanwhile: not this screen's.
+                        if (!WatchConversationRules.belongs(detail.sessionId, sessionId)) return@launch
+                        showReply(detail)
                         _statusText.value = str(R.string.status_ready)
+                    }
+                    WearPaths.response(WearPaths.GET_CONVERSATIONS) -> {
+                        val list = WearConversationList.decode(jsonString) ?: WearConversationList(error = str(R.string.failed))
+                        _conversations.value = _conversations.value.answered(list)
+                        // The open conversation's title, when it changed or was missing.
+                        if (!WatchConversationRules.isThread(sessionId)) {
+                            _conversations.value.titleOf(sessionId)?.let { _conversationTitle.value = it }
+                        }
                     }
                     WearPaths.response(WearPaths.CREATE_SESSION) -> {
                         // Arrives while listening has often already started;
@@ -697,7 +767,7 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
         markActivity()
         _statusText.value = str(R.string.status_continuing)
 
-        sendAction(WearRunAction(sessionId, "extend_iterations"))
+        sendAction(WearRunAction(sessionId, "extend_iterations", conversation = WatchConversationRules.wire(sessionId)))
     }
 
     /** Stop an over-budget run and settle the session. */
@@ -707,7 +777,7 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
         markActivity()
         _statusText.value = str(R.string.status_wrapping_up)
 
-        sendAction(WearRunAction(sessionId, "decline_iterations"))
+        sendAction(WearRunAction(sessionId, "decline_iterations", conversation = WatchConversationRules.wire(sessionId)))
     }
 
     fun submitSelection(indices: List<Int>) {
@@ -717,7 +787,7 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
         awaitingReply = true
         markActivity()
 
-        sendAction(WearRunAction(sessionId, "select", selection = indices))
+        sendAction(WearRunAction(sessionId, "select", selection = indices, conversation = WatchConversationRules.wire(sessionId)))
     }
 
     /** Grows (or starts) the reply bubble while the answer streams in. */

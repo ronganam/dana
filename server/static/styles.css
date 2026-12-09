@@ -1363,6 +1363,9 @@ body.chat-pane-on #panel-chat .chat-title-pane { display: inline; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .chat-sidebar-item.active .chat-sidebar-text span { color: inherit; opacity: 0.8; }
+/* What a chat waits for from you (an approval, a choice, its step limit): warm, the one "needs you" colour. */
+.chat-sidebar-text span.warm { color: var(--warm); }
+.chat-sidebar-more { align-self: center; min-height: 44px; margin-top: 4px; }
 .chat-sidebar-del { flex-shrink: 0; opacity: 0; color: var(--ink-soft); }
 .chat-sidebar-item:hover .chat-sidebar-del,
 .chat-sidebar-item:focus-within .chat-sidebar-del { opacity: 1; }

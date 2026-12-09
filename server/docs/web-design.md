@@ -238,8 +238,13 @@ The shared conversation, as its own screen (`#chat`) and, from 1200 px, as the p
   your devices", a chat's title; never a session id). One overflow (`#btn-chat-more`, `Dana.menu`): New topic (the
   shared conversation) and New chat, the model (a check on the one in use), the voice calls' model, start or end a
   voice call. No selects or labelled buttons in the header.
-- **Chats** (the history button): New chat (tonal), the shared conversation as its own group, "Other chats" as one
-  group of joined rows (title, when; delete on hover, always on touch). A drawer on a phone and in the pane.
+- **Chats** (the history button): New chat (tonal), the shared conversation as its own group (its line warm when it
+  needs you), "Other chats" as one group of joined rows: every conversation from any device (`GET
+  /api/conversations`: the phone's, Telegram's, Raycast's, a watch rule's runs, chats opened from an item), newest
+  first, 30 at a time with Show more. A row: the source's icon in a tonal circle, the title, one line (what it waits
+  for in warm: the approval in its card's words, the choice, the step limit; else "Working…" or its latest words)
+  and "source · when" (`conversationRow`, static/app-thread.js); delete on hover, always on touch. Any of them
+  opens and continues here. A drawer on a phone and in the pane.
 - **Bubbles**: yours on the violet container, Dana's on a tonal surface (one step higher in the pane), `dir="auto"`
   on the bubble and every Markdown block. Copy / Read aloud as quiet text buttons under a reply.
 - **Steps**: each tool call is a step line (shared cards, above) with a check, a spinner or the error icon; steps in
