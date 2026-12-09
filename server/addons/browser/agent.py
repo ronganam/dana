@@ -532,11 +532,12 @@ def fan_out(user: User, texts: List[str], profile_id: Optional[str], ask: str) -
     that finds the user's (or the server's) browsers all busy waits for one to free up (a task ends,
     a browser closes) for up to :data:`QUEUE_WAIT`; a running task is never closed for it."""
     items = [Queued(" ".join(str(x).split())[:1000]) for x in texts if str(x).strip()][:MAX_TASKS]
+    conversation = usage.conversation()  # the fresh contexts below don't see the chat's run
     for i, q in enumerate(items):
         pid = profile_id if i == 0 else None
 
         async def job(q: Queued = q, pid: Optional[str] = pid) -> None:
-            with users.acting_as(user):
+            with users.acting_as(user), usage.scope(session=conversation or None):
                 await _start_queued(user, q, pid, ask)
 
         q.job = asyncio.get_running_loop().create_task(job(), context=contextvars.Context())
