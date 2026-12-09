@@ -1,7 +1,5 @@
 package io.github.ronganam.dana.push
 
-import io.github.ronganam.dana.data.chat.BackgroundRuns
-import io.github.ronganam.dana.data.network.SessionItem
 import io.github.ronganam.dana.data.models.LiveAction
 import io.github.ronganam.dana.data.models.LiveActivity
 import io.github.ronganam.dana.data.models.LiveChoice
@@ -145,17 +143,6 @@ class LiveActivitiesTest {
         assertEquals(Open.Screen("chat"), LiveActivities.openTarget("/chat?session=", server))
         assertEquals("a page the phone has no screen for stays on the web",
             Open.Web("https://dana.example.org/watches"), LiveActivities.openTarget("/watches", server))
-    }
-
-    @Test
-    fun backgroundRunsAreTheWatchSessionsNewestFirst() {
-        val list = listOf(
-            SessionItem("main", 50, "", title = "Thread"),
-            SessionItem("watch-a", 10, "", title = "👀 Rain"),
-            SessionItem("3f2c", 40, "", title = "Old chat"),
-            SessionItem("watch-b", 30, "", status = "running", title = "👀 Parcel"),
-        )
-        assertEquals(listOf("watch-b", "watch-a"), BackgroundRuns.of(list).map { it.id })
     }
 
     @Test

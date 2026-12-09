@@ -86,6 +86,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val serverStatus: StateFlow<ServerStatus> = ServerStatusMonitor.status
 
     val tasksController = TasksController(ctx, appContext)
+    /** Every conversation from any device (the thread's "All conversations" sheet). */
+    val conversationsController = ConversationsController(ctx)
     val memoryController = MemoryController(ctx)
     val projectsController = ProjectsController(ctx, appContext)
     val callsController = CallsController(ctx)

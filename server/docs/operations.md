@@ -186,6 +186,7 @@ The web server listens on port 8080. Every path but the public ones (`docs/acces
 | Endpoint | What it returns |
 |---|---|
 | `POST /api/assistant/message` | Start a run (`{session_id, message, model?, images?}`) → SSE stream of its events, closed by a `state` frame |
+| `GET /api/conversations?limit=&offset=` | Every conversation: the shared thread first, then every session from any device, newest first, with what it waits for and where it came from (docs/agent-actions.md) |
 | `GET /api/sessions/{id}/stream?run_id=&after=` | Reattach to the session's current/just-finished run (SSE); only `state` when nothing is running |
 | `POST /api/sessions/main/clear` | New topic in the shared thread: Dana forgets it so far, messages stay (docs/agent-actions.md) |
 | `GET /api/assistant/models` | Chat model catalog + default id (the profiles the caller's access level may use) |
