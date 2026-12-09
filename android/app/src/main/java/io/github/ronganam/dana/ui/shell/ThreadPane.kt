@@ -96,6 +96,7 @@ fun ThreadPane(viewModel: MainViewModel, onClose: (() -> Unit)?, modifier: Modif
     val isStreaming by chat.isStreaming.collectAsState()
     val backgroundRuns by chat.backgroundRuns.collectAsState()
     val currentSession by chat.currentSessionId.collectAsState()
+    val cost by chat.cost.collectAsState()
     var showRuns by remember { mutableStateOf(false) }
     val memoryNow = rememberMemoryNow(memory)
     val context = LocalContext.current
@@ -154,7 +155,11 @@ fun ThreadPane(viewModel: MainViewModel, onClose: (() -> Unit)?, modifier: Modif
             model = chatModel,
             onModel = { chat.setChatModel(it) },
             menu = menu,
-            onClose = onClose
+            onClose = onClose,
+            // What this conversation has cost (the thread: its current topic), the browsing it started included.
+            cost = cost,
+            costIsTopic = currentSession == ThreadModel.MAIN,
+            onCostOpen = { chat.refreshCost() }
         )
         if (!inThread && chat.isThreadMode) {
             val label = if (BackgroundRuns.isBackgroundRun(currentSession)) {

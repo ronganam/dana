@@ -1,6 +1,7 @@
 package io.github.ronganam.dana.chat
 
 import io.github.ronganam.dana.data.chat.ChatHistoryCodec
+import io.github.ronganam.dana.data.chat.ConversationCost
 import io.github.ronganam.dana.data.network.ApiJson
 import io.github.ronganam.dana.data.network.ChatApi
 import kotlinx.serialization.json.jsonArray
@@ -8,6 +9,7 @@ import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -64,5 +66,25 @@ class RunEventContractTest {
         assertEquals(decoded.map { it.input }, roundTripped.map { it.input })
         assertEquals(decoded.map { it.surface }, roundTripped.map { it.surface })
         assertEquals(decoded.map { it.ignored }, roundTripped.map { it.ignored })
+    }
+
+    /** A conversation's cost (`cost` in the state; the server's `conversation_cost_web.json`). */
+    @Test
+    fun conversationCostParses() {
+        val wire = javaClass.classLoader!!.getResource("conversation_cost_web.json")!!.readText()
+        val cost = ChatApi.parseState("""{"status": "idle", "messages": [], "cost": $wire}""").cost!!
+        assertEquals(3.75, cost.total, 1e-9)
+        assertEquals(
+            listOf("Browsing for you" to "$2.75", "Chat" to "$1.00", "1 call without a known price" to ""),
+            cost.lines()
+        )
+        assertTrue(cost.summary(thread = true).startsWith("This topic has cost $3.75: Browsing for you $2.75"))
+        assertNull("an older server says nothing", ChatApi.parseState("""{"status": "idle"}""").cost)
+        val golden = ChatApi.parseEvent(frames.last())?.state?.cost
+        assertFalse("nothing priced in the golden run: nothing shown", golden!!.shown)
+        assertEquals(
+            listOf("$0.84", "<$0.01", "$12.50", "$1,234"),
+            listOf(0.8412, 0.004, 12.5, 1234.4).map(ConversationCost::usd)
+        )
     }
 }
