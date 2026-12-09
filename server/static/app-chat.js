@@ -792,31 +792,55 @@ function relativeTime(value) {
     return d.toLocaleDateString([], { day: "numeric", month: "short" });
 }
 
-/** Reload the recent chats (GET /api/sessions never lists the shared one; it is pinned above). */
+/** How many chats the list loads at a time ("Show more" loads the next ones). */
+const CHAT_LIST_PAGE = 30;
+let chatListShown = CHAT_LIST_PAGE;
+const SHARED_LINE = "Shared with your phone, watch and tablet";
+
+/**
+ * Reload the chat list: every conversation from any device (GET /api/conversations: the phone's, the
+ * watch's, Telegram's, a watch rule's runs…), newest first, each with what it waits for and where it came
+ * from (conversationRow, static/app-thread.js). The shared one is pinned above, so its row is skipped here;
+ * its line turns warm when it needs you.
+ */
 async function refreshChatSidebar() {
     if (!chatSidebarList) return;
     try {
-        const res = await fetch("/api/sessions");
+        const res = await fetch(`/api/conversations?limit=${chatListShown}`);
         if (!res.ok) throw new Error(res.status);
-        const list = (await res.json()) || [];
+        const data = (await res.json()) || {};
+        const all = data.conversations || [];
+        const shared = all.find(c => c.thread);
+        const sharedLine = document.querySelector("#chat-sidebar-shared .chat-sidebar-text span");
+        if (sharedLine && shared) {
+            const row = conversationRow(shared);
+            sharedLine.textContent = row.warm ? row.line : SHARED_LINE;
+            sharedLine.classList.toggle("warm", row.warm);
+        }
+        const list = all.filter(c => !c.thread);
         if (!list.length) {
             chatSidebarList.innerHTML = `<span class="chat-sidebar-empty">No other chats yet.</span>`;
             return;
         }
-        chatSidebarList.innerHTML = list.map(s => {
-            const sid = s.session_id || s.id;
-            const title = s.title && s.title !== "New Chat" ? s.title : (s.snippet || "A chat");
+        chatSidebarList.innerHTML = list.map(c => {
+            const row = conversationRow(c, relativeTime);
             return `
-                <div class="chat-sidebar-item" data-session-id="${escapeHtml(sid)}" data-title="${escapeHtml(title)}" tabindex="0" role="button">
+                <div class="chat-sidebar-item" data-session-id="${escapeHtml(row.id)}" data-title="${escapeHtml(row.title)}" tabindex="0" role="button">
+                    <span class="chat-sidebar-lead" aria-hidden="true"><i data-lucide="${escapeHtml(row.icon)}"></i></span>
                     <div class="chat-sidebar-text">
-                        <strong dir="auto">${escapeHtml(title)}</strong>
-                        <span>${escapeHtml(relativeTime(s.updated_at || s.timestamp))}</span>
+                        <strong dir="auto">${escapeHtml(row.title)}</strong>
+                        ${row.line ? `<span dir="auto"${row.warm ? ` class="warm"` : ""}>${escapeHtml(row.line)}</span>` : ""}
+                        <span>${escapeHtml(row.meta)}</span>
                     </div>
                     <button class="icon-btn chat-sidebar-del" title="Delete this chat" aria-label="Delete this chat">
                         <i data-lucide="trash-2"></i>
                     </button>
                 </div>`;
-        }).join("");
+        }).join("") + (data.has_more ? `<button class="btn-text chat-sidebar-more" id="chat-sidebar-more">Show more</button>` : "");
+        document.getElementById("chat-sidebar-more")?.addEventListener("click", () => {
+            chatListShown += CHAT_LIST_PAGE;
+            refreshChatSidebar();
+        });
         chatSidebarList.querySelectorAll(".chat-sidebar-item").forEach(item => {
             const sid = item.getAttribute("data-session-id");
             item.addEventListener("click", () => { loadSession(sid); closeSidebarOnPhone(); });

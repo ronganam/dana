@@ -1,7 +1,8 @@
 """Sessions: the SSE relay every assistant stream goes through, the session
 CRUD routes, reattaching to a run, and context chats (docs/agent-actions.md).
 
-- ``GET /api/sessions`` — the caller's sessions
+- ``GET /api/conversations?limit=&offset=`` — every conversation, the shared thread first (core/conversations.py)
+- ``GET /api/sessions`` — the caller's sessions (the older list: no thread, nothing hidden)
 - ``GET /api/sessions/{session_id}`` — the session state (``main``: ``?before=&limit=`` pages backwards)
 - ``GET /api/sessions/{session_id}/stream?after=&run_id=`` → SSE (reattach to the current run)
 - ``POST /api/sessions``, ``DELETE /api/sessions/{session_id}``
@@ -20,7 +21,7 @@ from typing import Any, Dict, Optional
 
 from aiohttp import web
 
-from core import context_chats, thread
+from core import context_chats, conversations, thread
 from core.agent import AgentOrchestrator
 from core.auth import request_user
 from core.runs import Run, live_undos, runs, sse_frame
@@ -262,6 +263,18 @@ async def get_sessions_api(request: web.Request) -> web.Response:
         return web.json_response({"error": str(e)}, status=500)
 
 
+async def get_conversations_api(request: web.Request) -> web.Response:
+    """GET /api/conversations?limit=30&offset=0 → ``{conversations, has_more}``: the shared thread
+    first, then every other conversation from any device, newest first (core/conversations.py)."""
+    user = request_user(request)
+    try:
+        limit = int(request.query.get("limit") or conversations.LIMIT_DEFAULT)
+        offset = int(request.query.get("offset") or 0)
+    except ValueError:
+        return web.json_response({"error": "limit and offset must be integers"}, status=400)
+    return web.json_response(conversations.list_conversations(user, limit=limit, offset=offset))
+
+
 async def get_session_detail_api(request: web.Request) -> web.Response:
     """GET /api/sessions/{session_id}
 
@@ -391,6 +404,7 @@ async def start_context_chat_api(request: web.Request) -> web.Response:
 def setup(app: web.Application) -> None:
     """Register the session and context-chat routes."""
     app.router.add_post("/api/chat/context", start_context_chat_api)
+    app.router.add_get("/api/conversations", get_conversations_api)
     app.router.add_get("/api/sessions", get_sessions_api)
     app.router.add_get("/api/sessions/{session_id}", get_session_detail_api)
     app.router.add_get("/api/sessions/{session_id}/stream", session_stream_api)

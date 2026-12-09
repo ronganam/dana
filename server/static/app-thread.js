@@ -1,9 +1,10 @@
-/* The web app — the shared conversation's memory line (static/app.js says how the app's scripts fit together).
+/* The web app — the shared conversation's memory line and the chat list's rows (static/app.js says how the
+ * app's scripts fit together).
  *
  * The shared thread (session `main`: phone, watch, tablet, web) tells clients where Dana's memory of it
  * starts (`context_from_seq`, `context_expires_at` in its state; docs/agent-actions.md). This file keeps
- * that and works out where the chat draws its "Dana remembers from here" line. Pure, no DOM: it loads in
- * Node as is (test_web_thread.mjs).
+ * that and works out where the chat draws its "Dana remembers from here" line. `conversationRow` words one row
+ * of the chat list (`GET /api/conversations`). Pure, no DOM: it loads in Node as is (test_web_thread.mjs).
  */
 
 const THREAD_ID = "main";
@@ -58,4 +59,51 @@ function threadDivider(messages, info, nowSec) {
         }
     }
     return index > 0 ? { index, fresh: false } : null;
+}
+
+/* --- The chat list (GET /api/conversations: every conversation, from any device) --- */
+
+/** Where a conversation came from, in words (`source`, server core/conversations.py). */
+const CONVERSATION_SOURCES = {
+    thread: "Shared", telegram: "Telegram", web: "Web", raycast: "Raycast", watches: "Watching", app: "App",
+};
+const CONTEXT_KINDS = {
+    call: "From a call", suggestion: "From a suggestion", task: "From a reminder", notification: "From a notification",
+    person: "From a person", review: "From the weekly review",
+};
+const CONVERSATION_ICONS = {
+    thread: "smartphone", telegram: "send", web: "globe", raycast: "command", watches: "eye", context: "paperclip",
+    app: "smartphone",
+};
+
+/**
+ * One row of the chat list from a `/api/conversations` item: `{id, title, line, warm, meta, icon}`.
+ * `line` says what it waits for (warm) when it needs you, else that Dana is working, else its latest words;
+ * `meta` is where it came from and when (`ago` turns `updated_at` into words).
+ */
+function conversationRow(item, ago = (t) => t) {
+    const source = item.source === "context"
+        ? (CONTEXT_KINDS[item.context_kind] || "From an item") : (CONVERSATION_SOURCES[item.source] || "App");
+    const w = item.waiting;
+    let line = "", warm = false;
+    if (item.needs_you && w) {
+        warm = true;
+        line = w.kind === "approval" ? (w.title || "Waiting for your approval")
+            : w.kind === "selection" ? (w.title ? `Asks: ${w.title}` : "Waiting for your choice")
+            : "Stopped at its step limit";
+    } else if (item.status === "running") {
+        line = "Working…";
+    } else if (item.status === "error") {
+        line = "Stopped with an error";
+    } else if (item.snippet) {
+        line = (item.last_from === "you" ? "You: " : "") + item.snippet;
+    }
+    return {
+        id: item.session_id,
+        title: item.title || item.snippet || "A chat",
+        line,
+        warm,
+        meta: [source, item.updated_at ? ago(item.updated_at) : ""].filter(Boolean).join(" · "),
+        icon: CONVERSATION_ICONS[item.source] || "message-circle",
+    };
 }

@@ -12,6 +12,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.ViewModelProvider
 import io.github.ronganam.dana.wear.perf.WearPerf
@@ -24,6 +27,7 @@ import io.github.ronganam.dana.wear.data.WatchPairing
 import io.github.ronganam.dana.wear.data.WearConfigReceiver
 import io.github.ronganam.dana.wear.ui.WearViewModel
 import io.github.ronganam.dana.wear.ui.screens.AssistantScreen
+import io.github.ronganam.dana.wear.ui.screens.ConversationsScreen
 import io.github.ronganam.dana.wear.ui.screens.PairScreen
 import io.github.ronganam.dana.wear.ui.screens.SettingsScreen
 import io.github.ronganam.dana.wear.ui.screens.SideMenuScreen
@@ -173,6 +177,8 @@ private var codeEntryShown = false
 fun WearApp(viewModel: WearViewModel) {
     val navController = rememberSwipeDismissableNavController()
     val coroutineScope = rememberCoroutineScope()
+    // A page the home pager should show when it comes back (a conversation picked: the main screen).
+    var pendingHomePage by remember { mutableStateOf<Int?>(null) }
     // No phone to pair through: show the code entry (once per process).
     val pairState by WatchPairing.state.collectAsState()
     LaunchedEffect(pairState) {
@@ -189,6 +195,10 @@ fun WearApp(viewModel: WearViewModel) {
     ) {
         composable("home") {
             val pagerState = rememberPagerState(pageCount = { 2 })
+            LaunchedEffect(pendingHomePage) {
+                pendingHomePage?.let { pagerState.scrollToPage(it) }
+                pendingHomePage = null
+            }
             HorizontalPager(state = pagerState) { page ->
                 when (page) {
                     0 -> AssistantScreen(viewModel = viewModel, active = pagerState.currentPage == 0)
@@ -200,10 +210,20 @@ fun WearApp(viewModel: WearViewModel) {
                         onNavigateToSettings = {
                             navController.navigate("settings")
                         },
+                        onNavigateToConversations = {
+                            navController.navigate("conversations")
+                        },
                         active = pagerState.currentPage == 1
                     )
                 }
             }
+        }
+        composable("conversations") {
+            ConversationsScreen(viewModel = viewModel, onOpened = {
+                // Back to the main screen (the pager's first page), where the picked conversation shows.
+                navController.popBackStack("home", inclusive = false)
+                pendingHomePage = 0
+            })
         }
         composable("settings") {
             SettingsScreen(viewModel = viewModel, onOpenPairing = { navController.navigate("pair") })

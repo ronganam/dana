@@ -11,6 +11,8 @@ import io.github.ronganam.dana.protocol.TaskActionReply
 import io.github.ronganam.dana.protocol.TaskStatusRequest
 import io.github.ronganam.dana.protocol.WatchAnswer
 import io.github.ronganam.dana.protocol.WearApprovalPrompt
+import io.github.ronganam.dana.protocol.WearConversationList
+import io.github.ronganam.dana.protocol.WearConversationRef
 import io.github.ronganam.dana.protocol.WearExtension
 import io.github.ronganam.dana.protocol.WearOption
 import io.github.ronganam.dana.protocol.WearPairRequest
@@ -77,8 +79,9 @@ class WearMessageListenerService : WearableListenerService() {
         const val PARTIAL_INTERVAL_MS = 400L
 
         /**
-         * Every watch turn goes to Dana's shared thread, whatever session id
-         * the watch sends (older watch builds still make up their own).
+         * A watch turn goes to Dana's shared thread unless it names a
+         * conversation picked from the watch's list (`conversation`); the
+         * session id older watch builds send is ignored (they made up their own).
          */
         const val THREAD = "main"
         const val DEVICE = "watch"
@@ -123,6 +126,12 @@ class WearMessageListenerService : WearableListenerService() {
 
     @Volatile private var activeWebSocket: WebSocket? = null
     private var activeNodeId: String? = null
+    /** The conversation the voice turn in flight goes to (the thread unless the watch picked another). */
+    @Volatile private var activeConversation: String = THREAD
+
+    /** The conversation a request's payload names ([WearConversationRef]); the thread for an older watch's bare id. */
+    private fun conversationOf(data: ByteArray): String =
+        WearConversationRef.decode(String(data))?.conversation?.takeIf { it.isNotBlank() } ?: THREAD
 
     private fun getApiService(): ApiService = ServerConfig.load(this).api()
 
@@ -313,7 +322,13 @@ class WearMessageListenerService : WearableListenerService() {
      * id, text (clamped), who said it, tool name. Oldest turns go first
      * when it doesn't fit.
      */
-    private fun slimThread(messages: List<ChatMessage>): WearReply {
+    private fun slimThread(
+        messages: List<ChatMessage>,
+        sessionId: String = THREAD,
+        pending: WearApprovalPrompt? = null,
+        selection: WearSelection? = null,
+        extension: WearExtension? = null,
+    ): WearReply {
         val slim = messages.mapTo(ArrayList(messages.size)) { m ->
             WearThreadMessage(
                 id = m.id,
@@ -328,7 +343,7 @@ class WearMessageListenerService : WearableListenerService() {
                 }
             )
         }
-        fun build() = WearReply(sessionId = THREAD, messages = slim.toList())
+        fun build() = WearReply(sessionId = sessionId, messages = slim.toList(), pendingApproval = pending, selection = selection, extension = extension)
         var out = build()
         while (slim.size > 1 && out.byteSize() > MAX_PAYLOAD_BYTES) {
             slim.removeAt(0)
@@ -348,7 +363,7 @@ class WearMessageListenerService : WearableListenerService() {
         // the socket exists (it was then dropped). WebSocket calls only queue.
         when (path) {
             WearPaths.VOICE_START -> {
-                startVoiceWebSocket(nodeId)
+                startVoiceWebSocket(nodeId, conversationOf(data))
                 Log.d(TAG, "Handled message path: $path from node: $nodeId")
                 return
             }
@@ -377,9 +392,26 @@ class WearMessageListenerService : WearableListenerService() {
                         val one = WearSession.encodeList(listOf(WearSession(THREAD, "Dana")))
                         sendReply(nodeId, WearPaths.response(WearPaths.GET_SESSIONS), one.toByteArray())
                     }
+                    // The watch's list: every conversation from any device, the shared one first.
+                    WearPaths.GET_CONVERSATIONS -> {
+                        val list = try {
+                            WatchConversations.forWatch(getApiService().conversations.list(WatchConversations.COUNT, 0))
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Conversations for the watch failed", e)
+                            WearConversationList(error = e.message ?: "Couldn't load the conversations")
+                        }
+                        sendReply(nodeId, WearPaths.response(WearPaths.GET_CONVERSATIONS), list.encode().toByteArray())
+                    }
+                    // The latest messages of the thread (or of the conversation the watch picked), with what it waits for.
                     WearPaths.GET_SESSION_DETAIL -> {
-                        val thread = getApiService().chat.thread(THREAD_TURNS)
-                        sendReply(nodeId, WearPaths.response(WearPaths.GET_SESSION_DETAIL), slimThread(thread.messages).encode().toByteArray())
+                        val id = conversationOf(data)
+                        val state = if (id == THREAD) getApiService().chat.thread(THREAD_TURNS) else getApiService().chat.session(id)
+                        val pending = state.pendingApproval?.let { approvalFor(it.toolName ?: "Tool Execution", it.toolCallId, it.card) }
+                        val detail = slimThread(
+                            state.messages.takeLast(THREAD_TURNS), id, pending, state.selection?.let { selectionFor(it) },
+                            state.extendSummary.takeIf { it.isNotEmpty() && state.status == "iterations_exceeded" }?.let { WearExtension(it) },
+                        )
+                        sendReply(nodeId, WearPaths.response(WearPaths.GET_SESSION_DETAIL), fitPayload(detail).encode().toByteArray())
                     }
                     // Older watch builds create a session per conversation; nothing to create now.
                     WearPaths.CREATE_SESSION -> {
@@ -389,7 +421,7 @@ class WearMessageListenerService : WearableListenerService() {
                         val msg = WearSendMessage.decode(String(data)) ?: throw IllegalArgumentException("No message")
                         val responseJson = runAssistantStream(WearLiveForwarder(nodeId, WearPaths.response(WearPaths.SEND_MESSAGE))) { onEvent ->
                             getApiService().chat.send(
-                                msg.message, THREAD, chatModel(), onEvent, device = DEVICE,
+                                msg.message, msg.conversation.orEmpty().ifBlank { THREAD }, chatModel(), onEvent, device = DEVICE,
                                 origin = io.github.ronganam.dana.data.network.MessageOrigin(
                                     msg.input.ifEmpty { io.github.ronganam.dana.data.network.MessageOrigin.SPOKEN },
                                     SURFACE
@@ -401,7 +433,7 @@ class WearMessageListenerService : WearableListenerService() {
                     WearPaths.APPROVE_ACTION -> {
                         val asked = WearRunAction.decode(String(data)) ?: throw IllegalArgumentException("Unreadable action")
                         val action = RunAction(
-                            sessionId = THREAD,
+                            sessionId = asked.conversation.orEmpty().ifBlank { THREAD },
                             action = asked.action,
                             device = DEVICE,
                             toolCallId = asked.toolCallId?.takeIf { it.isNotEmpty() },
@@ -482,12 +514,13 @@ class WearMessageListenerService : WearableListenerService() {
         }
     }
 
-    private fun startVoiceWebSocket(nodeId: String) {
+    private fun startVoiceWebSocket(nodeId: String, conversation: String) {
         activeWebSocket?.close(1000, "Superseded by a new voice turn")
         activeWebSocket = null
         activeNodeId = nodeId
+        activeConversation = conversation
         val config = ServerConfig.load(this)
-        val request = config.api().chat.voiceRequest(config.url, config.token, THREAD, chatModel(), DEVICE, SURFACE)
+        val request = config.api().chat.voiceRequest(config.url, config.token, conversation, chatModel(), DEVICE, SURFACE)
 
         val client = io.github.ronganam.dana.data.network.HttpClients.wearProxyWebSocket
 
@@ -526,7 +559,7 @@ class WearMessageListenerService : WearableListenerService() {
     private fun stopVoiceWebSocket() {
         val ws = activeWebSocket ?: return
         try {
-            ws.send(ChatApi.voiceStop(THREAD, 16000, null, null))
+            ws.send(ChatApi.voiceStop(activeConversation, 16000, null, null))
         } catch (e: Exception) {
             Log.e("WearMessageListener", "Error sending stop event to WebSocket", e)
         }

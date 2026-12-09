@@ -117,4 +117,26 @@ class WearPayloadsTest {
         assertEquals("hi", WearSendMessage.decode("""{"session_id": "x", "message": "hi"}""")!!.message)
         assertNull("the message is required", WearSendMessage.decode("""{"session_id": "x"}"""))
     }
+
+    @Test fun conversationsPickedOnTheWatch() {
+        // The thread goes as before (no field); a picked one is named.
+        assertEquals("""{"session_id":"main","message":"hi","input":"typed"}""", WearSendMessage("main", "hi").encode())
+        val picked = WearSendMessage("tg_1", "on my way", conversation = "tg_1")
+        assertEquals(picked, WearSendMessage.decode(picked.encode()))
+        assertNull(WearSendMessage.decode("""{"session_id": "watch_old", "message": "hi"}""")!!.conversation)
+        assertEquals("tg_1", WearRunAction.decode(WearRunAction("tg_1", "approve", conversation = "tg_1").encode())!!.conversation)
+
+        assertEquals(WearConversationRef("web_k3"), WearConversationRef.decode(WearConversationRef("web_k3").encode()))
+        assertNull("an older watch's bare id is not a ref", WearConversationRef.decode("main"))
+        assertNull(WearConversationRef.decode(""))
+
+        val list = WearConversationList(listOf(
+            WearConversation("main", "Dana", "Dentist at 9:30", "Shared", thread = true, updatedAt = 1796374900000L),
+            WearConversation("tg_1", "Tell Gal", "Send a WhatsApp to Gal?", "Telegram", needsYou = true),
+        ))
+        val json = list.encode()
+        assertTrue(json.contains("\"needs_you\":true") && json.contains("\"updated_at\":1796374900000"))
+        assertEquals(list, WearConversationList.decode(json))
+        assertEquals("Couldn't load", WearConversationList.decode("""{"error": "Couldn't load"}""")!!.error)
+    }
 }

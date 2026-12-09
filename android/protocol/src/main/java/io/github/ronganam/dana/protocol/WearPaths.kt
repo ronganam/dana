@@ -19,7 +19,9 @@ object WearPaths {
     const val GET_SESSIONS = "/get_sessions"
     /** Older watch builds' name for [GET_SESSIONS]. */
     const val GET_RECENT_SESSIONS = "/get_recent_sessions"
-    /** The thread's recent messages (payload: the session id). */
+    /** Every conversation, newest first, the shared one first (no payload; answered with [WearConversationList]). */
+    const val GET_CONVERSATIONS = "/get_conversations"
+    /** A conversation's recent messages and what it waits for ([WearConversationRef]; an older watch: the bare id → the thread). */
     const val GET_SESSION_DETAIL = "/get_session_detail"
     const val CREATE_SESSION = "/create_session"
     /** A typed or dictated message (JSON: message, session_id). */

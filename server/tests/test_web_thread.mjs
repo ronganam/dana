@@ -15,8 +15,8 @@ const SERVER = path.join(here, "..");  // the server folder
 const sb = { console, Math, Number, String, JSON };
 vm.createContext(sb);
 vm.runInContext(fs.readFileSync(path.join(SERVER, "static/app-thread.js"), "utf8") +
-    "\nthis.api = { threadSeqOf, applyThreadInfo, threadDivider, getInfo: () => threadInfo };", sb);
-const { threadSeqOf, applyThreadInfo, threadDivider, getInfo } = sb.api;
+    "\nthis.api = { threadSeqOf, applyThreadInfo, threadDivider, conversationRow, getInfo: () => threadInfo };", sb);
+const { threadSeqOf, applyThreadInfo, threadDivider, conversationRow, getInfo } = sb.api;
 
 let pass = 0;
 const failures = [];
@@ -61,6 +61,25 @@ applyThreadInfo({ thread: true, has_more: false, before: null }, { page: true })
 check("an older server's page: unknown memory", getInfo().known === false);
 applyThreadInfo({ session_id: "web_x", messages: [] }, { page: true });
 check("an ordinary chat clears it", getInfo() === null);
+
+const list = JSON.parse(fs.readFileSync(path.join(SERVER, "tests/fixtures/conversations_web.json"), "utf8")).conversations;
+const rows = Object.fromEntries(list.map(c => [c.session_id, conversationRow(c, () => "2 h ago")]));
+check("list: the shared thread reads as shared, with Dana's latest words", eq(rows.main,
+    { id: "main", title: "Dana", line: "Dentist at 9:30 and lunch with Maya.", warm: false, meta: "Shared · 2 h ago",
+      icon: "smartphone" }), JSON.stringify(rows.main));
+check("list: an approval waiting in Telegram reads warm, in the card's words",
+    rows.tg_4242.warm && rows.tg_4242.line === list[1].waiting.title && rows.tg_4242.meta === "Telegram · 2 h ago"
+    && rows.tg_4242.icon === "send", JSON.stringify(rows.tg_4242));
+check("list: a web chat at its step limit says so", rows.web_k3j9x2qa.warm
+    && rows.web_k3j9x2qa.line === "Stopped at its step limit"
+    && rows.web_k3j9x2qa.title === "Plan the trip to the north for the weekend");
+const fromCall = rows["6f1c2b9e-1111-4222-8333-944455556666"];
+check("list: a chat from a call names it; your own last words start with You",
+    fromCall.meta === "From a call · 2 h ago" && fromCall.line === "You: What did Maya ask for?", JSON.stringify(fromCall));
+check("list: a watch rule's run asks its question", rows["watch-7"].line === "Asks: Which list?"
+    && rows["watch-7"].meta.startsWith("Watching"));
+check("list: a running one says so", conversationRow({ session_id: "x", status: "running", snippet: "hi", source: "web" }).line
+    === "Working…");
 
 console.log(`\n${pass}/${pass + failures.length} checks passed`);
 if (failures.length) process.exit(1);
