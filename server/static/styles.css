@@ -1301,6 +1301,20 @@ button.now-tl:focus-visible { box-shadow: var(--focus-ring); }
 body.chat-pane-on #panel-chat .chat-title-full { display: none; }
 body.chat-pane-on #panel-chat .chat-title-pane { display: inline; }
 .chat-head .top-bar-subtitle { font-size: var(--fs-label); color: var(--ink-soft); }
+/* What the conversation has cost (the state's `cost`): a quiet amount after the line under the title; a tap opens
+   the breakdown. In the side pane, where that line is left out, the amount alone. */
+.chat-cost {
+  position: relative; border: 0; background: none; color: inherit; font: inherit; padding: 0 4px; margin: 0;
+  border-radius: var(--r-8); cursor: pointer; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.chat-cost[hidden] { display: none; }
+.chat-cost::before { content: "·"; margin-inline-end: 6px; color: var(--mute); }
+.chat-cost::after { content: ""; position: absolute; inset: -12px -4px; }
+.chat-cost:hover, .chat-cost[aria-expanded="true"] { color: var(--ink); background: var(--surface-highest); }
+.chat-cost:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+body.chat-pane-on #panel-chat .top-bar-subtitle:has(.chat-cost:not([hidden])) { display: inline-flex; }
+body.chat-pane-on #panel-chat #chat-session-id-label { display: none; }
+body.chat-pane-on #panel-chat .chat-cost::before { content: none; }
 
 /* Chats: New chat (tonal), the shared conversation as its own group, then the other chats as one group of
    joined rows. A drawer on phones and in the pane. */

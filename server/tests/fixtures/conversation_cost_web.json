@@ -1,0 +1,17 @@
+{
+  "total": 3.75,
+  "unpriced": 1,
+  "since": null,
+  "parts": [
+    {
+      "key": "browser_agent",
+      "label": "Browsing for you",
+      "cost": 2.75
+    },
+    {
+      "key": "chat",
+      "label": "Chat",
+      "cost": 1.0
+    }
+  ]
+}

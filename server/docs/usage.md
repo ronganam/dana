@@ -28,6 +28,17 @@ Each record has `purpose` (what: a purpose declared by core, `core/purposes.py`,
 
 No prompts or replies are stored, only metadata.
 
+## Per conversation
+
+Every record also has `session`: the conversation it was spent for (a chat's session id, `main` for the shared thread; `''` for none). A chat's own steps get it from the run; so does anything the run's task starts the usual way (tasks copy the context). Work that leaves the run's context on purpose, such as a browsing task (`addons/browser/agent.py`: its own job in a fresh `contextvars.Context`, so its events never reach the chat's stream), captures `usage.conversation()` when it is started (or resumed from a chat) and runs inside `usage.scope(session=…)`: its calls keep `purpose='browser_agent'`, `ref='browser:<task id>'`, `source='background'`, and count for the chat that asked. Any add-on does the same for work it runs on a chat's behalf (docs/writing-an-addon.md, "Spending for a chat"). Resolution, in `usage.attribution`: an explicit `session=`, the surrounding scope's, the live run's, else a `session:<id>` ref's id. Existing rows got it from their `session:<id>` ref (core migration `m0017_usage_session`); calls made before it for work outside the run have none.
+
+**What a conversation has cost** (`usage.conversation_cost(user_id, session_id, since=None)`): the user's raw rows with that `session`, plus what is still queued, as `{total, unpriced, since, parts: [{key, label, cost}]}` (USD; parts by what for, the costliest first, with the chat's own steps — `chat`, `chat_escalated`, `speech_check`, `voice_reply` — as one `chat` part labelled "Chat"; an add-on's purpose by its label, e.g. "Browsing for you"; `unpriced` counts calls without a known price, left out of the total). Wire example: `tests/fixtures/conversation_cost_web.json`. Only raw rows count (`USAGE_RAW_DAYS`): the daily roll-up keeps no session, so a chat older than that shows what is left of it.
+
+- **Ordinary chats**: everything they cost.
+- **The shared thread** (`main`) never ends, so a lifetime total says nothing: it shows **the current topic**, from `thread.topic_started` (the first message after the last "New topic" and the last quiet gap of `THREAD_GAP_MINUTES` before a user message — where Dana's memory of it starts before the history limits trim it; `since` in the payload). It stays on the last topic after the gap runs out, until the next message starts a new one; right after New topic it is zero. Spending after a topic ended (a browsing task still running) counts toward the topic that is current when it is spent.
+
+**Where clients read it**: `cost` in every session state (`GET /api/sessions/{id}`, the closing `state` frame of every run, `POST /api/sessions/main/clear`), and `GET /api/sessions/{id}/cost` → the same object alone, so a client can refresh it cheaply while work the chat started keeps spending after the run ended. The web chat shows it after the line under the title and refreshes it when the window comes back, when it is tapped, and every 30 s for 10 minutes after it last changed (docs/web-design.md, "Chat"); the phone app in the chat's top bar (android/docs).
+
 ## Where the tokens go
 
 A chat step sends the tool list, the system prompt, the conversation and the message; the background jobs send a prompt each. What makes the bill, and what keeps it down:
@@ -53,8 +64,8 @@ A chat step sends the tool list, the system prompt, the conversation and the mes
 `{range, from, to, filters, totals, previous, by_day: [{day, cost, calls}], breakdown: {kind|purpose|source|model: [{key, label, calls, failures, cost, unpriced, input_tokens, output_tokens, cached_tokens, avg_ms}]}, raw_days}`.
 `totals` has the same fields; `previous` is the same length of time before (null for `all`). Costs are USD.
 
-`GET /api/usage/events?range=7d&sort=recent|cost&limit=50&before=<id>&kind=&purpose=&source=&model=&ref=&ok=0|1&user=` →
-`{events: [{id, ts, kind, purpose, purpose_label, source, ref, provider, model, input_tokens, output_tokens, cached_tokens, reasoning_tokens, units, cost, ms, ok, error}], next, raw_days}`. Only calls still held raw; `next` is the cursor for the next page (recent order).
+`GET /api/usage/events?range=7d&sort=recent|cost&limit=50&before=<id>&kind=&purpose=&source=&model=&ref=&session=&ok=0|1&user=` →
+`{events: [{id, ts, kind, purpose, purpose_label, source, ref, session, provider, model, input_tokens, output_tokens, cached_tokens, reasoning_tokens, units, cost, ms, ok, error}], next, raw_days}`. Only calls still held raw; `next` is the cursor for the next page (recent order).
 
 Both flush the write buffer first. `GET /api/usage` also carries `budget` (next section).
 

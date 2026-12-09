@@ -35,7 +35,9 @@ rather than as free; the screen says how many there are.
 Reads: :func:`summary` (totals, per day, breakdowns by kind / purpose / source /
 model, previous period) and :func:`events` (recent or most expensive calls),
 both for one user or everyone (``user_id=None``); :func:`spent_since`, the
-server-wide spend the monthly budget reads (core/budget.py).
+server-wide spend the monthly budget reads (core/budget.py);
+:func:`conversation_cost`, what one chat has cost (every row carries the
+``session`` it was spent for: :func:`conversation`).
 Routes: ``core/usage_api.py``. Docs: ``docs/usage.md``.
 """
 from __future__ import annotations
@@ -84,16 +86,18 @@ _scope: contextvars.ContextVar[Optional[Dict[str, str]]] = contextvars.ContextVa
 
 @contextlib.contextmanager
 def scope(*, source: Optional[str] = None, ref: Optional[str] = None,
-          purpose: Optional[str] = None) -> Iterator[None]:
+          purpose: Optional[str] = None, session: Optional[str] = None) -> Iterator[None]:
     """Attribute every call made inside the block (tasks created inside copy it).
 
     ``source`` is what started the work (``app``, ``telegram``, ``whatsapp``,
     ``phone``, ``background``…), ``ref`` the thing it was for (``call:12``,
     ``notification:98``, ``session:main``), ``purpose`` what it was (a purpose of
-    core/purposes.py). Anything not given keeps the outer scope's value.
+    core/purposes.py), ``session`` the conversation it was done for (a chat's
+    session id, :func:`conversation`). Anything not given keeps the outer scope's value.
     """
     merged = dict(_scope.get() or {})
-    merged.update({k: v for k, v in (("source", source), ("ref", ref), ("purpose", purpose)) if v})
+    merged.update({k: v for k, v in (("source", source), ("ref", ref), ("purpose", purpose),
+                                     ("session", session)) if v})
     token = _scope.set(merged)
     try:
         yield
@@ -107,16 +111,37 @@ def bind(source: str) -> None:
     _scope.set({**(_scope.get() or {}), "source": source})
 
 
-def attribution(purpose: str = "", ref: str = "", source: str = "") -> Dict[str, str]:
-    """The ``purpose`` / ``source`` / ``ref`` for a call: explicit values first,
-    then the surrounding :func:`scope`, then the live run (an agent run is the
-    app's, for its session), then ``background``."""
+def conversation() -> str:
+    """The conversation (a chat's session id) the current work is done for: the
+    surrounding :func:`scope`'s ``session``, else the live run's session, else
+    ``""``. A job that leaves the run's context (a fresh ``contextvars.Context``,
+    a queue worker) captures this when it is started and runs inside
+    ``scope(session=…)``, so what it spends counts for that chat (docs/usage.md,
+    "Per conversation")."""
+    s = _scope.get() or {}
+    if s.get("session"):
+        return s["session"]
+    run = runs.current_run()
+    return run.session_id if run else ""
+
+
+def attribution(purpose: str = "", ref: str = "", source: str = "",
+                session: Optional[str] = None) -> Dict[str, str]:
+    """The ``purpose`` / ``source`` / ``ref`` / ``session`` for a call: explicit
+    values first, then the surrounding :func:`scope`, then the live run (an agent
+    run is the app's, for its session), then ``background``. ``session`` (the
+    conversation it counts for) given as a string is kept as is (``""``: none);
+    else :func:`conversation`, else a ``session:<id>`` ref's id."""
     s = _scope.get() or {}
     run = runs.current_run()
+    ref = ref or s.get("ref") or (f"session:{run.session_id}" if run else "")
+    if session is None:
+        session = conversation() or (ref[len("session:"):] if ref.startswith("session:") else "")
     return {
         "purpose": purpose or s.get("purpose") or "other",
         "source": source or s.get("source") or ("app" if run else "background"),
-        "ref": ref or s.get("ref") or (f"session:{run.session_id}" if run else ""),
+        "ref": ref,
+        "session": session,
     }
 
 
@@ -139,19 +164,20 @@ def record(*, kind: str, purpose: str, model: str, cost: Optional[float], ok: bo
            source: str = "", ref: str = "", provider: str = "", input_tokens: int = 0,
            output_tokens: int = 0, cached_tokens: int = 0, reasoning_tokens: int = 0,
            units: Optional[float] = None, ms: int = 0, error: str = "",
-           user_id: Optional[str] = None) -> None:
+           user_id: Optional[str] = None, session: Optional[str] = None) -> None:
     """Queue one billable call. Never raises, never blocks (the buffer is
     written by :func:`run_loop`). ``cost`` is USD, ``None`` when the price is
     unknown. ``units`` is audio seconds for transcription. ``user_id``: whose
-    call it was (None: the current user; ``""``: nobody's)."""
+    call it was (None: the current user; ``""``: nobody's). ``session``: the
+    conversation it counts for (None: :func:`attribution`'s; ``""``: none)."""
     try:
-        attr = attribution(purpose, ref, source)
+        attr = attribution(purpose, ref, source, session)
         ts = time.time()
         _buffer.append({
             "ts": ts, "day": clock.from_timestamp(ts).strftime("%Y-%m-%d"),
             "user_id": (users.current_id() or "") if user_id is None else user_id, "kind": kind,
             "purpose": attr["purpose"], "source": attr["source"], "ref": attr["ref"],
-            "provider": provider or "", "model": model or "",
+            "session": attr["session"], "provider": provider or "", "model": model or "",
             "input_tokens": int(input_tokens or 0), "output_tokens": int(output_tokens or 0),
             "cached_tokens": int(cached_tokens or 0), "reasoning_tokens": int(reasoning_tokens or 0),
             "units": units, "cost": None if cost is None else float(cost), "ms": int(ms or 0),
@@ -202,7 +228,7 @@ def _from_litellm(kwargs: Dict[str, Any], response: Any, started: Any, ended: An
             input_tokens=tokens_in, output_tokens=tokens_out,
             cached_tokens=_int(usage, "prompt_tokens_details", "cached_tokens"),
             reasoning_tokens=_int(usage, "completion_tokens_details", "reasoning_tokens"),
-            units=units, cost=cost, ok=ok, error=error, user_id=md.get("user_id"),
+            units=units, cost=cost, ok=ok, error=error, user_id=md.get("user_id"), session=md.get("session"),
             ms=int((ended - started).total_seconds() * 1000) if started and ended else 0)
     except Exception:
         logger.warning("Could not read a LiteLLM call for usage tracking", exc_info=True)
@@ -310,7 +336,8 @@ def record_realtime(model: str, usage: Dict[str, Any], *, session_id: str = "", 
 
 # --- Storage -------------------------------------------------------------------
 
-_EVENT_COLUMNS = ("ts", "day", "user_id", "kind", "purpose", "source", "ref", "provider", "model", "input_tokens",
+_EVENT_COLUMNS = ("ts", "day", "user_id", "kind", "purpose", "source", "ref", "session", "provider", "model",
+                  "input_tokens",
                   "output_tokens", "cached_tokens", "reasoning_tokens", "units", "cost", "ms", "ok", "error")
 
 
@@ -533,10 +560,10 @@ def events(limit: int = 50, before: Optional[int] = None, sort: str = "recent", 
            filters: Optional[Dict[str, Any]] = None, user_id: Optional[str] = None) -> Dict[str, Any]:
     """Individual calls still held raw (``USAGE_RAW_DAYS``), newest first or most
     expensive first, filtered by dimension / ``ref`` / ``ok``, of one user
-    (``None``: everyone). ``before`` is the ``next`` cursor of the previous
-    page (recent order only)."""
+    (``None``: everyone), or of one conversation (``session``). ``before`` is
+    the ``next`` cursor of the previous page (recent order only)."""
     first, _last, _days = _bounds(rng)
-    flt = _clean_filters(filters, DIMENSIONS + ("ref", "ok"))
+    flt = _clean_filters(filters, DIMENSIONS + ("ref", "session", "ok"))
     where, params = ["1 = 1"], []
     if first is not None:
         where.append("day >= ?")
@@ -563,3 +590,44 @@ def events(limit: int = 50, before: Optional[int] = None, sort: str = "recent", 
         r.pop("user_id", None)
     return {"events": rows, "next": rows[-1]["id"] if sort == "recent" and len(rows) == limit else None,
             "raw_days": RAW_DAYS}
+
+
+# --- Per conversation --------------------------------------------------------------
+
+# Purposes shown together as "Chat" in a conversation's cost: the agent's own steps.
+CHAT_PURPOSES = ("chat", "chat_escalated", "speech_check", "voice_reply")
+
+
+def conversation_cost(user_id: str, session_id: str, since: Optional[float] = None) -> Dict[str, Any]:
+    """What ``user_id``'s conversation ``session_id`` has cost: every call made
+    for it (its own steps and the work it started, such as a browsing task),
+    stored or still queued, from ``since`` (epoch seconds; None: all of it).
+    Only raw rows count (``USAGE_RAW_DAYS``): the daily roll-up keeps no session.
+
+    ``{total, unpriced, since, parts: [{key, label, cost}]}`` in USD, parts by
+    what for (:data:`CHAT_PURPOSES` as one ``chat`` part), the costliest first."""
+    by: Dict[str, float] = {}
+    unpriced = 0
+    if session_id:
+        where, params = "user_id = ? AND session = ?", [user_id, session_id]
+        if since is not None:
+            where += " AND ts >= ?"
+            params.append(float(since))
+        with get_db_connection() as conn:
+            rows = conn.execute(
+                # scoped: user_id = ? and the user's own session
+                "SELECT purpose, COALESCE(SUM(cost), 0) AS cost, SUM(ok = 1 AND cost IS NULL) AS unpriced "
+                f"FROM usage_events WHERE {where} GROUP BY purpose", params).fetchall()
+        queued = [r for r in list(_buffer) if r.get("user_id") == user_id and r.get("session") == session_id
+                  and (since is None or r["ts"] >= since)]
+        stored = [(r["purpose"], r["cost"], r["unpriced"]) for r in rows]
+        waiting = [(r["purpose"], r["cost"] or 0, 1 if r["ok"] and r["cost"] is None else 0) for r in queued]
+        for purpose, cost, n in stored + waiting:
+            key = "chat" if purpose in CHAT_PURPOSES else purpose
+            by[key] = by.get(key, 0.0) + float(cost or 0)
+            unpriced += int(n or 0)
+    parts = [{"key": k, "label": "Chat" if k == "chat" else _label("purpose", k), "cost": round(v, 6)}
+             for k, v in by.items()]
+    parts.sort(key=lambda p: -p["cost"])
+    return {"total": round(float(sum(by.values())), 6), "unpriced": unpriced,
+            "since": None if since is None else round(float(since), 3), "parts": parts}

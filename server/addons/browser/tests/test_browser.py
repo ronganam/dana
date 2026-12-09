@@ -26,7 +26,7 @@ import aiohttp
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-from core import approval_text, db, live, paths, users
+from core import approval_text, db, live, paths, runs, usage, users
 db.migrate()
 users.bootstrap()
 from addons import bootstrap as addons_bootstrap
@@ -183,11 +183,14 @@ class Msg:
 
 SCRIPT: List[Msg] = []
 SEEN: List[List[Dict[str, Any]]] = []
+# The conversation each sub-agent call counted for (usage.conversation()).
+COUNTED: List[str] = []
 
 
 async def scripted(messages, tools, *, purpose, ref="", source="", **kwargs):
     assert purpose == "browser_agent"
     SEEN.append(messages)
+    COUNTED.append(usage.conversation())
     if not SCRIPT:
         return Msg(calls=[("finish", {"result": "Nothing more to do."})])
     return SCRIPT.pop(0)
@@ -259,6 +262,22 @@ async def test_never(client: TestClient) -> None:
     check("its live activity ended (with a final)", live.get(ADMIN, agent.addon, key) is None)
     check("the prompt section names the task without page text",
           rows[0]["id"] in agent.prompt_lines(ADMIN) and "06:00" not in agent.prompt_lines(ADMIN))
+
+
+async def test_counts_for_chat(client: TestClient) -> None:
+    COUNTED.clear()
+    say(call("finish", result="Done here."))
+    await tool(ADMIN, "browse", task="Opening hours of the library", ask="never")
+    check("a task started outside a chat counts for no conversation", COUNTED == [""], COUNTED)
+    COUNTED.clear()
+    say(call("read_text"), call("finish", result="Done there."))
+    token = runs._current_run.set(runs.Run(ADMIN, "web_cost", "message"))
+    try:
+        await tool(ADMIN, "browse", task="Opening hours of the museum", ask="never")
+    finally:
+        runs._current_run.reset(token)
+    check("a task a chat started counts for that chat, though it runs outside the run",
+          COUNTED == ["web_cost", "web_cost"], COUNTED)
 
 
 async def test_auto_and_chat(client: TestClient) -> None:
@@ -743,6 +762,7 @@ async def main() -> None:
     agent.BROWSE_WAIT = 3.0
     async with TestClient(TestServer(build_app())) as client:
         await test_never(client)
+        await test_counts_for_chat(client)
         await test_auto_and_chat(client)
         await test_deny_api_and_live(client)
         await test_always_and_lowering(client)

@@ -429,6 +429,8 @@ function applyAssistantState(ctx, state) {
     // The shared conversation: where Dana's memory starts now (app-thread.js); other chats: titles in the sidebar.
     if (state.thread === true && typeof applyThreadInfo === "function") applyThreadInfo(state);
     else if (state.status !== "running" && typeof refreshChatSidebar === "function") refreshChatSidebar();
+    // What the conversation has cost so far, this run included (app-chat.js draws it in the header).
+    if (state.cost && typeof takeChatCost === "function") takeChatCost(state.cost, state.session_id, true);
     endThinking(ctx);
     settleBubbles(ctx);
 

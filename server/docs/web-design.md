@@ -235,7 +235,11 @@ briefing's view, the review's sentence, labels, picks, progress and receipts) is
 The shared conversation, as its own screen (`#chat`) and, from 1200 px, as the pane beside every place.
 
 - **Header**: "Dana" on its screen, "Conversation" in the pane; under it which chat is open, in words ("Shared with
-  your devices", a chat's title; never a session id). One overflow (`#btn-chat-more`, `Dana.menu`): New topic (the
+  your devices", a chat's title; never a session id), then what the conversation has cost so far as a quiet amount
+  (`#chat-cost`, "· $0.84", tabular figures; the state's `cost`, the shared one's current topic; hidden until
+  something was spent). Hover says it in a sentence ("This topic has cost $3.75: Browsing for you $2.75, Chat
+  $1.00"); a tap opens the breakdown in a `Dana.menu` with See all usage. In the pane, where the line under the title
+  is left out, the amount alone (docs/usage.md, "Per conversation"). One overflow (`#btn-chat-more`, `Dana.menu`): New topic (the
   shared conversation) and New chat, the model (a check on the one in use), the voice calls' model, start or end a
   voice call. No selects or labelled buttons in the header.
 - **Chats** (the history button): New chat (tonal), the shared conversation as its own group (its line warm when it
