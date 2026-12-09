@@ -77,6 +77,10 @@
 
     <!-- Side menu and settings -->
     <string name="latest_in_thread">Latest in the thread</string>
+    <string name="conversations">Conversations</string>
+    <string name="conversations_empty">Nothing else yet. Chats from the web, Telegram or a call show here.</string>
+    <string name="back_to_thread">Back to the thread</string>
+    <string name="try_again">Try again</string>
     <string name="clear_the_screen">Clear the screen</string>
     <string name="settings">Settings</string>
     <string name="auto_synced">Auto-Synced via Phone</string>
@@ -203,6 +207,10 @@
     <string name="waiting_cut">Too long for the watch — approve on your phone.</string>
     <string name="waiting_sending">Sending…</string>
     <string name="waiting_no_answer">No answer from phone.</string>
+    <plurals name="need_you_count">
+        <item quantity="one">%1$d needs you</item>
+        <item quantity="other">%1$d need you</item>
+    </plurals>
     <plurals name="waiting_count">
         <item quantity="one">%1$d waiting</item>
         <item quantity="other">%1$d waiting</item>

@@ -11,12 +11,17 @@ import kotlinx.serialization.builtins.ListSerializer
  * folds it into these small frames (data-layer messages cap at 4 KB).
  */
 
-/** [WearPaths.SEND_MESSAGE]: a message as text; [input] `typed` or `spoken` (dictated on the watch). */
+/**
+ * [WearPaths.SEND_MESSAGE]: a message as text; [input] `typed` or `spoken` (dictated on the watch).
+ * [conversation]: the conversation picked from the watch's list ([WearConversation.id]); absent = the shared
+ * thread (so the thread's wire stays as it was). Older watches send only [sessionId] (which the phone ignores: always the thread for them).
+ */
 @Serializable
 data class WearSendMessage(
     @SerialName("session_id") val sessionId: String = "",
     val message: String,
     val input: String = "typed",
+    val conversation: String? = null,
 ) {
     fun encode(): String = WearJson.encodeToString(serializer(), this)
 
@@ -25,13 +30,17 @@ data class WearSendMessage(
     }
 }
 
-/** [WearPaths.APPROVE_ACTION]: approve / deny / select ([selection]) / extend_iterations / decline_iterations. */
+/**
+ * [WearPaths.APPROVE_ACTION]: approve / deny / select ([selection]) / extend_iterations / decline_iterations,
+ * in [conversation] (absent = the shared thread, as for [WearSendMessage]).
+ */
 @Serializable
 data class WearRunAction(
     @SerialName("session_id") val sessionId: String = "",
     val action: String = "",
     @SerialName("tool_call_id") val toolCallId: String? = null,
     val selection: List<Int>? = null,
+    val conversation: String? = null,
 ) {
     fun encode(): String = WearJson.encodeToString(serializer(), this)
 
@@ -40,7 +49,56 @@ data class WearRunAction(
     }
 }
 
-/** One conversation in the [WearPaths.GET_SESSIONS] answer (the thread is the only one). */
+/**
+ * Which conversation a request is about: the payload of [WearPaths.GET_SESSION_DETAIL] and
+ * [WearPaths.VOICE_START] / [WearPaths.VOICE_STOP] from a watch that has the list. Older watches send the
+ * bare session id ("main"), which doesn't read as this, so the phone answers with the thread.
+ */
+@Serializable
+data class WearConversationRef(val conversation: String = "") {
+    fun encode(): String = WearJson.encodeToString(serializer(), this)
+
+    companion object {
+        /** The conversation [text] names, or null (an older watch's bare id, or nothing). */
+        fun decode(text: String): WearConversationRef? =
+            if (text.trimStart().startsWith("{")) serializer().decodeOrNull(text) else null
+    }
+}
+
+/**
+ * One row of the watch's conversation list ([WearPaths.GET_CONVERSATIONS], server `GET /api/conversations`),
+ * worded on the phone: [title], one [line] (what it waits for when [needsYou], else its latest words), where
+ * it came from ([source]: "Telegram", "Web", "From a call"…), when it last changed ([updatedAt], epoch ms,
+ * 0 = never). [thread]: the shared conversation.
+ */
+@Serializable
+data class WearConversation(
+    val id: String = "",
+    val title: String = "",
+    val line: String = "",
+    val source: String = "",
+    @SerialName("needs_you") val needsYou: Boolean = false,
+    val thread: Boolean = false,
+    @SerialName("updated_at") val updatedAt: Long = 0L,
+)
+
+/** The [WearPaths.GET_CONVERSATIONS] answer: the newest conversations (the shared one first), or an [error]. */
+@Serializable
+data class WearConversationList(
+    val items: List<WearConversation> = emptyList(),
+    val error: String? = null,
+) {
+    fun encode(): String = WearJson.encodeToString(serializer(), this)
+
+    /** The encoded size in bytes (the data layer's limit is on bytes). */
+    fun byteSize(): Int = encode().toByteArray(Charsets.UTF_8).size
+
+    companion object {
+        fun decode(text: String): WearConversationList? = serializer().decodeOrNull(text)
+    }
+}
+
+/** One conversation in the [WearPaths.GET_SESSIONS] answer (the thread is the only one; [WearConversationList] has them all). */
 @Serializable
 data class WearSession(@SerialName("session_id") val sessionId: String = "", val title: String = "") {
     companion object {

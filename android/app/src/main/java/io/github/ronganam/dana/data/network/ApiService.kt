@@ -9,6 +9,7 @@ class ApiService(serverUrl: String, apiToken: String) {
     val http = ApiClient(serverUrl, apiToken)
 
     val chat = ChatApi(http)
+    val conversations = ConversationsApi(http)
     val tasks = TasksApi(http)
     val calls = CallsApi(http)
     val notifications = NotificationsApi(http)

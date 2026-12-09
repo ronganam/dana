@@ -227,6 +227,10 @@ class RunManager:
     def is_running(self, user_id: str, session_id: str) -> bool:
         return self.active(user_id, session_id) is not None
 
+    def active_sessions(self, user_id: str) -> List[str]:
+        """The ids of the user's sessions with a run going now."""
+        return [sid for (uid, sid), run in list(self._active.items()) if uid == user_id and not run.finished]
+
     def owner_of(self, run_id: str) -> Optional[str]:
         """The user id of the run ``run_id`` while it is kept, else None."""
         for run in (*self._active.values(), *self._recent.values()):

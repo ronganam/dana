@@ -28,7 +28,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.github.ronganam.dana.data.chat.BackgroundRuns
 import io.github.ronganam.dana.data.chat.ThreadItem
 import io.github.ronganam.dana.data.chat.ThreadModel
 import io.github.ronganam.dana.data.chat.UndoItem
@@ -71,8 +70,9 @@ import java.time.ZoneId
  * "New topic" divider where Dana's memory starts, small time lines where a
  * new conversation started, the latest reply's receipts with Undo, selection
  * and step-limit prompts. Older messages load when scrolled to the top.
- * Typing and the mic are in the ask bar. The ⋯ menu has Runs (a watch's AI
- * agent's own conversations, opened as a visit) and New topic.
+ * Typing and the mic are in the ask bar. The ⋯ menu has All conversations
+ * (every conversation from any device, [ConversationsSheet]; one opens here as
+ * a visit under "Back to the thread" and continues like the thread) and New topic.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -94,9 +94,9 @@ fun ThreadPane(viewModel: MainViewModel, onClose: (() -> Unit)?, modifier: Modif
     val memory by chat.memory.collectAsState()
     val clearing by chat.clearing.collectAsState()
     val isStreaming by chat.isStreaming.collectAsState()
-    val backgroundRuns by chat.backgroundRuns.collectAsState()
     val currentSession by chat.currentSessionId.collectAsState()
-    var showRuns by remember { mutableStateOf(false) }
+    val conversations by viewModel.conversationsController.state.collectAsState()
+    var showConversations by remember { mutableStateOf(false) }
     val memoryNow = rememberMemoryNow(memory)
     val context = LocalContext.current
     val speech = remember(context) { TapToSpeech(context) }
@@ -140,11 +140,9 @@ fun ThreadPane(viewModel: MainViewModel, onClose: (() -> Unit)?, modifier: Modif
 
     Column(modifier.fillMaxSize()) {
         val menu = buildList {
+            if (chat.isThreadMode) add(MenuEntry("All conversations") { showConversations = true })
             if (inThread && chat.isThreadMode && memory.remembersAt(memoryNow) && !clearing && statusText.isEmpty()) {
                 add(MenuEntry("New topic") { chat.clearThread() })
-            }
-            if (inThread && chat.isThreadMode && backgroundRuns.isNotEmpty()) {
-                add(MenuEntry("Runs") { chat.fetchBackgroundRuns(); showRuns = true })
             }
         }
         ConversationHeader(
@@ -156,17 +154,19 @@ fun ThreadPane(viewModel: MainViewModel, onClose: (() -> Unit)?, modifier: Modif
             menu = menu,
             onClose = onClose
         )
-        if (!inThread && chat.isThreadMode) {
-            val label = if (BackgroundRuns.isBackgroundRun(currentSession)) {
-                backgroundRuns.firstOrNull { it.id == currentSession }?.title?.takeIf { it.isNotBlank() } ?: "Background run"
-            } else "Another conversation"
-            OtherConversationBar(label, onBack = { chat.returnToThread() })
+        // A conversation opened from elsewhere (Now, a notification): fetch the list once to name it.
+        LaunchedEffect(currentSession, inThread) {
+            if (!inThread && chat.isThreadMode && conversations.titleOf(currentSession) == null) viewModel.conversationsController.refresh()
         }
-        if (showRuns) {
-            BackgroundRunsDialog(
-                runs = backgroundRuns,
-                onOpen = { id -> showRuns = false; viewModel.showConversation(id) },
-                onDismiss = { showRuns = false }
+        if (!inThread && chat.isThreadMode) {
+            OtherConversationBar(conversations.titleOf(currentSession) ?: "Another conversation", onBack = { chat.returnToThread() })
+        }
+        if (showConversations) {
+            ConversationsSheet(
+                controller = viewModel.conversationsController,
+                currentId = currentSession,
+                onOpen = { id -> showConversations = false; viewModel.showConversation(id) },
+                onDismiss = { showConversations = false }
             )
         }
         LazyColumn(
@@ -342,7 +342,7 @@ internal fun UndoRows(items: List<UndoItem>, onUndo: (String) -> Unit, modifier:
     }
 }
 
-/** "Another conversation · Back to the thread" (an approval opened from Now in a Telegram chat). */
+/** "<its title> · Back to the thread" (a conversation opened from the list, or an approval from Now in a Telegram chat). */
 @Composable
 private fun OtherConversationBar(label: String, onBack: () -> Unit) {
     Row(
