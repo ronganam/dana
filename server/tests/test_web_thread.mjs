@@ -1,6 +1,7 @@
 /**
  * The web chat's memory line for the shared conversation (static/app-thread.js): where "Dana remembers
- * from here" goes given the messages, `context_from_seq` / `context_expires_at` and the time.
+ * from here" goes given the messages, `context_from_seq` / `context_expires_at` and the time; and the open chat's
+ * cost (the state's `cost`, the server's wire form in tests/fixtures/conversation_cost_web.json).
  *
  * Run: bin/test test_web_thread
  */
@@ -15,8 +16,10 @@ const SERVER = path.join(here, "..");  // the server folder
 const sb = { console, Math, Number, String, JSON };
 vm.createContext(sb);
 vm.runInContext(fs.readFileSync(path.join(SERVER, "static/app-thread.js"), "utf8") +
-    "\nthis.api = { threadSeqOf, applyThreadInfo, threadDivider, getInfo: () => threadInfo };", sb);
-const { threadSeqOf, applyThreadInfo, threadDivider, getInfo } = sb.api;
+    "\nthis.api = { threadSeqOf, applyThreadInfo, threadDivider, getInfo: () => threadInfo, applyChatCost, costText,"
+    + " costShown, costLines, costSummary, getCost: () => chatCost };", sb);
+const { threadSeqOf, applyThreadInfo, threadDivider, getInfo, applyChatCost, costText, costShown, costLines, costSummary,
+        getCost } = sb.api;
 
 let pass = 0;
 const failures = [];
@@ -61,6 +64,25 @@ applyThreadInfo({ thread: true, has_more: false, before: null }, { page: true })
 check("an older server's page: unknown memory", getInfo().known === false);
 applyThreadInfo({ session_id: "web_x", messages: [] }, { page: true });
 check("an ordinary chat clears it", getInfo() === null);
+
+// The conversation's cost, from the server's own wire form.
+const wire = JSON.parse(fs.readFileSync(path.join(SERVER, "tests/fixtures/conversation_cost_web.json"), "utf8"));
+check("cost: money for the header", costText(0.8412) === "$0.84" && costText(0.004) === "<$0.01" && costText(0) === "$0.00"
+    && costText(1234.4) === "$1,234" && costText(12.5) === "$12.50");
+check("cost: the server's wire form applies and is shown", applyChatCost(wire) === true && costShown(getCost())
+    && getCost().total === wire.total);
+check("cost: the same cost again changes nothing", applyChatCost(JSON.parse(JSON.stringify(wire))) === false);
+check("cost: breakdown, the costliest first, then the calls without a price",
+    eq(costLines(getCost()), [{ label: "Browsing for you", value: "$2.75" }, { label: "Chat", value: "$1.00" },
+                               { label: "1 call without a known price", value: "" }]), JSON.stringify(costLines(getCost())));
+check("cost: one sentence for the tooltip",
+    costSummary(getCost(), false) === "This chat has cost $3.75: Browsing for you $2.75, Chat $1.00, 1 call without a known price"
+    && costSummary(getCost(), true).startsWith("This topic has cost $3.75"));
+applyChatCost({ total: 0, unpriced: 0, since: null, parts: [] });
+check("cost: nothing spent yet (a new chat or topic) shows nothing", !costShown(getCost()) && costLines(getCost()).length === 0
+    && costSummary(getCost(), true) === "");
+check("cost: an older server's state (no cost) keeps what is shown", applyChatCost(undefined) === false
+    && applyChatCost({ total: "x" }) === false && getCost().total === 0);
 
 console.log(`\n${pass}/${pass + failures.length} checks passed`);
 if (failures.length) process.exit(1);

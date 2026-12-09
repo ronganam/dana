@@ -237,6 +237,27 @@ def context_info(user_id: str, thread_id: str = THREAD_ID) -> Dict[str, Any]:
             "context_expires_at": round(rows[-1]["ts"] + 60.0 * THREAD_GAP_MINUTES, 3)}
 
 
+def topic_started(user_id: str, thread_id: str = THREAD_ID) -> Optional[float]:
+    """When the current topic began (epoch seconds): the first user message
+    after the last "new topic" (:func:`clear`) and the last quiet gap, the same
+    start as the model window's before the history limits trim it. Stays the
+    same after the gap runs out, until the next message starts a new topic.
+    ``None`` when there is none yet (just cleared, or empty). What the thread
+    has cost is counted from here (core/sessions_api.py, docs/usage.md)."""
+    cleared = _cleared_seq(user_id, thread_id)
+    rows = [r for r in _rows(user_id, thread_id, limit=_MODEL_SCAN_ROWS)
+            if r["seq"] > cleared and not r["message"].get("ignored")]
+    users_at = [i for i, r in enumerate(rows) if r["message"].get("role") == "user"]
+    if not users_at:
+        return None
+    gap = 60.0 * THREAD_GAP_MINUTES
+    start = users_at[0]
+    for i in users_at[1:]:
+        if rows[i]["ts"] - rows[i - 1]["ts"] >= gap:
+            start = i
+    return float(rows[start]["ts"])
+
+
 def clear(user_id: str, thread_id: str = THREAD_ID) -> int:
     """Start a new topic: the model forgets every message stored so far
     (they stay stored and shown). Returns the new mark."""

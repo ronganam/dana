@@ -330,6 +330,13 @@ def test_convert_9_0():
     for table in ("entries_fts", "entries_fts_content", "entries_fts_data", "entries_fts_docsize"):
         expected[table] = after.get(table, [])
     expected["tool_calls_daily"] = []  # core m0013: the fixture's messages hold no tool call
+    # core m0017: every usage row counts for the conversation its session ref names (none otherwise).
+    usage_rows = after.get("usage_events", [])
+    check("9.0: every usage row kept, its conversation from a session ref",
+          sorted(r[:-1] for r in usage_rows) == sorted(expected.get("usage_events", []))
+          and all(r[-1] == ("'" + r[6][len("'session:"):] if r[6].startswith("'session:") else "''")
+                  for r in usage_rows), str(usage_rows[:2]))
+    expected["usage_events"] = usage_rows
     changed = sorted(t for t in set(expected) | set(after) if expected.get(t) != after.get(t))
     check("9.0: every row kept with every value (FTS and sqlite_sequence included)", not changed, str(changed))
     check("9.0: the fixture's rows are there", after["users"] and after["tasks"] and after["phone_calls"])

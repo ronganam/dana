@@ -14,6 +14,7 @@
  *                    (pure: DanaCards, tested by test_web_cards.mjs)
  *   app-stream.js    the assistant stream client (its run model is pure, tested by test_web_stream.mjs)
  *   app-thread.js    the shared conversation's memory line (pure, tested by test_web_thread.mjs)
+ *                    and the open chat's cost
  *   app-chat.js      the Chat screen and its chats sidebar
  *   app-now-core.js  the Now screen's pure part: DanaNow (tested by test_web_now.mjs)
  *   app-now.js       the Now screen, the one the app opens on

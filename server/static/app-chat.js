@@ -50,7 +50,58 @@ function updateSessionBadge() {
     }
     if (chatSessionBadge) chatSessionBadge.title = shared ? "The conversation your phone, watch and tablet share" : "";
     markActiveSidebarItem();
+    drawChatCost();
 }
+
+// What the open conversation has cost (app-thread.js keeps it; the shared one's current topic): a quiet amount
+// after the line under the title, the breakdown on hover and in a menu on a tap. From every state (a loaded chat,
+// a run's closing frame, New topic) and GET /api/sessions/{id}/cost when the window comes back, when it is
+// tapped, and every 30 s for 10 minutes after it last changed (a browsing task the chat started keeps spending).
+const chatCostBtn = document.getElementById("chat-cost");
+const COST_POLL_MS = 30000;
+const COST_POLL_FOR_MS = 10 * 60 * 1000;
+let costChangedAt = 0;
+function drawChatCost() {
+    if (!chatCostBtn) return;
+    const shown = costShown(chatCost);
+    chatCostBtn.hidden = !shown;
+    if (!shown) return;
+    const summary = costSummary(chatCost, currentSessionId === THREAD_ID);
+    chatCostBtn.textContent = costText(chatCost.total);
+    chatCostBtn.title = summary;
+    chatCostBtn.setAttribute("aria-label", summary);
+}
+/** A state's (or the cost endpoint's) cost for the chat `sid`; ignored once another chat is open. `ran`: a run's
+ *  closing state (its last step may be counted a moment later, and work it started may go on spending). */
+function takeChatCost(cost, sid, ran = false) {
+    if (sid && sid !== currentSessionId) return;
+    if (applyChatCost(cost) || ran) costChangedAt = Date.now();
+    drawChatCost();
+}
+function forgetChatCost() {
+    chatCost = null;
+    costChangedAt = 0;
+    drawChatCost();
+}
+async function refreshChatCost() {
+    const sid = currentSessionId;
+    if (!sid) return;
+    try {
+        const res = await fetch(`/api/sessions/${encodeURIComponent(sid)}/cost`);
+        if (res.ok && sid === currentSessionId) takeChatCost(await res.json(), sid);
+    } catch (_) { /* keep what is shown */ }
+}
+chatCostBtn?.addEventListener("click", async () => {
+    await refreshChatCost();
+    const items = costLines(chatCost).map(l => ({ label: l.label, hint: l.value, onSelect: () => switchTab("usage") }));
+    if (!items.length) return;
+    items.push(null, { label: "See all usage", icon: "chart-column", onSelect: () => switchTab("usage") });
+    window.Dana.menu(chatCostBtn, items, { label: costSummary(chatCost, currentSessionId === THREAD_ID) });
+});
+window.addEventListener("focus", () => { if (chatCost) refreshChatCost(); });
+setInterval(() => {
+    if (!document.hidden && costChangedAt && Date.now() - costChangedAt < COST_POLL_FOR_MS) refreshChatCost();
+}, COST_POLL_MS);
 updateSessionBadge();
 
 // The header's one overflow: what the conversation can do besides talking.
@@ -83,6 +134,7 @@ btnChatNewSession?.addEventListener("click", () => {
     currentSessionId = "web_" + Math.random().toString(36).substring(2, 10);
     localStorage.setItem("dana_session_id", currentSessionId);
     threadInfo = null;
+    forgetChatCost();
     updateSessionBadge();
     chatMessages = [];
     renderChatMessages();
@@ -104,6 +156,7 @@ btnChatNewTopic?.addEventListener("click", async () => {
             pushChatNote("Dana is still answering. Try again when she is done.");
         } else if (res.ok) {
             applyThreadInfo(data);
+            takeChatCost(data.cost, THREAD_ID);
             // An open approval or choice counts as declined: drop its buttons.
             chatMessages.forEach(m => { if (m.requiresApproval) m.requiresApproval = false; });
             chatMessages = chatMessages.filter(m => m.role !== "selection" && m.role !== "iteration");
@@ -887,6 +940,7 @@ async function loadSession(sid) {
     localStorage.setItem("dana_session_id", sid);
     threadInfo = null;
     openChatTitle = "";
+    forgetChatCost();
     updateSessionBadge();
     chatMessages = [];
     renderChatMessages();
@@ -896,6 +950,7 @@ async function loadSession(sid) {
         if (res.ok && currentSessionId === sid) {
             const sessionData = await res.json();
             applyThreadInfo(sessionData, { page: true });
+            takeChatCost(sessionData.cost, sid);
             if (sessionData.title && sessionData.title !== "New Chat") { openChatTitle = sessionData.title; updateSessionBadge(); }
             const msgs = sessionData.messages || sessionData.history;
             if (msgs && Array.isArray(msgs)) {

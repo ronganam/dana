@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import io.github.ronganam.dana.R
+import io.github.ronganam.dana.data.chat.ConversationCost
 import io.github.ronganam.dana.data.models.ChatMessage
 import io.github.ronganam.dana.data.models.ModelOption
 import io.github.ronganam.dana.ui.components.MenuEntry
@@ -82,6 +83,7 @@ import io.github.ronganam.dana.ui.components.serverImageRequest
 import io.github.ronganam.dana.ui.screens.MarkdownText
 import io.github.ronganam.dana.ui.screens.TypingIndicator
 import io.github.ronganam.dana.ui.theme.circuitColors
+import io.github.ronganam.dana.ui.theme.tabular
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -99,7 +101,9 @@ private val UserBubbleShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.d
 /**
  * The conversation's header: the title (22/500) at the start, then the
  * model as a quiet text button with ▾ (or what Dana is doing while she works),
- * the ⋯ menu ([menu], hidden when empty) and ✕ when [onClose] is given.
+ * what the conversation has cost so far ([cost], once something was spent: a
+ * quiet amount that opens its breakdown; [onCostOpen] reads it again), the ⋯
+ * menu ([menu], hidden when empty) and ✕ when [onClose] is given.
  */
 @Composable
 fun ConversationHeader(
@@ -110,7 +114,10 @@ fun ConversationHeader(
     model: String = "",
     onModel: (String) -> Unit = {},
     menu: List<MenuEntry> = emptyList(),
-    onClose: (() -> Unit)? = null
+    onClose: (() -> Unit)? = null,
+    cost: ConversationCost? = null,
+    costIsTopic: Boolean = true,
+    onCostOpen: () -> Unit = {}
 ) {
     val c = circuitColors
     Row(
@@ -137,6 +144,7 @@ fun ConversationHeader(
             if (models.isNotEmpty()) ModelPicker(models, model, onModel)
             Spacer(Modifier.weight(1f))
         }
+        if (cost != null && cost.shown) CostButton(cost, costIsTopic, onCostOpen)
         if (menu.isNotEmpty()) HeaderMenu(menu)
         if (onClose != null) IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Filled.Close, contentDescription = "Close the conversation", tint = c.inkSoft)
@@ -183,6 +191,59 @@ private fun ModelPicker(models: List<ModelOption>, selectedId: String, onSelect:
                     },
                     onClick = { open = false; onSelect(option.id) }
                 )
+            }
+        }
+    }
+}
+
+/**
+ * What the conversation has cost so far, as a quiet amount ("$0.84", tabular
+ * figures); a tap reads it again and opens the breakdown: what for and how
+ * much, the costliest first. Dollars, as the models bill (server
+ * `docs/usage.md`, "Per conversation").
+ */
+@Composable
+private fun CostButton(cost: ConversationCost, topic: Boolean, onOpen: () -> Unit) {
+    val c = circuitColors
+    var open by remember { mutableStateOf(false) }
+    val summary = cost.summary(topic)
+    Box {
+        Box(
+            Modifier
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .clickable(role = Role.Button) { onOpen(); open = true }
+                .semantics { contentDescription = "$summary. Show what it was for" }
+                .padding(horizontal = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(ConversationCost.usd(cost.total), style = MaterialTheme.typography.labelLarge.tabular(), color = c.inkSoft, maxLines = 1)
+        }
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            shape = RoundedCornerShape(16.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        ) {
+            Text(
+                (if (topic) "This topic so far" else "This chat so far") + " · " + ConversationCost.usd(cost.total),
+                style = MaterialTheme.typography.labelLarge.tabular(),
+                color = c.inkSoft,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            )
+            cost.lines().forEach { (label, value) ->
+                Row(
+                    Modifier.widthIn(min = 220.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (value.isEmpty()) c.inkSoft else c.ink,
+                        modifier = Modifier.weight(1f).padding(end = 16.dp)
+                    )
+                    if (value.isNotEmpty()) Text(value, style = MaterialTheme.typography.bodyLarge.tabular(), color = c.ink)
+                }
             }
         }
     }

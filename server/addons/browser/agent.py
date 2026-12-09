@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
-from core import live, llm, notify, users
+from core import live, llm, notify, usage, users
 from core.text import untrusted
 from core.users import User
 from addons.browser import sessions, store, worker
@@ -159,6 +159,8 @@ class Task:
     page: Dict[str, Any] = field(default_factory=dict)
     # One live activity change at a time, in order.
     live_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    # The chat that started (or last resumed) the task: what it spends counts for it (docs/usage.md).
+    conversation: str = ""
 
     def to_json(self) -> Dict[str, Any]:
         return {"id": self.id, "session_id": self.session_id, "text": self.text, "status": self.status,
@@ -331,9 +333,12 @@ async def start(user: User, text: str, session: sessions.Session, ask: str) -> T
 
 
 def _launch(user: User, t: Task) -> None:
-    """Run the task's loop as its own job: a fresh context (no chat run, no undo collector), as its user."""
+    """Run the task's loop as its own job: a fresh context (no chat run, no undo collector), as its user,
+    its spending counted for the chat that started or resumed it (``usage.conversation``)."""
+    t.conversation = usage.conversation() or t.conversation
+
     async def job() -> None:
-        with users.acting_as(user):
+        with users.acting_as(user), usage.scope(session=t.conversation or None):
             await _run(t)
     t.runner = asyncio.get_running_loop().create_task(job(), context=contextvars.Context())
 

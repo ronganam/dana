@@ -12,13 +12,13 @@
     PUT /api/usage/budget {limit: <USD> | null} (``manage_server``) → the budget as above;
         null or 0 removes it; 400 for a negative or non-numeric limit.
     GET /api/usage/events?range=7d&sort=recent|cost&limit=50&before=<id>
-                         &kind=&purpose=&source=&model=&ref=&ok=0|1&user=
-        → {events: [{id, ts, kind, purpose, purpose_label, source, ref, provider, model, input_tokens,
+                         &kind=&purpose=&source=&model=&ref=&session=&ok=0|1&user=
+        → {events: [{id, ts, kind, purpose, purpose_label, source, ref, session, provider, model, input_tokens,
                      output_tokens, cached_tokens, reasoning_tokens, units, cost, ms, ok, error}],
            next, raw_days}
         Individual calls are kept for ``USAGE_RAW_DAYS``; ``next`` is the cursor for the next
         page (recent order). ``ref`` is ``session:<id>`` · ``call:<id>`` · ``notification:<id>`` ·
-        ``person:<id>`` · ``app:<package>``.
+        ``person:<id>`` · ``app:<package>``; ``session`` the conversation a call was for.
 
 Both flush the write buffer first, so the screen is never behind. Shapes: docs/usage.md.
 

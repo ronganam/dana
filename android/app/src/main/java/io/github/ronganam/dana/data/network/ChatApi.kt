@@ -2,6 +2,7 @@ package io.github.ronganam.dana.data.network
 
 import android.util.Log
 import io.github.ronganam.dana.data.chat.ChatHistoryCodec
+import io.github.ronganam.dana.data.chat.ConversationCost
 import io.github.ronganam.dana.data.chat.ThreadModel
 import io.github.ronganam.dana.data.chat.UndoAction
 import io.github.ronganam.dana.data.models.ChatContext
@@ -99,7 +100,9 @@ data class SessionState(
     val hasMore: Boolean,
     val before: String?,
     val extendSummary: String,
-    val error: String?
+    val error: String?,
+    /** What the conversation has cost so far (the thread: its current topic); null when the payload says nothing. */
+    val cost: ConversationCost? = null
 )
 
 @Serializable
@@ -210,7 +213,8 @@ private data class StateWire(
     val hasMore: Boolean = false,
     val before: OptString = null,
     val extendSummary: String = "",
-    val error: OptString = null
+    val error: OptString = null,
+    val cost: ConversationCost? = null
 )
 
 @Serializable
@@ -375,6 +379,10 @@ class ChatApi(private val http: ApiClient) {
     suspend fun clearThread(device: String): SessionState =
         parseState(http.post("/api/sessions/main/clear", buildJsonObject { put("device", device) }, "Couldn't start a new topic"))
 
+    /** What the conversation has cost so far (`GET /api/sessions/{id}/cost`; the same `cost` the states carry). */
+    suspend fun cost(sessionId: String): ConversationCost =
+        http.decode(ConversationCost.serializer(), http.text(http.request("/api/sessions/${enc(sessionId)}/cost"), "Couldn't read the cost", "{}"))
+
     suspend fun createSession(sessionId: String, title: String): Boolean =
         http.send(http.request("/api/sessions") { post(jsonBody(NewSession.serializer(), NewSession(sessionId, title))) })
 
@@ -453,7 +461,8 @@ class ChatApi(private val http: ApiClient) {
                 hasMore = w.hasMore,
                 before = w.before?.takeIf { it.isNotBlank() },
                 extendSummary = w.extendSummary,
-                error = w.error?.takeIf { it.isNotBlank() }
+                error = w.error?.takeIf { it.isNotBlank() },
+                cost = w.cost
             )
         }
 

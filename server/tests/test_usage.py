@@ -8,7 +8,9 @@ recorded); realtime pricing (text / audio / cached tokens) and its events; the b
 (never touches SQLite on record, batch write, failed write keeps rows, cap, never raises);
 the roll-up (totals identical before / after, raw rows gone, late rows add, idempotent);
 summary (totals, previous period, filled days, breakdowns, filters, unpriced, days in the
-user's zone) and events (order, cost sort, cursor, filters); the HTTP API; and that
+user's zone) and events (order, cost sort, cursor, filters); the HTTP API; the conversation
+a call counts for (a run's, one captured by a job started outside it) and what one
+conversation cost (its wire form: tests/fixtures/conversation_cost_web.json); and that
 recording is far cheaper than the calls it tracks.
 
 LiteLLM runs with ``mock_response`` (no network, real price table).
@@ -16,6 +18,7 @@ LiteLLM runs with ``mock_response`` (no network, real price table).
 Run: bin/test test_usage
 """
 import asyncio
+import contextvars
 import datetime
 import json
 import os
@@ -155,6 +158,30 @@ async def test_capture():
     await settle()
     r = stored()[0]
     check("inside an agent run: source app, ref is the session", r["source"] == "app" and r["ref"] == "session:main", r)
+    check("inside an agent run: the call counts for its conversation", r["session"] == "main", r)
+
+    # Work a chat starts that runs outside the run (a fresh context, like a browsing task) carries the
+    # conversation captured when it was started.
+    reset()
+    tok = runs._current_run.set(runs.Run(OWNER, "web_abc", "message"))
+    try:
+        captured = usage.conversation()
+    finally:
+        runs._current_run.reset(tok)
+
+    async def detached():
+        with usage.scope(session=captured or None):
+            await llm.complete([{"role": "user", "content": "hi"}], purpose="browser_agent", ref="browser:k1")
+    await asyncio.get_running_loop().create_task(detached(), context=contextvars.Context())
+    await llm.complete([{"role": "user", "content": "hi"}], purpose="task_emoji")
+    await settle()
+    rows = stored()
+    check("a job started from a run, in a fresh context, counts for the chat that started it",
+          captured == "web_abc" and rows[0]["session"] == "web_abc" and rows[0]["ref"] == "browser:k1"
+          and rows[0]["source"] == "background", rows)
+    check("a call outside any conversation has no session", rows[1]["session"] == "", rows)
+    usage.record(kind="realtime", purpose="realtime_voice", model="m", cost=0.01, ref="session:web_rt")
+    check("a session ref alone names the conversation", stored()[-1]["session"] == "web_rt")
 
     reset()
     MOCK["fail"] = Exception("boom")
@@ -314,9 +341,13 @@ def test_buffer():
 
 
 def put(day, kind="llm", purpose="chat", source="app", model="gemini-x", cost=0.01, ok=1, ref="", tin=100, tout=50,
-        user_id=None):
-    ts = datetime.datetime.fromisoformat(day + "T12:00:00").replace(tzinfo=clock.get_timezone()).timestamp()
+        user_id=None, session=None, ts=None):
+    if ts is None:
+        ts = datetime.datetime.fromisoformat(day + "T12:00:00").replace(tzinfo=clock.get_timezone()).timestamp()
+    if session is None:
+        session = ref[len("session:"):] if ref.startswith("session:") else ""
     usage._buffer.append({"ts": ts, "day": day, "user_id": OWNER.id if user_id is None else user_id, "kind": kind, "purpose": purpose, "source": source, "ref": ref,
+                          "session": session,
                           "provider": "p", "model": model, "input_tokens": tin, "output_tokens": tout,
                           "cached_tokens": 10, "reasoning_tokens": 0, "units": None, "cost": cost, "ms": 200,
                           "ok": ok, "error": "" if ok else "x"})
@@ -487,6 +518,39 @@ async def test_api():
             check(f"events: bad {bad.split('=')[0]} → 400", r.status == 400)
 
 
+async def test_conversation_cost():
+    """What one conversation cost: its own steps and the work it started, by what for; the thread's topic."""
+    reset()
+    other = users.create("Gal")
+    put(day(1), purpose="chat", cost=0.10, ref="session:web_a")
+    put(day(1), purpose="chat_escalated", cost=0.90, ref="session:web_a")
+    put(day(0), purpose="browser_agent", cost=2.50, ref="browser:k1", session="web_a", source="background")
+    put(day(0), purpose="browser_agent", cost=None, ref="browser:k1", session="web_a", source="background")
+    put(day(0), purpose="chat", cost=7.0, ref="session:web_b")
+    put(day(0), purpose="chat", cost=5.0, ref="session:web_a", user_id=other.id)
+    usage.flush_sync()
+    put(day(0), purpose="browser_agent", cost=0.25, ref="browser:k1", session="web_a")  # still queued
+    c = usage.conversation_cost(OWNER.id, "web_a")
+    check("a chat's cost: its steps, the browsing it started, what is still queued; nobody else's",
+          abs(c["total"] - 3.75) < 1e-9 and c["unpriced"] == 1 and c["since"] is None, c)
+    fixture = testenv.FIXTURES / "conversation_cost_web.json"
+    if os.environ.get("WRITE_WEB_FIXTURE"):
+        fixture.write_text(json.dumps(c, indent=2) + "\n", encoding="utf-8")
+    check("fixture: tests/fixtures/conversation_cost_web.json is what the server sends (WRITE_WEB_FIXTURE=1 rewrites it)",
+          json.loads(fixture.read_text(encoding="utf-8")) == c, c)
+    check("parts by what for, chat steps as one, the costliest first",
+          [(p["key"], p["label"]) for p in c["parts"]] == [("browser_agent", "Browsing for you"), ("chat", "Chat")]
+          and abs(c["parts"][0]["cost"] - 2.75) < 1e-9 and abs(c["parts"][1]["cost"] - 1.0) < 1e-9, c)
+    cut = time.time() - 3600
+    put(day(0), purpose="chat", cost=0.40, ref="session:main", ts=time.time() - 60)
+    put(day(0), purpose="chat", cost=9.0, ref="session:main", ts=cut - 60)
+    c = usage.conversation_cost(OWNER.id, "main", since=cut)
+    check("from a time on (the thread's topic)", abs(c["total"] - 0.40) < 1e-9 and c["since"] == round(cut, 3), c)
+    check("an unknown conversation costs nothing", usage.conversation_cost(OWNER.id, "nope")
+          == {"total": 0.0, "unpriced": 0, "since": None, "parts": []})
+    reset()
+
+
 async def test_loop_and_cost_of_tracking():
     reset()
     usage.FLUSH_SECONDS = 0.05
@@ -542,6 +606,7 @@ async def main():
     test_events()
     await test_user_column()
     await test_api()
+    await test_conversation_cost()
     await test_loop_and_cost_of_tracking()
     failed = [n for n, ok in results if not ok]
     print(f"\n{len(results) - len(failed)}/{len(results)} passed")

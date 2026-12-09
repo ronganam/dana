@@ -8,6 +8,7 @@ import androidx.core.content.edit
 import io.github.ronganam.dana.R
 import io.github.ronganam.dana.data.chat.BackgroundRuns
 import io.github.ronganam.dana.data.chat.ChatHistoryStore
+import io.github.ronganam.dana.data.chat.ConversationCost
 import io.github.ronganam.dana.data.chat.ThreadModel
 import io.github.ronganam.dana.data.chat.UndoItem
 import io.github.ronganam.dana.data.models.ChatContext
@@ -31,6 +32,7 @@ import io.github.ronganam.dana.data.screen.ScreenAttachments
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -168,6 +170,16 @@ class ChatController(
 
     /** Undo buttons of the latest run (and the outcome of pressed ones). */
     val undos: StateFlow<List<UndoItem>> = undoRow.items
+
+    private val _cost = MutableStateFlow<ConversationCost?>(null)
+    /**
+     * What the open conversation has cost so far, the work it started (a browsing task) included; the
+     * shared thread's current topic. From every state (a loaded session, a run's closing frame, New
+     * topic); read again a few seconds after a run (its last step is counted a moment later) and by
+     * [refreshCost]. Null until a state said (an older server).
+     */
+    val cost: StateFlow<ConversationCost?> = _cost.asStateFlow()
+    private var costJob: Job? = null
 
     /**
      * Where this controller's messages are sent from (`surface`, server
@@ -324,6 +336,7 @@ class ChatController(
         transcript.value = emptyList()
         _chatStatusText.value = ""
         _sessionContext.value = null
+        _cost.value = null
 
         val newId = sessionId
         val title = texts.get(R.string.chat_new_chat)
@@ -347,6 +360,7 @@ class ChatController(
         if (!threadMode) prefs.edit { putString(KEY_SESSION_ID, sessionId) }
         thread.showAll()
         undoRow.clear()
+        _cost.value = null
         transcript.value = if (inThreadNow()) store.load(ThreadModel.MAIN).orEmpty() else emptyList()
         _sessionContext.value = null
         loadActiveSessionHistory()
@@ -379,6 +393,7 @@ class ChatController(
     /** A loaded session over what is shown; follows its run when one is in flight. */
     private fun showSession(state: SessionState) {
         if (state.hasContext) _sessionContext.value = state.context
+        state.cost?.let { _cost.value = it }
         val serverMessages = state.messages
 
         if (inThreadNow()) {
@@ -455,6 +470,22 @@ class ChatController(
         }
     }
 
+    /** A run's closing state carries the conversation's cost so far. */
+    private fun takeCost(id: String, event: RunEvent) {
+        val cost = event.state?.cost ?: return
+        if (sessionId == id) _cost.value = cost
+    }
+
+    /** Read the open conversation's cost again (`GET /api/sessions/{id}/cost`): tapped, or after a run. */
+    fun refreshCost() {
+        val id = sessionId
+        if (id.isEmpty()) return
+        ctx.scope.launch {
+            val cost = ctx.load("ChatCost") { ctx.api.chat.cost(id) } ?: return@launch
+            if (sessionId == id) _cost.value = cost
+        }
+    }
+
     /** Press an Undo under Dana's reply ([ChatUndos.press]). */
     fun undo(id: String) = undoRow.press(id)
 
@@ -525,6 +556,11 @@ class ChatController(
 
     /** After a run: refresh other screens if it changed things; follow the run that refused ours. */
     private fun finishRun(id: String) {
+        costJob?.cancel()
+        costJob = ctx.scope.launch {
+            delay(COST_SETTLE_MS)
+            if (sessionId == id) refreshCost()
+        }
         if (runChanged) {
             runChanged = false
             onThingsChanged()
@@ -545,7 +581,10 @@ class ChatController(
 
     private suspend fun followRun(id: String, sent: SentMessage?, first: RunRequest) =
         runs.follow(id, first, object : RunStreamClient.Listener {
-            override fun onEvent(event: RunEvent) = renderer.render(event)
+            override fun onEvent(event: RunEvent) {
+                takeCost(id, event)
+                renderer.render(event)
+            }
 
             override fun onBusy(): Boolean {
                 if (sent == null || !inThreadNow()) return false
@@ -886,7 +925,10 @@ class ChatController(
             return true
         }
 
-        override fun onVoiceEvent(event: RunEvent) = renderer.render(event)
+        override fun onVoiceEvent(event: RunEvent) {
+            takeCost(sessionId, event)
+            renderer.render(event)
+        }
 
         override fun voiceRunEnded() {
             _isStreaming.value = false
@@ -912,5 +954,7 @@ class ChatController(
     companion object {
         private const val TAG = "ChatController"
         private const val KEY_SESSION_ID = "chat_session_id"
+        /** After a run: read the cost again once its last step's usage has been counted. */
+        private const val COST_SETTLE_MS = 5_000L
     }
 }
