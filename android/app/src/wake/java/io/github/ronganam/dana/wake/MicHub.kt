@@ -129,7 +129,6 @@ object MicHub {
             }
             backoffMs = 500L
             val effects = disableProcessing(recorder.audioSessionId)
-            EchoReference.micRestarted()
             try {
                 recorder.startRecording()
                 Log.i(TAG, "Mic open (session ${recorder.audioSessionId}, ${if (recorder.audioFormat == AudioFormat.ENCODING_PCM_FLOAT) "float" else "16-bit"}, gain $inputGain)")
@@ -149,7 +148,6 @@ object MicHub {
                     // Int16 scale; floats keep the quiet far-field mic's low bits until the gain.
                     if (floats) for (i in 0 until FRAME) frame[i] = fbuf[i] * 32768f
                     else for (i in 0 until FRAME) frame[i] = sbuf[i].toFloat()
-                    if (EchoReference.enabled) EchoReference.process(frame, frameIndex * FRAME)
                     val gain = inputGain
                     val pcm = injected.poll() ?: ShortArray(FRAME) { i ->
                         (frame[i] * gain).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()

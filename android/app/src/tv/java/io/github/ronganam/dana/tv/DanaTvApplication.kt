@@ -25,8 +25,6 @@ class DanaTvApplication : io.github.ronganam.dana.DanaApp() {
         io.github.ronganam.dana.wake.GainStream.minThreshold = 50.0
         // The mic idles around RMS 3: boosted before it becomes 16-bit (it is read as floats).
         io.github.ronganam.dana.wake.MicHub.inputGain = 4f
-        // What the TV plays is taken out of the mic (needs PROJECT_MEDIA, bin/deploy-tv.sh).
-        io.github.ronganam.dana.wake.EchoReference.enabled = true
     }
 }
 
