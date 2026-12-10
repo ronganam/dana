@@ -54,6 +54,7 @@ fun AskBar(viewModel: MainViewModel, modifier: Modifier = Modifier) {
     val screen by shell.screen.collectAsState()
     val isRecording by viewModel.chatController.isRecording.collectAsState()
     val heard by viewModel.chatController.heard.collectAsState()
+    val voiceLevel by viewModel.chatController.voiceLevel.collectAsState()
     val isStreaming by viewModel.chatController.isStreaming.collectAsState()
     val isCallActive by viewModel.callController.isCallActive.collectAsState()
     val pendingImage by viewModel.chatController.pendingImageUri.collectAsState()
@@ -119,6 +120,8 @@ fun AskBar(viewModel: MainViewModel, modifier: Modifier = Modifier) {
             onValueChange = { shell.askDraft = it },
             listening = isRecording || isCallActive,
             heard = heard,
+            level = if (isRecording) voiceLevel else null,
+            warming = isRecording && voiceLevel == null,
             streaming = isStreaming,
             canSend = draft.text.isNotBlank() || pendingImage != null,
             offline = serverStatus.isOffline,

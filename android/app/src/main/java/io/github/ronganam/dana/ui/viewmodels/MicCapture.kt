@@ -15,7 +15,11 @@ import kotlinx.coroutines.isActive
  * [VoiceInput.source] when set, else [AudioRecord]), with the end of speech
  * found by loudness ([VoiceInput] settings).
  */
-internal class MicCapture {
+internal class MicCapture(
+    /** The phone's own microphone; tests pass a fake. */
+    private val openMic: (() -> PcmStream)? = null,
+    private val clock: () -> Long = System::currentTimeMillis
+) {
     private var audioRecord: AudioRecord? = null
     @Volatile private var pcmStream: PcmStream? = null
 
@@ -28,22 +32,37 @@ internal class MicCapture {
     }
 
     /**
-     * Read chunks into [onChunk] while [keepGoing]; returns true when silence
-     * ended the utterance (the caller stops it), false when stopped otherwise.
+     * Read chunks into [onChunk] while [keepGoing]; returns true when the
+     * utterance ended by itself (silence after speech, nothing said, or
+     * [VoiceInput.maxUtteranceMs]) and the caller stops it, false when stopped
+     * otherwise. [onLevel] gets the loudness (0..1 against the speech
+     * threshold) of each chunk.
+     *
+     * With the phone's own microphone (no [VoiceInput.source]) the speech
+     * threshold follows the room: a few times its noise floor, so a quiet
+     * voice in a quiet room counts as speech and a noisy room still ends the
+     * turn (a fixed threshold heard nothing at arm's length, or never stopped
+     * over a running TV). A [VoiceInput.source] (the kiosk's wake-word mic)
+     * sets its own [VoiceInput.silenceRms].
      */
     @SuppressLint("MissingPermission")
-    suspend fun capture(keepGoing: () -> Boolean, onChunk: (ByteArray) -> Unit): Boolean {
-        val stream = VoiceInput.source?.invoke() ?: openAudioRecordStream()
+    suspend fun capture(keepGoing: () -> Boolean, onChunk: (ByteArray) -> Unit, onLevel: (Float) -> Unit = {}): Boolean {
+        val custom = VoiceInput.source
+        val stream = custom?.invoke() ?: openMic?.invoke() ?: openAudioRecordStream()
+        val adaptive = custom == null
         pcmStream = stream
         try {
             val buffer = ByteArray(CHUNK_BYTES)
-            var lastSpokenTime = System.currentTimeMillis()
-            val silenceThreshold = VoiceInput.silenceRms
+            val startedAt = clock()
+            var lastSpokenTime = startedAt
             val maxSilenceDuration = VoiceInput.endOfSpeechMs
             // Speech starts after a run of loud frames, not one: a single loud frame
             // (a click, the chime's tail, boosted room noise on the TV) sent near-silence
             // to the server, and the transcriber made up a sentence from it.
             var loudRun = 0
+            val floor = NoiseFloor()
+            // The room-following threshold sits lower: one click must not count as speech.
+            val startFrames = if (adaptive) maxOf(2, VoiceInput.speechStartFrames) else VoiceInput.speechStartFrames
 
             while (currentCoroutineContext().isActive && keepGoing()) {
                 val read = stream.read(buffer)
@@ -54,12 +73,19 @@ internal class MicCapture {
                 onChunk(buffer.copyOfRange(0, read))
 
                 val rms = rms(buffer, read)
-                val now = System.currentTimeMillis()
+                val silenceThreshold = if (adaptive) floor.threshold() else VoiceInput.silenceRms
+                floor.observe(rms, rms <= silenceThreshold)
+                onLevel((rms / (silenceThreshold * 2.5)).toFloat().coerceIn(0f, 1f))
+                val now = clock()
+                if (now - startedAt > VoiceInput.maxUtteranceMs) {
+                    Log.d(TAG, "Longest utterance reached, auto-stopping voice recording.")
+                    return true
+                }
                 if (now < VoiceInput.speechGateUntil) {
                     lastSpokenTime = now
                 } else if (rms > silenceThreshold) {
                     loudRun++
-                    if (heardSpeech || loudRun >= VoiceInput.speechStartFrames) {
+                    if (heardSpeech || loudRun >= startFrames) {
                         lastSpokenTime = now
                         heardSpeech = true
                     }
@@ -67,7 +93,7 @@ internal class MicCapture {
                     loudRun = 0
                     val limit = if (heardSpeech) maxSilenceDuration else VoiceInput.noSpeechTimeoutMs
                     if (now - lastSpokenTime > limit) {
-                        Log.d(TAG, "Silence detected, auto-stopping voice recording.")
+                        Log.d(TAG, "Silence detected, auto-stopping voice recording (threshold ${silenceThreshold.toInt()}).")
                         return true
                     }
                 }
@@ -77,6 +103,37 @@ internal class MicCapture {
             // Also covers a stop that raced ahead of `pcmStream = stream`.
             if (pcmStream === stream) pcmStream = null
             runCatching { stream.close() }
+        }
+    }
+
+    /**
+     * The room's noise floor: the quietest of the first chunks, then it follows
+     * the quiet chunks (and drops at once to anything quieter). Speech is
+     * [FLOOR_FACTOR] times louder, within [MIN_THRESHOLD]..[MAX_THRESHOLD];
+     * until the first chunk it is the configured [VoiceInput.silenceRms].
+     */
+    internal class NoiseFloor {
+        private var floor = -1.0
+        private var seen = 0
+
+        fun observe(rms: Double, quiet: Boolean) {
+            seen++
+            floor = when {
+                floor < 0 -> rms
+                seen <= WARMUP_CHUNKS -> minOf(floor, rms)
+                rms < floor -> (floor + rms) / 2
+                quiet -> floor * 0.9 + rms * 0.1
+                else -> floor
+            }
+        }
+
+        fun threshold(): Double =
+            if (floor < 0) VoiceInput.silenceRms
+            else (floor * FLOOR_FACTOR).coerceIn(MIN_THRESHOLD, MAX_THRESHOLD)
+
+        private companion object {
+            /** 240 ms. */
+            const val WARMUP_CHUNKS = 3
         }
     }
 
@@ -127,5 +184,8 @@ internal class MicCapture {
         const val SAMPLE_RATE = 16000
         /** 80 ms at 16 kHz PCM16. */
         private const val CHUNK_BYTES = 2560
+        internal const val FLOOR_FACTOR = 3.0
+        internal const val MIN_THRESHOLD = 250.0
+        internal const val MAX_THRESHOLD = 3000.0
     }
 }

@@ -1,0 +1,119 @@
+package io.github.ronganam.dana.voice
+
+import io.github.ronganam.dana.data.voice.PcmStream
+import io.github.ronganam.dana.data.voice.VoiceInput
+import io.github.ronganam.dana.ui.viewmodels.MicCapture
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The phone's push-to-talk end of speech (server-transcribed path): the
+ * speech threshold follows the room, so a quiet voice in a quiet room is
+ * heard and a noisy room still ends the turn. Time is the chunks' own (80 ms
+ * each), so nothing here sleeps.
+ */
+class MicCaptureTest {
+
+    @After
+    fun reset() {
+        VoiceInput.source = null
+        VoiceInput.maxUtteranceMs = 60_000L
+    }
+
+    /** One 80 ms chunk per level (a square wave of that RMS); reading past the end returns 0 forever. */
+    private class Room(levels: List<Int>) : PcmStream {
+        private val queue = ArrayDeque(levels)
+        var now = 0L
+        var read = 0
+
+        override fun read(buffer: ByteArray): Int {
+            val level = queue.removeFirstOrNull() ?: 0
+            now += 80
+            read++
+            for (i in buffer.indices step 2) {
+                val v = if ((i / 2) % 2 == 0) level else -level
+                buffer[i] = (v and 0xFF).toByte()
+                buffer[i + 1] = (v shr 8).toByte()
+            }
+            return buffer.size
+        }
+
+        override fun close() {}
+    }
+
+    private fun chunks(level: Int, ms: Long) = List((ms / 80).toInt()) { level }
+
+    private fun capture(room: Room, keepGoing: () -> Boolean = { room.read < 2_000 }): Pair<MicCapture, Boolean> {
+        val mic = MicCapture(openMic = { room }, clock = { room.now })
+        val ended = runBlocking { mic.capture(keepGoing = keepGoing, onChunk = {}) }
+        return mic to ended
+    }
+
+    @Test
+    fun aQuietVoiceInAQuietRoomIsHeardAndEndsTheTurn() {
+        // 600 RMS was below the old fixed 800: the words were dropped as "no speech".
+        val room = Room(chunks(80, 400) + chunks(600, 1_200) + chunks(80, 3_000))
+        val (mic, ended) = capture(room)
+        assertTrue("silence after speech ends it", ended)
+        assertTrue(mic.heardSpeech)
+        // Ended about endOfSpeechMs after the last word, not at the end of the recording.
+        assertTrue("ended at ${room.now} ms", room.now in 1_600L + VoiceInput.endOfSpeechMs..1_600L + VoiceInput.endOfSpeechMs + 400)
+    }
+
+    @Test
+    fun aNoisyRoomStillEndsTheTurnAfterSpeech() {
+        // A TV at 1500 RMS was always "speech" for the fixed threshold: listening never stopped.
+        val room = Room(chunks(1_500, 400) + chunks(6_000, 1_200) + chunks(1_500, 5_000))
+        val (mic, ended) = capture(room)
+        assertTrue(ended)
+        assertTrue(mic.heardSpeech)
+        assertTrue("ended at ${room.now} ms", room.now < 1_600L + VoiceInput.endOfSpeechMs + 400)
+    }
+
+    @Test
+    fun nothingSaidGivesUpWithoutSpeech() {
+        val room = Room(chunks(120, 10_000))
+        val (mic, ended) = capture(room)
+        assertTrue(ended)
+        assertFalse(mic.heardSpeech)
+        assertTrue("gave up at ${room.now} ms", room.now <= VoiceInput.noSpeechTimeoutMs + 400)
+    }
+
+    @Test
+    fun oneClickIsNotSpeech() {
+        val room = Room(chunks(100, 400) + listOf(9_000) + chunks(100, 6_000))
+        val (mic, _) = capture(room)
+        assertFalse(mic.heardSpeech)
+    }
+
+    @Test
+    fun aRoomThatNeverGoesQuietIsSentAtTheLongestUtterance() {
+        VoiceInput.maxUtteranceMs = 5_000L
+        // Speech-level sound all along (someone talking nearby the whole time).
+        val room = Room(chunks(5_000, 20_000))
+        val (_, ended) = capture(room)
+        assertTrue(ended)
+        assertTrue("stopped at ${room.now} ms", room.now in 5_000L..5_200L)
+    }
+
+    @Test
+    fun aStopFromOutsideIsNotAnEndOfSpeech() {
+        val room = Room(chunks(5_000, 20_000))
+        val (_, ended) = capture(room, keepGoing = { room.read < 10 })
+        assertFalse(ended)
+        assertEquals(10, room.read)
+    }
+
+    @Test
+    fun theKiosksOwnMicKeepsItsConfiguredThreshold() {
+        // A VoiceInput.source sets silenceRms itself: 600 stays below the 800 default there.
+        val room = Room(chunks(80, 400) + chunks(600, 1_200) + chunks(80, 6_000))
+        VoiceInput.source = { room }
+        val (mic, _) = capture(room)
+        assertFalse(mic.heardSpeech)
+    }
+}

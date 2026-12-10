@@ -127,6 +127,8 @@ class ChatController(
     val isRecording: StateFlow<Boolean> = voice.isRecording
     /** The words heard so far while listening (on-device recognition): the ask fields show them in place of "Listening…". */
     val heard: StateFlow<String> = voice.heard
+    /** The mic's loudness while listening (0..1), null while it isn't hearing yet: the ask fields' level bars. */
+    val voiceLevel: StateFlow<Float?> = voice.level
 
     val pendingImageUri: StateFlow<Uri?> = composer.image
     /** Text to put in the input box (from a share, or a refused message given back); the screen consumes it. */

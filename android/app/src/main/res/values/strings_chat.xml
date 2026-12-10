@@ -58,6 +58,7 @@
     <string name="voice_unreachable">Server unreachable — is the VPN on?</string>
     <string name="voice_listening">Listening...</string>
     <string name="voice_didnt_catch">Didn\'t catch that — try again</string>
+    <string name="voice_heard_nothing">Didn\'t hear anything — tap the mic to talk</string>
     <string name="voice_transcribing">Transcribing…</string>
     <string name="voice_mic_error">Microphone error</string>
     <string name="voice_failed">Your voice didn\'t reach Dana: %1$s. Try again.</string>

@@ -78,6 +78,12 @@ class WearMessageListenerService : WearableListenerService() {
         /** At most one partial-reply update to the watch per this interval. */
         const val PARTIAL_INTERVAL_MS = 400L
 
+        /** A dropped run stream is followed again this many times. */
+        const val FOLLOW_ATTEMPTS = 3
+        /** How long a voice turn whose socket dropped while transcribing waits for its run to show up. */
+        const val RECOVER_WAIT_MS = 30_000L
+        const val RECOVER_POLL_MS = 1_500L
+
         /**
          * A watch turn goes to Dana's shared thread unless it names a
          * conversation picked from the watch's list (`conversation`); the
@@ -93,6 +99,16 @@ class WearMessageListenerService : WearableListenerService() {
         const val MAX_THREAD_MESSAGE_CHARS = 280
 
         const val BUSY_TEXT = "Dana is still answering the last request. Try again when she's done."
+        const val UNREACHABLE_TEXT = "Your phone couldn't reach Dana. Try again."
+        const val LOST_TEXT = "Dana didn't get that. Try again."
+
+        /**
+         * The voice turn in flight, for the whole process: Play services
+         * destroys this service between messages and makes a new one for the
+         * next, which must still find the socket (its audio and stop frame were
+         * dropped), and destroying one must not end the turn.
+         */
+        @Volatile private var voiceTurn: VoiceTurn? = null
     }
 
     /** Truncate to a character budget without splitting surrogate pairs. */
@@ -124,10 +140,21 @@ class WearMessageListenerService : WearableListenerService() {
     private val job = SupervisorJob()
     private val scope = CoroutineScope(Dispatchers.IO + job)
 
-    @Volatile private var activeWebSocket: WebSocket? = null
-    private var activeNodeId: String? = null
-    /** The conversation the voice turn in flight goes to (the thread unless the watch picked another). */
-    @Volatile private var activeConversation: String = THREAD
+    /**
+     * One watch voice turn: the socket to the server, whether its stop frame
+     * went out (the server then runs the turn whatever happens to the socket),
+     * the run it started, and whether the watch already got its answer.
+     */
+    private class VoiceTurn(val nodeId: String, val conversation: String) {
+        @Volatile var socket: WebSocket? = null
+        @Volatile var stopSent = false
+        @Volatile var runId: String? = null
+        @Volatile var lastSeq = 0
+        private val answered = java.util.concurrent.atomic.AtomicBoolean(false)
+        val isAnswered: Boolean get() = answered.get()
+        /** True once, for whoever answers the watch first. */
+        fun claimAnswer(): Boolean = answered.compareAndSet(false, true)
+    }
 
     /** The conversation a request's payload names ([WearConversationRef]); the thread for an older watch's bare id. */
     private fun conversationOf(data: ByteArray): String =
@@ -260,25 +287,70 @@ class WearMessageListenerService : WearableListenerService() {
         private fun send(frame: WearReply) = sendReply(nodeId, path, frame.encode().toByteArray())
     }
 
-    /** Consume an assistant SSE stream on behalf of the watch; one folded reply. */
+    /**
+     * Consume an assistant SSE stream on behalf of the watch; one folded reply.
+     * The app is held awake meanwhile ([WatchTurns]); a stream that drops after
+     * the run started is followed on ([ChatApi.attach]) instead of failing,
+     * since the run goes on on the server.
+     */
     private suspend fun runAssistantStream(
+        conversation: String,
         live: WearLiveForwarder? = null,
         block: suspend (onEvent: (RunEvent) -> Unit) -> Unit
     ): WearReply {
         val folder = WearReplyFolder()
+        var runId: String? = null
+        var lastSeq = 0
+        var gotState = false
+        val onEvent: (RunEvent) -> Unit = { event ->
+            event.runId?.takeIf { it.isNotEmpty() }?.let { runId = it }
+            event.seq?.let { lastSeq = it }
+            if (event.type == "state") gotState = true
+            live?.onEvent(event)
+            folder.onEvent(event)
+        }
+        WatchTurns.begin(applicationContext)
         try {
-            block { event ->
-                live?.onEvent(event)
-                folder.onEvent(event)
+            try {
+                block(onEvent)
+            } catch (e: java.io.IOException) {
+                val run = runId
+                if (run == null || gotState) throw e
+                Log.w(TAG, "Watch request's stream dropped; following run $run", e)
+                followRun(conversation, run) { lastSeq }.invoke(onEvent)
             }
         } catch (e: io.github.ronganam.dana.data.network.SessionBusyException) {
             // Another device's request is still running in the shared thread.
             return WearReply(status = "completed", response = BUSY_TEXT)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Assistant stream for watch failed", e)
-            return WearReply(status = "error", response = e.message ?: "Stream failed")
+            return WearReply(status = "error", response = watchError(e))
+        } finally {
+            WatchTurns.end()
         }
         return folder.build()
+    }
+
+    /** Follow [runId] after its stream dropped, retrying a dropped follow a few times. */
+    private fun followRun(conversation: String, runId: String, lastSeq: () -> Int): suspend ((RunEvent) -> Unit) -> Unit = { onEvent ->
+        var attempt = 0
+        while (true) {
+            try {
+                getApiService().chat.attach(conversation, runId, lastSeq(), onEvent)
+                break
+            } catch (e: java.io.IOException) {
+                if (++attempt >= FOLLOW_ATTEMPTS) throw e
+                kotlinx.coroutines.delay(1_000L * attempt)
+            }
+        }
+    }
+
+    /** A failure in words for the watch: never an exception's bare message (often null). */
+    private fun watchError(e: Exception): String = when (e) {
+        is java.io.IOException -> UNREACHABLE_TEXT
+        else -> e.message?.takeIf { it.isNotBlank() && it != "null" } ?: LOST_TEXT
     }
 
     /** The chat model picked on the phone, so watch requests use it too. */
@@ -368,14 +440,17 @@ class WearMessageListenerService : WearableListenerService() {
                 return
             }
             WearPaths.VOICE_CHUNK -> {
-                activeWebSocket?.send(data.toByteString())
+                voiceTurn?.socket?.send(data.toByteString())
                 return
             }
             WearPaths.VOICE_CANCEL -> {
                 // The watch stopped listening without speech: drop the
                 // stream instead of asking for a reply to silence.
-                activeWebSocket?.close(1000, "Cancelled on watch")
-                activeWebSocket = null
+                voiceTurn?.let { turn ->
+                    voiceTurn = null
+                    turn.socket?.close(1000, "Cancelled on watch")
+                    if (turn.claimAnswer()) WatchTurns.end()
+                }
                 return
             }
             WearPaths.VOICE_STOP -> {
@@ -419,7 +494,8 @@ class WearMessageListenerService : WearableListenerService() {
                     }
                     WearPaths.SEND_MESSAGE -> {
                         val msg = WearSendMessage.decode(String(data)) ?: throw IllegalArgumentException("No message")
-                        val responseJson = runAssistantStream(WearLiveForwarder(nodeId, WearPaths.response(WearPaths.SEND_MESSAGE))) { onEvent ->
+                        val conversation = msg.conversation.orEmpty().ifBlank { THREAD }
+                        val responseJson = runAssistantStream(conversation, WearLiveForwarder(nodeId, WearPaths.response(WearPaths.SEND_MESSAGE))) { onEvent ->
                             getApiService().chat.send(
                                 msg.message, msg.conversation.orEmpty().ifBlank { THREAD }, chatModel(), onEvent, device = DEVICE,
                                 origin = io.github.ronganam.dana.data.network.MessageOrigin(
@@ -439,7 +515,7 @@ class WearMessageListenerService : WearableListenerService() {
                             toolCallId = asked.toolCallId?.takeIf { it.isNotEmpty() },
                             selection = asked.selection
                         )
-                        val responseJson = runAssistantStream(WearLiveForwarder(nodeId, WearPaths.response(WearPaths.APPROVE_ACTION))) { onEvent ->
+                        val responseJson = runAssistantStream(action.sessionId, WearLiveForwarder(nodeId, WearPaths.response(WearPaths.APPROVE_ACTION))) { onEvent ->
                             getApiService().chat.act(action, onEvent)
                         }
                         sendReply(nodeId, WearPaths.response(WearPaths.APPROVE_ACTION), responseJson.encode().toByteArray())
@@ -509,59 +585,135 @@ class WearMessageListenerService : WearableListenerService() {
                 Log.d("WearMessageListener", "Handled message path: $path from node: $nodeId")
             } catch (e: Exception) {
                 Log.e("WearMessageListener", "Error handling message path: $path", e)
-                sendReply(nodeId, WearPaths.RESPONSE_ERROR, WearReply(error = e.message ?: "Unknown error").encode().toByteArray())
+                sendReply(nodeId, WearPaths.RESPONSE_ERROR, WearReply(error = watchError(e)).encode().toByteArray())
             }
         }
     }
 
+    /**
+     * A voice turn from the watch: PCM goes up the socket, the run's events
+     * come down and are folded into one reply. The socket is closed once the
+     * reply is out (one socket per turn: a socket left open broke later and
+     * its failure reached the watch as an error after the answer). If it
+     * drops after the stop frame went out, the server runs the turn anyway, so
+     * the run is followed over SSE instead ([recoverVoiceTurn]).
+     */
     private fun startVoiceWebSocket(nodeId: String, conversation: String) {
-        activeWebSocket?.close(1000, "Superseded by a new voice turn")
-        activeWebSocket = null
-        activeNodeId = nodeId
-        activeConversation = conversation
+        voiceTurn?.let { old ->
+            old.socket?.close(1000, "Superseded by a new voice turn")
+            if (old.claimAnswer()) WatchTurns.end()
+        }
+        val turn = VoiceTurn(nodeId, conversation)
+        voiceTurn = turn
+        WatchTurns.begin(applicationContext)
         val config = ServerConfig.load(this)
         val request = config.api().chat.voiceRequest(config.url, config.token, conversation, chatModel(), DEVICE, SURFACE)
 
         val client = io.github.ronganam.dana.data.network.HttpClients.wearProxyWebSocket
 
         // The socket streams the run's events; the watch gets one folded reply.
-        var folder = WearReplyFolder()
-        var live = WearLiveForwarder(nodeId, WearPaths.RESPONSE_VOICE_STREAM)
-        activeWebSocket = client.newWebSocket(request, object : WebSocketListener() {
+        val folder = WearReplyFolder()
+        val live = WearLiveForwarder(nodeId, WearPaths.RESPONSE_VOICE_STREAM)
+        turn.socket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, text: String) {
+                if (turn.isAnswered) return
                 val event = ChatApi.parseEvent(text) ?: return
+                event.runId?.takeIf { it.isNotEmpty() }?.let { turn.runId = it }
+                event.seq?.let { turn.lastSeq = it }
                 live.onEvent(event)
                 when (event.type) {
                     "no_speech" -> {
-                        val reply = WearReply(status = "completed", response = "I couldn't hear anything.", transcription = "")
-                        sendReply(nodeId, WearPaths.RESPONSE_VOICE_STREAM, reply.encode().toByteArray())
+                        answerVoice(turn, WearReply(status = "completed", response = "I couldn't hear anything.", transcription = ""))
+                        webSocket.close(1000, "No speech")
                     }
                     "state" -> {
                         folder.onEvent(event)
-                        sendReply(nodeId, WearPaths.RESPONSE_VOICE_STREAM, folder.build().encode().toByteArray())
-                        folder = WearReplyFolder()
-                        live = WearLiveForwarder(nodeId, WearPaths.RESPONSE_VOICE_STREAM)
+                        answerVoice(turn, folder.build())
+                        webSocket.close(1000, "Turn done")
                     }
                     else -> folder.onEvent(event)
                 }
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                Log.e("WearMessageListener", "Proxy Voice WebSocket Failure: ${t.message}", t)
-                val current = activeWebSocket
-                if (current != null && current !== webSocket) return // a superseded turn's socket
-                sendReply(nodeId, WearPaths.RESPONSE_VOICE_STREAM, WearReply(error = "Voice connection failed: " + t.message).encode().toByteArray())
-                activeWebSocket = null
+                if (turn.isAnswered || voiceTurn !== turn) return // answered, cancelled or superseded
+                Log.w(TAG, "Voice socket for the watch dropped (stop sent: ${turn.stopSent}, run ${turn.runId}): ${t::class.simpleName}: ${t.message}")
+                turn.socket = null
+                if (turn.stopSent) {
+                    scope.launch { recoverVoiceTurn(turn, folder, live) }
+                } else {
+                    answerVoice(turn, WearReply(error = UNREACHABLE_TEXT))
+                }
             }
         })
     }
 
     private fun stopVoiceWebSocket() {
-        val ws = activeWebSocket ?: return
+        val turn = voiceTurn ?: return
+        val ws = turn.socket
+        if (ws == null || !ws.send(ChatApi.voiceStop(turn.conversation, 16000, null, null))) {
+            // The socket is gone before the stop went out: nothing reached Dana.
+            if (!turn.isAnswered) answerVoice(turn, WearReply(error = UNREACHABLE_TEXT))
+            return
+        }
+        turn.stopSent = true
+    }
+
+    /** Send the watch the turn's one answer (only the first counts) and let the app rest. */
+    private fun answerVoice(turn: VoiceTurn, reply: WearReply) {
+        if (!turn.claimAnswer()) return
+        sendReply(turn.nodeId, WearPaths.RESPONSE_VOICE_STREAM, reply.encode().toByteArray())
+        if (voiceTurn === turn) voiceTurn = null
+        WatchTurns.end()
+    }
+
+    /**
+     * The socket dropped after the stop frame: the server transcribes and runs
+     * the turn regardless. Follow its run when it is known; before the run
+     * started (still transcribing), wait for it to appear in the conversation.
+     * The watch gets the run's reply, or the conversation's latest turns when
+     * the run finished unseen, rather than an error for a request Dana did.
+     */
+    private suspend fun recoverVoiceTurn(turn: VoiceTurn, folder: WearReplyFolder, live: WearLiveForwarder) {
+        val onEvent: (RunEvent) -> Unit = { event ->
+            event.seq?.let { turn.lastSeq = it }
+            live.onEvent(event)
+            folder.onEvent(event)
+        }
         try {
-            ws.send(ChatApi.voiceStop(activeConversation, 16000, null, null))
+            val known = turn.runId
+            if (known != null) {
+                followRun(turn.conversation, known) { turn.lastSeq }.invoke(onEvent)
+                answerVoice(turn, folder.build())
+                return
+            }
+            val api = getApiService()
+            suspend fun state() = if (turn.conversation == THREAD) api.chat.thread(THREAD_TURNS) else api.chat.session(turn.conversation)
+            val before = state().messages.lastOrNull()?.id
+            val deadline = android.os.SystemClock.uptimeMillis() + RECOVER_WAIT_MS
+            while (android.os.SystemClock.uptimeMillis() < deadline && !turn.isAnswered) {
+                val now = state()
+                val active = now.activeRunId?.takeIf { it.isNotEmpty() }
+                if (active != null) {
+                    turn.runId = active
+                    turn.lastSeq = 0
+                    followRun(turn.conversation, active) { turn.lastSeq }.invoke(onEvent)
+                    answerVoice(turn, folder.build())
+                    return
+                }
+                if (now.messages.lastOrNull()?.id != before) {
+                    // It ran and finished between two looks: show where the conversation is.
+                    answerVoice(turn, slimThread(now.messages.takeLast(THREAD_TURNS), turn.conversation))
+                    return
+                }
+                kotlinx.coroutines.delay(RECOVER_POLL_MS)
+            }
+            answerVoice(turn, WearReply(error = LOST_TEXT))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.e("WearMessageListener", "Error sending stop event to WebSocket", e)
+            Log.e(TAG, "Couldn't recover the watch's voice turn", e)
+            answerVoice(turn, WearReply(error = watchError(e)))
         }
     }
 
@@ -572,8 +724,6 @@ class WearMessageListenerService : WearableListenerService() {
             }
     }
 
-    override fun onDestroy() {
-        super.onDestroy()
-        activeWebSocket?.close(1000, "Service destroyed")
-    }
+    // No onDestroy teardown: a voice turn outlives this instance (see [voiceTurn]),
+    // and the requests on [scope] finish and answer the watch on their own.
 }
