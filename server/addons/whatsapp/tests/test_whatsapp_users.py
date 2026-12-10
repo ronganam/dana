@@ -33,6 +33,7 @@ import os
 import pathlib
 import re
 import sys
+import time
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Tuple
 from unittest.mock import AsyncMock, patch
@@ -190,6 +191,48 @@ async def test_connect() -> None:
         check("account job: learned once WAHA is back", store.require(BOB, "whatsapp").account == B_ACCOUNT, out)
     check("account job: a connection that has its account is not asked again",
           not [c for c in WA_A.calls() if c[1] == "/api/sessions"])
+    WA_B.calls()
+
+    # The address as WAHA's dashboard opens on (no path): the API's /api is added.
+    base = lambda url: wa_client.base_url(SimpleNamespace(credentials={"url": url}))
+    check("address: a root address gets /api; one with a path is kept",
+          base("http://waha.example:3000/") == "http://waha.example:3000/api" and base(WA_B.url) == WA_B.url.rstrip("/")
+          and base("http://proxy.example/waha/api") == "http://proxy.example/waha/api", base("http://waha.example:3000/"))
+    store.update(BOB, "whatsapp", credentials={"url": WA_B.root, "api_key": "key-b", "session": "bob"})
+    await asyncio.sleep(0.1)
+    check("address: a root address reaches WAHA's API (account learned)",
+          store.require(BOB, "whatsapp").account == B_ACCOUNT and ("GET", "/api/sessions", "key-b", "") in WA_B.calls())
+
+    # WAHA refusing the key: asked again only after the longest wait, the connection marked for reconnecting.
+    store.update(BOB, "whatsapp", credentials={"url": WA_B.url, "api_key": "wrong", "session": "bob"})
+    await asyncio.sleep(0.1)
+    wait = accounts._retry_at.get(BOB.id, 0) - time.monotonic()
+    check("refused: no account, the longest wait, a Reconnect",
+          store.require(BOB, "whatsapp").account in (None, "") and wait > accounts.MAX_RETRY_SECONDS - 60
+          and [r.addon for r in store.reconnects(BOB, "whatsapp")] == ["whatsapp"], (wait, store.reconnects(BOB)))
+    WA_B.calls()
+    await scheduler.run_once(job)
+    check("refused: the job does not ask again before the wait is over", not WA_B.calls())
+
+    # WAHA down: the wait doubles with each failure.
+    store.update(BOB, "whatsapp", credentials={"url": WA_B.url, "api_key": "key-b", "session": "bob"})
+    await asyncio.sleep(0.1)
+    store.update(BOB, "whatsapp", account="")
+    WA_B.down = True
+    waits = []
+    for _ in range(3):
+        accounts._retry_at.pop(BOB.id, None)
+        await accounts.learn(BOB)
+        waits.append(round(accounts._retry_at[BOB.id] - time.monotonic()))
+    WA_B.down = False
+    check("down: retried after 1, 2, 4 minutes", waits == [60, 120, 240], waits)
+
+    # The session reported working (a session.status event) asks at once, whatever the wait.
+    await events.process_event(store.require(BOB, "whatsapp"),
+                               {"event": "session.status", "session": "bob", "payload": {"status": "WORKING"}})
+    check("session.status WORKING: account learned at once, the wait forgotten",
+          store.require(BOB, "whatsapp").account == B_ACCOUNT and BOB.id not in accounts._retry_at
+          and not store.reconnects(BOB, "whatsapp"))
     WA_B.calls()
 
 
@@ -512,7 +555,7 @@ async def test_inbound() -> None:
 
             # Lazily: an event for an account no connection has yet.
             store.update(BOB, "whatsapp", account="")
-            accounts._last_attempt.clear()
+            accounts._retry_at.clear()
             await post(voice_event(B_ACCOUNT, "bob", "L1", WA_B.root))
             check("inbound: account learned lazily, the event then routed to Bob",
                   sent_chats(bot) == [2002] and store.require(BOB, "whatsapp").account == B_ACCOUNT, sent_chats(bot))

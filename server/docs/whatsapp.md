@@ -1,8 +1,9 @@
 # WhatsApp (WAHA)
 
 Each user connects their own WAHA session: the `whatsapp` addon
-(docs/access.md, "Addons") holds `url`, `api_key` (optional: no `X-Api-Key`
-header without one) and `session` as encrypted credentials, the setting
+(docs/access.md, "Addons") holds `url` (WAHA's address as its dashboard opens on, `http://waha:3000`,
+or its API base `…/api`: an address with no path gets `/api`, `client.base_url`),
+`api_key` (optional: no `X-Api-Key` header without one) and `session` as encrypted credentials, the setting
 `voice_telegram_chat_id`, and the session's own WhatsApp id in
 `addons.account`. The first admin's values come once from env
 (`addons/bootstrap.py`; docs/configuration.md); nothing else reads the
@@ -155,9 +156,14 @@ Docs/knowledge.md → Sections, decisions and files.
 - **The account** is the `me.id` of the connection's session in WAHA's
   `GET {url}/sessions` (the entry whose `name` is the session). It is learned
   right after the addon is connected or its credentials change (the old
-  account is forgotten first), by the `learn_account` job (`hooks.py`:
-  connections without one, at start and every minute; WAHA being down only
-  delays it), and lazily as above.
+  account is forgotten first), at once when a `session.status` event says the
+  session is `WORKING`, by the `learn_account` job (`hooks.py`: connections
+  without one, at start, then looking every minute: a failed attempt waits 1
+  min, doubling up to 30 min; WAHA refusing the request (401 / 403) waits 30
+  min at once and marks the connection for reconnecting; new credentials or a
+  `WORKING` event start over), and lazily as above (a `session.status` event
+  naming an unknown account asks even connections still waiting). A
+  connection with its account makes no request at all.
 - **One connection per account** (`store.claim_account`). Storing a learned account is a claim,
   checked and written in one transaction: when another user's connection
   already holds the same account, this connection gets none and the reported

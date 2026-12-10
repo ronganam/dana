@@ -29,8 +29,19 @@ Signature = Tuple[str, str, str, str]
 # ---------------------------------------------------------------------------
 
 def base_url(conn: Connection) -> str:
-    """The WAHA API base (e.g. ``http://waha:3000/api``, no trailing slash)."""
-    return (conn.credentials.get("url") or "").strip().rstrip("/")
+    """The WAHA API base (e.g. ``http://waha:3000/api``, no trailing slash).
+
+    The address is asked as the one WAHA's dashboard opens on (``http://waha:3000``),
+    while its API lives under ``/api``: an address with no path gets ``/api``
+    (without it every call reaches the dashboard and is refused with 401)."""
+    url = (conn.credentials.get("url") or "").strip().rstrip("/")
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return url
+    if parts.scheme and parts.netloc and not parts.path and not parts.query:
+        return url + "/api"
+    return url
 
 
 def api_url(conn: Connection, *parts: object) -> str:
@@ -83,6 +94,13 @@ def normalize_to_international(phone: str) -> str:
 # ---------------------------------------------------------------------------
 
 _me_cache: Dict[Signature, Tuple[str, str]] = {}
+# user id -> the HTTP status (401 / 403) of WAHA's last refusal of :func:`fetch_me`.
+_refused: Dict[str, int] = {}
+
+
+def refused_status(conn: Connection) -> Optional[int]:
+    """401 / 403 when WAHA refused the connection's last :func:`fetch_me`, else None."""
+    return _refused.get(conn.user.id)
 
 
 async def fetch_me(conn: Connection, client: Optional[httpx.AsyncClient] = None) -> Optional[Dict[str, Any]]:
@@ -99,8 +117,15 @@ async def fetch_me(conn: Connection, client: Optional[httpx.AsyncClient] = None)
         else:
             r = await client.get(api_url(conn, "sessions"), headers=hdrs, timeout=10.0)
     except Exception as e:
+        _refused.pop(conn.user.id, None)
         logger.warning(f"Error fetching WAHA session details for user {conn.user.id}: {e}")
         return None
+    if r.status_code in (401, 403):
+        _refused[conn.user.id] = r.status_code
+        logger.warning(f"WAHA session details for user {conn.user.id} returned {r.status_code}: WAHA refused the "
+                       f"API key (or {base_url(conn)} is not WAHA's API)")
+        return None
+    _refused.pop(conn.user.id, None)
     if r.status_code != 200:
         logger.warning(f"WAHA session details for user {conn.user.id} returned {r.status_code}")
         return None

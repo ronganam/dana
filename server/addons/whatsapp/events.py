@@ -197,7 +197,11 @@ async def _process(conn: Connection, data: Dict[str, Any]) -> None:
     try:
         event = str(data.get("event") or "").strip()
         if event == "session.status":
-            session_status(conn, str((data.get("payload") or {}).get("status") or ""))
+            status = str((data.get("payload") or {}).get("status") or "")
+            session_status(conn, status)
+            if status.strip().upper() == "WORKING" and not conn.account:
+                accounts.start_over(conn.user.id)
+                await accounts.learn(conn.user)
             return
         if event != "message":
             logger.debug(f"Ignoring WAHA event '{event}'")
