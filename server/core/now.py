@@ -15,6 +15,7 @@ in docs/now.md.
 from __future__ import annotations
 
 import asyncio
+import copy
 import datetime
 import logging
 import os
@@ -46,6 +47,8 @@ BRIEFING_ROW_UNTIL_HOUR = 14
 
 # Per user: weather cache.
 _weather: Dict[str, Dict[str, Any]] = {}
+# Per user: the build in flight; callers arriving while it runs share its result.
+_building: Dict[str, "asyncio.Task[Dict[str, Any]]"] = {}
 
 
 # ---------------------------------------------------------------------------
@@ -526,14 +529,29 @@ async def _home(user: User) -> Optional[Dict[str, Any]]:
 
 
 async def build(user: User) -> Dict[str, Any]:
-    """The Now screen for ``user``: only their items, from the addons they have connected."""
+    """The Now screen for ``user``: only their items, from the addons they have connected.
+
+    Concurrent calls for the same user share one computation (a client opening
+    several screens at once asks several times in the same second); each caller
+    gets its own copy. The shared build runs as its own task, so a caller that
+    goes away does not cancel it for the others."""
+    task = _building.get(user.id)
+    if task is None or task.done():
+        task = asyncio.get_running_loop().create_task(_build(user))
+        _building[user.id] = task
+        task.add_done_callback(lambda t, uid=user.id: _building.pop(uid, None) if _building.get(uid) is t else None)
+    return copy.deepcopy(await asyncio.shield(task))
+
+
+async def _build(user: User) -> Dict[str, Any]:
     with users.acting_as(user):
         now = clock.now()
-        events = await calendar_today(user)
+        # Independent waits side by side: the calendar (at most NOW_CALENDAR_WAIT_SECONDS when
+        # nothing is cached for today), Home Assistant (bounded by its provider), the hidden cards.
+        events, home, hidden = await asyncio.gather(
+            calendar_today(user), _home(user), asyncio.to_thread(now_hidden.active, user))
         weather = weather_cached(user)
-        hidden = await asyncio.to_thread(now_hidden.active, user)
         ctx = NowContext(now=now, hidden=hidden, events=events)
-        home = await _home(user)
 
         def compose() -> Dict[str, Any]:
             today: List[Dict[str, Any]] = []

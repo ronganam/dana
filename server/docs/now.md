@@ -10,7 +10,7 @@ All endpoints need the API token like every other `/api/*` route. Clients must i
 
 ## `GET /api/now`
 
-Plain DB reads plus cached values; no model call. Calendar events are the caller's (their `calendar` addon's selected calendars; none without it, `day.calendar` false) and come from a per-connection cache (`addons/calendar/today.py`) refreshed in the background every 5 min (the very first request waits at most `NOW_CALENDAR_WAIT_SECONDS`, 1.5 s, then answers without events); weather from a 30-min cache (`briefing.weather`: Open-Meteo at the Home zone, else Home Assistant's weather entity; `docs/signals.md`), never awaited.
+Plain DB reads plus cached values; no model call. Calendar events are the caller's (their `calendar` addon's selected calendars; none without it, `day.calendar` false) and come from a per-connection cache (`addons/calendar/today.py`) refreshed in the background every 5 min (the very first request waits at most `NOW_CALENDAR_WAIT_SECONDS`, 1.5 s, then answers without events); weather from a 30-min cache (`briefing.weather`: Open-Meteo at the Home zone, else Home Assistant's weather entity; `docs/signals.md`), never awaited. The calendar, the Home section (`now_home`, bounded by its provider) and the hidden cards are read side by side; requests for the same user arriving while a build runs share that build (each gets its own copy; a caller that goes away does not cancel it for the others). Most of a warm build is the addons' cards (money's savings overview: ~0.6 s on a real book).
 
 ```json
 {
