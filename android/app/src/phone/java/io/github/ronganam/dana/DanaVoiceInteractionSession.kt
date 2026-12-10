@@ -233,13 +233,13 @@ class DanaVoiceInteractionSession(context: Context) : VoiceInteractionSession(co
         }
         prefs.edit { putLong("last_active_timestamp", now) }
 
-        // Brief delay before auto-starting voice recording to let session initialize
-        // and avoid picking up ambient noise during transition. Skip when returning
-        // from taking/picking a photo so the owner can type or tap talk.
+        // Listen at once: people talk as soon as the sheet appears, and the
+        // recognizer needs a moment of its own before it hears (the field says
+        // "One moment…" until it does). Posted, so onShow returns first. Skip
+        // when returning from taking/picking a photo so the owner can type or tap talk.
         delayedVoiceRecordingJob?.cancel()
         if (!returningFromPhoto) {
             delayedVoiceRecordingJob = CoroutineScope(Dispatchers.Main).launch {
-                kotlinx.coroutines.delay(400)
                 mainViewModel.chatController.startVoiceRecording()
             }
         }

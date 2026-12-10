@@ -5,6 +5,7 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -520,7 +521,11 @@ fun AskField(
     attach: (@Composable () -> Unit)? = null,
     focusRequester: FocusRequester? = null,
     placeholder: String = "Message Dana",
-    heard: String = ""
+    heard: String = "",
+    /** The mic's loudness while listening (0..1); null when unknown. */
+    level: Float? = null,
+    /** Listening was asked for but the mic isn't hearing yet (the recognizer is starting). */
+    warming: Boolean = false
 ) {
     val c = circuitColors
     BasicTextField(
@@ -554,10 +559,10 @@ fun AskField(
                 Box(Modifier.weight(1f).padding(vertical = 16.dp), contentAlignment = Alignment.CenterStart) {
                     if (value.text.isEmpty()) {
                         if (listening) Row(verticalAlignment = Alignment.CenterVertically) {
-                            ListeningLevel()
+                            ListeningLevel(level = level, dim = warming)
                             Spacer(Modifier.width(10.dp))
                             Text(
-                                heard.ifBlank { "Listening…" },
+                                heard.ifBlank { if (warming) "One moment…" else "Listening…" },
                                 color = if (heard.isBlank()) c.accent else c.ink,
                                 style = MaterialTheme.typography.bodyLarge.content(),
                                 maxLines = 1,
@@ -655,14 +660,32 @@ private fun AskEndButton(
  * slowly (only while listening; still under reduced motion).
  */
 @Composable
-fun ListeningLevel(modifier: Modifier = Modifier) {
+fun ListeningLevel(modifier: Modifier = Modifier, level: Float? = null, dim: Boolean = false) {
     val accent = circuitColors.accent
     val still = motionOff()
+    val bases = listOf(0.55f, 1f, 0.7f)
+    if (level != null) {
+        // The real loudness: the bars move when the mic hears the user.
+        val shown by androidx.compose.animation.core.animateFloatAsState(
+            level, if (still) snap() else tween(90), label = "mic_level"
+        )
+        Row(modifier.height(20.dp), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+            bases.forEach { base ->
+                Box(
+                    Modifier
+                        .size(width = 3.dp, height = 18.dp)
+                        .graphicsLayer { scaleY = base * (0.25f + 0.75f * shown) }
+                        .background(accent, RoundedCornerShape(2.dp))
+                )
+            }
+        }
+        return
+    }
     val t = if (still) null else rememberInfiniteTransition(label = "level").animateFloat(
         0f, 1f, infiniteRepeatable(tween(1600), RepeatMode.Reverse), label = "level_t"
     )
-    Row(modifier.height(20.dp), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-        listOf(0.55f, 1f, 0.7f).forEachIndexed { i, base ->
+    Row(modifier.height(20.dp).graphicsLayer { alpha = if (dim) 0.35f else 1f }, horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+        bases.forEachIndexed { i, base ->
             Box(
                 Modifier
                     .size(width = 3.dp, height = 18.dp)

@@ -85,6 +85,13 @@ internal class ChatVoice(
     private var deviceSpeech: DeviceSpeech? = null
     /** The user bubble that shows words as they are recognised. */
     private var liveBubbleId: String? = null
+    private val _level = MutableStateFlow<Float?>(null)
+    /**
+     * How loud the mic is while listening, 0..1; null while the mic is not
+     * hearing yet (the recognizer still starting) or not listening. The ask
+     * fields' level bars follow it, so the user sees that Dana hears them.
+     */
+    val level: StateFlow<Float?> = _level.asStateFlow()
     private val _heard = MutableStateFlow("")
     /** The words recognised so far in the utterance being spoken (the phone's recognizer only; "" otherwise): the ask fields show them while listening. */
     val heard: StateFlow<String> = _heard.asStateFlow()
@@ -159,15 +166,28 @@ internal class ChatVoice(
 
     // --- On-device recognition, then a normal text message ---
 
-    private fun beginDeviceRecognition() {
+    /** The user ended the utterance themselves (Stop, letting go): an empty result is no surprise then. */
+    private var stoppedByUser = false
+
+    private fun beginDeviceRecognition(retry: Boolean = false) {
         _isRecording.value = true
         status.value = texts.get(R.string.voice_listening)
         hasSpoken = false
+        stoppedByUser = false
         liveBubbleId = null
         _heard.value = ""
+        _level.value = null
 
         lateinit var speech: DeviceSpeech
         speech = DeviceSpeech(appContext, object : DeviceSpeech.Listener {
+            override fun onReady() {
+                if (deviceSpeech === speech) _level.value = 0f
+            }
+
+            override fun onLevel(level: Float) {
+                if (deviceSpeech === speech) _level.value = level
+            }
+
             override fun onPartial(text: String) {
                 if (deviceSpeech !== speech) return
                 hasSpoken = true
@@ -177,7 +197,7 @@ internal class ChatVoice(
 
             override fun onFinal(text: String) {
                 if (deviceSpeech !== speech) return
-                finishDeviceRecognition(text)
+                finishDeviceRecognition(text, heardSound = speech.heardSound || hasSpoken)
             }
 
             override fun onError(code: Int, heardSomething: Boolean) {
@@ -188,7 +208,20 @@ internal class ChatVoice(
                 deviceSpeech = null
                 deviceStopJob?.cancel()
                 removeLiveTranscript()
+                if (stillListening && !heardSomething && !retry && code in DeviceSpeech.RETRY_ERRORS) {
+                    // The last recognizer was still letting go of the mic: one fresh try.
+                    Log.w(TAG, "Device speech busy (error $code); retrying")
+                    deviceStopJob = scope.launch {
+                        delay(RETRY_DELAY_MS)
+                        if (_isRecording.value && deviceSpeech == null) {
+                            _isRecording.value = false
+                            beginDeviceRecognition(retry = true)
+                        }
+                    }
+                    return
+                }
                 _isRecording.value = false
+                _level.value = null
                 if (!stillListening) {
                     status.value = ""
                 } else if (!heardSomething && code in DeviceSpeech.FALLBACK_ERRORS) {
@@ -213,6 +246,8 @@ internal class ChatVoice(
     /** User tapped stop: end the utterance now and wait briefly for the final words. */
     private fun stopDeviceRecognition(speech: DeviceSpeech) {
         _isRecording.value = false
+        _level.value = null
+        stoppedByUser = true
         if (!hasSpoken) status.value = texts.get(R.string.voice_transcribing)
         speech.stop()
         deviceStopJob?.cancel()
@@ -226,8 +261,9 @@ internal class ChatVoice(
         }
     }
 
-    private fun finishDeviceRecognition(text: String) {
+    private fun finishDeviceRecognition(text: String, heardSound: Boolean = true) {
         _heard.value = ""
+        _level.value = null
         deviceSpeech = null
         deviceStopJob?.cancel()
         _isRecording.value = false
@@ -235,7 +271,12 @@ internal class ChatVoice(
         liveBubbleId = null
         if (text.isBlank()) {
             removeLiveTranscript(bubbleId)
-            status.value = ""
+            // Listening ended by itself with nothing understood: say so, never just go quiet.
+            status.value = when {
+                stoppedByUser && !hasSpoken -> ""
+                heardSound -> texts.get(R.string.voice_didnt_catch)
+                else -> texts.get(R.string.voice_heard_nothing)
+            }
             return
         }
         if (!host.sendSpoken(text, bubbleId)) {
@@ -254,6 +295,7 @@ internal class ChatVoice(
         deviceStopJob?.cancel()
         deviceSpeech?.cancel()
         deviceSpeech = null
+        _level.value = null
         removeLiveTranscript()
     }
 
@@ -264,13 +306,14 @@ internal class ChatVoice(
         _isRecording.value = true
         status.value = texts.get(R.string.voice_listening)
         mic.reset()
+        _level.value = 0f
 
         socket.open(host.voiceRequest())
 
         recordingJob = scope.launch(Dispatchers.IO) {
             try {
-                val silent = mic.capture(keepGoing = { _isRecording.value }, onChunk = socket::send)
-                if (silent) withContext(Dispatchers.Main) { stop() }
+                val ended = mic.capture(keepGoing = { _isRecording.value }, onChunk = socket::send, onLevel = { if (_isRecording.value) _level.value = it })
+                if (ended) withContext(Dispatchers.Main) { stop(byUser = false) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -289,8 +332,8 @@ internal class ChatVoice(
         abort(texts.get(R.string.voice_failed, reason))
     }
 
-    /** The user let go (or the mic heard silence): send what was said. */
-    fun stop() {
+    /** The user let go or tapped Stop ([byUser]), or the mic heard the end of speech: send what was said. */
+    fun stop(byUser: Boolean = true) {
         if (gateJob?.isActive == true) {
             // Still waiting to learn whether the server is back; give up.
             gateJob?.cancel()
@@ -305,13 +348,14 @@ internal class ChatVoice(
         }
         if (!_isRecording.value) return
         _isRecording.value = false
+        _level.value = null
         recordingJob?.cancel()
         verifyJob?.cancel()
         mic.release()
 
         if (!mic.heardSpeech) {
             Log.d(TAG, "No speech detected; cancelling voice stream.")
-            status.value = ""
+            status.value = if (byUser) "" else texts.get(R.string.voice_heard_nothing)
             transcript.removeThinking()
             closeSocket("No speech detected")
             return
@@ -345,6 +389,7 @@ internal class ChatVoice(
         verifyJob = null
         cancelDeviceRecognition()
         _isRecording.value = false
+        _level.value = null
         recordingJob?.cancel()
         mic.release()
         socket.cancel()
@@ -365,7 +410,7 @@ internal class ChatVoice(
                 // Nothing was sent: the screen goes with the next try.
                 putBackScreen()
                 host.voiceIdle()
-                status.value = ""
+                status.value = texts.get(R.string.voice_didnt_catch)
                 closeSocket("No speech")
             }
             "state" -> {
@@ -388,6 +433,7 @@ internal class ChatVoice(
         recordingJob?.cancel()
         cancelDeviceRecognition()
         _isRecording.value = false
+        _level.value = null
         mic.release()
         socket.cancel()
     }
@@ -396,6 +442,8 @@ internal class ChatVoice(
         private const val TAG = "ChatVoice"
         /** After the user taps stop, how long to wait for the recognizer's final words. */
         private const val DEVICE_FINAL_TIMEOUT_MS = 2_500L
+        /** Before a second recognizer when the first was busy. */
+        private const val RETRY_DELAY_MS = 150L
         /** A successful check this recent is trusted without re-probing. */
         private const val STATUS_FRESH_MS = 30_000L
     }

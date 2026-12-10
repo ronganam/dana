@@ -567,6 +567,25 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
             it.stopRequested = true
         }
         _statusText.value = str(R.string.status_processing_voice)
+        armReplyWatchdog()
+    }
+
+    private var replyWatchdog: kotlinx.coroutines.Job? = null
+
+    /**
+     * Nothing at all from the phone for [REPLY_SILENCE_MS] after a turn was
+     * sent (the phone asleep, out of reach, or the turn lost on the way): say
+     * so and ask for the conversation, which shows Dana's answer if she gave
+     * one. The first frame back for the turn cancels it.
+     */
+    private fun armReplyWatchdog() {
+        replyWatchdog?.cancel()
+        replyWatchdog = viewModelScope.launch {
+            delay(REPLY_SILENCE_MS)
+            if (!awaitingReply) return@launch
+            _statusText.value = str(R.string.status_no_answer_yet)
+            loadSessionHistory(sessionId)
+        }
     }
 
     fun sendTextMessage(text: String, spoken: Boolean = false) {
@@ -581,6 +600,7 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
         val userMsg = WearChatMessage(UUID.randomUUID().toString(), text, true)
         _chatMessages.value = _chatMessages.value + userMsg
 
+        armReplyWatchdog()
         sendToPhone(
             WearPaths.SEND_MESSAGE,
             WearSendMessage(sessionId, text, if (spoken) "spoken" else "typed", WatchConversationRules.wire(sessionId)).encode().toByteArray()
@@ -629,10 +649,21 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
                     WearPaths.response(WearPaths.SEND_MESSAGE), WearPaths.response(WearPaths.APPROVE_ACTION), WearPaths.RESPONSE_VOICE_STREAM -> {
                         val json = reply(jsonString) ?: return@launch
                         if (json.error != null) {
-                            awaitingReply = false
-                            _statusText.value = getApplication<Application>().getString(R.string.error_detail, json.error)
+                            when {
+                                // The phone lost the turn while the mic still runs: stop talking into nothing.
+                                _isRecording.value -> cancelVoiceRecording(json.error.orEmpty())
+                                // An error after the answer arrived (an old phone build's dropped socket): the turn is done.
+                                !awaitingReply -> Log.w("WearViewModel", "Late error after the reply: ${json.error}")
+                                else -> {
+                                    awaitingReply = false
+                                    replyWatchdog?.cancel()
+                                    _statusText.value = json.error.orEmpty()
+                                }
+                            }
                             return@launch
                         }
+                        // Something came back for the turn: the phone has it (and follows the run to its end).
+                        replyWatchdog?.cancel()
                         // Live frames from the phone bridge: the transcript as
                         // soon as the server has it, then the reply as it streams.
                         json.partialResponse?.let {
@@ -656,14 +687,16 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
                             }
                             lastTurnWasSpoken = false
                             awaitingReply = false
+                            replyWatchdog?.cancel()
                             markActivity()
                             _statusText.value = str(R.string.status_ready)
                         }
                     }
                     WearPaths.RESPONSE_ERROR -> {
                         awaitingReply = false
+                        replyWatchdog?.cancel()
                         val error = WearReply.decode(jsonString)?.error ?: str(R.string.failed)
-                        _statusText.value = getApplication<Application>().getString(R.string.error_detail, error)
+                        _statusText.value = error
                     }
                 }
             } catch (e: Exception) {
@@ -825,6 +858,8 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
         /** Same idle window the phone's voice session uses. */
         const val CONVERSATION_IDLE_MS = 2 * 60_000L
         const val REPLY_STALE_MS = 3 * 60_000L
+        /** No frame at all from the phone this long after a turn was sent: tell the user, show the conversation. */
+        const val REPLY_SILENCE_MS = 40_000L
         /** Hands-free listening gives up if nothing is said this long after opening. */
         const val NO_SPEECH_TIMEOUT_MS = 8_000L
         /** Hands-free listening sends what it has after this long. */

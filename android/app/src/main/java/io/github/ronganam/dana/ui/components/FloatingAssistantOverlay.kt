@@ -175,6 +175,7 @@ fun FloatingAssistantOverlay(
     val messages by chat.chatMessages.collectAsState()
     val isRecording by chat.isRecording.collectAsState()
     val heard by chat.heard.collectAsState()
+    val voiceLevel by chat.voiceLevel.collectAsState()
     val isStreaming by chat.isStreaming.collectAsState()
     val statusText by chat.chatStatusText.collectAsState()
     val currentSessionId by chat.currentSessionId.collectAsState()
@@ -365,6 +366,8 @@ fun FloatingAssistantOverlay(
                     val status = when {
                         isRecording -> "Listening"
                         isStreaming -> statusText.ifBlank { "Working" }
+                        // Why listening ended without a message ("Didn't catch that", unreachable…): never just go quiet.
+                        statusText.isNotBlank() -> statusText
                         serverStatus.isOffline -> "Server unreachable"
                         else -> ""
                     }
@@ -564,6 +567,8 @@ fun FloatingAssistantOverlay(
                                         onValueChange = { input = it },
                                         listening = isRecording,
                                         heard = heard,
+                                        level = voiceLevel,
+                                        warming = isRecording && voiceLevel == null,
                                         streaming = isStreaming,
                                         canSend = input.text.isNotBlank() || pendingImageUri != null,
                                         offline = serverStatus.isOffline,

@@ -36,6 +36,10 @@ object VoiceInput {
     @Volatile
     var noSpeechTimeoutMs: Long = 3500L
 
+    /** The longest utterance: it is sent when this long, even if the room never went quiet. */
+    @Volatile
+    var maxUtteranceMs: Long = 60_000L
+
     /** Consecutive loud 80 ms frames that count as the start of speech. */
     @Volatile
     var speechStartFrames: Int = 1

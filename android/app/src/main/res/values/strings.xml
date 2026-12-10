@@ -5,6 +5,8 @@
     <!-- Notification channels (Settings → Notifications) -->
     <string name="channel_call_recordings">Call recordings</string>
     <string name="channel_call_recordings_description">Handles call recording detection and upload progress</string>
+    <string name="channel_watch_requests">Watch requests</string>
+    <string name="watch_request_running">Answering your watch</string>
     <string name="channel_urgent">Urgent notifications</string>
     <string name="channel_urgent_description">Phone notifications Dana thinks you shouldn\'t miss</string>
     <string name="channel_urgent_quiet">Urgent notifications (screen open)</string>
