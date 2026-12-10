@@ -51,6 +51,9 @@ data class HttpResult(val code: Int, val body: String) {
  */
 class ApiClient(private val serverUrl: String, private val apiToken: String) {
 
+    /** What identifies a GET of [path] on this server for this device ([SharedRequests]'s key). */
+    fun sharedKey(path: String): String = "$serverUrl\u0000$apiToken\u0000$path"
+
     fun request(path: String, builder: Request.Builder.() -> Unit = {}): Request =
         Request.Builder().url("$serverUrl$path").bearerAuth(apiToken).apply(builder).build()
 

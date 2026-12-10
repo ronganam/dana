@@ -170,6 +170,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         // Poll server reachability only while the app is visible.
         io.github.ronganam.dana.data.network.ServerStatusMonitor.start(this)
+        ViewModelProvider(this)[MainViewModel::class.java].setVisible(true)
         if (!packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_WATCH)) {
             ViewModelProvider(this)[MainViewModel::class.java].onAppForeground()
         }
@@ -177,6 +178,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        ViewModelProvider(this)[MainViewModel::class.java].setVisible(false)
         io.github.ronganam.dana.data.network.ServerStatusMonitor.stop()
     }
 

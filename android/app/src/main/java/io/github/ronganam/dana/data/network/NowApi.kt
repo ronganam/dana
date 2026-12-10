@@ -233,8 +233,12 @@ enum class UndoOutcome { DONE, TOO_LATE }
 /** Now, acting on its cards, Undo and search (server docs/now.md). */
 class NowApi(private val http: ApiClient) {
 
-    /** The raw `/api/now` answer (cached on disk so the screen is never blank); read it with [parse]. */
-    suspend fun nowText(): String = http.text(http.request("/api/now"), "Failed to load Now", "{}")
+    /**
+     * The raw `/api/now` answer (cached on disk so the screen is never blank); read it with [parse].
+     * Callers at the same moment share one request ([SharedRequests]).
+     */
+    suspend fun nowText(): String =
+        SharedRequests.shared(http.sharedKey("/api/now")) { http.text(http.request("/api/now"), "Failed to load Now", "{}") }
 
     /** Act on a Now card. Throws [ApiException] with the server's reason (400 / 404 / 409 / 500). */
     suspend fun act(id: String, action: String, args: JsonObject = JsonObject(emptyMap())): ActResult {
@@ -247,7 +251,9 @@ class NowApi(private val http: ApiClient) {
     }
 
     /** What the owner took off Now (`GET /api/now/hidden`). */
-    suspend fun hidden(): NowHidden = parseHidden(http.text(http.request("/api/now/hidden"), "Failed to load hidden cards", "{}"))
+    suspend fun hidden(): NowHidden = parseHidden(SharedRequests.shared(http.sharedKey("/api/now/hidden")) {
+        http.text(http.request("/api/now/hidden"), "Failed to load hidden cards", "{}")
+    })
 
     /** Bring a hidden card (or a `fewer:<kind>` row) back on Now; 404 when it isn't hidden. */
     suspend fun restoreHidden(id: String): ActResult =
