@@ -393,6 +393,18 @@ async def main():
         await client.post("/api/notifications/batch", json={"posted": [], "removed": [], "active_keys": []})
 
         # --- GET /api/now -------------------------------------------------------------
+        real_hook_cards, composed = now_mod._hook_cards, []
+        now_mod._hook_cards = lambda user, ctx: composed.append(1) or real_hook_cards(user, ctx)
+        same = await asyncio.gather(get_now(), get_now(), get_now())
+        check("now: identical requests at once share one build", len(composed) == 1
+              and same[0] == same[1] == same[2], len(composed))
+        await get_now()
+        check("now: a later request builds again", len(composed) == 2, len(composed))
+        now_mod._hook_cards = real_hook_cards
+        a, b = await asyncio.gather(now_mod.build(OWNER), now_mod.build(OWNER))
+        check("now: each caller of a shared build gets its own copy",
+              a == b and a is not b and a["items"] is not b["items"])
+
         p = await get_now()
         kinds = [i["kind"] for i in p["items"]]
         check("now: top-level shape", {"now", "lede", "items", "setup", "quiet", "notifications", "day"} <= set(p), list(p))
