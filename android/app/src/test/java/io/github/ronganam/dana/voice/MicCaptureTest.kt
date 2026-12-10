@@ -22,6 +22,7 @@ class MicCaptureTest {
     fun reset() {
         VoiceInput.source = null
         VoiceInput.maxUtteranceMs = 60_000L
+        VoiceInput.silenceRms = 800.0
     }
 
     /** One 80 ms chunk per level (a square wave of that RMS); reading past the end returns 0 forever. */
@@ -72,6 +73,27 @@ class MicCaptureTest {
         assertTrue(ended)
         assertTrue(mic.heardSpeech)
         assertTrue("ended at ${room.now} ms", room.now < 1_600L + VoiceInput.endOfSpeechMs + 400)
+    }
+
+    @Test
+    fun peopleTalkingAcrossTheRoomDontKeepTheTurnOpen() {
+        // The TV after "Hey Dana, what's the weather": the voice at ~2000, then the room's
+        // chatter at 300, above the 1.6× floor threshold the TV sets, kept listening for seconds.
+        val room = Room(chunks(2_000, 1_200) + chunks(300, 5_000))
+        VoiceInput.source = { room }
+        VoiceInput.silenceRms = 200.0
+        val (_, ended) = capture(room)
+        assertTrue(ended)
+        assertTrue("ended at ${room.now} ms", room.now <= 1_200L + VoiceInput.endOfSpeechMs + 160)
+    }
+
+    @Test
+    fun aQuieterLastWordStillCounts() {
+        // The voice drops by half for its last word (-6 dB): still speech.
+        val room = Room(chunks(80, 400) + chunks(2_000, 1_200) + chunks(1_000, 800) + chunks(80, 3_000))
+        val (_, ended) = capture(room)
+        assertTrue(ended)
+        assertTrue("ended at ${room.now} ms", room.now >= 2_400L + VoiceInput.endOfSpeechMs)
     }
 
     @Test

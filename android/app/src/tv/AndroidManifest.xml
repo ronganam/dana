@@ -9,6 +9,8 @@
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- Playback capture of what the TV plays, removed from the mic (EchoReference). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Granted over adb (bin/deploy-tv.sh): lets the app switch its button service back on after updates. -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
@@ -77,6 +79,20 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|density|uiMode"
             android:theme="@style/Theme.Dana.VoiceSession"
             android:windowSoftInputMode="adjustResize" />
+
+        <!-- Invisible: asks for playback capture (granted without a dialog when PROJECT_MEDIA is allowed). -->
+        <activity
+            android:name=".wake.ProjectionActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity="io.github.ronganam.dana.tv.projection"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- Holds the playback capture (EchoReference): its own service, see EchoCaptureService. -->
+        <service
+            android:name=".wake.EchoCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
 
         <service
             android:name=".wake.WakeWordService"

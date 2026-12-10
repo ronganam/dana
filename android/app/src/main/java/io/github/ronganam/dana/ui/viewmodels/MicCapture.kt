@@ -63,6 +63,9 @@ internal class MicCapture(
             val floor = NoiseFloor()
             // The room-following threshold sits lower: one click must not count as speech.
             val startFrames = if (adaptive) maxOf(2, VoiceInput.speechStartFrames) else VoiceInput.speechStartFrames
+            // Loudness of what was said so far: after speech, what is far quieter than the
+            // voice (people talking across the room, a fan) no longer keeps the turn open.
+            val speechLevels = ArrayList<Double>()
 
             while (currentCoroutineContext().isActive && keepGoing()) {
                 val read = stream.read(buffer)
@@ -81,19 +84,23 @@ internal class MicCapture(
                     Log.d(TAG, "Longest utterance reached, auto-stopping voice recording.")
                     return true
                 }
+                val endThreshold = if (heardSpeech && speechLevels.size >= 3) {
+                    maxOf(silenceThreshold, median(speechLevels) * SPEECH_RELATIVE_END)
+                } else silenceThreshold
                 if (now < VoiceInput.speechGateUntil) {
                     lastSpokenTime = now
-                } else if (rms > silenceThreshold) {
+                } else if (rms > endThreshold) {
                     loudRun++
                     if (heardSpeech || loudRun >= startFrames) {
                         lastSpokenTime = now
                         heardSpeech = true
+                        speechLevels += rms
                     }
                 } else {
                     loudRun = 0
                     val limit = if (heardSpeech) maxSilenceDuration else VoiceInput.noSpeechTimeoutMs
                     if (now - lastSpokenTime > limit) {
-                        Log.d(TAG, "Silence detected, auto-stopping voice recording (threshold ${silenceThreshold.toInt()}).")
+                        Log.d(TAG, "Silence detected, auto-stopping voice recording (threshold ${silenceThreshold.toInt()}, end ${endThreshold.toInt()}).")
                         return true
                     }
                 }
@@ -135,6 +142,11 @@ internal class MicCapture(
             /** 240 ms. */
             const val WARMUP_CHUNKS = 3
         }
+    }
+
+    private fun median(values: List<Double>): Double {
+        val sorted = values.sorted()
+        return sorted[sorted.size / 2]
     }
 
     private fun rms(buffer: ByteArray, read: Int): Double {
@@ -187,5 +199,7 @@ internal class MicCapture(
         internal const val FLOOR_FACTOR = 3.0
         internal const val MIN_THRESHOLD = 250.0
         internal const val MAX_THRESHOLD = 3000.0
+        /** After speech, quieter than this share of the voice's median loudness (−16 dB) is silence. */
+        internal const val SPEECH_RELATIVE_END = 0.15
     }
 }

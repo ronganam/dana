@@ -50,12 +50,14 @@ class WakeWordService : Service() {
         MicHub.start()
         running = true
         worker = Thread(::detectLoop, "dana-wakeword").apply { start() }
+        EchoReference.request(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
     override fun onDestroy() {
         running = false
+        if (EchoReference.enabled) stopService(Intent(this, EchoCaptureService::class.java))
         WakeBus.setListening(false)
         worker?.interrupt()
         MicHub.stop()
