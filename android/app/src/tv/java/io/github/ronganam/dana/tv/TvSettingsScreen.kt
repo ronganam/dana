@@ -685,6 +685,7 @@ private fun VoiceSection(onAskDana: () -> Unit) {
             subtitle = "Higher wakes more easily, and by mistake more often", chevron = true) { menu = "sensitivity" }
         TvRow("Microphone", icon = Icons.Rounded.Mic, value = WakePrefs.MIC_SOURCES.firstOrNull { it.first == source }?.second ?: "Default",
             chevron = true) { menu = "mic" }
+        EchoRow()
         TvSection("Answers")
         TvSwitchRow("Speak replies", speak, subtitle = "Dana reads her answers aloud") { speak = it; save() }
         TvSwitchRow("Listen for a follow-up", followUp, subtitle = "After an answer, listen once more without the wake word") { followUp = it; save() }
@@ -702,6 +703,27 @@ private fun VoiceSection(onAskDana: () -> Unit) {
     }
 }
 
+/** Whether what the TV plays is taken out of the mic ([io.github.ronganam.dana.wake.EchoReference]); OK retries. */
+@Composable
+private fun EchoRow() {
+    val context = LocalContext.current
+    val echo by io.github.ronganam.dana.wake.EchoReference.status.collectAsState()
+    val (value, subtitle) = when (echo.state) {
+        io.github.ronganam.dana.wake.EchoReference.State.ACTIVE -> "On" to buildString {
+            append("Removes the TV's own sound")
+            echo.reductionDb?.let { append(" · −$it dB") }
+            echo.delayMs?.let { append(" · ${it} ms behind") }
+        }
+        io.github.ronganam.dana.wake.EchoReference.State.READY -> "On" to "Lines up the next time something plays"
+        io.github.ronganam.dana.wake.EchoReference.State.STARTING -> "Starting" to "Asking Android for what the TV plays"
+        io.github.ronganam.dana.wake.EchoReference.State.NOT_ALLOWED -> "Off" to "Needs playback capture: adb shell appops set ${context.packageName} PROJECT_MEDIA allow"
+        io.github.ronganam.dana.wake.EchoReference.State.OFF -> "Off" to "OK tries again"
+    }
+    TvRow("Hear me over the TV", icon = Icons.Rounded.RecordVoiceOver, value = value, subtitle = subtitle) {
+        io.github.ronganam.dana.wake.EchoReference.request(context)
+    }
+}
+
 /** The wake score against the threshold, and the mic level: for tuning from the couch. */
 @Composable
 private fun LiveMeters(threshold: Float) {
@@ -714,7 +736,9 @@ private fun LiveMeters(threshold: Float) {
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         MeterLine("Wake score", score, threshold, "%.2f".format(score))
-        MeterLine("Microphone", (level.rms / 3000.0).toFloat(), null, "room %.0f · gain %.1f×".format(level.noiseFloor, gain))
+        // Above the room, in dB (the TV's mic is far too quiet for an absolute scale).
+        val db = 20 * kotlin.math.log10(level.rms.coerceAtLeast(1.0) / level.noiseFloor.coerceAtLeast(1.0))
+        MeterLine("Microphone", (db / 30.0).toFloat(), null, "room %.0f · gain %.1f×".format(level.noiseFloor, gain))
     }
 }
 

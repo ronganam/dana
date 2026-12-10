@@ -52,6 +52,8 @@ fi
 tvsh() { "${ADB[@]}" shell "$@"; }
 tvsh pm grant $PKG android.permission.WRITE_SECURE_SETTINGS
 tvsh appops set $PKG SYSTEM_ALERT_WINDOW allow
+# Playback capture without the consent dialog: what the TV plays is taken out of the mic.
+tvsh appops set $PKG PROJECT_MEDIA allow
 # TCL's TclAppBoot blocks broadcast starts (boot / package-replaced) without this.
 tvsh appops set $PKG AUTO_START allow 2>/dev/null || true
 

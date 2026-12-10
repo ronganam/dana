@@ -53,6 +53,9 @@ class AssistantSession(
         VoiceInput.endOfSpeechMs = 1400L
         VoiceInput.noSpeechTimeoutMs = 5000L
         VoiceInput.speechStartFrames = 3 // 240 ms: far-field mics pick up clicks and the chime
+        // People talking in the room are as loud as the request at a far-field mic: a
+        // hands-free turn is sent after 20 s rather than running on with their conversation.
+        VoiceInput.maxUtteranceMs = 20_000L
         VoiceInput.source = {
             if (!MicHub.isRunning) MicHub.start()
             // Boost quiet far-field mics (the TV's), then call it speech when it is

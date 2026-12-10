@@ -49,6 +49,8 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
+import io.github.ronganam.dana.R
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextDirection
@@ -94,14 +96,22 @@ fun TvAssistantOverlay(vm: MainViewModel, onListen: () -> Unit) {
     val after = if (lastUser >= 0) messages.drop(lastUser + 1) else emptyList()
     val reply = after.lastOrNull { !it.isUser && it.toolCall == null && it.message.isNotBlank() }
     val tool = after.lastOrNull { it.toolCall != null }?.toolCall
-    val thinking = streaming && reply == null
+    // The voice turn's own outcome (ChatVoice's status line), in the remote's words.
+    val transcribing = !recording && !streaming && statusText == stringResource(R.string.voice_transcribing)
+    val heardNothing = !recording && !streaming && statusText == stringResource(R.string.voice_heard_nothing)
+    val didntCatch = !recording && !streaming && statusText == stringResource(R.string.voice_didnt_catch)
+    val thinking = (streaming && reply == null) || transcribing
 
     val status = when {
         recording -> "Listening"
         server.isOffline -> "Can't reach Dana"
+        transcribing -> "Got it"
         thinking && tool?.isRunning == true -> io.github.ronganam.dana.data.chat.stepWords(tool, io.github.ronganam.dana.data.chat.ToolStep.State.Running)
         streaming -> statusText.ifBlank { "Thinking" }
         approval != null -> "Waiting for you"
+        heardNothing -> "Didn't hear anything"
+        didntCatch -> "Didn't catch that"
+        !streaming && said == null && statusText.isNotBlank() && statusText != stringResource(R.string.voice_listening) -> statusText
         else -> "Dana"
     }
 
@@ -162,6 +172,8 @@ fun TvAssistantOverlay(vm: MainViewModel, onListen: () -> Unit) {
                     )
                     recording -> Text("Say something, like “turn off the living room lights”.", style = UserText,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    heardNothing || didntCatch -> Text("Press OK and speak, or say “Hey Dana” again.", style = UserText,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 // Heard, but it didn't sound meant for Dana (the TV itself, a conversation): nothing ran.
                 if (said != null && said.ignored) io.github.ronganam.dana.ui.screens.chat.IgnoredNote(onRunAnyway = { vm.chatController.runAnyway(said) })
@@ -208,7 +220,10 @@ private fun StatusOrb(recording: Boolean, thinking: Boolean, offline: Boolean) {
                 Box(
                     Modifier.size(40.dp).drawBehind {
                         // Read in the draw: the ring redraws with the voice, nothing recomposes.
-                        val v = (level.value.rms / 2500.0).toFloat().coerceIn(0f, 1f)
+                        // How far above the room it is (the TV's mic is very quiet in absolute terms).
+                        val l = level.value
+                        val db = 20 * kotlin.math.log10(l.rms.coerceAtLeast(1.0) / l.noiseFloor.coerceAtLeast(1.0))
+                        val v = (db / 24.0).toFloat().coerceIn(0f, 1f)
                         drawCircle(cs.primary.copy(alpha = 0.28f), radius = size.minDimension / 2 * (0.72f + 0.28f * v))
                     }.padding(6.dp).background(cs.primary, CircleShape),
                     contentAlignment = Alignment.Center

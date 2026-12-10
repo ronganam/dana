@@ -51,6 +51,12 @@ object MicHub {
 
     val currentFrame: Long get() = frameIndex
 
+    /**
+     * Applied to every frame before it becomes 16-bit (after echo removal): a quiet
+     * far-field mic (the TV's) is boosted while it still has its low bits.
+     */
+    @Volatile var inputGain = 1f
+
     @Volatile private var preferredSource = MediaRecorder.AudioSource.VOICE_RECOGNITION
     @Volatile private var echoCancel = false
     @Volatile private var reopenRequested = false
@@ -123,19 +129,32 @@ object MicHub {
             }
             backoffMs = 500L
             val effects = disableProcessing(recorder.audioSessionId)
+            EchoReference.micRestarted()
             try {
                 recorder.startRecording()
-                Log.i(TAG, "Mic open (session ${recorder.audioSessionId})")
-                val buf = ShortArray(FRAME)
+                Log.i(TAG, "Mic open (session ${recorder.audioSessionId}, ${if (recorder.audioFormat == AudioFormat.ENCODING_PCM_FLOAT) "float" else "16-bit"}, gain $inputGain)")
+                val floats = recorder.audioFormat == AudioFormat.ENCODING_PCM_FLOAT
+                val fbuf = FloatArray(FRAME)
+                val sbuf = ShortArray(FRAME)
+                val frame = FloatArray(FRAME)
                 while (running && !reopenRequested) {
                     var filled = 0
                     while (filled < FRAME && running) {
-                        val n = recorder.read(buf, filled, FRAME - filled)
+                        val n = if (floats) recorder.read(fbuf, filled, FRAME - filled, AudioRecord.READ_BLOCKING)
+                        else recorder.read(sbuf, filled, FRAME - filled)
                         if (n < 0) throw IllegalStateException("AudioRecord.read=$n")
                         filled += n
                     }
                     if (!running || reopenRequested) break
-                    publish(injected.poll() ?: buf.copyOf())
+                    // Int16 scale; floats keep the quiet far-field mic's low bits until the gain.
+                    if (floats) for (i in 0 until FRAME) frame[i] = fbuf[i] * 32768f
+                    else for (i in 0 until FRAME) frame[i] = sbuf[i].toFloat()
+                    if (EchoReference.enabled) EchoReference.process(frame, frameIndex * FRAME)
+                    val gain = inputGain
+                    val pcm = injected.poll() ?: ShortArray(FRAME) { i ->
+                        (frame[i] * gain).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                    }
+                    publish(pcm)
                 }
             } catch (e: Exception) {
                 if (running) Log.w(TAG, "Mic capture stopped; reopening", e)
@@ -157,13 +176,19 @@ object MicHub {
         // VOICE_RECOGNITION (default): tuned for ASR (no AGC/aggressive NS on most devices).
         // VOICE_COMMUNICATION engages the HAL's echo cancellation where a device has one (TVs).
         val sources = linkedSetOf(preferredSource, MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC)
-        for (source in sources) {
-            val r = AudioRecord(source, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size)
-            if (r.state == AudioRecord.STATE_INITIALIZED) {
-                Log.i(TAG, "Mic source $source (preferred $preferredSource, aec=$echoCancel)")
-                return r
+        // Float first: the TV's mic idles around RMS 3 on the int16 scale, where 16-bit
+        // samples keep little more than its noise; the HAL delivers 32-bit.
+        for (encoding in intArrayOf(AudioFormat.ENCODING_PCM_FLOAT, AudioFormat.ENCODING_PCM_16BIT)) {
+            for (source in sources) {
+                val r = runCatching {
+                    AudioRecord(source, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, encoding, size * 2)
+                }.getOrNull() ?: continue
+                if (r.state == AudioRecord.STATE_INITIALIZED) {
+                    Log.i(TAG, "Mic source $source (preferred $preferredSource, aec=$echoCancel)")
+                    return r
+                }
+                r.release()
             }
-            r.release()
         }
         return null
     }
