@@ -685,7 +685,6 @@ private fun VoiceSection(onAskDana: () -> Unit) {
             subtitle = "Higher wakes more easily, and by mistake more often", chevron = true) { menu = "sensitivity" }
         TvRow("Microphone", icon = Icons.Rounded.Mic, value = WakePrefs.MIC_SOURCES.firstOrNull { it.first == source }?.second ?: "Default",
             chevron = true) { menu = "mic" }
-        EchoRow()
         TvSection("Answers")
         TvSwitchRow("Speak replies", speak, subtitle = "Dana reads her answers aloud") { speak = it; save() }
         TvSwitchRow("Listen for a follow-up", followUp, subtitle = "After an answer, listen once more without the wake word") { followUp = it; save() }
@@ -700,27 +699,6 @@ private fun VoiceSection(onAskDana: () -> Unit) {
         "mic" -> TvMenuDialog("Microphone", WakePrefs.MIC_SOURCES.map { (id, label) ->
             TvMenuItem(label, selected = id == source) { source = id; save() }
         }, onDismiss = { menu = null })
-    }
-}
-
-/** Whether what the TV plays is taken out of the mic ([io.github.ronganam.dana.wake.EchoReference]); OK retries. */
-@Composable
-private fun EchoRow() {
-    val context = LocalContext.current
-    val echo by io.github.ronganam.dana.wake.EchoReference.status.collectAsState()
-    val (value, subtitle) = when (echo.state) {
-        io.github.ronganam.dana.wake.EchoReference.State.ACTIVE -> "On" to buildString {
-            append("Removes the TV's own sound")
-            echo.reductionDb?.let { append(" · −$it dB") }
-            echo.delayMs?.let { append(" · ${it} ms behind") }
-        }
-        io.github.ronganam.dana.wake.EchoReference.State.READY -> "On" to "Lines up the next time something plays"
-        io.github.ronganam.dana.wake.EchoReference.State.STARTING -> "Starting" to "Asking Android for what the TV plays"
-        io.github.ronganam.dana.wake.EchoReference.State.NOT_ALLOWED -> "Off" to "Needs playback capture: adb shell appops set ${context.packageName} PROJECT_MEDIA allow"
-        io.github.ronganam.dana.wake.EchoReference.State.OFF -> "Off" to "OK tries again"
-    }
-    TvRow("Hear me over the TV", icon = Icons.Rounded.RecordVoiceOver, value = value, subtitle = subtitle) {
-        io.github.ronganam.dana.wake.EchoReference.request(context)
     }
 }
 
