@@ -222,20 +222,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     shoppingController.flush()
                     io.github.ronganam.dana.data.signals.SignalSync.flushAsync(appContext)
                 }
-                // Back online: what the screens show may be stale.
+                // Back online: what the screens show may be stale (a screen not on view catches up in onAppForeground).
                 if (online && !wasOnline && initialized) {
-                    nowController.refresh()
-                    notificationOverviewController.fetch()
+                    if (visible) {
+                        nowController.refresh()
+                        notificationOverviewController.fetch()
+                    }
                     shoppingController.restartLive()
                 }
                 wasOnline = online
             }
         }
-        // A push event or a notification batch changed the server's state.
+        // A push event or a notification batch changed the server's state. Only the screen on view
+        // follows (every MainActivity has its own view model, and each one asking made the same
+        // requests several times at once); the others catch up when they come back (onAppForeground).
         viewModelScope.launch {
             var pending: kotlinx.coroutines.Job? = null
             io.github.ronganam.dana.data.sync.LiveRefresh.pings.collect {
-                if (!initialized) return@collect
+                if (!initialized || !visible) return@collect
                 pending?.cancel()
                 pending = launch {
                     kotlinx.coroutines.delay(1_500)
@@ -244,6 +248,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+    }
+
+    /** True while this view model's activity is started (on view); set by MainActivity. */
+    @Volatile
+    private var visible = false
+
+    /** MainActivity started ([on] true) or stopped. */
+    fun setVisible(on: Boolean) {
+        visible = on
     }
 
     /** The app came back to the foreground. */
