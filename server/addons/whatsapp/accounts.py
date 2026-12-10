@@ -6,9 +6,14 @@ e.g. ``972501234567@c.us``), stored in the ``addons.account`` column.
 It is learned from WAHA itself: right after the addon is connected or
 its credentials change (``on_connect`` / ``on_credentials_change``), by
 the ``learn_account`` job (``hooks.py``) for connections that have none yet
-(at startup, then every :data:`REFRESH_SECONDS`), and lazily when an event names an account no
-connection has. Learning never blocks and tolerates WAHA being down (a
-connection is asked again at most every :data:`RETRY_SECONDS`).
+(at startup, then looking every :data:`REFRESH_SECONDS`), at once when WAHA
+reports the session ``WORKING`` (a ``session.status`` event), and lazily when
+an event names an account no connection has. Learning never blocks and
+tolerates WAHA being down: after a failed attempt a connection is asked again
+:data:`RETRY_SECONDS` later, the wait doubling with each failure up to
+:data:`MAX_RETRY_SECONDS`; WAHA refusing the request (401 / 403: a wrong key or
+address, which retrying cannot fix) waits the longest at once and marks the
+connection for reconnecting. New credentials or a ``WORKING`` event start over.
 
 An account belongs to at most one connection: the one that claimed it first
 (:func:`core.addons.store.claim_account`, checked and written in one
@@ -31,18 +36,21 @@ from typing import Any, Dict, List, Mapping, Optional, Set
 from core import users
 from core.users import User
 from core.addons import Connection, InvalidValue, addresses, store
-from addons.whatsapp.client import base_url, fetch_me, session
+from addons.whatsapp.client import base_url, fetch_me, refused_status, session
 from addons.whatsapp.config import DEFAULT_SESSION, ADDON
 
 logger = logging.getLogger(__name__)
 
 REFRESH_SECONDS = 60.0
 RETRY_SECONDS = 60.0
+MAX_RETRY_SECONDS = 1800.0
 
 TAKEN = "This WhatsApp account is already connected by another user, so WhatsApp can't be used here."
 
-# user id -> monotonic time of the last attempt to learn their account.
-_last_attempt: Dict[str, float] = {}
+# user id -> monotonic time before which their account is not asked again (after a failure),
+# and how many attempts in a row failed.
+_retry_at: Dict[str, float] = {}
+_failures: Dict[str, int] = {}
 _tasks: Set["asyncio.Task[Any]"] = set()
 
 
@@ -65,6 +73,27 @@ def connections() -> List[Connection]:
     return out
 
 
+def _due(user_id: str, now: Optional[float] = None) -> bool:
+    return (time.monotonic() if now is None else now) >= _retry_at.get(user_id, 0.0)
+
+
+def start_over(user_id: str) -> None:
+    """Ask ``user_id``'s WAHA again at the next chance (new credentials, the session working)."""
+    _retry_at.pop(user_id, None)
+    _failures.pop(user_id, None)
+
+
+def _failed(conn: Connection) -> float:
+    """Record a failed attempt for ``conn``; returns the wait before the next one."""
+    n = _failures[conn.user.id] = _failures.get(conn.user.id, 0) + 1
+    refused = refused_status(conn)
+    wait = MAX_RETRY_SECONDS if refused else min(RETRY_SECONDS * 2 ** (n - 1), MAX_RETRY_SECONDS)
+    _retry_at[conn.user.id] = time.monotonic() + wait
+    if refused:
+        store.needs_reconnect(conn.user, ADDON, f"WAHA refused the API key (HTTP {refused}).")
+    return wait
+
+
 async def learn(user: User) -> Optional[str]:
     """Ask the user's WAHA for its account and claim it for their connection.
     Returns the account (None when WAHA did not say — unreachable, an error,
@@ -72,12 +101,14 @@ async def learn(user: User) -> Optional[str]:
     conn = store.get(user, ADDON)
     if conn is None:
         return None
-    _last_attempt[user.id] = time.monotonic()
     me = await fetch_me(conn)
     account = str((me or {}).get("id") or "").strip()
     if not account:
-        logger.info(f"WhatsApp account of user {user.id} not known yet (WAHA did not report the session's me)")
+        wait = _failed(conn)
+        logger.info(f"WhatsApp account of user {user.id} not known yet (WAHA did not report the session's me); "
+                    f"asked again in {wait / 60:.0f} min or when WAHA reports the session working")
         return None
+    start_over(user.id)
     if account == conn.account and not conn.account_conflict:
         return account
     holder = store.claim_account(user, ADDON, account, account_key)
@@ -97,26 +128,25 @@ def blocked(conn: Connection) -> Optional[str]:
 
 
 async def refresh_user(user: User) -> Optional[str]:
-    """Learn ``user``'s account when their connection has none (not asked
-    within :data:`RETRY_SECONDS`): the background job, every
-    :data:`REFRESH_SECONDS`."""
+    """Learn ``user``'s account when their connection has none (and its
+    retry wait is over): the background job, every :data:`REFRESH_SECONDS`."""
     conn = store.get(user, ADDON)
     if conn is None or conn.account:
         return None
-    if time.monotonic() - _last_attempt.get(user.id, -RETRY_SECONDS) < RETRY_SECONDS:
+    if not _due(user.id):
         return None
     return await learn(user)
 
 
 async def refresh_missing(*, force: bool = False) -> int:
-    """Learn the account of every connection that has none (not one asked
-    within :data:`RETRY_SECONDS`, unless ``force``). Returns how many were learned."""
+    """Learn the account of every connection that has none (only those whose
+    retry wait is over, unless ``force``). Returns how many were learned."""
     learned = 0
     now = time.monotonic()
     for conn in connections():
         if conn.account:
             continue
-        if not force and now - _last_attempt.get(conn.user.id, -RETRY_SECONDS) < RETRY_SECONDS:
+        if not force and not _due(conn.user.id, now):
             continue
         try:
             if await learn(conn.user):
@@ -138,14 +168,14 @@ def _schedule_learn(user: User) -> None:
 
 def on_connect(user: User) -> None:
     """``Addon(on_connect=)``: learn the new connection's account in the background."""
-    _last_attempt.pop(user.id, None)
+    start_over(user.id)
     _schedule_learn(user)
 
 
 def on_credentials_change(user: User) -> None:
     """``Addon(on_credentials_change=)``: the stored account may be
     another one now: forget it (and any conflict) and learn it again."""
-    _last_attempt.pop(user.id, None)
+    start_over(user.id)
     conn = store.get(user, ADDON)
     if conn is not None and (conn.account or conn.account_conflict):
         store.clear_account(user, ADDON)
@@ -203,7 +233,8 @@ async def route(data: Dict[str, Any]) -> Optional[Connection]:
     event = str(data.get("event") or "").strip()
     if event_me and account_key(event_me):
         found = _matching(event_me)
-        if found is None and await refresh_missing():
+        # A session reporting its state (rare, unlike messages) is WAHA working: ask even the waiting ones.
+        if found is None and await refresh_missing(force=event == "session.status"):
             found = _matching(event_me)
         if found is None:
             logger.warning(f"WAHA event '{event}' (session '{sess}') for a WhatsApp account no user has; dropped")
