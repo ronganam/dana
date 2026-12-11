@@ -480,6 +480,7 @@
       </header>
       ${n.title ? `<h2 class="ibx-dtitle" dir="auto">${esc(n.title)}</h2>` : ""}
       <p class="ibx-dstatus">${esc(statusLine(n))}</p>
+      ${n.task && n.task.title ? `<p class="ibx-note">On your reminders: ${bdi(n.task.title)}</p>` : ""}
       ${n.text ? `<div class="ibx-body" dir="auto">${esc(n.text)}</div>` : ""}
       ${n.sub_text ? `<p class="ibx-note" dir="auto">${esc(n.sub_text)}</p>` : ""}
       ${n.transcript ? `<section class="dn-section"><div class="dn-section-head"><h3 class="dn-section-title">Voice note</h3></div><div class="ibx-body ibx-quote" dir="auto">${esc(n.transcript)}</div></section>` : ""}

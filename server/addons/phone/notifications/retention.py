@@ -25,7 +25,8 @@ def purge_old(user: User, days: int = RETENTION_DAYS) -> int:
     with get_db_connection() as conn:
         ids = [r["id"] for r in conn.execute(
             "SELECT id FROM notifications WHERE user_id = ? AND posted_at < ? AND id NOT IN "
-            "(SELECT ref_id FROM task_links WHERE ref_type = 'notification')", (user.id, cutoff)).fetchall()]
+            "(SELECT ref_id FROM task_links WHERE ref_type = 'notification' AND role = 'origin')",
+            (user.id, cutoff)).fetchall()]
         delete_ids(conn, ids)
         conn.commit()
     if ids:

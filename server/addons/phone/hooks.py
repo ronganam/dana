@@ -10,7 +10,10 @@
 - every hour: suggestions whose moment passed, or pending for ``SUGGESTION_EXPIRE_DAYS`` (14), to the
   dismissed list; every 5 minutes: the open loops' tick (``loops_hooks.py``,
   with their Now section, briefing and weekly-review sections);
-- ``tasks.task.created``: pending suggestions of the same errand fold into the new task (``known.py``);
+- ``tasks.task.created``: pending suggestions of the same errand fold into the new task (``known.py``),
+  and the needs-you notifications of the last two days are checked against it (``tracked.py``);
+- ``tasks.task.completed``: the notifications tracked on the task are dismissed and the pending
+  suggestions about it go to the dismissed list (``tracked.py``);
 - ``whatsapp.message.received``: the user's own message closes their open loops
   with that person (``loops.py``), voice notes' transcripts go on their Inbox row
   (``notifications/voice.py``), others' make WhatsApp suggestions;
@@ -49,7 +52,7 @@ from core.notify import Message
 from core.text import mentions_amount
 from core.users import User
 from addons.phone import (agent_sessions, known, loops, loops_hooks as _loops_hooks, now_cards as _now_cards,  # noqa: F401
-                          push, signals as phone_signals, suggestions as phone_suggestions)
+                          push, signals as phone_signals, suggestions as phone_suggestions, tracked)
 from addons.phone.addon import addon
 from addons.phone.calls import (actions as suggestion_actions, chat as phone_chat,
                                 processing as calls_processing, retention as calls_retention, store as calls_store)
@@ -117,6 +120,18 @@ async def fold_into_new_task(user: User, data: Dict[str, Any]) -> None:
     """A task of ``user``'s was made: their pending suggestions of the same errand fold into it."""
     if data.get("task_id"):
         await known.on_task_created(user, data["task_id"])
+
+
+@addon.on("tasks.task.created")
+async def track_on_new_task(user: User, data: Dict[str, Any]) -> None:
+    """A task of ``user``'s was made: their recent needs-you notifications about it are kept on it."""
+    await tracked.on_task_created(user, str(data.get("task_id") or ""))
+
+
+@addon.on("tasks.task.completed")
+async def clear_what_was_about_it(user: User, data: Dict[str, Any]) -> None:
+    """A task of ``user``'s is done: the notifications tracked on it and the suggestions about it go."""
+    await asyncio.to_thread(tracked.on_task_completed, user, str(data.get("task_id") or ""))
 
 
 # --- Signals --------------------------------------------------------------------------------

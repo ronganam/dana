@@ -91,6 +91,11 @@ check("sections of one list: a task without a list is under the user's own Gener
   eq(C.momentSections(tasks, NOW, { group: "g-home" }).map((s) => s.key), ["today", "later"])
   && C.momentSections(tasks, NOW, { group: "u-gen", fallback: "u-gen" }).flatMap((s) => s.tasks).length === 6);
 check("done: finished ones of the list", eq(C.doneTasks(tasks).map((t) => t.id), ["t5"]) && C.doneTasks(tasks, { group: "g-work" }).length === 0);
+check("done line: Dana's own completion says so with its reason, anyone else's shows the list",
+  C.doneLine({ status: "completed", done_by: "dana", done_why: "the shop confirmed the parcel was collected" }, "Home")
+    === "Dana marked it done · the shop confirmed the parcel was collected"
+  && C.doneLine({ status: "completed", done_by: "dana" }, "Home") === "Dana marked it done"
+  && C.doneLine({ status: "completed" }, "Home") === "Home");
 check("summary: late, today, then all open; nothing open", C.summary(secs) === "2 late · 2 today · 9 open" && C.summary([]) === "Nothing open");
 
 check("row line: when · list, in words",

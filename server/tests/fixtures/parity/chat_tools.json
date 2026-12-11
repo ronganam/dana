@@ -196,7 +196,7 @@
     "type": "function",
     "function": {
       "name": "add_task",
-      "description": "Add a task to the user's task list; a time, place, car or wake-up trigger makes it a reminder. With no trigger and no due date it gets the next natural moment from the user's habits (getting home, leaving a place, this evening, waking up), named in the result.",
+      "description": "Add a task to the user's task list; a time, place, car or wake-up trigger makes it a reminder. With no trigger and no due date it gets the next natural moment from the user's habits (getting home, leaving a place, this evening, waking up), named in the result. An errand already on the list gets no second task: its new details go on the existing one, and the result says so.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -316,6 +316,10 @@
           "remind": {
             "type": "boolean",
             "description": "False for a plain to-do with no reminder (only when the user says so)."
+          },
+          "separate": {
+            "type": "boolean",
+            "description": "True to add it even when the same errand is already on the list (only after a result said it is, and the user wants both)."
           }
         },
         "required": [
