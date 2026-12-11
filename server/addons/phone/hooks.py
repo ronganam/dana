@@ -15,7 +15,8 @@
   with that person (``loops.py``), voice notes' transcripts go on their Inbox row
   (``notifications/voice.py``), others' make WhatsApp suggestions;
 - the ``push`` channel of ``core.notify.send``: a message's ``kind`` and
-  ``data`` as a push event to the user's phone (addons/phone/push.py);
+  ``data`` as a push event to the user's phone (addons/phone/push.py),
+  reminders that arrive together as one event (addons/phone/reminder_group.py);
 - ``live_action``: Hide on a coding-agent session's live activity forgets it,
   Allow / Allow for session / Deny answer its permission request
   (addons/phone/agent_sessions.py);
@@ -49,7 +50,7 @@ from core.notify import Message
 from core.text import mentions_amount
 from core.users import User
 from addons.phone import (agent_sessions, known, loops, loops_hooks as _loops_hooks, now_cards as _now_cards,  # noqa: F401
-                          push, signals as phone_signals, suggestions as phone_suggestions)
+                          push, reminder_group, signals as phone_signals, suggestions as phone_suggestions)
 from addons.phone.addon import addon
 from addons.phone.calls import (actions as suggestion_actions, chat as phone_chat,
                                 processing as calls_processing, retention as calls_retention, store as calls_store)
@@ -169,9 +170,12 @@ def has_phone(user: User) -> bool:
 @addon.channel("push", reaches=has_phone)
 async def push_channel(user: User, message: Message) -> bool:
     """A message with a ``kind`` goes to ``user``'s phone as that push event
-    (``replace``: earlier events of the kind are superseded, e.g. core's ``live``)."""
+    (``replace``: earlier events of the kind are superseded, e.g. core's ``live``);
+    reminders that arrive together go as one event (addons/phone/reminder_group.py)."""
     if not message.kind:
         return False
+    if message.kind == "reminder":
+        return await reminder_group.add(user, dict(message.data))
     if message.kind == "notify":
         d = message.data
         return await push.notify(user, str(d.get("title") or ""), str(d.get("text") or ""),

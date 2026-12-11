@@ -10,7 +10,11 @@ Tasks support triggers stored as JSON in `tasks.triggers`:
 
 Dana's phone app is the source of the location, car and wake signals. A `core.signal.*` event marked `late` (it happened more than `SIGNAL_LATE_MINUTES`, 30, before it arrived: the phone was offline) only records the transition for the refire logic; no reminder goes out.
 
-All triggers send one `notify.send(user, Message(text, kind="reminder", data))` (`core/notify.py`): the text to the Telegram chat of the task's creator, the `reminder` event to their phone through the phone addon's push channel (direct push, see below). Completing a task from the reminder (app, Now) sends `reminder_clear` the same way. The `wake` trigger fires on core's `core.user.woke` event.
+**One reminder for what rings together.** The tasks one event rings (two tasks "when I get in the car", every time trigger due at a check) first pass the refire rules one by one, then go out as one `notify.send(user, Message(text, kind="reminder", data))` (`triggers.send_reminders`, `core/notify.py`): the text to the Telegram chat of the tasks' creator (one task: "Remember to: *title*"; several: a heading and one line per task), one `reminder` event to their phone through the phone addon's push channel (direct push, see below). The event's `data` is `notify.reminder_data(...)`: the first reminder's `task_id`, `task_title`, `priority`, `trigger_type` (what an app that shows one reminder reads) plus `reminders`, every one of them with those fields (a watch's reminder also `text`, `watch_id`), no task twice, high priority first, then by title. Fire marks and the removal of a fired time trigger stay per task; a task that cannot be checked is logged and left out, the others ring. The phone's channel also merges reminders that reach it within a few seconds from different places (a place trigger, a car trigger, a watch's reminder: `docs/notifications.md`, "Direct push").
+
+**When a task rings again** (`triggers.should_skip_refire`, the ring floor in `triggers._rings`): a place / car trigger rings again only after the opposite transition (left and came back; a return within `TRIGGER_FLAP_MINUTES`, 3, is GPS jitter), and never within `TRIGGER_MIN_GAP_MINUTES` (15) of that task's last ring of any type, so an errands run with several car entries rings a task once; the skipped firing writes no mark. A time or wake trigger keeps only its cooldown (`TRIGGER_REFIRE_COOLDOWN_MINUTES`, 120, per task and trigger type): a snooze to a time is the user's own choice and is never held back by the floor.
+
+Now's fired-reminder cards read the per-task marks, so they do not change with grouping. Completing a task from the reminder (app, Now) sends `reminder_clear` the same way. The `wake` trigger fires on core's `core.user.woke` event.
 
 ## Code
 
@@ -22,7 +26,7 @@ The `tasks` addon (`addons/tasks/`) owns lists, tasks, links and the trigger eng
 | `service.py` | tasks: what a user sees (`visible_sql`), lookups, create / save / complete / snooze / delete, payloads (`public_task`), a location trigger's zone (`resolve_zone`) |
 | `links.py` | task links (`task_links`: task → `call` / `session` / `whatsapp` / `memory` / `project` / `notification` / `person` ref) |
 | `titles.py` | emoji and list picking for new tasks (model at `llm.complete`, purposes `task_emoji` / `task_group`) |
-| `triggers.py` | the trigger engine: `fire(user, type, action=, target=)`, the time checker, refire / flap / cooldown marks |
+| `triggers.py` | the trigger engine: `fire(user, type, action=, target=)`, `send_reminders` (which of the matched tasks ring now, one reminder message for them), the time checker, refire / flap / cooldown marks and the ring floor |
 | `moments.py` | `next_moment(user, now)`: the next natural moment for a reminder given no time (below) |
 | `tools.py` | the agent tools (below) |
 | `web/tasks.js`, `web/tasks-core.js`, `web/tasks.css` | the web page `tasks` (Reminders, below: the add field, the lists as filters, the moment sections, the editor pane / sheet, the lists dialog; above them the core Today strip through `api.piece("today", el)`); the pure part is tested by `tests/test_web_tasks.mjs` |

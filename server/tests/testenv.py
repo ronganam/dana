@@ -117,6 +117,7 @@ def isolate(name: str) -> str:
     os.environ["APP_RELEASES_REPO"] = ""  # no app updates read from GitHub (test_app_updates fakes it)
     os.environ["OPEN_METEO_URL"] = "http://127.0.0.1:9/v1/forecast"  # no weather from Open-Meteo (test_signals fakes it)
     os.environ["DANA_LLM_RETRY_SECONDS"] = "0"  # a failed model call (a fake's) is retried at once (core/llm.py)
+    os.environ["REMINDER_GROUP_SECONDS"] = "0"  # a reminder push is sent at once (test_phone_users tests the window)
     path = scratch_path(f"{name}.sqlite3")
     os.environ["DATABASE_PATH"] = path
     return path
