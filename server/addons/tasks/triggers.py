@@ -16,10 +16,13 @@ Entry points:
 - :func:`check_time_triggers` — one user's due time triggers, run for every
   user with ``tasks`` by the addon's job (hooks.py).
 
-A reminder goes out with ``core.notify.send``: the text to Telegram, the
-``reminder`` event to every channel the user has (the phone's push).
+The tasks one event (or one time check) rings go out together as one reminder
+(:func:`send_reminders`) with ``core.notify.send``: the text to Telegram, one
+``reminder`` event (``core.notify.reminder_data``) to every channel the user
+has (the phone's push).
 
-Refire / flap / cooldown marks are per user (table ``task_trigger_marks``).
+Refire / flap / cooldown marks are per user (table ``task_trigger_marks``); a
+place / car trigger also keeps a ring floor (``TRIGGER_MIN_GAP_MINUTES``).
 """
 
 import asyncio
@@ -27,7 +30,7 @@ import datetime
 import json
 import logging
 import os
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from core import clock, notify
 from core.db import get_db_connection
@@ -36,6 +39,7 @@ from core.users import User
 from addons.tasks import service
 
 logger = logging.getLogger(__name__)
+_background: Set["asyncio.Task[None]"] = set()  # location / car reminders being sent
 
 TRIGGER_TYPES = ("location_arrive", "location_leave", "car_enter", "car_leave", "time", "wake")
 
@@ -69,6 +73,14 @@ def _flap_minutes() -> int:
         return max(0, int(os.getenv("TRIGGER_FLAP_MINUTES", "3")))
     except ValueError:
         return 3
+
+
+def _min_gap_minutes() -> int:
+    """The ring floor: a place / car trigger does not ring a task again this soon after its last ring."""
+    try:
+        return max(0, int(os.getenv("TRIGGER_MIN_GAP_MINUTES", "15")))
+    except ValueError:
+        return 15
 
 
 # --- Marks (per user) ------------------------------------------------------------------
@@ -223,39 +235,67 @@ def parse_trigger_time(time_str: str) -> Optional[datetime.datetime]:
 
 # --- Firing ------------------------------------------------------------------------------
 
-async def trigger_reminder(item: Dict[str, Any], trigger_type: str, user: User, target: str = "") -> None:
-    """Fire one task's reminder for ``user`` (the task's creator): send it
-    (Telegram and the phone, ``core.notify.send``) and clean up a time trigger."""
-    summary = item.get("title") or item.get("summary", "Untitled Task")
-    uid = item.get("id") or item.get("uid")
-
-    # Dedup accidental repeats (a transition seen twice, GPS zone flapping)
-    # while still allowing genuine retriggers (leave + come back).
-    if uid and should_skip_refire(user, str(uid), trigger_type, target):
-        logger.info(f"Skipping reminder for '{summary}' ({trigger_type}): accidental refire, no genuine retrigger.")
+def _rings(user: User, item: Dict[str, Any], trigger_type: str, target: str,
+           fired: Dict[str, Tuple[datetime.datetime, str]]) -> bool:
+    """Whether ``item``'s reminder rings now: not an accidental repeat (a transition seen twice, GPS zone
+    flapping; a genuine leave + come back rings), and for a place / car trigger not within the ring floor of
+    the task's last ring (``fired``: :func:`last_fired`)."""
+    uid, title = str(item["id"]), item.get("title") or "Untitled Task"
+    if should_skip_refire(user, uid, trigger_type, target):
+        logger.info(f"Skipping reminder for '{title}' ({trigger_type}): accidental refire, no genuine retrigger.")
         if trigger_type == "time":
-            _strip_time_trigger(str(uid), summary)  # else the 30 s check would skip it again forever
-        return
+            _strip_time_trigger(uid, title)  # else the 30 s check would skip it again forever
+        return False
+    last = fired.get(uid)
+    if trigger_type in _OPPOSITE_TRIGGER and last is not None:
+        age_min = (datetime.datetime.now(datetime.timezone.utc) - last[0]).total_seconds() / 60
+        if age_min < _min_gap_minutes():
+            logger.info(f"Skipping reminder for '{title}' ({trigger_type}): it rang {age_min:.0f} min ago.")
+            return False
+    return True
 
-    emoji, title = _TRIGGER_STYLE.get(trigger_type, ("🔔", "Reminder"))
-    priority = (item.get("priority") or "medium").lower()
-    data = {"task_id": str(uid or ""), "task_title": summary, "priority": priority, "trigger_type": trigger_type}
-    # The text to Telegram (only for a task with an id), the full-screen
-    # reminder to the phone app (the push channel: once queued it counts as
-    # sent, a phone that missed the ping fetches it on its next sync).
-    text = f"{emoji} *{title}*\n\nRemember to: *{escape_markdown(summary)}*" if uid else ""
-    logger.info(f"Sending reminder for '{summary}'...")
-    sent = await notify.send(user, notify.Message(text, parse_mode="Markdown", kind="reminder", data=data))
+
+def reminder_text(titles: List[str], trigger_type: str) -> str:
+    """The Telegram text (legacy Markdown) of the reminders that ring together on one ``trigger_type``."""
+    emoji, heading = _TRIGGER_STYLE.get(trigger_type, ("🔔", "Reminder"))
+    if len(titles) == 1:
+        return f"{emoji} *{heading}*\n\nRemember to: *{escape_markdown(titles[0])}*"
+    lines = "\n".join(f"• *{escape_markdown(t)}*" for t in titles)
+    return f"{emoji} *{heading}s*\n\nRemember to:\n{lines}"
+
+
+async def send_reminders(user: User, items: List[Dict[str, Any]], trigger_type: str, target: str = "") -> int:
+    """Ring the reminders of ``items`` (tasks whose ``trigger_type`` trigger matched) for ``user``, their
+    creator: those that ring now (:func:`_rings`) go out as one message (``core.notify.send``: the text to
+    Telegram, one ``reminder`` event to the phone), then each gets its fire mark and loses its time trigger.
+    A task that cannot be checked is left out and logged. Returns how many rang."""
+    fired = last_fired(user)
+    ringing: List[Dict[str, Any]] = []
+    for item in items:
+        try:
+            if _rings(user, item, trigger_type, target, fired):
+                ringing.append(item)
+        except Exception as e:
+            logger.error(f"Reminder '{item.get('title')}' ({trigger_type}) failed: {e}", exc_info=True)
+    if not ringing:
+        return 0
+    data = notify.reminder_data([{"task_id": str(i["id"]), "task_title": i.get("title") or "Untitled Task",
+                                  "priority": (i.get("priority") or "medium").lower(),
+                                  "trigger_type": trigger_type} for i in ringing])
+    titles = [r["task_title"] for r in data["reminders"]]
+    logger.info(f"Sending {len(titles)} reminder(s) ({trigger_type}): {', '.join(titles)}")
+    # The phone's push channel counts a queued event as sent (a phone that missed the ping fetches it on
+    # its next sync).
+    sent = await notify.send(user, notify.Message(reminder_text(titles, trigger_type), parse_mode="Markdown",
+                                                  kind="reminder", data=data))
     if not any(sent.values()):
-        logger.warning(f"Reminder for '{summary}' wasn't delivered now (queued for the phone's next sync, "
+        logger.warning(f"Reminder(s) {', '.join(titles)} not delivered now (queued for the phone's next sync, "
                        f"or no phone / chat)")
-
-    if uid:
-        _mark_set_now(user, _fire_key(trigger_type, str(uid)))
-
-        # Strip the time trigger so it doesn't fire again (only time triggers).
+    for item in ringing:
+        _mark_set_now(user, _fire_key(trigger_type, str(item["id"])))
         if trigger_type == "time":
-            _strip_time_trigger(str(uid), summary)
+            _strip_time_trigger(str(item["id"]), item.get("title") or "")
+    return len(ringing)
 
 
 def _strip_time_trigger(uid: str, summary: str) -> None:
@@ -293,66 +333,65 @@ def _triggers_of(item: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return trig if isinstance(trig, dict) else None
 
 
+def _matches(trig: Dict[str, Any], trigger_type: str, action: str, target: str) -> bool:
+    """Whether a task's triggers ``trig`` hold the one that just happened."""
+    if trigger_type == "wake":
+        return bool(trig.get("wake"))
+    if trigger_type == "location":
+        loc = trig.get("location")
+        return bool(isinstance(loc, dict) and str(loc.get("location") or "").strip().lower() == target
+                    and str(loc.get("event") or "").strip().lower() == action)
+    if trigger_type == "car":
+        return bool(trig.get("car")) and str(trig["car"]).strip().lower() == action
+    return False
+
+
+async def _send_logged(user: User, items: List[Dict[str, Any]], trigger_type: str, target: str) -> None:
+    try:
+        await send_reminders(user, items, trigger_type, target)
+    except Exception as e:
+        logger.error(f"Reminders ({trigger_type}) for user {user.id} failed: {e}", exc_info=True)
+
+
 async def fire(user: User, trigger_type: str, *, action: str = "", target: str = "") -> int:
     """Fire ``user``'s triggers of ``trigger_type``: ``location`` (``action``
     ``arrive`` / ``leave`` at zone ``target``), ``car`` (``action`` ``enter`` /
     ``leave``) or ``wake``. A location / car transition is recorded for the
-    refire logic first, whether or not a task matches. Reminders of location /
-    car tasks are sent in the background, wake reminders one after another.
-    Returns how many tasks matched."""
+    refire logic first, whether or not a task matches. The matching tasks ring
+    as one reminder (:func:`send_reminders`), sent in the background for
+    location / car, awaited for wake. Returns how many tasks matched."""
     target = (target or "").strip().lower()
     action = (action or "").strip().lower()
     if trigger_type in ("location", "car"):
         record_transition(user, trigger_type, action, target)
-    items = _open_tasks_of(user)
-    matched = 0
-    for item in items:
-        trig = _triggers_of(item)
-        if not trig:
-            continue
-        if trigger_type == "wake":
-            if not trig.get("wake"):
-                continue
-            matched += 1
-            logger.info(f"{user.name} is up: firing wake reminder '{item.get('title')}'")
-            try:
-                await trigger_reminder(item, "wake", user)
-            except Exception as e:
-                logger.error(f"Wake reminder '{item.get('title')}' failed: {e}", exc_info=True)
-            continue
-        fired_type = None
-        if trigger_type == "location":
-            loc = trig.get("location")
-            if loc:
-                zone = str(loc.get("location") or "").strip().lower()
-                event = str(loc.get("event") or "").strip().lower()
-                if zone == target and event == action:
-                    fired_type = f"location_{event}"
-        elif trigger_type == "car":
-            car = trig.get("car")
-            if car and str(car).strip().lower() == action:
-                fired_type = f"car_{action}"
-        if fired_type:
-            matched += 1
-            asyncio.create_task(trigger_reminder(item, fired_type, user, target))
-    return matched
+    matched = [item for item in _open_tasks_of(user)
+               if _matches(_triggers_of(item) or {}, trigger_type, action, target)]
+    if not matched:
+        return 0
+    if trigger_type == "wake":
+        logger.info(f"{user.name} is up: firing {len(matched)} wake reminder(s)")
+        await _send_logged(user, matched, "wake", "")
+    else:
+        task = asyncio.create_task(_send_logged(user, matched, f"{trigger_type}_{action}", target))
+        _background.add(task)
+        task.add_done_callback(_background.discard)
+    return len(matched)
 
 
 async def check_time_triggers(user: User) -> int:
-    """Fire ``user``'s time triggers that are due. Returns how many fired."""
+    """Ring ``user``'s time triggers that are due, as one reminder. Returns how many rang."""
     now = clock.now()
-    fired = 0
+    due: List[Dict[str, Any]] = []
     for item in _open_tasks_of(user):
         trig = _triggers_of(item)
         time_str = trig.get("time") if trig else None
         if not time_str:
             continue
-        trigger_dt = parse_trigger_time(time_str)
+        trigger_dt = parse_trigger_time(str(time_str))
         if not trigger_dt:
             logger.warning(f"Could not parse trigger time '{time_str}' for task: '{item.get('title')}'")
             continue
         if now >= trigger_dt:
-            logger.info(f"Triggering time reminder for task '{item.get('title')}' (due: {trigger_dt}, now: {now})")
-            await trigger_reminder(item, "time", user)
-            fired += 1
-    return fired
+            logger.info(f"Time reminder due for task '{item.get('title')}' (due: {trigger_dt}, now: {now})")
+            due.append(item)
+    return await send_reminders(user, due, "time") if due else 0

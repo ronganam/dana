@@ -154,6 +154,8 @@ The Google OAuth client stays in env (`GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET
 | `MONEY_SYNC_TIMES` | comma-separated local `HH:MM` slots when every money source syncs (default `07:00,19:00`; each source moved by a stable ±20 min) |
 | `PEOPLE_BRIEF_INTERVAL_SECONDS` / `PEOPLE_BRIEF_BATCH` / `PEOPLE_DRIFT_MIN_DAYS` | people briefs: loop interval (600), rewrites per pass per user (6); minimum days before someone counts as drifting (14) |
 | `WAKE_CONFIRM_SECONDS` / `WAKE_MIN_SCREEN_SECONDS` | wake: check delay after an unlock (600), screen-on needed since it (90); the wake window is per user (Profile, learned: `docs/signals.md`) |
+| `TRIGGER_MIN_GAP_MINUTES` / `TRIGGER_FLAP_MINUTES` / `TRIGGER_REFIRE_COOLDOWN_MINUTES` | task reminders: a place / car trigger does not ring a task again within this many minutes of its last ring of any type (15); a leave + return within this is GPS jitter, not a new visit (3); the cooldown of a time / wake trigger (120) (`docs/tasks-and-triggers.md`) |
+| `REMINDER_GROUP_SECONDS` | reminders that reach the phone's push within this many seconds of each other are one `reminder` event (3; at most 8 s after the first; 0 sends each at once) (`docs/notifications.md`) |
 | `SIGNAL_ACTIVE_HOURS` / `SIGNAL_LATE_MINUTES` | signals: how long a source stays the active one after its last event (72), how late an event may arrive and still fire a reminder (30) |
 | `OPEN_METEO_URL` | the Open-Meteo forecast endpoint (default `https://api.open-meteo.com/v1/forecast`) |
 | `WAKE_FALLBACK_SECONDS` / `WAKE_FALLBACK_SESSIONS` / `WAKE_POLL_SECONDS` | wake fallback poll: screen-on in the last 30 min (360) across N stretches (3), poll interval (300) |

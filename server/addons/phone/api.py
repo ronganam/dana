@@ -33,7 +33,7 @@ from addons.phone.access import phone_user
 from addons.phone.calls import api as calls_api
 from addons.phone.notifications import api as notifications_api
 from addons.phone import (agent_permissions, agent_sessions, app_icons, config as phone_config, loops_api,
-                          push as phone_push, signals as phone_signals, suggestions as phone_suggestions)
+                          push as phone_push, reminder_group, signals as phone_signals, suggestions as phone_suggestions)
 from addons.phone.calls import actions as suggestion_actions
 
 logger = logging.getLogger(__name__)
@@ -341,3 +341,4 @@ def setup(app: web.Application) -> None:
     app.router.add_get("/api/agent-sessions/permission/{id}", agent_permission_wait_api)
     app.router.add_delete("/api/agent-sessions/permission/{id}", agent_permission_cancel_api)
     notifications_api.setup(app)
+    app.on_shutdown.append(reminder_group.flush_on_shutdown)

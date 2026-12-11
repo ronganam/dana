@@ -336,7 +336,12 @@ def render(kind: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         title, body, tag = d.get("title") or "Dana", d.get("text") or "", d.get("tag") or ""
         url = "/#briefing/evening" if tag == "briefing-evening" else "/"   # the evening edition (core/briefing.py)
     elif kind == "reminder":
-        title, body, tag, url = "Reminder", d.get("task_title") or "", f"reminder-{d.get('task_id') or ''}", "/"
+        several = [r for r in d.get("reminders") or [] if isinstance(r, dict)]
+        tag, url = f"reminder-{d.get('task_id') or ''}", "/"
+        if len(several) > 1:
+            title, body = f"{len(several)} reminders", " · ".join(str(r.get("task_title") or "") for r in several)
+        else:
+            title, body = "Reminder", d.get("task_title") or ""
     elif kind == "briefing":
         title, body, tag, url = d.get("headline") or "Your briefing", "\n".join((d.get("points") or [])[:3]), \
             "briefing", "/#briefing"

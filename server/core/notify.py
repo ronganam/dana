@@ -55,6 +55,10 @@ KINDS = (("dana_reply", "Answers and questions from Dana"), ("reminder", "Remind
          ("weekly_review", "Weekly review"), ("context_card", "Before a meeting"))
 KIND_NAMES = tuple(k for k, _ in KINDS)
 GLANCE_DEFAULT = ("reminder", "notify")
+# One reminder of a ``reminder`` message: the fields every one has, and those a watch's adds.
+REMINDER_FIELDS = ("task_id", "task_title", "priority", "trigger_type")
+REMINDER_EXTRA_FIELDS = ("text", "watch_id")
+_PRIORITY_ORDER = {"high": 0, "medium": 1, "low": 2}
 
 
 @dataclass(frozen=True)
@@ -63,7 +67,7 @@ class Message:
     ``parse_mode`` "Markdown" for Telegram's legacy Markdown, values escaped
     with ``core.text.escape_markdown``); ``kind`` and ``data`` are the
     structured event a device gets (the phone's push: ``kind`` "reminder",
-    ``data`` its payload); ``replace``: ``data`` is the whole state of its
+    ``data`` its payload, made by :func:`reminder_data`); ``replace``: ``data`` is the whole state of its
     ``kind``, so a device catching up needs only the newest (the phone's push
     drops the user's earlier events of the kind). A channel skips a message
     without what it needs."""
@@ -72,6 +76,34 @@ class Message:
     kind: str = ""
     data: Dict[str, Any] = field(default_factory=dict)
     replace: bool = False
+
+
+def reminder_entries(data: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The reminders a ``reminder`` message's ``data`` carries: its ``reminders``, or the one its own fields are."""
+    listed = data.get("reminders")
+    if isinstance(listed, list) and listed:
+        return [dict(r) for r in listed if isinstance(r, dict)]
+    return [dict(data)]
+
+
+def reminder_data(reminders: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    """The ``data`` of one ``reminder`` message for ``reminders`` (at least one; each ``task_id``,
+    ``task_title``, ``priority``, ``trigger_type``, a watch's also ``text`` and ``watch_id``): the first one's
+    fields (what an app that shows one reminder reads) plus ``reminders``, all of them, no task twice, high
+    priority first, then by title."""
+    entries: List[Dict[str, Any]] = []
+    seen = set()
+    for r in reminders:
+        entry = {k: str(r.get(k) or "") for k in REMINDER_FIELDS}
+        entry.update({k: r[k] for k in REMINDER_EXTRA_FIELDS if r.get(k)})
+        key = entry["task_id"] or f"watch:{entry.get('watch_id', '')}:{entry['task_title']}"
+        if key not in seen:
+            seen.add(key)
+            entries.append(entry)
+    if not entries:
+        raise ValueError("a reminder message needs at least one reminder")
+    entries.sort(key=lambda e: (_PRIORITY_ORDER.get(e["priority"], 1), e["task_title"].casefold()))
+    return {**entries[0], "reminders": entries}
 
 
 # Telegram caps a button's callback data at 64 bytes: "a:<addon>:<key>".

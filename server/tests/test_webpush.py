@@ -223,6 +223,17 @@ async def test_glance() -> None:
         check("glance: a reminder shows on Robin's room screens", ev and ev["type"] == "glance"
               and ev["data"]["title"] == "Reminder" and ev["data"]["body"] == "Take the bins out", ev)
         check("glance: none on Gal's screens", gal_q.empty())
+        both = notify.reminder_data([
+            {"task_id": "t9", "task_title": "Take the bins out", "priority": "medium", "trigger_type": "car_enter"},
+            {"task_id": "t8", "task_title": "Buy stamps", "priority": "high", "trigger_type": "car_enter"}])
+        await notify.send(ROBIN, notify.Message(kind="reminder", data=both))
+        ev = robin_q.get_nowait() if not robin_q.empty() else None
+        check("glance: reminders that ring together are one glance, counted, the titles in the body",
+              ev and ev["data"]["title"] == "2 reminders" and ev["data"]["body"] == "Buy stamps · Take the bins out"
+              and ev["data"]["tag"] == "reminder-t8" and robin_q.empty(), ev)
+        shown = webpush.render("reminder", notify.reminder_data([both["reminders"][1]]))
+        check("render: a reminder message of one reads as one", shown and shown["title"] == "Reminder"
+              and shown["body"] == "Take the bins out" and shown["tag"] == "reminder-t9", shown)
         await notify.send(ROBIN, notify.Message(kind="dana_reply", data={"kind": "answer", "title": "Dana", "text": "x",
                                                                          "action_token": "secret"}))
         check("glance: answers are not on room screens by default", robin_q.empty())

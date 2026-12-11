@@ -109,6 +109,7 @@ characters. Removing the device removes its dashboard.
   else who may manage it 403 `private`. Events:
   - `glance` `{kind, title, body, tag, url, …}`: a message Dana sent the owner (`core.notify.send`) of a kind they
     chose for room screens (Settings → Notifications, "On tablets and TVs"; reminders and Dana's notes by default;
+    reminders that ring together are one glance, "2 reminders" with the titles in the body;
     never with a push's action token);
   - `live` `{count}`: their live activities changed, the Live widgets read again.
 
