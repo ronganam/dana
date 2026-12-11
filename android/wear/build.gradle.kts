@@ -22,11 +22,11 @@ android {
         applicationId = "io.github.ronganam.dana"
         minSdk = 30
         targetSdk = 34
-        versionCode = 80
+        versionCode = 81
         // The release number above × 1000 + a dev build (bin/deploy-app.sh --dev passes -PdanaBuild=N): an
         // in-app update between releases needs a higher code, so dev builds count up without a bump.
         versionCode = (versionCode ?: 0) * 1000 + ((project.findProperty("danaBuild") as String?)?.toIntOrNull() ?: 0)
-        versionName = "10.14.0"
+        versionName = "10.15.0"
     }
 
     signingConfigs {
