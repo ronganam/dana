@@ -146,7 +146,7 @@ def test_facts() -> None:
     check("Gal has no usual time from Robin's days",
           H.place_facts(GAL, "location", "arrive", "Office", local(0, 9, 0))["usual_time"] == "")
 
-    hist = H.location_history(ROBIN, local(3, 0, 0))
+    hist = H.location_history(ROBIN, local(days[0], 0, 0))
     check("location history: the arrivals and departures with the data they are emitted with",
           hist and all({"action", "zone", "target", "source", "late", "stayed_minutes", "away_minutes", "usual_time",
                         "vs_usual_minutes"} <= set(d) for _, d in hist)
