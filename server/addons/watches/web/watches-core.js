@@ -23,10 +23,10 @@
   const LIST_OPS = new Set(["in", "contains_any"]);
   const EVERY = ["daily", "weekdays", "weekly", "monthly"];
   const EVERY_WORDS = { "": "Once", daily: "Every day", weekdays: "Weekdays", weekly: "Every week", monthly: "Every month" };
-  const ACTION_TYPES = ["notify", "tool", "agent", "create_task", "complete_task", "suggest_complete"];
+  const ACTION_TYPES = ["notify", "tool", "agent", "create_task", "complete_task"];
   const ACTION_WORDS = {
     notify: "Tell me", tool: "Run a tool", agent: "Agent", create_task: "Add a task",
-    complete_task: "Complete the task", suggest_complete: "Suggest closing",
+    complete_task: "Complete the task",
   };
   const URGENCY_WORDS = { now: "Now", glance: "At a glance", later: "Later" };
   const STATUS_WORDS = { active: "Active", paused: "Paused", done: "Done", expired: "Expired" };
@@ -215,7 +215,6 @@
       case "agent": return `Agent${a.instructions ? `: ${a.instructions}` : ""}${asks ? " (asks you first)" : ""}`;
       case "create_task": return a.text ? `Add the task ${quote(a.text)}` : "Add a task";
       case "complete_task": return "Complete the task";
-      case "suggest_complete": return "Suggest closing the task";
       default: return ACTION_WORDS[a.type] || words(a.type);
     }
   }
@@ -318,7 +317,6 @@
       case "tool": return `Run ${a.tool || "a tool"}`;
       case "create_task": return "Add a task";
       case "complete_task": return "Close the task";
-      case "suggest_complete": return "Offer to close the task";
       default: return ACTION_WORDS[a.type] || cap(words(a.type));
     }
   }
@@ -413,7 +411,7 @@
   const CHECK_GROUPS = [
     { key: "fired", title: "Fired", outcomes: ["fired", "semantic_yes"] },
     { key: "failed", title: "Couldn't check", outcomes: ["semantic_failed"] },
-    { key: "held", title: "Held back", outcomes: ["cooldown", "skipped", "narrowed", "backoff"] },
+    { key: "held", title: "Held back", outcomes: ["cooldown", "repeat", "skipped", "narrowed", "backoff"] },
     { key: "missed", title: "Didn't match", outcomes: ["drop", "during", "outside_window", "semantic_no", "unstored"] },
   ];
   /** The recent checks grouped by outcome, newest first in each, empty groups left out:
@@ -524,31 +522,21 @@
     if (c.op === "exists") c.value = "";
     return s;
   }
-  /** Adds a keyword to trigger `i` (or, with i === "evidence", to the evidence keywords); blanks and repeats
-   *  (any case) are ignored. */
+  /** Adds a keyword to trigger `i`; blanks and repeats (any case) are ignored. */
   function addKeyword(spec, i, word) {
     const s = clone(spec);
     const w = String(word || "").trim();
     if (!w) return s;
-    const holder = i === "evidence" ? s : triggersOf(s)[i];
+    const holder = triggersOf(s)[i];
     if (!holder) return s;
-    const key = i === "evidence" ? "evidence_keywords" : "keywords";
-    const list = holder[key] = Array.isArray(holder[key]) ? holder[key] : [];
+    const list = holder.keywords = Array.isArray(holder.keywords) ? holder.keywords : [];
     if (!list.some((k) => String(k).toLowerCase() === w.toLowerCase())) list.push(w);
     return s;
   }
   function removeKeyword(spec, i, j) {
     const s = clone(spec);
-    const holder = i === "evidence" ? s : triggersOf(s)[i];
-    const key = i === "evidence" ? "evidence_keywords" : "keywords";
-    if (holder && Array.isArray(holder[key])) holder[key].splice(j, 1);
-    return s;
-  }
-  /** Turns an evidence event type on or off. */
-  function toggleEvidenceType(spec, type) {
-    const s = clone(spec);
-    const list = Array.isArray(s.evidence_event_types) ? s.evidence_event_types : [];
-    s.evidence_event_types = list.includes(type) ? list.filter((x) => x !== type) : list.concat([type]);
+    const holder = triggersOf(s)[i];
+    if (holder && Array.isArray(holder.keywords)) holder.keywords.splice(j, 1);
     return s;
   }
 
@@ -558,7 +546,6 @@
     agent: () => ({ type: "agent", instructions: "", autonomy: "ask_first" }),
     create_task: () => ({ type: "create_task", text: "" }),
     complete_task: () => ({ type: "complete_task" }),
-    suggest_complete: () => ({ type: "suggest_complete" }),
   };
   function addAction(spec, list = "on_match", type = "notify") {
     const s = clone(spec);
@@ -664,7 +651,7 @@
       }
       const s = String(e);
       const m = /^\s*((?:spec\.)?[a-z_]+(?:\[\d+\]|\.\d+|\.[a-z_0-9]+)*)\s*[:—-]\s+(.+)$/i.exec(s);
-      if (m && /^(?:spec\.)?(title|kind|triggers|window_start|window_end|repeat|cooldown_minutes|on_match|on_deadline|evidence|task_title)/.test(m[1])) {
+      if (m && /^(?:spec\.)?(title|kind|triggers|window_start|window_end|repeat|cooldown_minutes|on_match|on_deadline|task_title)/.test(m[1])) {
         return { path: normPath(m[1]), message: m[2] };
       }
       return { path: "", message: s };
@@ -744,7 +731,7 @@
     outside_window: { label: "Outside its window", hue: "mute" }, semantic_no: { label: "AI said no", hue: "plum" },
     semantic_yes: { label: "AI said yes", hue: "plum" }, semantic_failed: { label: "AI check failed", hue: "rose" },
     fired: { label: "Fired", hue: "ember" }, cooldown: { label: "Cooldown", hue: "amber" },
-    skipped: { label: "Skipped", hue: "amber" }, unstored: { label: "Not stored", hue: "mute" },
+    repeat: { label: "Same message again", hue: "amber" }, skipped: { label: "Skipped", hue: "amber" }, unstored: { label: "Not stored", hue: "mute" },
     narrowed: { label: "Narrowed out", hue: "amber" }, backoff: { label: "Backed off", hue: "amber" },
   };
   /** The query string of a trace request: "?limit=100" plus the filter when it is not "all". */
@@ -782,7 +769,7 @@
   function sinkOf(type) {
     if (type === "tool") return "tool";
     if (type === "agent") return "agent";
-    if (type === "create_task" || type === "complete_task" || type === "suggest_complete") return "task";
+    if (type === "create_task" || type === "complete_task") return "task";
     return "notify";
   }
   /** An action step's type: `action_type` when the server sends it, else read from its summary's words. */
@@ -949,20 +936,9 @@
         const type = actionTypeOf(ev);
         const w = feedWatch(e, ev) || (e.watches[e.watches.length - 1] || null);
         if (w) w.actions.push({ type, result: ev.result || "done", summary: ev.summary || "" });
-        if (count) st.actions[type] = (st.actions[type] || 0) + 1;
+        if (count && ev.result !== "nothing_new") st.actions[type] = (st.actions[type] || 0) + 1;
         const tone = ev.result === "held" ? "amber" : ev.result === "failed" ? "rose" : "sage";
         moves.push({ key: `${wkey(chain)}|${ev.seq}`, parent: wkey(chain), from: "fire", to: `sink:${sinkOf(type)}`, tone, end: "land" });
-        break;
-      }
-      case "evidence": {
-        const chain = ev.event_id || `v${ev.seq}`;
-        const e = feedEntry(state, chain, ev, "evidence");
-        const w = feedWatch(e, ev);
-        if (w) { w.evidence = ev.result || null; }
-        const key = `${wkey(chain)}|ev`;
-        const start = state.at[chain] || `lane:${laneOf(ev.event_type).key}`;
-        moves.push({ key, parent: state.at[chain] ? chain : null, from: start, to: "ai", tone: "plum", end: ev.result === "yes" ? "pass" : "drop" });
-        if (ev.result === "yes") moves.push({ key, parent: null, from: "ai", to: "sink:task", tone: "sage", end: "land" });
         break;
       }
       default:
@@ -971,7 +947,7 @@
     return moves;
   }
 
-  const DONE_WORDS = { notify: "told you", tool: "ran the tool", agent: "the agent did it", create_task: "added a task", complete_task: "closed the task", suggest_complete: "suggested closing it" };
+  const DONE_WORDS = { notify: "told you", tool: "ran the tool", agent: "the agent did it", create_task: "added a task", complete_task: "closed the task" };
   const HELD_WORDS = { tool: "waiting for your OK to run it", agent: "the agent is waiting for your OK" };
 
   /** A feed entry in plain words: {head, steps: [string], tone, quiet}. "Money · +21,800 ₪ from a person" →
@@ -986,13 +962,13 @@
     }
     for (const w of e.watches) {
       const name = w.title ? quote(w.title) : "a watch";
-      if (e.kind === "evidence") { steps.push(w.evidence === "yes" ? `looks done: ${name} → offered to close it` : `checked ${name}: not done yet`); continue; }
       if (w.ai === "no") { steps.push(`AI check said no to ${name}`); tone = "plum"; continue; }
       if (w.ai === "yes") steps.push(`AI check: yes for ${name}`);
       if (w.fired) { steps.push(e.kind === "event" ? `matched ${name}` : `${name} is due`); tone = "ember"; }
       for (const a of w.actions) {
         if (a.result === "held") { steps.push(HELD_WORDS[a.type] || "waiting for your OK"); tone = "amber"; }
         else if (a.result === "failed") { steps.push(`${(ACTION_WORDS[a.type] || "the action").toLowerCase()} failed`); tone = "rose"; }
+        else if (a.result === "nothing_new") steps.push("nothing new: already handled");
         else steps.push(DONE_WORDS[a.type] || "done");
       }
     }
@@ -1087,7 +1063,7 @@
     matchesQuery, groupWatches, rowStatus, rowHue, kicker,
     sourceWords, actionShort, rowLine, rowWhen, detailLine, noiseWords, steps, CHECK_GROUPS, checkGroups, dryWords,
     clone, same, nextTriggerId, fieldsOf, addTrigger, removeTrigger, setTrigger, addCondition, removeCondition, setCondition,
-    addKeyword, removeKeyword, toggleEvidenceType, addAction, removeAction, setAction, setSpec,
+    addKeyword, removeKeyword, addAction, removeAction, setAction, setSpec,
     validate, normalizeErrors, errorsAt, errorsElsewhere, loadWords, eventSummary, money, fireActions,
     TRACE_FILTERS, TRACE_OUTCOMES, traceQuery, traceWords, traceDataLines,
     sinkOf, actionTypeOf, pipelineInit, pipelineApply, lanes, laneCount, counters, feedWords,

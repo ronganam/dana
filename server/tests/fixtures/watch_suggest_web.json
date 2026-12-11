@@ -7,7 +7,7 @@
   "suggestions": [
     {
       "watch": {
-        "id": "15926cf9d363",
+        "id": "ccee894c6787",
         "title": "Order delivered",
         "kind": "watch",
         "status": "paused",
@@ -45,22 +45,19 @@
             }
           ],
           "on_deadline": [],
-          "evidence_event_types": [],
-          "evidence_keywords": [],
-          "evidence_question": "",
           "unsupported": "",
-          "window_start": "2026-12-07 10:12",
-          "window_end": "2026-12-14 10:12",
-          "suggestion": "af7199f3bc",
+          "window_start": "2026-12-11 17:06",
+          "window_end": "2026-12-18 17:06",
+          "suggestion": "dfec8244f3",
           "from_event": {
             "event_type": "phone.notification.received",
             "id": "order1"
           }
         },
-        "created_at": "2026-12-07T10:12:53+02:00",
+        "created_at": "2026-12-11T17:06:57+02:00",
         "window": {
-          "start": "2026-12-07 10:12",
-          "end": "2026-12-14 10:12"
+          "start": "2026-12-11 17:06",
+          "end": "2026-12-18 17:06"
         },
         "fires_count": 0,
         "last_fired_at": null,

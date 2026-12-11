@@ -14,7 +14,7 @@ from typing import Any, Deque, Dict, List, Optional, Set
 
 from core import clock
 
-STAGES = ("event", "filter", "semantic", "fire", "action", "time", "deadline", "evidence")
+STAGES = ("event", "filter", "semantic", "fire", "action", "time", "deadline")
 KEEP = 200
 QUEUE_SIZE = 500
 
@@ -53,7 +53,8 @@ def record(user_id: str, stage: str, *, event_type: Optional[str] = None, event_
            trigger_id: Optional[str] = None, result: Optional[str] = None, candidates: Optional[int] = None,
            us: Optional[float] = None, cost_usd: Optional[float] = None, action: str = "") -> Dict[str, Any]:
     """Record one pipeline step of ``user_id`` (counted, kept, sent to their subscribers); returns it.
-    ``action``: the action type of an ``action`` step (its ``action_type``, counted per type)."""
+    ``action``: the action type of an ``action`` step (its ``action_type``, counted per type; a later
+    ``nothing_new`` step of the same action, an agent run that found the event a copy, is not counted again)."""
     log = _log(user_id)
     log.seq += 1
     ev = {"seq": log.seq, "at": clock.now().isoformat(timespec="seconds"), "stage": stage,
@@ -71,14 +72,14 @@ def record(user_id: str, stage: str, *, event_type: Optional[str] = None, event_
         log.filter_us += us
         if result == "pass":
             log.filter_pass += 1
-    elif stage in ("semantic", "evidence") and result in ("yes", "no"):
+    elif stage == "semantic" and result in ("yes", "no"):
         log.semantic_checks += 1
         log.semantic_yes += result == "yes"
     elif stage in ("time", "deadline"):
         log.clock += 1
     elif stage == "fire":
         log.fires += 1
-    elif stage == "action" and action:
+    elif stage == "action" and action and result != "nothing_new":
         log.actions[action] = log.actions.get(action, 0) + 1
     if cost_usd:
         log.cost_usd += cost_usd
