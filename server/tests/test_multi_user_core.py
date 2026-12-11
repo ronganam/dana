@@ -604,15 +604,15 @@ async def test_background_entry():
     channel = FakeChannel()
     notify.register_telegram(channel)
     seen = []
-    original = task_triggers.trigger_reminder
+    original = task_triggers.send_reminders
 
-    async def watched(item, trigger_type, user, target=""):
+    async def watched(user, items, trigger_type, target=""):
         seen.append((user.id, users.current_id()))
-        await original(item, trigger_type, user, target)
+        return await original(user, items, trigger_type, target)
 
     try:
         with patch.object(phone_push, "send", new=AsyncMock(return_value=True)), \
-                patch.object(task_triggers, "trigger_reminder", new=watched):
+                patch.object(task_triggers, "send_reminders", new=watched):
             # The member's phone reports getting in the car, from no request (as a batch handler's
             # background work would): the trigger runs as them.
             store.connect(MEMBER, "phone")

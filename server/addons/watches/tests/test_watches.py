@@ -441,6 +441,10 @@ async def test_time() -> None:
     check("the relative trigger fires once", [f["trigger_id"] for f in fs] == ["t2"], fs)
     check("a reminder notifies as kind 'reminder' with its task", SENT and SENT[-1][1].kind == "reminder"
           and SENT[-1][1].data["task_id"] == w["task_id"])
+    d = SENT[-1][1].data
+    check("its data is a reminder message of one, with the watch's own fields", d["reminders"] == [
+        {k: d[k] for k in ("task_id", "task_title", "priority", "trigger_type", "text", "watch_id")}]
+        and d["trigger_type"] == "watch" and d["watch_id"] == w["id"] and d["text"], d)
     await emit(BOB, "core.signal.car", action="enter", source="phone", late=True)
     check("a late car signal is not acted on", not [f for f in fires(BOB, w["id"]) if f["trigger_id"] == "car"])
     await emit(BOB, "core.signal.car", action="enter", source="phone", late=False)

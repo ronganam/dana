@@ -301,6 +301,84 @@ def test_triggers_per_user() -> None:
     check("location: arriving at Bob's Dana zone fires his reminder, to him only (no Home Assistant)",
           n_carl == 0 and n_bob == 1 and [u for u, _ in sent] == [BOB.id], str(sent))
 
+    test_reminders_ring_together(fake_notify, sent)
+
+
+def test_reminders_ring_together(fake_notify, sent: List[Tuple[str, str]]) -> None:
+    """Tasks one event rings are one reminder; a place / car trigger keeps a ring floor."""
+    def back(key: str, minutes: float) -> None:
+        at = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=minutes)).isoformat()
+        with get_db_connection() as conn:
+            conn.execute("UPDATE task_trigger_marks SET at = ? WHERE user_id = ? AND key = ?", (at, BOB.id, key))
+            conn.commit()
+
+    def marks() -> set:
+        with get_db_connection() as conn:
+            return {r[0] for r in conn.execute("SELECT key FROM task_trigger_marks WHERE user_id = ?", (BOB.id,))}
+
+    async def car(action: str) -> int:
+        n = await triggers.fire(BOB, "car", action=action)
+        await asyncio.sleep(0.05)
+        return n
+
+    low = service.create_task(BOB, title="Return the drill", triggers=json.dumps({"car": "leave"}))
+    high = service.create_task(BOB, title="Buy *stamps*", priority="high", triggers=json.dumps({"car": "leave"}))
+    def pushed() -> List[Tuple[str, Dict[str, Any]]]:
+        with get_db_connection() as conn:
+            return [(r["type"], json.loads(r["data"])) for r in conn.execute(
+                "SELECT type, data FROM phone_events WHERE user_id = ? ORDER BY seq", (BOB.id,))]
+
+    store.connect(BOB, "phone")  # no phone registered: the event waits in his outbox
+    sent.clear()
+    with patch.object(core_notify, "notify", fake_notify):
+        n = run(car("leave"))
+    events = pushed()
+    data = events[-1][1] if events else {}
+    entries = [{"task_id": high, "task_title": "Buy *stamps*", "priority": "high", "trigger_type": "car_leave"},
+               {"task_id": low, "task_title": "Return the drill", "priority": "medium", "trigger_type": "car_leave"}]
+    check("two tasks on one car event: one reminder event with both, high priority first; its own fields the first's",
+          n == 2 and [t for t, _ in events] == ["reminder"] and data == {**entries[0], "reminders": entries}, str(events))
+    check("two tasks on one car event: one Telegram message listing them, escaped",
+          sent == [(BOB.id, "🚗 *Car Departure Reminders*\n\nRemember to:\n• *Buy \\*stamps\\**\n• *Return the drill*")],
+          str(sent))
+    check("each task that rang has its own mark",
+          {f"last_trigger_v2_car_leave_{low}", f"last_trigger_v2_car_leave_{high}"} <= marks())
+
+    # The ring floor: back in the car and out again a few minutes later does not ring the tasks again.
+    back(f"last_trigger_v2_car_leave_{low}", 5)
+    back(f"last_trigger_v2_car_leave_{high}", 20)
+    back("last_event_v2_car_leave_-", 20)
+    with patch.object(core_notify, "notify", fake_notify):
+        run(car("enter"))
+        back("last_event_v2_car_enter_-", 4)
+        before = len(pushed())
+        n = run(car("leave"))
+    events = pushed()[before:]
+    with get_db_connection() as conn:
+        low_at = conn.execute("SELECT at FROM task_trigger_marks WHERE user_id = ? AND key = ?",
+                              (BOB.id, f"last_trigger_v2_car_leave_{low}")).fetchone()[0]
+    age = (datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.fromisoformat(low_at)).total_seconds()
+    check("ring floor: a car trigger does not ring a task that rang 5 minutes ago (one that rang 20 minutes ago rings), "
+          "and the skipped firing writes no mark",
+          n == 2 and [[r["task_id"] for r in d["reminders"]] for _, d in events] == [[high]] and age > 4 * 60,
+          (str(events), age))
+
+    # A time trigger is the user's own choice (a snooze): the floor does not hold it back.
+    past = clock.now().replace(microsecond=0).isoformat()
+    with get_db_connection() as conn:
+        conn.execute("UPDATE tasks SET triggers = ? WHERE id = ?", (json.dumps({"car": "leave", "time": past}), low))
+        conn.commit()
+    before = len(pushed())
+    with patch.object(core_notify, "notify", fake_notify):
+        rang = run(triggers.check_time_triggers(BOB))
+    events = pushed()[before:]
+    check("ring floor: a time trigger rings a task that just rang on a car trigger",
+          rang == 1 and [(d["task_id"], d["trigger_type"]) for _, d in events] == [(low, "time")], str(events))
+    with get_db_connection() as conn:
+        conn.execute("DELETE FROM tasks WHERE id IN (?, ?)", (low, high))
+        conn.commit()
+    store.disconnect(BOB, "phone")
+
 
 # --- 4b. The tools: lookups by title, partial updates, bounded lists ---------------------------
 
