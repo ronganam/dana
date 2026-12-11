@@ -20,6 +20,9 @@ them like call suggestions; what the user owes someone as an answer (a
 ``reply`` item), a question left unanswered and a missed call are open loops
 instead (addons/phone/loops.py, :func:`loops.on_notification` after triage).
 Urgent ones are announced on the user's phone (:mod:`.escalation`).
+Beside these follow-ups, the batch is checked against the user's open
+reminders (addons/phone/tracked.py): a notification about one is kept on it
+instead of in Needs you.
 """
 from __future__ import annotations
 
@@ -33,7 +36,7 @@ from core import budget, clock, events, llm, user_profile, users
 from core.db import get_db_connection
 from core.text import untrusted
 from core.users import User
-from addons.phone import known, loops, popups, suggestions
+from addons.phone import known, loops, popups, suggestions, tracked
 from addons.phone.calls.analysis import analysis_schema, normalize_analysis, pointer_rule
 from addons.phone.calls.context import feedback_prompt, gather_context, known_block
 from addons.phone.calls.suggest import replace_pending_suggestions, suggestions_from_analysis
@@ -193,9 +196,18 @@ async def _process(user: User, ids: Sequence[str]) -> Dict[str, Dict[str, Any]]:
                 else:
                     _not_judged(user, n, error)
 
-    for n in todo:
-        if n["id"] in decided:
-            await _follow_up(user, n["id"], decided[n["id"]])
+    # About a reminder already on the list? Asked beside the follow-ups, so an alert never waits for it.
+    on_reminders = asyncio.ensure_future(tracked.after_triage(user, list(decided)))
+    try:
+        for n in todo:
+            if n["id"] in decided:
+                await _follow_up(user, n["id"], decided[n["id"]])
+    finally:
+        try:
+            await on_reminders
+        except Exception as e:
+            logger.warning(f"Checking notifications of user {user.id} against their reminders failed: {e}",
+                           exc_info=True)
     return decided
 
 

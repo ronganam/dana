@@ -141,7 +141,7 @@ check("detail: Needs and May touch, from the payload",
       && haNeeds.includes("Keeps passwords, tokens or sign-ins")
       && C.renderNeeds(admin.tasks, F.list_admin.body.addons).includes("<em>optional</em>"));
 check("may touch: other addons' data by their titles; nothing declared says so; unknown (did not load) shows nothing",
-      plain(C.touchLines(admin.tasks.touches, F.list_admin.body.addons)).join() === "Reads your data from People, Phone"
+      plain(C.touchLines(admin.tasks.touches, F.list_admin.body.addons)).join() === "Reads your data from Money, People, Phone, WhatsApp"
       && plain(C.touchLines(admin.shopping.touches)).join() === "Nothing beyond Dana's own data"
       && C.renderNeeds(admin.broken, []) === "" && plain(C.touchLines(null)).length === 0);
 check("needs: an addon needing nothing says so", C.renderNeeds(admin.essentials, []).includes("Nothing beyond Dana itself"));

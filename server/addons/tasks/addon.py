@@ -7,10 +7,10 @@ from addons.tasks.event_types import TASK_EVENTS
 # Connecting it gives the user the default task lists.
 addon = Addon(
     "tasks", order=20, default_on=True,
-    web=(Page("tasks", panel="tasks.js", style="tasks.css", nav=Nav("Reminders", icon="check-square", order=5, primary=True)),), llm_jobs={"task_emoji": LlmJob("fast", "Task emoji"), "task_group": LlmJob("fast", "Task grouping")}, title="Tasks", icon="list-checks",
+    web=(Page("tasks", panel="tasks.js", style="tasks.css", nav=Nav("Reminders", icon="check-square", order=5, primary=True)),), llm_jobs={"task_emoji": LlmJob("fast", "Task emoji"), "task_group": LlmJob("fast", "Task grouping"), "task_match": LlmJob("fast", "New things vs your reminders", background=True)}, title="Tasks", icon="list-checks",
     needs=(Need("app", "Dana's phone app", "Reminders when you arrive at a place, leave it, get in the car or wake up", optional=True),
            Need("addon", "phone", "Reminders as notifications on your phone", optional=True)),
-    touches=Touches(reads=("people", "phone")),
+    touches=Touches(reads=("money", "people", "phone", "whatsapp")),
     description="Task lists, reminders and their triggers",
     features=("Tasks and lists, by chat or voice", "Reminders at a time, when you arrive somewhere or wake up"),
     examples=("Remind me tomorrow at 9 to call the bank", "What's on my list today?"), on_connect=groups.ensure_default_groups,

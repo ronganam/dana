@@ -14,7 +14,7 @@ from core import undo
 from core.db import get_db_connection
 from core.users import User
 from addons.phone.notifications import processing, rules, triage
-from addons.phone.notifications.values import BUCKETS, s
+from addons.phone.notifications.values import BUCKETS, s, triage_of
 
 _NOUL_QUESTIONS = ("needs_action", "from_person", "time_sensitive", "urgent_request", "promotional",
                    "owner_wrote_it", "addressed_to_owner", "tracked_elsewhere", "record_only", "self_clearing")
@@ -49,6 +49,8 @@ def reapply_rule(user: User, package: str, sender: str, action: str, *,
     rows back where the triage put them without it; rows the model never
     answered (muted at ingest) get mute → dismiss, important / alert →
     needs_you, no rule → 'normal' and are queued for their first triage.
+    Rows the user sorted by hand, and rows moved out of Needs you because they are
+    tracked on a reminder (addons/phone/tracked.py), stay where they are.
     ``before`` collects ``{id, bucket, priority}`` of every row changed (for
     :func:`restore_buckets`). Returns how many rows the rule covers.
     ``action`` is kept for callers; the stored rules decide."""
@@ -63,8 +65,8 @@ def reapply_rule(user: User, package: str, sender: str, action: str, *,
             f"FROM notifications WHERE {where}", params)]
         low = rules.is_low_engagement(rules.engagement(conn, user, package)) if rows else False
         for r in rows:
-            if user_bucket(r):
-                continue  # the user put it there by hand (move()): no rule moves it
+            if user_bucket(r) or (triage_of(r).get("task") or {}).get("from_bucket"):
+                continue  # the user put it there by hand (move()), or it is tracked on a reminder: no rule moves it
             rule = rules.rule_for(conn, user, package, r.get("sender") or "",
                                   r.get("conversation") if r.get("is_group") else "")
             answers = stored_answers(r)

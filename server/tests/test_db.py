@@ -337,6 +337,13 @@ def test_convert_9_0():
           and all(r[-1] == ("'" + r[6][len("'session:"):] if r[6].startswith("'session:") else "''")
                   for r in usage_rows), str(usage_rows[:2]))
     expected["usage_events"] = usage_rows
+    # tasks m0003: no task was marked done by Dana (the last two columns), and nothing was noticed yet.
+    task_rows = after.get("tasks", [])
+    check("9.0: every task kept, none marked done by Dana, no evidence yet",
+          sorted(r[:-2] for r in task_rows) == sorted(expected.get("tasks", []))
+          and all(list(r[-2:]) == ["''", "''"] for r in task_rows) and not after.get("task_evidence"),
+          str(task_rows[:1]))
+    expected["tasks"], expected["task_evidence"] = task_rows, after.get("task_evidence", [])
     changed = sorted(t for t in set(expected) | set(after) if expected.get(t) != after.get(t))
     check("9.0: every row kept with every value (FTS and sqlite_sequence included)", not changed, str(changed))
     check("9.0: the fixture's rows are there", after["users"] and after["tasks"] and after["phone_calls"])
