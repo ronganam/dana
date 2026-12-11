@@ -1,5 +1,6 @@
 package io.github.ronganam.dana.wear.tasks
 
+import io.github.ronganam.dana.protocol.ReminderAlarm
 import io.github.ronganam.dana.protocol.SnoozeRequest
 import io.github.ronganam.dana.protocol.TaskStatusRequest
 import io.github.ronganam.dana.protocol.WearPaths
@@ -44,6 +45,22 @@ import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.filled.SouthWest
 import androidx.compose.material.icons.filled.NorthEast
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.res.pluralStringResource
+import androidx.lifecycle.lifecycleScope
+import androidx.wear.compose.foundation.ExperimentalWearFoundationApi
+import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
+import androidx.wear.compose.foundation.lazy.items
+import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
+import androidx.wear.compose.material.PositionIndicator
+import androidx.wear.compose.material.Scaffold
+import androidx.wear.compose.material.TimeText
+import io.github.ronganam.dana.wear.tasks.ui.TaskRow
+import io.github.ronganam.dana.wear.ui.components.ScreenHeader
+import io.github.ronganam.dana.wear.ui.components.TextButton
+import io.github.ronganam.dana.wear.ui.components.TonalButton
+import io.github.ronganam.dana.wear.ui.components.rotaryScroll
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,20 +96,19 @@ import kotlin.math.sin
 import io.github.ronganam.dana.wear.R
 import androidx.compose.ui.res.stringResource
 
+/**
+ * The watch's alarm screen: one instance showing every reminder that rings
+ * now ([WearRinging]). Each alarm the phone forwards reaches it in an intent
+ * ([WearReminderListenerService.alarmIntent]) and joins the set, also while
+ * it is up. One haptic alarm for the set: an arrival while it vibrates
+ * changes nothing, an arrival after the user silenced it is a short buzz. It
+ * closes when the last reminder is handled, here or on the phone.
+ */
 class WearReminderActivity : ComponentActivity() {
 
     private var vibrator: Vibrator? = null
-    private var currentTaskId = ""
-
-    private val closeReceiver = object : android.content.BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: android.content.Intent) {
-            val id = intent.getStringExtra(WearReminderSync.EXTRA_TASK_ID)
-            if (id == null || id == currentTaskId) {
-                stopVibration()
-                finish()
-            }
-        }
-    }
+    private var ringing = false
+    private val set = WearRinging
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -108,44 +124,39 @@ class WearReminderActivity : ComponentActivity() {
             )
         }
 
-        val taskId = intent.getStringExtra("task_id") ?: ""
-        val taskTitle = intent.getStringExtra("task_title") ?: getString(R.string.reminder)
-        val priority = intent.getStringExtra("priority") ?: "medium"
-        val triggerType = intent.getStringExtra("trigger_type") ?: "time"
+        // A set that is not silenced vibrates (also after the activity was recreated).
+        val ring = set.join(WearReminderListenerService.alarm(intent))
+        if (!set.silenced) startVibration() else if (ring == WearRing.BUZZ) buzz()
 
-        currentTaskId = taskId
-        // The phone handled this alarm: stop ringing here too.
-        androidx.core.content.ContextCompat.registerReceiver(
-            this, closeReceiver, android.content.IntentFilter(WearReminderSync.ACTION_CLOSE),
-            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
-        )
+        // The last reminder was handled (here or on the phone): close.
+        lifecycleScope.launch {
+            set.reminders.collect { if (it.isEmpty() && !isFinishing) finish() }
+        }
 
-        startVibration()
         val options = wearSnoozeOptions(this, WearReminderSync.zones(this))
 
         setContent {
             DanaWearTheme {
-                WearReminderAlarmScreen(
-                    taskTitle = taskTitle,
-                    priority = priority,
-                    triggerType = triggerType,
+                val reminders by set.reminders.collectAsState()
+                WearRingingScreen(
+                    reminders = reminders,
                     options = options,
-                    onPickerOpen = { stopVibration() },
-                    onComplete = {
-                        stopVibration()
+                    onQuiet = ::quiet,
+                    onComplete = { taskId ->
+                        quiet()
                         WearReminderSync.handledOnWatch(this, taskId)
                         sendAction(WearPaths.UPDATE_TASK_STATUS, TaskStatusRequest(taskId, "completed").encode())
-                        finish()
                     },
-                    onSnooze = { option ->
-                        stopVibration()
-                        WearReminderSync.handledOnWatch(this, taskId)
-                        sendAction(WearPaths.SNOOZE_TASK, option.request(taskId).encode())
-                        finish()
+                    onSnooze = { taskIds, option ->
+                        quiet()
+                        taskIds.forEach { taskId ->
+                            WearReminderSync.handledOnWatch(this, taskId)
+                            sendAction(WearPaths.SNOOZE_TASK, option.request(taskId).encode())
+                        }
                     },
                     onDismiss = {
                         stopVibration()
-                        WearReminderSync.handledOnWatch(this, taskId)
+                        set.reminders.value.forEach { WearReminderSync.handledOnWatch(this, it.taskId) }
                         finish()
                     }
                 )
@@ -153,16 +164,35 @@ class WearReminderActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        when (set.join(WearReminderListenerService.alarm(intent))) {
+            WearRing.START -> startVibration()
+            WearRing.BUZZ -> buzz()
+            WearRing.NONE -> Unit
+        }
+    }
+
     private fun sendAction(path: String, payload: String) {
-        Wearable.getNodeClient(this).connectedNodes
+        val app = applicationContext
+        Wearable.getNodeClient(app).connectedNodes
             .addOnSuccessListener { nodes ->
                 val phoneId = nodes.firstOrNull()?.id ?: return@addOnSuccessListener
-                Wearable.getMessageClient(this)
+                Wearable.getMessageClient(app)
                     .sendMessage(phoneId, path, payload.toByteArray())
             }
     }
 
+    /** The user is handling the set: the alarm stops, and later arrivals only buzz. */
+    private fun quiet() {
+        stopVibration()
+        set.silence()
+    }
+
     private fun startVibration() {
+        if (ringing) return
+        ringing = true
         @Suppress("DEPRECATION")
         vibrator = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
         val pattern = longArrayOf(0, 1000, 500, 1000)
@@ -175,15 +205,25 @@ class WearReminderActivity : ComponentActivity() {
     }
 
     private fun stopVibration() {
+        ringing = false
         vibrator?.cancel()
     }
 
+    /** A reminder joined a silenced set: one short buzz. */
+    private fun buzz() {
+        @Suppress("DEPRECATION")
+        (getSystemService(Context.VIBRATOR_SERVICE) as Vibrator)
+            .vibrate(VibrationEffect.createOneShot(300, VibrationEffect.DEFAULT_AMPLITUDE))
+    }
+
+    /** Closing (Dismiss, swipe back, the last one handled) ends the set: the next reminder starts a new one. */
+    override fun finish() {
+        stopVibration()
+        set.clear()
+        super.finish()
+    }
+
     override fun onDestroy() {
-        try {
-            unregisterReceiver(closeReceiver)
-        } catch (e: IllegalArgumentException) {
-            // Not registered.
-        }
         stopVibration()
         super.onDestroy()
     }
@@ -222,6 +262,179 @@ fun wearSnoozeOptions(context: Context, zones: List<String>): List<WearSnooze> =
     zones.forEach { z ->
         add(WearSnooze(s(R.string.snooze_group_place), s(R.string.snooze_arrive), context.getString(R.string.snooze_at, z), context.getString(R.string.snooze_arrive_sentence, z), "location", location = z, event = "arrive"))
         add(WearSnooze(s(R.string.snooze_group_place), s(R.string.snooze_leave), z, context.getString(R.string.snooze_leave_sentence, z), "location", location = z, event = "leave"))
+    }
+}
+
+/** The snooze picker's subject in a list: every reminder left. */
+private const val ALL = "\u0000all"
+
+/**
+ * What the alarm shows for [reminders]. One: [WearReminderAlarmScreen], as it
+ * always was. Several (and from then on, until the screen closes):
+ * [WearReminderListScreen]. [onQuiet]: the user started handling them.
+ */
+@Composable
+fun WearRingingScreen(
+    reminders: List<ReminderAlarm>,
+    options: List<WearSnooze>,
+    onQuiet: () -> Unit,
+    onComplete: (taskId: String) -> Unit,
+    onSnooze: (taskIds: List<String>, WearSnooze) -> Unit,
+    onDismiss: () -> Unit
+) {
+    // Once a list, it stays one: the layout never changes under the finger as rows leave.
+    var wasSeveral by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(reminders.size) { if (reminders.size > 1) wasSeveral = true }
+    val only = reminders.singleOrNull()
+    when {
+        reminders.isEmpty() -> Box(Modifier.fillMaxSize().background(DanaWear.Canvas))
+        !wasSeveral && only != null -> WearReminderAlarmScreen(
+            taskTitle = only.title,
+            priority = only.priority,
+            triggerType = only.triggerType,
+            options = options,
+            onPickerOpen = onQuiet,
+            onComplete = { onComplete(only.taskId) },
+            onSnooze = { onSnooze(listOf(only.taskId), it) },
+            onDismiss = onDismiss
+        )
+        else -> WearReminderListScreen(reminders, options, onQuiet, onComplete, onSnooze, onDismiss)
+    }
+}
+
+/**
+ * Several reminders that ring together: how many, then each as a Reminders
+ * row (a tap opens Done and Snooze under it; Done plays the list's motion),
+ * then "Snooze all" and Dismiss. Snooze, for a row or for all, is the alarm's
+ * picker ([SnoozePickerScreen]); swipe back returns to the list.
+ */
+@OptIn(ExperimentalWearFoundationApi::class)
+@Composable
+fun WearReminderListScreen(
+    reminders: List<ReminderAlarm>,
+    options: List<WearSnooze>,
+    onQuiet: () -> Unit,
+    onComplete: (taskId: String) -> Unit,
+    onSnooze: (taskIds: List<String>, WearSnooze) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val view = LocalView.current
+    // The snooze picker's subject: a task id, [ALL], or none (the list).
+    var picking by rememberSaveable { mutableStateOf<String?>(null) }
+    var expanded by remember { mutableStateOf<String?>(null) }
+    var completing by remember { mutableStateOf(emptySet<String>()) }
+    val today = remember { java.time.LocalDate.now() }
+    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
+    val focusRequester = remember { FocusRequester() }
+    val subject = picking
+
+    if (subject != null) {
+        SnoozePickerScreen(
+            options = options,
+            onConfirm = { option ->
+                picking = null
+                onSnooze(if (subject == ALL) reminders.map { it.taskId } else listOf(subject), option)
+            },
+            onBack = { picking = null }
+        )
+    } else {
+        Scaffold(
+            timeText = { TimeText() },
+            positionIndicator = { PositionIndicator(scalingLazyListState = listState) }
+        ) {
+            ScalingLazyColumn(
+                state = listState,
+                autoCentering = null,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(DanaWear.Canvas)
+                    .rotaryScroll(listState, focusRequester),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                contentPadding = DanaInsets.screen()
+            ) {
+                item(key = "title") {
+                    ScreenHeader(pluralStringResource(R.plurals.reminders_ringing, reminders.size, reminders.size))
+                }
+                items(reminders, key = { it.taskId }) { r ->
+                    TaskRow(
+                        task = WearTask(r.taskId, extractLeadingEmoji(r.title).second, null, r.priority, null, "needs_action", null, null),
+                        hue = DanaWear.groupHue(null),
+                        today = today,
+                        isExpanded = expanded == r.taskId,
+                        completing = r.taskId in completing,
+                        onClick = {
+                            onQuiet()
+                            expanded = if (expanded == r.taskId) null else r.taskId
+                        },
+                        onComplete = {
+                            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                            completing = completing + r.taskId
+                            expanded = null
+                        },
+                        onFolded = {
+                            onComplete(r.taskId)
+                            completing = completing - r.taskId
+                        },
+                        onSnooze = {
+                            picking = r.taskId
+                            expanded = null
+                        }
+                    )
+                }
+                item(key = "snooze_all") {
+                    TonalButton(
+                        stringResource(if (reminders.size > 1) R.string.snooze_all else R.string.snooze),
+                        onClick = { onQuiet(); picking = ALL },
+                        icon = Icons.Outlined.Snooze,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+                item(key = "dismiss") {
+                    TextButton(stringResource(R.string.dismiss), onClick = onDismiss, color = DanaWear.InkSoft)
+                }
+            }
+        }
+    }
+}
+
+/** The alarm's snooze picker on its own screen: the crown steps through [options], a tap confirms, back returns. */
+@Composable
+private fun SnoozePickerScreen(options: List<WearSnooze>, onConfirm: (WearSnooze) -> Unit, onBack: () -> Unit) {
+    val view = LocalView.current
+    val focusRequester = remember { FocusRequester() }
+    var index by remember { mutableIntStateOf(1) } // "1 hour" — the usual pick
+    val accumulated = remember { FloatArray(1) }
+
+    LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
+    BackHandler(onBack = onBack)
+
+    fun step(delta: Int) {
+        val next = (index + delta).coerceIn(0, options.lastIndex)
+        if (next != index) {
+            index = next
+            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(DanaWear.Canvas)
+            .onRotaryScrollEvent { e ->
+                accumulated[0] += e.verticalScrollPixels
+                if (abs(accumulated[0]) >= ROTARY_STEP_PX) {
+                    val dir = if (accumulated[0] > 0) 1 else -1
+                    accumulated[0] = 0f
+                    step(dir)
+                }
+                true
+            }
+            .focusRequester(focusRequester)
+            .focusable(),
+        contentAlignment = Alignment.Center
+    ) {
+        SnoozePicker(options = options, index = index, onStep = ::step, onConfirm = { onConfirm(options[index]) })
     }
 }
 
@@ -555,8 +768,8 @@ private fun zoneIcon(zone: String): ImageVector {
 }
 
 private fun triggerName(type: String): Int? = when (type.lowercase()) {
-    "location" -> R.string.trigger_place
-    "car" -> R.string.trigger_car
+    "location_arrive", "location_leave" -> R.string.trigger_place
+    "car_enter", "car_leave" -> R.string.trigger_car
     "wake" -> R.string.trigger_wake
     else -> null
 }

@@ -176,8 +176,12 @@ fun TaskListScreen(
     }
 }
 
+/**
+ * One reminder as a row: the ring in [hue], the title, its due day. A tap ([onClick]) opens Done and Snooze under it;
+ * [completing] plays the done motion, then [onFolded]. The Reminders list and the alarm's list of several use it.
+ */
 @Composable
-private fun TaskRow(
+internal fun TaskRow(
     task: WearTask,
     hue: Color,
     today: LocalDate,

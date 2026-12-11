@@ -1,10 +1,9 @@
 package io.github.ronganam.dana
 
 import android.app.KeyguardManager
-import android.content.BroadcastReceiver
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.media.Ringtone
 import android.media.RingtoneManager
 import android.os.Build
@@ -16,29 +15,31 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.core.content.ContextCompat
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.lifecycle.lifecycleScope
 import io.github.ronganam.dana.data.wear.WearReminderBridge
 import io.github.ronganam.dana.ui.theme.DanaTheme
 import io.github.ronganam.dana.ui.theme.ThemeSettings
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import io.github.ronganam.dana.R
 
+/**
+ * The reminder screen: one instance, over the lock screen, showing every
+ * reminder that rings now ([RingingReminders]). Reminders reach it in its
+ * intent ([ReminderReceiver.screenIntent]) and join the set, also while it is
+ * up ([onNewIntent]). It plays one alarm for the set: an arrival while it
+ * rings changes nothing, an arrival after the user silenced it is a short
+ * buzz. It closes when the last reminder is handled.
+ */
 class ReminderActivity : ComponentActivity() {
 
     private var ringtone: Ringtone? = null
     private var vibrator: Vibrator? = null
-    private var taskId: String = ""
-
-    private val closeReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            val id = intent.getStringExtra(WearReminderBridge.EXTRA_TASK_ID)
-            if (id == null || id == taskId) {
-                stopAlerts()
-                finish()
-            }
-        }
-    }
+    private var ringing = false
+    private val set = RingingReminders
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,65 +59,87 @@ class ReminderActivity : ComponentActivity() {
         val keyguardManager = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
         keyguardManager.requestDismissKeyguard(this, null)
 
-        // Retrieve intent extras
-        taskId = intent.getStringExtra("task_id") ?: ""
-        val taskTitle = intent.getStringExtra("task_title") ?: "Reminder"
-        val priority = intent.getStringExtra("priority") ?: "medium"
-        val triggerType = intent.getStringExtra("trigger_type") ?: "time"
+        // A set that is not silenced rings (also after the activity was recreated).
+        val ring = set.join(ReminderReceiver.reminders(intent))
+        if (!set.silenced) startAlerts() else if (ring == Ring.BUZZ) buzz()
 
-        // The watch handled this alarm: stop ringing here too.
-        ContextCompat.registerReceiver(
-            this, closeReceiver, IntentFilter(WearReminderBridge.ACTION_CLOSE_REMINDER),
-            ContextCompat.RECEIVER_NOT_EXPORTED
-        )
-
-        // Ringtone and Vibration
-        startAlerts()
+        // The last reminder was handled (here, on the watch or on the server): close.
+        lifecycleScope.launch {
+            set.reminders.collect { if (it.isEmpty() && !isFinishing) finish() }
+        }
 
         ThemeSettings.load(applicationContext)
         setContent {
             DanaTheme {
-                ReminderScreen(
-                    taskTitle = taskTitle,
-                priority = priority,
-                triggerType = triggerType,
-                onComplete = {
-                    stopAlerts()
-                    onHandled()
-                    lifecycleScope.launch {
-                        val message = ReminderActions.complete(this@ReminderActivity, taskId)
-                        Toast.makeText(this@ReminderActivity, message, Toast.LENGTH_LONG).show()
-                        finish()
+                val reminders by set.reminders.collectAsState()
+                RingingRemindersScreen(
+                    reminders = reminders,
+                    onComplete = ::complete,
+                    onSnooze = ::snooze,
+                    onDismiss = ::dismiss,
+                    onQuiet = ::quiet,
+                    onInteractionStateChanged = { interacting ->
+                        if (interacting) pauseMainVibration() else resumeMainVibration()
                     }
-                },
-                onSnoozeSelected = { leaf ->
-                    stopAlerts()
-                    onHandled()
-                    lifecycleScope.launch {
-                        Toast.makeText(this@ReminderActivity, getString(R.string.toast_snoozing, snoozeSentence(leaf)), Toast.LENGTH_SHORT).show()
-                        val message = ReminderActions.snooze(this@ReminderActivity, taskId, leaf)
-                        Toast.makeText(this@ReminderActivity, message, Toast.LENGTH_LONG).show()
-                        finish()
-                    }
-                },
-                onDismiss = {
-                    stopAlerts()
-                    onHandled()
-                    finish()
-                },
-                onInteractionStateChanged = { interacting ->
-                    if (interacting) {
-                        pauseMainVibration()
-                    } else {
-                        resumeMainVibration()
-                    }
-                }
-)
+                )
             }
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        when (set.join(ReminderReceiver.reminders(intent))) {
+            Ring.START -> startAlerts()
+            Ring.BUZZ -> buzz()
+            Ring.NONE -> Unit
+        }
+    }
+
+    /** Done: tell the server (queued when it is out of reach) and take the reminder off both devices. */
+    private fun complete(taskId: String) {
+        quiet()
+        handled(taskId)
+        val app = applicationContext
+        actions.launch { Toast.makeText(app, ReminderActions.complete(app, taskId), Toast.LENGTH_LONG).show() }
+        set.remove(taskId)
+    }
+
+    /** Snooze each of [taskIds] with [leaf]; one toast says how it went. */
+    private fun snooze(taskIds: List<String>, leaf: MenuNode.Leaf) {
+        quiet()
+        val app = applicationContext
+        Toast.makeText(app, getString(R.string.toast_snoozing, snoozeSentence(leaf)), Toast.LENGTH_SHORT).show()
+        taskIds.forEach(::handled)
+        actions.launch {
+            taskIds.map { ReminderActions.snooze(app, it, leaf) }.distinct()
+                .forEach { Toast.makeText(app, it, Toast.LENGTH_LONG).show() }
+        }
+        taskIds.forEach { set.remove(it) }
+    }
+
+    /**
+     * Dismiss closes the screen. One reminder: its notification goes too. A
+     * list ([keep]): they stay in the shade and on Now; the watch stops ringing
+     * either way.
+     */
+    private fun dismiss(keep: Boolean) {
+        stopAlerts()
+        set.reminders.value.forEach {
+            if (keep) WearReminderBridge.dismissOnWatch(this, it.taskId) else handled(it.taskId)
+        }
+        finish()
+    }
+
+    /** The user is handling the set: the alarm stops, and later arrivals only buzz. */
+    private fun quiet() {
+        stopAlerts()
+        set.silence()
+    }
+
     private fun startAlerts() {
+        if (ringing) return
+        ringing = true
         try {
             val alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
                 ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
@@ -124,19 +147,28 @@ class ReminderActivity : ComponentActivity() {
             ringtone?.play()
 
             vibrator = getSystemService(Vibrator::class.java)
-            val pattern = longArrayOf(0, 1000, 500, 1000)
-            vibrator?.vibrate(VibrationEffect.createWaveform(pattern, 0))
+            vibrator?.vibrate(VibrationEffect.createWaveform(ALARM_PATTERN, 0))
         } catch (e: Exception) {
             Log.e("ReminderActivity", "Failed to start ringtone or vibrator", e)
         }
     }
 
     private fun stopAlerts() {
+        ringing = false
         try {
             ringtone?.stop()
             vibrator?.cancel()
         } catch (e: Exception) {
             Log.e("ReminderActivity", "Failed to stop ringtone or vibrator", e)
+        }
+    }
+
+    /** A reminder joined a silenced set: one short buzz. */
+    private fun buzz() {
+        try {
+            getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createOneShot(350, VibrationEffect.DEFAULT_AMPLITUDE))
+        } catch (e: Exception) {
+            Log.e("ReminderActivity", "Failed to buzz", e)
         }
     }
 
@@ -149,28 +181,36 @@ class ReminderActivity : ComponentActivity() {
     }
 
     private fun resumeMainVibration() {
+        if (!ringing) return
         try {
-            val pattern = longArrayOf(0, 1000, 500, 1000)
-            vibrator?.vibrate(VibrationEffect.createWaveform(pattern, 0))
+            vibrator?.vibrate(VibrationEffect.createWaveform(ALARM_PATTERN, 0))
         } catch (e: Exception) {
             Log.e("ReminderActivity", "Failed to resume vibrator", e)
         }
     }
 
-    /** Handled here: clear the notification and stop the watch's alarm. */
-    private fun onHandled() {
+    /** Handled here: clear the notification and stop the watch's alarm for this reminder. */
+    private fun handled(taskId: String) {
         WearReminderBridge.dismissOnWatch(this, taskId)
-        (getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager)
-            .cancel(taskId.hashCode())
+        (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(taskId.hashCode())
+    }
+
+    /** Closing (Dismiss, Back, the last one handled) ends the set: the next reminder starts a new one. */
+    override fun finish() {
+        stopAlerts()
+        set.clear()
+        super.finish()
     }
 
     override fun onDestroy() {
         stopAlerts()
-        try {
-            unregisterReceiver(closeReceiver)
-        } catch (e: IllegalArgumentException) {
-            // Never registered (finished early).
-        }
         super.onDestroy()
+    }
+
+    private companion object {
+        val ALARM_PATTERN = longArrayOf(0, 1000, 500, 1000)
+
+        /** Complete / snooze requests outlive the screen (it closes at once). */
+        val actions = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     }
 }

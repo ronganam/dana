@@ -159,6 +159,12 @@
     <string name="snooze_short_minutes">%1$dm</string>
     <string name="dismiss">Dismiss</string>
     <string name="reminder_high_priority">High priority</string>
+    <!-- The alarm with several reminders: its header, and the snooze for all of them -->
+    <plurals name="reminders_ringing">
+        <item quantity="one">%1$d reminder</item>
+        <item quantity="other">%1$d reminders</item>
+    </plurals>
+    <string name="snooze_all">Snooze all</string>
     <string name="snooze_group">Snooze · %1$s</string>
     <string name="previous">Previous</string>
     <string name="next">Next</string>
