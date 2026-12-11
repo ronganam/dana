@@ -344,7 +344,7 @@ async def own_whatsapp_message(user: User, data: Dict[str, Any]) -> None:
     chat = str(data.get("chat") or "").strip() or "someone"
     evidence.offer(user, {"key": f"whatsapp:{message_id or uuid.uuid4().hex}", "text": f"You wrote to {chat}: {text}",
                           "source": f"your WhatsApp message to {chat}", "at": clock.now().isoformat(timespec="seconds"),
-                          "ref_type": "whatsapp", "ref_id": message_id})
+                          "ref_type": "whatsapp", "ref_id": message_id, "by": evidence.YOU})
 
 
 @addon.on("money.transaction.added")
@@ -362,7 +362,7 @@ async def new_transaction(user: User, data: Dict[str, Any]) -> None:
     transaction_id = str(data.get("transaction_id") or "")
     evidence.offer(user, {"key": f"transaction:{transaction_id or uuid.uuid4().hex}", "text": text, "source": "bank transaction",
                           "at": clock.now().isoformat(timespec="seconds"), "ref_type": "transaction",
-                          "ref_id": transaction_id})
+                          "ref_id": transaction_id, "by": evidence.APP})
 
 
 @addon.on("phone.call.ended")
@@ -376,7 +376,7 @@ async def call_analysed(user: User, data: Dict[str, Any]) -> None:
     evidence.offer(user, {"key": f"call:{call_id or uuid.uuid4().hex}",
                           "text": f"A phone call with {person}" + (f" ({title})" if title else "") + f": {summary}",
                           "source": f"a call with {person}", "at": clock.now().isoformat(timespec="seconds"),
-                          "ref_type": "call", "ref_id": call_id})
+                          "ref_type": "call", "ref_id": call_id, "by": evidence.PERSON})
 
 
 def _evidence_source(row: Dict[str, Any], now: datetime.datetime) -> str:

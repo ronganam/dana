@@ -52,14 +52,16 @@ A task is the one record of an errand, so `add_task` never adds a second one for
 
 ## Noticing it is done (`evidence.py`)
 
-`evidence.check(user, items, only_task=None)` takes things that happened (`{key, text, source, at, ref_type, ref_id}`), asks `matching.match` about them as `event`s (one call for the batch; `only_task` compares them with that task alone) and decides in code (`evidence.decide`, constants at the top of the module):
+`evidence.check(user, items, only_task=None)` takes things that happened (`{key, text, source, at, ref_type, ref_id, by}`; `by` says who wrote it: `you`, `app` — an app, a service, a payment — or `person`), asks `matching.match` about them as `event`s (one call for the batch; `only_task` compares them with that task alone) and decides in code (`evidence.decide`, constants at the top of the module):
 
 | The model says | Then |
 |---|---|
 | `done` ≥ 0.9 and `about` ≥ 0.8 | **Dana completes the task** through `service.complete_task` (so `tasks.task.completed` is emitted), with `done_by = 'dana'` and `done_why`; the reminder leaves the phone (`reminder_clear`), an Undo is registered, one quiet push says "Done: <title>" (`kind: notify`, tag `taskdone-<task id>`, channel `digest`), and Now shows "Done: <title>" for 24 h (docs/now.md) |
-| `done` ≥ 0.6 | **proposed**: Now asks "Done? <title>" (Done / Not yet). One open proposal per task: a newer one replaces it |
+| `done` ≥ 0.6 and `about` ≥ 0.6 | **proposed**: Now asks "Done? <title>" (Done / Not yet). One open proposal per task: a newer one replaces it |
 | `about` ≥ 0.75 | **linked**: the thing is about the task (a `task_links` row with role `about` when it has a ref) |
 | anything else | nothing |
+
+Only the user's own words, an app's or a service's message and a payment complete a task. What another person wrote (a chat message, a call) at most asks "Done?", from `done` ≥ 0.8 with `about` ≥ 0.8: a short "done" or "I took it" in a chat may be about anything. The phone add-on sets `by` from the triage (`tracked.writer`).
 
 Never: the task's own origin (its `task_links` row with role `origin`); a thing the user already answered "Not yet" or "Not done" about for that task; a task that is not open any more; and something that happened before the task was added is linked at most (it cannot prove the task done). Every decision is a row in `task_evidence` (`task_id`, `at`, `source`, `ref_type`, `ref_id`, `summary`, `about`, `done`, `why`, `state`: `linked` | `proposed` | `completed` | `not_yet` | `undone`; for a task Dana completed also what it was before, so "Not done" reopens it exactly: status, triggers, snooze count, last change). `tasks.done_by` / `tasks.done_why` are cleared whenever the task is open again.
 

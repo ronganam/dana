@@ -58,7 +58,7 @@ TEXT_CHARS = 600
 
 def eligible(n: Mapping[str, Any], max_age_hours: float = MAX_AGE_HOURS) -> bool:
     """Whether a triaged notification may be about a reminder: not noise, not a feed, promotion
-    or news, not a group chat unless the user wrote it, recent, the phone's or a WhatsApp burst."""
+    or news, not a group chat unless the user wrote it, not what another person wrote in a chat, recent, the phone's or a WhatsApp burst."""
     tri = triage_of(n)
     if n.get("triage_status") != "done" or (n.get("bucket") or "normal") == "dismiss":
         return False
@@ -66,6 +66,8 @@ def eligible(n: Mapping[str, Any], max_age_hours: float = MAX_AGE_HOURS) -> bool
         return False
     if n.get("is_group") and _signal(tri, "owner_wrote_it") < YES:
         return False
+    if writer(n) == "person":
+        return False  # another person's chat message is an open loop's business, and too loose a match for a task
     return age_seconds(n.get("posted_at")) <= max_age_hours * 3600
 
 
@@ -87,7 +89,19 @@ def item(n: Mapping[str, Any]) -> Dict[str, Any]:
     if who and title and title not in (who, app) and title not in body:
         body = f"{title}\n{body}"
     return {"key": n["id"], "text": f"{head}: {body or title}"[:TEXT_CHARS], "source": f"{app} notification",
-            "at": str(n.get("posted_at") or ""), "ref_type": "notification", "ref_id": n["id"]}
+            "at": str(n.get("posted_at") or ""), "ref_type": "notification", "ref_id": n["id"], "by": writer(n)}
+
+
+def writer(n: Mapping[str, Any]) -> str:
+    """Who wrote a notification, as the ``task_evidence`` provider takes it (``by``): ``you`` (the
+    triage says the user wrote it), ``person`` (someone else, or a chat the triage did not settle)
+    or ``app`` (an app or a service)."""
+    tri = triage_of(n)
+    if _signal(tri, "owner_wrote_it") >= PERSON_WAITING:
+        return "you"
+    person = _signal(tri, "from_person")
+    chat = bool((n.get("sender") or "").strip()) or (n.get("source") or "phone") == "whatsapp"
+    return "person" if person >= PERSON_WAITING or (chat and person >= 0.3) else "app"
 
 
 async def _ask(user: User, rows: Sequence[Mapping[str, Any]], only_task: Optional[str] = None) -> int:

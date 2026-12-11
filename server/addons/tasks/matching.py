@@ -93,7 +93,7 @@ def _task_line(ref: str, task: Mapping[str, Any]) -> str:
 
 def _item_line(item: Mapping[str, Any]) -> str:
     out = {"key": item["key"], "kind": item["kind"], "text": item["text"]}
-    for field in ("source", "at"):
+    for field in ("by", "source", "at"):
         if item.get(field):
             out[field] = str(item[field])[:80]
     return json.dumps(out, ensure_ascii=False)
@@ -108,7 +108,8 @@ def clean_items(items: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
         if not key or not text or it.get("kind") not in KINDS or key in out:
             continue
         out[key] = {"key": key, "kind": it["kind"], "text": text[:ITEM_CHARS],
-                    "source": str(it.get("source") or ""), "at": str(it.get("at") or "")}
+                    "by": str(it.get("by") or ""), "source": str(it.get("source") or ""),
+                    "at": str(it.get("at") or "")}
     return list(out.values())
 
 
@@ -132,7 +133,7 @@ For each new thing pick the ONE open reminder it is most about, or none: most th
 Answer each with the probability (0 to 1) that the answer is yes:
 - same (a todo; 0 for an event): the new to-do is the same errand as the reminder: doing one takes care of the other. A different step of the same matter (order it / pick it up) is not the same errand.
 - about: it is about the same matter as the reminder: the same parcel, booking, payment, document, appointment, person's request.
-- done (an event; 0 for a todo): the event shows {me} already did what the reminder says, or that it no longer needs doing (collected, paid, sent, confirmed received, cancelled, someone else did it). An event that only announces it, reminds of it or asks for it again is not done.
+- done (an event; 0 for a todo): the event shows {me} already did what the reminder says, or that it no longer needs doing (collected, paid, sent, confirmed received, cancelled, someone else did it). An event that only announces it, reminds of it or asks for it again is not done. "by" says who wrote an event: "you" ({me}), "app" (an app, a shop, a bank, a service) or "person" (someone else). A short message from another person ("done", "I took it", "it's set") that does not itself say what it is about is about none of the reminders, however well it would fit one.
 - why: a few words, in English, a person can check ("the shop confirmed the parcel was collected").
 
 JSON only: {{"items": [{{"key": "<the new thing's key>", "task": "<the reminder's id, or empty when none fits>", "same": <0-1>, "about": <0-1>, "done": <0-1>, "why": "<a few words>"}}]}}, one per new thing."""
