@@ -68,7 +68,6 @@ import kotlin.math.sqrt
  * options fan out *upward* so the hand never covers them; while dragging, a
  * readout at the top spells out what releasing will do.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ReminderScreen(
     taskTitle: String,
@@ -76,6 +75,39 @@ fun ReminderScreen(
     triggerType: String,
     onComplete: () -> Unit,
     onSnoozeSelected: (MenuNode.Leaf) -> Unit,
+    onDismiss: () -> Unit,
+    onInteractionStateChanged: (Boolean) -> Unit,
+    dismissLabel: String = "Dismiss"
+) {
+    val now = remember { java.time.LocalTime.now() }
+    SnoozeDialScreen(
+        kicker = "Reminder · ${"%02d:%02d".format(now.hour, now.minute)} · ${triggerWords(triggerType)}",
+        priority = priority,
+        title = taskTitle,
+        onComplete = onComplete,
+        onSnoozeSelected = onSnoozeSelected,
+        dismissLabel = dismissLabel,
+        onDismiss = onDismiss,
+        onInteractionStateChanged = onInteractionStateChanged
+    )
+}
+
+/**
+ * The alarm screen's layout for any subject: [kicker] and [title] on top
+ * ([priority] as its pill when given), the quick snoozes and the dial, then
+ * "Mark complete" (when [onComplete] is given) and the [dismissLabel] button.
+ * One reminder is [ReminderScreen]; a list's "Snooze all" is this without the
+ * complete action.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SnoozeDialScreen(
+    kicker: String,
+    priority: String?,
+    title: String,
+    onComplete: (() -> Unit)?,
+    onSnoozeSelected: (MenuNode.Leaf) -> Unit,
+    dismissLabel: String,
     onDismiss: () -> Unit,
     onInteractionStateChanged: (Boolean) -> Unit
 ) {
@@ -86,9 +118,8 @@ fun ReminderScreen(
 
     val menuTree = remember(zones) { buildSnoozeTree(zones) }
 
-    val now = remember { java.time.LocalTime.now() }
-    val (emoji, cleanTitle) = remember(taskTitle) { extractLeadingEmoji(taskTitle) }
-    val pColor = when (priority.lowercase()) {
+    val (emoji, cleanTitle) = remember(title) { extractLeadingEmoji(title) }
+    val pColor = when (priority?.lowercase()) {
         "high" -> io.github.ronganam.dana.ui.theme.Danger
         "medium" -> io.github.ronganam.dana.ui.theme.Warning
         else -> io.github.ronganam.dana.ui.theme.Info
@@ -125,7 +156,7 @@ fun ReminderScreen(
 
         val header: @Composable () -> Unit = {
             ReminderHeader(
-                kicker = "Reminder · ${"%02d:%02d".format(now.hour, now.minute)} · ${triggerLabel(triggerType)}",
+                kicker = kicker,
                 priority = priority,
                 priorityColor = pColor,
                 emoji = emoji,
@@ -166,19 +197,21 @@ fun ReminderScreen(
         val actions: @Composable () -> Unit = {
             Rule()
             Spacer(Modifier.height(if (compact) 12.dp else 16.dp))
-            Button(
-                onClick = onComplete,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(if (compact) 52.dp else 56.dp)
-            ) {
-                Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Mark complete", style = MaterialTheme.typography.titleMedium)
+            if (onComplete != null) {
+                Button(
+                    onClick = onComplete,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(if (compact) 52.dp else 56.dp)
+                ) {
+                    Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Mark complete", style = MaterialTheme.typography.titleMedium)
+                }
+                Spacer(Modifier.height(4.dp))
             }
-            Spacer(Modifier.height(4.dp))
             TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Text("Dismiss", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(dismissLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 
@@ -257,7 +290,7 @@ fun ReminderScreen(
 @Composable
 private fun ReminderHeader(
     kicker: String,
-    priority: String,
+    priority: String?,
     priorityColor: Color,
     emoji: String?,
     title: String,
@@ -265,7 +298,7 @@ private fun ReminderHeader(
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         MetaLabel(kicker, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-        StatusPill(priority.replaceFirstChar { it.uppercase() }, priorityColor)
+        if (priority != null) StatusPill(priority.replaceFirstChar { it.uppercase() }, priorityColor)
     }
     Spacer(Modifier.height(if (compact) 10.dp else 14.dp))
     Row(verticalAlignment = Alignment.Top) {
@@ -289,14 +322,6 @@ private fun ReminderHeader(
 
 /** Room kept clear at the top for the readout while dragging. */
 private val READOUT_HEIGHT = 128.dp
-
-private fun triggerLabel(type: String) = when (type.lowercase()) {
-    "time" -> "On time"
-    "location" -> "Location"
-    "car" -> "Car"
-    "wake" -> "Wake up"
-    else -> type.replace("_", " ")
-}
 
 private fun level1Icon(label: String) = when (label) {
     "Time based" -> Icons.Outlined.Schedule
