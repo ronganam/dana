@@ -139,7 +139,7 @@
     const done = C.isDone(t);
     const late = moment === "late";
     const title = esc(t.title || "");
-    const line = done ? listName(t) : C.rowLine(t, now, listName(t), moment);
+    const line = done ? C.doneLine(t, listName(t)) : C.rowLine(t, now, listName(t), moment);
     const high = !done && String(t.priority || "").toLowerCase() === "high";
     return `
       <div class="dn-item tk-row${late ? " late" : ""}${done ? " done" : ""}${t.id === S.selected ? " selected" : ""}" role="listitem" data-id="${esc(t.id)}" style="--hue: ${late ? "var(--warm)" : hueVar(t)}">
@@ -300,7 +300,7 @@
           </button>
           <div class="tk-ed-titlebox">
             <textarea class="tk-ed-title" id="tk-ed-title" rows="1" dir="auto" aria-label="Title" maxlength="300">${esc(d.title)}</textarea>
-            <span class="tk-ed-sub${late && !done ? " late" : ""}" dir="auto">${esc(done ? "Done" : sheetLine)}</span>
+            <span class="tk-ed-sub${late && !done ? " late" : ""}" dir="auto">${esc(done ? C.doneLine(t, "Done") : sheetLine)}</span>
           </div>
           <button type="button" class="icon-btn" data-close-editor title="Close"><i data-lucide="x"></i></button>
         </div>

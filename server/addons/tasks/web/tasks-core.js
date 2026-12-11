@@ -183,6 +183,11 @@
   const doneTasks = (tasks, { group = null, fallback = "general" } = {}) =>
     (tasks || []).filter((t) => isDone(t) && (group === null || groupOf(t, fallback) === group));
 
+  /** A finished row's line: "Dana marked it done · <why>" when Dana closed it (`done_by` "dana"), else its list. */
+  const doneLine = (task, listName = "") => task && task.done_by === "dana"
+    ? ["Dana marked it done", String(task.done_why || "").trim()].filter(Boolean).join(" · ")
+    : listName;
+
   /** The line under the title: "1 late · 3 today · 12 open"; "Nothing open" with none. */
   function summary(sections) {
     const total = sections.reduce((n, s) => n + s.tasks.length, 0);
@@ -289,7 +294,7 @@
 
   globalThis.DanaTasksCore = {
     MOMENTS, triggersOf, defaultGroupId, groupOf, isDone, wall, timeWords, dayWords, dueWords, homeZone, moments,
-    momentOf, rowLine, momentSections, doneTasks, summary, hueOf, quickTimes, localDatetime, localDate, editorState,
+    momentOf, rowLine, momentSections, doneTasks, doneLine, summary, hueOf, quickTimes, localDatetime, localDate, editorState,
     triggersFrom, saveBody,
   };
 })();

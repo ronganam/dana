@@ -29,7 +29,10 @@ def to_api(row, suggestions_of: Optional[List[Dict[str, Any]]] = None) -> Dict[s
     except (ValueError, TypeError):
         pass
     cat = d.get("category")
+    task = tri.get("task") if isinstance(tri, dict) and isinstance(tri.get("task"), dict) else None
     return {
+        # The reminder it is tracked on (addons/phone/tracked.py); absent when on none.
+        **({"task": {k: task.get(k) for k in ("id", "title", "state")}} if task and task.get("id") else {}),
         "id": d["id"], "key": d.get("device_key"), "package": d["package"], "app_name": d.get("app_name"),
         "title": d.get("title"), "text": d.get("text"), "sub_text": d.get("sub_text"),
         "transcript": d.get("transcript"),
@@ -140,7 +143,8 @@ def delete_package(user: User, package: str) -> int:
     with get_db_connection() as conn:
         ids = [r["id"] for r in conn.execute(
             "SELECT id FROM notifications WHERE user_id = ? AND package = ? AND id NOT IN "
-            "(SELECT ref_id FROM task_links WHERE ref_type = 'notification')", (user.id, package)).fetchall()]
+            "(SELECT ref_id FROM task_links WHERE ref_type = 'notification' AND role = 'origin')",
+            (user.id, package)).fetchall()]
         delete_ids(conn, ids)
         conn.commit()
     return len(ids)

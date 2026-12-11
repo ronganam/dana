@@ -1,7 +1,7 @@
 {
  "catalog_admin": {
   "body": {
-   "dana_version": "10.12.0",
+   "dana_version": "10.14.0",
    "entries": [
     {
      "author": "Someone",
@@ -493,8 +493,10 @@
       "acts_outside": false,
       "hosts": [],
       "reads": [
+       "money",
        "people",
-       "phone"
+       "phone",
+       "whatsapp"
       ],
       "stores_credentials": false
      },
@@ -2258,8 +2260,10 @@
       "acts_outside": false,
       "hosts": [],
       "reads": [
+       "money",
        "people",
-       "phone"
+       "phone",
+       "whatsapp"
       ],
       "stores_credentials": false
      },
@@ -3861,8 +3865,10 @@
       "acts_outside": false,
       "hosts": [],
       "reads": [
+       "money",
        "people",
-       "phone"
+       "phone",
+       "whatsapp"
       ],
       "stores_credentials": false
      },
@@ -5478,8 +5484,10 @@
       "acts_outside": false,
       "hosts": [],
       "reads": [
+       "money",
        "people",
-       "phone"
+       "phone",
+       "whatsapp"
       ],
       "stores_credentials": false
      },
@@ -7036,8 +7044,10 @@
       "acts_outside": false,
       "hosts": [],
       "reads": [
+       "money",
        "people",
-       "phone"
+       "phone",
+       "whatsapp"
       ],
       "stores_credentials": false
      },
@@ -8594,8 +8604,10 @@
       "acts_outside": false,
       "hosts": [],
       "reads": [
+       "money",
        "people",
-       "phone"
+       "phone",
+       "whatsapp"
       ],
       "stores_credentials": false
      },

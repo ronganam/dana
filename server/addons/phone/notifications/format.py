@@ -82,9 +82,13 @@ def rule_subject(conn, n: Dict[str, Any]) -> Tuple[Optional[str], str]:
 def notification_why(n: Dict[str, Any], rule: Optional[str], subject: str = "") -> Optional[str]:
     """Why a needs-you notification is in the queue, from what the triage
     answered (``notifications.triage``) and the user's rule — or None when
-    there is nothing more specific to say than "it's here"."""
+    there is nothing more specific to say than "it's here". A notification
+    tracked on a reminder says so: "On your reminders: <task title>"."""
     tri = cards.loads(n.get("triage"), {})
     tri = tri if isinstance(tri, dict) else {}
+    task = tri.get("task") if isinstance(tri.get("task"), dict) else {}
+    if task.get("title"):
+        return f"On your reminders: {task['title']}"  # addons/phone/tracked.py
 
     def sig(name: str) -> float:
         try:

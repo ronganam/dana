@@ -21,6 +21,13 @@ docs/now.md; the hooks: docs/writing-an-addon.md):
 - the dashboard's Reminders widget (``reminders``: due today, overdue, high
   priority, today's timed reminders, and the morning's briefing; drawn by
   ``web/widget.js``);
+- noticing a task is done (``evidence.py``): the provider ``task_evidence``
+  other add-ons hand what happened to (the phone add-on: notifications), the
+  add-on's own sources (the user's own WhatsApp message in a private chat, a
+  new transaction, an analysed call), and on Now a "Done? …" card per
+  proposal (``taskdone:<id>``: done / dismiss "Not yet") and for 24 h a
+  "Done: …" card per task Dana closed (``taskauto:<id>``: undo "Not done" /
+  dismiss "OK");
 - accepting a ``task_update`` suggestion (``suggestion_kind:task_update``: a new
   detail for a task already on the list, from addons/phone/known.py) adds its
   note and due date, with an Undo;
@@ -38,15 +45,17 @@ import logging
 import os
 import re
 import time
+import uuid
 from typing import Any, Dict, List, Optional
 
-from core import briefing as briefings, budget, cards, clock, llm, notify, now as now_screen, undo
+from core import briefing as briefings, budget, cards, clock, llm, notify, now as now_screen, undo, undoable
+from core import user_locale
 from core.addons import BriefingContext, Card, Check, ContextRequest, DayItem, Hit, NowContext, Section, WidgetContext
 from core.addons import helpers, registry, scheduler
 from core.db import get_db_connection
 from core.text import untrusted
 from core.users import User
-from addons.tasks import groups, links, moments, service, triggers
+from addons.tasks import evidence, groups, links, moments, service, triggers
 from addons.tasks.addon import addon
 
 logger = logging.getLogger(__name__)
@@ -65,6 +74,8 @@ SNOOZE_MIN = int(os.getenv("REVIEW_SNOOZE_MIN", "3"))
 WORN_SNOOZES = int(os.getenv("REVIEW_WORN_SNOOZES", "5"))
 WORN_DAYS = int(os.getenv("REVIEW_WORN_DAYS", "60"))
 WORN_ACTIONS = ("delete", "someday", "break_down")
+# "Done? …" / "Done: …" cards on Now at once (the rest wait their turn).
+MAX_DONE_CARDS = int(os.getenv("NOW_MAX_DONE_CARDS", "3"))
 SOMEDAY = "Someday"
 
 _STARTED = time.monotonic()
@@ -311,6 +322,142 @@ async def act_on_reminder(user: User, task_id: str, action: str, args: Dict[str,
         msg = "Dismissed · still on your reminders"
         return cards.result(msg, cards.hide_with_undo(user, f"task:{task_id}", cards.FAR, msg, reason="dismiss"))
     raise cards.ActError(f"'{action}' isn't an action for a reminder")
+
+
+# --- Noticing it is done (evidence.py) ---------------------------------------------------
+
+@addon.provide("task_evidence")
+async def task_evidence(user: User, items: List[Dict[str, Any]],
+                        only_task: Optional[str] = None) -> Dict[str, evidence.Outcome]:
+    """What happened to ``user`` (``items``: ``{key, text, source, at, ref_type, ref_id}``), checked
+    against their open tasks (``only_task``: that task alone): key → ``{task_id, title, state,
+    about, done, why}`` for each item now kept on a task (:func:`evidence.check`)."""
+    return await evidence.check(user, items, only_task=only_task)
+
+
+@addon.on("whatsapp.message.received")
+async def own_whatsapp_message(user: User, data: Dict[str, Any]) -> None:
+    """What the user wrote to one person may show a task is done ("picked it up, thanks")."""
+    text, message_id = str(data.get("text") or "").strip(), str(data.get("message_id") or "")
+    if not data.get("from_me") or data.get("chat_kind") != "person" or not text:
+        return
+    chat = str(data.get("chat") or "").strip() or "someone"
+    evidence.offer(user, {"key": f"whatsapp:{message_id or uuid.uuid4().hex}", "text": f"You wrote to {chat}: {text}",
+                          "source": f"your WhatsApp message to {chat}", "at": clock.now().isoformat(timespec="seconds"),
+                          "ref_type": "whatsapp", "ref_id": message_id})
+
+
+@addon.on("money.transaction.added")
+async def new_transaction(user: User, data: Dict[str, Any]) -> None:
+    """A payment (or money coming in) may be the thing a task was about."""
+    who = str(data.get("counterparty") or "").strip()
+    try:
+        amount = abs(float(data.get("amount") or 0))
+    except (TypeError, ValueError):
+        return
+    if not who or not amount:
+        return
+    money = f"{user_locale.currency_symbol(user_locale.currency(user))}{amount:,.2f}".removesuffix(".00")
+    text = f"Received {money} from {who}" if data.get("direction") == "in" else f"Paid {money} at {who}"
+    transaction_id = str(data.get("transaction_id") or "")
+    evidence.offer(user, {"key": f"transaction:{transaction_id or uuid.uuid4().hex}", "text": text, "source": "bank transaction",
+                          "at": clock.now().isoformat(timespec="seconds"), "ref_type": "transaction",
+                          "ref_id": transaction_id})
+
+
+@addon.on("phone.call.ended")
+async def call_analysed(user: User, data: Dict[str, Any]) -> None:
+    """What was said in a call may show a task is done, or be about one."""
+    summary, call_id = str(data.get("summary") or "").strip(), str(data.get("call_id") or "")
+    if not summary:
+        return
+    person = str(data.get("person") or "").strip() or "someone"
+    title = str(data.get("title") or "").strip()
+    evidence.offer(user, {"key": f"call:{call_id or uuid.uuid4().hex}",
+                          "text": f"A phone call with {person}" + (f" ({title})" if title else "") + f": {summary}",
+                          "source": f"a call with {person}", "at": clock.now().isoformat(timespec="seconds"),
+                          "ref_type": "call", "ref_id": call_id})
+
+
+def _evidence_source(row: Dict[str, Any], now: datetime.datetime) -> str:
+    at = helpers.parse_time(row.get("at"))
+    return "Reminder" + (f" · {helpers.ago(at, now)}" if at else "")
+
+
+@addon.now_cards(order=40)
+def done_cards(user: User, ctx: NowContext) -> List[Card]:
+    """A "Done? …" card per open proposal, and for a day a "Done: …" card per task Dana closed."""
+    out: List[Card] = []
+    for row in evidence.proposals(user):
+        t = row["task"]
+        out.append(Card(
+            id=f"taskdone:{t['id']}", kind="reminder", source=_evidence_source(row, ctx.now),
+            title=f"Done? {cards.clip(t['title'], 150)}", why=f"Looks done: {evidence.reason(row)}",
+            primary=cards.action("done", "Done"), secondary=[cards.action("dismiss", "Not yet")],
+            schedulable=False, ref={"type": "task", "id": t["id"]}))
+    for row in evidence.auto_completed(user, ctx.now):
+        t = row["task"]
+        hidden = ctx.hidden.get(f"taskauto:{t['id']}")
+        at = helpers.parse_time(row.get("at"))
+        if hidden and at and (helpers.parse_time(hidden["created_at"]) or cards.FAR) >= at:
+            continue  # "OK" after Dana closed it
+        out.append(Card(
+            id=f"taskauto:{t['id']}", kind="reminder", source=_evidence_source(row, ctx.now),
+            title=f"Done: {cards.clip(t['title'], 150)}",
+            why=" · ".join(x for x in (evidence.reason(row), "Dana marked it done") if x),
+            primary=cards.action("undo", "Not done"), secondary=[cards.action("dismiss", "OK")],
+            schedulable=False, ref={"type": "task", "id": t["id"]}))
+    return out[:MAX_DONE_CARDS]
+
+
+@addon.now_action("taskdone")
+async def act_on_proposal(user: User, task_id: str, action: str, args: Dict[str, Any],
+                          now: datetime.datetime) -> Dict[str, Any]:
+    """``done`` completes the task (the user's own Done); ``dismiss`` ("Not yet") keeps it and
+    its reminders, and what proposed it never proposes it again."""
+    t = _writable(user, task_id)
+    if action == "done":
+        if t["status"] == "completed":
+            raise cards.ActError("Already done.", 409)
+        row = evidence.confirm(user, task_id)
+        service.complete_task(user, task_id)
+        await clear_on_phone(user, task_id)
+
+        def _reopen() -> None:
+            _restore(user, task_id, t, {"status": "completed"})
+            if row:
+                evidence.reopen_proposal(user, row["id"])
+        return cards.result("Completed", undo.record(f"Completed “{cards.clip(t['title'], 60)}”", _reopen,
+                                                     source="now.done"))
+    if action == "dismiss":
+        row = evidence.answer_not_yet(user, task_id)
+        if row is None:
+            raise cards.ActError("Nothing is asking about this reminder.", 404)
+        msg = "Not yet · still on your reminders"
+        return cards.result(msg, undo.record(msg, lambda: evidence.reopen_proposal(user, row["id"]),
+                                             source="now.not_yet"))
+    raise cards.ActError(f"'{action}' isn't an action for this card")
+
+
+@addon.now_action("taskauto")
+async def act_on_auto_done(user: User, task_id: str, action: str, args: Dict[str, Any],
+                           now: datetime.datetime) -> Dict[str, Any]:
+    """``undo`` ("Not done") reopens a task Dana marked done exactly as it was; ``dismiss`` ("OK")
+    hides the card."""
+    _writable(user, task_id)
+    row = evidence.latest(user, task_id, evidence.COMPLETED)
+    if row is None:
+        raise cards.ActError("Dana did not mark this reminder done.", 404)
+    if action == "undo":
+        try:
+            evidence.reopen(user, task_id)
+        except (LookupError, undoable.UndoConflict):
+            raise cards.ActError("It was changed since, so it was left as it is.", 409)
+        return cards.result("Reopened · back on your reminders")
+    if action == "dismiss":
+        until = (helpers.parse_time(row["at"]) or now) + datetime.timedelta(hours=evidence.AUTO_CARD_HOURS + 1)
+        return cards.result("OK", cards.hide_with_undo(user, f"taskauto:{task_id}", until, "OK", reason="dismiss"))
+    raise cards.ActError(f"'{action}' isn't an action for this card")
 
 
 # --- Briefing / weekly review ----------------------------------------------------------
