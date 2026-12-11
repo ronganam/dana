@@ -27,39 +27,30 @@ class WearReminderListenerService : com.google.android.gms.wearable.WearableList
             return
         }
         if (messageEvent.path == WearPaths.REMINDER_ALARM) {
-            val alarm = ReminderAlarm.decode(String(messageEvent.data)) ?: return
-            val taskId = alarm.taskId
-            val taskTitle = alarm.title
-            val priority = alarm.priority
-            val triggerType = alarm.triggerType
+            val received = ReminderAlarm.decode(String(messageEvent.data)) ?: return
             // The phone's copy of the user's zones, for the alarm's place snoozes.
-            alarm.zones?.let { zones ->
+            received.zones?.let { zones ->
                 getSharedPreferences(WearReminderSync.PREFS, MODE_PRIVATE).edit()
                     .putString(WearReminderSync.KEY_ZONES, WearJson.encodeToString(ListSerializer(String.serializer()), zones)).apply()
             }
+            val alarm = received.copy(zones = null)
 
-            // Launch full-screen alarm
-            val intent = Intent(this, WearReminderActivity::class.java).apply {
-                putExtra("task_id", taskId)
-                putExtra("task_title", taskTitle)
-                putExtra("priority", priority)
-                putExtra("trigger_type", triggerType)
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            }
+            // Open the alarm screen; a reminder that comes while it is up joins it.
             // Android 10+ may block starting an activity from the
             // background; the full-screen notification below covers that.
             try {
-                startActivity(intent)
+                startActivity(alarmIntent(this, alarm))
             } catch (e: Exception) {
                 android.util.Log.w("WearReminderListener", "Couldn't open the alarm directly", e)
             }
 
             // Also post a notification with action buttons
-            showReminderNotification(taskId, taskTitle, priority)
+            showReminderNotification(alarm)
         }
     }
 
-    private fun showReminderNotification(taskId: String, taskTitle: String, priority: String) {
+    private fun showReminderNotification(alarm: ReminderAlarm) {
+        val taskId = alarm.taskId
         val channelId = "wear_reminders"
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
@@ -75,14 +66,8 @@ class WearReminderListenerService : com.google.android.gms.wearable.WearableList
             nm.createNotificationChannel(channel)
         }
 
-        val alarmIntent = Intent(this, WearReminderActivity::class.java).apply {
-            putExtra("task_id", taskId)
-            putExtra("task_title", taskTitle)
-            putExtra("priority", priority)
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
         val alarmPending = PendingIntent.getActivity(
-            this, taskId.hashCode(), alarmIntent,
+            this, taskId.hashCode(), alarmIntent(this, alarm),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
@@ -109,7 +94,7 @@ class WearReminderListenerService : com.google.android.gms.wearable.WearableList
 
         val notification = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle(taskTitle)
+            .setContentTitle(alarm.title)
             .setContentText(getString(R.string.reminder_notification_text))
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
@@ -125,5 +110,19 @@ class WearReminderListenerService : com.google.android.gms.wearable.WearableList
         } catch (e: SecurityException) {
             android.util.Log.w("WearReminderListener", "Notification permission missing", e)
         }
+    }
+
+    companion object {
+        private const val EXTRA_ALARM = "alarm"
+
+        /** The intent that opens the alarm screen with [alarm] joining what rings there. */
+        fun alarmIntent(context: Context, alarm: ReminderAlarm): Intent =
+            Intent(context, WearReminderActivity::class.java).apply {
+                putExtra(EXTRA_ALARM, alarm.encode())
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+
+        /** The reminder an intent of [alarmIntent] carries. */
+        fun alarm(intent: Intent?): ReminderAlarm? = intent?.getStringExtra(EXTRA_ALARM)?.let(ReminderAlarm::decode)
     }
 }
