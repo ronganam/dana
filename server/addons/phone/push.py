@@ -32,7 +32,10 @@ Event types (``data`` fields) — handled by the app's ``PhoneEvents``:
 
 - ``alert``: notification_id, key, package, app, title, text, priority, emoji, attempt
 - ``suggestions``: ids (list), source_type, source_id, heading
-- ``reminder``: task_id, task_title, priority, trigger_type
+- ``reminder``: task_id, task_title, priority, trigger_type (the first reminder), reminders (list: every
+  reminder of the event, the first included, each with those fields and a watch's ``text`` / ``watch_id``;
+  no task twice, high priority first, then by title; ``core.notify.reminder_data``). Reminders that
+  arrive within ``REMINDER_GROUP_SECONDS`` of each other are one event (addons/phone/reminder_group.py)
 - ``reminder_clear``: task_id
 - ``notification_action``: request_id (the app fetches the request itself)
 - ``otp_request``: request_id (a money sync waits for an SMS sign-in code: the app

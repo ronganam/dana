@@ -73,7 +73,7 @@ from core.db import get_db_connection
 from core.addons import registry, store
 from core.addons.registry import ToolNotAvailable
 from addons.people import linking, store as people_store
-from addons.phone import config as phone_config, push
+from addons.phone import config as phone_config, hooks, push, reminder_group
 from addons.phone.notifications import digest, escalation, processing, retention, shade, summary, triage
 from addons.phone.notifications import voice as notification_voice
 from addons.phone.notifications.values import ESCALATIONS_PER_HOUR
@@ -314,8 +314,9 @@ async def usage_rows(purpose: str) -> List[Dict[str, Any]]:
 
 def events_of(user_id: str) -> List[Dict[str, Any]]:
     with get_db_connection() as conn:
-        return [dict(r) for r in conn.execute("SELECT seq, type, user_id FROM phone_events WHERE user_id = ? ORDER BY seq",
-                                              (user_id,))]
+        rows = conn.execute("SELECT seq, type, user_id, data FROM phone_events WHERE user_id = ? ORDER BY seq",
+                            (user_id,)).fetchall()
+    return [{**dict(r), "data": json.loads(r["data"])} for r in rows]
 
 
 # --- 2. Devices and push --------------------------------------------------------------------------
@@ -820,19 +821,85 @@ async def test_loops() -> None:
     check("triage resume: the first admin's on their own run", nrow("pend-admin")["triage_status"] == "done")
 
 
+# --- Reminders that arrive together are one push event (addons/phone/reminder_group.py) ---------------
+
+async def test_reminder_groups() -> None:
+    def reminders_of(user_id: str, after: int) -> List[Dict[str, Any]]:
+        return [e["data"] for e in events_of(user_id)[after:] if e["type"] == "reminder"]
+
+    def reminder(task: str, title: str, **more: Any) -> core_notify.Message:
+        return core_notify.Message(kind="reminder", data=core_notify.reminder_data([
+            {"task_id": task, "task_title": title, "priority": "medium", "trigger_type": "car_enter", **more}]))
+
+    now = [1000.0]
+    before, n = len(events_of(BOB.id)), len(SEEN["pings"])
+    admin_before = len(events_of(ADMIN.id))
+    with patch.dict(os.environ, {"REMINDER_GROUP_SECONDS": "3"}), patch.object(reminder_group, "clock", lambda: now[0]):
+        ok = await hooks.push_channel(BOB, reminder("g1", "Return the drill"))
+        now[0] += 2
+        await hooks.push_channel(BOB, reminder("g2", "Buy stamps", priority="high", trigger_type="location_arrive"))
+        await hooks.push_channel(BOB, reminder("", "Call the vet", trigger_type="watch", watch_id="w1", text="Call the vet now"))
+        await hooks.push_channel(BOB, reminder("g1", "Return the drill"))
+        await hooks.push_channel(ADMIN, reminder("g9", "Admin's own"))
+        now[0] += 2.5
+        held = await reminder_group.flush_due()
+        check("reminder group: held while others may still arrive, counted as sent",
+              ok is True and held == 0 and reminders_of(BOB.id, before) == [] and pings_since(n) == [])
+        now[0] += 0.5
+        await reminder_group.flush_due()
+        got = reminders_of(BOB.id, before)
+        check("reminder group: reminders within the window are one event, high priority first, then by title, "
+              "no task twice, a watch's fields kept; the top-level fields are the first one's",
+              len(got) == 1 and [r["task_title"] for r in got[0]["reminders"]] == ["Buy stamps", "Call the vet", "Return the drill"]
+              and got[0]["task_id"] == "g2" and got[0]["priority"] == "high" and got[0]["trigger_type"] == "location_arrive"
+              and got[0]["reminders"][1] == {"task_id": "", "task_title": "Call the vet", "priority": "medium",
+                                             "trigger_type": "watch", "text": "Call the vet now", "watch_id": "w1"}, got)
+        check("reminder group: one ping for the group, and each user's own group",
+              [p["type"] for p in pings_since(n) if p["token"] == "tok-b"] == ["reminder"]
+              and [d["task_id"] for d in reminders_of(ADMIN.id, admin_before)] == ["g9"], pings_since(n))
+        # A time reminder half a minute after another is its own event.
+        before = len(events_of(BOB.id))
+        await hooks.push_channel(BOB, reminder("g3", "Take the bins out"))
+        now[0] += 30
+        await reminder_group.flush_due()
+        await hooks.push_channel(BOB, reminder("g4", "Water the plants"))
+        now[0] += 3
+        await reminder_group.flush_due()
+        check("reminder group: reminders outside the window are two events",
+              [[r["task_id"] for r in d["reminders"]] for d in reminders_of(BOB.id, before)] == [["g3"], ["g4"]],
+              reminders_of(BOB.id, before))
+        # Reminders that keep arriving are not held past the longest wait; a stop sends what is held.
+        before = len(events_of(BOB.id))
+        for i in range(5):
+            await hooks.push_channel(BOB, reminder(f"g5{i}", f"Errand {i}"))
+            now[0] += 2
+        await reminder_group.flush_due()
+        check("reminder group: at most 8 seconds after the first", len(reminders_of(BOB.id, before)) == 1
+              and len(reminders_of(BOB.id, before)[0]["reminders"]) == 5, reminders_of(BOB.id, before))
+        before = len(events_of(BOB.id))
+        await hooks.push_channel(BOB, reminder("g6", "Post the letter"))
+        await reminder_group.flush_on_shutdown(None)
+        check("reminder group: what is held is sent when the server stops",
+              [d["task_id"] for d in reminders_of(BOB.id, before)] == ["g6"])
+
+
 # --- 5. Pushes from other parts reach only their user's phone ---------------------------------------
 
 async def test_callers() -> None:
     n = len(SEEN["pings"])
     with patch.object(core_notify, "notify", AsyncMock()):
-        await task_triggers.trigger_reminder({"id": "t-r1", "title": "Water the plants"}, "car", BOB)
+        await task_triggers.send_reminders(BOB, [{"id": "t-r1", "title": "Water the plants"}], "car_enter")
     got = pings_since(n)
     check("task reminder: pushed only to its user's phone", [p["token"] for p in got] == ["tok-b"]
           and got[0]["type"] == "reminder", got)
+    one = {"task_id": "t-r1", "task_title": "Water the plants", "priority": "medium", "trigger_type": "car_enter"}
+    check("task reminder: one alone is the fields it always had plus `reminders` of one",
+          events_of(BOB.id)[-1]["data"] == {**one, "reminders": [one]}, events_of(BOB.id)[-1])
     n = len(SEEN["pings"])
     with patch.object(core_notify, "notify", AsyncMock()):
-        await task_triggers.trigger_reminder({"id": "t-r2", "title": "Carl's thing"}, "car", CARL)
+        await task_triggers.send_reminders(CARL, [{"id": "t-r2", "title": "Carl's thing"}], "car_enter")
     check("task reminder: nothing for a user without the addon", pings_since(n) == [] and events_of(CARL.id) == [])
+    await test_reminder_groups()
     n = len(SEEN["pings"])
     await notification_voice.on_message(BOB, {"message_id": "m1", "chat": "Gal", "transcript": "hello there"})
     got = pings_since(n)

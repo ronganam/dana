@@ -77,9 +77,10 @@ async def notify_action(user: User, watch: Dict[str, Any], action: Dict[str, Any
     text is the triggering event's value (:func:`fill`)."""
     text = fill(str(action.get("text") or watch["title"]).strip(), event)
     if watch["kind"] == "reminder":
-        data = {"task_id": str(watch.get("task_id") or ""), "task_title": watch["spec"].get("task_title") or text,
-                "priority": "high" if action.get("urgency") == "now" else "medium", "trigger_type": "watch",
-                "watch_id": watch["id"], "text": text}
+        data = notify.reminder_data([{
+            "task_id": str(watch.get("task_id") or ""), "task_title": watch["spec"].get("task_title") or text,
+            "priority": "high" if action.get("urgency") == "now" else "medium", "trigger_type": "watch",
+            "watch_id": watch["id"], "text": text}])
         message = notify.Message(f"🔔 {text}", kind="reminder", data=data)
     else:
         why = f"\n{S.summary(event.type, event.data)}" if event is not None else ""
