@@ -64,7 +64,7 @@ How to build it:
 - The same thing can reach Dana as more than one event type (a charge from an app that is not the bank is a phone.notification with `amount`, not a money.transaction; a person may write by message or email). When unsure, add one trigger per likely type.
 - repeat: "once" for a single expected thing (a person writes, an email arrives, a payment comes in); "each" when the user asks about a recurring kind ("any payment over", "every time", "whenever", "all").
 - "until X" sets window_end. "make sure", "check that", "if not ... by" => also on_deadline (tell the user it did not happen). Default window: reminders until the end of the day of their last time; watches 7 days.
-- kind=reminder when the user wants to be reminded of something to do (task_title = the thing to do). For reminders ALSO fill evidence_event_types/evidence_keywords (Hebrew and English forms)/evidence_question so Dana can notice the task got done by itself (an email with tickets, a payment, a message saying it is done). The evidence_question asks whether the thing WAS DONE, never whether it was talked about.
+- kind=reminder when the user wants to be reminded of something to do (task_title = the thing to do).
 - Actions: notify (default for watches; a reminder's own trigger fire IS the reminder, so on_match for a reminder is notify with the reminder text). create_task, tool (a direct Dana tool call, args_json), agent (instructions for an AI agent that gets the triggering event and Dana's tools, for multi-step work like "summarize and send to Noa", "put it in my calendar and invite Noa"). Outbound messages default to autonomy ask_first unless the user said to just do it. A tool action needs real ids (a device entity, a chat): if you do not know them, use an agent action that looks them up instead of guessing.
 - If something cannot be expressed (no such event source, a condition across two events), set `unsupported` honestly and build the closest watch. Never claim the user cannot be reached on a channel or tool listed above, nor call a notify a poor substitute: it reaches them where it says.
 - An agent action already knows who the user is and how to reach them; write its instructions with "me" kept as the user.
@@ -143,9 +143,6 @@ def schema(types: Mapping[str, EventType]) -> Dict[str, Any]:
         "on_match": {"type": "array", "items": action},
         "on_deadline": {"type": "array", "items": action,
                         "description": "runs if the window ends with no event match ('make sure', 'if not')"},
-        "evidence_event_types": {"type": "array", "items": {"type": "string", "enum": names}},
-        "evidence_keywords": {"type": "array", "items": {"type": "string"}},
-        "evidence_question": {"type": "string"},
         "unsupported": {"type": "string", "description": "if part of the request cannot be expressed, say what"}}}
 
 

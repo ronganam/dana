@@ -12,14 +12,16 @@ time rules (``every`` incl. weekdays from the week's first day, monthly);
 the tap path end to end (event → filter → semantic only on candidates →
 fire → action, the PipelineEvent stages); ``once`` closes, ``each`` with a
 per-source cooldown, the same amount from another event type within 72 h is
-one fire; time triggers (at, relative_to, every), ``skip_if_fired``, the
+one fire, the same message again within 24 h is no fire (trace ``repeat``); time triggers (at, relative_to, every), ``skip_if_fired``, the
 deadline when the window ends with no match, expiry; reminders (the task made
 through the tasks addon at compile time, kind ``reminder`` notifications,
-closed when the task is completed, evidence → a "Done?" Now card that closes
-it); the compiler (re-ask on no JSON and on validation errors, the 14-day
+closed when the task is completed; m0005 strips the old evidence keys);
+the compiler (re-ask on no JSON and on validation errors, the 14-day
 budget push-back, change = recompile); actions (notify, create_task, a tool
 that asks runs through an agent, the agent run framed as untrusted with its
-run id); the API (two users with the addon + one without → 403, another
+run id; one agent run at a time per watch, each told what the earlier ones
+did, a NOTHING_NEW reply ending silently, a second session only while the
+first holds an approval); the API (two users with the addon + one without → 403, another
 user's watch id → 404 everywhere, POST / PATCH spec, status, change / DELETE
 with undo, dry-run, catalog, pipeline and its SSE stream); the web fixture
 (tests/fixtures/watches_web.json, written with ``WRITE_WEB_FIXTURE=1``,
@@ -60,11 +62,12 @@ addons_bootstrap.bootstrap()
 
 from core import actions_api
 from core.addons import registry, store as addon_store
-from core.addons.hooks import EventType, NowContext
+from core.addons.hooks import EventType
 from core.auth import setup_auth
 from core.db import get_db_connection
 from addons.watches import actions, api, compiler, engine, hooks, pipeline, service, store
 from addons.watches import spec as S
+from addons.watches.migrations import m0005_drop_evidence as m0005
 
 failures = 0
 WEB_FIXTURE = os.path.join(testenv.FIXTURES, "watches_web.json")
@@ -501,42 +504,46 @@ async def test_time() -> None:
           [f["trigger_id"] for f in fires(BOB, w["id"])] == ["pay"] and status(BOB, w["id"]) == "done")
 
 
-# --- 4. Evidence ---------------------------------------------------------------------------------
+# --- 4. The same message again; the old evidence keys ----------------------------------------
 
-async def test_evidence() -> None:
+async def test_repeat_and_migration() -> None:
     clear(BOB)
-    w = await make(BOB, {"title": "Buy tickets", "kind": "reminder", "task_title": "Buy show tickets",
-                         "triggers": [{"id": "t", "kind": "time", "at": at(60)}],
-                         "on_match": [{"type": "notify", "text": "Buy the tickets"}],
-                         "evidence_event_types": ["phone.email.received"], "evidence_keywords": ["tickets", "כרטיסים"],
-                         "evidence_question": "Does it show the tickets were bought?"})
-    MATCH_CALLS.clear()
-    MATCH_RULE["rule"] = lambda p: [q for q in question_ids(p) if q.startswith("e") and "order confirmed" in p.lower()]
-    await emit(BOB, "phone.email.received", notification_id="m1", account="Gmail", **{"from": "Theatre"},
-               subject="Newsletter", text="New shows", amount=None)
-    check("evidence keywords keep the model away from unrelated mail", not MATCH_CALLS)
-    await emit(BOB, "phone.email.received", notification_id="m2", account="Gmail", **{"from": "Theatre"},
-               subject="Your tickets", text="Tickets: talk about it later", amount=None)
-    check("evidence asks the model; 'no' suggests nothing", len(MATCH_CALLS) == 1 and not hooks._held_evidence(BOB))
-    await emit(BOB, "phone.email.received", notification_id="m3", account="Gmail", **{"from": "Theatre"},
-               subject="Your tickets", text="Order confirmed: 2 tickets", amount=120.0)
-    held = hooks._held_evidence(BOB)
-    check("evidence 'yes' only suggests closing: the reminder stays open", len(held) == 1
-          and status(BOB, w["id"]) == "active" and store.get(BOB, w["id"])["fires_count"] == 0)
-    cards_ = hooks.evidence_cards(BOB, NowContext(now=now(), hidden={}))
-    check("a 'Done?' Now card with Close", len(cards_) == 1 and cards_[0].primary["action"] == "close"
-          and cards_[0].id.startswith("watch:"), [c.to_json() for c in cards_])
-    try:
-        await hooks.act(ADMIN, cards_[0].id.split(":", 1)[1], "close", {}, now())
-        check("another user cannot close it", False)
-    except Exception as e:
-        check("another user cannot close it", getattr(e, "status", 0) == 404)
-    res = await hooks.act(BOB, cards_[0].id.split(":", 1)[1], "close", {}, now())
-    await events.drain()
+    sms = "Your parcel 4471 waits at the Oak Street pickup point until Thursday"
+    check("same_text: equal words whatever the app, case or spaces; never without words or for a short text",
+          S.same_text({"app": "Messages", "text": sms}, {"app": "Shop", "sender": "Courier", "text": sms.upper() + "  "})
+          and not S.same_text({"text": sms}, {"text": sms + " (reminder)"})
+          and not S.same_text({"app": "X", "entity_id": "a"}, {"app": "X", "entity_id": "a"})
+          and not S.same_text({"text": "ok thanks"}, {"text": "ok thanks"}))
+    w = await make(BOB, watch_spec([{"id": "p", "kind": "event", "event_type": "phone.notification.received",
+                                     "keywords": ["parcel"]}], repeat="each", cooldown_minutes=0, title="Parcel waiting"))
+    await emit(BOB, "phone.notification.received", **notif(app="Messages", sender="Courier", text=sms))
+    await emit(BOB, "phone.notification.received", **notif(app="Messages", sender="CourierInfo", text=sms))
+    rows = store.trace(BOB, w["id"], 10)
+    check("the same message again (another sender) does not fire: trace outcome repeat",
+          len(fires(BOB, w["id"])) == 1 and rows[0]["outcome"] == "repeat" and rows[0]["reason"] == engine.REPEAT
+          and rows[0]["near"], rows[:2])
+    await emit(BOB, "phone.notification.received", **notif(app="Messages", sender="Courier",
+                                                          text="Another parcel 5512 waits at the Elm Road locker"))
+    check("a different message fires", len(fires(BOB, w["id"])) == 2)
+
+    old = {"title": "Buy tickets", "kind": "reminder", "evidence_event_types": ["phone.email.received"],
+           "evidence_keywords": ["tickets"], "evidence_question": "Were they bought?",
+           "triggers": [{"id": "t", "kind": "time", "at": at(60)}],
+           "on_match": [{"type": "notify", "text": "Buy the tickets"}, {"type": "suggest_complete"}], "on_deadline": []}
     with get_db_connection() as conn:
-        t = conn.execute("SELECT status FROM tasks WHERE id = ? AND user_id = ?", (w["task_id"], BOB.id)).fetchone()
-    check("Close completes the task and the watch", res["ok"] and t["status"] == "completed"
-          and status(BOB, w["id"]) == "done" and not hooks._held_evidence(BOB))
+        conn.execute("UPDATE watches SET spec = ? WHERE id = ? AND user_id = ?", (json.dumps(old), w["id"], BOB.id))
+        conn.execute("INSERT INTO watch_fires (id, watch_id, user_id, at, trigger_id, event_type, event, actions) "
+                     "VALUES ('ev1', ?, ?, ?, 'evidence', 'phone.email.received', '{}', '[]')",
+                     (w["id"], BOB.id, now().isoformat(timespec="seconds")))
+        m0005.up(conn)
+        conn.commit()
+    engine.forget_caches()
+    got = store.get(BOB, w["id"])["spec"]
+    check("m0005: a stored spec loses its evidence keys and suggest_complete actions; held 'Done?' fires go",
+          not [k for k in got if k.startswith("evidence")] and got["on_match"] == [{"type": "notify", "text": "Buy the tickets"}]
+          and got["title"] == "Buy tickets" and all(f["trigger_id"] != "evidence" for f in fires(BOB, w["id"]))
+          and len(fires(BOB, w["id"])) == 2, got)
+    check("the stripped spec validates", not S.validate(got, now(), engine.catalog(BOB))[1])
 
 
 # --- 5. Compiler ---------------------------------------------------------------------------------
@@ -812,10 +819,7 @@ async def test_web_fixture(client: TestClient) -> None:
                                            {"id": "before", "kind": "time", "relative_to": "t2030", "offset_minutes": -30},
                                            {"id": "car", "kind": "event", "event_type": "core.signal.car",
                                             "where": [{"field": "action", "op": "eq", "value": "enter"}]}],
-                              "on_match": [{"type": "notify", "text": "Pick up Noa at 20:30"}],
-                              "evidence_event_types": ["phone.notification.received"],
-                              "evidence_keywords": ["picked up", "אספתי"],
-                              "evidence_question": "Does it show Noa was already picked up?"},
+                              "on_match": [{"type": "notify", "text": "Pick up Noa at 20:30"}]},
                         "remind me at 20:30 to pick up Noa, 30 minutes before too, or when I get in the car")
     money = await make(BOB, watch_spec([
         {"id": "tx", "kind": "event", "event_type": "money.transaction.added",
@@ -979,30 +983,103 @@ async def test_identity() -> None:
 
 
 async def test_sessions() -> None:
-    """Each watch agent run has the watch's own session; a busy one moves to watch-<id>-2."""
+    """One agent run at a time per watch, in the watch's own session; each run is told what the earlier ones
+    did; a NOTHING_NEW reply ends silently; a second session only while the first holds an approval."""
+    from core import live
+    from core.session import pop_pending, set_pending
     clear(BOB)
     AGENT_TEXTS.clear()
-    w = await make(BOB, watch_spec([{"id": "gal", "kind": "event", "event_type": "phone.notification.received",
-                                     "where": [{"field": "sender", "op": "contains", "value": "gal"}]}],
-                                   repeat="each", cooldown_minutes=0, title="Gal writes",
-                                   on_match=[{"type": "agent", "instructions": "Summarize it for me"}]))
+    SENT.clear()
+    pipeline.reset()
+    w = await make(BOB, watch_spec([{"id": "p", "kind": "event", "event_type": "phone.notification.received",
+                                     "keywords": ["parcel"]}],
+                                   repeat="each", cooldown_minutes=0, title="Parcel waiting",
+                                   on_match=[{"type": "agent", "instructions": "Add a task and tell me where",
+                                              "autonomy": "act_and_tell"}]))
+    base = f"watch-{w['id']}"
     gate = asyncio.Event()
+    replies = ["Added the task “Pick up the parcel”: it waits at Oak Street.",
+               "NOTHING_NEW\nThe courier's SMS is about the same parcel; added its code to the task.",
+               "A second parcel waits at Elm Road."]
 
-    async def hold() -> None:
-        await gate.wait()
-    busy = runs.runs.start(BOB, f"watch-{w['id']}", "message", hold)
+    def replying_agent(user: Any, session_id: str, user_text: str, **kw: Any) -> runs.Run:
+        n = len(AGENT_TEXTS)
+        AGENT_TEXTS.append((user.id, session_id, user_text))
+
+        async def body() -> None:
+            if n == 0:
+                await gate.wait()
+            runs.emit({"type": "final", "content": replies[n]})
+        return runs.runs.start(user, session_id, "message", body)
+
+    session_runner.start_agent_task = replying_agent
     try:
-        await emit(BOB, "phone.notification.received", **notif(sender="Gal", text="hello"))
-    finally:
+        events.emit("phone.notification.received", BOB, **notif(app="Shop", title="Your order", sender="",
+                                                                 text="Your parcel is ready at the Oak Street pickup point"))
+        await events.drain()
+        events.emit("phone.notification.received", BOB, **notif(app="Messages", sender="Courier",
+                                                                 text="Parcel 4471 waits for you at Oak Street, code 9920"))
+        await events.drain()
+        for _ in range(20):
+            await asyncio.sleep(0)
+        fs = fires(BOB, w["id"])
+        check("the second fire is recorded at once; its run waits for the first (one run started)",
+              len(fs) == 2 and len(AGENT_TEXTS) == 1 and fs[0]["actions"][0]["status"] == "done"
+              and not fs[0]["actions"][0]["run_id"] and fs[1]["actions"][0]["run_id"], fs)
         gate.set()
-        await asyncio.wait([busy.task]) if busy.task else None
-    acts = fires(BOB, w["id"])[0]["actions"]
-    check("a busy watch session moves the run to watch-<id>-2", acts[0]["session_id"] == f"watch-{w['id']}-2"
-          and AGENT_TEXTS[-1][1] == f"watch-{w['id']}-2", acts)
+        await actions.drain()
+    finally:
+        session_runner.start_agent_task = fake_start_agent_task
+    fs = fires(BOB, w["id"])
+    first, second = fs[1]["actions"][0], fs[0]["actions"][0]
+    check("both runs used the watch's one session, one after the other",
+          [t[1] for t in AGENT_TEXTS] == [base, base] and second["session_id"] == base, AGENT_TEXTS)
+    check("the first run's reply is stored on its fire", first["reply"] == replies[0] and first["status"] == "done", first)
+    told = AGENT_TEXTS[1][2]
+    check("the second run is told what the watch already did: the event in a line and Dana's reply, and the rule",
+          "already did in the last 24 hours" in told and "Shop · Your order" in told and replies[0] in told
+          and "NOTHING_NEW" in told and "do not create it again" in told, told[-900:])
+    check("the first run had nothing earlier to be told", "already did" not in AGENT_TEXTS[0][2])
+    check("a NOTHING_NEW reply: the action says nothing new and why, no reply stored",
+          second["status"] == "skipped" and second["detail"].startswith("nothing new: The courier's SMS is about the same")
+          and "reply" not in second, second)
+    mine = [c for c in live.listed(BOB) if c.addon == "watches" and base in c.key]
+    check("it ends silently: the first run's live activity ends with Done, the second is gone with no final or notice",
+          [c.final.title for c in mine if c.final] == ["Done"] and len(mine) == 1
+          and not [m for _, m in SENT if m.kind != "live"], mine)
+    check("the pipeline and the trace show it",
+          any(p["stage"] == "action" and p["result"] == "nothing_new" for p in pipeline.recent(BOB.id))
+          and pipeline.stats(BOB.id)["actions"] == {"agent": 2}
+          and [r["outcome"] for r in store.trace(BOB, w["id"], 10)][:1] == ["repeat"], pipeline.recent(BOB.id)[-3:])
+    check("nothing_new: only a reply that starts with the marker", actions.nothing_new("NOTHING_NEW: same") == "same"
+          and actions.nothing_new("  NOTHING_NEW\n") and actions.nothing_new("Done. NOTHING_NEW") is None)
+
+    set_pending(BOB.id, base, {"status": "pending_approval", "tool_name": "send_whatsapp_message", "tool_args": {}})
+    try:
+        await emit(BOB, "phone.notification.received", **notif(app="Shop", text="A second parcel is ready at Elm Road"))
+    finally:
+        pop_pending(BOB.id, base)
+    check("while the session holds an unanswered approval the next run uses watch-<id>-2",
+          AGENT_TEXTS[-1][1] == f"{base}-2" and fires(BOB, w["id"])[0]["actions"][0]["session_id"] == f"{base}-2",
+          AGENT_TEXTS[-1][:2])
     from core.session import list_all_sessions
     listed = {x["session_id"]: x["title"] for x in list_all_sessions(BOB.id)}
-    check("the second session has the watch's title too", listed.get(f"watch-{w['id']}-2") == "👀 Gal writes", listed)
+    check("the second session has the watch's title too", listed.get(f"{base}-2") == "👀 Parcel waiting", listed)
     check("the shared thread is never used", all(t[1] != "main" for t in AGENT_TEXTS), AGENT_TEXTS)
+
+    with patch.object(actions, "WAIT_SECONDS", 0.01):
+        hold = asyncio.Event()
+
+        async def held() -> None:
+            await hold.wait()
+        busy = runs.runs.start(BOB, base, "message", held)
+        try:
+            await emit(BOB, "phone.notification.received", **notif(app="Shop", text="A third parcel is ready at Pine Lane"))
+        finally:
+            hold.set()
+            await asyncio.wait([busy.task]) if busy.task else None
+    last = fires(BOB, w["id"])[0]["actions"][0]
+    check("a run that waited too long for its turn fails as busy", last["status"] == "failed" and "busy" in last["detail"], last)
 
 
 async def test_interest() -> None:
@@ -1010,8 +1087,8 @@ async def test_interest() -> None:
     from addons.watches import interest
     ha = "homeassistant.state.changed"
 
-    def w(*trigs: Dict[str, Any], evidence: Optional[List[str]] = None) -> Dict[str, Any]:
-        return {"spec": {"triggers": list(trigs), "evidence_event_types": evidence or []}}
+    def w(*trigs: Dict[str, Any]) -> Dict[str, Any]:
+        return {"spec": {"triggers": list(trigs)}}
 
     def trig(*where: Dict[str, Any], et: str = ha) -> Dict[str, Any]:
         return {"id": "t", "kind": "event", "event_type": et, "where": list(where)}
@@ -1023,8 +1100,6 @@ async def test_interest() -> None:
           == ["light.kitchen_led", "sensor.a", "sensor.b"])
     check("interest: None when a trigger on the type pins no entity",
           S.pinned_values([w(trig(led)), w(trig(state))], ha, "entity_id") is None)
-    check("interest: None when a reminder takes the type as evidence",
-          S.pinned_values([w(trig(led)), w(evidence=[ha])], ha, "entity_id") is None)
 
     got: List[Tuple[str, str, str, Any]] = []
     had = getattr(events, "set_interest", None)
@@ -1246,7 +1321,7 @@ async def main() -> None:
     await test_tap_path()
     await test_each_cooldown_and_same_thing()
     await test_time()
-    await test_evidence()
+    await test_repeat_and_migration()
     await test_compiler()
     await test_actions()
     await test_agent_live()

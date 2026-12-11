@@ -14,8 +14,10 @@ The check, cheapest first (``docs/notifications.md``, "What Dana already knows")
    (``payload.points_at``: :func:`pointed_item`).
 1. **Candidates in code**: the item pointed at, then the known items that share a
    content word with the new one (Hebrew prefixes stripped, a common 4-letter stem
-   counts) or whose titles are alike; at most :data:`MAX_CANDIDATES`. None:
-   nothing more is asked.
+   counts) or whose titles are alike, then the open tasks made in the last
+   :data:`RECENT_HOURS` hours even with no word in common ("collect the package"
+   after "pick up the parcel", Hebrew after English: :func:`with_recent`); at most
+   :data:`MAX_CANDIDATES`. None: nothing more is asked.
 2. **Typed judgments**: two questions per (new, known) pair — the same errand? the
    same matter? — answered by TypeSafe (Jev; when the phone addon's TypeSafe key is
    set, one request per pair) or else by the background model (one call for all the
@@ -49,7 +51,9 @@ counts as the user's own decision in the prompts' feedback.
 Keeping suggestions current (:func:`retire_passed`, hourly; :func:`on_task_created`):
 a pending suggestion whose moment passed (an event that started, a due date gone)
 is retired (``result_ref`` ``passed``); one the user then wrote as a task of their
-own is folded into it (``known:task:<id>``).
+own is folded into it (``known:task:<id>``): a new task is judged against the
+pending suggestions that share a word with it and those made in the
+:data:`RECENT_HOURS` hours before it, at most :data:`MAX_TASK_PAIRS` pairs.
 """
 from __future__ import annotations
 
@@ -80,6 +84,8 @@ FOLD = 0.9       # so surely the same that, with nothing new, it is not shown at
 BAND_LOW = 0.5   # TypeSafe's answers between this and the threshold get a second look
 HOLD_DAYS = 3    # a repeat of what the user dismissed this recently is held back
 MAX_CANDIDATES = 5
+RECENT_HOURS = 48    # a task and a suggestion this close in time are compared even with no word in common
+MAX_TASK_PAIRS = 8   # how many pending suggestions a new task is judged against
 # The kinds checked (an addon's own kinds, alerts: never).
 KINDS = ("task", "event")
 
@@ -177,11 +183,12 @@ def known_items(user: User, *, skip: Sequence[str] = ()) -> List[Dict[str, Any]]
     try:
         where, args = tasks_service.visible_sql(user, "")
         with get_db_connection() as conn:
-            for r in conn.execute(f"SELECT id, title, description, due_date, triggers FROM tasks "
+            for r in conn.execute(f"SELECT id, title, description, due_date, triggers, created_at FROM tasks "
                                   f"WHERE status != 'completed' AND {where} ORDER BY updated_at DESC LIMIT 200", args):
                 trig = _loads(r["triggers"])
                 items.append({"type": "task", "id": r["id"], "text": _bare(r["title"]), "state": "open task",
-                              "note": (r["description"] or "")[:300], "due": r["due_date"] or trig.get("time") or ""})
+                              "note": (r["description"] or "")[:300], "due": r["due_date"] or trig.get("time") or "",
+                              "created": str(r["created_at"] or "")})
     except Exception as e:
         logger.debug(f"No tasks to check suggestions against: {e}")
     since = (datetime.datetime.now(datetime.timezone.utc)
@@ -393,6 +400,23 @@ def with_pointed(cands: List[Dict[str, Any]], pointed: Optional[Dict[str, Any]])
     return [pointed, *cands][:MAX_CANDIDATES]
 
 
+def _recent_since(now: Optional[datetime.datetime] = None) -> str:
+    """The UTC moment :data:`RECENT_HOURS` hours ago, as the tables write ``created_at``."""
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    return (now.astimezone(datetime.timezone.utc)
+            - datetime.timedelta(hours=RECENT_HOURS)).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def with_recent(cands: List[Dict[str, Any]], items: Sequence[Dict[str, Any]],
+                now: Optional[datetime.datetime] = None) -> List[Dict[str, Any]]:
+    """The candidates to judge, then the open tasks made in the last :data:`RECENT_HOURS` hours (newest
+    first) whatever their words, at most :data:`MAX_CANDIDATES` in all."""
+    since = _recent_since(now)
+    recent = sorted((it for it in items if it["state"] == "open task" and str(it.get("created") or "") >= since
+                     and not any(c is it for c in cands)), key=lambda it: it["created"], reverse=True)
+    return [*cands, *recent][:MAX_CANDIDATES]
+
+
 def decide(payload: Dict[str, Any], judged: Sequence[Tuple[Dict[str, Any], Optional[Dict[str, float]]]],
            now: Optional[datetime.datetime] = None,
            pointed: Optional[Dict[str, Any]] = None) -> Tuple[str, Optional[Dict[str, Any]]]:
@@ -512,7 +536,7 @@ async def screen(user: User, source_type: str, source_id: str) -> int:
             new = {"text": p.get("title") or "", "origin": _origin(p), "evidence": p.get("evidence") or ""}
             items = known_items(user, skip=[row["id"], *later])
             pointed = pointed_item(p, items)
-            cands = with_pointed(candidates(new["text"], items), pointed)
+            cands = with_recent(with_pointed(candidates(new["text"], items), pointed), items)
             answers = await judge(user, new, cands) if cands else []
             action, item = decide(p, list(zip(cands, answers)), pointed=pointed)
             a = next((x for it, x in zip(cands, answers) if item is not None and it is item), None)
@@ -563,8 +587,10 @@ def retire_passed(user: User, now: Optional[datetime.datetime] = None) -> int:
 
 async def on_task_created(user: User, task_id: str) -> int:
     """A task ``user`` just made: their pending suggestions of the same errand are folded into it
-    (``known:task:<id>``): they wrote it themselves, or accepted another suggestion of it. Those
-    of the source the task came from are left alone. Returns how many were folded."""
+    (``known:task:<id>``): they wrote it themselves, or accepted another suggestion of it. Judged:
+    the suggestions that share a word with the task, then those made in the last
+    :data:`RECENT_HOURS` hours (the same thing in other words), :data:`MAX_TASK_PAIRS` at most.
+    Those of the source the task came from are left alone. Returns how many were folded."""
     from addons.tasks import service as tasks_service
     task = tasks_service.get_task(user, task_id)
     if not task:
@@ -572,18 +598,23 @@ async def on_task_created(user: User, task_id: str) -> int:
     with get_db_connection() as conn:
         origins = {(r["ref_type"], r["ref_id"]) for r in conn.execute(
             "SELECT ref_type, ref_id FROM task_links WHERE task_id = ?", (task_id,))}
-        rows = conn.execute("SELECT id, kind, payload, source_type, call_id FROM call_suggestions WHERE user_id = ? "
-                            "AND status = 'pending' AND kind IN ('task', 'event') ORDER BY created_at DESC LIMIT 30",
-                            (user.id,)).fetchall()
+        rows = conn.execute("SELECT id, kind, payload, source_type, call_id, created_at FROM call_suggestions "
+                            "WHERE user_id = ? AND status = 'pending' AND kind IN ('task', 'event') "
+                            "ORDER BY created_at DESC LIMIT 30", (user.id,)).fetchall()
     item = {"type": "task", "id": task_id, "text": _bare(task["title"]), "state": "open task",
             "note": (task.get("description") or "")[:300], "due": task.get("due_date") or ""}
-    folded = 0
+    since = _recent_since()
+    worded, recent = [], []
     for r in rows:
         if (r["source_type"], r["call_id"]) in origins:
             continue
         p = _loads(r["payload"])
-        if not candidates(p.get("title") or "", [item]):
-            continue
+        if candidates(p.get("title") or "", [item]):
+            worded.append((r, p))
+        elif str(r["created_at"] or "") >= since:
+            recent.append((r, p))
+    folded = 0
+    for r, p in [*worded, *recent][:MAX_TASK_PAIRS]:
         try:
             [a] = await judge(user, {"text": p.get("title") or "", "origin": _origin(p),
                                      "evidence": p.get("evidence") or ""}, [item])

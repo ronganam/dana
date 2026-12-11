@@ -5,10 +5,10 @@ event. For a user with the addon and an event in their catalog
 (``registry.event_types``) it runs, cheapest first: the structured filter
 over that user's active event triggers (microseconds: type, ``during``,
 ``where``, keywords, ``skip_if_fired``, a reminder trigger that already
-fired, the per-source cooldown, the same thing seen from another source),
-then one small-model call (purpose ``watch_match``) for every semantic
-question and evidence question the candidates raise, then the fires and
-their actions. Every stage is reported to :mod:`.pipeline`, and what became of
+fired, the same thing seen from another source, the same message as an
+earlier fire, the per-source cooldown), then one small-model call (purpose
+``watch_match``) for every semantic question the candidates raise, then the
+fires and their actions. Every stage is reported to :mod:`.pipeline`, and what became of
 the event for each watch listening to its type (the first failing condition
 with the value seen, the small model's reason, the fire) to :mod:`.trace`.
 
@@ -18,7 +18,7 @@ event fire, and closes watches whose window ended (``expired`` / ``done``).
 
 A watch with ``repeat: once`` is done after its first event fire; a reminder
 fires each trigger once and closes when its task is completed
-(``tasks.task.completed``) — evidence only suggests closing it.
+(``tasks.task.completed``).
 """
 
 import asyncio
@@ -47,6 +47,8 @@ GRACE = dt.timedelta(hours=2)
 # The same amount from another event type within this long is the same real-world thing (±1%).
 SAME_THING_HOURS = 72
 SAME_THING_PCT = 0.01
+# A ``repeat: each`` watch does not fire again on the words it fired on within this long (``spec.same_text``).
+SAME_TEXT_HOURS = 24
 CATALOG_TTL = 30.0
 LOAD_TTL = 600.0
 SEMANTIC_OUTPUT_TOKENS = 300
@@ -137,8 +139,8 @@ def _fire_event(fire: Mapping[str, Any]) -> S.Event:
 
 
 def _event_fires(fires: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """The fires that came from events (not times, deadlines or evidence)."""
-    return [f for f in fires if f["event_type"] and f["trigger_id"] not in ("deadline", "evidence")]
+    """The fires that came from events (not times or deadlines)."""
+    return [f for f in fires if f["event_type"] and f["trigger_id"] != "deadline"]
 
 
 # --- Semantic checks ------------------------------------------------------------------
@@ -166,16 +168,15 @@ def _cost(prompt: str) -> Optional[float]:
 
 async def semantic_check(event: S.Event, questions: List[Dict[str, str]]
                          ) -> Tuple[Optional[Set[str]], Optional[float], Dict[str, str]]:
-    """One small-model call: which of ``questions`` (``{id, question, request, evidence}``) ``event`` satisfies.
+    """One small-model call: which of ``questions`` (``{id, question, request}``) ``event`` satisfies.
     Returns (the ids answered yes — None when the call failed —, its estimated cost, a few words why per id)."""
     if not questions:
         return set(), None, {}
-    items = [{"id": q["id"], "question": q["question"], "user_request": q.get("request", "")[:300],
-              **({"kind": "evidence: is the task DONE?"} if q.get("evidence") else {})} for q in questions]
+    items = [{"id": q["id"], "question": q["question"], "user_request": q.get("request", "")[:300]}
+             for q in questions]
     data = {k: (v[:600] if isinstance(v, str) else v) for k, v in event.data.items()}
     prompt = ("You check one event for Dana's watches against yes/no questions. Answer strictly: an id is yes "
-              "only when the event clearly satisfies its question. For an evidence question, yes only when the "
-              "event shows the task WAS DONE (or is no longer needed), never when it is only talked about.\n"
+              "only when the event clearly satisfies its question.\n"
               f"Questions: {json.dumps(items, ensure_ascii=False)}\n"
               + untrusted(f"a {event.type} event", f"time: {event.ts.strftime('%Y-%m-%d %H:%M')}\n"
                           + json.dumps(data, ensure_ascii=False))
@@ -196,6 +197,9 @@ async def semantic_check(event: S.Event, questions: List[Dict[str, str]]
 # --- Events ---------------------------------------------------------------------------
 
 
+REPEAT = "the same message as an earlier fire"
+
+
 def _skip_reason(watch: Dict[str, Any], t: Dict[str, Any], e: S.Event, fires: List[Dict[str, Any]]) -> str:
     """Why an event trigger that passed its filters does not fire now ("" : it may)."""
     fired = {f["trigger_id"] for f in fires}
@@ -214,6 +218,11 @@ def _skip_reason(watch: Dict[str, Any], t: Dict[str, Any], e: S.Event, fires: Li
                     and abs(other - amount) <= abs(amount) * SAME_THING_PCT):
                 return "same as an earlier fire"
     if watch["kind"] == "watch" and sp.get("repeat") == "each":
+        since = e.ts - dt.timedelta(hours=SAME_TEXT_HOURS)
+        for f in _event_fires(fires):
+            prev = _fire_event(f)
+            if prev.ts >= since and S.same_text(e.data, prev.data):
+                return REPEAT
         minutes = sp.get("cooldown_minutes")
         cool = dt.timedelta(minutes=int(S.DEFAULT_COOLDOWN if minutes is None else minutes))
         src = S.source_of(e)
@@ -230,10 +239,8 @@ def _in_window(watch: Mapping[str, Any], now: dt.datetime) -> bool:
 
 
 def _listens(w: Dict[str, Any], name: str) -> bool:
-    """Whether watch ``w`` has an event trigger or reminder evidence on event type ``name``."""
-    sp = w["spec"]
-    return (any(t.get("kind") == "event" and t.get("event_type") == name for t in sp.get("triggers") or [])
-            or name in (sp.get("evidence_event_types") or []))
+    """Whether watch ``w`` has an event trigger on event type ``name``."""
+    return any(t.get("kind") == "event" and t.get("event_type") == name for t in w["spec"].get("triggers") or [])
 
 
 async def on_event(name: str, user: User, data: Dict[str, Any]) -> None:
@@ -271,23 +278,17 @@ async def _match(user: User, e: S.Event, summary: str) -> List[Tuple[Dict[str, A
     t0 = time.perf_counter()
     cands: List[Tuple[Dict[str, Any], Dict[str, Any]]] = []
     misses: List[Tuple[Dict[str, Any], Dict[str, Any]]] = []
-    evidence: List[Dict[str, Any]] = []
-    ev_misses: List[Dict[str, Any]] = []
     outside: List[Tuple[Dict[str, Any], str]] = []
     for w in watches:
         sp = w["spec"]
         trigs = [t for t in sp.get("triggers") or [] if t.get("kind") == "event" and t.get("event_type") == e.type]
-        ev = bool(w["kind"] == "reminder" and sp.get("evidence_question")
-                  and e.type in (sp.get("evidence_event_types") or []))
-        if not trigs and not ev:
+        if not trigs:
             continue
         if not _in_window(w, e.ts):
-            outside += [(w, t["id"]) for t in trigs] + ([(w, "evidence")] if ev else [])
+            outside += [(w, t["id"]) for t in trigs]
             continue
         for t in trigs:
             (cands if S.structured_ok(t, e) else misses).append((w, t))
-        if ev:
-            (evidence if S.keywords_ok(sp.get("evidence_keywords") or [], e.data) else ev_misses).append(w)
     us = (time.perf_counter() - t0) * 1e6
     rows: List[Dict[str, Any]] = []
     for w, tid in outside:
@@ -296,9 +297,6 @@ async def _match(user: User, e: S.Event, summary: str) -> List[Tuple[Dict[str, A
     for w, t in misses:
         kind, why, passed = S.explain(t, e)
         rows.append(_trace_row(w, t["id"], e, summary, "during" if kind == "during" else "drop", why, passed > 0))
-    for w in ev_misses:
-        kws = "|".join(w["spec"].get("evidence_keywords") or [])[:120]
-        rows.append(_trace_row(w, "evidence", e, summary, "drop", f'evidence keywords "{kws}" not in the text'))
     fires_of: Dict[str, List[Dict[str, Any]]] = {}
     kept: List[Tuple[Dict[str, Any], Dict[str, Any]]] = []
     for w, t in cands:
@@ -307,8 +305,8 @@ async def _match(user: User, e: S.Event, summary: str) -> List[Tuple[Dict[str, A
         if why:
             pipeline.record(user.id, "filter", event_type=e.type, event_id=e.id, summary=why, watch_id=w["id"],
                             watch_title=w["title"], trigger_id=t["id"], result="drop")
-            rows.append(_trace_row(w, t["id"], e, summary, "cooldown" if why.startswith("cooldown") else "skipped",
-                                   why, True))
+            outcome = "repeat" if why == REPEAT else ("cooldown" if why.startswith("cooldown") else "skipped")
+            rows.append(_trace_row(w, t["id"], e, summary, outcome, why, True))
             continue
         if t.get("semantic"):
             quiet = noise.gate(user, w, e)  # a noisy watch: narrowed, or backed off for today
@@ -318,21 +316,15 @@ async def _match(user: User, e: S.Event, summary: str) -> List[Tuple[Dict[str, A
                 rows.append(_trace_row(w, t["id"], e, summary, quiet[0], quiet[1], True))
                 continue
         kept.append((w, t))
-    asked = [w for w in evidence if any(f["trigger_id"] == "evidence" for f in store.fires(user, w["id"], 50))]
-    rows += [_trace_row(w, "evidence", e, summary, "skipped", "already asked whether it is done", True) for w in asked]
-    evidence = [w for w in evidence if w not in asked]
     pipeline.record(user.id, "filter", event_type=e.type, event_id=e.id, summary=summary,
-                    result="pass" if kept or evidence else "drop", candidates=len(kept) + len(evidence), us=us)
-    if not kept and not evidence:
+                    result="pass" if kept else "drop", candidates=len(kept), us=us)
+    if not kept:
         trace.record(user, rows)
         return []
     questions: List[Dict[str, str]] = []
     for i, (w, t) in enumerate(kept):
         if t.get("semantic"):
             questions.append({"id": f"t{i}", "question": t["semantic"], "request": w["request"]})
-    for i, w in enumerate(evidence):
-        questions.append({"id": f"e{i}", "question": w["spec"]["evidence_question"], "request": w["request"],
-                          "evidence": "1"})
     yes: Set[str] = set()
     reasons: Dict[str, str] = {}
     failed = False
@@ -372,19 +364,6 @@ async def _match(user: User, e: S.Event, summary: str) -> List[Tuple[Dict[str, A
         if w["kind"] == "watch" and w["spec"].get("repeat", "once") == "once":
             store.close(user, w["id"], store.DONE)
         out.append((w, t["id"], fid))
-    for i, w in enumerate(evidence):
-        ok = f"e{i}" in yes
-        said = reasons.get(f"e{i}", "")
-        pipeline.record(user.id, "evidence", event_type=e.type, event_id=e.id, summary=summary, watch_id=w["id"],
-                        watch_title=w["title"], result="failed" if failed else ("yes" if ok else "no"),
-                        cost_usd=share)
-        outcome = "semantic_failed" if failed else ("semantic_yes" if ok else "semantic_no")
-        rows.append(_trace_row(w, "evidence", e, summary, outcome,
-                               ((said or "yes") + "; asks Done? on Now") if ok else (said or "no"), True))
-        if ok:
-            store.add_fire(user, w["id"], trigger_id="evidence", event_type=e.type, event=e.data, count=False,
-                           actions=[actions.result("suggest_complete", actions.HELD,
-                                                   "asks on the Now screen whether it is done")])
     trace.record(user, rows)
     return out
 
@@ -472,7 +451,7 @@ def _tick_watch(user: User, w: Dict[str, Any], now: dt.datetime) -> List[Tuple[D
             out.append((w, sp["on_deadline"], "deadline", fid))
             store.close(user, w["id"], store.EXPIRED)
             return out
-        real = any(f["trigger_id"] not in ("deadline", "evidence") for f in fires) or bool(out)
+        real = any(f["trigger_id"] != "deadline" for f in fires) or bool(out)
         store.close(user, w["id"], store.DONE if real else store.EXPIRED)
         return out
     nxt = S.next_time(sp, now, done)
