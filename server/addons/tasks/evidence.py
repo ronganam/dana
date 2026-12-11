@@ -52,13 +52,18 @@ logger = logging.getLogger(__name__)
 # The model's answers (0-1) a decision needs.
 COMPLETE_DONE = 0.9    # so surely done that Dana closes the task itself…
 COMPLETE_ABOUT = 0.8   # …when it is as surely about that task
-PROPOSE_DONE = 0.6     # probably done: ask
+PROPOSE_DONE = 0.6     # probably done: ask…
+PROPOSE_ABOUT = 0.6    # …when it is likely about that task
+PERSON_DONE = 0.8      # what another person wrote asks only from here (and COMPLETE_ABOUT)
 LINK_ABOUT = 0.75      # about the task: keep it on the task
 # How long the "Done: …" card of a task Dana closed stays on Now.
 AUTO_CARD_HOURS = 24
 # Events of one user wait this long for more, so several make one model call.
 BATCH_SECONDS = 5.0
 
+# Who wrote an event (an item's ``by``): the user, an app or a service (a payment too), another person.
+YOU, APP, PERSON = "you", "app", "person"
+WRITERS = (YOU, APP, PERSON)
 LINKED, PROPOSED, COMPLETED, NOT_YET, UNDONE = "linked", "proposed", "completed", "not_yet", "undone"
 STATES = (LINKED, PROPOSED, COMPLETED, NOT_YET, UNDONE)
 # The user's own answers: that thing is not used for that task again.
@@ -82,13 +87,22 @@ class Outcome(TypedDict):
     why: str
 
 
-def decide(about: float, done: float, *, before_task: bool = False) -> Optional[str]:
+def decide(about: float, done: float, *, before_task: bool = False, by: str = "") -> Optional[str]:
     """What the model's answers about an event and a task mean: ``completed``, ``proposed``,
     ``linked`` or None (nothing). ``before_task``: the event is older than the task, so it can be
-    about it but never proof it is done."""
-    if done >= COMPLETE_DONE and about >= COMPLETE_ABOUT and not before_task:
+    about it but never proof it is done. ``by``: who wrote the event (:data:`WRITERS`): only the
+    user's own words, an app's or a service's message and a payment complete a task; what another
+    person wrote (a chat message, a call: a short "done" or "I took it" may be about anything) at
+    most asks, and only when it is clearly about that task."""
+    if before_task:
+        return LINKED if about >= LINK_ABOUT else None
+    if by == PERSON:
+        if done >= PERSON_DONE and about >= COMPLETE_ABOUT:
+            return PROPOSED
+        return LINKED if about >= LINK_ABOUT else None
+    if done >= COMPLETE_DONE and about >= COMPLETE_ABOUT:
         return COMPLETED
-    if done >= PROPOSE_DONE and not before_task:
+    if done >= PROPOSE_DONE and about >= PROPOSE_ABOUT:
         return PROPOSED
     if about >= LINK_ABOUT:
         return LINKED
@@ -225,7 +239,7 @@ def _clean(items: Sequence[Mapping[str, Any]]) -> Dict[str, Dict[str, Any]]:
         key, text = str(it.get("key") or "").strip(), str(it.get("text") or "").strip()
         if key and text and key not in out:
             out[key] = {"key": key, "kind": "event", "text": text, "source": str(it.get("source") or "").strip(),
-                        "at": str(it.get("at") or "") or _now(), "ref_type": str(it.get("ref_type") or "").strip(),
+                        "by": str(it.get("by") or ""), "at": str(it.get("at") or "") or _now(), "ref_type": str(it.get("ref_type") or "").strip(),
                         "ref_id": str(it.get("ref_id") or "").strip()}
     return out
 
@@ -258,7 +272,8 @@ async def _apply(user: User, item: Mapping[str, Any], m: matching.Match) -> Opti
     if task is None or task.get("status") != "needs_action":
         return None
     happened, created = cards.parse_local(item["at"]), helpers.parse_time(task.get("created_at"))
-    state = decide(m.about, m.done, before_task=bool(happened and created and happened < created))
+    state = decide(m.about, m.done, before_task=bool(happened and created and happened < created),
+                   by=str(item.get("by") or ""))
     if state is None:
         return None
     ref_type, ref_id = item["ref_type"], item["ref_id"]

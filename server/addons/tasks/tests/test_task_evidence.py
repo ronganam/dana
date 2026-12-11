@@ -164,13 +164,17 @@ def note_row(nid: str) -> Dict[str, Any]:
 
 def test_decide() -> None:
     table = [((0.9, 0.95), "completed"), ((0.8, 0.9), "completed"), ((0.79, 0.95), "proposed"), ((0.9, 0.89), "proposed"),
-             ((0.1, 0.6), "proposed"), ((0.9, 0.59), "linked"), ((0.75, 0.0), "linked"), ((0.74, 0.5), None),
+             ((0.6, 0.6), "proposed"), ((0.1, 0.6), None), ((0.9, 0.59), "linked"), ((0.75, 0.0), "linked"), ((0.74, 0.5), None),
              ((0.0, 0.0), None)]
     got = [(args, evidence.decide(*args)) for args, _ in table]
     check("decide: done ≥ 0.9 with about ≥ 0.8 completes, done ≥ 0.6 proposes, about ≥ 0.75 links, else nothing",
           got == table, got)
     check("decide: something older than the task is never proof (linked at most)",
           evidence.decide(0.9, 0.95, before_task=True) == "linked" and evidence.decide(0.2, 0.95, before_task=True) is None)
+    check("decide: what another person wrote never completes; it asks only when surely done and about the task",
+          evidence.decide(0.95, 0.95, by="person") == "proposed" and evidence.decide(0.9, 0.7, by="person") == "linked"
+          and evidence.decide(0.5, 0.95, by="person") is None and evidence.decide(0.95, 0.95, by="you") == "completed"
+          and evidence.decide(0.95, 0.95, by="app") == "completed")
     check("the constants are the documented ones",
           (evidence.COMPLETE_DONE, evidence.COMPLETE_ABOUT, evidence.PROPOSE_DONE, evidence.LINK_ABOUT) == (0.9, 0.8, 0.6, 0.75))
 
@@ -312,12 +316,12 @@ async def test_tracked() -> None:
     tracked_n = await tracked.after_triage(ROBIN, [n1, n2, n3])
     r1, r2, r3 = note_row(n1), note_row(n2), note_row(n3)
     check("a needs-you notification about an open task moves to normal with triage.task",
-          tracked_n == 2 and r1["bucket"] == "normal" and r1["priority"] == "normal"
+          tracked_n == 1 and r1["bucket"] == "normal" and r1["priority"] == "normal"
           and r1["triage"]["task"] == {"id": tid, "title": "Pick up the parcel", "state": "linked", "from_bucket": "needs_you"},
           r1)
-    check("…a person waiting for an answer stays in Needs you (tracked all the same), a promotion is never asked about",
-          r2["bucket"] == "needs_you" and r2["triage"]["task"]["id"] == tid and "task" not in r3["triage"]
-          and len(MODEL.prompts) == 1 and "20% off" not in MODEL.prompts[0], (r2, r3))
+    check("…what another person wrote in a chat and a promotion are never asked about (the person stays in Needs you)",
+          r2["bucket"] == "needs_you" and "task" not in r2["triage"] and "task" not in r3["triage"]
+          and len(MODEL.prompts) == 1 and "20% off" not in MODEL.prompts[0] and "תגיע היום" not in MODEL.prompts[0], (r2, r3))
     api = notification_store.get_notification(ROBIN, n1)
     check("…the API row carries the task, and its why says where it is",
           api["task"] == {"id": tid, "title": "Pick up the parcel", "state": "linked"} and api["bucket"] == "normal"
@@ -340,7 +344,7 @@ async def test_tracked() -> None:
           [c.args[0] for c in emitted.call_args_list] == ["tasks.task.completed"], emitted.call_args_list)
     r1, r2 = note_row(n1), note_row(n2)
     check("…the notifications tracked on it are dismissed as the Inbox dismisses (restorable, the shade is cleared)",
-          r1["status"] == "dismissed" and r2["status"] == "dismissed" and r1["removed_reason"] == "dana"
+          r1["status"] == "dismissed" and r2["status"] == "active" and r1["removed_reason"] == "dana"
           and note_row(n3)["status"] == "active", (r1["status"], r2["status"]))
     with get_db_connection() as conn:
         sugg = {json.loads(r["payload"])["title"]: (r["status"], r["result_ref"]) for r in conn.execute(
