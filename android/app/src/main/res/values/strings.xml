@@ -62,4 +62,9 @@
         <item quantity="one">%d couldn\'t be uploaded</item>
         <item quantity="other">%d couldn\'t be uploaded</item>
     </plurals>
+    <!-- The reminder screen with several reminders: its header -->
+    <plurals name="reminders_ringing">
+        <item quantity="one">%d reminder</item>
+        <item quantity="other">%d reminders</item>
+    </plurals>
 </resources>
