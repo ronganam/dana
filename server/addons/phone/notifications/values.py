@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import datetime
+import json
 import os
 import sqlite3
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Mapping, Optional
 
 from core import clock
 from core.users import User
@@ -88,6 +89,16 @@ def age_seconds(posted_at: Optional[str]) -> float:
     if t.tzinfo is None:
         t = t.replace(tzinfo=clock.now().tzinfo)
     return max(0.0, (clock.now() - t).total_seconds())
+
+
+def triage_of(n: Mapping[str, Any]) -> Dict[str, Any]:
+    """What the triage stored on a notification row (its ``triage`` JSON: the judge's answers, the
+    rule, ``user_bucket``, ``task``); ``{}`` when empty or broken."""
+    try:
+        tri = json.loads(n.get("triage") or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return tri if isinstance(tri, dict) else {}
 
 
 def row(conn: sqlite3.Connection, user: User, nid: str) -> Optional[Dict[str, Any]]:

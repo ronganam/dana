@@ -13,8 +13,12 @@ Payloads never carry the owner columns; a task seen through a share carries
 ``shared_by`` / ``access`` (:func:`public_task`).
 
 Events (core/events.py) for the user who acted: ``tasks.task.created``
-(``task_id``, ``title``, ``group_id``), ``tasks.task.completed`` and
-``tasks.task.deleted`` (``task_id``, ``title``).
+(``task_id``, ``title``, ``group_id``), ``tasks.task.completed`` (whatever
+marked it done: :func:`save_task` emits it when the status becomes
+``completed``) and ``tasks.task.deleted`` (``task_id``, ``title``).
+
+A task Dana marked done itself (:mod:`.evidence`) carries ``done_by`` 'dana'
+and ``done_why``; reopening it clears both.
 """
 
 import datetime
@@ -40,6 +44,8 @@ ADDON = "tasks"
 TASK_COLUMNS = ("title", "description", "priority", "due_date", "status", "triggers", "group_id")
 # Columns that never leave the server.
 OWNER_COLUMNS = ("user_id", "created_by")
+# Who marked a task done ('' the user, 'dana') and Dana's few words why; empty on an open task.
+DONE_COLUMNS = ("done_by", "done_why")
 # An undo refused because the user lost write access.
 NO_LONGER = "You can no longer change this task, so it was left as it is."
 # A task id (a UUID), also found inside a longer text.
@@ -159,9 +165,10 @@ def _bare_title(title: str) -> str:
 
 
 def public_task(user: User, task: Dict[str, Any]) -> Dict[str, Any]:
-    """A task row as API payloads show it: no owner columns; ``shared_by`` /
-    ``access`` when it is seen through a share."""
-    out = {k: v for k, v in task.items() if k not in OWNER_COLUMNS}
+    """A task row as API payloads show it: no owner columns; ``done_by`` /
+    ``done_why`` only when Dana marked it done; ``shared_by`` / ``access``
+    when it is seen through a share."""
+    out = {k: v for k, v in task.items() if k not in OWNER_COLUMNS and (k not in DONE_COLUMNS or v)}
     level = level_of(user, task)
     if level in (sharing.READ, sharing.EDIT):
         owner = users.get(task.get("user_id") or "")
@@ -321,10 +328,12 @@ def create_task(user: User, *, title: str, description: Optional[str] = None, pr
 
 
 def save_task(user: User, task_id: str, fields: Dict[str, Any]) -> Dict[str, Any]:
-    """Write ``fields`` (columns of :data:`TASK_COLUMNS`, ``snooze_count``) to
-    a task ``user`` may change; moving it to another list (``group_id``) needs
-    edit on that list and gives the task to that list's owner. Returns the
-    row as it was before.
+    """Write ``fields`` (columns of :data:`TASK_COLUMNS`, ``snooze_count``,
+    :data:`DONE_COLUMNS`) to a task ``user`` may change; moving it to another
+    list (``group_id``) needs edit on that list and gives the task to that
+    list's owner. A status that becomes ``completed`` emits
+    ``tasks.task.completed``; any other status clears :data:`DONE_COLUMNS`.
+    Returns the row as it was before.
 
     Raises:
         LookupError: the task (or the target list) is not one they can see.
@@ -336,11 +345,15 @@ def save_task(user: User, task_id: str, fields: Dict[str, Any]) -> Dict[str, Any
         sets["group_id"], sets["user_id"] = _target_group(user, sets["group_id"])
     if not sets:
         return before
+    if sets.get("status", "completed") != "completed":
+        sets.update({c: "" for c in DONE_COLUMNS})
     with get_db_connection() as conn:
         # scoped: writable_task(user, task_id) checked above
         conn.execute(f"UPDATE tasks SET {', '.join(c + ' = ?' for c in sets)}, updated_at = CURRENT_TIMESTAMP "
                      "WHERE id = ?", (*sets.values(), task_id))
         conn.commit()
+    if sets.get("status") == "completed" and before.get("status") != "completed":
+        events.emit("tasks.task.completed", user, task_id=task_id, title=sets.get("title") or before.get("title") or "")
     return before
 
 
@@ -451,15 +464,14 @@ def forget_project(owner: User, project_id: str) -> None:
         conn.commit()
 
 
-def complete_task(user: User, task_id: str) -> Dict[str, Any]:
-    """Mark a task done. Returns the row as it was before.
+def complete_task(user: User, task_id: str, *, done_by: str = "", done_why: str = "") -> Dict[str, Any]:
+    """Mark a task done (``done_by`` 'dana' with ``done_why`` when Dana noticed
+    it itself: :mod:`.evidence`). Returns the row as it was before.
 
     Raises:
         LookupError / ReadOnly: as :func:`writable_task`.
     """
-    before = save_task(user, task_id, {"status": "completed"})
-    events.emit("tasks.task.completed", user, task_id=task_id, title=before.get("title") or "")
-    return before
+    return save_task(user, task_id, {"status": "completed", "done_by": done_by, "done_why": done_why})
 
 
 def snooze_task(user: User, task_id: str, triggers: str) -> Dict[str, Any]:
@@ -472,7 +484,7 @@ def snooze_task(user: User, task_id: str, triggers: str) -> Dict[str, Any]:
     before = writable_task(user, task_id)
     with get_db_connection() as conn:
         # scoped: writable_task(user, task_id) checked above
-        conn.execute("UPDATE tasks SET triggers = ?, status = 'needs_action', "
+        conn.execute("UPDATE tasks SET triggers = ?, status = 'needs_action', done_by = '', done_why = '', "
                      "snooze_count = COALESCE(snooze_count, 0) + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
                      (triggers, task_id))
         conn.commit()

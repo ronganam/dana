@@ -1,7 +1,9 @@
 """The tasks tools (docs/tasks-and-triggers.md). Every tool works on what
 the connection's user can see: their own lists and tasks plus the lists shared
 with them (``service`` / ``groups``). A task is named by its id or its title
-(``service.find_task``)."""
+(``service.find_task``). ``add_task`` first asks whether the errand is already
+on the list (:mod:`.matching`; :data:`ALREADY_LISTED`) and then adds what is
+new to that task instead of a second one."""
 
 import asyncio
 import datetime
@@ -11,11 +13,11 @@ import re
 import sqlite3
 from typing import Any, Dict, List, Literal, Optional, Tuple
 
-from core import clock, events, undoable, users, zones
+from core import clock, undoable, users, zones
 from core.addons import Connection, sharing
 from core.db import get_db_connection
 from core.users import User
-from addons.tasks import approvals, groups, moments as task_moments, service
+from addons.tasks import approvals, groups, matching, moments as task_moments, service
 from addons.tasks import titles as task_titles
 from addons.tasks.addon import addon
 
@@ -23,6 +25,10 @@ logger = logging.getLogger(__name__)
 
 PRIORITIES = ("low", "medium", "high")
 DESCRIPTION_SHOWN = 200  # characters of a description list_tasks shows
+# add_task: the model's ``same`` (0-1) from which a new to-do is an open task's errand, so no second task is added.
+ALREADY_LISTED = 0.85
+NOTE_CHARS = 300  # of a new description added to the task already on the list
+SEPARATE_HINT = "To add a separate reminder anyway, call add_task again with separate=true."
 
 
 def _extract_uuid(text: str) -> Optional[str]:
@@ -143,6 +149,47 @@ def _task_or_error(user: User, item: str) -> Tuple[Optional[Dict[str, Any]], str
     return None, f"Error: no task matches '{item}'. Use list_tasks to find it."
 
 
+async def _already_listed(user: User, title: str, description: Optional[str]) -> Optional[Dict[str, Any]]:
+    """The open task of ``user``'s that is the same errand as a new to-do (the model's ``same`` ≥
+    :data:`ALREADY_LISTED`), or None (also when nothing could be compared)."""
+    text = title.strip() + (f"\n{description.strip()}" if (description or "").strip() else "")
+    found = (await matching.match(user, [{"key": "new", "kind": "todo", "text": text, "source": "a new reminder",
+                                          "at": clock.now().isoformat(timespec="minutes")}])).get("new")
+    if found is None or found.same < ALREADY_LISTED:
+        return None
+    task = service.get_task(user, found.task_id)
+    return task if task and task.get("status") == "needs_action" else None
+
+
+def _add_to_listed(user: User, task: Dict[str, Any], description: Optional[str], due_date: Optional[str],
+                   triggers: Dict[str, Any]) -> str:
+    """Put what a repeated to-do brings on the task already on the list: a description it does not
+    contain as a dated note, a due date / triggers only when it has none; with an Undo. Returns
+    the tool's answer."""
+    fields: Dict[str, Any] = {}
+    note, old = " ".join((description or "").split())[:NOTE_CHARS], task.get("description") or ""
+    if note and note not in " ".join(old.split()):
+        line = f"{clock.now().strftime('%d/%m')}: {note}"
+        fields["description"] = f"{old.rstrip()}\n{line}" if old.strip() else line
+    if due_date and not task.get("due_date"):
+        fields["due_date"] = _due(due_date)
+    if triggers and (task.get("triggers") or "{}").strip() in ("", "{}"):
+        fields["triggers"] = json.dumps(triggers)
+    head = f"Already on the list: '{task['title']}' (ID: {task['id']})."
+    if not fields:
+        return f"{head} There was nothing new to add. {SEPARATE_HINT}"
+    before = service.save_task(user, task["id"], fields)
+    after = undoable.row("tasks", "id", task["id"], service.TASK_COLUMNS)
+    if after:
+        service.record_change_undo(user, f"Updated “{task['title']}”", task["id"], before, after, "add_task")
+    added = ", ".join({"description": "a note", "due_date": "the due date", "triggers": "the reminder"}[k] for k in fields)
+    return f"{head} Added the new details to it ({added}). {SEPARATE_HINT}"
+
+
+async def _nothing() -> None:
+    return None
+
+
 @addon.tool(is_write=True, describe=approvals.add_task)
 async def add_task(
     conn: Connection,
@@ -157,9 +204,10 @@ async def add_task(
     wake_trigger: Optional[bool] = None,
     description: Optional[str] = None,
     call_id: Optional[str] = None,
-    remind: bool = True
+    remind: bool = True,
+    separate: bool = False
 ) -> str:
-    """Add a task to the user's task list; a time, place, car or wake-up trigger makes it a reminder. With no trigger and no due date it gets the next natural moment from the user's habits (getting home, leaving a place, this evening, waking up), named in the result.
+    """Add a task to the user's task list; a time, place, car or wake-up trigger makes it a reminder. With no trigger and no due date it gets the next natural moment from the user's habits (getting home, leaving a place, this evening, waking up), named in the result. An errand already on the list gets no second task: its new details go on the existing one, and the result says so.
 
     Args:
         title: What to do, e.g. 'Buy a gift for Maya'.
@@ -174,6 +222,7 @@ async def add_task(
         description: Details.
         call_id: The phone call it came from (from list_recent_calls / search_calls); the task is linked to it.
         remind: False for a plain to-do with no reminder (only when the user says so).
+        separate: True to add it even when the same errand is already on the list (only after a result said it is, and the user wants both).
     """
     user = conn.user
     if not (title or "").strip():
@@ -192,13 +241,16 @@ async def add_task(
             triggers["car"] = car_trigger
         if wake_trigger:
             triggers["wake"] = True
+        # Already on the list? The emoji and the group are one small model call each: ask all at once.
+        listed, title_sanitized, group_id = await asyncio.gather(
+            _nothing() if separate else _already_listed(user, title, description),
+            task_titles.sanitize_task_title(title), task_titles.resolve_task_group(user, group, title))
+        if listed is not None:
+            return _add_to_listed(user, listed, description, due_date, triggers)
         moment = None
         if not triggers and not due_date and remind:
             moment = task_moments.next_moment(user, clock.now())
             triggers = dict(moment.triggers)
-        # The emoji and the group are one small model call each: ask both at once.
-        title_sanitized, group_id = await asyncio.gather(task_titles.sanitize_task_title(title),
-                                                         task_titles.resolve_task_group(user, group, title))
         call_note = ""
         with get_db_connection() as db:
             task_links = []
@@ -332,7 +384,6 @@ async def update_task(
         return f"Error: Failed to update the task: {e}"
 
     if new.get("status") == "completed":
-        events.emit("tasks.task.completed", user, task_id=task_id, title=title)
         label = f"Completed “{title}”"
     elif new.get("status") == "needs_action":
         label = f"Reopened “{title}”"
