@@ -210,10 +210,20 @@ async def test_screen_llm_and_failures() -> None:
         check("llm (no TypeSafe key): one call answers the pairs; the item becomes an update",
               calls == ["suggestion_match"] and row(s1)["kind"] == "task_update", (calls, row(s1)))
         calls.clear()
+        with get_db_connection() as conn:
+            conn.execute("UPDATE tasks SET created_at = datetime('now', '-3 days') WHERE user_id = ?", (ROBIN.id,))
+            conn.commit()
         s2 = suggestion(ROBIN, "Water the plants", "n6")
         await known.screen(ROBIN, "notification", "n6")
-        check("nothing in common: no model call, the suggestion stays as it is",
+        check("nothing in common with a task of days ago: no model call, the suggestion stays as it is",
               calls == [] and row(s2)["kind"] == "task" and row(s2)["status"] == "pending", (calls, row(s2)))
+        recent = task(ROBIN, "Pick up the parcel")
+        ans.table[("package", "parcel")] = {"same": 0.95, "matter": 0.95}
+        s2b = suggestion(ROBIN, "Collect the Oak Books package before it is returned", "n6b")
+        await known.screen(ROBIN, "notification", "n6b")
+        check("no word in common with a task made minutes ago: judged anyway, folded into it when the judge says same",
+              calls == ["suggestion_match"] and row(s2b)["status"] == "dismissed"
+              and row(s2b)["result_ref"] == f"known:task:{recent}", (calls, row(s2b)))
         suggestion(ROBIN, "Book a haircut", "n7", status="dismissed")
         s3 = suggestion(ROBIN, "Book a haircut for Thursday", "n8")
         await known.screen(ROBIN, "notification", "n8")
@@ -319,6 +329,20 @@ async def test_task_written_by_the_user() -> None:
     check("a task the user writes folds the pending suggestion of the same errand into it",
           folded == 1 and row(pending)["status"] == "dismissed" and row(pending)["result_ref"] == f"known:task:{tid}", row(pending))
     check("…but not the suggestion of the source the task came from", row(own)["status"] == "pending", row(own))
+    ans = Answers({("package", "parcel"): {"same": 0.9, "matter": 0.9}})
+    with patch.object(judges, "api_key", lambda: ""), patch.object(known.llm, "complete_json", fake_llm(ans, calls)):
+        other = suggestion(ROBIN, "Collect the Oak Books package before it is returned", "n22")
+        old = suggestion(ROBIN, "Fetch the package from the locker", "n23")
+        with get_db_connection() as conn:
+            conn.execute("UPDATE call_suggestions SET created_at = datetime('now', '-3 days') WHERE id = ? AND user_id = ?",
+                         (old, ROBIN.id))
+            conn.commit()
+        tid = tasks_service.create_task(ROBIN, title="Pick up the parcel")
+        folded = await known.on_task_created(ROBIN, tid)
+    check("a pending suggestion of minutes ago with no word in common is judged and folded into the new task",
+          folded == 1 and row(other)["result_ref"] == f"known:task:{tid}", row(other))
+    check("…one of days ago with no word in common is not asked about",
+          row(old)["status"] == "pending" and not [x for x in ans.asked if "locker" in x[0]], ans.asked)
 
 
 async def test_extraction_points() -> None:

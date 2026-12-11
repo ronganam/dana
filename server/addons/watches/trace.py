@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 PER_HOUR = 200
 OUTCOMES = ("drop", "during", "outside_window", "semantic_no", "semantic_yes", "semantic_failed", "fired",
-            "cooldown", "skipped", "unstored", "narrowed", "backoff")
+            "cooldown", "repeat", "skipped", "unstored", "narrowed", "backoff")
 
 # Per watch id: [the hour ("YYYY-MM-DD HH"), rows stored in it, rows not stored in it].
 _rate: Dict[str, List[Any]] = {}

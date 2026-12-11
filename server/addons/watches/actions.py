@@ -1,8 +1,8 @@
 """What a watch does when it fires (docs/watches.md, "Actions").
 
-Each action returns ``{type, status, detail, run_id}`` with status ``done``,
-``held`` (waiting for the user: an approval, a Close on the Now card),
-``failed`` or ``skipped``.
+Each action returns ``{type, status, detail, run_id, session_id}`` with status
+``done``, ``held`` (waiting for the user's approval), ``failed`` or
+``skipped``; an agent run that ended adds ``reply`` (what Dana told the user).
 
 - ``notify``: ``core.notify.send``; a reminder goes as kind ``reminder`` like
   the tasks addon's, so phones show it full screen.
@@ -12,30 +12,38 @@ Each action returns ``{type, status, detail, run_id}`` with status ``done``,
   action says ``act_and_tell``; otherwise through an agent run, so the
   normal Approve card appears.
 - ``agent``: a run of Dana's agent for the user (``core.session_runner``) in
-  the watch's own session ``watch-<watch id>`` titled "👀 <watch title>"
-  (``watch-<id>-2``, ``-3`` while that one is busy), never the shared thread.
-  Its message starts with who the user is and how to reach them
-  (``identity.py``). The triggering event is text others wrote, framed with
-  ``core.text.untrusted``, so that run asks before every tool that acts
-  outside Dana. ``ask_first`` without an event frames the watch's request the
-  same way.
-- ``suggest_complete``: held; the Now card "Done?" closes the task and the watch.
+  the watch's own session ``watch-<watch id>`` titled "👀 <watch title>",
+  never the shared thread. Its message starts with who the user is and how to
+  reach them (``identity.py``). The triggering event is text others wrote,
+  framed with ``core.text.untrusted``, so that run asks before every tool that
+  acts outside Dana. ``ask_first`` without an event frames the watch's request
+  the same way.
+
+One run at a time per watch: the agent runs of one user's watch go one after
+another (:func:`start_agent` queues, in memory), so each sees in its session
+and in its message what the earlier ones did ("What this watch already did in
+the last 24 hours"). A run that waited :data:`WAIT_SECONDS` for its turn
+fails. While the session holds an approval the user has not answered, the next
+run uses ``watch-<id>-2`` (then ``-3``): a new message there would leave the
+Approve card with nothing to resume. A run whose reply starts with
+:data:`NOTHING_NEW` (the event was another copy of something already handled)
+ends silently: no final on its live activity, the detail "nothing new: <why>".
 """
 
 import asyncio
+import datetime as dt
 import json
 import logging
 import re
-from typing import Any, Dict, List, Mapping, Optional, Set
+from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
 
 from core import action_log, approval_text, clock, live, notify, runs, session_runner
 from core.addons import registry
 from core.session import create_new_session_db, get_pending, set_session_title
 from core.text import untrusted
 from core.users import User
-from addons.watches import identity
+from addons.watches import identity, pipeline, store, trace
 from addons.watches import spec as S
-from addons.watches import store
 from addons.watches.addon import addon
 
 logger = logging.getLogger(__name__)
@@ -43,7 +51,16 @@ logger = logging.getLogger(__name__)
 DONE, HELD, FAILED, SKIPPED = "done", "held", "failed", "skipped"
 _TASK_ID = re.compile(r"\(ID: ([^)]+)\)")
 # The agent runs started by actions, kept until they end (they update their fire).
-_followers: Set["asyncio.Task[None]"] = set()
+_followers: Set["asyncio.Task[Any]"] = set()
+# One agent run at a time per (user id, watch id).
+_turns: Dict[Tuple[str, str], asyncio.Lock] = {}
+# How long a fire's agent run waits for its watch's earlier runs before it fails.
+WAIT_SECONDS = 600.0
+# The first line of a run's reply when the event was another copy of something the watch already handled.
+NOTHING_NEW = "NOTHING_NEW"
+EARLIER_HOURS = 24
+EARLIER_FIRES = 8
+REPLY_CHARS = 600
 
 
 def result(kind: str, status: str, detail: str = "", run_id: Optional[str] = None,
@@ -113,7 +130,8 @@ SESSION_TRIES = 3
 
 
 def session_ids(watch: Mapping[str, Any]) -> List[str]:
-    """The sessions a watch's agent runs use, in order: ``watch-<id>``, then ``watch-<id>-2``… while busy."""
+    """The sessions a watch's agent runs use, in order: ``watch-<id>``, then ``watch-<id>-2``… while the one
+    before holds an approval the user has not answered."""
     base = f"watch-{watch['id']}"
     return [base] + [f"{base}-{i}" for i in range(2, SESSION_TRIES + 1)]
 
@@ -130,8 +148,47 @@ def _ensure_session(user: User, session_id: str, title: str) -> None:
         set_session_title(user.id, session_id, title)
 
 
+def nothing_new(reply: str) -> Optional[str]:
+    """Why a run's reply says the event was a copy of something already handled (its text after the
+    :data:`NOTHING_NEW` marker, one line); None when the reply does not start with the marker."""
+    text = (reply or "").strip()
+    if not text.startswith(NOTHING_NEW):
+        return None
+    why = " ".join(text[len(NOTHING_NEW):].strip(" :.-\n").split())
+    return why[:200] or "a copy of something already handled"
+
+
+def _did(fire: Mapping[str, Any]) -> str:
+    """What a fire's actions came to, in a few words: what Dana told the user, else each action's detail."""
+    said = [str(a["reply"]) for a in fire["actions"] if a.get("reply")]
+    if said:
+        return "Dana told the user: " + " / ".join(" ".join(x.split())[:240] for x in said)
+    return "; ".join(f"{a.get('type')}: {a.get('detail') or a.get('status')}" for a in fire["actions"])[:240] \
+        or "nothing recorded"
+
+
+def earlier(user: User, watch: Mapping[str, Any], fire_id: str, summaries: bool) -> List[str]:
+    """One line per fire of the watch before fire ``fire_id`` in the last :data:`EARLIER_HOURS` hours, oldest
+    first: when, the event in a few words (``summaries``; else only its type: the words are others' text) and
+    what came of it."""
+    since = clock.now() - dt.timedelta(hours=EARLIER_HOURS)
+    lines: List[str] = []
+    found = False
+    for f in store.fires(user, watch["id"], 50):  # newest first
+        when = S.parse_local(f["at"])
+        if not found or when is None or when < since:
+            found = found or f["id"] == fire_id
+            continue
+        if f["event_type"]:
+            what = S.summary(f["event_type"], f["event"]) if summaries else f["event_type"]
+        else:
+            what = "the deadline" if f["trigger_id"] == "deadline" else "a set time"
+        lines.append(f"- {when.strftime('%a %H:%M')} · {what} → {_did(f)}")
+    return lines[:EARLIER_FIRES][::-1]
+
+
 def _agent_message(user: User, watch: Dict[str, Any], instructions: str, autonomy: str,
-                   event: Optional[S.Event]) -> str:
+                   event: Optional[S.Event], fire_id: str = "") -> str:
     tools = [t.name for t in registry.tools_for(user)]
     lines = [f"[Watch “{watch['title']}”] Something you were asked to watch for happened; act on it now. "
              "This is the watch's own session, not the user's chat: the user is not here to answer now.",
@@ -145,6 +202,17 @@ def _agent_message(user: User, watch: Dict[str, Any], instructions: str, autonom
         lines.append("The user said to just do it and tell them after.")
     else:
         lines.append("Ask before sending messages or changing anything outside Dana (the Approve card does it).")
+    before = earlier(user, watch, fire_id, summaries=event is not None) if fire_id else []
+    if before:
+        head = f"What this watch already did in the last {EARLIER_HOURS} hours"
+        if event is not None:  # the events' words are others' text; the turn is framed by the event anyway
+            lines.append(untrusted(head.lower(), "\n".join(before)))
+            lines.append("If this event is another copy of something you already handled (another app's message "
+                         "about it, a re-send, a reminder of it): do not repeat yourself. Update what you made if "
+                         "this one adds something (do not create it again), and reply with exactly "
+                         f"{NOTHING_NEW} on the first line, then one short line why.")
+        else:
+            lines.append(f"{head}:\n" + "\n".join(before))
     if event is not None:
         lines.append(untrusted(f"the event that fired this watch ({event.type})", _event_lines(event)))
     elif autonomy != "act_and_tell":
@@ -177,11 +245,20 @@ async def _live(op: Any, *args: Any) -> None:
         logger.warning(f"Watch live activity: {e}")
 
 
+def _set_action(user: User, fire_id: str, index: int, fields: Mapping[str, Any]) -> None:
+    """Update one stored action of ``user``'s fire (nothing when the fire or the action is not stored yet)."""
+    fire = store.get_fire(user, fire_id) if fire_id else None
+    if fire is not None and index < len(fire["actions"]):
+        fire["actions"][index].update(fields)
+        store.set_fire_actions(user, fire_id, fire["actions"])
+
+
 async def follow(user: User, run: runs.Run, title: str, fire_id: str = "", index: int = 0,
-                 watch: Optional[Dict[str, Any]] = None) -> None:
+                 action: Optional[Dict[str, Any]] = None) -> str:
     """Show the agent run as a live activity (phone Live Update, the web Now strip, the Omarchy bar) while it
-    works; when it ends store how it went on its fire, and when it waits for an approval turn the activity into
-    Approve / Deny and tell the user (Telegram with the same buttons)."""
+    works; when it ends store how it went on its fire (and on ``action``, the outcome its fire's run still
+    holds), and when it waits for an approval turn the activity into Approve / Deny. A reply saying the event
+    was nothing new (:func:`nothing_new`) ends the activity with no final: nothing alerts. Returns the reply."""
     key, since, seq, final = _live_key(run), clock.now(), 0, ""
     opens = open_path(run.session_id)
     await _live(live.start, user, addon, key, _working(title, "Starting…", since, opens))
@@ -203,12 +280,17 @@ async def follow(user: User, run: runs.Run, title: str, fire_id: str = "", index
     pending = get_pending(user.id, run.session_id) or {}
     waiting = bool(pending)
     status = HELD if waiting else (FAILED if run.status in ("error", "cancelled") else DONE)
-    fire = store.get_fire(user, fire_id) if fire_id else None
-    if fire is not None and index < len(fire["actions"]):
-        fire["actions"][index]["status"] = status
-        if waiting:
-            fire["actions"][index]["detail"] = "waiting for your approval"
-        store.set_fire_actions(user, fire_id, fire["actions"])
+    quiet = nothing_new(final) if status == DONE else None
+    fields: Dict[str, Any] = {"status": status}
+    if waiting:
+        fields["detail"] = "waiting for your approval"
+    elif quiet is not None:
+        fields.update(status=SKIPPED, detail=f"nothing new: {quiet}"[:300])
+    elif final:
+        fields["reply"] = final[:REPLY_CHARS]
+    if action is not None:
+        action.update(fields)
+    _set_action(user, fire_id, index, fields)
     asks = pending.get("status") == "pending_approval" and bool(pending.get("tool_name"))
     if asks:
         what = approval_text.plain(approval_text.describe(pending["tool_name"], pending.get("tool_args")))
@@ -219,10 +301,13 @@ async def follow(user: User, run: runs.Run, title: str, fire_id: str = "", index
     elif waiting:
         await _live(live.end, user, addon, key, live.Final("Dana is waiting for you in the chat", tone="warn",
                                                             open=opens))
+    elif quiet is not None:
+        await _live(live.end, user, addon, key)  # no final: gone from every client at once, no alert
     else:
         ok = status == DONE
         await _live(live.end, user, addon, key, live.Final(
             "Done" if ok else "It did not work", text=final[:240], tone="good" if ok else "bad", open=opens))
+    return final
 
 
 async def answer(user: User, current: live.Current, action: str) -> Optional[str]:
@@ -246,29 +331,94 @@ async def answer(user: User, current: live.Current, action: str) -> Optional[str
     return None
 
 
-def start_agent(user: User, watch: Dict[str, Any], instructions: str, autonomy: str, event: Optional[S.Event],
-                fire_id: str, index: int, kind: str = "agent") -> Dict[str, Any]:
-    """Start a background run of Dana's agent for the watch's user in the watch's own session (``session_ids``);
-    the result holds its ``run_id`` and ``session_id``."""
-    text = _agent_message(user, watch, instructions, autonomy, event)
-    run = None
-    title = session_title(watch)
+def _turn(user: User, watch: Mapping[str, Any]) -> asyncio.Lock:
+    key = (user.id, str(watch["id"]))
+    lock = _turns.get(key)
+    if lock is None:
+        lock = _turns[key] = asyncio.Lock()
+    return lock
+
+
+async def _free_session(user: User, watch: Mapping[str, Any]) -> Optional[str]:
+    """The watch's first session that holds no unanswered prompt, once no run is active in it (None: every
+    one of them waits for the user)."""
     for session_id in session_ids(watch):
-        if runs.runs.active(user.id, session_id) is not None:
-            continue
-        _ensure_session(user, session_id, title)
+        while True:
+            active = runs.runs.active(user.id, session_id)
+            if active is None or active.task is None:
+                break
+            await asyncio.wait([active.task])
+        if get_pending(user.id, session_id) is None and runs.runs.active(user.id, session_id) is None:
+            return session_id
+    return None
+
+
+async def _agent_turn(user: User, watch: Dict[str, Any], instructions: str, autonomy: str, event: Optional[S.Event],
+                      trigger_id: str, fire_id: str, index: int, action: Dict[str, Any]) -> None:
+    """One queued agent run of a watch: wait for the watch's earlier runs, start it in the watch's session,
+    follow it to its end; ``action`` (the fire's stored outcome) is kept current."""
+    lock = _turn(user, watch)
+
+    def fail(detail: str) -> None:
+        fields = {"status": FAILED, "detail": detail}
+        action.update(fields)
+        _set_action(user, fire_id, index, fields)
+        pipeline.record(user.id, "action", event_type=event.type if event else None,
+                        event_id=event.id if event else None, summary=f"{action['type']}: {detail}",
+                        watch_id=watch["id"], watch_title=watch["title"], trigger_id=trigger_id, result=FAILED,
+                        action=action["type"])
+
+    held = False
+    try:
+        try:
+            async with asyncio.timeout(WAIT_SECONDS):
+                await lock.acquire()
+                held = True
+                session_id = await _free_session(user, watch)
+        except TimeoutError:
+            return fail("Dana was busy with this watch's earlier run")
+        if session_id is None:
+            return fail(f"all {SESSION_TRIES} of this watch's sessions wait for your answer")
+        _ensure_session(user, session_id, session_title(watch))
+        text = _agent_message(user, watch, instructions, autonomy, event, fire_id)
         try:
             run = session_runner.start_agent_task(user, session_id, text, device="watches", follow_up=False)
-            break
         except runs.SessionBusyError:
-            continue
-    if run is None:
-        return result(kind, FAILED, f"Dana was busy in all {SESSION_TRIES} of this watch's sessions")
-    task = asyncio.ensure_future(follow(user, run, watch["title"], fire_id, index, watch))
+            return fail("Dana was busy in this watch's session")
+        fields = {"detail": f"Dana is on it (session {run.session_id})", "run_id": run.run_id,
+                  "session_id": run.session_id}
+        action.update(fields)
+        _set_action(user, fire_id, index, fields)
+        why = nothing_new(await follow(user, run, watch["title"], fire_id, index, action))
+        if why is not None and action["status"] == SKIPPED:
+            pipeline.record(user.id, "action", event_type=event.type if event else None,
+                            event_id=event.id if event else None, summary=f"{action['type']}: {action['detail']}",
+                            watch_id=watch["id"], watch_title=watch["title"], trigger_id=trigger_id,
+                            result="nothing_new", action=action["type"])
+            if event is not None:
+                trace.record(user, [{"watch_id": watch["id"], "trigger_id": trigger_id, "event_type": event.type,
+                                     "event_id": event.id, "summary": S.summary(event.type, event.data),
+                                     "data": event.data, "outcome": "repeat", "reason": action["detail"],
+                                     "near": True}])
+    except Exception as e:
+        logger.exception(f"Watch {watch['id']}: agent run failed for user {user.id}")
+        fail(str(e) or type(e).__name__)
+    finally:
+        if held:
+            lock.release()
+
+
+def start_agent(user: User, watch: Dict[str, Any], instructions: str, autonomy: str, event: Optional[S.Event],
+                trigger_id: str, fire_id: str, index: int, kind: str = "agent") -> Dict[str, Any]:
+    """Queue a background run of Dana's agent for the watch's user in the watch's own session
+    (``session_ids``): it starts when the watch's earlier runs have ended. The returned outcome is the fire's:
+    the run's ``run_id`` / ``session_id``, how it ended and its ``reply`` are set on it as they come."""
+    action = result(kind, DONE, "Dana is on it")
+    task = asyncio.ensure_future(_agent_turn(user, watch, instructions, autonomy, event, trigger_id, fire_id,
+                                             index, action))
     _followers.add(task)
     task.add_done_callback(_followers.discard)
-    return result(kind, DONE, f"Dana is on it (session {run.session_id})", run_id=run.run_id,
-                  session_id=run.session_id)
+    return action
 
 
 async def run_one(user: User, watch: Dict[str, Any], action: Dict[str, Any], event: Optional[S.Event],
@@ -286,8 +436,6 @@ async def run_one(user: User, watch: Dict[str, Any], action: Dict[str, Any], eve
                 return result(kind, SKIPPED, "this watch has no task")
             out = await complete_task(user, watch["task_id"])
             return result(kind, FAILED if out.startswith("Error") else DONE, out)
-        if kind == "suggest_complete":
-            return result(kind, HELD, "asks on the Now screen whether it is done")
         if kind == "tool":
             name = str(action.get("tool") or "")
             args = json.loads(action.get("args_json") or "{}")
@@ -299,13 +447,13 @@ async def run_one(user: User, watch: Dict[str, Any], action: Dict[str, Any], eve
                 await identity.learn(user)
                 return start_agent(user, watch, f"Call the tool {name} with these arguments: "
                                    f"{json.dumps(args, ensure_ascii=False)}", str(action.get("autonomy")),
-                                   event, fire_id, index, kind="tool")
+                                   event, trigger_id, fire_id, index, kind="tool")
             out = str(await registry.execute(user, name, args))
             return result(kind, FAILED if out.startswith("Error") else DONE, out)
         if kind == "agent":
             await identity.learn(user)
             return start_agent(user, watch, str(action.get("instructions") or action.get("text")),
-                               str(action.get("autonomy") or "ask_first"), event, fire_id, index)
+                               str(action.get("autonomy") or "ask_first"), event, trigger_id, fire_id, index)
         return result(kind, SKIPPED, "unknown action")
     except Exception as e:
         logger.exception(f"Watch {watch['id']}: action {kind} failed for user {user.id}")

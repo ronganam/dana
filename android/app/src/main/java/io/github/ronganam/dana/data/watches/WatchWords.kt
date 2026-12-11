@@ -168,7 +168,6 @@ fun outcomeWords(a: WatchActionSpec?): String {
         "tool" -> if (asks) "asks you first" else "acts, then tells you"
         "create_task" -> "adds a reminder"
         "complete_task" -> "closes the task"
-        "suggest_complete" -> "asks if it's done"
         else -> humanize(a.type).lowercase()
     }
 }
@@ -309,7 +308,6 @@ fun thenWords(a: WatchActionSpec): String {
         "tool" -> "Uses ${a.tool?.let(::toolWords)?.lowercase() ?: "a tool"}$ask"
         "create_task" -> a.text?.takeIf(String::isNotBlank)?.let { "Adds the reminder “\u2068$it\u2069”" } ?: "Adds a reminder"
         "complete_task" -> "Closes the task"
-        "suggest_complete" -> "Asks if the task is done"
         else -> humanize(a.type).replaceFirstChar { it.uppercase() }
     }
 }
@@ -347,7 +345,7 @@ fun checkWords(row: TraceRow, fire: WatchFire?): CheckWords {
     }
     return when (row.outcome) {
         "semantic_failed" -> CheckWords(CheckOutcome.Failed, "Couldn't check it: the AI check didn't answer")
-        "cooldown", "skipped", "narrowed", "backoff" -> CheckWords(CheckOutcome.Held, "Held back" + reasonWords(row).takeIf(String::isNotBlank)?.let { " · $it" }.orEmpty())
+        "cooldown", "repeat", "skipped", "narrowed", "backoff" -> CheckWords(CheckOutcome.Held, "Held back" + reasonWords(row).takeIf(String::isNotBlank)?.let { " · $it" }.orEmpty())
         "semantic_no" -> CheckWords(CheckOutcome.Missed, "The AI check said no" + reasonWords(row).takeIf(String::isNotBlank)?.let { " · $it" }.orEmpty())
         "semantic_yes" -> CheckWords(CheckOutcome.Fired, "The AI check said yes")
         else -> CheckWords(CheckOutcome.Missed, "Didn't match" + reasonWords(row).takeIf(String::isNotBlank)?.let { " · ${humanizeQuoted(it)}" }.orEmpty())
@@ -369,7 +367,6 @@ private fun pastOf(type: String): String = when (type) {
     "notify" -> "Told you"
     "create_task" -> "Added a reminder"
     "complete_task" -> "Closed the task"
-    "suggest_complete" -> "Asked if it's done"
     "agent", "tool" -> "Dana did it"
     else -> "Done"
 }

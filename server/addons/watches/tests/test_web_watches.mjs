@@ -52,7 +52,7 @@ const transfer = {
     keywords: [], during: "", semantic: "" }],
   window_start: "2026-11-18 09:00", window_end: "2026-11-19 23:59", repeat: "once", cooldown_minutes: 10,
   on_match: [{ type: "notify", text: "The transfer arrived", urgency: "now" }], on_deadline: [],
-  evidence_event_types: [], evidence_keywords: [], evidence_question: "", unsupported: "",
+  unsupported: "",
 };
 const reminder = {
   title: "Call Maya", kind: "reminder", task_title: "Call Maya", task_id: "task-1",
@@ -61,7 +61,6 @@ const reminder = {
     { id: "t3", kind: "event", event_type: "core.signal.car", where: [{ field: "action", op: "eq", value: "enter" }], keywords: [], semantic: "" }],
   window_start: "2026-11-18 09:00", window_end: "2026-11-18 23:00", repeat: "once",
   on_match: [{ type: "notify", text: "Call Maya", urgency: "now" }], on_deadline: [],
-  evidence_event_types: ["phone.notification.received"], evidence_keywords: ["Maya"], evidence_question: "Did they talk?",
 };
 const agentSpec = {
   title: "Dates from Gal", kind: "watch",
@@ -173,12 +172,8 @@ check("setting a trigger field: offset as a number, every '' → null, an empty 
   && C.setTrigger(reminder, 0, "every", "").triggers[0].every === null
   && !("semantic" in C.setTrigger(agentSpec, 0, "semantic", "").triggers[0]));
 const kw = C.addKeyword(C.addKeyword(C.addKeyword(s0, 0, " Rent "), 0, "rent"), 0, "");
-check("keywords: trimmed, no repeats in any case, blanks ignored; removable; evidence keywords too",
-  eq(kw.triggers[0].keywords, ["Rent"]) && eq(C.removeKeyword(kw, 0, 0).triggers[0].keywords, [])
-  && eq(C.addKeyword(reminder, "evidence", "call").evidence_keywords, ["Maya", "call"]) && eq(C.removeKeyword(reminder, "evidence", 0).evidence_keywords, []));
-check("evidence types toggle on and off",
-  eq(C.toggleEvidenceType(reminder, "core.signal.car").evidence_event_types, ["phone.notification.received", "core.signal.car"])
-  && eq(C.toggleEvidenceType(reminder, "phone.notification.received").evidence_event_types, []));
+check("keywords: trimmed, no repeats in any case, blanks ignored; removable",
+  eq(kw.triggers[0].keywords, ["Rent"]) && eq(C.removeKeyword(kw, 0, 0).triggers[0].keywords, []));
 const a1 = C.addAction(s0, "on_deadline", "notify");
 check("actions: add to a list, change type keeping the words, remove",
   eq(a1.on_deadline, [{ type: "notify", text: "", urgency: "now" }])
@@ -302,12 +297,13 @@ check("a time trigger: the clock pulses, the dot goes straight from the clock to
 check("the time in words", eq(C.feedWords(st.feed[0]).steps, ["“Call Maya” is due", "told you"]), C.feedWords(st.feed[0]));
 const dl = C.pipelineApply(st, { seq: 16, at: "2026-11-18T23:00:00", stage: "deadline", watch_id: "w1", watch_title: "Transfer about 2k", summary: "Transfer about 2k" });
 check("a deadline: the clock, then Fire in rose", dl.length === 2 && dl[1].to === "fire" && dl[1].tone === "rose" && C.feedWords(st.feed[0]).steps[0] === "deadline passed, nothing matched");
-const evd = C.pipelineApply(st, { seq: 17, at: "2026-11-18T21:00:00", stage: "evidence", event_type: "phone.notification.received", event_id: "n20", watch_id: "w2", watch_title: "Call Maya", result: "yes" });
-check("evidence: to the AI node, then to Task when it looks done",
-  evd.length === 2 && evd[0].to === "ai" && evd[1].to === "sink:task" && C.feedWords(st.feed[0]).steps[0] === "looks done: “Call Maya” → offered to close it");
+const agentsBefore = st.stats.actions.agent || 0;
+C.pipelineApply(st, { seq: 17, at: "2026-11-18T20:00:20", stage: "action", watch_id: "w2", trigger_id: "t2", result: "nothing_new", action_type: "agent", summary: "agent: nothing new: the same parcel" });
+check("an agent run that found nothing new: said so, not counted as another action",
+  C.feedWords(st.feed[1]).steps.includes("nothing new: already handled") && (st.stats.actions.agent || 0) === agentsBefore, [C.feedWords(st.feed[1]), st.stats.actions]);
 check("a new kind of event adds its lane", C.pipelineApply(st, { seq: 18, at: "2026-11-18T21:05:00", stage: "event", event_type: "phone.call.ended", event_id: "c1", summary: "Call · Maya" })[0].from === "lane:calls"
   && C.lanes(st).map((l) => l.key).join() === "notifications,money,calls,car,clock");
-check("an action without its type: read from the summary", C.actionTypeOf({ summary: "Agent run started" }) === "agent" && C.actionTypeOf({ summary: "Told you" }) === "notify" && C.sinkOf("suggest_complete") === "task");
+check("an action without its type: read from the summary", C.actionTypeOf({ summary: "Agent run started" }) === "agent" && C.actionTypeOf({ summary: "Told you" }) === "notify" && C.sinkOf("complete_task") === "task");
 
 const cnt = C.counters(st);
 check("counters: by lane, the filter's in / passed / time, the AI's checks and cost, fires, actions by node",
@@ -414,7 +410,8 @@ const groupsOf = C.checkGroups([
 ]);
 check("checks grouped: fired, couldn't check, held back, didn't match (unknown outcomes too), newest first, empty groups left out",
   eq(groupsOf.map((g) => [g.key, g.items.map((r) => r.at.slice(11, 16))]), [["fired", ["08:00"]], ["failed", ["07:00"]], ["held", ["06:00"]], ["missed", ["09:20", "09:00", "05:00"]]])
-  && eq(C.checkGroups([{ outcome: "fired" }]).map((g) => g.key), ["fired"]) && C.checkGroups(null).length === 0);
+  && eq(C.checkGroups([{ outcome: "fired" }]).map((g) => g.key), ["fired"]) && C.checkGroups(null).length === 0
+  && eq(C.checkGroups([{ outcome: "repeat" }]).map((g) => g.key), ["held"]));
 check("dry run in words", C.dryWords({ t1: { matches: 2 }, t2: { matches: 1 } }) === "Would have matched 3 times in the last 2 weeks"
   && C.dryWords({ t1: { matches: 1 } }) === "Would have matched once in the last 2 weeks"
   && C.dryWords({ t1: { matches: 0 } }) === "Wouldn't have matched anything in the last 2 weeks" && C.dryWords({}) === "");

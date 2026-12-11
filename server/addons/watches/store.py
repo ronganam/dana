@@ -156,9 +156,8 @@ def _fire(r: Any) -> Dict[str, Any]:
 
 
 def add_fire(user: User, watch_id: str, *, trigger_id: str, event_type: str, event: Dict[str, Any],
-             actions: Optional[List[Dict[str, Any]]] = None, at: Optional[dt.datetime] = None,
-             count: bool = True) -> str:
-    """Record that ``user``'s watch fired (or noticed evidence: ``count`` False); returns the fire id."""
+             actions: Optional[List[Dict[str, Any]]] = None, at: Optional[dt.datetime] = None) -> str:
+    """Record that ``user``'s watch fired; returns the fire id."""
     fid = uuid.uuid4().hex[:12]
     when = (at or clock.now()).isoformat(timespec="seconds")
     with get_db_connection() as conn:
@@ -166,12 +165,10 @@ def add_fire(user: User, watch_id: str, *, trigger_id: str, event_type: str, eve
                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                      (fid, watch_id, user.id, when, trigger_id, event_type,
                       json.dumps(event, ensure_ascii=False, default=str), json.dumps(actions or [], ensure_ascii=False)))
-        if count:
-            conn.execute("UPDATE watches SET fires_count = fires_count + 1, last_fired_at = ?, updated_at = ? "
-                         "WHERE id = ? AND user_id = ?", (when, _now(), watch_id, user.id))
+        conn.execute("UPDATE watches SET fires_count = fires_count + 1, last_fired_at = ?, updated_at = ? "
+                     "WHERE id = ? AND user_id = ?", (when, _now(), watch_id, user.id))
         conn.commit()
-    if count:
-        _changed(user)
+    _changed(user)
     return fid
 
 

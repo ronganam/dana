@@ -168,7 +168,6 @@ internal fun actionWords(a: WatchActionSpec?): String = when (a?.type) {
     "notify" -> "Tell you"
     "create_task" -> "Add a reminder"
     "complete_task" -> "Complete the task"
-    "suggest_complete" -> "Ask if it's done"
     "tool" -> a.tool?.replace('_', ' ')?.replaceFirstChar { it.uppercase() } ?: "Use a tool"
     "agent" -> a.instructions?.takeIf(String::isNotBlank)?.let { shorten(it, 60) } ?: "Dana acts"
     else -> a.type.replace('_', ' ').replaceFirstChar { it.uppercase() }
@@ -252,7 +251,7 @@ data class TodayCounts(
     val fired: Int,
 )
 
-private val PASSED = setOf("semantic_yes", "semantic_no", "semantic_failed", "fired", "cooldown", "skipped")
+private val PASSED = setOf("semantic_yes", "semantic_no", "semantic_failed", "fired", "cooldown", "repeat", "skipped")
 
 /** How many checks an `unstored` row stands for ("41 more checks not stored …"). */
 internal fun unstoredCount(row: TraceRow): Int = row.summary.trim().takeWhile { it.isDigit() }.toIntOrNull() ?: 0

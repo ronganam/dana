@@ -5,8 +5,8 @@ just the entities watches name).
 
 For each pair in :data:`HINTS`, :func:`spec.pinned_values` over the user's
 active watches: the union of the values their ``eq`` / ``in`` conditions on the
-field pin, None (no narrowing) when any trigger on that type pins none or a
-reminder takes the type as evidence, ``[]`` when none listens. Sent after
+field pin, None (no narrowing) when any trigger on that type pins none,
+``[]`` when none listens. Sent after
 every change to the user's watches (create, change, pause, resume, delete,
 expire, restore: ``store.on_change``) and at start-up (``hooks.hint_interest``).
 A user without the addon gets None. Works before ``core.events`` has the API
