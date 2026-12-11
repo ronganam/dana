@@ -88,7 +88,7 @@ def fired_sources(user: User, watch_id: str) -> List[str]:
     """The sources (``spec.source_of``) of the events the watch fired on, newest first."""
     out: List[str] = []
     for f in store.fires(user, watch_id, 200):
-        if not f.get("event_type") or f.get("trigger_id") == "evidence":
+        if not f.get("event_type"):
             continue
         src = S.source_of(S.Event(f["event_type"], f.get("event") or {}, clock.now(), ""))
         if not src.endswith("|") and src not in out:

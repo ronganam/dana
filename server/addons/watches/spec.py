@@ -9,8 +9,7 @@ A spec is plain JSON (stored in ``watches.spec``)::
                   {"id", "kind": "time", "relative_to", "offset_minutes"},
                   {"id", "kind": "event", "event_type", "where": [cond], "keywords", "during", "semantic"}],
      "window_start", "window_end", "repeat": "once|each", "cooldown_minutes",
-     "on_match": [action], "on_deadline": [action],
-     "evidence_event_types", "evidence_keywords", "evidence_question", "unsupported"}
+     "on_match": [action], "on_deadline": [action], "unsupported"}
 
 Text matching ignores case, spaces and punctuation (:func:`norm`). A semantic
 question costs a small-model call per candidate, so a trigger whose cheap
@@ -36,7 +35,7 @@ logger = logging.getLogger(__name__)
 OPS = ["eq", "ne", "in", "contains", "contains_any", "not_contains", "gt", "gte", "lt", "lte", "between", "approx",
        "exists"]
 NUMERIC_OPS = ("gt", "gte", "lt", "lte", "between", "approx")
-ACTIONS = ["notify", "create_task", "complete_task", "suggest_complete", "tool", "agent"]
+ACTIONS = ["notify", "create_task", "complete_task", "tool", "agent"]
 EVERY = ["daily", "weekdays", "weekly", "monthly"]
 URGENCY = ["now", "glance", "later"]
 AUTONOMY = ["ask_first", "act_and_tell"]
@@ -50,6 +49,10 @@ BARE_EVENTS = ("core.user.woke",)
 MAX_TRIGGERS = 12
 MAX_ACTIONS = 8
 TIME_FORMAT = "%Y-%m-%d %H:%M"
+# The fields that hold an event's own words (a message's body, a mail's subject), for :func:`same_text`.
+TEXT_FIELDS = ("subject", "text", "snippet", "summary")
+# Shorter than this (normalised), a text is not told apart from another message saying the same ("ok", "thanks").
+SAME_TEXT_MIN = 16
 
 
 @dataclass
@@ -188,7 +191,7 @@ def _clean_action(a: Any, where: str, tools: Optional[Set[str]], errs: List[str]
     if kind not in ACTIONS:
         errs.append(f"{where}.type: action type must be one of {ACTIONS}, not {kind!r}")
     if out.get("urgency") not in URGENCY:
-        out["urgency"] = "now" if kind in ("notify", "suggest_complete") else "glance"
+        out["urgency"] = "now" if kind == "notify" else "glance"
     if out.get("autonomy") not in AUTONOMY:
         out["autonomy"] = "ask_first"
     if kind == "tool":
@@ -406,12 +409,6 @@ def validate(spec: Any, now: dt.datetime, catalog: Mapping[str, EventType],
         out[key] = [_clean_action(a, f"{key}[{i}]", tools, errs) for i, a in enumerate(raw[:MAX_ACTIONS])]
     if not out["on_match"]:
         errs.append("on_match: needs at least one action")
-    out["evidence_event_types"] = [e for e in _strings(src.get("evidence_event_types"))]
-    for k, e in enumerate(out["evidence_event_types"]):
-        if e not in catalog:
-            errs.append(f"evidence_event_types[{k}]: unknown event type {e!r}")
-    out["evidence_keywords"] = _strings(src.get("evidence_keywords"))
-    out["evidence_question"] = str(src.get("evidence_question") or "").strip()
     out["unsupported"] = str(src.get("unsupported") or "").strip()
 
     start = parse_local(src.get("window_start")) or now
@@ -563,13 +560,10 @@ def explain(t: Mapping[str, Any], e: Event) -> Tuple[str, str, int]:
 def pinned_values(watches: Iterable[Mapping[str, Any]], event_type: str, field: str) -> Optional[List[str]]:
     """The values of ``field`` the given (active) watches can fire on for ``event_type``: the union over their
     event triggers on it of the values a ``where`` ``eq`` / ``in`` condition on ``field`` pins (``|``-joined for
-    ``in``). None when any trigger on that type pins none, or any watch takes that type as reminder evidence
-    (anything may matter); ``[]`` when none listens."""
+    ``in``). None when any trigger on that type pins none (anything may matter); ``[]`` when none listens."""
     out: Set[str] = set()
     for w in watches:
         sp = w.get("spec") or {}
-        if event_type in (sp.get("evidence_event_types") or []):
-            return None
         for t in sp.get("triggers") or []:
             if t.get("kind") != "event" or t.get("event_type") != event_type:
                 continue
@@ -589,6 +583,19 @@ def source_of(e: Event) -> str:
     who = d.get("counterparty") or d.get("sender") or d.get("from") or d.get("person") or d.get("app") \
         or d.get("entity_id") or ""
     return f"{e.type}|{norm(who)}"
+
+
+def event_text(data: Mapping[str, Any]) -> str:
+    """An event's own words (its :data:`TEXT_FIELDS`), normalised with :func:`norm`; "" when it has none."""
+    return norm(" ".join(str(data[k]) for k in TEXT_FIELDS if isinstance(data.get(k), str)))
+
+
+def same_text(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
+    """Two events say the same thing: their own words are equal once normalised, whatever app or sender they
+    came from (a message sent again, the same text from two sources). Never for an event without words, or
+    with fewer than :data:`SAME_TEXT_MIN` characters of them."""
+    text = event_text(a)
+    return len(text) >= SAME_TEXT_MIN and text == event_text(b)
 
 
 def summary(event_type: str, data: Mapping[str, Any]) -> str:

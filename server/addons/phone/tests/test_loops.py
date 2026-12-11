@@ -434,6 +434,39 @@ def test_call_event() -> None:
     check("history: Ann's closed loops", hist and all(h[1]["state"] in ("done", "dismissed") for h in hist), hist[:2])
 
 
+async def test_one_source_and_same_text() -> None:
+    """Covered by WAHA, only the burst opens a question loop; the same words twice within 15 minutes are one loop."""
+    asks = {"bucket": "now", "signals": {"needs_action": 0.95, "from_person": 0.95, "addressed_to_owner": 0.9,
+                                         "owner_wrote_it": 0.02, "promotional": 0.02, "tracked_elsewhere": 0.05}}
+    before = {r["id"] for r in rows(BOB)}
+
+    def note(nid: str, sender: str, text: str, source: str = "phone", minutes_ago: float = 0) -> Dict[str, Any]:
+        posted = clock.now() - datetime.timedelta(minutes=minutes_ago)
+        return {"id": nid, "source": source, "package": "com.whatsapp", "app_name": "WhatsApp", "sender": sender,
+                "title": sender, "text": text, "is_group": False, "posted_at": posted.isoformat()}
+
+    with patch.object(loops.notif_whatsapp, "covered", lambda user: True):
+        a = loops.on_notification(BOB, note("p1", "+972 50-000-0777", "Are you coming on Friday?"), asks)
+        b = loops.on_notification(BOB, note("w1", "Maya Levi", "Are you coming on Friday?\n\n--- Earlier in this chat\nhi",
+                                            source="whatsapp"), asks)
+    new = [r for r in rows(BOB) if r["id"] not in before]
+    check("covered WhatsApp: the phone's notification opens no loop, the burst opens the one",
+          a is None and b and len(new) == 1 and new[0]["source"] == "chat" and new[0]["title"] == "Reply to Maya Levi", new)
+
+    c = loops.on_notification(BOB, note("p2", "+972 50-000-0888", "Can you  bring the ladder tomorrow?", minutes_ago=3), asks)
+    d = loops.on_notification(BOB, note("w2", "Tom Hadad", "can you bring the ladder tomorrow?", source="whatsapp"), asks)
+    new = [r for r in rows(BOB) if r["id"] not in before and r["id"] != b]
+    check("not covered: the same words from a number and from a name within 15 minutes are one loop, the name "
+          "and the number kept", c and c == d and len(new) == 1 and new[0]["title"] == "Reply to Tom Hadad"
+          and new[0]["who"] == "Tom Hadad" and new[0]["phone"] == "500000888", new)
+    e = loops.on_notification(BOB, note("p3", "Noa Peretz", "Can you bring the ladder tomorrow?", minutes_ago=40), asks)
+    check("the same words 40 minutes apart from another person are another loop", e and e != c)
+    with get_db_connection() as conn:
+        for loop_id in (b, c, e):
+            conn.execute("DELETE FROM phone_loops WHERE id = ? AND user_id = ?", (loop_id, BOB.id))
+        conn.commit()
+
+
 async def main() -> None:
     store.connect(ANN, "phone")
     store.connect(ANN, "people")
@@ -458,6 +491,7 @@ async def main() -> None:
             await test_tick()
             await test_suggestion_expiry()
             test_call_event()
+            await test_one_source_and_same_text()
     finally:
         events.untap(tap)
 

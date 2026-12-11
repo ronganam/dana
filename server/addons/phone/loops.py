@@ -7,7 +7,10 @@ Where loops come from (no model call of their own):
 - **a question in a one-to-one chat** the triage judged as something to do,
   written by a person to the user (``needs_action``, ``from_person``,
   ``addressed_to_owner``; not their own, not marketing, not a work tool's
-  queue): ``waiting_on_me`` (:func:`on_notification`, after triage);
+  queue): ``waiting_on_me`` (:func:`on_notification`, after triage). While the
+  user's WhatsApp reaches Dana through WAHA, only its bursts open these: the
+  phone's own WhatsApp notification of the same message opens none
+  (``notifications.whatsapp.suppresses``);
 - **a missed call** (Android's ``missed_call`` category): ``waiting_on_me``
   "Call back …" (a second one from the same caller is folded in: ``count``);
 - **something the user owes someone** that the extraction or the call
@@ -18,7 +21,9 @@ Where loops come from (no model call of their own):
   ``both``): ``waiting_on_them`` (:func:`from_call`).
 
 A chat keeps one open ``waiting_on_me`` loop per person: a newer question or
-a reply item updates it. Nothing shows before ``show_at`` (``LOOPS_SHOW_AFTER_HOURS``,
+a reply item updates it. The same words arriving twice within
+:data:`SAME_TEXT_MINUTES` minutes are one loop even when the two sources name
+the person differently (:func:`open_loop`). Nothing shows before ``show_at`` (``LOOPS_SHOW_AFTER_HOURS``,
 2 h after the source): most questions are answered in minutes.
 
 What closes them (the counter-events):
@@ -53,6 +58,7 @@ from core import clock, events, undo
 from core.db import get_db_connection
 from core.users import User
 from addons.phone import parties, push
+from addons.phone.notifications import whatsapp as notif_whatsapp
 from addons.phone.parties import Party
 
 logger = logging.getLogger(__name__)
@@ -81,6 +87,8 @@ NUDGE = os.getenv("LOOPS_NUDGE", "1").strip().lower() not in ("0", "false", "no"
 # A source older than this when it arrives (a phone's first sync, a recording uploaded late) opens no loop.
 MAX_SOURCE_AGE_HOURS = _hours("LOOPS_MAX_SOURCE_AGE_HOURS", 12)
 DETAIL_CHARS = 400
+# The same detail from two sources within this long is one waiting_on_me loop, whoever each says wrote it.
+SAME_TEXT_MINUTES = 15
 
 
 # --- Times ------------------------------------------------------------------------------
@@ -195,6 +203,32 @@ def _open_like(conn, user: User, direction: str, sources: Sequence[str], who: Pa
     return next((dict(r) for r in rows if parties.same(dict(r), who)), None)
 
 
+def _same_text(conn, user: User, detail: str, opened_at: datetime.datetime) -> Optional[Dict[str, Any]]:
+    """``user``'s open waiting_on_me loop opened within :data:`SAME_TEXT_MINUTES` of ``opened_at`` whose detail
+    is ``detail`` (case and spacing aside); None for an empty detail."""
+    text = _clip(detail).casefold()
+    if not text:
+        return None
+    span = datetime.timedelta(minutes=SAME_TEXT_MINUTES)
+    rows = conn.execute("SELECT * FROM phone_loops WHERE user_id = ? AND direction = 'waiting_on_me' "
+                        "AND state IN ('open', 'snoozed') AND opened_at BETWEEN ? AND ? ORDER BY opened_at",
+                        (user.id, _utc(opened_at - span), _utc(opened_at + span))).fetchall()
+    return next((dict(r) for r in rows if (r["detail"] or "").casefold() == text), None)
+
+
+def _fold_same_text(conn, same: Mapping[str, Any], who: Party, title: str, generic: bool, stamp: str) -> None:
+    """The loop ``same`` got the same words again from another source: keep the title that says more (what is
+    owed over "Reply to …", a name over a number) and the person / number either side knows."""
+    named = bool(who.who_key) and not same["who_key"]
+    better = (same["generic"] and not generic) or (bool(same["generic"]) == generic and named)
+    # scoped: same came from _same_text (user_id = ?)
+    conn.execute("UPDATE phone_loops SET title = ?, generic = ?, who = ?, who_key = ?, phone = ?, person_id = ?, "
+                 "updated_at = ? WHERE id = ?",
+                 (_clip(title, 200) if better else same["title"], (1 if generic else 0) if better else same["generic"],
+                  who.who if named else same["who"], same["who_key"] or who.who_key, same["phone"] or who.phone,
+                  same["person_id"] or who.person_id, stamp, same["id"]))
+
+
 def open_loop(user: User, *, direction: str, source: str, source_id: str, source_key: str, who: Party,
               title: str, opened_at: datetime.datetime, detail: str = "", deadline: Optional[str] = None,
               app: str = "", merge: Sequence[str] = (), fold: bool = False, generic: bool = False,
@@ -202,7 +236,9 @@ def open_loop(user: User, *, direction: str, source: str, source_id: str, source
     """Open a loop for ``user`` (or update the open one of the same party among
     the ``merge`` sources: a newer detail / deadline, and the title unless it is
     ``generic`` ("Reply to …") while the open one says what is owed; ``fold``: count it).
-    Returns its id; None when ``source_key`` was seen before."""
+    A waiting_on_me loop whose detail an open one opened within :data:`SAME_TEXT_MINUTES`
+    minutes already has is that loop, whatever the party (two apps naming one person
+    differently). Returns its id; None when ``source_key`` was seen before."""
     if direction not in DIRECTIONS or source not in SOURCES or not title.strip():
         raise ValueError("bad loop")
     stamp = _utc(_now(now))
@@ -218,6 +254,11 @@ def open_loop(user: User, *, direction: str, source: str, source_id: str, source
                           deadline, 1 if fold else 0, stamp, same["id"]))
             conn.commit()
             return same["id"]
+        twin = _same_text(conn, user, detail, opened_at) if direction == "waiting_on_me" else None
+        if twin:
+            _fold_same_text(conn, twin, who, title, generic, stamp)
+            conn.commit()
+            return twin["id"]
         loop_id = str(uuid.uuid4())
         cur = conn.execute(
             "INSERT OR IGNORE INTO phone_loops (id, user_id, direction, source, source_id, source_key, person_id, who, "
@@ -257,7 +298,8 @@ def on_notification(user: User, n: Mapping[str, Any], decision: Mapping[str, Any
                     now: Optional[datetime.datetime] = None) -> Optional[str]:
     """A notification of ``user``'s was triaged: open a missed-call or question loop,
     close their loops with that person on their own message, propose "done?" on what
-    they wait for from a person who writes. Returns the loop opened or updated."""
+    they wait for from a person who writes. The phone's own WhatsApp notification opens
+    no question loop while WAHA covers the user's WhatsApp. Returns the loop opened or updated."""
     now = _now(now)
     when = _parse(n.get("posted_at")) or now
     if parties.is_missed_call(n):
@@ -288,6 +330,8 @@ def on_notification(user: User, n: Mapping[str, Any], decision: Mapping[str, Any
         propose_matching(user, who, f"{who.who} wrote after this", after=when, now=now)
     if not is_question(n, decision) or not _fresh(when, now):
         return None
+    if notif_whatsapp.suppresses(user, n):
+        return None  # WAHA's burst of the same message opens the loop
     source = "chat" if (n.get("source") or "phone") != "phone" else "notification"
     return open_loop(user, direction="waiting_on_me", source=source, source_id=n["id"], source_key=f"notification:{n['id']}",
                      who=who, title=f"Reply to {who.who}", detail=_new_messages(n), app=n.get("app_name") or "",

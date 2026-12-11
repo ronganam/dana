@@ -7,8 +7,8 @@
  *            time and an On / Paused switch. A watch opens beside the list (wide) or as its own page (narrow): the
  *            switch, its steps as a labelled line (When → Rule → AI check → Then), "Change it in words", what it did,
  *            the recent checks grouped by outcome, "Edit the details" (the full editor: title, window, once / every
- *            time, triggers with their conditions, keywords, hours and AI check, actions, deadline actions, evidence
- *            for reminders, Save with the errors on their fields, a live dry run) and Delete.
+ *            time, triggers with their conditions, keywords, hours and AI check, actions, deadline actions,
+ *            Save with the errors on their fields, a live dry run) and Delete.
  *   Live:    the pipeline drawn as it works: sources → Filter → AI check → Fire → actions, a dot per step of the
  *            stream, the counters on the nodes and a feed of the latest steps in plain words.
  *
@@ -562,8 +562,6 @@
         <p class="wch-mute">It gets what happened and your Dana tools.</p>${autonomy}`;
     } else if (a.type === "create_task") {
       body = `<input class="form-control wch-in" dir="auto" data-path="${p}.text" value="${esc(a.text || "")}" placeholder="The task">`;
-    } else if (a.type === "suggest_complete") {
-      body = `<p class="wch-mute">Shows “Looks done. Close it?” — never closes it alone.</p>`;
     } else if (a.type === "complete_task") {
       body = `<p class="wch-mute">Marks the reminder's task done.</p>`;
     }
@@ -576,29 +574,6 @@
         </div>
         ${body}
       </div>`;
-  }
-
-  function evidenceHtml(s) {
-    const types = S.catalog.event_types || [];
-    const on = new Set(s.evidence_event_types || []);
-    return `
-      <section class="wch-sec">
-        <h3 class="wch-ed-head">Done by itself?</h3>
-        <p class="wch-mute">Dana looks for signs the task got done and offers to close it. It never closes it alone.</p>
-        <div class="wch-evtypes">${types.map((e) => {
-          const lane = C.laneOf(e.name);
-          return `<button type="button" class="chip${on.has(e.name) ? " active" : ""}" data-act="ev-type" data-type="${esc(e.name)}" aria-pressed="${on.has(e.name)}">${icon(lane.icon)}${esc(C.eventLabel(e.name))}</button>`;
-        }).join("")}</div>
-        <div class="wch-sub">Mentions any of</div>
-        <div class="wch-kws">
-          ${(s.evidence_keywords || []).map((k, j) => `<span class="wch-kw" dir="auto">${esc(k)}<button type="button" data-act="rm-kw" data-i="evidence" data-j="${j}" aria-label="Remove ${esc(k)}">${icon("x")}</button></span>`).join("")}
-          <input class="wch-kw-in" data-kw="evidence" dir="auto" placeholder="a word, then Enter" aria-label="Add an evidence keyword">
-        </div>
-        <div class="wch-ai">
-          <label class="wch-ai-label" for="wch-evq">AI check</label>
-          <textarea class="form-control wch-in" id="wch-evq" rows="2" dir="auto" data-path="evidence_question" placeholder="Was it done? (asks whether it happened, not whether it was mentioned)">${esc(s.evidence_question || "")}</textarea>
-        </div>
-      </section>`;
   }
 
   // ---------- the detail: a watch as a page ----------
@@ -816,7 +791,7 @@
     keepFocus(() => {
       const s = S.draft;
       const kind = s.kind || w.kind || "watch";
-      const placed = ["title", "window_start", "window_end", "triggers", "on_match", "on_deadline", "evidence_question"];
+      const placed = ["title", "window_start", "window_end", "triggers", "on_match", "on_deadline"];
       const loose = C.errorsElsewhere(S.errors, placed);
       const active = w.status === "active";
       const canToggle = w.status === "active" || w.status === "paused";
@@ -849,7 +824,6 @@
           <h4 class="wch-ed-head">If nothing happens by the end</h4>
           <div class="wch-acts">${(s.on_deadline || []).map((a, i) => actionHtml(a, i, "on_deadline")).join("") || `<div class="wch-none">Nothing: it just ends</div>`}</div>
           <button type="button" class="btn-text wch-add" data-act="add-act" data-list="on_deadline">${icon("plus")}Add an action</button>
-          ${kind === "reminder" ? evidenceHtml(s) : ""}
           <datalist id="wch-tools">${(S.catalog.tools || []).map((t) => `<option value="${esc(t)}">`).join("")}</datalist>
         </div>`;
       pane.innerHTML = `
@@ -1400,10 +1374,9 @@
         case "rm-trig": setDraft(C.removeTrigger(S.draft, +i)); break;
         case "add-cond": setDraft(C.addCondition(S.draft, +i, S.catalog)); break;
         case "rm-cond": setDraft(C.removeCondition(S.draft, +i, j)); break;
-        case "rm-kw": setDraft(C.removeKeyword(S.draft, i === "evidence" ? "evidence" : +i, j)); break;
+        case "rm-kw": setDraft(C.removeKeyword(S.draft, +i, j)); break;
         case "add-act": setDraft(C.addAction(S.draft, n.dataset.list, "notify")); break;
         case "rm-act": setDraft(C.removeAction(S.draft, n.dataset.list, +i)); break;
-        case "ev-type": setDraft(C.toggleEvidenceType(S.draft, n.dataset.type)); break;
         case "samples": {
           const tid = n.dataset.tid;
           if (S.openSamples.has(tid)) S.openSamples.delete(tid); else S.openSamples.add(tid);
@@ -1443,13 +1416,13 @@
       if (el.dataset && el.dataset.kw !== undefined) {
         if ((ev.key === "Enter" || ev.key === ",") && el.value.trim()) {
           ev.preventDefault();
-          const i = el.dataset.kw === "evidence" ? "evidence" : +el.dataset.kw;
+          const i = +el.dataset.kw;
           setDraft(C.addKeyword(S.draft, i, el.value));
           const again = $("wch-detail").querySelector(`[data-kw="${CSS.escape(el.dataset.kw)}"]`);
           if (again) again.focus();
         } else if (ev.key === "Backspace" && !el.value) {
-          const i = el.dataset.kw === "evidence" ? "evidence" : +el.dataset.kw;
-          const list = i === "evidence" ? (S.draft.evidence_keywords || []) : ((S.draft.triggers[i] || {}).keywords || []);
+          const i = +el.dataset.kw;
+          const list = (S.draft.triggers[i] || {}).keywords || [];
           if (list.length) {
             setDraft(C.removeKeyword(S.draft, i, list.length - 1));
             const again = $("wch-detail").querySelector(`[data-kw="${CSS.escape(el.dataset.kw)}"]`);
