@@ -92,6 +92,7 @@ ALLOWED = {
     "call_ha_service": "a service result", "control_android_tv": "a confirmation",
     "request_user_selection": "the model's own options", "get_current_time": "the clock",
     "share_item": "asks first", "run_python": "asks first", "run_kubectl": "the cluster",
+    "list_alerts": "the monitoring rules' own labels and summaries",
     "save_knowledge_item": "the user's entry", "update_knowledge_item": "the user's entry",
     "create_project": "the user's project", "update_project": "the user's project",
     "create_section": "the user's section", "update_section": "the user's section",

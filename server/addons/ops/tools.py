@@ -9,6 +9,8 @@ import resource
 import subprocess
 import sys
 import tempfile
+import time
+from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
@@ -235,6 +237,237 @@ def _read(path: str) -> Optional[str]:
             return f.read().strip() or None
     except OSError:
         return None
+
+
+# ---------------------------------------------------------------------------
+# Prometheus and Alertmanager: read-only, on request (the user asks; nothing runs by itself)
+# ---------------------------------------------------------------------------
+
+# Points a range query asks for at most (its step follows), and the samples shown per series.
+RANGE_POINTS = 120
+SHOWN_POINTS = 12
+# Seconds since an alert last fired after which it counts as resolved (two scrape/eval intervals).
+RESOLVED_AFTER = 180
+
+
+def _url(setting: str) -> str:
+    try:
+        return addon.server_value(setting).rstrip("/")
+    except Exception:  # noqa: BLE001 — an unreadable setting is an unset one
+        return ""
+
+
+def _has_metrics(user: Optional[User]) -> bool:
+    return bool(_url("prometheus_url") or _url("alertmanager_url"))
+
+
+def _ago(seconds: float) -> str:
+    seconds = max(0, int(seconds))
+    if seconds < 60:
+        return f"{seconds}s"
+    minutes = seconds // 60
+    if minutes < 60:
+        return f"{minutes}m"
+    hours, minutes = divmod(minutes, 60)
+    if hours < 48:
+        return f"{hours}h{minutes:02d}m" if minutes else f"{hours}h"
+    return f"{hours // 24}d{hours % 24}h"
+
+
+def _labels(metric: Dict[str, Any], drop: Tuple[str, ...] = ()) -> str:
+    return "{" + ", ".join(f'{k}="{v}"' for k, v in sorted(metric.items()) if k not in drop) + "}"
+
+
+async def _get(base: str, path: str, params: Optional[Dict[str, Any]] = None) -> Any:
+    """GET ``base + path`` as JSON; raises RuntimeError with a short reason."""
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            r = await client.get(base + path, params=params)
+    except httpx.HTTPError as e:
+        raise RuntimeError(f"cannot reach {base} ({type(e).__name__})") from e
+    if r.status_code != 200:
+        try:
+            reason = r.json().get("error") or r.text
+        except ValueError:
+            reason = r.text
+        raise RuntimeError(f"HTTP {r.status_code} from {base}{path}: {str(reason)[:300]}")
+    return r.json()
+
+
+async def _prometheus(path: str, params: Dict[str, Any]) -> Any:
+    base = _url("prometheus_url")
+    if not base:
+        raise RuntimeError("no Prometheus address: set the ops addon's prometheus_url (env PROMETHEUS_URL)")
+    body = await _get(base, path, params)
+    if body.get("status") != "success":
+        raise RuntimeError(f"Prometheus: {body.get('error') or body}")
+    return body.get("data")
+
+
+def _number(value: str) -> str:
+    try:
+        f = float(value)
+    except ValueError:
+        return value
+    return str(int(f)) if f.is_integer() and abs(f) < 1e15 else f"{f:.4g}"
+
+
+@addon.tool(available=_has_metrics)
+async def query_prometheus(conn: Connection, query: str, minutes: Optional[int] = None) -> str:
+    """Run a PromQL query against Prometheus (read-only): current values, or how a series moved over the last minutes. For investigating an alert (its expression from list_alerts), resource use, errors, restarts. Every series carries a cluster label when several clusters write to it.
+
+    Args:
+        query: The PromQL expression, e.g. 'sum by (namespace) (rate(container_cpu_usage_seconds_total[5m]))'.
+        minutes: Omit for the current value; else a range query over the last N minutes (min, max, last and a few samples per series).
+    """
+    now = time.time()
+    try:
+        if not minutes:
+            data = await _prometheus("/api/v1/query", {"query": query, "time": now})
+        else:
+            span = max(1, min(int(minutes), 60 * 24 * 14)) * 60
+            step = max(15, span // RANGE_POINTS)
+            data = await _prometheus("/api/v1/query_range", {"query": query, "start": now - span, "end": now,
+                                                             "step": step})
+    except RuntimeError as e:
+        return f"Error: {e}"
+    kind, result = data.get("resultType"), data.get("result")
+    if kind in ("scalar", "string"):
+        return f"{kind}: {_number(str(result[1]))}"
+    if not result:
+        return "No series matched (empty result)."
+    lines = []
+    for series in result[:MAX_LINES]:
+        labels = _labels(series.get("metric") or {})
+        if "value" in series:
+            lines.append(f"{labels} {_number(series['value'][1])}")
+            continue
+        values = series.get("values") or []
+        nums = [float(v) for _, v in values if v not in ("NaN", "+Inf", "-Inf")]
+        stride = max(1, len(values) // SHOWN_POINTS)
+        samples = ", ".join(f"{_ago(now - t)} ago {_number(v)}" for t, v in values[::stride][-SHOWN_POINTS:])
+        summary = (f"min {_number(str(min(nums)))} max {_number(str(max(nums)))} last {_number(values[-1][1])}"
+                   if nums else "no numeric samples")
+        lines.append(f"{labels}: {summary}; first seen {_ago(now - values[0][0])} ago\n  {samples}")
+    more = f"\n…and {len(result) - MAX_LINES} more series (aggregate with sum by / topk)." if len(result) > MAX_LINES else ""
+    head = f"{len(result)} series" + (f" over the last {minutes} min" if minutes else "") + ":\n"
+    return _bounded(head + "\n".join(lines) + more)
+
+
+# Labels of how a series was scraped, not what it is about: left out of alert lines.
+SCRAPE_LABELS = ("alertname", "alertstate", "__name__", "prometheus", "prometheus_replica", "endpoint", "service", "uid")
+
+
+def _alert_key(labels: Dict[str, Any]) -> Tuple:
+    return tuple(sorted((k, v) for k, v in labels.items() if k not in ("alertstate", "__name__", "prometheus")))
+
+
+async def _manager_alerts() -> List[Dict[str, Any]]:
+    base = _url("alertmanager_url")
+    return await _get(base, "/api/v2/alerts", {"active": "true", "silenced": "true", "inhibited": "true"}) if base else []
+
+
+@addon.tool(available=_has_metrics)
+async def list_alerts(conn: Connection, hours: Optional[int] = None, alertname: Optional[str] = None) -> str:
+    """The monitoring alerts: what is firing or pending now (with summaries and silences), and with hours what fired recently and when it resolved. With alertname, also that alert's rule: its PromQL expression, for-duration and annotations — the start of an investigation (then query_prometheus on the expression, run_kubectl for events and logs). Read-only; only when the user asks.
+
+    Args:
+        hours: Also list the alerts that fired in the last N hours (default: only what is active now).
+        alertname: Only this alert (exact name), with its rule.
+    """
+    now = time.time()
+    out: List[str] = []
+    errors: List[str] = []
+    managed: List[Dict[str, Any]] = []
+    try:
+        managed = await _manager_alerts()
+    except RuntimeError as e:
+        errors.append(f"Alertmanager: {e}")
+    if alertname:
+        managed = [a for a in managed if (a.get("labels") or {}).get("alertname") == alertname]
+    match = f'alertname="{alertname}"' if alertname else ""
+    prom: List[Dict[str, Any]] = []
+    history: List[Dict[str, Any]] = []
+    if _url("prometheus_url"):
+        try:
+            prom = (await _prometheus("/api/v1/query", {"query": f"ALERTS{{{match}}}", "time": now})).get("result") or []
+            if hours:
+                span = max(1, min(int(hours), 24 * 14)) * 3600
+                step = max(60, span // 500)
+                history = (await _prometheus("/api/v1/query_range", {
+                    "query": f'ALERTS{{alertstate="firing"{"," + match if match else ""}}}', "start": now - span,
+                    "end": now, "step": step})).get("result") or []
+        except RuntimeError as e:
+            errors.append(f"Prometheus: {e}")
+
+    seen = set()
+    rows = []
+    for a in managed:
+        labels, status = a.get("labels") or {}, a.get("status") or {}
+        seen.add(_alert_key(labels))
+        state = "silenced" if status.get("silencedBy") else "inhibited" if status.get("inhibitedBy") else "firing"
+        started = _iso_ago(a.get("startsAt"), now)
+        ann = a.get("annotations") or {}
+        text = ann.get("summary") or ann.get("description") or ""
+        detail = f"\n    {ann['description'][:300]}" if alertname and ann.get("description") and text != ann["description"] else ""
+        rows.append(f"- {labels.get('alertname')} [{state}, since {started} ago] "
+                    f"{_labels(labels, SCRAPE_LABELS)}{(' — ' + text[:200]) if text else ''}{detail}")
+    for series in prom:
+        labels = series.get("metric") or {}
+        if _alert_key(labels) in seen:
+            continue
+        seen.add(_alert_key(labels))
+        rows.append(f"- {labels.get('alertname')} [{labels.get('alertstate')}] {_labels(labels, SCRAPE_LABELS)}")
+    rows.sort(key=lambda r: "[pending" in r)  # firing first
+    rows = [r for r in rows if not r.startswith("- Watchdog ")] if not alertname else rows
+    out.append(f"Active now ({len(rows)}):" if rows else "Nothing is firing or pending now (the always-on Watchdog aside).")
+    out.extend(rows[:MAX_LINES])
+
+    if hours:
+        recent = []
+        for series in history:
+            labels = series.get("metric") or {}
+            if labels.get("alertname") == "Watchdog" and not alertname:
+                continue
+            times = [t for t, _ in series.get("values") or []]
+            if not times:
+                continue
+            still = now - times[-1] < RESOLVED_AFTER
+            recent.append((times[0], f"- {labels.get('alertname')} {_labels(labels, SCRAPE_LABELS)}: "
+                                     f"fired {_ago(now - times[0])} ago"
+                                     + (" and is still firing" if still else f", resolved {_ago(now - times[-1])} ago")))
+        recent.sort(reverse=True)
+        out.append(f"\nFired in the last {hours} h ({len(recent)}; firing in that window, newest first):" if recent
+                   else f"\nNothing fired in the last {hours} h.")
+        out.extend(r for _, r in recent[:MAX_LINES])
+
+    if alertname and _url("prometheus_url"):
+        rules: List[Tuple[str, Dict[str, Any]]] = []
+        try:
+            groups = (await _prometheus("/api/v1/rules", {"type": "alert"})).get("groups") or []
+            rules = [(g.get("name"), r) for g in groups for r in g.get("rules") or [] if r.get("name") == alertname]
+        except RuntimeError as e:
+            errors.append(f"Prometheus rules: {e}")
+        for group, rule in rules[:3]:
+            ann = rule.get("annotations") or {}
+            out.append(f"\nRule {alertname} (group {group}, state {rule.get('state')}, for {rule.get('duration', 0)}s, "
+                       f"labels {_labels(rule.get('labels') or {})}):\n  expr: {rule.get('query')}"
+                       + "".join(f"\n  {k}: {v}" for k, v in sorted(ann.items())))
+        if not rules and not errors:
+            out.append(f"\nNo rule named {alertname} in this Prometheus (another cluster's own rules are not here; "
+                       "its alerts still show above).")
+    if errors:
+        out.append("\n" + "\n".join(f"Error: {e}" for e in errors))
+    return _bounded("\n".join(out))
+
+
+def _iso_ago(ts: Optional[str], now: float) -> str:
+    if not ts:
+        return "?"
+    try:
+        return _ago(now - datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp())
+    except ValueError:
+        return ts
 
 
 # ---------------------------------------------------------------------------

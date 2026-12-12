@@ -96,6 +96,7 @@ Values an addon needs once for the whole server (a webhook's signing key, a serv
 | whatsapp | `webhook_secret` (WAHA's webhook key) | `WAHA_WEBHOOK_SECRET` |
 | phone | `typesafe_api_key` | `TYPESAFE_API_KEY` |
 | phone | `fcm_service_account` / `fcm_project_id` | `FCM_SERVICE_ACCOUNT_JSON` / `FCM_PROJECT_ID` |
+| ops | `prometheus_url` / `alertmanager_url` (base addresses; unset, the ops addon offers no `query_prometheus` / `list_alerts`) | `PROMETHEUS_URL` / `ALERTMANAGER_URL` |
 
 The Google OAuth client stays in env (`GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`): it belongs to no single addon.
 
