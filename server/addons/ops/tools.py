@@ -403,30 +403,30 @@ async def list_alerts(conn: Connection, hours: Optional[int] = None, alertname: 
             errors.append(f"Prometheus: {e}")
 
     seen = set()
-    rows = []
+    active: List[Tuple[str, str, Dict[str, Any], str]] = []  # (alertname, state, labels, text after the labels)
     for a in managed:
         labels, status = a.get("labels") or {}, a.get("status") or {}
         seen.add(_alert_key(labels))
         state = "silenced" if status.get("silencedBy") else "inhibited" if status.get("inhibitedBy") else "firing"
-        started = _iso_ago(a.get("startsAt"), now)
         ann = a.get("annotations") or {}
         text = ann.get("summary") or ann.get("description") or ""
         detail = f"\n    {ann['description'][:300]}" if alertname and ann.get("description") and text != ann["description"] else ""
-        rows.append(f"- {labels.get('alertname')} [{state}, since {started} ago] "
-                    f"{_labels(labels, SCRAPE_LABELS)}{(' — ' + text[:200]) if text else ''}{detail}")
+        active.append((labels.get("alertname", "?"), state, labels,
+                       f" since {_iso_ago(a.get('startsAt'), now)} ago" + (" — " + text[:200] if text else "") + detail))
     for series in prom:
         labels = series.get("metric") or {}
-        if _alert_key(labels) in seen:
-            continue
-        seen.add(_alert_key(labels))
-        rows.append(f"- {labels.get('alertname')} [{labels.get('alertstate')}] {_labels(labels, SCRAPE_LABELS)}")
-    rows.sort(key=lambda r: "[pending" in r)  # firing first
-    rows = [r for r in rows if r.split(" ", 2)[1] not in HOUSEKEEPING] if not alertname else rows
-    out.append(f"Active now ({len(rows)}):" if rows else "Nothing is firing or pending now (the always-on Watchdog aside).")
+        if _alert_key(labels) not in seen:
+            seen.add(_alert_key(labels))
+            active.append((labels.get("alertname", "?"), labels.get("alertstate", "?"), labels, ""))
+    if not alertname:
+        active = [a for a in active if a[0] not in HOUSEKEEPING]
+    active.sort(key=lambda a: a[1] == "pending")  # firing first
+    rows = _grouped([(f"{name} [{state}]", labels, text) for name, state, labels, text in active])
+    out.append(f"Active now ({len(active)}):" if active else "Nothing is firing or pending now (the always-on Watchdog aside).")
     out.extend(rows[:MAX_LINES])
 
     if hours:
-        recent = []
+        recent: List[Tuple[float, str, Dict[str, Any], str]] = []
         for series in history:
             labels = series.get("metric") or {}
             if labels.get("alertname") in HOUSEKEEPING and not alertname:
@@ -435,13 +435,13 @@ async def list_alerts(conn: Connection, hours: Optional[int] = None, alertname: 
             if not times:
                 continue
             still = now - times[-1] < RESOLVED_AFTER
-            recent.append((times[0], f"- {labels.get('alertname')} {_labels(labels, SCRAPE_LABELS)}: "
-                                     f"fired {_ago(now - times[0])} ago"
-                                     + (" and is still firing" if still else f", resolved {_ago(now - times[-1])} ago")))
-        recent.sort(reverse=True)
+            recent.append((times[0], labels.get("alertname", "?"), labels,
+                           f": fired {_ago(now - times[0])} ago"
+                           + (" and is still firing" if still else f", resolved {_ago(now - times[-1])} ago")))
+        recent.sort(key=lambda r: -r[0])
         out.append(f"\nFired in the last {hours} h ({len(recent)}; firing in that window, newest first):" if recent
                    else f"\nNothing fired in the last {hours} h.")
-        out.extend(r for _, r in recent[:MAX_LINES])
+        out.extend(_grouped([(name, labels, text) for _, name, labels, text in recent])[:MAX_LINES])
 
     if alertname and _url("prometheus_url"):
         rules: List[Tuple[str, Dict[str, Any]]] = []
@@ -461,6 +461,35 @@ async def list_alerts(conn: Connection, hours: Optional[int] = None, alertname: 
     if errors:
         out.append("\n" + "\n".join(f"Error: {e}" for e in errors))
     return _bounded("\n".join(out))
+
+
+# One alert over more series than this is one line: its count and the values of the label that tells them apart.
+GROUP_ABOVE = 3
+# Labels that best tell an alert's series apart, in order.
+DISTINCT_LABELS = ("name", "namespace", "pod", "deployment", "instance", "node", "job", "container")
+
+
+def _grouped(items: List[Tuple[str, Dict[str, Any], str]]) -> List[str]:
+    """Alert lines: ``(head, labels, tail)`` each ``- head {labels}tail``, in order; a head with more than
+    :data:`GROUP_ABOVE` series becomes one line with its count, the labels they share and the values of the
+    label that differs (so a wave of one alert leaves room for the rest)."""
+    by_head: Dict[str, List[Tuple[Dict[str, Any], str]]] = {}
+    for head, labels, tail in items:
+        by_head.setdefault(head, []).append((labels, tail))
+    lines = []
+    for head, group in by_head.items():
+        if len(group) <= GROUP_ABOVE:
+            lines.extend(f"- {head} {_labels(labels, SCRAPE_LABELS)}{tail}" for labels, tail in group)
+            continue
+        keys = {k for labels, _ in group for k in labels if k not in SCRAPE_LABELS}
+        common = {k: v for k, v in group[0][0].items() if k in keys and all(l.get(k) == v for l, _ in group)}
+        varying = sorted(keys - set(common), key=lambda k: (DISTINCT_LABELS.index(k) if k in DISTINCT_LABELS
+                                                            else len(DISTINCT_LABELS), k))
+        key = varying[0] if varying else ""
+        values = sorted({str(labels.get(key, "")) for labels, _ in group}) if key else []
+        shown = ", ".join(values[:20]) + (f", …{len(values) - 20} more" if len(values) > 20 else "")
+        lines.append(f"- {head} ×{len(group)} {_labels(common)}" + (f": {key} = {shown}" if key else ""))
+    return lines
 
 
 def _iso_ago(ts: Optional[str], now: float) -> str:
