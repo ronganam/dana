@@ -153,6 +153,8 @@ async def metrics_api(request: web.Request) -> web.Response:
             {"labels": CERT, "annotations": {"summary": "Certificate expires soon.", "description": "Renew it."},
              "startsAt": "2026-12-12T00:00:00Z", "status": {"state": "active", "silencedBy": [], "inhibitedBy": []}},
             {"labels": {"alertname": "Watchdog"}, "annotations": {}, "startsAt": "2026-12-01T00:00:00Z",
+             "status": {"state": "active", "silencedBy": [], "inhibitedBy": []}},
+            {"labels": {"alertname": "InfoInhibitor"}, "annotations": {}, "startsAt": "2026-12-01T00:00:00Z",
              "status": {"state": "active", "silencedBy": [], "inhibitedBy": []}}])
     if request.path == "/api/v1/rules":
         return web.json_response({"status": "success", "data": {"groups": [{"name": "certs", "rules": [
@@ -204,10 +206,10 @@ async def metrics() -> None:
           and "parse error" in out, out)
 
     out = await tools.list_alerts(None)
-    check("list_alerts: Alertmanager's alert with its summary, another cluster's from Prometheus once, no Watchdog",
+    check("list_alerts: Alertmanager's alert with its summary, another cluster's from Prometheus once, no Watchdog / InfoInhibitor",
           out.startswith("Active now (2):") and "CertExpiring [firing, since " in out and "Certificate expires soon." in out
           and out.count("CertExpiring") == 1 and 'PodNotReady [pending] {cluster="oci"' in out and "Watchdog" not in out
-          and "Fired in the last" not in out, out)
+          and "InfoInhibitor" not in out and "Fired in the last" not in out, out)
     out = await tools.list_alerts(None, hours=24)
     check("list_alerts hours: what fired in the window, resolved or still firing, newest first",
           "Fired in the last 24 h (2" in out and out.index("CertExpiring {") < out.index("BackupFailed {")
