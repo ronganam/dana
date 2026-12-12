@@ -89,7 +89,9 @@ async def check(user: Optional[User], text: str, previous: Optional[Dict[str, st
     if not text.strip():
         return Verdict(False, "nothing said")
     try:
-        out = await llm.complete_json(prompt(user, text, previous), SCHEMA, job="fast", purpose=PURPOSE,
+        # No job: the purpose's profile (fast, core/purposes.py) picks the model; "fast" is a profile,
+        # not a job (core/llm.py _CHAINS), and naming it as one raised KeyError('fast') on every check.
+        out = await llm.complete_json(prompt(user, text, previous), SCHEMA, purpose=PURPOSE,
                                       temperature=0.0, timeout=CHECK_TIMEOUT_SECONDS, attempts=1)
     except Exception as e:
         logger.warning(f"Speech check failed; letting the message through: {e}")
