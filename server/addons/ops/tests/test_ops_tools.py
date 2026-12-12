@@ -163,7 +163,9 @@ async def metrics_api(request: web.Request) -> web.Response:
     if q.startswith("sum by (("):
         return web.json_response({"status": "error", "error": "parse error: unexpected \"(\""}, status=400)
     if request.path == "/api/v1/query" and q.startswith("ALERTS"):
-        series = [alerts_series(CERT, "firing"), alerts_series(OCI, "pending")]
+        series = [alerts_series(CERT, "firing"), alerts_series(OCI, "pending")] + [
+            alerts_series({"alertname": "AppOutOfSync", "cluster": "home", "name": f"app{i:02d}", "severity": "warning"},
+                          "pending") for i in range(30)]
         return web.json_response({"status": "success", "data": {"resultType": "vector", "result": [
             s for s in series if "alertname=" not in q or f'alertname="{s["metric"]["alertname"]}"' in q]}})
     if request.path == "/api/v1/query_range" and q.startswith("ALERTS"):
@@ -207,9 +209,12 @@ async def metrics() -> None:
 
     out = await tools.list_alerts(None)
     check("list_alerts: Alertmanager's alert with its summary, another cluster's from Prometheus once, no Watchdog / InfoInhibitor",
-          out.startswith("Active now (2):") and "CertExpiring [firing, since " in out and "Certificate expires soon." in out
+          out.startswith("Active now (32):") and "CertExpiring [firing] {" in out and " since " in out and "Certificate expires soon." in out
           and out.count("CertExpiring") == 1 and 'PodNotReady [pending] {cluster="oci"' in out and "Watchdog" not in out
           and "InfoInhibitor" not in out and "Fired in the last" not in out, out)
+    check("list_alerts: 30 series of one alert are one line (count, shared labels, the names that differ)",
+          '- AppOutOfSync [pending] ×30 {cluster="home", severity="warning"}: name = app00, app01' in out
+          and "…10 more" in out and out.count("AppOutOfSync") == 1, out)
     out = await tools.list_alerts(None, hours=24)
     check("list_alerts hours: what fired in the window, resolved or still firing, newest first",
           "Fired in the last 24 h (2" in out and out.index("CertExpiring {") < out.index("BackupFailed {")
