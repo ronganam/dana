@@ -246,6 +246,8 @@ def _read(path: str) -> Optional[str]:
 # Points a range query asks for at most (its step follows), and the samples shown per series.
 RANGE_POINTS = 120
 SHOWN_POINTS = 12
+# Always-on housekeeping alerts (kube-prometheus-stack): left out unless asked for by name.
+HOUSEKEEPING = ("Watchdog", "InfoInhibitor")
 # Seconds since an alert last fired after which it counts as resolved (two scrape/eval intervals).
 RESOLVED_AFTER = 180
 
@@ -419,7 +421,7 @@ async def list_alerts(conn: Connection, hours: Optional[int] = None, alertname: 
         seen.add(_alert_key(labels))
         rows.append(f"- {labels.get('alertname')} [{labels.get('alertstate')}] {_labels(labels, SCRAPE_LABELS)}")
     rows.sort(key=lambda r: "[pending" in r)  # firing first
-    rows = [r for r in rows if not r.startswith("- Watchdog ")] if not alertname else rows
+    rows = [r for r in rows if r.split(" ", 2)[1] not in HOUSEKEEPING] if not alertname else rows
     out.append(f"Active now ({len(rows)}):" if rows else "Nothing is firing or pending now (the always-on Watchdog aside).")
     out.extend(rows[:MAX_LINES])
 
@@ -427,7 +429,7 @@ async def list_alerts(conn: Connection, hours: Optional[int] = None, alertname: 
         recent = []
         for series in history:
             labels = series.get("metric") or {}
-            if labels.get("alertname") == "Watchdog" and not alertname:
+            if labels.get("alertname") in HOUSEKEEPING and not alertname:
                 continue
             times = [t for t, _ in series.get("values") or []]
             if not times:
