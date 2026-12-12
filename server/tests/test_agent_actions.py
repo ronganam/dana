@@ -989,7 +989,13 @@ async def test_device_screen_paths(client):
     check("device_screen/image: a broken field is ignored", res.status == 200 and frame(frames, "final")
           and BLOCK not in system_text(fake.calls[-1]))
 
-    # Voice POST: device_screen part (before the audio part here), and the query form.
+    # Voice POST: device_screen part (before the audio part here), and the query form. Spoken input
+    # passes the speech check first (core/speech.py, tests/test_speech_gate.py): faked as a clear yes.
+    async def meant_for_dana(prompt, schema, **kwargs):
+        assert kwargs.get("purpose") == "speech_check", kwargs
+        return {"for_assistant": "yes", "reason": "a command"}
+    real_complete_json, assistant_api.llm.complete_json = assistant_api.llm.complete_json, meant_for_dana
+
     async def fake_transcribe(audio, mime, **_):
         return "save this to my notes"
     assistant_api.llm.transcribe = fake_transcribe
@@ -1037,6 +1043,7 @@ async def test_device_screen_paths(client):
     await utter({"event": "stop", "sample_rate": 16000})
     check("device_screen/ws: the next utterance without it has no block", BLOCK not in system_text(fake.calls[-1]))
     await ws.close()
+    assistant_api.llm.complete_json = real_complete_json
 
 
 async def test_device_screen_shortcuts(client):

@@ -131,6 +131,7 @@ VERDICTS: List[Any] = []
 
 async def fake_complete_json(prompt: str, schema: Dict[str, Any], **kwargs: Any) -> Dict[str, Any]:
     assert kwargs.get("purpose") == "speech_check", kwargs
+    llm._call(kwargs["purpose"], kwargs.get("job"))  # the real model lookup: an unknown job raises (KeyError)
     CHECKS.append({"prompt": prompt, **kwargs})
     verdict = VERDICTS.pop(0)
     if isinstance(verdict, Exception):
