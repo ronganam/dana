@@ -1,7 +1,7 @@
 {
  "catalog_admin": {
   "body": {
-   "dana_version": "10.14.0",
+   "dana_version": "10.15.0",
    "entries": [
     {
      "author": "Someone",
@@ -1815,12 +1815,16 @@
      "connect_url": null,
      "connected": false,
      "credentials": [],
-     "description": "Read-only kubectl and Python run on the server (asks first; not a sandbox)",
+     "description": "Read-only kubectl, Prometheus and alerts, and Python run on the server (asks first; not a sandbox)",
      "disconnect_warning": null,
      "everyone": false,
-     "examples": [],
+     "examples": [
+      "What's firing?",
+      "Investigate the alert KubePodCrashLooping"
+     ],
      "features": [
       "Looks at the cluster with read-only kubectl",
+      "Answers what is firing and investigates an alert with Prometheus queries, when asked",
       "Runs Python on the server (asks first)"
      ],
      "icon": "terminal",
@@ -1831,12 +1835,45 @@
        "optional": false,
        "what": "Dana running in Kubernetes, with a service account allowed to read",
        "why": "run_kubectl calls the cluster's API with it"
+      },
+      {
+       "kind": "hardware",
+       "optional": true,
+       "what": "a Prometheus and an Alertmanager Dana's server can reach",
+       "why": "query_prometheus and list_alerts read them"
       }
      ],
      "options": false,
      "pages": [],
      "requires": "ops",
-     "server_settings": [],
+     "server_settings": [
+      {
+       "description": "Prometheus base URL: PromQL queries, and the alerts every cluster it holds fires",
+       "env": "PROMETHEUS_URL",
+       "help": "",
+       "label": "Prometheus address",
+       "name": "prometheus_url",
+       "placeholder": "http://prometheus.monitoring:9090",
+       "set": false,
+       "source": null,
+       "type": "address",
+       "url": null,
+       "value": null
+      },
+      {
+       "description": "Alertmanager base URL: active alerts with their summaries and silences",
+       "env": "ALERTMANAGER_URL",
+       "help": "",
+       "label": "Alertmanager address",
+       "name": "alertmanager_url",
+       "placeholder": "http://alertmanager.monitoring:9093",
+       "set": false,
+       "source": null,
+       "type": "address",
+       "url": null,
+       "value": null
+      }
+     ],
      "settings": [],
      "setup": [],
      "source": "official",
@@ -1845,7 +1882,8 @@
      "touches": {
       "acts_outside": true,
       "hosts": [
-       "the Kubernetes API server"
+       "the Kubernetes API server",
+       "your Prometheus and Alertmanager"
       ],
       "reads": [],
       "stores_credentials": false

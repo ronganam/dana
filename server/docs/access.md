@@ -456,6 +456,14 @@ model in [`SECURITY.md`](../../SECURITY.md). Tests: `bin/test test_security`
   Python's isolated mode and a minimal environment (`PATH`, `HOME`, `TMPDIR`,
   locale: no `CREDENTIALS_KEY`, API keys or tokens), but the server's user,
   file system and network.
+  `query_prometheus` (PromQL, instant or over the last minutes) and
+  `list_alerts` (what fires or is pending now, from Alertmanager and the
+  `ALERTS` series of every cluster the Prometheus holds; with `hours` what
+  fired recently and when it resolved; with `alertname` that rule's
+  expression and annotations) are read-only and offered only once the
+  server settings `prometheus_url` / `alertmanager_url` are set
+  (`docs/configuration.md`). They run only when the user asks: nothing
+  starts an investigation by itself.
 
 ## Addon
 

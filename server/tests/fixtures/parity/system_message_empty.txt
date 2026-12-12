@@ -64,7 +64,7 @@ Add-ons you can load (call `use_tools` with their names first: their tools are n
 - homeassistant (Home Assistant) — Lights, devices and the TV, and which room each one is in. Tools: get_ha_exposed_entities, call_ha_service, get_media_players, tv_open, tv_volume, control_android_tv
 - whatsapp (WhatsApp) — Read and send WhatsApp messages, voice notes as text. Tools: find_last_chats, search_whatsapp_contact_or_chat, read_chat_messages, send_whatsapp_message, check_whatsapp_number, send_whatsapp_file, forward_whatsapp_message, edit_whatsapp_message, delete_whatsapp_message, read_whatsapp_file, save_whatsapp_file, get_latest_messages
 - calendar (Google Calendar) — Your events in chat, on the Now screen and in the briefing. Tools: list_calendars, search_calendar, add_event, update_event, delete_event
-- ops (Ops) — Read-only kubectl and Python run on the server (asks first; not a sandbox). Tools: run_kubectl, run_python
+- ops (Ops) — Read-only kubectl, Prometheus and alerts, and Python run on the server (asks first; not a sandbox). Tools: run_kubectl, run_python
 - watches (Watches) — Dana watches for what you ask and acts when it happens. Tools: create_watch, list_watches, update_watch, pause_watch, resume_watch, delete_watch
 
 Active Context:

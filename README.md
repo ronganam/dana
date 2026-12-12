@@ -96,7 +96,7 @@ Each feature is an addon you turn on per user. Before you turn one on, this says
 | Telegram account | Reads your own Telegram chats and channels; sends messages as you (asks first) | `TELEGRAM_API_ID`; `TELEGRAM_API_HASH`; a Telegram account | — | Any |
 | Money | Your bank and card spending, balances and ways to save | — | the Phone addon | Any |
 | Cameras | Your Frigate cameras on the dashboard | a Frigate server with your cameras | the Home Assistant addon | Any |
-| Ops | Read-only kubectl and Python run on the server (asks first; not a sandbox) | Dana running in Kubernetes, with a service account allowed to read | — | Any |
+| Ops | Read-only kubectl, Prometheus and alerts, and Python run on the server (asks first; not a sandbox) | Dana running in Kubernetes, with a service account allowed to read | a Prometheus and an Alertmanager Dana's server can reach | Any |
 | MCP servers | Use the tools of any MCP server you connect | an MCP server: its streamable HTTP address, or a command an admin runs | — | Any |
 | Watches | Dana watches for what you ask and acts when it happens | — | the Tasks addon; the Phone addon; the Money addon | Any |
 | Browser | Dana uses a web browser for you, and you can watch it, take over and hand back | the browser worker | `BROWSER_WORKER_URL` | Any |

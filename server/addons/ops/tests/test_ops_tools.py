@@ -4,13 +4,18 @@ run_kubectl: verbs, resources and flags become the right API path and query
 (namespaces, -A, -l, logs' tail and container), secret values are refused
 before any request, lists are compact rows, long output is cut with a note.
 run_python: runs off the event loop, its output is bounded, a failure keeps
-the printed output and the traceback's end. No network beyond localhost."""
+the printed output and the traceback's end. query_prometheus and list_alerts
+against a fake Prometheus and Alertmanager: offered only when one is set,
+instant and range queries in compact lines, query errors as text, active
+alerts from both (deduplicated, Watchdog left out), recent ones with when they
+resolved, an alert's rule with its expression. No network beyond localhost."""
 
 import asyncio
 import os
 import pathlib
 import tempfile
 import time
+from typing import Any, Dict
 
 import testenv  # first: clean env, temp DB removed at exit, no .env (see testenv.py)
 testenv.isolate("ops_tools_test")
@@ -130,6 +135,97 @@ async def main() -> None:
           and "API_TOKEN" not in out and "PATH" in out, out)
 
 
+NOW = time.time()
+CERT = {"alertname": "CertExpiring", "cluster": "home", "severity": "warning"}
+OCI = {"alertname": "PodNotReady", "cluster": "oci", "namespace": "apps", "pod": "web-1", "severity": "warning"}
+OLD = {"alertname": "BackupFailed", "cluster": "home", "severity": "critical"}
+
+
+def alerts_series(labels: Dict[str, Any], state: str) -> Dict[str, Any]:
+    return {"metric": {"__name__": "ALERTS", "alertstate": state, **labels}, "value": [NOW, "1"]}
+
+
+async def metrics_api(request: web.Request) -> web.Response:
+    requests.append((request.path, dict(request.query), ""))
+    q = request.query.get("query", "")
+    if request.path == "/api/v2/alerts":
+        return web.json_response([
+            {"labels": CERT, "annotations": {"summary": "Certificate expires soon.", "description": "Renew it."},
+             "startsAt": "2026-12-12T00:00:00Z", "status": {"state": "active", "silencedBy": [], "inhibitedBy": []}},
+            {"labels": {"alertname": "Watchdog"}, "annotations": {}, "startsAt": "2026-12-01T00:00:00Z",
+             "status": {"state": "active", "silencedBy": [], "inhibitedBy": []}}])
+    if request.path == "/api/v1/rules":
+        return web.json_response({"status": "success", "data": {"groups": [{"name": "certs", "rules": [
+            {"name": "CertExpiring", "query": "cert_expiry_seconds < 604800", "duration": 300, "state": "firing",
+             "labels": {"severity": "warning"}, "annotations": {"summary": "Certificate expires soon."}}]}]}})
+    if q.startswith("sum by (("):
+        return web.json_response({"status": "error", "error": "parse error: unexpected \"(\""}, status=400)
+    if request.path == "/api/v1/query" and q.startswith("ALERTS"):
+        series = [alerts_series(CERT, "firing"), alerts_series(OCI, "pending")]
+        return web.json_response({"status": "success", "data": {"resultType": "vector", "result": [
+            s for s in series if "alertname=" not in q or f'alertname="{s["metric"]["alertname"]}"' in q]}})
+    if request.path == "/api/v1/query_range" and q.startswith("ALERTS"):
+        start = float(request.query["start"])
+        return web.json_response({"status": "success", "data": {"resultType": "matrix", "result": [
+            {"metric": {"__name__": "ALERTS", "alertstate": "firing", **OLD},
+             "values": [[start + 3600, "1"], [start + 7200, "1"]]},
+            {"metric": {"__name__": "ALERTS", "alertstate": "firing", **CERT}, "values": [[NOW - 600, "1"], [NOW, "1"]]}]}})
+    if request.path == "/api/v1/query":
+        return web.json_response({"status": "success", "data": {"resultType": "vector", "result": [
+            {"metric": {"cluster": "home"}, "value": [NOW, "28"]}, {"metric": {"cluster": "oci"}, "value": [NOW, "0.123456"]}]}})
+    if request.path == "/api/v1/query_range":
+        return web.json_response({"status": "success", "data": {"resultType": "matrix", "result": [
+            {"metric": {"cluster": "home"}, "values": [[NOW - 3600 + 60 * i, str(i)] for i in range(61)]}]}})
+    return web.json_response({"status": "error", "error": "not found"}, status=404)
+
+
+async def metrics() -> None:
+    check("prometheus tools: not offered while neither address is set",
+          not tools._has_metrics(None) and (await tools.query_prometheus(None, "up")).startswith("Error: no Prometheus"))
+    app = web.Application()
+    app.router.add_get("/{tail:.*}", metrics_api)
+    server = TestServer(app)
+    await server.start_server()
+    base = str(server.make_url("")).rstrip("/")
+    os.environ["PROMETHEUS_URL"], os.environ["ALERTMANAGER_URL"] = base, base + "/"
+    check("prometheus tools: offered once an address is set (env)", tools._has_metrics(None))
+
+    out = await tools.query_prometheus(None, "sum by (cluster) (up)")
+    check("query_prometheus: an instant query, one line per series", requests[-1][0] == "/api/v1/query"
+          and out == '2 series:\n{cluster="home"} 28\n{cluster="oci"} 0.1235', out)
+    out = await tools.query_prometheus(None, "sum by (cluster) (up)", minutes=60)
+    q = requests[-1][1]
+    check("query_prometheus minutes: a range query over that span; min, max, last and a few samples",
+          requests[-1][0] == "/api/v1/query_range" and float(q["end"]) - float(q["start"]) == 3600
+          and int(q["step"]) == 30 and "min 0 max 60 last 60" in out and " ago 60" in out
+          and out.count(" ago ") <= tools.SHOWN_POINTS, (q, out))
+    out = await tools.query_prometheus(None, "sum by ((")
+    check("query_prometheus: Prometheus's error comes back as text", out.startswith("Error: HTTP 400")
+          and "parse error" in out, out)
+
+    out = await tools.list_alerts(None)
+    check("list_alerts: Alertmanager's alert with its summary, another cluster's from Prometheus once, no Watchdog",
+          out.startswith("Active now (2):") and "CertExpiring [firing, since " in out and "Certificate expires soon." in out
+          and out.count("CertExpiring") == 1 and 'PodNotReady [pending] {cluster="oci"' in out and "Watchdog" not in out
+          and "Fired in the last" not in out, out)
+    out = await tools.list_alerts(None, hours=24)
+    check("list_alerts hours: what fired in the window, resolved or still firing, newest first",
+          "Fired in the last 24 h (2" in out and out.index("CertExpiring {") < out.index("BackupFailed {")
+          and "and is still firing" in out and "BackupFailed" in out and ", resolved 22h ago" in out, out)
+    out = await tools.list_alerts(None, alertname="CertExpiring")
+    check("list_alerts alertname: only that alert, its description and its rule's expression",
+          "PodNotReady" not in out and "Renew it." in out and "expr: cert_expiry_seconds < 604800" in out
+          and "for 300s" in out, out)
+    out = await tools.list_alerts(None, alertname="Nope")
+    check("list_alerts: an unknown rule says where to look", "Nothing is firing" in out and "No rule named Nope" in out, out)
+    await server.close()
+    out = await tools.list_alerts(None)
+    check("list_alerts: an unreachable server is an error line, not an exception",
+          "Error: Alertmanager: cannot reach" in out and "Error: Prometheus: cannot reach" in out, out)
+    del os.environ["PROMETHEUS_URL"], os.environ["ALERTMANAGER_URL"]
+
+
 if __name__ == "__main__":
     asyncio.run(main())
+    asyncio.run(metrics())
     raise SystemExit(1 if failures else 0)
