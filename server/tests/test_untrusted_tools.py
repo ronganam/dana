@@ -91,6 +91,7 @@ ALLOWED = {
     "get_ha_exposed_entities": "frames a media title itself (core.text.untrusted)",
     "call_ha_service": "a service result", "control_android_tv": "a confirmation",
     "request_user_selection": "the model's own options", "get_current_time": "the clock",
+    "show": "never runs in a chat (the agent loop answers it: core/answer_ui.py)",
     "share_item": "asks first", "run_python": "asks first", "run_kubectl": "the cluster",
     "list_alerts": "the monitoring rules' own labels and summaries",
     "save_knowledge_item": "the user's entry", "update_knowledge_item": "the user's entry",

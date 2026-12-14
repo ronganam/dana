@@ -5,7 +5,8 @@ core/runs.py).
 
 - ``GET /api/assistant/models`` — the model picker catalog for the caller's level
 - ``POST /api/assistant/message``, ``POST /api/assistant/message_with_image`` (multipart),
-  ``POST /api/assistant/voice`` (multipart) → SSE
+  ``POST /api/assistant/voice`` (multipart) → SSE; a message with ``tap: {ui, button}`` is the
+  label of an ``ask`` button of a reply's surface (docs/answer-ui.md, "Taps")
 - ``GET /api/assistant/voice_stream`` (WebSocket), ``GET /api/assistant/realtime`` (WebSocket, core/realtime.py)
 - ``POST /api/assistant/approve {session_id, action, selection?}`` → SSE (``cancel`` → JSON)
 - ``POST /api/assistant/run_anyway {session_id: "main", seq, model?}`` → SSE: a spoken message
@@ -22,18 +23,18 @@ the query string; both are stored on the thread message and file the run's usage
 import base64
 import json
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 
 import aiohttp
 from aiohttp import web
 
-from core import device_screen, llm
+from core import answer_ui, device_screen, llm
 from core.auth import request_user
 from core.images import get_image_path, save_image
 from core.models import catalog_payload, resolve_profile
 from core.realtime import assistant_realtime_ws_api
 from core.runs import SessionBusyError, runs
-from core.session import get_pending, set_session_status
+from core.session import find_ui, get_pending, set_session_status
 from core.session_runner import (
     cancel_agent_task,
     normalize_screen,
@@ -124,6 +125,26 @@ def _decode_data_uri_images(items, user: User) -> List[str]:
     return images
 
 
+def _requested_tap(user: User, session_id: str, message: str, tap: Any) -> Union[Dict[str, Any], web.Response]:
+    """``{ui, button, tainted}`` for a message sent from an ``ask`` button of a reply's surface
+    (``tap: {ui, button}``): the surface is looked up in the user's session, the button must be
+    an ``ask`` button whose label is ``message``, and no prompt may be open. Otherwise the error
+    response: 404 ``ui_not_found`` (no such surface in the session, or it went to the archive),
+    400 ``tap_mismatch`` (no such ask button, or another label), 409 ``prompt_open`` (an
+    approval, choice or step-limit prompt waits)."""
+    ui_id = tap.get("ui") if isinstance(tap, dict) else None
+    ui = find_ui(user.id, session_id, ui_id) if isinstance(ui_id, str) else None
+    if ui is None:
+        return web.json_response({"error": "That answer is gone.", "code": "ui_not_found"}, status=404)
+    button = answer_ui.ask_button(ui, tap.get("button"))
+    if button is None or button.get("label") != message:
+        return web.json_response({"error": "That button doesn't send this message.", "code": "tap_mismatch"},
+                                 status=400)
+    if get_pending(user.id, session_id) is not None:
+        return web.json_response({"error": "Answer the open prompt first.", "code": "prompt_open"}, status=409)
+    return {"ui": ui["id"], "button": button["id"], "tainted": bool(ui.get("tainted"))}
+
+
 async def assistant_models_api(request: web.Request) -> web.Response:
     """GET /api/assistant/models — the model picker catalog and the default
     id: the profiles the caller's access level may use."""
@@ -132,15 +153,17 @@ async def assistant_models_api(request: web.Request) -> web.Response:
 
 async def assistant_message_api(request: web.Request) -> web.StreamResponse:
     """POST /api/assistant/message {session_id, message, model?, images?, device?, input?, surface?, confirmed?,
-    screen?, device_screen?} → SSE
+    screen?, device_screen?, tap?} → SSE
 
     ``session_id: "main"`` is the shared thread; ``device`` (phone|watch|tablet|tv|mac|desktop|web),
     ``input`` (spoken: transcribed on the device | typed) and ``surface`` are stored with the
     message there; a spoken message is checked to be meant for Dana first, unless
     ``confirmed: true`` (the user said to run it); ``screen: {kind, id}`` is the item on screen
     (this turn only); ``device_screen: {app, package, title, url, text}`` is the
-    phone screen the user shared with this message (this turn only, untrusted).
-    See docs/agent-actions.md.
+    phone screen the user shared with this message (this turn only, untrusted);
+    ``tap: {ui, button}``: the message is the label of that ``ask`` button of a reply's
+    surface (:func:`_requested_tap`: 404 ``ui_not_found``, 400 ``tap_mismatch``, 409
+    ``prompt_open``; docs/answer-ui.md). See docs/agent-actions.md.
     """
     request_user(request)
     try:
@@ -153,6 +176,9 @@ async def assistant_message_api(request: web.Request) -> web.StreamResponse:
         if not message:
             return web.json_response({"error": "Message is required"}, status=400)
         model_id = _requested_model_id(user, data.get("model"))
+        tap = _requested_tap(user, session_id, message, data["tap"]) if data.get("tap") is not None else None
+        if isinstance(tap, web.Response):
+            return tap
 
         images = _decode_data_uri_images(data.get("images"), user)
         try:
@@ -161,7 +187,7 @@ async def assistant_message_api(request: web.Request) -> web.StreamResponse:
                                    device=data.get("device") or "", screen=_requested_screen(data),
                                    device_screen=_requested_device_screen(data),
                                    input=str(data.get("input") or ""), surface=str(data.get("surface") or ""),
-                                   confirmed=data.get("confirmed") is True)
+                                   confirmed=data.get("confirmed") is True, tap=tap)
         except SessionBusyError as busy:
             return _busy_response(busy)
         return await relay_run(request, user, session_id, run)

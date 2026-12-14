@@ -3,8 +3,8 @@
  * Its elements, the header (title "Dana", "Conversation" in the side pane, and its one overflow: new topic
  * or new chat, the model, the realtime voice, a call), image attachment, the composer (the mic is its one
  * filled action while it is empty, Send once something is typed), sending, rendering the messages (bubbles,
- * step lines, the approval card shared with Now: app-cards-core.js, receipts with Undo, selections,
- * step-limit prompts), the chats list, and restoring the open chat on page load. Runs stream through
+ * step lines, the approval card shared with Now: app-cards-core.js, answers with UI under a reply:
+ * answer-ui-core.js, receipts with Undo, selections, step-limit prompts), the chats list, and restoring the open chat on page load. Runs stream through
  * app-stream.js. docs/web-design.md, "Chat".
  */
 
@@ -550,10 +550,141 @@ function renderChatMessage(msg) {
             row.appendChild(wrap);
         }
         chatMessagesEl.appendChild(row);
+        if (msg.role !== "user" && msg.ui) {
+            const ui = answerUiElement(msg.ui);
+            if (ui) chatMessagesEl.appendChild(ui);
+        }
         if (msg.role !== "user" && Array.isArray(msg.undos) && msg.undos.length) {
             for (const u of msg.undos) chatMessagesEl.appendChild(receiptRow(msg, u));
         }
     }
+}
+
+// ── Answers with UI (docs/answer-ui.md): charts, lists, tables, facts and buttons under a reply ──
+// What is drawn comes from answer-ui-core.js (DanaAnswerUi); here: the charts at their measured width, their
+// tooltips, and the taps.
+
+/** Whether an answer's ask buttons wait: a run is going, or Dana waits for an approval, a choice or more steps. */
+function answerUiBusy() {
+    return !!assistantStreamAbort || chatMessages.some(m => (m.role === "tool" && m.requiresApproval)
+        || ((m.role === "selection" || m.role === "iteration") && !m.resolved));
+}
+
+/** A reply's surface as an element (null when there is nothing this client can draw). */
+function answerUiElement(ui) {
+    const view = DanaAnswerUi.view(ui);
+    if (!view) return null;
+    const holder = document.createElement("div");
+    holder.innerHTML = DanaAnswerUi.surfaceHtml(view, { busy: answerUiBusy() });
+    const el = holder.firstElementChild;
+    const blocks = new Map(view.blocks.map(b => [b.id, b]));
+    el.querySelectorAll(".aui-plot").forEach(plot => drawAnswerChart(plot, blocks.get(plot.dataset.block)));
+    el.querySelectorAll("[data-open]").forEach(row => row.addEventListener("click", () => openDanaPath(row.dataset.open)));
+    el.querySelectorAll("[data-button]").forEach(btn => {
+        const button = view.blocks.flatMap(b => b.buttons || []).find(x => x.id === btn.dataset.button);
+        btn.addEventListener("click", () => button.kind === "ask" ? askFromAnswer(view, button) : openDanaPath(button.open));
+    });
+    return el;
+}
+
+/** An `open` path (a Dana path, the live activities' convention): the screen it names. Nothing is sent. An
+ *  add-on's native screen ("/screens/<addon>/<id>", drawn by the phone) opens that add-on's own page here
+ *  when it has one. */
+async function openDanaPath(path) {
+    const target = window.DanaLive?.openTarget(path);
+    if (!target || target.type !== "screen") return;
+    let { id, arg } = target;
+    if (id === "screens") { id = String(arg || "").split("/")[0]; arg = null; }
+    const opened = id && await openScreen(id, arg);
+    if (!opened) showAppToast("That opens in the phone app");
+}
+
+/** An `ask` button: its label goes as the user's message, the same way as typing, with the tap's ids. A refusal
+ *  (an open prompt, an answer no longer stored) takes the message back and says why. */
+async function askFromAnswer(view, button) {
+    if (answerUiBusy()) return;
+    const said = { id: uid("msg"), role: "user", content: button.label, timestamp: new Date().toISOString() };
+    chatMessages.push(said);
+    const ctx = newRunContext();
+    ctx.onRefused = (status, body) => {
+        chatMessages = chatMessages.filter(m => m !== said);
+        pushAssistantText(DanaAnswerUi.tapFailure(status, body), { isError: true });
+    };
+    startThinking(ctx, "Sending…");
+    flushRender();
+    const body = DanaAnswerUi.tapBody(view, button, { sessionId: currentSessionId, device: "web", surface: "web" });
+    if (selectedLlm) body.model = selectedLlm;
+    await runAssistantStream("/api/assistant/message", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+    }, ctx);
+}
+
+let labelCanvas = null;
+/** A label's width in the page's font (the chart places its labels with it). */
+function measureLabel(text, px, family) {
+    labelCanvas = labelCanvas || document.createElement("canvas").getContext("2d");
+    labelCanvas.font = `500 ${px}px ${family}`;
+    return labelCanvas.measureText(String(text)).width;
+}
+
+/** Draw a chart into its plot at the plot's width (again whenever that changes), with a tooltip for the point
+ *  under the pointer or, from the keyboard, the one picked with the arrow keys. */
+function drawAnswerChart(plot, block) {
+    if (!block) return;
+    const tip = plot.querySelector(".aui-tip");
+    let geom = null;
+    let shown = -1;
+    const show = (i) => {
+        if (!geom || i < 0) return hide();
+        shown = i;
+        plot.querySelectorAll("[data-i]").forEach(m => m.classList.toggle("on", Number(m.dataset.i) === i));
+        const p = block.points[i];
+        const slot = geom.slots[i];
+        tip.innerHTML = `<span class="aui-tip-label" dir="auto">${escapeHtml(p.label)}</span><span class="aui-tip-value" dir="auto">${escapeHtml(p.display)}</span>`;
+        tip.hidden = false;
+        const half = tip.offsetWidth / 2;
+        tip.style.left = `${Math.min(geom.width - half, Math.max(half, slot.cx))}px`;
+        tip.style.top = `${slot.cy}px`;
+    };
+    const hide = () => {
+        shown = -1;
+        tip.hidden = true;
+        plot.querySelectorAll("[data-i].on").forEach(m => m.classList.remove("on"));
+    };
+    const draw = () => {
+        const family = getComputedStyle(plot).fontFamily;
+        geom = DanaAnswerUi.chartGeometry(block, { width: plot.clientWidth, height: plot.clientHeight,
+                                                  measure: (t, px) => measureLabel(t, px, family) });
+        plot.querySelector(".aui-svg")?.remove();
+        plot.insertAdjacentHTML("afterbegin", DanaAnswerUi.chartSvg(geom));
+        const legend = plot.parentElement.querySelector(".aui-legend");
+        if (legend) legend.hidden = !!geom.reference?.label;
+        if (shown >= 0) show(shown);
+    };
+    let drawnWidth = 0;
+    const observer = new ResizeObserver(() => {
+        if (!plot.isConnected) { observer.disconnect(); return; }   // the list was drawn again
+        if (plot.clientWidth && plot.clientWidth !== drawnWidth) { drawnWidth = plot.clientWidth; draw(); }
+    });
+    observer.observe(plot);
+    plot.addEventListener("pointermove", (e) => {
+        if (geom) show(DanaAnswerUi.slotAt(geom, e.clientX - plot.getBoundingClientRect().left));
+    });
+    plot.addEventListener("pointerleave", () => { if (document.activeElement !== plot) hide(); });
+    plot.addEventListener("focus", () => {
+        const picked = block.points.findIndex(p => p.highlight);
+        show(picked >= 0 ? picked : block.points.length - 1);
+    });
+    plot.addEventListener("blur", hide);
+    plot.addEventListener("keydown", (e) => {
+        const last = block.points.length - 1;
+        const next = { ArrowRight: shown + 1, ArrowLeft: shown - 1, Home: 0, End: last }[e.key];
+        if (next === undefined) { if (e.key === "Escape") hide(); return; }
+        e.preventDefault();
+        show(Math.min(last, Math.max(0, next)));
+    });
 }
 
 /** A receipt under a reply: what changed, in words, and its Undo (POST /api/undo/{id}). */
@@ -921,41 +1052,6 @@ function detachChatStream() {
         try { assistantStreamAbort.abort(); } catch (e) {}
         assistantStreamAbort = null;
     }
-}
-
-/** Server messages (client format) → the chat's message model. */
-function mapServerMessages(msgs) {
-    return (msgs || []).map(item => {
-        if (item.sender === "Tool" || item.toolCall) {
-            const tc = item.toolCall || {};
-            return {
-                id: item.id || ("tc_" + Math.random()),
-                role: "tool",
-                toolName: tc.toolName || tc.tool_name || "Tool Execution",
-                toolCallId: tc.toolCallId || "",
-                parameters: tc.parameters || "",
-                response: tc.response || "",
-                requiresApproval: tc.requiresApproval || false,
-                ok: tc.ok === false ? false : (tc.ok === true ? true : null),
-                error: tc.error || null,
-                isCollapsed: tc.isCollapsed !== undefined ? tc.isCollapsed : true,
-                timestamp: item.timestamp || new Date().toISOString()
-            };
-        }
-        const isUsr = item.isUser !== undefined ? item.isUser : (item.role === "user");
-        return {
-            id: item.id || ("msg_" + Math.random()),
-            role: isUsr ? "user" : "assistant",
-            content: item.message || item.content || "",
-            imageUrl: (item.images && item.images.length > 0) ? item.images[0] : null,
-            device: item.device || "",
-            input: item.input || "",
-            surface: item.surface || "",
-            ignored: !!item.ignored,
-            seq: typeof item.seq === "number" ? item.seq : null,
-            timestamp: item.timestamp || new Date().toISOString()
-        };
-    });
 }
 
 async function loadSession(sid) {

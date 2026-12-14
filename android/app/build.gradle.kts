@@ -185,6 +185,30 @@ kotlin {
     }
 }
 
+// Debug builds carry the server's answer-UI fixture for their preview screen (src/debug,
+// AnswerUiPreviewActivity: answers with UI drawn without a server), copied at build time
+// so no copy of it lives under android/ (CI rejects one that differs from the server's).
+abstract class FixtureAsset : DefaultTask() {
+    @get:InputFile abstract val fixture: RegularFileProperty
+    @get:OutputDirectory abstract val output: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val from = fixture.get().asFile
+        from.copyTo(output.get().file(from.name).asFile, overwrite = true)
+    }
+}
+
+val answerUiFixture = tasks.register<FixtureAsset>("answerUiFixture") {
+    fixture.set(rootProject.layout.projectDirectory.file("../server/tests/fixtures/answer_ui_web.json"))
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("debug")) { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(answerUiFixture, FixtureAsset::output)
+    }
+}
+
 
 dependencies {
     implementation("androidx.core:core-ktx:1.19.1")

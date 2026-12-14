@@ -1,7 +1,8 @@
 """Dana's money tools (docs/money.md, "Agent tools"): thin wrappers over
 :mod:`.queries`, :mod:`.insights` and :mod:`.dashboard` that answer in short text with amounts as
 ``€1,234.50`` in the user's currency (``store.money_text``). Periods are resolved here (``plan.resolve_period``: ``periods.resolve`` and the pay cycles), never by
-the model. Read-only except ``categorize_transaction`` (runs at once with Undo:
+the model. ``money_summary``'s breakdown and ``money_flow``'s parts are offered as datasets
+``show`` can draw (core/answer_ui.py). Read-only except ``categorize_transaction`` (runs at once with Undo:
 ``rules.set_category`` registers it), ``update_saving`` (``savings.update``,
 with Undo) and ``sync_money`` (starts a sync, rate limited by
 ``schedule.sync_now``). ``search_transactions`` returns text written by others
@@ -13,7 +14,7 @@ import datetime
 import math
 from typing import Any, Dict, List, Literal, Optional
 
-from core import clock
+from core import answer_ui, clock
 from core.users import User
 from core.addons import Connection
 from addons.money import (categories, dashboard, insights, meals, over_time, periods, plan, portfolio, queries, rules,
@@ -61,6 +62,25 @@ def _signed(agorot: int) -> str:
     return ("+" if agorot > 0 else "") + money_text(agorot)
 
 
+# A breakdown's dimension for people, and the kind of its keys when they are times.
+_BY_LABEL = {"group": "Group", "category": "Category", "merchant": "Merchant", "account": "Account",
+             "month": "Month", "week": "Week", "day": "Day"}
+_BY_KIND = {"month": "month", "day": "date"}
+
+
+def _amount_field(name: str, label: str) -> answer_ui.Field:
+    return answer_ui.Field(name, label, "currency", currency=store.home_currency())
+
+
+def _offer_breakdown(title: str, what: str, group_by: str, breakdown: List[Dict[str, Any]]) -> None:
+    """A summary's breakdown as a dataset (chronological for months, weeks and days; else largest first)."""
+    kind = _BY_KIND.get(group_by, "text")
+    answer_ui.offer(title, [{"name": b["key"] if kind != "text" else b["label"], "total": b["total"] / 100,
+                             "count": b["count"]} for b in breakdown[:answer_ui.MAX_ROWS]],
+                    fields=[answer_ui.Field("name", _BY_LABEL.get(group_by, "Name"), kind), _amount_field("total", what),
+                            answer_ui.Field("count", "Transactions", "number")])
+
+
 @addon.tool(untrusted_result=True)
 async def money_summary(conn: Connection, period: str = "this_month", start: Optional[str] = None,
                         end: Optional[str] = None, category: Optional[str] = None, merchant: Optional[str] = None,
@@ -101,6 +121,7 @@ async def money_summary(conn: Connection, period: str = "this_month", start: Opt
     lines = [f"{what}{scope} {when}: {money_text(s['total'])} in {s['count']} "
              f"transaction{'s' if s['count'] != 1 else ''}."]
     if s["breakdown"]:
+        _offer_breakdown(f"{what}{scope} by {group_by}", what, group_by, s["breakdown"])
         shown = s["breakdown"][:MAX_BREAKDOWN]
         rest = s["breakdown"][MAX_BREAKDOWN:]
         parts = [f"{b['label']} {money_text(b['total'])}" for b in shown]
@@ -338,6 +359,12 @@ async def money_flow(conn: Connection, period: str = "last_month", start: Option
              + f"; spent {money_text(f['spent'])}; set aside {money_text(f['set_aside'])}; "
              + (f"left over {money_text(f['left_over'])}." if f["left_over"] or not f["from_savings"]
                 else f"{money_text(f['from_savings'])} more than came in (from savings).")]
+    answer_ui.offer(f"Where the money went, {when}", [{"part": m["label"], "amount": m["amount"] / 100}
+                                                     for m in f["middle"]],
+                    fields=[answer_ui.Field("part", "Part"), _amount_field("amount", "Amount")],
+                    values={name: answer_ui.Value(label, f[name] / 100, "currency", currency=store.home_currency())
+                            for name, label in (("income", "Income"), ("spent", "Spent"), ("set_aside", "Set aside"),
+                                                ("left_over", "Left over")) if f.get(name) is not None})
     for m in f["middle"]:
         share = f" ({round(m['amount'] / f['income'] * 100)}% of income)" if f["income"] else ""
         lines.append(f"- {m['label']} {money_text(m['amount'])}{share}: "

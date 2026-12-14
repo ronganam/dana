@@ -1,7 +1,8 @@
 """Tools every user has (the ``essentials`` addon): the current time, asking the user
 to pick between options, the weather at Home, web search, sharing an item with another user
 (offered only on a server with more than one user) and running Python in the sandbox
-(``run_code``: core/sandbox.py, docs/sandbox.md), reading or changing the dashboard of the
+(``run_code``: core/sandbox.py, docs/sandbox.md), answering with UI under the reply (``show``:
+core/answer_ui.py, intercepted by the agent loop; docs/answer-ui.md), reading or changing the dashboard of the
 user's tablet or TV (``get_dashboard`` / ``set_dashboard``: docs/dashboard.md), what is going
 on for the user now (``whats_up``: the home screen's own picture, core/now.py and core/briefing.py),
 and where the user was (``where_was_i``, from their kept arrivals and departures: docs/signals.md, "History")."""
@@ -12,7 +13,7 @@ import json
 import logging
 from typing import Any, Dict, List, Optional
 
-from core import briefing, clock, live, now, sandbox, signal_history, undo, users
+from core import answer_ui, briefing, clock, live, now, sandbox, signal_history, undo, users
 from core.text import untrusted
 from core.users import User
 from core.addons import Approval, Connection, isolate, quoted, registry, sharing, store
@@ -46,12 +47,19 @@ async def whats_up(conn: Connection) -> str:
     user = conn.user
     screen = await now.build(user)
     items = screen.get("items") or []
+    slots = [slot for slot in (screen.get("day") or {}).get("slots") or [] if slot.get("items")]
     day = [{"when": slot["label"], "items": [" ".join(str(x) for x in (i.get("time"), i.get("title")) if x)
-                                             for i in slot["items"]]}
-           for slot in (screen.get("day") or {}).get("slots") or [] if slot.get("items")]
+                                             for i in slot["items"]]} for slot in slots]
     all_day = [str(i.get("title")) for i in (screen.get("day") or {}).get("today") or [] if i.get("title")]
     if all_day:
         day.insert(0, {"when": "Today (no set time)", "items": all_day})
+    # The rest of today as rows show() can draw as a list (core/answer_ui.py).
+    rows = [{"title": t, "time": "", "when": "No set time"} for t in all_day] + [
+        {"title": str(i.get("title")), "time": str(i.get("time") or ""), "when": str(slot.get("label") or "")}
+        for slot in slots for i in slot["items"] if i.get("title")]
+    if rows:
+        answer_ui.offer("Today", rows, fields=[answer_ui.Field("title", "What"), answer_ui.Field("time", "Time"),
+                                               answer_ui.Field("when", "When")])
     today = briefing.get_today(user)
     out: Dict[str, Any] = {
         "now": screen.get("now"),
@@ -95,6 +103,16 @@ async def request_user_selection(
             f"Options:\n{option_lines}")
 
 
+def show(conn: Connection, **arguments: Any) -> str:
+    """Runs only where no chat draws it: the agent loop answers every call in a chat
+    (core/agent.py), realtime voice and scripts never get it."""
+    return "Error: show() draws UI only in a chat; answer in words."
+
+
+addon.add_tool(answer_ui.TOOL_NAME, show, description=answer_ui.DESCRIPTION, parameters=answer_ui.PARAMETERS,
+               available=answer_ui.available, realtime=False)
+
+
 @addon.tool()
 async def get_weather(conn: Connection) -> str:
     """The weather now and today at the user's Home zone (condition, temperature, high / low, rain chance). Use this for any "what's the weather" — not web search."""
@@ -108,6 +126,12 @@ async def get_weather(conn: Connection) -> str:
         parts.append(f"high {w['high']}{unit}, low {w.get('low')}{unit}")
     if w.get("rain_chance") is not None:
         parts.append(f"rain chance {w['rain_chance']}%")
+    degrees = {k: f"{w[k]}{unit}" if w.get(k) is not None else None for k in ("temperature", "high", "low")}
+    answer_ui.offer("Weather at Home", [{"condition": (w.get("condition") or "").capitalize(), **degrees,
+                                         "rain_chance": w.get("rain_chance")}],
+                    fields=[answer_ui.Field("condition", "Now"), answer_ui.Field("temperature", "Temperature"),
+                            answer_ui.Field("high", "High"), answer_ui.Field("low", "Low"),
+                            answer_ui.Field("rain_chance", "Rain chance", "percent")])
     return "Weather at Home: " + "; ".join(parts) + "."
 
 
@@ -196,8 +220,8 @@ def share_item(conn: Connection, item_type: str, item: str, user: str, level: st
 
 CODE_TIMEOUT = 30  # seconds, default
 CODE_MAX_TIMEOUT = 120
-# Never from a script: itself, and the pick prompt (its UI belongs to the agent loop).
-NOT_FROM_CODE = ("run_code", "request_user_selection")
+# Never from a script: itself, the pick prompt and show() (their UI belongs to the agent loop).
+NOT_FROM_CODE = ("run_code", "request_user_selection", answer_ui.TOOL_NAME)
 
 
 def _code_refusal(user: User, name: str, arguments: Dict[str, Any]) -> Optional[str]:

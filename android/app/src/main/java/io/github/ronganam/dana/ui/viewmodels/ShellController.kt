@@ -399,7 +399,7 @@ class ShellController(
 
     /**
      * Routes used by deep links, notifications and older code
-     * (`MainViewModel.navigateTo`): "chat", "now", "tasks", "inbox" /
+     * (`MainViewModel.navigateTo`): "chat", "now", "tasks" / "reminders", "inbox" /
      * "notifications", "watching" / "watches", "shopping", "money", "projects"
      * (under More), "browser" (More → Browser, the session that needs you or runs in front), "calls", "people", "loops" (Open loops), "actions" (What Dana did),
      * "memory", "about", "settings", "signals", "setup" (Dana's setup checks); "review", "briefing" / "morning", "evening" open a full page ([FullPage]).
@@ -415,7 +415,7 @@ class ShellController(
         }
         when (route) {
             "chat" -> openThread()
-            "tasks" -> { closeThread(); _place.value = Place.REMINDERS }
+            "tasks", "reminders" -> { closeThread(); _place.value = Place.REMINDERS }
             "inbox", "notifications" -> { closeThread(); _place.value = Place.INBOX }
             // Open loops live in the Inbox (they come from your messages and calls).
             "loops" -> { closeThread(); _place.value = Place.INBOX; selectNotifLoops(true) }

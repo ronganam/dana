@@ -6,7 +6,7 @@ from typing import Any, Dict, List
 
 from aiohttp import ClientSession, ClientTimeout
 
-from core import clock, llm, undo
+from core import answer_ui, clock, llm, undo
 from core.addons import Approval, Connection, quoted
 from core.users import User
 from addons.showcase import service, store
@@ -28,11 +28,19 @@ def showcase_add_plant(conn: Connection, name: str, every_days: int = 3) -> str:
 # --- end ---
 
 
+# --- reference: dataset ---
 @addon.tool()
 def showcase_plants(conn: Connection) -> List[Dict[str, Any]]:
     """List the user's house plants and when each was last watered."""
+    found = store.plants(conn.user)
+    # The same plants as data show() can draw (a chart, a list, a table); the model reads its note.
+    answer_ui.offer("Watering", [{"name": p["name"], "every_days": p["every_days"],
+                                  "last_watered": (p["last_watered"] or "")[:10]} for p in found],
+                    fields=[answer_ui.Field("name", "Plant"), answer_ui.Field("every_days", "Every (days)", "number"),
+                            answer_ui.Field("last_watered", "Last watered", "date")])
     return [{"id": p["id"], "name": p["name"], "every_days": p["every_days"], "last_watered": p["last_watered"]}
-            for p in store.plants(conn.user)]
+            for p in found]
+# --- end ---
 
 
 @addon.tool(is_write=True)

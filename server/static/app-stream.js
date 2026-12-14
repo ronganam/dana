@@ -1,7 +1,8 @@
 /* The web app — the assistant stream client (static/app.js says how the app's scripts fit together).
  *
  * The run model (readSseStream … applyAssistantState) is pure: no DOM, no network. It turns one run's
- * events (core/runs.py) into the chat model `chatMessages` (app-core.js). test_web_stream.mjs loads this
+ * events (core/runs.py) into the chat model `chatMessages` (app-core.js), as mapServerMessages does a loaded
+ * session's stored messages. test_web_stream.mjs loads this
  * file in Node and feeds it the server's captured stream (tests/fixtures/golden.sse). Below the model, the
  * render cadence and the transport (POST or reattach, resume after a drop, stop) call into the Chat
  * screen (app-chat.js) while a run is followed. Loading the file only declares.
@@ -334,14 +335,18 @@ function applyAssistantEvent(ctx, ev) {
 
         case "final": {
             endThinking(ctx);
+            // An answer with UI (docs/answer-ui.md): the server announces no step for the `show` call and drops
+            // the words streamed before it, so the bubble takes exactly the final text, and the surface.
+            const ui = ev.ui && typeof ev.ui === "object" ? ev.ui : null;
             // Reuse the bubble the reply streamed into; the final text is
             // authoritative in case a delta was dropped.
             const lastKey = Math.max(-1, ...ctx.stepBubbles.keys());
             const b = lastKey >= 0 ? chatMessages.find(m => m.id === ctx.stepBubbles.get(lastKey)) : null;
             if (b && !anyToolCardAfter(b)) {
-                b.content = ev.content || b.content;
+                b.content = ui ? (ev.content || "") : (ev.content || b.content);
+                if (ui) b.ui = ui;
             } else {
-                pushAssistantText(ev.content);
+                pushAssistantText(ev.content, ui ? { ui } : null);
             }
             settleBubbles(ctx);
             break;
@@ -542,22 +547,21 @@ async function runAssistantStream(url, init, ctx) {
         while (true) {
             try {
                 const res = await fetch(request.url, Object.assign({}, request.init, { signal: controller.signal }));
-                if (res.status === 409) {
-                    // The session is still busy with an earlier run: follow it.
-                    const body = await res.json().catch(() => ({}));
-                    const active = body.active_run || {};
-                    endThinking(ctx);
-                    pushAssistantText("Still working on your previous request — following it…", { isNote: true });
-                    scheduleRender();
-                    request = { url: attachUrl(sessionAtStart, active.run_id, 0), init: {} };
-                    continue;
-                }
                 if (!res.ok || !res.body) {
                     const errText = await res.text().catch(() => "");
-                    let message = errText;
-                    try { message = JSON.parse(errText).error || errText; } catch (e) {}
+                    let body = {};
+                    try { body = JSON.parse(errText) || {}; } catch (e) {}
                     endThinking(ctx);
-                    pushAssistantText("Error: " + (message || `Request failed (${res.status})`), { isError: true });
+                    if (res.status === 409 && body.active_run) {
+                        // The session is still busy with an earlier run: follow it.
+                        pushAssistantText("Still working on your previous request — following it…", { isNote: true });
+                        scheduleRender();
+                        request = { url: attachUrl(sessionAtStart, body.active_run.run_id, 0), init: {} };
+                        continue;
+                    }
+                    // A request that says its own failure (a tap on an answer's button: app-chat.js).
+                    if (ctx.onRefused) ctx.onRefused(res.status, body);
+                    else pushAssistantText("Error: " + (body.error || errText || `Request failed (${res.status})`), { isError: true });
                     return;
                 }
                 await readSseStream(res, onPayload);
@@ -616,6 +620,43 @@ async function stopCurrentAssistantRun() {
             try { assistantStreamAbort.abort(); } catch (e2) {}
         }
     }
+}
+
+/** Server messages (GET /api/sessions/{id} `messages`, client format) → the chat's message model. A reply keeps
+ *  its answer UI (`ui`, docs/answer-ui.md), drawn under it. */
+function mapServerMessages(msgs) {
+    return (msgs || []).map(item => {
+        if (item.sender === "Tool" || item.toolCall) {
+            const tc = item.toolCall || {};
+            return {
+                id: item.id || ("tc_" + Math.random()),
+                role: "tool",
+                toolName: tc.toolName || tc.tool_name || "Tool Execution",
+                toolCallId: tc.toolCallId || "",
+                parameters: tc.parameters || "",
+                response: tc.response || "",
+                requiresApproval: tc.requiresApproval || false,
+                ok: tc.ok === false ? false : (tc.ok === true ? true : null),
+                error: tc.error || null,
+                isCollapsed: tc.isCollapsed !== undefined ? tc.isCollapsed : true,
+                timestamp: item.timestamp || new Date().toISOString()
+            };
+        }
+        const isUsr = item.isUser !== undefined ? item.isUser : (item.role === "user");
+        return {
+            id: item.id || ("msg_" + Math.random()),
+            role: isUsr ? "user" : "assistant",
+            content: item.message || item.content || "",
+            imageUrl: (item.images && item.images.length > 0) ? item.images[0] : null,
+            ui: !isUsr && item.ui && typeof item.ui === "object" ? item.ui : null,
+            device: item.device || "",
+            input: item.input || "",
+            surface: item.surface || "",
+            ignored: !!item.ignored,
+            seq: typeof item.seq === "number" ? item.seq : null,
+            timestamp: item.timestamp || new Date().toISOString()
+        };
+    });
 }
 
 /** Put the run's undo entries on the last reply (one receipt each, under it). */

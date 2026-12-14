@@ -6,6 +6,7 @@
  *   PUT /api/llm   {provider, key?, base_url?, model?}: tested on the spot, then stored (the key encrypted)
  *   GET / PUT /api/llm/tools {mode: "auto" | "all", from_env}: which tools each chat call gets (Settings only)
  *   GET / PUT /api/llm/search {choice, active, from_env, engines}: the engine behind web search (Settings only)
+ *   GET / PUT /api/llm/answer_ui {mode: "on" | "off", from_env}: whether answers may carry UI (Settings only)
  *
  * The key is never shown again: only "set" and its last four characters. Server side: core/llm_api.py,
  * core/llm_provider.py, server/docs/configuration.md ("Models").
@@ -151,6 +152,25 @@
     draw();
   }
 
+  /** Whether the model may answer with a chart, list or table under its reply (server/docs/answer-ui.md). */
+  async function mountAnswerUi(el) {
+    let state;
+    try { state = await api("GET", "/api/llm/answer_ui"); } catch (_) { return; }
+    const draw = () => {
+      el.innerHTML = `
+        <label class="settings-label">Charts and lists in answers</label>
+        <div class="segmented-control" role="radiogroup" aria-label="Charts and lists in answers">${[["on", "On"], ["off", "Off"]].map(([id, label]) => `
+          <button type="button" class="segmented-btn${state.mode === id ? " active" : ""}" role="radio" aria-checked="${state.mode === id}" data-mode="${id}"${state.from_env ? " disabled" : ""}>${label}</button>`).join("")}</div>
+        <span class="profile-hint">${state.from_env ? "Set on the server (ANSWER_UI)."
+          : "Dana can add a chart, a list or a table under a reply on the phone and the web. Off: text only."}</span>`;
+      el.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", async () => {
+        if (b.dataset.mode === state.mode) return;
+        try { state = await api("PUT", "/api/llm/answer_ui", { mode: b.dataset.mode }); draw(); } catch (_) { /* unchanged */ }
+      }));
+    };
+    draw();
+  }
+
   const card = document.getElementById("llm-card");
   if (!card) return;
   card.classList.add("hidden");
@@ -162,5 +182,7 @@
     if (tools) mountTools(tools);
     const search = document.getElementById("llm-search-box");
     if (search) mountSearch(search);
+    const answerUi = document.getElementById("llm-answer-ui-box");
+    if (answerUi) mountAnswerUi(answerUi);
   }).catch(() => {});
 })();

@@ -152,7 +152,11 @@
     const s = String(open || "").trim();
     if (/^https:\/\/[^\s]+$/i.test(s)) return { type: "url", url: s };
     const m = /^\/([A-Za-z0-9_-]+)(?:\/([^\s]*))?$/.exec(s);
-    if (m) return { type: "screen", id: m[1], arg: m[2] ? decodeURIComponent(m[2]) : null };
+    if (m) {
+      let arg = m[2] || null;
+      try { if (arg) arg = decodeURIComponent(arg); } catch (e) { /* a stray "%": the text as written */ }
+      return { type: "screen", id: m[1], arg };
+    }
     return null;
   }
 

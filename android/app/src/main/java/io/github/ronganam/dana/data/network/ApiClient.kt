@@ -30,6 +30,21 @@ class ApiException(val code: Int, message: String) : Exception(message)
  */
 class SessionBusyException(val runId: String?) : Exception("This chat is still working on the previous request")
 
+/**
+ * The server refused an answer's button (server `docs/answer-ui.md`, "Taps"):
+ * [reason] `prompt_open` (Dana waits for an answer to her question),
+ * `ui_not_found` (the answer is gone from the conversation) or `tap_mismatch`.
+ * Nothing was sent.
+ */
+class TapRefusedException(val reason: String) : Exception("The answer's button was refused: $reason") {
+    companion object {
+        const val PROMPT_OPEN = "prompt_open"
+        const val UI_NOT_FOUND = "ui_not_found"
+        const val TAP_MISMATCH = "tap_mismatch"
+        val REASONS = setOf(PROMPT_OPEN, UI_NOT_FOUND, TAP_MISMATCH)
+    }
+}
+
 /** One HTTP answer read whole: its status and body text. */
 data class HttpResult(val code: Int, val body: String) {
     val ok: Boolean get() = code in 200..299

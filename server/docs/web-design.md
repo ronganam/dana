@@ -97,8 +97,8 @@ that line up use `font-variant-numeric: tabular-nums` (`.tabular`).
 The interface is English and left-to-right; user content may be Hebrew. Content a renderer writes gets
 `dir="auto"` on its element (`Dana.text(el, s)` sets the text and `dir="auto"`; `api.text` in a page), and a name
 inside an English sentence is isolated with `<bdi>` (`Dana.bdi(s)` returns the escaped markup). A row's text column
-follows its title: when the title is right-to-left the supporting line aligns to the same edge
-(`:has(> :first-child:dir(rtl))`, styles.css §3d). Inputs use `unicode-bidi: plaintext`. Layout uses logical
+keeps the interface's left edge whatever the language (design.md §4, rule 3): a Hebrew title reads right to left
+inside its line, but every row of a list shares one text edge (styles.css §3d). Inputs use `unicode-bidi: plaintext`. Layout uses logical
 properties (`margin-inline-start`, `inset-inline-end`), so the shell also works under `dir="rtl"`.
 
 ## Navigation (`static/app-places.js`, `static/app-nav.js`)
@@ -255,6 +255,8 @@ The shared conversation, as its own screen (`#chat`) and, from 1200 px, as the p
   a row form one quiet group. A failed step has Retry (sends "Try again."); the chevron shows what it was asked and
   answered. A waiting approval is the shared approval card, the same as Now's (from `approval_required`'s `card`
   and `reason`, or a loaded session's `pending_approval.card`).
+- **Answers with UI** (`docs/answer-ui.md`): a reply's surface is drawn under its bubble, from the `final`
+  event's `ui` and a loaded session's stored replies (below).
 - **Receipts**: the run's live undo entries (the closing state frame's or the session's `undos`) as rows under the
   last reply: what changed and Undo (`POST /api/undo/{id}` → "Undone" or "Too late to undo that"; the row stays).
 - **Empty**: one plain line, "What can I do for you?", and three starters as tonal buttons.
@@ -263,6 +265,37 @@ The shared conversation, as its own screen (`#chat`) and, from 1200 px, as the p
   with a ring that breathes only then.
 - Selections and the step limit are tonal cards with one filled action ("Choose", "Give it more steps") and a text
   one.
+
+## Answers with UI (`static/answer-ui-core.js`, `static/app-chat.js`, `styles.css` §5)
+
+A reply's resolved surface (`docs/answer-ui.md`) under its bubble, up to 640 px wide, every block a short title
+(16 / 600, `dir="auto"`) and one of Dana's components (`.aui`, `.aui-block`; one step higher in the side pane):
+
+- **Charts** (`bar_chart`, `line_chart`): an inline SVG on a tonal surface, drawn at the plot's measured width (a
+  `ResizeObserver` draws it again when that changes). Gridlines at the server's three ticks with their labels at
+  the start; bars 2 px apart with rounded tops, the highlighted one in the accent and the rest muted (all in the
+  accent when none is), its value written above it; a line with a faint area and a dot on the last point, its
+  value written. The reference is a dashed line; its label sits on the line where it is clear of the value labels,
+  the bars and the points, else in a legend under the chart. Hover, or focus and the arrow keys (Home / End),
+  show one point's label and value in a tooltip on the inverse surface. The plot is `role="img"` named by the
+  server's `summary` (every label and value) for screen readers. Labels in tabular figures; the chart's layout
+  stays left to right.
+- **Lists and facts**: a group of joined rows (`.dn-group` / `.dn-item`): title and one supporting line, a value
+  at the end; an item with a path is a button with a chevron. Facts: the label in the soft ink at the start, the
+  value at the end.
+- **Tables**: the column labels in the soft ink, then joined rows, numbers aligned to the end; under 520 px (a
+  container query) each row stacks: its first cell as the title, then one "column … value" line per cell.
+- **Buttons**: the server's style as `.btn-primary` / `.btn-tonal` / `.btn-text`, at most one filled. `ask` sends
+  its label the way typing does (`POST /api/assistant/message` with `tap`) and waits while a run goes or an
+  approval, choice or step limit is open; a refusal takes the message back and says why in an error line
+  ("Couldn't ask that yet: answer Dana's question above first."). `open` goes to the Dana path the way a live
+  activity's does (`DanaLive.openTarget` → `openScreen`).
+
+Content text takes its own direction (`dir="auto"`; a table cell's text in a `span`, so a stacked row's label stays
+at the start). A tainted surface draws the same. The pure part (views, unknown blocks skipped, a newer `v` drawn
+as nothing, chart geometry, the HTML, a tap's body and a refusal's words) is `DanaAnswerUi`
+(`tests/test_web_answer_ui.mjs`, from `tests/fixtures/answer_ui_web.json`); the stream's part (the `final`'s
+text and `ui` on one bubble, stored replies keeping `ui`) is in `tests/test_web_stream.mjs`.
 
 ## Reminders, Inbox
 

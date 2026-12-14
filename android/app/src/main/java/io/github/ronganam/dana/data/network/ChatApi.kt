@@ -1,6 +1,8 @@
 package io.github.ronganam.dana.data.network
 
 import android.util.Log
+import io.github.ronganam.dana.data.answerui.AnswerSurface
+import io.github.ronganam.dana.data.answerui.AnswerTap
 import io.github.ronganam.dana.data.chat.ChatHistoryCodec
 import io.github.ronganam.dana.data.chat.ConversationCost
 import io.github.ronganam.dana.data.chat.ThreadModel
@@ -21,6 +23,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
@@ -144,6 +147,8 @@ data class RunEvent(
     val card: io.github.ronganam.dana.data.models.ApprovalWords? = null,
     @Transient val undos: List<UndoAction> = emptyList(),
     @Transient val selection: SelectionRequest? = null,
+    /** `final`: the answer's UI under the reply (null for text only, or one this app can't draw). */
+    @Transient val ui: AnswerSurface? = null,
     @Transient val state: SessionState? = null
 ) {
     /** The arguments as JSON text, the way an approval sends them back ("null" when absent). */
@@ -228,7 +233,9 @@ private data class MessageBody(
     val input: String? = null,
     val surface: String? = null,
     /** Words sent again after the speech check passed on them (an ordinary session's "Run it anyway"). */
-    val confirmed: Boolean? = null
+    val confirmed: Boolean? = null,
+    /** An answer's `ask` button: the message is its label (server `docs/answer-ui.md`, "Taps"). */
+    val tap: AnswerTap? = null
 )
 
 @Serializable
@@ -261,7 +268,9 @@ class ChatApi(private val http: ApiClient) {
      * asking (that turn only); [deviceScreen] is the app under the
      * power-button sheet when the owner included it. [input] (`typed` |
      * `spoken`) and [surface] (`watch`, …) say how and where it was said
-     * (server `docs/agent-actions.md`, "Input and surface").
+     * (server `docs/agent-actions.md`, "Input and surface"). [tap]: the
+     * message is an answer's `ask` button's label; a refused tap throws
+     * [TapRefusedException].
      */
     suspend fun send(
         message: String,
@@ -272,14 +281,11 @@ class ChatApi(private val http: ApiClient) {
         screen: ScreenRef? = null,
         deviceScreen: DeviceScreen? = null,
         origin: MessageOrigin? = null,
-        confirmed: Boolean = false
+        confirmed: Boolean = false,
+        tap: AnswerTap? = null
     ) {
-        val body = MessageBody(
-            message, sessionId, model?.ifEmpty { null }, device?.ifEmpty { null },
-            screen?.let { ScreenBody(it.kind, it.id) }, deviceScreen?.toJson(),
-            origin?.input, origin?.surface, confirmed.takeIf { it }
-        )
-        follow(http.request("/api/assistant/message") { post(jsonBody(MessageBody.serializer(), body)) }, onEvent)
+        val body = messageBody(message, sessionId, model, device, screen, deviceScreen, origin, confirmed, tap)
+        follow(http.request("/api/assistant/message") { post(jsonBody(body)) }, onEvent)
     }
 
     /** [send] with an image (multipart); the screenshot of a shared screen goes this way too. */
@@ -408,8 +414,37 @@ class ChatApi(private val http: ApiClient) {
     companion object {
         private const val TAG = "ChatApi"
 
-        /** The 409 of a session that is already running ([SessionBusyException]), else the server's `error`. */
+        /**
+         * The JSON body of `POST /api/assistant/message`. A tap is neither
+         * typed nor spoken: it goes without `input`.
+         */
+        fun messageBody(
+            message: String,
+            sessionId: String,
+            model: String?,
+            device: String?,
+            screen: ScreenRef? = null,
+            deviceScreen: DeviceScreen? = null,
+            origin: MessageOrigin? = null,
+            confirmed: Boolean = false,
+            tap: AnswerTap? = null
+        ): JsonObject = ApiJson.encodeToJsonElement(
+            MessageBody.serializer(),
+            MessageBody(
+                message, sessionId, model?.ifEmpty { null }, device?.ifEmpty { null },
+                screen?.let { ScreenBody(it.kind, it.id) }, deviceScreen?.toJson(),
+                origin?.input?.takeIf { tap == null }, origin?.surface, confirmed.takeIf { it }, tap
+            )
+        ).jsonObject
+
+        /**
+         * A refused tap ([TapRefusedException]), the 409 of a session that is
+         * already running ([SessionBusyException]), else the server's `error`.
+         */
         private fun failure(code: Int, body: String): Exception {
+            // The server answers {"error": words, "code": reason}.
+            val reason = HttpResult(code, body).json().text("code").orEmpty()
+            if (reason in TapRefusedException.REASONS) return TapRefusedException(reason)
             if (code == 409) {
                 val runId = runCatching { ApiJson.decodeFromString(BusyWire.serializer(), body).activeRun?.runId }.getOrNull()
                 return SessionBusyException(runId?.takeIf { it.isNotEmpty() })
@@ -428,6 +463,7 @@ class ChatApi(private val http: ApiClient) {
                 event.copy(
                     undos = ThreadModel.parseUndos(obj["undos"] as? JsonArray),
                     selection = if (event.type == "selection_required") ApiJson.decodeFromJsonElement(SelectionWire.serializer(), obj).toModel() else null,
+                    ui = AnswerSurface.from(obj["ui"]),
                     state = (obj["state"] as? JsonObject)?.let(::parseState)
                 )
             } catch (e: Exception) {

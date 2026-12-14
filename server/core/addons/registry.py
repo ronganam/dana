@@ -97,7 +97,7 @@ def _available(user: User) -> Tuple[Tuple[Tool, ...], List[Dict[str, Any]], List
         schemas = [t.schema for t in offered]
         # Realtime voice gets every tool at the start of a call: nothing to load.
         realtime = [flatten_for_realtime(t.schema) for t in offered
-                    if get_addon(t.addon).realtime and t.name != LOAD_TOOL]
+                    if get_addon(t.addon).realtime and t.realtime and t.name != LOAD_TOOL]
         hit = _lists[key] = (offered, schemas, realtime)
     return hit
 
@@ -224,9 +224,9 @@ def has_tool(user: Optional[User], name: str) -> bool:
 
 
 def in_realtime(user: Optional[User], name: str) -> bool:
-    """``user`` has tool ``name`` and its addon is offered in realtime voice."""
+    """``user`` has tool ``name`` and it is offered in realtime voice (its addon is, and the tool is not chat only)."""
     tool = find_tool(name)
-    return tool is not None and get_addon(tool.addon).realtime and has_tool(user, name)
+    return tool is not None and get_addon(tool.addon).realtime and tool.realtime and has_tool(user, name)
 
 
 async def execute(user: Optional[User], name: str, arguments: Mapping[str, Any]) -> Any:

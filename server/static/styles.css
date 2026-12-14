@@ -744,10 +744,9 @@ button.dn-item:hover, a.dn-item:hover, .dn-item[role="button"]:hover, .dn-item.c
 .dn-item-trail { flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; color: var(--ink-soft); font-size: var(--fs-support); font-variant-numeric: tabular-nums; }
 .dn-item-trail > svg { width: 20px; height: 20px; color: var(--mute); }
 [dir="rtl"] .dn-item-trail > svg.lucide-chevron-right { transform: scaleX(-1); }
-/* A row's text column has one edge: a Hebrew title takes its supporting line with it to the right edge, while
-   the leading slot and the trailing action stay where the interface puts them (docs/design.md, section 4). */
-:is(.dn-item-text, .now-body, .now-qtext, .lv-main):has(> :first-child:dir(rtl)) > * { text-align: right; }
-:is(.dn-item-text, .now-body, .now-qtext, .lv-main):has(> :first-child:dir(ltr)) > * { text-align: left; }
+/* A row's text column keeps the interface's left edge whatever the language: a Hebrew title reads right to left
+   inside its line, but every row of a list shares one text edge (docs/design.md, section 4, rule 3). */
+:is(.dn-item-text, .now-body, .now-qtext, .lv-main) > * { text-align: left; }
 
 /* The one visible action of a row (a small tonal button; .solid = filled, approvals) and the row's "⋯" */
 .dn-pill {
@@ -1668,6 +1667,109 @@ body.chat-pane-on #panel-chat .selection-option-row { background: var(--surface-
 .chat-receipt-text { flex: 1; min-width: 0; }
 .chat-receipt.undone, .chat-receipt.late { color: var(--ink-soft); padding-inline-end: 16px; }
 .chat-receipt.undone .chat-receipt-icon, .chat-receipt.late .chat-receipt-icon { color: var(--ink-soft); }
+
+/* Answers with UI (docs/answer-ui.md; answer-ui-core.js draws, app-chat.js wires): the blocks under a reply, each
+   a short title and Dana's own components — a chart on a tonal surface, a list or facts as a group of joined
+   rows, a table whose rows are joined the same way (stacked under 520 px), a row of buttons. Content takes its
+   own direction; the chart's axes, labels and the layout stay the interface's. */
+.aui {
+  container-type: inline-size;
+  align-self: flex-start;
+  width: min(100%, 640px);
+  margin-top: -4px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  --aui-surface: var(--surface);
+}
+body.chat-pane-on #panel-chat .aui { --aui-surface: var(--surface-high); }
+.aui-block { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.aui-title { margin: 0; padding-inline: 4px; font-size: var(--fs-row); font-weight: 600; line-height: 1.35; color: var(--ink); text-align: left; }
+.aui .dn-group > * { background: var(--aui-surface); }
+
+/* Charts: an SVG at the plot's measured width; tick, axis and value labels in tabular figures. */
+.aui-chart { background: var(--aui-surface); border-radius: var(--radius-group); padding: 16px 16px 12px; }
+.aui-plot { position: relative; height: 184px; border-radius: var(--r-8); outline: none; touch-action: pan-y; }
+.aui-plot:focus-visible { box-shadow: var(--focus-ring); }
+.aui-svg { position: absolute; inset: 0; display: block; overflow: visible; direction: ltr; }
+.aui-svg text { font-family: var(--font-sans); font-size: var(--fs-label); font-weight: 500; font-variant-numeric: tabular-nums; fill: var(--ink-soft); }
+.aui-grid { stroke: var(--hairline); stroke-width: 1; shape-rendering: crispEdges; }
+.aui-svg .aui-tick { fill: var(--mute); }
+.aui-bar { fill: var(--accent); transition: fill var(--dur-fast) var(--ease-standard); }
+.aui-bar.muted { fill: rgb(var(--accent-rgb) / .34); }
+.aui-bar.on { fill: color-mix(in srgb, var(--accent) 80%, var(--ink)); }
+.aui-bar.muted.on { fill: rgb(var(--accent-rgb) / .55); }
+.aui-line { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.aui-area { fill: rgb(var(--accent-rgb) / .12); }
+.aui-dot { fill: var(--accent); stroke: var(--aui-surface); stroke-width: 2.5; }
+.aui-pt { fill: var(--accent); stroke: var(--aui-surface); stroke-width: 2; opacity: 0; }
+.aui-pt.on { opacity: 1; }
+.aui-ref { stroke: var(--ink-soft); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.aui-svg .aui-ref-label { fill: var(--ink-soft); paint-order: stroke; stroke: var(--aui-surface); stroke-width: 4px; stroke-linejoin: round; }
+.aui-svg .aui-value-label { fill: var(--ink); font-weight: 600; paint-order: stroke; stroke: var(--aui-surface); stroke-width: 4px; stroke-linejoin: round; }
+.aui-legend { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; font-size: var(--fs-label); font-weight: 500; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.aui-legend[hidden] { display: none; }
+.aui-legend-line { width: 18px; flex-shrink: 0; border-top: 1.5px dashed var(--ink-soft); }
+.aui-tip {
+  position: absolute;
+  z-index: 1;
+  transform: translate(-50%, calc(-100% - 10px));
+  display: flex;
+  flex-direction: column;
+  padding: 6px 10px;
+  border-radius: var(--r-8);
+  background: var(--inverse-surface);
+  color: var(--on-inverse);
+  font-size: var(--fs-label);
+  line-height: 1.35;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: var(--shadow);
+}
+.aui-tip[hidden] { display: none; }
+.aui-tip-label { opacity: .8; }
+.aui-tip-value { font-size: var(--fs-support); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* Lists and facts: the group's rows; a value at the end in tabular figures; an item that opens is a button. */
+.aui-item { min-height: 56px; }
+.aui-value { color: var(--ink); font-weight: 500; font-variant-numeric: tabular-nums; }
+.aui-facts { margin: 0; }
+.aui-fact { display: flex; align-items: baseline; gap: 16px; min-height: 48px; padding: 13px 16px; }
+.aui-fact dt { flex: 0 1 auto; max-width: 45%; font-size: var(--fs-support); color: var(--ink-soft); text-align: left; }
+.aui-fact dd { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-row); font-weight: 500; color: var(--ink); text-align: right; overflow-wrap: anywhere; }
+
+/* Tables: a header line in the soft ink, then joined rows (24 px outer corners, 8 px inner, 2 px apart); under
+   520 px each row stacks: its first cell as the title, then one "column · value" line per other cell. */
+.aui-table { width: 100%; font-variant-numeric: tabular-nums; }
+.aui-table th { padding: 0 16px 6px; font-size: var(--fs-support); font-weight: 500; color: var(--ink-soft); text-align: left; }
+.aui-table td { font-size: var(--fs-support); color: var(--ink); text-align: left; }
+.aui-table td:first-child { font-size: var(--fs-row); font-weight: 500; }
+.aui-table :is(th, td).end { text-align: right; }
+@container (min-width: 520px) {
+  .aui-table { border-collapse: separate; border-spacing: 0 2px; margin-block: -2px; }
+  .aui-table td { padding: 14px 16px; background: var(--aui-surface); }
+  .aui-table td:first-child { border-start-start-radius: var(--radius-inner); border-end-start-radius: var(--radius-inner); }
+  .aui-table td:last-child { border-start-end-radius: var(--radius-inner); border-end-end-radius: var(--radius-inner); }
+  .aui-table tbody tr:first-child td:first-child { border-start-start-radius: var(--radius-group); }
+  .aui-table tbody tr:first-child td:last-child { border-start-end-radius: var(--radius-group); }
+  .aui-table tbody tr:last-child td:first-child { border-end-start-radius: var(--radius-group); }
+  .aui-table tbody tr:last-child td:last-child { border-end-end-radius: var(--radius-group); }
+}
+@container (max-width: 519px) {
+  .aui-table, .aui-table tbody { display: flex; flex-direction: column; gap: 2px; }
+  .aui-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .aui-table tr { display: flex; flex-direction: column; gap: 4px; padding: 12px 16px; background: var(--aui-surface); border-radius: var(--radius-inner); }
+  .aui-table tbody tr:first-child { border-start-start-radius: var(--radius-group); border-start-end-radius: var(--radius-group); }
+  .aui-table tbody tr:last-child { border-end-start-radius: var(--radius-group); border-end-end-radius: var(--radius-group); }
+  .aui-table td { display: block; }
+  .aui-table td:first-child { margin-bottom: 2px; }
+  .aui-table td:not(:first-child) { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; text-align: right; }
+  .aui-table td:not(:first-child)::before { content: attr(data-label); color: var(--ink-soft); text-align: left; }
+}
+
+/* Buttons: as drawn by the server's styles; at most one filled. */
+.aui-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.aui-actions .btn-text { margin-inline-start: -4px; }
 
 .thinking-label { margin-top: 4px; font-size: var(--fs-label); color: var(--ink-soft); }
 

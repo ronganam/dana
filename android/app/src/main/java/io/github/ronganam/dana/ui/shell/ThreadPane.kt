@@ -39,6 +39,7 @@ import io.github.ronganam.dana.ui.components.MenuEntry
 import io.github.ronganam.dana.ui.components.SelectionCard
 import io.github.ronganam.dana.ui.components.TailArrivals
 import io.github.ronganam.dana.ui.components.TapToSpeech
+import io.github.ronganam.dana.ui.components.answerui.AnswerUiActions
 import io.github.ronganam.dana.ui.components.isolateRtlRuns
 import io.github.ronganam.dana.ui.components.riseIn
 import io.github.ronganam.dana.ui.screens.chat.ApprovalCard
@@ -55,6 +56,7 @@ import io.github.ronganam.dana.ui.screens.chat.ToolTurn
 import io.github.ronganam.dana.ui.screens.chat.TopicDivider
 import io.github.ronganam.dana.ui.screens.chat.TryAgainButton
 import io.github.ronganam.dana.ui.screens.chat.rememberMemoryNow
+import io.github.ronganam.dana.ui.shell.destinations.openPath
 import io.github.ronganam.dana.ui.theme.circuitColors
 import io.github.ronganam.dana.ui.viewmodels.MainViewModel
 import kotlinx.serialization.json.JsonPrimitive
@@ -99,6 +101,15 @@ fun ThreadPane(viewModel: MainViewModel, onClose: (() -> Unit)?, modifier: Modif
     var showConversations by remember { mutableStateOf(false) }
     val cost by chat.cost.collectAsState()
     val memoryNow = rememberMemoryNow(memory)
+    // An answer's buttons: an ask goes as your message (not while Dana answers or waits for you), an open goes there.
+    val askEnabled = !isStreaming && pendingApproval == null && selectionRequest == null && pendingExtension == null
+    val answer = remember(askEnabled) {
+        AnswerUiActions(
+            onAsk = { surface, button -> chat.tapAnswer(surface, button) },
+            onOpen = { path -> openPath(viewModel, path) },
+            askEnabled = askEnabled
+        )
+    }
     val context = LocalContext.current
     val speech = remember(context) { TapToSpeech(context) }
     DisposableEffect(speech) { onDispose { speech.shutdown() } }
@@ -223,7 +234,8 @@ fun ThreadPane(viewModel: MainViewModel, onClose: (() -> Unit)?, modifier: Modif
                                     msg = msg,
                                     serverUrl = viewModel.serverConfig.url, apiToken = viewModel.serverConfig.token,
                                     onSpeak = { speech.speak(it) },
-                                    modifier = if (msg.ignored) Modifier.alpha(IGNORED_ALPHA) else Modifier
+                                    modifier = if (msg.ignored) Modifier.alpha(IGNORED_ALPHA) else Modifier,
+                                    answer = answer
                                 )
                                 if (msg.ignored && msg.isUser) IgnoredNote(onRunAnyway = { chat.runAnyway(msg) })
                                 if (msg.failed && msg.id == lastId) TryAgainButton(onClick = { chat.retry(msg) }, modifier = Modifier.offset(x = (-12).dp))
@@ -241,7 +253,8 @@ fun ThreadPane(viewModel: MainViewModel, onClose: (() -> Unit)?, modifier: Modif
                                 ConversationMessage(
                                     msg = r,
                                     serverUrl = viewModel.serverConfig.url, apiToken = viewModel.serverConfig.token,
-                                    onSpeak = { speech.speak(it) }
+                                    onSpeak = { speech.speak(it) },
+                                    answer = answer
                                 )
                             }
                         }

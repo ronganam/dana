@@ -77,6 +77,9 @@ import io.github.ronganam.dana.ui.components.MenuEntry
 import io.github.ronganam.dana.ui.components.ReasoningBlock
 import io.github.ronganam.dana.ui.components.ThinkingCaption
 import io.github.ronganam.dana.ui.components.accentFill
+import io.github.ronganam.dana.ui.components.answerui.AnswerUi
+import io.github.ronganam.dana.ui.components.answerui.AnswerUiActions
+import io.github.ronganam.dana.ui.components.answerui.AnswerUiStyle
 import io.github.ronganam.dana.ui.components.content
 import io.github.ronganam.dana.ui.theme.motionOff
 import io.github.ronganam.dana.ui.components.rememberCopyText
@@ -277,8 +280,9 @@ private fun HeaderMenu(entries: List<MenuEntry>) {
  * One message. Yours: an accent-container bubble at the end, at most 80% of
  * the width, the text in its own direction. Dana's: no bubble, plain text
  * from the start edge (16sp, markdown), with her streamed thoughts and the
- * typing dots while she works. A long press opens Copy / Read aloud with the
- * time and device; nothing else carries meta.
+ * typing dots while she works, and the answer's UI under it when it has
+ * one ([AnswerUi]: charts, lists, tables, facts, buttons). A long press
+ * opens Copy / Read aloud with the time and device; nothing else carries meta.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -287,7 +291,11 @@ fun ConversationMessage(
     serverUrl: String,
     apiToken: String,
     onSpeak: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** What an answer's buttons and links do here; null draws its UI without them. */
+    answer: AnswerUiActions? = null,
+    /** The answer's sizes and group colour (the sheet's groups sit a step higher); the phone's by default. */
+    answerStyle: AnswerUiStyle? = null
 ) {
     val context = LocalContext.current
     val copy = rememberCopyText()
@@ -352,27 +360,31 @@ fun ConversationMessage(
         }
     } else {
         Box(modifier.fillMaxWidth()) {
-            Column(Modifier.widthIn(max = CARD_MAX).fillMaxWidth().then(press), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                when {
-                    msg.isThinking -> {
-                        TypingIndicator(Modifier.offset(x = (-8).dp))
-                        ThinkingCaption(msg.thinkingLabel, Modifier.offset(x = (-8).dp))
-                    }
-                    msg.isStreaming && msg.message.isEmpty() && msg.reasoning.isEmpty() -> TypingIndicator(Modifier.offset(x = (-8).dp))
-                    else -> {
-                        if (msg.reasoning.isNotEmpty()) ReasoningBlock(text = msg.reasoning, thinking = msg.isStreaming && msg.message.isEmpty())
-                        msg.images.forEach { url ->
-                            AsyncImage(
-                                model = serverImageRequest(context, url, serverUrl, apiToken),
-                                contentDescription = "Attached image",
-                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)),
-                                contentScale = ContentScale.FillWidth
-                            )
+            Column(Modifier.widthIn(max = CARD_MAX).fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().then(press), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    when {
+                        msg.isThinking -> {
+                            TypingIndicator(Modifier.offset(x = (-8).dp))
+                            ThinkingCaption(msg.thinkingLabel, Modifier.offset(x = (-8).dp))
                         }
-                        if (msg.message.isNotEmpty()) MarkdownText(text = msg.message, color = c.ink, style = MaterialTheme.typography.bodyLarge)
-                        if (msg.shortcut) Text("Learned phrase, no model", style = MaterialTheme.typography.bodySmall, color = c.mute)
+                        msg.isStreaming && msg.message.isEmpty() && msg.reasoning.isEmpty() -> TypingIndicator(Modifier.offset(x = (-8).dp))
+                        else -> {
+                            if (msg.reasoning.isNotEmpty()) ReasoningBlock(text = msg.reasoning, thinking = msg.isStreaming && msg.message.isEmpty())
+                            msg.images.forEach { url ->
+                                AsyncImage(
+                                    model = serverImageRequest(context, url, serverUrl, apiToken),
+                                    contentDescription = "Attached image",
+                                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)),
+                                    contentScale = ContentScale.FillWidth
+                                )
+                            }
+                            if (msg.message.isNotEmpty()) MarkdownText(text = msg.message, color = c.ink, style = MaterialTheme.typography.bodyLarge)
+                            if (msg.shortcut) Text("Learned phrase, no model", style = MaterialTheme.typography.bodySmall, color = c.mute)
+                        }
                     }
                 }
+                // The answer's UI under the reply, outside the long press (a chart takes its own taps).
+                if (msg.ui != null && !msg.isThinking) AnswerUi(msg.ui, Modifier.padding(top = 16.dp), answer, answerStyle ?: AnswerUiStyle.phone())
             }
             menuBox()
         }

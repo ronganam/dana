@@ -139,7 +139,7 @@ internal class ChatRunRenderer(
                 }
             }
 
-            "final" -> transcript.finalReply(run.stepBubbles, event.content, event.shortcut)
+            "final" -> transcript.finalReply(run.stepBubbles, event.content, event.shortcut, event.ui)
 
             // Spoken words that didn't sound meant for Dana: nothing ran; the bubble says so ("Run it anyway").
             "ignored" -> {

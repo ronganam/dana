@@ -11,10 +11,12 @@ Storage: one row per message in ``thread_messages`` (the LiteLLM message JSON
 in ``message``; ``ts`` and ``device`` in their own columns, so they can never
 reach the model). A user message also keeps, inside its JSON, how it was
 said and where: ``input`` (``spoken`` | ``typed``: :data:`INPUTS`) and
-``surface`` (:data:`SURFACES`), and ``ignored: true`` when Dana judged the
-speech was not meant for her (core/speech.py; :func:`mark_ignored`). Those
-keys are display only (:data:`DISPLAY_KEYS`): the model window strips them and
-leaves ignored messages out. The user's ``sessions`` row ``main`` still holds status,
+``surface`` (:data:`SURFACES`), ``ignored: true`` when Dana judged the
+speech was not meant for her (core/speech.py; :func:`mark_ignored`), and
+``tap`` when it was sent from a button of a reply's surface; a reply keeps its
+surface in ``ui`` (core/answer_ui.py). Those keys are display only
+(``core.history.DISPLAY_KEYS``): the model window strips them and leaves
+ignored messages out. The user's ``sessions`` row ``main`` still holds status,
 pending approval and title like any session; its ``history`` column stays
 empty (core/session.py creates it and builds the client state).
 
@@ -40,7 +42,7 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from core import thread_archive
 from core.db import get_db_connection
-from core.history import prune_history
+from core.history import for_model, prune_history
 
 logger = logging.getLogger(__name__)
 
@@ -60,8 +62,6 @@ PAGE_MAX = 300
 _MODEL_SCAN_ROWS = 400
 # Keys that live in columns, never inside the stored message.
 _META_KEYS = ("seq", "ts", "device")
-# Keys stored inside a user message for clients only, never sent to the model.
-DISPLAY_KEYS = ("input", "surface", "ignored")
 
 def is_thread(session_id: Any) -> bool:
     return str(session_id) == THREAD_ID
@@ -90,11 +90,6 @@ def normalize_surface(value: Any) -> str:
 def clean(message: Dict[str, Any]) -> Dict[str, Any]:
     """The message without column metadata (``seq``, ``ts``, ``device``)."""
     return {k: v for k, v in message.items() if k not in _META_KEYS}
-
-
-def for_model(message: Dict[str, Any]) -> Dict[str, Any]:
-    """The stored message as LiteLLM gets it: without the display-only keys."""
-    return {k: v for k, v in message.items() if k not in DISPLAY_KEYS}
 
 
 def append(user_id: str, entries: Sequence[Dict[str, Any]], device: str = "", ts: Optional[float] = None,

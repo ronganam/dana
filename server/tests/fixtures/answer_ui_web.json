@@ -1,0 +1,758 @@
+{
+ "_about": "Resolved answer UI (server/docs/answer-ui.md). One block of each type. Read by server/tests/test_answer_ui.py (the server must resolve tests' datasets to exactly `ui`), tests/test_web_answer_ui.mjs and Android AnswerUiContractTest.",
+ "ui": {
+  "v": 1,
+  "id": "ui_0123456789ab",
+  "tainted": false,
+  "blocks": [
+   {
+    "type": "bar_chart",
+    "id": "b1",
+    "title": "Groceries by month",
+    "unit": "currency",
+    "points": [
+     {
+      "label": "Jul",
+      "value": 2310.0,
+      "display": "₪2,310",
+      "highlight": false
+     },
+     {
+      "label": "Aug",
+      "value": 2540.0,
+      "display": "₪2,540",
+      "highlight": false
+     },
+     {
+      "label": "Sep",
+      "value": 2420.0,
+      "display": "₪2,420",
+      "highlight": false
+     },
+     {
+      "label": "Oct",
+      "value": 2610.0,
+      "display": "₪2,610",
+      "highlight": false
+     },
+     {
+      "label": "Nov",
+      "value": 2390.0,
+      "display": "₪2,390",
+      "highlight": false
+     },
+     {
+      "label": "Dec",
+      "value": 2960.0,
+      "display": "₪2,960",
+      "highlight": true
+     }
+    ],
+    "reference": {
+     "value": 2480.0,
+     "display": "₪2,480",
+     "label": "Typical month"
+    },
+    "max": 3000.0,
+    "ticks": [
+     {
+      "value": 0.0,
+      "display": "₪0"
+     },
+     {
+      "value": 1500.0,
+      "display": "₪1,500"
+     },
+     {
+      "value": 3000.0,
+      "display": "₪3,000"
+     }
+    ],
+    "summary": "Groceries by month: Jul ₪2,310, Aug ₪2,540, Sep ₪2,420, Oct ₪2,610, Nov ₪2,390, Dec ₪2,960. Typical month ₪2,480."
+   },
+   {
+    "type": "line_chart",
+    "id": "b2",
+    "title": "Steps this week",
+    "unit": "number",
+    "points": [
+     {
+      "label": "Mon",
+      "value": 8120.0,
+      "display": "8,120"
+     },
+     {
+      "label": "Tue",
+      "value": 10450.0,
+      "display": "10,450"
+     },
+     {
+      "label": "Wed",
+      "value": 6300.0,
+      "display": "6,300"
+     },
+     {
+      "label": "Thu",
+      "value": 9875.0,
+      "display": "9,875"
+     },
+     {
+      "label": "Fri",
+      "value": 12010.0,
+      "display": "12,010"
+     },
+     {
+      "label": "Sat",
+      "value": 4200.0,
+      "display": "4,200"
+     },
+     {
+      "label": "Sun",
+      "value": 7730.0,
+      "display": "7,730"
+     }
+    ],
+    "reference": {
+     "value": 8000.0,
+     "display": "8,000",
+     "label": "Goal"
+    },
+    "max": 15000.0,
+    "ticks": [
+     {
+      "value": 0.0,
+      "display": "0"
+     },
+     {
+      "value": 7500.0,
+      "display": "7,500"
+     },
+     {
+      "value": 15000.0,
+      "display": "15,000"
+     }
+    ],
+    "summary": "Steps this week: Mon 8,120, Tue 10,450, Wed 6,300, Thu 9,875, Fri 12,010, Sat 4,200, Sun 7,730. Goal 8,000."
+   },
+   {
+    "type": "list",
+    "id": "b3",
+    "title": "Today",
+    "items": [
+     {
+      "title": "Dentist",
+      "supporting": "16:30 · Clinic on Herzl St",
+      "value": "",
+      "open": ""
+     },
+     {
+      "title": "ארוחת ערב אצל ההורים",
+      "supporting": "19:30",
+      "value": "",
+      "open": ""
+     },
+     {
+      "title": "Pay the electricity bill",
+      "supporting": "Due today",
+      "value": "₪412.30",
+      "open": "/tasks"
+     }
+    ]
+   },
+   {
+    "type": "table",
+    "id": "b4",
+    "title": "Internet offers",
+    "columns": [
+     {
+      "label": "Provider",
+      "align": "start"
+     },
+     {
+      "label": "Speed",
+      "align": "start"
+     },
+     {
+      "label": "Price",
+      "align": "end"
+     }
+    ],
+    "rows": [
+     [
+      "Fibernet",
+      "1 Gb/s",
+      "₪99/mo"
+     ],
+     [
+      "Cellcom",
+      "600 Mb/s",
+      "₪89/mo"
+     ],
+     [
+      "Partner",
+      "1 Gb/s",
+      "₪109/mo"
+     ]
+    ]
+   },
+   {
+    "type": "facts",
+    "id": "b5",
+    "title": "Maya",
+    "facts": [
+     {
+      "label": "Relation",
+      "value": "Sister"
+     },
+     {
+      "label": "Birthday",
+      "value": "3 March"
+     },
+     {
+      "label": "Last call",
+      "value": "Yesterday, 12 min"
+     }
+    ]
+   },
+   {
+    "type": "actions",
+    "id": "b6",
+    "title": "",
+    "buttons": [
+     {
+      "id": "a1",
+      "label": "Show last year too",
+      "kind": "ask",
+      "open": "",
+      "style": "tonal"
+     },
+     {
+      "id": "a2",
+      "label": "Open Money",
+      "kind": "open",
+      "open": "/money",
+      "style": "text"
+     }
+    ]
+   }
+  ]
+ },
+ "final_event": {
+  "type": "final",
+  "content": "Groceries came to ₪2,960 in December, ₪480 above your typical month.",
+  "ui": {
+   "v": 1,
+   "id": "ui_0123456789ab",
+   "tainted": false,
+   "blocks": [
+    {
+     "type": "bar_chart",
+     "id": "b1",
+     "title": "Groceries by month",
+     "unit": "currency",
+     "points": [
+      {
+       "label": "Jul",
+       "value": 2310.0,
+       "display": "₪2,310",
+       "highlight": false
+      },
+      {
+       "label": "Aug",
+       "value": 2540.0,
+       "display": "₪2,540",
+       "highlight": false
+      },
+      {
+       "label": "Sep",
+       "value": 2420.0,
+       "display": "₪2,420",
+       "highlight": false
+      },
+      {
+       "label": "Oct",
+       "value": 2610.0,
+       "display": "₪2,610",
+       "highlight": false
+      },
+      {
+       "label": "Nov",
+       "value": 2390.0,
+       "display": "₪2,390",
+       "highlight": false
+      },
+      {
+       "label": "Dec",
+       "value": 2960.0,
+       "display": "₪2,960",
+       "highlight": true
+      }
+     ],
+     "reference": {
+      "value": 2480.0,
+      "display": "₪2,480",
+      "label": "Typical month"
+     },
+     "max": 3000.0,
+     "ticks": [
+      {
+       "value": 0.0,
+       "display": "₪0"
+      },
+      {
+       "value": 1500.0,
+       "display": "₪1,500"
+      },
+      {
+       "value": 3000.0,
+       "display": "₪3,000"
+      }
+     ],
+     "summary": "Groceries by month: Jul ₪2,310, Aug ₪2,540, Sep ₪2,420, Oct ₪2,610, Nov ₪2,390, Dec ₪2,960. Typical month ₪2,480."
+    },
+    {
+     "type": "line_chart",
+     "id": "b2",
+     "title": "Steps this week",
+     "unit": "number",
+     "points": [
+      {
+       "label": "Mon",
+       "value": 8120.0,
+       "display": "8,120"
+      },
+      {
+       "label": "Tue",
+       "value": 10450.0,
+       "display": "10,450"
+      },
+      {
+       "label": "Wed",
+       "value": 6300.0,
+       "display": "6,300"
+      },
+      {
+       "label": "Thu",
+       "value": 9875.0,
+       "display": "9,875"
+      },
+      {
+       "label": "Fri",
+       "value": 12010.0,
+       "display": "12,010"
+      },
+      {
+       "label": "Sat",
+       "value": 4200.0,
+       "display": "4,200"
+      },
+      {
+       "label": "Sun",
+       "value": 7730.0,
+       "display": "7,730"
+      }
+     ],
+     "reference": {
+      "value": 8000.0,
+      "display": "8,000",
+      "label": "Goal"
+     },
+     "max": 15000.0,
+     "ticks": [
+      {
+       "value": 0.0,
+       "display": "0"
+      },
+      {
+       "value": 7500.0,
+       "display": "7,500"
+      },
+      {
+       "value": 15000.0,
+       "display": "15,000"
+      }
+     ],
+     "summary": "Steps this week: Mon 8,120, Tue 10,450, Wed 6,300, Thu 9,875, Fri 12,010, Sat 4,200, Sun 7,730. Goal 8,000."
+    },
+    {
+     "type": "list",
+     "id": "b3",
+     "title": "Today",
+     "items": [
+      {
+       "title": "Dentist",
+       "supporting": "16:30 · Clinic on Herzl St",
+       "value": "",
+       "open": ""
+      },
+      {
+       "title": "ארוחת ערב אצל ההורים",
+       "supporting": "19:30",
+       "value": "",
+       "open": ""
+      },
+      {
+       "title": "Pay the electricity bill",
+       "supporting": "Due today",
+       "value": "₪412.30",
+       "open": "/tasks"
+      }
+     ]
+    },
+    {
+     "type": "table",
+     "id": "b4",
+     "title": "Internet offers",
+     "columns": [
+      {
+       "label": "Provider",
+       "align": "start"
+      },
+      {
+       "label": "Speed",
+       "align": "start"
+      },
+      {
+       "label": "Price",
+       "align": "end"
+      }
+     ],
+     "rows": [
+      [
+       "Fibernet",
+       "1 Gb/s",
+       "₪99/mo"
+      ],
+      [
+       "Cellcom",
+       "600 Mb/s",
+       "₪89/mo"
+      ],
+      [
+       "Partner",
+       "1 Gb/s",
+       "₪109/mo"
+      ]
+     ]
+    },
+    {
+     "type": "facts",
+     "id": "b5",
+     "title": "Maya",
+     "facts": [
+      {
+       "label": "Relation",
+       "value": "Sister"
+      },
+      {
+       "label": "Birthday",
+       "value": "3 March"
+      },
+      {
+       "label": "Last call",
+       "value": "Yesterday, 12 min"
+      }
+     ]
+    },
+    {
+     "type": "actions",
+     "id": "b6",
+     "title": "",
+     "buttons": [
+      {
+       "id": "a1",
+       "label": "Show last year too",
+       "kind": "ask",
+       "open": "",
+       "style": "tonal"
+      },
+      {
+       "id": "a2",
+       "label": "Open Money",
+       "kind": "open",
+       "open": "/money",
+       "style": "text"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "state_message": {
+  "id": "msg_assistant_7",
+  "sender": "Assistant",
+  "message": "Groceries came to ₪2,960 in December, ₪480 above your typical month.",
+  "isUser": false,
+  "toolCall": null,
+  "ts": 1765706400.0,
+  "device": "phone",
+  "ui": {
+   "v": 1,
+   "id": "ui_0123456789ab",
+   "tainted": false,
+   "blocks": [
+    {
+     "type": "bar_chart",
+     "id": "b1",
+     "title": "Groceries by month",
+     "unit": "currency",
+     "points": [
+      {
+       "label": "Jul",
+       "value": 2310.0,
+       "display": "₪2,310",
+       "highlight": false
+      },
+      {
+       "label": "Aug",
+       "value": 2540.0,
+       "display": "₪2,540",
+       "highlight": false
+      },
+      {
+       "label": "Sep",
+       "value": 2420.0,
+       "display": "₪2,420",
+       "highlight": false
+      },
+      {
+       "label": "Oct",
+       "value": 2610.0,
+       "display": "₪2,610",
+       "highlight": false
+      },
+      {
+       "label": "Nov",
+       "value": 2390.0,
+       "display": "₪2,390",
+       "highlight": false
+      },
+      {
+       "label": "Dec",
+       "value": 2960.0,
+       "display": "₪2,960",
+       "highlight": true
+      }
+     ],
+     "reference": {
+      "value": 2480.0,
+      "display": "₪2,480",
+      "label": "Typical month"
+     },
+     "max": 3000.0,
+     "ticks": [
+      {
+       "value": 0.0,
+       "display": "₪0"
+      },
+      {
+       "value": 1500.0,
+       "display": "₪1,500"
+      },
+      {
+       "value": 3000.0,
+       "display": "₪3,000"
+      }
+     ],
+     "summary": "Groceries by month: Jul ₪2,310, Aug ₪2,540, Sep ₪2,420, Oct ₪2,610, Nov ₪2,390, Dec ₪2,960. Typical month ₪2,480."
+    },
+    {
+     "type": "line_chart",
+     "id": "b2",
+     "title": "Steps this week",
+     "unit": "number",
+     "points": [
+      {
+       "label": "Mon",
+       "value": 8120.0,
+       "display": "8,120"
+      },
+      {
+       "label": "Tue",
+       "value": 10450.0,
+       "display": "10,450"
+      },
+      {
+       "label": "Wed",
+       "value": 6300.0,
+       "display": "6,300"
+      },
+      {
+       "label": "Thu",
+       "value": 9875.0,
+       "display": "9,875"
+      },
+      {
+       "label": "Fri",
+       "value": 12010.0,
+       "display": "12,010"
+      },
+      {
+       "label": "Sat",
+       "value": 4200.0,
+       "display": "4,200"
+      },
+      {
+       "label": "Sun",
+       "value": 7730.0,
+       "display": "7,730"
+      }
+     ],
+     "reference": {
+      "value": 8000.0,
+      "display": "8,000",
+      "label": "Goal"
+     },
+     "max": 15000.0,
+     "ticks": [
+      {
+       "value": 0.0,
+       "display": "0"
+      },
+      {
+       "value": 7500.0,
+       "display": "7,500"
+      },
+      {
+       "value": 15000.0,
+       "display": "15,000"
+      }
+     ],
+     "summary": "Steps this week: Mon 8,120, Tue 10,450, Wed 6,300, Thu 9,875, Fri 12,010, Sat 4,200, Sun 7,730. Goal 8,000."
+    },
+    {
+     "type": "list",
+     "id": "b3",
+     "title": "Today",
+     "items": [
+      {
+       "title": "Dentist",
+       "supporting": "16:30 · Clinic on Herzl St",
+       "value": "",
+       "open": ""
+      },
+      {
+       "title": "ארוחת ערב אצל ההורים",
+       "supporting": "19:30",
+       "value": "",
+       "open": ""
+      },
+      {
+       "title": "Pay the electricity bill",
+       "supporting": "Due today",
+       "value": "₪412.30",
+       "open": "/tasks"
+      }
+     ]
+    },
+    {
+     "type": "table",
+     "id": "b4",
+     "title": "Internet offers",
+     "columns": [
+      {
+       "label": "Provider",
+       "align": "start"
+      },
+      {
+       "label": "Speed",
+       "align": "start"
+      },
+      {
+       "label": "Price",
+       "align": "end"
+      }
+     ],
+     "rows": [
+      [
+       "Fibernet",
+       "1 Gb/s",
+       "₪99/mo"
+      ],
+      [
+       "Cellcom",
+       "600 Mb/s",
+       "₪89/mo"
+      ],
+      [
+       "Partner",
+       "1 Gb/s",
+       "₪109/mo"
+      ]
+     ]
+    },
+    {
+     "type": "facts",
+     "id": "b5",
+     "title": "Maya",
+     "facts": [
+      {
+       "label": "Relation",
+       "value": "Sister"
+      },
+      {
+       "label": "Birthday",
+       "value": "3 March"
+      },
+      {
+       "label": "Last call",
+       "value": "Yesterday, 12 min"
+      }
+     ]
+    },
+    {
+     "type": "actions",
+     "id": "b6",
+     "title": "",
+     "buttons": [
+      {
+       "id": "a1",
+       "label": "Show last year too",
+       "kind": "ask",
+       "open": "",
+       "style": "tonal"
+      },
+      {
+       "id": "a2",
+       "label": "Open Money",
+       "kind": "open",
+       "open": "/money",
+       "style": "text"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "tainted_ui": {
+  "v": 1,
+  "id": "ui_fedcba987654",
+  "tainted": true,
+  "blocks": [
+   {
+    "type": "actions",
+    "id": "b1",
+    "title": "",
+    "buttons": [
+     {
+      "id": "a1",
+      "label": "Reply to Noam",
+      "kind": "ask",
+      "open": "",
+      "style": "filled"
+     }
+    ]
+   }
+  ]
+ },
+ "tap_request": {
+  "session_id": "main",
+  "message": "Show last year too",
+  "tap": {
+   "ui": "ui_0123456789ab",
+   "button": "a1"
+  },
+  "device": "phone",
+  "surface": "app"
+ }
+}

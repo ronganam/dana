@@ -39,6 +39,10 @@
     <string name="chat_not_sent">Message not sent</string>
     <string name="chat_not_run">Not run</string>
     <string name="chat_run_anyway_busy">Dana is still answering. Run it when she\'s done.</string>
+    <string name="chat_tap_busy">Dana is still answering. Try the button when she\'s done.</string>
+    <string name="chat_tap_prompt_open">Couldn\'t ask that: Dana is waiting for your answer above.</string>
+    <string name="chat_tap_gone">Couldn\'t ask that: this answer is no longer in the conversation. Ask in your own words.</string>
+    <string name="chat_tap_refused">Couldn\'t ask that. Ask in your own words.</string>
     <string name="chat_set_server_first">%1$s: set the server URL in Settings first</string>
     <string name="chat_couldnt_approve">Couldn\'t approve</string>
     <string name="chat_couldnt_deny">Couldn\'t deny</string>

@@ -240,7 +240,7 @@ Other flags: `acts_outside`, `untrusted_result` (`agent-actions.md`), `needs`, `
 
 **How the model gets your tools.** A chat turn does not carry every tool (docs/usage.md, "Where the tokens go"): it carries everyone's add-ons' tools, the user's most-called tools and the meta-tool `use_tools`. Every other add-on the user has is one line of the system prompt: its name, `title`, `description` and the names of its tools. The model calls `use_tools(addons=["<name>"])` (the name or the title) and your tools are in its next calls for as long as a call of theirs is in the conversation; calling one of your tools by name loads them too. So the manifest's `description` says what the add-on is for in a few words, and the tool names say what each does. Nothing to declare: every tool of a connected add-on is loadable, and the ones the user calls most become always-on by themselves. Realtime voice and `AGENT_TOOLS=all` send every tool.
 
-Tools known only at run time (an MCP server's: `addons/mcp/`) are added with `addon.add_tool(name, func, description=, parameters=<JSON schema>, confirm=, acts_outside=, untrusted_result=, available=)` and taken away with `addon.remove_tool(name)`; tool names are global, so namespace them (`mcp_<server>_<tool>`) and limit who sees them with `available=`.
+Tools known only at run time (an MCP server's: `addons/mcp/`) are added with `addon.add_tool(name, func, description=, parameters=<JSON schema>, confirm=, acts_outside=, untrusted_result=, available=, realtime=)` (`realtime=False`: never in realtime voice) and taken away with `addon.remove_tool(name)`; tool names are global, so namespace them (`mcp_<server>_<tool>`) and limit who sees them with `available=`.
 
 What makes a tool work well for the model:
 
@@ -250,6 +250,23 @@ What makes a tool work well for the model:
 - **Results are bounded and actionable.** Limits with a ceiling, long text cut with a visible note (results over 12,000 characters are cut blindly), the ids the next call needs, and what changed.
 - **Reliable and cheap.** A timeout on every request, independent requests run together (`asyncio.gather`), nothing fetched or computed again that a short cache can keep, errors caught and logged rather than raised.
 - **Content, not handles.** If the answer is inside a file, return its text (`llm.read_file` reads PDFs, photos and audio); a path or a file name alone leaves the model guessing.
+
+### Datasets
+
+A tool whose answer is a series, a list or one thing's details can also offer it as data, so the model may answer with UI under its reply (`show()`: a chart, a list, a table, facts; `docs/answer-ui.md`). Its text result stays as it was; Dana adds the dataset's note line after it for the model (after the frame of an `untrusted_result` tool), keeps the rows on the chat run and formats every value itself (the user's currency symbol, thousands, "Jul" for a month):
+
+```python
+from core import answer_ui
+
+answer_ui.offer("Spent by month", [{"month": "2026-07", "spent": 2310.0}, ...],
+                fields=[answer_ui.Field("month", "Month", "month"),
+                        answer_ui.Field("spent", "Spent", "currency", currency="EUR")],
+                values={"typical": answer_ui.Value("Typical month", 2480.0, "currency", currency="EUR")})
+```
+
+- Field kinds: `text`, `number`, `currency` (with its ISO 4217 code), `percent` (0–100), `date` (`YYYY-MM-DD` or a `date`), `month` (`YYYY-MM`), `time` (`HH:MM`); a row's other keys are dropped, a missing value is empty. Values (a line on a chart: a typical month, a goal) are numbers.
+- At most 200 rows, 12 fields and 8 values; a value that does not fit its kind raises `ValueError` (your bug, seen in your tests). Rows keep your order: chronological for a series, largest first for a breakdown (a list or table shows the first 10).
+- Outside a chat run (a job, a route, your tests calling the tool) `offer` keeps nothing; in a test, bind a run (`runs._current_run.set(runs.Run(user, "s", "message"))`) and read `answer_ui.datasets()`, or wrap the call in `with answer_ui.collect() as offered:`. The showcase's `showcase_plants` offers its plants (the reference's "Datasets for answers with UI").
 
 ### Background work
 

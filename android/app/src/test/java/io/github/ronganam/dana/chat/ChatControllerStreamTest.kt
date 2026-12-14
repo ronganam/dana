@@ -3,6 +3,10 @@ package io.github.ronganam.dana.chat
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
+import io.github.ronganam.dana.data.answerui.ActionsBlock
+import io.github.ronganam.dana.data.answerui.AnswerButton
+import io.github.ronganam.dana.data.answerui.AnswerSurface
+import io.github.ronganam.dana.data.network.ApiJson
 import io.github.ronganam.dana.data.network.ApiService
 import io.github.ronganam.dana.data.network.ChatApi
 import io.github.ronganam.dana.testing.ResourceTexts
@@ -23,6 +27,8 @@ import io.github.ronganam.dana.data.screen.ScreenAttachments
 import io.github.ronganam.dana.data.voice.PcmStream
 import io.github.ronganam.dana.data.voice.VoiceInput
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okhttp3.mockwebserver.Dispatcher
@@ -679,6 +685,54 @@ class ChatControllerStreamTest {
     }
 
     // --- Fakes ---------------------------------------------------------------
+
+    // --- An answer's ask button (server docs/answer-ui.md, "Taps") ---
+
+    private val answerUi = JSONObject(javaClass.classLoader!!.getResource("answer_ui_web.json")!!.readText())
+    private val surface = AnswerSurface.from(ApiJson.parseToJsonElement(answerUi.getJSONObject("ui").toString()))!!
+    private val askButton = (surface.blocks.last() as ActionsBlock).buttons.first { it.kind == AnswerButton.ASK }
+
+    @Test
+    fun anAskButtonSendsItsLabelWithTheTap() {
+        startThread()
+        messageResponse = MockResponse().setBody(sse(*runEvents("r", 1, ev("final").put("content", "Here is last year too."), ev("run_end")), state()))
+
+        assertTrue(chat.tapAnswer(surface, askButton))
+        waitUntil(what = "stream to finish") { !chat.isStreaming.value && chat.chatMessages.value.any { it.message == "Here is last year too." } }
+        // The server's tap request, with the picked model as every message has.
+        val body = ApiJson.parseToJsonElement(messageBodies.single()).jsonObject
+        assertEquals(ApiJson.parseToJsonElement(answerUi.getJSONObject("tap_request").toString()), JsonObject(body - "model"))
+        assertEquals("the label shows as your message", "Show last year too", chat.chatMessages.value.first { it.isUser }.message)
+    }
+
+    @Test
+    fun aRefusedTapSaysWhyAndSendsNothing() {
+        startThread()
+        messageResponse = MockResponse().setResponseCode(409).setBody(JSONObject().put("error", "Answer the open prompt first.").put("code", "prompt_open").toString())
+
+        assertTrue(chat.tapAnswer(surface, askButton))
+        waitUntil(what = "refused") { !chat.isStreaming.value && chat.chatMessages.value.any { !it.isUser } }
+        val shown = chat.chatMessages.value
+        assertTrue("nothing was sent: no bubble", shown.none { it.isUser })
+        assertEquals("Couldn't ask that: Dana is waiting for your answer above.", shown.single().message)
+        assertTrue("no other run was followed", attachPaths.isEmpty())
+
+        messageResponse = MockResponse().setResponseCode(404).setBody(JSONObject().put("error", "That answer is gone.").put("code", "ui_not_found").toString())
+        assertTrue(chat.tapAnswer(surface, askButton))
+        waitUntil(what = "refused again") { !chat.isStreaming.value && chat.chatMessages.value.count { !it.isUser } == 2 }
+        assertEquals(
+            "Couldn't ask that: this answer is no longer in the conversation. Ask in your own words.",
+            chat.chatMessages.value.last().message
+        )
+    }
+
+    @Test
+    fun anOpenButtonIsNotSent() {
+        startThread()
+        val open = (surface.blocks.last() as ActionsBlock).buttons.first { it.kind == AnswerButton.OPEN }
+        assertFalse(chat.tapAnswer(surface, open))
+        assertTrue(messageBodies.isEmpty())
+    }
 
     private class FakeContext(private val files: File) : ContextWrapper(null) {
         private val prefs = FakePrefs()

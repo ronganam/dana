@@ -1,7 +1,8 @@
 """Google Calendar tools: each runs on the user's own calendar (``conn``:
 their refresh token, default calendar and selected calendars; addons/calendar/client.py).
 Blocking (Google's client); the phone addon also calls ``add_event`` / ``delete_event``
-directly in a worker thread and reads the ``ID: <id>.`` that ends their result."""
+directly in a worker thread and reads the ``ID: <id>.`` that ends their result. The events
+``search_calendar`` found are offered as a dataset ``show`` can draw (core/answer_ui.py)."""
 
 import datetime
 import html
@@ -9,7 +10,7 @@ import logging
 import re
 from typing import Any, Dict, List, Optional, Tuple, Union
 
-from core import clock
+from core import answer_ui, clock
 from core.undoable import UndoConflict, safe_record
 from core.users import User
 from core.addons import Approval, Connection, helpers, isolate, quoted, store
@@ -184,6 +185,20 @@ def _event_lines(ev: Dict[str, Any], calendar: str, description_chars: int) -> L
     return lines
 
 
+def _event_row(ev: Dict[str, Any]) -> Dict[str, Any]:
+    """An event as a dataset row: its title, day, hours ("10:00–11:00", "All day") and place."""
+    a, b = _read(ev.get("start") or {}), _read(ev.get("end") or {})
+    if isinstance(a, datetime.datetime):
+        tz = clock.get_timezone()
+        a = a.astimezone(tz)
+        hours = a.strftime("%H:%M") + (f"–{b.astimezone(tz).strftime('%H:%M')}" if isinstance(b, datetime.datetime) else "")
+        day: Optional[datetime.date] = a.date()
+    else:
+        hours, day = ("All day" if a else ""), a
+    return {"title": ev.get("summary") or "(no title)", "date": day, "time": hours,
+            "location": clean(ev["location"], 200) if ev.get("location") else ""}
+
+
 @addon.tool(untrusted_result=True)
 def search_calendar(conn: Connection, query: Optional[str] = None, start_time: Optional[str] = None,
                     end_time: Optional[str] = None, limit: int = 20, calendar_id: Optional[str] = None) -> str:
@@ -247,6 +262,9 @@ def search_calendar(conn: Connection, query: Optional[str] = None, start_time: O
             shown = shown[:n]
             break
         lines += block
+    answer_ui.offer("Events", [_event_row(ev) for _, ev in shown],
+                    fields=[answer_ui.Field("title", "Event"), answer_ui.Field("date", "Day", "date"),
+                            answer_ui.Field("time", "Time"), answer_ui.Field("location", "Where")])
     more = (f" Showing the first {len(shown)}: narrow the time range or the query to see the rest."
             if len(shown) < len(found) or len(found) >= limit else "")
     return f"{len(shown)} event(s) {window}, soonest first.{more}{note}\n" + "\n".join(lines)

@@ -1,5 +1,6 @@
 package io.github.ronganam.dana.data.models
 
+import io.github.ronganam.dana.data.answerui.AnswerSurface
 import io.github.ronganam.dana.data.network.LenientList
 import io.github.ronganam.dana.data.network.OptString
 import io.github.ronganam.dana.data.network.text
@@ -156,7 +157,9 @@ data class ChatMessage(
      */
     val ignored: Boolean = false,
     /** Dana's line saying a run failed (live only): the thread offers "Try again" under it. */
-    val failed: Boolean = false
+    val failed: Boolean = false,
+    /** Dana's answer with UI under the reply (server `docs/answer-ui.md`), null for text only. */
+    val ui: AnswerSurface? = null
 )
 
 /** One entry of the server's chat model catalog (`GET /api/assistant/models`). */

@@ -57,6 +57,10 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.ronganam.dana.data.answerui.ActionsBlock
+import io.github.ronganam.dana.data.answerui.AnswerButton
+import io.github.ronganam.dana.ui.components.answerui.AnswerUi
+import io.github.ronganam.dana.ui.components.answerui.AnswerUiStyle
 import io.github.ronganam.dana.ui.screens.MarkdownText
 import io.github.ronganam.dana.ui.theme.DanaSans
 import io.github.ronganam.dana.ui.theme.circuitColors
@@ -78,7 +82,11 @@ private val ReplyText = TextStyle(fontFamily = DanaSans, fontSize = 21.sp, lineH
  * picture, only a soft shade behind the panel; nothing animates per frame
  * except the listening ring, which is redrawn (not recomposed) with the mic level.
  *
- * Remote: OK talks again, Up / Down scroll a long answer, Back closes.
+ * An answer with UI shows it under the reply at the TV's scale (charts
+ * read-only), its `ask` buttons as the panel's own buttons after it.
+ *
+ * Remote: OK talks again, Up / Down scroll a long answer (Down at its end
+ * moves to its buttons), Back closes.
  */
 @Composable
 fun TvAssistantOverlay(vm: MainViewModel, onListen: () -> Unit) {
@@ -95,6 +103,10 @@ fun TvAssistantOverlay(vm: MainViewModel, onListen: () -> Unit) {
     val said = messages.getOrNull(lastUser)?.takeIf { it.message.isNotBlank() }
     val after = if (lastUser >= 0) messages.drop(lastUser + 1) else emptyList()
     val reply = after.lastOrNull { !it.isUser && it.toolCall == null && it.message.isNotBlank() }
+    // Its UI without the buttons (drawn as the TV's own); only `ask` ones: the TV has no screens to open.
+    val surface = reply?.ui
+    val answer = surface?.let { ui -> ui.copy(blocks = ui.blocks.filterNot { it is ActionsBlock }).takeIf { it.blocks.isNotEmpty() } }
+    val asks = surface?.blocks.orEmpty().filterIsInstance<ActionsBlock>().flatMap { it.buttons }.filter { it.kind == AnswerButton.ASK }
     val tool = after.lastOrNull { it.toolCall != null }?.toolCall
     // The voice turn's own outcome (ChatVoice's status line), in the remote's words.
     val transcribing = !recording && !streaming && statusText == stringResource(R.string.voice_transcribing)
@@ -150,12 +162,14 @@ fun TvAssistantOverlay(vm: MainViewModel, onListen: () -> Unit) {
             }
 
             Column(
-                Modifier.fillMaxWidth().heightIn(max = 200.dp)
+                Modifier.fillMaxWidth().heightIn(max = if (answer != null) 300.dp else 200.dp)
                     .focusRequester(body).focusable()
                     .onPreviewKeyEvent { ev ->
                         if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                         when (ev.key) {
-                            Key.DirectionDown -> { scope.launch { scroll.animateScrollTo(scroll.value + 160) }; true }
+                            // At the end of the answer Down moves on to its buttons.
+                            Key.DirectionDown -> if (scroll.value >= scroll.maxValue && asks.isNotEmpty()) false
+                                else { scope.launch { scroll.animateScrollTo(scroll.value + 160) }; true }
                             Key.DirectionUp -> { scope.launch { scroll.animateScrollTo(scroll.value - 160) }; true }
                             else -> false
                         }
@@ -180,6 +194,13 @@ fun TvAssistantOverlay(vm: MainViewModel, onListen: () -> Unit) {
                 if (reply != null) Directional(reply.message) {
                     MarkdownText(reply.message, color = MaterialTheme.colorScheme.onSurface, style = ReplyText)
                 }
+                // The answer's UI under it, read-only at the TV's scale (its buttons follow, focusable).
+                answer?.let { AnswerUi(it, Modifier.padding(top = 6.dp), style = answerStyle()) }
+            }
+            if (asks.isNotEmpty() && !prompt && !streaming) ChipRow {
+                asks.forEach { b ->
+                    TvButton(b.label, primary = b.style == AnswerButton.FILLED) { surface?.let { vm.chatController.tapAnswer(it, b) } }
+                }
             }
 
             approval?.let { a ->
@@ -196,6 +217,18 @@ fun TvAssistantOverlay(vm: MainViewModel, onListen: () -> Unit) {
         }
     }
 }
+
+/** An answer's UI at the TV's scale ([TvType]), its groups a step above the panel. */
+@Composable
+private fun answerStyle() = AnswerUiStyle(
+    title = TvType.heading,
+    body = TvType.body,
+    supporting = TvType.small,
+    axis = TvType.small,
+    chartHeight = 150.dp,
+    rowHeight = 52.dp,
+    group = MaterialTheme.colorScheme.surfaceContainerHigh
+)
 
 /**
  * The reply block only (its list bullets follow it): right to left when its

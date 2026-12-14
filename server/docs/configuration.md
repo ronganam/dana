@@ -42,6 +42,7 @@ The choice sets every job's default (`llm.model`, `llm.model_for`: chat → bala
 | `MODEL_<PURPOSE>` | the model of one LLM purpose alone (`MODEL_TASK_EMOJI`, `MODEL_PEOPLE_BRIEF`…), above every variable here. Purposes: core's in `core/purposes.py`, each addon's in its manifest (`llm_jobs=`); an unknown purpose is an error, not a fallback |
 | `EFFORT_<PURPOSE>` | how hard the model thinks for one LLM purpose (`low` / `medium` / `high`), above the purpose's own effort (background purposes: `low`; `docs/usage.md`, "Where the tokens go") |
 | `AGENT_TOOLS` | `all`: every chat call gets every tool the user has; `auto` (the default): the always-on tools and the favourites, the rest loaded with `use_tools`. Above the setting in Settings → The model (`docs/usage.md`, "Where the tokens go") |
+| `ANSWER_UI` | `on` (the default): the model may answer with UI under its reply (the `show` tool: a chart, list, table, facts, buttons; `docs/answer-ui.md`); `off`: the tool is not offered. Above the setting in Settings → The model (`server_settings['answer_ui']`, `GET`/`PUT /api/llm/answer_ui {mode}`) |
 | `WEB_SEARCH` | the engine of the `web_search` tool: `auto` (the default), `gemini`, `claude`, `openai` or `duckduckgo`; above the setting in Settings → The model (below, "Web search") |
 | `MODEL_WEB_SEARCH` | the model a provider's web search answers with (same provider as the engine; below) |
 | `AGENT_FAVOURITE_TOOLS` | how many of a user's most-called tools every chat call carries (12) |

@@ -169,6 +169,10 @@ An addon with a sidecar process declares `worker=Worker(port=8090, url_env="EXAM
 
 `compose.yaml` runs a worker under a profile with the addon's name (`--profile money_il`); the app image leaves `worker/` folders out. Details: `server/docs/operations.md`, "Workers".
 
+### Datasets (answers with UI)
+
+A tool can offer its data next to its text with `answer_ui.offer(title, rows, fields, values=)` (`from core import answer_ui`): the dataset is kept on the chat run, the model reads one note line after the tool's result and may answer with `show()`, which Dana draws natively under the reply in the web and the phone app (a chart, a list, a table, facts, buttons), every value formatted by Dana. Charts draw only such datasets, never numbers the model writes. Writing one: `server/docs/writing-an-addon.md`, "Datasets"; the design: `server/docs/answer-ui.md`.
+
 ### LLM jobs
 
 `llm_jobs={"purpose": "profile"}` registers purposes for `core.llm.complete(purpose=...)`; the model is `MODEL_<PURPOSE>` from env, else the profile's model (`fast` / `balanced` / `deep`), and usage is filed under the purpose. `LlmJob(profile, label, background=True)` marks a purpose as background work, paused when the monthly budget is spent and thinking at `low` effort unless it sets `effort=` (`server/docs/usage.md`).
@@ -210,4 +214,4 @@ The Addons page (`static/addons.js`) is an onboarding flow built only from the m
 
 ## Core, not addons
 
-The agent loop, users / access / auth, sessions, runs and the shared thread, undo and approvals, notify (Telegram channel), events, the scheduler, the database and migrations, LLM calls and usage, the web shell and the Addons page, Telegram, realtime voice, Android app updates, and the composers that collect addon hooks. The `essentials` addon (`everyone=True`) holds the always-on tools: the time, asking to choose, web search, `share_item`.
+The agent loop, users / access / auth, sessions, runs and the shared thread, undo and approvals, notify (Telegram channel), events, the scheduler, the database and migrations, LLM calls and usage, the web shell and the Addons page, Telegram, realtime voice, Android app updates, and the composers that collect addon hooks. The `essentials` addon (`everyone=True`) holds the always-on tools: the time, asking to choose, answering with UI (`show`), web search, `share_item`.

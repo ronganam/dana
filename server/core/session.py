@@ -2,9 +2,9 @@ import json
 import logging
 import datetime
 from typing import List, Any, Mapping, Optional, Dict
-from core import thread, tool_failure
+from core import answer_ui, thread, tool_failure
 from core.db import get_db_connection
-from core.history import prune_history
+from core.history import DISPLAY_KEYS, for_model, prune_history
 from core.addons import registry
 
 logger = logging.getLogger(__name__)
@@ -52,15 +52,21 @@ def _upsert(conn, user_id: str, session_id: str, column: str, value: Optional[st
 
 # --- History --------------------------------------------------------------------
 
-def get_history(user_id: str, session_id: str) -> List[Dict[str, Any]]:
-    """The conversation the model sees (the thread: its model window,
-    core/thread.py; an ordinary session: its stored history)."""
-    if _is_thread(session_id):
-        return thread.model_window(user_id, session_id)
+def _stored_history(user_id: str, session_id: str) -> List[Dict[str, Any]]:
+    """An ordinary session's stored history, display keys and all."""
     with get_db_connection() as conn:
         row = conn.execute("SELECT history FROM sessions WHERE user_id = ? AND session_id = ?",
                            (user_id, session_id)).fetchone()
     return list(_loads(row["history"], [])) if row else []
+
+
+def get_history(user_id: str, session_id: str) -> List[Dict[str, Any]]:
+    """The conversation the model sees (the thread: its model window,
+    core/thread.py; an ordinary session: its stored history), without the
+    display-only keys (``core.history.DISPLAY_KEYS``)."""
+    if _is_thread(session_id):
+        return thread.model_window(user_id, session_id)
+    return [for_model(m) if isinstance(m, dict) else m for m in _stored_history(user_id, session_id)]
 
 
 def append_history(user_id: str, session_id: str, entries: List[Dict[str, Any]], device: str = "",
@@ -75,7 +81,7 @@ def append_history(user_id: str, session_id: str, entries: List[Dict[str, Any]],
         return []
     if _is_thread(session_id):
         return thread.append(user_id, entries, device=device, thread_id=session_id, input=input, surface=surface)
-    history = get_history(user_id, session_id) + entries
+    history = _stored_history(user_id, session_id) + entries
     if prune:
         history = prune_history(history)
     with get_db_connection() as conn:
@@ -131,6 +137,27 @@ def pop_pending(user_id: str, session_id: str) -> Optional[Dict[str, Any]]:
                          "WHERE user_id = ? AND session_id = ?", (user_id, session_id))
             conn.commit()
     return pending
+
+
+# --- Answer surfaces --------------------------------------------------------------------
+
+def find_ui(user_id: str, session_id: str, ui_id: str) -> Optional[Dict[str, Any]]:
+    """The surface ``ui_id`` (core/answer_ui.py) stored on a reply of the user's session,
+    None when there is none (gone to the archive, another user's, or made up)."""
+    if not answer_ui.UI_ID.match(str(ui_id or "")):
+        return None
+    if _is_thread(session_id):
+        with get_db_connection() as conn:
+            rows = conn.execute("SELECT message FROM thread_messages WHERE user_id = ? AND thread_id = ? "
+                                "AND message LIKE ?", (user_id, session_id, f"%{ui_id}%")).fetchall()
+        messages = [_loads(r["message"], {}) for r in rows]
+    else:
+        messages = _stored_history(user_id, session_id)
+    for m in messages:
+        ui = m.get("ui") if isinstance(m, dict) and m.get("role") == "assistant" else None
+        if isinstance(ui, dict) and ui.get("id") == ui_id:
+            return ui
+    return None
 
 
 # --- Session rows -------------------------------------------------------------------
@@ -366,7 +393,7 @@ def format_session_history(history: List[Dict[str, Any]],
         idx = entry.get("seq", pos)
         meta = {k: entry[k] for k in ("ts", "device") if k in entry}
         # How a user message was said and where; ignored: speech Dana judged not meant for her.
-        said = {k: entry[k] for k in ("seq", *thread.DISPLAY_KEYS) if k in entry}
+        said = {k: entry[k] for k in ("seq", *DISPLAY_KEYS) if k in entry and k != "ui"}
         
         if role == "user":
             text, image_urls = _extract_text_and_images(content)
@@ -381,8 +408,10 @@ def format_session_history(history: List[Dict[str, Any]],
                 **said,
             })
         elif role == "assistant":
-            # 1. Add the text message from the assistant if it has content
+            # 1. Add the text message from the assistant if it has content (with the
+            #    surface a show() call drew under it: core/answer_ui.py)
             if isinstance(content, str) and content.strip():
+                ui = entry.get("ui")
                 formatted.append({
                     "id": f"msg_assistant_{idx}",
                     "sender": "Assistant",
@@ -390,6 +419,7 @@ def format_session_history(history: List[Dict[str, Any]],
                     "isUser": False,
                     "toolCall": None,
                     **meta,
+                    **({"ui": ui} if isinstance(ui, dict) else {}),
                 })
             
             # 2. Add the tool calls
@@ -407,6 +437,8 @@ def format_session_history(history: List[Dict[str, Any]],
                     tc_id = tc.get("id") or ""
                     fn = tc.get("function", {})
                     name = fn.get("name") or ""
+                    if name == answer_ui.TOOL_NAME:
+                        continue  # drawn as the reply's ui (refused ones: not at all), never a step
                     args_str = fn.get("arguments", "{}")
                     
                     try:

@@ -22,7 +22,7 @@ from typing import Any, Callable, Dict, List, Optional
 from core.agent import UNTRUSTED_CONTEXT, AgentOrchestrator, limit_tool_output
 from core.runs import emit, runs, Run, SessionBusyError, add_undos, current_run
 from core import context_chats, device_screen as device_screen_mod
-from core import action_log, shortcuts, speech, thread, tool_failure, undo, usage, user_profile, users
+from core import action_log, answer_ui, shortcuts, speech, thread, tool_failure, undo, usage, user_profile, users
 from core.images import image_url_to_data_uri
 from core.models import resolve_profile
 from core.session import (
@@ -167,7 +167,7 @@ async def run_agent_background(user: User, session_id: str, user_text: str, is_v
                                model_id: Optional[str] = None, device: str = "",
                                screen: Optional[Dict[str, str]] = None, has_images: bool = False,
                                device_screen: Optional[Dict[str, Any]] = None, source: str = "",
-                               surface: str = ""):
+                               surface: str = "", tap: Optional[Dict[str, Any]] = None):
     try:
         set_session_status(user.id, session_id, "running")
         usage.bind(source or device or "app")
@@ -187,17 +187,18 @@ async def run_agent_background(user: User, session_id: str, user_text: str, is_v
 
         # Run agent loop
         extra_context = _extra_context(user, session_id, screen, device_screen, surface)
-        # The shared phone screen, a context others wrote or a message quoting others (a forwarded
-        # one) is untrusted from the turn's first step: its acts_outside tools ask first (the flag
-        # rides on the run's suspended state, not globally).
+        # The shared phone screen, a context others wrote, a message quoting others (a forwarded
+        # one) or a tap on a surface made from others' text is untrusted from the turn's first
+        # step: its acts_outside tools ask first (the flag rides on the run's suspended state).
         untrusted: Any = True if device_screen else (
-            UNTRUSTED_CONTEXT if carries_untrusted(extra_context or "") or carries_untrusted(user_text) else False)
+            UNTRUSTED_CONTEXT if carries_untrusted(extra_context or "") or carries_untrusted(user_text)
+            or (tap or {}).get("tainted") else False)
         result = await agent().run(user_message_for_llm, history_for_llm, model_id=model_id,
                                    extra_context=extra_context, untrusted_content=untrusted)  # run on prior history, run() will append user_text
 
         await handle_agent_result(user, session_id, result, is_voice, user_text, model_id=model_id, device=device)
-        # A phrase is learned only from a turn the user's own words steered.
-        if not screen and not has_images and not device_screen and not untrusted \
+        # A phrase is learned only from a turn the user's own words steered (never a tap's).
+        if not screen and not has_images and not device_screen and not untrusted and not tap \
                 and not (isinstance(result, tuple) and AgentOrchestrator._read_untrusted(result[1])):
             _learn_shortcut(user, user_text, result)
         return result
@@ -308,6 +309,7 @@ async def resume_agent_background(user: User, session_id: str, action: str, devi
             set_session_status(user.id, session_id, "idle")
             return None
 
+        answer_ui.restore(pending.get("datasets") or ())
         tool_name = pending["tool_name"]
         tool_call_id = pending["tool_call_id"]
         device = device or pending.get("device") or ""
@@ -432,6 +434,10 @@ async def handle_agent_result(user: User, session_id: str, result, is_voice: boo
         }
         if result.get("approval_reason"):
             payload["approval_reason"] = result["approval_reason"]
+        # What the turn's tools offered show(), for the run that resumes it (core/answer_ui.py).
+        datasets = answer_ui.snapshot()
+        if datasets:
+            payload["datasets"] = datasets
         if status == "pending_approval" and result.get("tool_name"):
             try:  # "What Dana did" lists every approval (core/action_log.py)
                 payload["log_id"] = action_log.approval_asked(user, result["tool_name"], result.get("tool_args") or {},
@@ -496,6 +502,7 @@ async def resume_iterations_background(user: User, session_id: str, action: str,
 
         if action == "decline_iterations":
             return await decline_iterations_background(user, session_id, pending, device=device)
+        answer_ui.restore(pending.get("datasets") or ())
 
         set_session_status(user.id, session_id, "running")
 
@@ -651,6 +658,7 @@ def start_agent_task(
     surface: str = "",
     confirmed: bool = False,
     follow_up: bool = True,
+    tap: Optional[Dict[str, Any]] = None,
 ) -> Run:
     """Append the user's message to their session (created if missing) and
     start a run answering it, for ``user``.
@@ -673,6 +681,11 @@ def start_agent_task(
         confirmed: The user said to run it ("Run it anyway"): no speech check.
         follow_up: Push the answer to the user when no client stream got it
             (core/followup.py); False for a channel that answers by itself.
+        tap: ``{ui, button, tainted}`` when the message is the label of an ``ask``
+            button of a reply's surface (core/assistant_api.py checked it;
+            docs/answer-ui.md, "Taps"): ``{ui, button}`` is stored on the message, it is
+            never answered by a learned phrase nor teaches one, and the turn is
+            untrusted when the surface was tainted.
 
     A spoken message (not from Telegram, whose voice notes are sent on purpose)
     is first checked to be meant for Dana (core/speech.py, :func:`_speech_gated`);
@@ -704,6 +717,8 @@ def start_agent_task(
         user_entry = {"role": "user", "content": content}
     else:
         user_entry = {"role": "user", "content": user_text}
+    if tap:
+        user_entry["tap"] = {"ui": tap["ui"], "button": tap["button"]}
 
     def prepare() -> Callable[[], Any]:
         """Store the message (an open prompt in the thread counts as declined) and pick what answers it."""
@@ -711,7 +726,7 @@ def start_agent_task(
             _drop_unanswered_prompt(user, session_id, device)
         append_history(user.id, session_id, [user_entry], device, prune=False, input=input, surface=surface)
         shortcut = None
-        if (not images and not screen and not device_screen and get_pending(user.id, session_id) is None
+        if (not images and not screen and not device_screen and not tap and get_pending(user.id, session_id) is None
                 and not carries_untrusted(user_text) and not _untrusted_context(user, session_id, None)):
             try:
                 shortcut = shortcuts.match(user, user_text)
@@ -722,7 +737,7 @@ def start_agent_task(
                                                    source=source, surface=surface)
         return lambda: run_agent_background(user, session_id, user_text, spoken, model_id,
                                             device=device, screen=screen, has_images=bool(images),
-                                            device_screen=device_screen, source=source, surface=surface)
+                                            device_screen=device_screen, source=source, surface=surface, tap=tap)
 
     if spoken and not confirmed and surface != "telegram" and not images:
         body = lambda: _speech_gated(user, session_id, user_text, user_entry, device, input, surface, source, prepare)
@@ -815,6 +830,7 @@ async def resume_selection_background(user: User, session_id: str, selection: Li
             return None
         device = device or pending.get("device") or ""
         usage.bind(device or "app")
+        answer_ui.restore(pending.get("datasets") or ())
 
         options = pending.get("options") or []
         selected = [

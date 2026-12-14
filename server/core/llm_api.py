@@ -17,6 +17,10 @@ core/llm_provider.py). ``manage_server`` only: the key is the server's.
                     behind the ``web_search`` tool (core/web_search.py); ``choice`` ``auto`` or an
                     engine id, ``active`` the one searches use now, ``ready`` its key is set
     PUT /api/llm/search {choice} → the same; 400 ``invalid`` for another value.
+    GET /api/llm/answer_ui → {mode, from_env}: whether the model may answer with UI under its
+                    reply (the ``show`` tool, core/answer_ui.py): ``on`` or ``off``;
+                    ``from_env``: ``ANSWER_UI`` decides
+    PUT /api/llm/answer_ui {mode} → the same; 400 ``invalid`` for another mode.
 
 The key is never in an answer or a log line: answers carry ``last4`` only, and
 a failed check is described by its kind (refused, unknown model, unreachable),
@@ -29,7 +33,7 @@ import os
 
 from aiohttp import web
 
-from core import llm, llm_provider, tool_usage, web_search
+from core import answer_ui, llm, llm_provider, tool_usage, web_search
 from core.addons import crypto
 from core.auth import request_user, requires
 
@@ -136,6 +140,31 @@ async def put_llm_search_api(request: web.Request) -> web.Response:
     return web.json_response(web_search.status())
 
 
+def _answer_ui() -> dict:
+    return {"mode": answer_ui.mode(), "from_env": bool(os.getenv(answer_ui.ENV, "").strip())}
+
+
+@requires("manage_server")
+async def get_llm_answer_ui_api(request: web.Request) -> web.Response:
+    """GET /api/llm/answer_ui"""
+    return web.json_response(_answer_ui())
+
+
+@requires("manage_server")
+async def put_llm_answer_ui_api(request: web.Request) -> web.Response:
+    """PUT /api/llm/answer_ui"""
+    try:
+        body = await request.json()
+    except (json.JSONDecodeError, ValueError):
+        body = None
+    mode = body.get("mode") if isinstance(body, dict) else None
+    if mode not in answer_ui.MODES:
+        return web.json_response({"error": "invalid", "field": "mode", "detail": f"One of {', '.join(answer_ui.MODES)}."},
+                                 status=400)
+    answer_ui.set_mode(mode, by=request_user(request).id)
+    return web.json_response(_answer_ui())
+
+
 def setup(app: web.Application) -> None:
     """Register the LLM provider routes."""
     app.router.add_get("/api/llm", get_llm_api)
@@ -144,3 +173,5 @@ def setup(app: web.Application) -> None:
     app.router.add_put("/api/llm/tools", put_llm_tools_api)
     app.router.add_get("/api/llm/search", get_llm_search_api)
     app.router.add_put("/api/llm/search", put_llm_search_api)
+    app.router.add_get("/api/llm/answer_ui", get_llm_answer_ui_api)
+    app.router.add_put("/api/llm/answer_ui", put_llm_answer_ui_api)
