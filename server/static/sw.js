@@ -37,6 +37,7 @@ const SHELL = [
   "/static/app-nav.js",
   "/static/app-panels.js",
   "/static/app-cards-core.js",
+  "/static/answer-ui-core.js",
   "/static/app-stream.js",
   "/static/app-thread.js",
   "/static/app-chat.js",

@@ -151,7 +151,7 @@ object LiveActivities {
 
     /** The app's screens a "/path" can name (`ShellController.openRoute`); other paths open the web app. */
     private val SCREENS = setOf(
-        "chat", "now", "tasks", "inbox", "notifications", "projects", "calls", "people", "shopping",
+        "chat", "now", "tasks", "reminders", "inbox", "notifications", "projects", "calls", "people", "shopping",
         "money", "memory", "about", "settings", "signals", "review", "browser",
     )
 
@@ -400,15 +400,18 @@ object LiveActivities {
         return live to alert
     }
 
+    /** The intent that goes where [open] leads ([openTarget]) from outside the app (a notification, the assistant sheet). */
+    fun openIntent(context: Context, open: String): Intent = when (val target = openTarget(open, ServerConfig.load(context).url)) {
+        is Open.Web -> Intent(Intent.ACTION_VIEW, target.url.toUri()).addCategory(Intent.CATEGORY_BROWSABLE)
+        is Open.Screen -> Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra(EXTRA_OPEN_SCREEN, target.route)
+        is Open.Session -> Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra(EXTRA_OPEN_SESSION, target.id)
+        Open.Home -> Intent(context, MainActivity::class.java)
+    }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
     private fun tap(context: Context, id: String, open: String): PendingIntent {
-        val intent = when (val target = openTarget(open, ServerConfig.load(context).url)) {
-            is Open.Web -> Intent(Intent.ACTION_VIEW, target.url.toUri()).addCategory(Intent.CATEGORY_BROWSABLE)
-            is Open.Screen -> Intent(context, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra(EXTRA_OPEN_SCREEN, target.route)
-            is Open.Session -> Intent(context, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra(EXTRA_OPEN_SESSION, target.id)
-            Open.Home -> Intent(context, MainActivity::class.java)
-        }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val intent = openIntent(context, open)
         if (intent.data == null) intent.data = intentUri(id, "open", "").toUri()  // a web tap's data is its page
         return PendingIntent.getActivity(context, "$id/open".hashCode(), intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)

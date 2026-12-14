@@ -3,7 +3,8 @@ the connection's user can see: their own lists and tasks plus the lists shared
 with them (``service`` / ``groups``). A task is named by its id or its title
 (``service.find_task``). ``add_task`` first asks whether the errand is already
 on the list (:mod:`.matching`; :data:`ALREADY_LISTED`) and then adds what is
-new to that task instead of a second one."""
+new to that task instead of a second one. ``list_tasks`` offers the tasks it lists
+as a dataset ``show`` can draw (core/answer_ui.py)."""
 
 import asyncio
 import datetime
@@ -13,7 +14,7 @@ import re
 import sqlite3
 from typing import Any, Dict, List, Literal, Optional, Tuple
 
-from core import clock, undoable, users, zones
+from core import answer_ui, clock, undoable, users, zones
 from core.addons import Connection, sharing
 from core.db import get_db_connection
 from core.users import User
@@ -430,6 +431,14 @@ async def get_zones(conn: Connection) -> str:
     return "Your zones:\n" + "\n".join(f"- {z.name}{' (Home)' if z.is_home else ''}" for z in found)
 
 
+def _day_or_none(value: Optional[str]) -> Optional[datetime.date]:
+    """A stored due date's day (None when there is none or it does not parse)."""
+    try:
+        return datetime.date.fromisoformat(str(value)[:10]) if value else None
+    except ValueError:
+        return None
+
+
 @addon.tool()
 async def list_tasks(conn: Connection, completed: bool = False, group: Optional[str] = None, limit: int = 50) -> str:
     """List open tasks (or completed ones, latest first) with their IDs, groups, due dates and triggers. Not needed before update_task / delete_task when you know the title.
@@ -464,6 +473,11 @@ async def list_tasks(conn: Connection, completed: bool = False, group: Optional[
     if not rows:
         return f"You have no {state} tasks{f' in {group}' if group else ''}."
 
+    answer_ui.offer(f"{state.capitalize()} tasks" + (f" in {group}" if group else ""),
+                    [{"title": r["title"], "group": r["group_name"] or "General", "due": _day_or_none(r["due_date"]),
+                      "priority": r["priority"] or ""} for r in rows[:limit]],
+                    fields=[answer_ui.Field("title", "Task"), answer_ui.Field("group", "List"),
+                            answer_ui.Field("due", "Due", "date"), answer_ui.Field("priority", "Priority")])
     levels = groups.shared_lists(user)
     owners: Dict[str, str] = {}
     lines = [f"Your {state} tasks:"]

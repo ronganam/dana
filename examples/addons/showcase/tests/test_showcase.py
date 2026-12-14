@@ -1,4 +1,4 @@
-"""The showcase example addon: every capability once (tools, approval, undo, blocked, settings rule, connection test, options, prompt, model, HTTP service, worker, job, service, event, channel, Now card and action, day item, briefing, review, search, self-check, context, provider, route, page, dashboard widget, live activity, screens, migration), for the users who have it only.
+"""The showcase example addon: every capability once (tools, a dataset for answers with UI, approval, undo, blocked, settings rule, connection test, options, prompt, model, HTTP service, worker, job, service, event, channel, Now card and action, day item, briefing, review, search, self-check, context, provider, route, page, dashboard widget, live activity, screens, migration), for the users who have it only.
 
 Run from server/: bin/dana addons test ../examples/addons/showcase (``tests/test_addon_kit.py``
 runs it in Dana's suite). Robin (the first admin) and Gal turn it on, Maya does not.
@@ -19,7 +19,7 @@ os.environ["API_TOKEN"] = "showcase-test-env-token"  # a test value: with it set
 from aiohttp import web  # noqa: E402
 from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
 
-from core import clock, db, events, live, users  # noqa: E402
+from core import answer_ui, clock, db, events, live, runs, users  # noqa: E402
 
 APPLIED = db.migrate()
 users.bootstrap()
@@ -96,6 +96,15 @@ async def tools_and_manifest() -> None:
           and [p["name"] for p in plants.plants(GAL)] == ["Basil"], added)
     listed = await registry.execute(GAL, "showcase_plants", {})
     check("tool: each user lists their own plants", [p["name"] for p in listed] == ["Basil"], listed)
+    token = runs._current_run.set(runs.Run(GAL, "s_showcase", "message"))  # what a chat turn's tool sees
+    try:
+        with answer_ui.collect() as offered:
+            await registry.execute(GAL, "showcase_plants", {})
+    finally:
+        runs._current_run.reset(token)
+    check("dataset: the plants are offered to show() in a chat run", [d.note for d in offered]
+          == ['[Dataset d1 "Watering": 1 row; fields name (text), every_days (number), last_watered (date). '
+              'To answer with these rows, call show() (draw it) instead of listing them.]'], offered)
     for name in ("showcase_plants", "showcase_add_plant"):
         try:
             await registry.execute(MAYA, name, {"name": "Cactus"} if name == "showcase_add_plant" else {})

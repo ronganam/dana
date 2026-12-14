@@ -69,11 +69,11 @@ object ThreadModel {
      * Stored messages carry no thought summary and no shortcut flag, so a
      * reply that just streamed would lose its "thinking" block when the
      * stored copy replaces it. Copy them over from the live bubble with the
-     * same text.
+     * same text (its answer UI too, when the stored copy has none).
      */
     private fun carryLiveDetails(before: List<ChatMessage>, after: List<ChatMessage>): List<ChatMessage> {
         val withScreen = carryScreen(before, after)
-        val live = before.filter { !it.isUser && it.toolCall == null && (it.reasoning.isNotEmpty() || it.shortcut) && it.message.isNotBlank() }
+        val live = before.filter { !it.isUser && it.toolCall == null && (it.reasoning.isNotEmpty() || it.shortcut || it.ui != null) && it.message.isNotBlank() }
         if (live.isEmpty()) return withScreen
         return carryReplies(live, withScreen)
     }
@@ -97,7 +97,8 @@ object ThreadModel {
             val src = if (!m.isUser && m.toolCall == null) byText[m.message.trim()] else null
             if (src == null) m else m.copy(
                 reasoning = m.reasoning.ifEmpty { src.reasoning },
-                shortcut = m.shortcut || src.shortcut
+                shortcut = m.shortcut || src.shortcut,
+                ui = m.ui ?: src.ui
             )
         }
     }

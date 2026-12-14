@@ -524,8 +524,8 @@ async def test_realtime():
              ("c_wa", "send_whatsapp_message", HIDDEN["send_whatsapp_message"])]
     mock = await realtime_session(MEMBER_TOKEN, "rt_member", calls)
     sent = [t["name"] for t in (mock.session_update or {}).get("session", {}).get("tools", [])]
-    check("realtime: the member's session tool list is their own (every tool: nothing to load)",
-          sent == [t.name for t in registry.tools_for(MEMBER) if t.name != registry.LOAD_TOOL]
+    check("realtime: the member's session tool list is their own (every tool: nothing to load; no show())",
+          sent == [t.name for t in registry.tools_for(MEMBER) if t.name != registry.LOAD_TOOL and t.realtime]
           and "run_kubectl" not in sent, str(sent)[:200])
     hidden = json.loads(mock.outputs.get("c_hidden", "{}"))
     made_up = json.loads(mock.outputs.get("c_made_up", "{}"))
@@ -541,7 +541,7 @@ async def test_realtime():
     mock = await realtime_session(ADMIN_TOKEN, "rt_admin", [("c_admin", "run_kubectl", HIDDEN["run_kubectl"]), mail_call,
                                                             ("c_made_up", "zz_no_such_tool", {})])
     sent = [t["name"] for t in (mock.session_update or {}).get("session", {}).get("tools", [])]
-    voice = [n for n in admin_tools() if get_addon(find_tool(n).addon).realtime]
+    voice = [n for n in admin_tools() if get_addon(find_tool(n).addon).realtime and find_tool(n).realtime]
     check("realtime: the admin's session has every tool of their addons offered in voice and runs them as today",
           sent == voice and called("run_kubectl", ADMIN.id) == before + 1
           and mock.outputs.get("c_admin") == "run_kubectl ran.", str(mock.outputs))

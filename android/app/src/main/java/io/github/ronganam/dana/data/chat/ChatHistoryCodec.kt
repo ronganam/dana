@@ -1,5 +1,6 @@
 package io.github.ronganam.dana.data.chat
 
+import io.github.ronganam.dana.data.answerui.AnswerSurface
 import io.github.ronganam.dana.data.models.ChatMessage
 import io.github.ronganam.dana.data.models.ToolCallEntry
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -71,7 +72,9 @@ object ChatHistoryCodec {
         val input: OptString = null,
         val surface: OptString = null,
         /** Spoken words the server judged not meant for Dana (no run). */
-        val ignored: Boolean = false
+        val ignored: Boolean = false,
+        /** Dana's answer with UI (server `docs/answer-ui.md`), kept as its wire JSON. */
+        val ui: JsonElement? = null
     ) {
         fun toModel(): ChatMessage {
             val at = ts?.let { (it * 1000).toLong() }?.takeIf { it > 0 }
@@ -107,7 +110,8 @@ object ChatHistoryCodec {
                 seq = seq,
                 input = input.orEmpty(),
                 surface = surface.orEmpty(),
-                ignored = ignored
+                ignored = ignored,
+                ui = AnswerSurface.from(ui)
             )
         }
 
@@ -136,6 +140,7 @@ object ChatHistoryCodec {
         input = msg.input.ifEmpty { null },
         surface = msg.surface.ifEmpty { null },
         ignored = msg.ignored,
+        ui = msg.ui?.toJson(),
         toolCall = msg.toolCall?.let { tc ->
             StoredToolCall(
                 tc.toolName, tc.toolSummary, tc.parameters, tc.response, tc.timestamp, tc.requiresApproval,

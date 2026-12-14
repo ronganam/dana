@@ -90,6 +90,12 @@ MORE = (
      "card on Now and the Addons page (its button: the manifest's `reconnect_fix`, else the addon's own page) until "
      "new credentials are saved, a \"Test connection\" passes or the addon calls `store.reconnected(user, addon, "
      "part)`."),
+    ("Datasets for answers with UI", ("dataset",), "A tool offers its data as a dataset next to its text "
+     "(`answer_ui.offer(title, rows, fields, values=)`, `from core import answer_ui`): kept on the chat run, never in "
+     "the prompt; the model reads one note line after the tool's result and may then answer with `show()`: a chart, "
+     "list, table or facts drawn natively under the reply, every value formatted by Dana. Field kinds: text, number, "
+     "currency (with `currency=`), percent, date, month, time; outside a chat it keeps nothing "
+     "(server/docs/answer-ui.md)."),
     ("Its own tables", ("migration", "data"), "`migrations/m0001_<name>.py`, `m0002_…` (numbered per addon, never "
      "edited once shipped), and queries that always name the user (`UserTable` does)."),
     ("A route", ("route",), "`api.py` with `setup(app)`, behind the same sign-in as every route."),

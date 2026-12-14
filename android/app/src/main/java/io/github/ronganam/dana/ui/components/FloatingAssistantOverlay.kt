@@ -101,6 +101,8 @@ import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import io.github.ronganam.dana.data.chat.ThreadItem
 import io.github.ronganam.dana.data.chat.ThreadModel
+import io.github.ronganam.dana.ui.components.answerui.AnswerUiActions
+import io.github.ronganam.dana.ui.components.answerui.AnswerUiStyle
 import io.github.ronganam.dana.ui.components.assistant.ScreenPill
 import io.github.ronganam.dana.ui.screens.chat.ApprovalCard
 import io.github.ronganam.dana.ui.screens.chat.AskField
@@ -164,7 +166,9 @@ fun FloatingAssistantOverlay(
      */
     onPhoto: ((camera: Boolean) -> Unit)? = null,
     /** A running step's "Watch" (the browser): opens that screen of the app. Null hides it (the kiosk). */
-    onWatch: ((route: String) -> Unit)? = null
+    onWatch: ((route: String) -> Unit)? = null,
+    /** An answer's `open` button or list item: goes to that Dana path in the app. Null leaves them out (the kiosk). */
+    onOpenPath: ((path: String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -260,6 +264,13 @@ fun FloatingAssistantOverlay(
     }
     // Scroll to reveal a prompt: a selection, or a tool that asks first.
     val pendingApproval by chat.pendingApproval.collectAsState()
+    val pendingExtension by chat.pendingExtension.collectAsState()
+    // An answer's buttons, as in the thread; its groups a step above the sheet.
+    val askEnabled = !isStreaming && pendingApproval == null && selectionRequest == null && pendingExtension == null
+    val answer = remember(askEnabled, onOpenPath) {
+        AnswerUiActions(onAsk = { surface, button -> chat.tapAnswer(surface, button) }, onOpen = onOpenPath, askEnabled = askEnabled)
+    }
+    val answerStyle = AnswerUiStyle.phone(group = MaterialTheme.colorScheme.surfaceContainerHigh)
     LaunchedEffect(selectionRequest, pendingApproval) {
         if ((selectionRequest != null || pendingApproval != null) && listState.layoutInfo.totalItemsCount > 0) {
             kotlinx.coroutines.delay(150)
@@ -474,7 +485,9 @@ fun FloatingAssistantOverlay(
                                                         serverUrl = viewModel.serverConfig.url,
                                                         apiToken = viewModel.serverConfig.token,
                                                         onSpeak = { tapToSpeech.speak(it) },
-                                                        modifier = if (row.msg.ignored) Modifier.alpha(IGNORED_ALPHA) else Modifier
+                                                        modifier = if (row.msg.ignored) Modifier.alpha(IGNORED_ALPHA) else Modifier,
+                                                        answer = answer,
+                                                        answerStyle = answerStyle
                                                     )
                                                     // Spoken words that didn't sound meant for Dana: nothing ran.
                                                     if (row.msg.ignored && row.msg.isUser) IgnoredNote(onRunAnyway = { chat.runAnyway(row.msg) })
@@ -496,7 +509,9 @@ fun FloatingAssistantOverlay(
                                                             msg = r,
                                                             serverUrl = viewModel.serverConfig.url,
                                                             apiToken = viewModel.serverConfig.token,
-                                                            onSpeak = { tapToSpeech.speak(it) }
+                                                            onSpeak = { tapToSpeech.speak(it) },
+                                                            answer = answer,
+                                                            answerStyle = answerStyle
                                                         )
                                                     }
                                                 }

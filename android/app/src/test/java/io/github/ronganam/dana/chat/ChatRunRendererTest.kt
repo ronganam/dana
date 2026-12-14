@@ -1,7 +1,9 @@
 package io.github.ronganam.dana.chat
 
+import io.github.ronganam.dana.data.answerui.AnswerSurface
 import io.github.ronganam.dana.data.models.ChatContext
 import io.github.ronganam.dana.data.models.ChatMessage
+import io.github.ronganam.dana.data.network.ApiJson
 import io.github.ronganam.dana.data.network.ChatApi
 import io.github.ronganam.dana.data.network.RunEvent
 import io.github.ronganam.dana.testing.ResourceTexts
@@ -16,6 +18,9 @@ import io.github.ronganam.dana.ui.viewmodels.UserMessages
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -252,5 +257,59 @@ class ChatRunRendererTest {
         assertTrue(bubble.ignored)
         assertEquals(5, bubble.seq)
         assertFalse(bubble.isStreaming)
+    }
+
+    // --- Answers with UI (server docs/answer-ui.md): the UI stays under the reply ---
+
+    private val answerUi = ApiJson.parseToJsonElement(javaClass.classLoader!!.getResource("answer_ui_web.json")!!.readText()).jsonObject
+    private val surface = AnswerSurface.from(answerUi["ui"])!!
+    private val stored = answerUi["state_message"]!!.jsonObject
+
+    private fun stateWith(vararg msgs: JsonObject) =
+        """{"type": "state", "state": {"status": "idle", "messages": ${JsonArray(msgs.toList())}}}"""
+
+    private val asked = ApiJson.parseToJsonElement(
+        """{"id": "msg_user_6", "sender": "You", "message": "How much on groceries?", "isUser": true, "ts": 1765706390.0}"""
+    ).jsonObject
+
+    @Test
+    fun theFinalReplyCarriesItsUi() {
+        renderer.render(event("""{"type": "step_start", "iteration": 1, "max_iterations": 10}"""))
+        renderer.render(event("""{"type": "text_delta", "iteration": 1, "delta": "Groceries came"}"""))
+        renderer.render(event(answerUi["final_event"].toString()))
+        val reply = messages.single()
+        assertEquals("Groceries came to ₪2,960 in December, ₪480 above your typical month.", reply.message)
+        assertEquals(surface, reply.ui)
+        renderer.render(event("""{"type": "state", "state": {"status": "idle", "messages": []}}"""))
+        assertEquals(surface, messages.single().ui)
+    }
+
+    @Test
+    fun aFinalAfterAToolIsANewReplyWithItsUi() {
+        renderer.render(event("""{"type": "tool_start", "id": "c1", "name": "spending_by_month"}"""))
+        renderer.render(event("""{"type": "tool_end", "id": "c1", "name": "spending_by_month", "result": "ok"}"""))
+        renderer.render(event(answerUi["final_event"].toString()))
+        assertEquals(surface, messages.last().ui)
+        assertNull(messages.first().ui)
+    }
+
+    @Test
+    fun inTheThreadTheStoredReplyKeepsItsUi() {
+        inThread = true
+        renderer.render(event(answerUi["final_event"].toString()))
+        renderer.render(event(stateWith(asked, stored)))
+        assertEquals(listOf("msg_user_6", "msg_assistant_7"), messages.map { it.id })
+        assertEquals(surface, messages.last().ui)
+        assertEquals("the cache keeps it too", surface, cached.last().ui)
+    }
+
+    @Test
+    fun aStoredCopyWithoutUiKeepsTheLiveOne() {
+        inThread = true
+        renderer.render(event(answerUi["final_event"].toString()))
+        val plain = JsonObject(stored - "ui")
+        renderer.render(event(stateWith(asked, plain)))
+        assertEquals("msg_assistant_7", messages.last().id)
+        assertEquals(surface, messages.last().ui)
     }
 }

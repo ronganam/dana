@@ -1,5 +1,6 @@
 package io.github.ronganam.dana.chat
 
+import io.github.ronganam.dana.data.answerui.AnswerSurface
 import io.github.ronganam.dana.data.chat.ApprovalKind
 import io.github.ronganam.dana.data.chat.ThreadItem
 import io.github.ronganam.dana.data.chat.ThreadModel
@@ -13,6 +14,7 @@ import io.github.ronganam.dana.data.models.ApprovalWords
 import io.github.ronganam.dana.data.models.ChatMessage
 import io.github.ronganam.dana.data.models.ToolCallEntry
 import io.github.ronganam.dana.data.network.ApiJson
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -154,4 +156,19 @@ class ThreadItemsTest {
         assertEquals("Couldn't send the WhatsApp message", failed.label)
         assertEquals("WhatsApp didn't answer.", failed.reason)
     }
+
+    @Test
+    fun `a reply with UI after the steps goes into their card with its UI`() {
+        val ui = AnswerSurface.from(
+            ApiJson.parseToJsonElement(javaClass.classLoader!!.getResource("answer_ui_web.json")!!.readText()).jsonObject["ui"]
+        )!!
+        val answer = ThreadModel.Row.Message(ChatMessage(id = "a1", sender = "Assistant", message = "Groceries came to ₪2,960.", isUser = false, ui = ui))
+        val items = ThreadItem.of(listOf(user("u1", "Groceries?"), tool("t1", "spending_by_month"), answer))
+        val tools = items[1] as ThreadItem.Tools
+        assertEquals(ui, tools.reply?.ui)
+        // Without steps it stands alone as a plain message, UI and all.
+        val plain = ThreadItem.of(listOf(user("u1", "Groceries?"), answer)).last() as ThreadItem.Plain
+        assertEquals(ui, ((plain.row as ThreadModel.Row.Message).msg).ui)
+    }
 }
+

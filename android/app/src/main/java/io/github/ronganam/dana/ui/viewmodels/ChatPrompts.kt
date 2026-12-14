@@ -151,6 +151,9 @@ internal class ChatPrompts(private val transcript: ChatTranscript) {
 
     fun hasExtension(): Boolean = _extension.value != null
 
+    /** Something waits for the user's answer (an approval, a choice, the step limit): an answer's buttons wait too. */
+    val waiting: Boolean get() = _approval.value != null || _selection.value != null || _extension.value != null
+
     fun clearExtension() {
         _extension.value = null
     }

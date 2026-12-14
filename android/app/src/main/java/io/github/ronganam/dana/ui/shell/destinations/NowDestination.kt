@@ -305,10 +305,16 @@ private fun schedule(viewModel: MainViewModel, item: NowItem, slot: DaySlot) {
 }
 
 /** A live row tapped: its conversation (a watch's run), a screen of the app, or the web page it names. */
-internal fun openLive(viewModel: MainViewModel, row: NowLiveRow) {
+internal fun openLive(viewModel: MainViewModel, row: NowLiveRow) = openPath(viewModel, row.open)
+
+/**
+ * Go where a Dana path ([LiveActivities.openTarget]: a live activity's or an
+ * answer's `open`) leads: a conversation, a screen of the app, or the web page.
+ */
+internal fun openPath(viewModel: MainViewModel, open: String) {
     val shell = viewModel.shellController
     val ctx = viewModel.getApplication<android.app.Application>()
-    when (val target = LiveActivities.openTarget(row.open, ServerConfig.load(ctx).url)) {
+    when (val target = LiveActivities.openTarget(open, ServerConfig.load(ctx).url)) {
         is LiveActivities.Open.Session -> {
             viewModel.showConversation(target.id)
             shell.openThread()

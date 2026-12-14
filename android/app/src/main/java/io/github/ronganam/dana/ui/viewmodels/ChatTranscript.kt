@@ -1,5 +1,6 @@
 package io.github.ronganam.dana.ui.viewmodels
 
+import io.github.ronganam.dana.data.answerui.AnswerSurface
 import io.github.ronganam.dana.data.models.ChatMessage
 import io.github.ronganam.dana.data.models.ToolCallEntry
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -176,9 +177,10 @@ internal class ChatTranscript(
     /**
      * The run's final reply: authoritative over the last step's streamed
      * bubble (a delta may have gone missing) unless a tool card came after
-     * it, in which case it is a new message.
+     * it, in which case it is a new message. [ui]: the answer's UI, drawn
+     * under the reply.
      */
-    fun finalReply(bubbles: MutableMap<Int, String>, content: String, shortcut: Boolean) {
+    fun finalReply(bubbles: MutableMap<Int, String>, content: String, shortcut: Boolean, ui: AnswerSurface? = null) {
         removeThinking()
         val lastStep = bubbles.keys.maxOrNull()
         val bubbleId = lastStep?.let { bubbles[it] }
@@ -186,9 +188,9 @@ internal class ChatTranscript(
         val bubbleIdx = list.indexOfFirst { it.id == bubbleId }
         val toolAfter = bubbleIdx >= 0 && list.drop(bubbleIdx + 1).any { it.toolCall != null }
         if (lastStep != null && bubbleIdx >= 0 && !toolAfter) {
-            updateStepBubble(bubbles, lastStep) { it.copy(message = content.ifEmpty { it.message }, isStreaming = false, shortcut = shortcut) }
-        } else if (content.isNotEmpty()) {
-            append(ChatMessage(sender = ASSISTANT, message = content, isUser = false, shortcut = shortcut))
+            updateStepBubble(bubbles, lastStep) { it.copy(message = content.ifEmpty { it.message }, isStreaming = false, shortcut = shortcut, ui = ui) }
+        } else if (content.isNotEmpty() || ui != null) {
+            append(ChatMessage(sender = ASSISTANT, message = content, isUser = false, shortcut = shortcut, ui = ui))
         }
         settle(bubbles.values.toSet())
     }

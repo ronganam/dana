@@ -9,7 +9,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 import litellm
 from core.runs import emit, add_undos
 from core.models import ModelProfile, escalation, resolve_profile
-from core import clock, llm, tool_failure, undo, usage, user_locale, user_profile, users
+from core import answer_ui, clock, llm, tool_failure, undo, usage, user_locale, user_profile, users
 from core.text import carries_untrusted, framed_here, untrusted
 from core.users import User
 from core.addons import registry
@@ -589,7 +589,8 @@ class AgentOrchestrator:
                         fn = getattr(tc, "function", None)
                         name = getattr(fn, "name", None) if fn else None
                         key = index if index is not None else getattr(tc, "id", None)
-                        if name and key not in announced:
+                        # show() is the reply's UI, never a step (core/answer_ui.py).
+                        if name and key not in announced and name != answer_ui.TOOL_NAME:
                             announced.add(key)
                             emit({"type": "tool_call", "id": getattr(tc, "id", None) or "",
                                   "name": name, "iteration": iteration})
@@ -673,12 +674,14 @@ class AgentOrchestrator:
 
     async def _execute_tool(self, tc_id: str, tool_name: str, tool_args: Dict[str, Any]) -> Dict[str, Any]:
         """Run one tool call that needs no user decision and emit its tool_end
-        (with the undo entries it registered)."""
+        (with the undo entries it registered). The model reads the result with the
+        note of each dataset the tool offered after it (core/answer_ui.py), outside
+        the frame of an ``untrusted_result`` tool."""
         logger.info(f"Agent executing tool call: '{tool_name}' with args {tool_args}")
         registry.count_call(users.current(), tool_name)
         started = time.monotonic()
         error: Optional[BaseException] = None
-        with undo.collect() as undos:
+        with undo.collect() as undos, answer_ui.collect() as offered:
             try:
                 tool_result = await registry.execute(users.current(), tool_name, tool_args)
                 tool_result_str = limit_tool_output(str(tool_result))
@@ -708,6 +711,7 @@ class AgentOrchestrator:
         })
         # The client sees the result as the tool gave it; the model (and history) sees it framed.
         content = for_model(tool_name, tool_result_str) if ran else tool_result_str
+        content += "".join(f"\n{ds.note}" for ds in offered)
         return {"role": "tool", "tool_call_id": tc_id, "name": tool_name, "content": content}
 
     # Kept for callers/tests written against the old name.
@@ -815,6 +819,11 @@ class AgentOrchestrator:
                     tc if isinstance(tc, dict) else tc.model_dump(exclude_none=True)
                     for tc in response_message.tool_calls
                 ]
+                if user is not None and registry.has_tool(user, answer_ui.TOOL_NAME):
+                    shown = self._show(messages, new_entries, tool_calls_to_process,
+                                       bool(untrusted_content) or self._read_untrusted(messages))
+                    if shown is not None:
+                        return shown
 
             # Entries persisted by older versions could be bare id strings.
             tool_calls_to_process = [tc for tc in tool_calls_to_process if not isinstance(tc, str)]
@@ -960,6 +969,73 @@ class AgentOrchestrator:
         })
         return exhausted
 
+    # --- show() (core/answer_ui.py) ---------------------------------------------
+
+    @staticmethod
+    def _show_refusals(messages: List[Dict[str, Any]]) -> int:
+        """How many show() calls of this turn (after its user message) were refused."""
+        count = 0
+        for message in reversed(messages):
+            if message.get("role") == "user" and message.get("content") != HANDOVER_NOTE:
+                break   # the turn's own user message (an Auto hand-over's note is not one)
+            if (message.get("role") == "tool" and message.get("name") == answer_ui.TOOL_NAME
+                    and str(message.get("content") or "").startswith(answer_ui.REFUSED)):
+                count += 1
+        return count
+
+    def _show(self, messages: List[Dict[str, Any]], new_entries: List[Dict[str, Any]],
+              calls: List[Dict[str, Any]], tainted: bool) -> Optional[Tuple[str, List[Dict[str, Any]]]]:
+        """Answer the show() calls of the model's last message (``calls``, changed in place).
+
+        A valid call alone in its message ends the turn: its ``text`` is the reply, the
+        stored message gets the surface as ``ui`` (and loses any words before the call),
+        the call's result is :data:`answer_ui.SHOWN`, and ``final`` carries the ``ui``;
+        returns ``(text, new_entries)``. A refused call (not alone, invalid, or after
+        :data:`answer_ui.REFUSALS_PER_TURN` refusals) gets the refusal as its result and
+        the turn goes on; returns None, as without a show() call. ``tainted``: the turn
+        read text others wrote before the call (the surface's ``tainted``)."""
+        shows = [tc for tc in calls if _call_name(tc) == answer_ui.TOOL_NAME]
+        if not shows:
+            return None
+        said = new_entries[-1]   # the model's message that made the calls
+
+        def refuse(tc: Dict[str, Any], why: str) -> None:
+            logger.info(f"show() refused: {why}")
+            if len(calls) == 1:
+                # Words before a lone refused call are the draft of the reply the next try gives: stored, they
+                # would show as a second bubble when the conversation is read again.
+                said["content"] = None
+            result = {"role": "tool", "tool_call_id": _call_id(tc), "name": answer_ui.TOOL_NAME, "content": why}
+            messages.append(result)
+            new_entries.append(result)
+            calls.remove(tc)
+
+        if len(calls) > 1:
+            for tc in shows:
+                refuse(tc, answer_ui.NOT_ALONE)
+            return None
+        call = shows[0]
+        if self._show_refusals(messages) >= answer_ui.REFUSALS_PER_TURN:
+            refuse(call, answer_ui.GIVE_UP)
+            return None
+        try:
+            shown = answer_ui.resolve(answer_ui.parse_arguments((call.get("function") or {}).get("arguments")),
+                                      answer_ui.datasets(), tainted)
+        except answer_ui.ShowRefused as e:
+            refuse(call, str(e))
+            return None
+        except Exception:   # a call the checks missed: words for the model, never a failed turn
+            logger.exception("show() could not be resolved")
+            refuse(call, answer_ui.REFUSED + ": Dana could not draw it; check the blocks against the schema or "
+                   "answer in words.")
+            return None
+        calls.remove(call)
+        said.update(content=shown.text, ui=shown.ui)
+        new_entries.append({"role": "tool", "tool_call_id": _call_id(call), "name": answer_ui.TOOL_NAME,
+                            "content": answer_ui.SHOWN})
+        emit({"type": "final", "content": shown.text, "ui": shown.ui})
+        return shown.text, new_entries
+
     # --- Auto -----------------------------------------------------------------
 
     @staticmethod
@@ -1023,6 +1099,10 @@ class AgentOrchestrator:
                 if len(result) > HANDOVER_RESULT_CHARS:
                     result = result[:HANDOVER_RESULT_CHARS] + "… [cut]"
                 lines.append(f"I called {name}({json.dumps(args, ensure_ascii=False)}) → {result}")
+        # A note cut off with its result still names a dataset show() can draw.
+        cut = [ds.note for ds in answer_ui.datasets().values() if not any(ds.note in line for line in lines)]
+        if cut:
+            lines.append("Datasets the tools offered: " + " ".join(cut))
         summary = "What I did so far for this request:\n" + ("\n".join(lines) or "(nothing yet)")
         return [*messages[:start + 1], {"role": "assistant", "content": summary},
                 {"role": "user", "content": HANDOVER_NOTE}]

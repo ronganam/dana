@@ -189,8 +189,11 @@ def _outcome_total(conn: Any, user_id: str, tool: str, args: Dict[str, Any]) -> 
 def learn(user: User, user_text: str, entries: Sequence[Dict[str, Any]], final_text: str) -> Optional[str]:
     """Count one finished turn of ``user``. Returns what happened (for logs/tests):
     ``counted`` / ``activated`` (this phrase became active) / ``reset`` (it moved
-    to another outcome) / ``cleared`` / None (ignored)."""
+    to another outcome) / ``cleared`` / None (ignored; always for a turn that answered
+    with UI: core/answer_ui.py)."""
     if not enabled() or not is_short(user_text):
+        return None
+    if any(isinstance(e, dict) and e.get("ui") for e in entries):
         return None
     if (final_text or "").startswith(_LLM_ERROR_PREFIX):
         return None

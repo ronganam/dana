@@ -6,6 +6,9 @@ import android.net.Uri
 import android.util.Log
 import androidx.core.content.edit
 import io.github.ronganam.dana.R
+import io.github.ronganam.dana.data.answerui.AnswerButton
+import io.github.ronganam.dana.data.answerui.AnswerSurface
+import io.github.ronganam.dana.data.answerui.AnswerTap
 import io.github.ronganam.dana.data.chat.ChatHistoryStore
 import io.github.ronganam.dana.data.chat.ConversationCost
 import io.github.ronganam.dana.data.chat.ThreadModel
@@ -26,6 +29,7 @@ import io.github.ronganam.dana.data.network.ServerStatusMonitor
 import io.github.ronganam.dana.data.network.SessionBusyException
 import io.github.ronganam.dana.data.network.SessionItem
 import io.github.ronganam.dana.data.network.SessionState
+import io.github.ronganam.dana.data.network.TapRefusedException
 import io.github.ronganam.dana.data.screen.OutgoingScreen
 import io.github.ronganam.dana.data.screen.ScreenAttachments
 import kotlinx.coroutines.CancellationException
@@ -589,7 +593,7 @@ class ChatController(
                 renderer.thinking(texts.get(R.string.chat_reconnecting))
             }
 
-            override fun onFailed(e: Exception) = reportStreamFailure(e)
+            override fun onFailed(e: Exception) = if (e is TapRefusedException) refuseTap(e, sent) else reportStreamFailure(e)
 
             override fun onCancelled() = transcript.removeThinking()
 
@@ -607,6 +611,22 @@ class ChatController(
         _chatStatusText.value = ""
         ctx.say(if (sent != null) R.string.chat_busy_message_back else R.string.chat_busy_say_again)
         followBusyRun = true
+    }
+
+    /** The server refused an answer's button: nothing was sent, so its bubble goes and Dana says why. */
+    private fun refuseTap(e: TapRefusedException, sent: SentMessage?) {
+        transcript.removeThinking()
+        sent?.let { transcript.remove(it.bubbleId) }
+        _chatStatusText.value = ""
+        assistantLine(
+            texts.get(
+                when (e.reason) {
+                    TapRefusedException.PROMPT_OPEN -> R.string.chat_tap_prompt_open
+                    TapRefusedException.UI_NOT_FOUND -> R.string.chat_tap_gone
+                    else -> R.string.chat_tap_refused
+                }
+            )
+        )
     }
 
     private fun reportStreamFailure(e: Exception) {
@@ -640,7 +660,37 @@ class ChatController(
      */
     fun sendChatMessage(message: String): Boolean = sendText(message, spoken = false, bubbleId = null)
 
-    /** "Try again" under a failed run: the failed line goes and the last thing said is sent again. */
+    /**
+     * An answer's `ask` button ([AnswerButton.ASK], server `docs/answer-ui.md`
+     * "Taps"): its label goes as the user's message with `tap` (the server
+     * finds the button in [surface] as stored). Refused while Dana answers or
+     * waits for an answer; false when nothing was sent.
+     */
+    fun tapAnswer(surface: AnswerSurface, button: AnswerButton): Boolean {
+        if (button.kind != AnswerButton.ASK || !button.usable) return false
+        if (_isStreaming.value || prompts.waiting) {
+            ctx.say(if (_isStreaming.value) R.string.chat_tap_busy else R.string.chat_tap_prompt_open)
+            return false
+        }
+        if (!ensureCanReachServer(R.string.chat_not_sent)) return false
+        newTurn()
+        val dev = deviceParam()
+        val o = origin(spoken = false)
+        val shownId = transcript.settleUser(
+            null,
+            ChatMessage(
+                sender = ChatTranscript.YOU, message = button.label, isUser = true,
+                timestamp = System.currentTimeMillis(), device = dev.orEmpty(), surface = o.surface
+            )
+        )
+        val id = sessionId
+        val tap = AnswerTap(surface.id, button.id)
+        runAssistantStream(texts.get(R.string.chat_sending), sent = SentMessage(button.label, shownId)) { onEvent ->
+            ctx.api.chat.send(button.label, id, chatModels.forRequest(), onEvent, dev, origin = o, tap = tap)
+        }
+        return true
+    }
+
     /** A failed step's Retry: say the last thing again (the failed turn stays in the thread). */
     fun retryLast() {
         if (_isStreaming.value) return
@@ -648,6 +698,7 @@ class ChatController(
         sendChatMessage(last.message)
     }
 
+    /** "Try again" under a failed run: the failed line goes and the last thing said is sent again. */
     fun retry(failed: ChatMessage) {
         if (_isStreaming.value) return
         val last = transcript.value.lastOrNull { it.isUser && it.message.isNotBlank() } ?: return

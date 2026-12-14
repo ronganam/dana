@@ -32,6 +32,7 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import io.github.ronganam.dana.push.LiveActivities
 import io.github.ronganam.dana.ui.components.FloatingAssistantOverlay
 import io.github.ronganam.dana.ui.theme.DanaTheme
 import io.github.ronganam.dana.data.screen.ScreenShare
@@ -171,7 +172,8 @@ class DanaVoiceInteractionSession(context: Context) : VoiceInteractionSession(co
                             screenShare = screenShare,
                             onOpenAssistSettings = { openAssistSettings() },
                             onPhoto = { camera -> openPhoto(camera) },
-                            onWatch = { route -> moveToApp(route) }
+                            onWatch = { route -> moveToApp(route) },
+                            onOpenPath = { path -> openPath(path) }
                         )
                     }
                 }
@@ -408,6 +410,17 @@ class DanaVoiceInteractionSession(context: Context) : VoiceInteractionSession(co
             addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
             putExtra(EXTRA_OPEN_SCREEN, screen)
         }
+        try {
+            startAssistantActivity(intent)
+        } catch (e: Exception) {
+            context.startActivity(intent)
+        }
+        hide()
+    }
+
+    /** An answer's `open` (a Dana path): the app on that screen or conversation, or the web page; the sheet goes. */
+    private fun openPath(path: String) {
+        val intent = LiveActivities.openIntent(context, path)
         try {
             startAssistantActivity(intent)
         } catch (e: Exception) {

@@ -224,6 +224,8 @@ class Tool:
     shortcut: ConfirmRule = False
     shortcut_prep: bool = False
     shortcut_describe: Optional[Callable[[Optional[User], Dict[str, Any]], str]] = None
+    # Offered in realtime voice too when its addon is (False: chat only).
+    realtime: bool = True
 
     @property
     def addons(self) -> Tuple[str, ...]:
@@ -670,12 +672,14 @@ class Addon:
 
     def add_tool(self, name: str, func: Callable[..., Any], *, description: str, parameters: Mapping[str, Any],
                  confirm: ConfirmRule = False, acts_outside: bool = False, untrusted_result: bool = False,
-                 available: Optional[AvailabilityRule] = None, describe: Optional[DescribeRule] = None) -> Tool:
-        """Register a tool known only at run time (an MCP server's), with its
-        JSON schema given instead of read from a signature. ``func(conn,
-        **arguments)`` (async or not); ``parameters``: a JSON Schema object.
-        The flags are those of :meth:`tool`. Re-adding a name of this addon
-        replaces that tool; :meth:`remove_tool` takes it away.
+                 available: Optional[AvailabilityRule] = None, describe: Optional[DescribeRule] = None,
+                 realtime: bool = True) -> Tool:
+        """Register a tool whose JSON schema is given instead of read from a signature
+        (one known only at run time: an MCP server's; one a signature can't describe:
+        essentials' ``show``). ``func(conn, **arguments)`` (async or not); ``parameters``:
+        a JSON Schema object. The flags are those of :meth:`tool`; ``realtime=False``
+        keeps it out of realtime voice. Re-adding a name of this addon replaces that
+        tool; :meth:`remove_tool` takes it away.
 
         Raises:
             ValueError: a bad name, or a name another addon owns.
@@ -691,7 +695,7 @@ class Addon:
         schema = {"type": "function", "function": {"name": name, "description": description, "parameters": params}}
         registered = Tool(name=name, addon=self.name, func=func, schema=schema, is_write=bool(confirm or acts_outside),
                           confirm=confirm, acts_outside=bool(acts_outside), needs=(), available=available,
-                          untrusted_result=bool(untrusted_result), describe=describe)
+                          untrusted_result=bool(untrusted_result), describe=describe, realtime=bool(realtime))
         if existing is not None:
             self.tools[self.tools.index(existing)] = registered
         else:

@@ -22,7 +22,7 @@ users.bootstrap()
 from addons import bootstrap as addons_bootstrap  # noqa: E402
 addons_bootstrap.bootstrap()
 
-from core import agent, live, session  # noqa: E402
+from core import agent, answer_ui, live, now, runs, session  # noqa: E402
 from core.addons import registry  # noqa: E402
 from core.addons.addon import get_addon  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
@@ -72,6 +72,27 @@ async def main() -> None:
           and gal["live"] == [], gal)
     check("whats_up: its result is read as others' text (notifications can be on it)",
           registry.returns_untrusted("whats_up"))
+    real_build = now.build
+
+    async def with_day(user):
+        screen = await real_build(user)
+        screen["day"] = {"today": [{"title": "Pay the water bill"}],
+                         "slots": [{"label": "Afternoon", "items": [{"time": "16:00", "title": "Dentist"}]},
+                                   {"label": "Evening", "items": []}]}
+        return screen
+    now.build = with_day
+    run = runs.Run(ROBIN, "s_test", "message")
+    token = runs._current_run.set(run)
+    try:
+        with answer_ui.collect() as offered:
+            await registry.execute(ROBIN, "whats_up", {})
+    finally:
+        runs._current_run.reset(token)
+        now.build = real_build
+    check("whats_up: the rest of today is offered to show() as rows",
+          [list(d.rows) for d in offered] == [[{"title": "Pay the water bill", "time": None, "when": "No set time"},
+                                         {"title": "Dentist", "time": "16:00", "when": "Afternoon"}]],
+          [d.rows for d in offered])
     prompt = agent.instructions(ROBIN)
     check("routing: \"what's going on\" goes to whats_up", "WHAT'S GOING ON" in prompt and "`whats_up`" in prompt)
 

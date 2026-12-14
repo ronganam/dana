@@ -1,7 +1,10 @@
-"""Agent tools for people: who someone is, what's going on with them, what's open between us."""
+"""Agent tools for people: who someone is, what's going on with them, what's open between us.
+``get_person`` offers the person's facts as a dataset ``show`` can draw (core/answer_ui.py)."""
+import datetime
 import json
-from typing import Literal, Optional
+from typing import Any, Dict, Literal, Optional
 
+from core import answer_ui
 from core.addons import Connection
 from core.db import get_db_connection
 from addons.people.addon import addon
@@ -76,6 +79,28 @@ async def list_people(conn: Connection, query: Optional[str] = None,
     return "\n".join(_person_line(p) for p in items[:shown]) + more
 
 
+def _birthday_text(value: str) -> str:
+    """A stored birthday (``YYYY-MM-DD`` or ``MM-DD``) as "3 March" / "3 March 1990"."""
+    try:
+        d = datetime.date.fromisoformat(value if len(value) == 10 else f"2000-{value}")
+    except ValueError:
+        return value
+    return f"{d.day} {d.strftime('%B')}" + (f" {d.year}" if len(value) == 10 else "")
+
+
+def _offer_person(p: Dict[str, Any]) -> None:
+    s = p["stats"]
+    row = {"name": p["name"], "relation": (p["relation"] or "").capitalize(),
+           "birthday": _birthday_text(p["birthday"]) if p["birthday"] else "",
+           "phone": shown_phone(p["phones"][0]) if p["phones"] else "", "email": (p["emails"] or [""])[0],
+           "last_contact": s["last_contact_ago"] or "", "calls": s["calls"], "messages": s["messages"]}
+    answer_ui.offer(p["name"], [row], fields=[
+        answer_ui.Field("name", "Name"), answer_ui.Field("relation", "Relation"),
+        answer_ui.Field("birthday", "Birthday"), answer_ui.Field("phone", "Phone"), answer_ui.Field("email", "Email"),
+        answer_ui.Field("last_contact", "Last contact"), answer_ui.Field("calls", "Calls", "number"),
+        answer_ui.Field("messages", "Messages", "number")])
+
+
 @addon.tool(untrusted_result=True)
 async def get_person(conn: Connection, person: str) -> str:
     """Everything Dana knows about one person: relation, notes, birthday, how often they talk, the AI brief (what's going on, open loops), recent calls with summaries, recent messages from them and open tasks involving them.
@@ -87,6 +112,7 @@ async def get_person(conn: Connection, person: str) -> str:
     p = detail.get_person(conn.user, pid, schedule_brief=True) if pid else None
     if not p:
         return f"Error: no person matching '{person}'. Use list_people to search."
+    _offer_person(p)
     s = p["stats"]
     b = p.get("brief") or {}
     out = [f"{p['name']} [{p['id']}]" + (f" — {p['relation']}" if p["relation"] else "")]

@@ -1627,6 +1627,26 @@ async def tip(conn: Connection, plant: str) -> str:
         raise ServiceError(f"The plant service did not answer ({type(e).__name__}).") from e
 ```
 
+### Datasets for answers with UI
+
+A tool offers its data as a dataset next to its text (`answer_ui.offer(title, rows, fields, values=)`, `from core import answer_ui`): kept on the chat run, never in the prompt; the model reads one note line after the tool's result and may then answer with `show()`: a chart, list, table or facts drawn natively under the reply, every value formatted by Dana. Field kinds: text, number, currency (with `currency=`), percent, date, month, time; outside a chat it keeps nothing (server/docs/answer-ui.md).
+
+From [`examples/addons/showcase/tools.py`](https://github.com/ronganam/dana/blob/master/examples/addons/showcase/tools.py):
+
+```python
+@addon.tool()
+def showcase_plants(conn: Connection) -> List[Dict[str, Any]]:
+    """List the user's house plants and when each was last watered."""
+    found = store.plants(conn.user)
+    # The same plants as data show() can draw (a chart, a list, a table); the model reads its note.
+    answer_ui.offer("Watering", [{"name": p["name"], "every_days": p["every_days"],
+                                  "last_watered": (p["last_watered"] or "")[:10]} for p in found],
+                    fields=[answer_ui.Field("name", "Plant"), answer_ui.Field("every_days", "Every (days)", "number"),
+                            answer_ui.Field("last_watered", "Last watered", "date")])
+    return [{"id": p["id"], "name": p["name"], "every_days": p["every_days"], "last_watered": p["last_watered"]}
+            for p in found]
+```
+
 ### Its own tables
 
 `migrations/m0001_<name>.py`, `m0002_…` (numbered per addon, never edited once shipped), and queries that always name the user (`UserTable` does).

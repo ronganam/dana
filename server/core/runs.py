@@ -22,9 +22,16 @@ so a client can attach at any time, replay what it missed and keep following:
                        reversed with POST /api/undo/{id} (empty list if none).
                        After an approval it also has approved: bool.
     retry              {iteration, attempt, message}  discard this step's partial text
-    final              {content, shortcut?}           the complete reply; shortcut: true
+    final              {content, shortcut?, ui?}      the complete reply; shortcut: true
                                                       when a learned phrase answered it
-                                                      without the model (core/shortcuts.py)
+                                                      without the model (core/shortcuts.py);
+                                                      ui: the resolved surface drawn under it
+                                                      when the model answered with show()
+                                                      (core/answer_ui.py, docs/answer-ui.md;
+                                                      also on the stored message). A show()
+                                                      call is never a tool step: no tool_call /
+                                                      tool_start / tool_end, and text streamed
+                                                      in its step is replaced by content
     error              {message}
     approval_required  {id, name, args, card, reason?} card: the call in words (core/approval_text.py
                                                       ``describe``: title, question, body, facts,
@@ -137,6 +144,8 @@ class Run:
         self.undos: List[Dict[str, str]] = []
         # True when a learned phrase answered without the model.
         self.shortcut = False
+        # What its tools offered show() (core/answer_ui.py): dataset id → Dataset.
+        self.datasets: Dict[str, Any] = {}
         # Client streams following it now; whether one got its end; push it when nobody did.
         self.attached = 0
         self.delivered = False

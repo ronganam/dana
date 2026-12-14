@@ -258,6 +258,74 @@ check("ctx: tracks run id and last seq",
         JSON.stringify(s.chatMessages));
 }
 
+// ── Answers with UI: the final's `ui` on the reply, words streamed before show replaced ──
+const UI_FIXTURE = JSON.parse(fs.readFileSync(path.join(SERVER, "tests", "fixtures", "answer_ui_web.json"), "utf8"));
+{
+    const s = makeSandbox();
+    const c = s.newRunContext();
+    let seq = 0;
+    const ev = (o) => Object.assign({ run_id: "r6", seq: ++seq }, o);
+    feed(s, c, [
+        ev({ type: "run_start" }),
+        ev({ type: "step_start", iteration: 1, max_iterations: 10 }),
+        ev({ type: "tool_call", id: "m1", name: "spending_by_month", iteration: 1 }),
+        ev({ type: "tool_start", id: "m1", name: "spending_by_month", args: {}, iteration: 1 }),
+        ev({ type: "tool_end", id: "m1", name: "spending_by_month", ok: true, result: "6 months" }),
+        ev({ type: "step_start", iteration: 2, max_iterations: 10 }),
+        ev({ type: "text_delta", iteration: 2, delta: "Here is the chart:" }),
+        ev(UI_FIXTURE.final_event),
+        ev({ type: "run_end", status: "idle" }),
+    ]);
+    const replies = s.chatMessages.filter((m) => m.role === "assistant");
+    const steps = s.chatMessages.filter((m) => m.role === "tool");
+    check("answer UI: one reply, its text exactly the final's (words streamed before show dropped)",
+        replies.length === 1 && replies[0].content === UI_FIXTURE.final_event.content, JSON.stringify(replies.map((m) => m.content)));
+    check("answer UI: the surface rides on that reply", replies[0].ui && replies[0].ui.id === "ui_0123456789ab" && replies[0].ui.blocks.length === 6);
+    check("answer UI: the reply follows the tool's step line", steps.length === 1 && s.chatMessages.indexOf(replies[0]) > s.chatMessages.indexOf(steps[0]));
+}
+{
+    // show after a tool step, with no words streamed in its step: a new reply after the step carries the surface.
+    const s = makeSandbox();
+    const c = s.newRunContext();
+    feed(s, c, [
+        { type: "text_delta", run_id: "r7", seq: 1, iteration: 1, delta: "Let me look." },
+        { type: "tool_call", run_id: "r7", seq: 2, id: "m1", name: "spending_by_month", iteration: 1 },
+        { type: "tool_end", run_id: "r7", seq: 3, id: "m1", name: "spending_by_month", ok: true, result: "6 months" },
+        Object.assign({ run_id: "r7", seq: 4 }, UI_FIXTURE.final_event),
+    ]);
+    const replies = s.chatMessages.filter((m) => m.role === "assistant");
+    check("answer UI: without words in show's step, a new reply with the text and the surface; the earlier words stay",
+        replies.length === 2 && replies[0].content === "Let me look." && !replies[0].ui
+        && replies[1].content === UI_FIXTURE.final_event.content && replies[1].ui, JSON.stringify(replies));
+}
+{
+    const s = makeSandbox();
+    const mapped = s.mapServerMessages([{ id: "u1", sender: "You", message: "Groceries?", isUser: true, ts: 1 }, UI_FIXTURE.state_message]);
+    check("history: a stored reply keeps its ui", mapped[1].role === "assistant" && mapped[1].content === UI_FIXTURE.state_message.message
+        && JSON.stringify(mapped[1].ui) === JSON.stringify(UI_FIXTURE.state_message.ui) && mapped[0].ui === null);
+    const plain = s.mapServerMessages([{ id: "a2", message: "Hi", isUser: false }])[0];
+    check("history: a reply without ui has none", plain.ui === null && plain.content === "Hi");
+}
+{
+    // A refused tap (409 prompt_open) is not an active run to follow: the request says its own failure.
+    const s = makeSandbox();
+    s.fetch = async () => ({ ok: false, status: 409, body: null, text: async () => JSON.stringify({ error: "prompt_open" }) });
+    const c = s.newRunContext();
+    let refused = null;
+    c.onRefused = (status, body) => { refused = [status, body.error]; };
+    await s.runAssistantStream("/api/assistant/message", { method: "POST" }, c);
+    check("tap refused: onRefused gets the status and code, nothing followed or pushed",
+        JSON.stringify(refused) === JSON.stringify([409, "prompt_open"]) && s.chatMessages.length === 0, JSON.stringify([refused, s.chatMessages]));
+    let calls = 0;
+    s.fetch = async () => (++calls === 1
+        ? { ok: false, status: 409, body: null, text: async () => JSON.stringify({ error: "session_busy", active_run: { run_id: "r9" } }) }
+        : { ok: true, status: 200, body: fakeResponse('data: {"type":"state","state":{"status":"idle"}}\n\n').body });
+    const c2 = s.newRunContext();
+    c2.onRefused = () => { refused = "wrong"; };
+    await s.runAssistantStream("/api/assistant/message", { method: "POST" }, c2);
+    check("a busy session (409 with active_run) is still followed", calls === 2 && refused !== "wrong" && c2.gotState);
+}
+
 // ── Parser edge cases ────────────────────────────────────────────────────
 {
     const s = makeSandbox();
