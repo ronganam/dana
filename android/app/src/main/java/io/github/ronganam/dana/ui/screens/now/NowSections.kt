@@ -1,5 +1,6 @@
 package io.github.ronganam.dana.ui.screens.now
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
@@ -300,6 +301,41 @@ fun HiddenSection(
                     supporting = NowModel.fewerLine(f, now),
                     titleColor = c.inkSoft,
                     trailing = { TextAction("Show all", c.accent) { showAll(f) } }
+                )
+            }
+        }
+    }
+}
+
+/**
+ * "Dana is on it" (server docs/jobs.md, "Now"): the active jobs, one row
+ * each (the briefcase, the title, the state line, the chip as the server
+ * sends it), at most five, then "All jobs · N"; a tap opens the job.
+ */
+@Composable
+fun JobsOnItSection(jobs: io.github.ronganam.dana.data.jobs.NowJobs, onOpen: (String) -> Unit, onAll: () -> Unit, modifier: Modifier = Modifier) {
+    val c = circuitColors
+    NowSection("Dana is on it", modifier, meta = jobs.total.toString()) {
+        jobs.rows.forEach { j ->
+            item(key = "job:" + j.id) {
+                NowRowLayout(
+                    title = j.title,
+                    supporting = j.state.ifBlank { null },
+                    leading = { io.github.ronganam.dana.ui.screens.jobs.JobLead(needs = j.chip.kind == io.github.ronganam.dana.data.jobs.JobTone.NEEDS) },
+                    trailing = { io.github.ronganam.dana.ui.screens.jobs.JobChipView(j.chip) },
+                    onClickLabel = "Open the job",
+                    onClick = { onOpen(j.id) }
+                )
+            }
+        }
+        jobs.more?.let { more ->
+            item(key = "jobs:all") {
+                Text(
+                    more,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = c.accent,
+                    modifier = Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onAll)
+                        .heightIn(min = 52.dp).padding(horizontal = 20.dp, vertical = 16.dp)
                 )
             }
         }

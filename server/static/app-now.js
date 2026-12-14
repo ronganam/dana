@@ -5,9 +5,10 @@
  * the date, the server's lede as one plain line), **Needs you** (approvals answered in place: the question
  * naming the target, the exact words, the filled yes and the text no; then the other cards as joined rows: a
  * 40 px leading tile, the title, one supporting line, the one visible primary and every other action in the
- * row's "⋯" menu, details folded, acted on optimistically with Undo), **Home** (the pinned Home Assistant
- * controls as tiles: a tap toggles at once with a receipt; Edit picks them), **Going on** (live activities,
- * static/app-live.js), **Today** (what is left today as a timeline), **Can wait**, the folded "Dana needs
+ * row's "⋯" menu, details folded, acted on optimistically with Undo), **Dana is on it** (the active jobs from
+ * GET /api/jobs, read with Now when the user has the page that opens jobs: title, state line, the server's chip;
+ * a tap opens the job), **Home** (the pinned Home Assistant controls as tiles: a tap toggles at once with a
+ * receipt; Edit picks them), **Going on** (live activities, static/app-live.js), **Today** (what is left today as a timeline), **Can wait**, the folded "Dana needs
  * setup · N" row, the notifications line and Hidden. Nothing needs you: one plain sentence. Refreshed when it
  * opens, when the window comes back, and every minute while it is on screen (never in the background); a
  * refresh keeps the cards on screen as they are and only new ones rise in. "Hidden" lists the cards hidden
@@ -41,6 +42,8 @@ const nowState = {
     setupOpen: false,
     hiddenOpen: false,
     hidden: null,          // GET /api/now/hidden while "Hidden" is open
+    jobs: null,            // GET /api/jobs, read with Now when the user has the page that opens jobs
+    jobsPage: null,        // that page's id
     drawn: false,          // the first data is on screen (rows rise in only then)
     loading: null,
     timer: null,
@@ -84,6 +87,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && ac
 function refreshNow() {
     if (nowState.loading) return nowState.loading;
     nowState.loading = (async () => {
+        refreshJobs();
         const r = await nowRequest("GET", "/api/now");
         nowState.loading = null;
         if (r.status !== 200 || !r.body) {
@@ -98,6 +102,19 @@ function refreshNow() {
         drawNow();
     })();
     return nowState.loading;
+}
+
+/** "Dana is on it" (server/docs/jobs.md, "Now"): GET /api/jobs, read with Now once the pages have loaded and only
+ *  when the user has the page that opens jobs; a failed read keeps the rows it had. */
+async function refreshJobs() {
+    await null;   // the first Now opens before app.js starts the pages (panelHost.ready is set right after)
+    if (panelHost.ready) await panelHost.ready;
+    const page = panelOpening("job");
+    const r = page ? await nowRequest("GET", "/api/jobs") : null;
+    if (!page || (r && r.status === 403)) nowState.jobs = null;
+    else if (r && r.status === 200 && r.body && Array.isArray(r.body.jobs)) nowState.jobs = r.body;
+    nowState.jobsPage = page;
+    if (nowState.drawn && nowEl("now-jobs")) { drawJobs(); refreshIcons(); }
 }
 
 function nowSkeleton() {
@@ -141,6 +158,7 @@ function nowFrame() {
             <div class="now-approvals" id="now-approvals"></div>
             <div class="dn-group now-list" id="now-list"></div>
         </section>
+        <section class="dn-section now-jobs" id="now-jobs" aria-labelledby="now-jobs-h" hidden></section>
         <section class="dn-section now-home" id="now-home" aria-labelledby="now-home-h" hidden>
             <div class="dn-section-head"><h2 class="dn-section-title" id="now-home-h">Home</h2>
                 <button type="button" class="btn-text now-home-edit" id="now-home-edit" aria-label="Edit home controls">Edit</button></div>
@@ -211,6 +229,7 @@ function drawNow() {
     nowState.items = rec.items;
     for (const id of rec.removed) { nowState.expanded.delete(id); delete nowState.forms[id]; delete nowState.errors[id]; }
     drawCards(rec, first);
+    drawJobs();
     drawHome();
     nowState.quiet = (d.quiet || []).filter(q => !nowState.pending.has(q.id));
     drawQuiet();
@@ -220,6 +239,32 @@ function drawNow() {
     drawNotifs();
     nowState.drawn = true;
     refreshIcons();
+}
+
+// ── Dana is on it: the active jobs (server/docs/jobs.md, "Now") ─────────
+
+function drawJobs() {
+    const el = nowEl("now-jobs");
+    if (!el) return;
+    const v = nowState.jobs && nowState.jobsPage ? window.DanaNow.jobsView(nowState.jobs) : { show: false };
+    el.hidden = !v.show;
+    if (!v.show) { el.replaceChildren(); delete el.dataset.key; return; }
+    const key = JSON.stringify(v);
+    if (el.dataset.key === key) return;
+    const had = Boolean(el.dataset.key);
+    el.dataset.key = key;
+    const page = escapeHtml(nowState.jobsPage);
+    const row = (r) => `<button type="button" class="dn-item now-job" data-day-page="${page}" data-day-arg="${escapeHtml(r.id)}">`
+        + `<span class="dn-item-text"><span class="dn-item-title" dir="auto">${escapeHtml(r.title)}</span>`
+        + (r.state ? `<span class="dn-item-sub" dir="auto">${escapeHtml(r.state)}</span>` : "") + `</span>`
+        + (r.chip ? `<span class="dn-item-trail"><span class="dn-status" data-tone="${escapeHtml(r.chip.tone)}">${escapeHtml(r.chip.label)}</span></span>` : "")
+        + `</button>`;
+    const more = v.more ? `<button type="button" class="dn-item now-job-all" data-day-page="${page}"><span class="dn-item-text"><span class="dn-item-title">${escapeHtml(v.more)}</span></span>`
+        + `<span class="dn-item-trail"><i data-lucide="chevron-right" aria-hidden="true"></i></span></button>` : "";
+    el.innerHTML = `<div class="dn-section-head"><h2 class="dn-section-title" id="now-jobs-h">Dana is on it</h2>`
+        + `<span class="dn-section-meta">${escapeHtml(String(v.count))}</span></div>`
+        + `<div class="dn-group now-jobs-list">${v.rows.map(row).join("")}${more}</div>`;
+    if (had) window.Dana.motion.flash(el.querySelector(".now-jobs-list"));
 }
 
 /** The briefing row under the header: opens the full-screen briefing (static/briefing.js). */
@@ -284,7 +329,7 @@ const cardDomId = (id) => "now-c-" + String(id).replace(/[^a-zA-Z0-9_-]/g, "_");
 // A row's glyph by its kind (an addon's own kind gets the neutral dot).
 const NOW_GLYPHS = { approval: "list-checks", suggestion: "lightbulb", reminder: "bell", money: "wallet", check: "wrench",
                      reconnect: "plug-zap", review: "calendar-check", loops: "messages-square", budget: "piggy-bank",
-                     notification: "message-circle" };
+                     notification: "message-circle", job: "briefcase" };
 function blockHtml(b, item, bi) {
     const C = window.DanaNow;
     const form = nowState.forms[item.id];
@@ -334,7 +379,7 @@ function cardMenu(item, holder, anchor) {
         if (!C.canDo(a)) items.push({ label: `${a.label || "Reply"} on phone`, hint: "Phone only", icon: "smartphone", disabled: true });
         else items.push({ label: a.label || a.action, onSelect: () => nowAct(id, which) });
     }
-    if (item.kind && item.kind !== "approval") {
+    if (item.kind && item.kind !== "approval" && item.kind !== "job") {
         if (items.length) items.push(null);
         items.push({ label: "Fewer like this", icon: "minus-circle", onSelect: () => nowFewer(item.kind, true) });
     }
@@ -382,7 +427,9 @@ function approvalEl(item, ap) {
     el.dataset.id = item.id;
     el.dataset.kind = "approval";
     el.tabIndex = -1;
-    const open = item.primary && item.primary.client ? `<button type="button" class="btn-text now-approval-open" data-act="p">Open the conversation</button>` : "";
+    const open = ap.open !== null && ap.open !== undefined
+        ? `<button type="button" class="btn-text now-approval-open" data-act="${ap.open}">${escapeHtml(ap.openLabel)}</button>`
+        : item.primary && item.primary.client ? `<button type="button" class="btn-text now-approval-open" data-act="p">Open the conversation</button>` : "";
     el.innerHTML = window.DanaCards.approvalHtml(ap.view, { id: `${dom}-card`, error: nowState.errors[item.id] || "", extra: open });
     el.querySelector('[data-approve="yes"]')?.setAttribute("data-act", String(ap.yes));
     el.querySelector('[data-approve="no"]')?.setAttribute("data-act", String(ap.no));

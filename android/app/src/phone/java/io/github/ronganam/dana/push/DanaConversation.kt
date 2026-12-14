@@ -88,7 +88,7 @@ object DanaConversation {
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setShortcutId(SHORTCUT_ID)
             .addPerson(dana)
-            .setContentIntent(open(context, conv.sessionId))
+            .setContentIntent(open(context, conv))
             .setDeleteIntent(ConversationReceiver.intent(context, ConversationReceiver.ACTION_DISMISS, conv.sessionId, mutable = false))
             .setOnlyAlertOnce(!alert)
             .setSilent(!alert)
@@ -160,12 +160,22 @@ object DanaConversation {
         }
     }
 
-    /** Tapping it opens the conversation in the app (the shared thread for `main`). */
-    private fun open(context: Context, sessionId: String): PendingIntent {
-        val intent = Intent(context, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            .setData("dana-conv://$sessionId/open".toUri())
-        if (sessionId == "main") intent.putExtra(EXTRA_OPEN_SCREEN, "chat") else intent.putExtra(EXTRA_OPEN_SESSION, sessionId)
+    /**
+     * Tapping it opens where the push said ([ConversationModel.openPath]: a job's page for
+     * `/jobs/12`), else the conversation in the app (the shared thread for `main`).
+     */
+    private fun open(context: Context, conv: Conversation): PendingIntent {
+        val sessionId = conv.sessionId
+        val path = ConversationModel.openPath(conv)
+        val intent = if (path != null) {
+            LiveActivities.openIntent(context, path).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        } else {
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                .also { if (sessionId == "main") it.putExtra(EXTRA_OPEN_SCREEN, "chat") else it.putExtra(EXTRA_OPEN_SESSION, sessionId) }
+        }
+        // One PendingIntent per session; the data keeps it apart from other sessions' (extras don't count).
+        if (intent.data == null) intent.setData("dana-conv://$sessionId/open".toUri())
         return PendingIntent.getActivity(context, sessionId.hashCode(), intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 }

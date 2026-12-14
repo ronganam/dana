@@ -151,7 +151,7 @@ object ActionLogText {
 
     /** The why filter's words. */
     val WHY_WORDS = linkedMapOf(
-        "chat" to "Chats", "watch" to "Watches", "job" to "Scheduled work", "event" to "Events", "live" to "Live activities",
+        "chat" to "Chats", "watch" to "Watches", "jobs" to "Jobs", "job" to "Scheduled work", "event" to "Events", "live" to "Live activities",
         "shortcut" to "Learned phrases", "agent" to "Coding agents", "background" to "Background work"
     )
 
@@ -167,6 +167,8 @@ object ActionLogText {
         return when (e.why.kind) {
             "chat" -> "In a chat"
             "watch" -> if (label.isNotBlank()) "Watch “$label”" else "A watch"
+            // A job's run (server docs/jobs.md): "Job · Dishwasher repair".
+            "jobs" -> if (label.isNotBlank()) "Job · ${io.github.ronganam.dana.ui.components.isolate(label)}" else "A job"
             "job" -> "On a schedule"
             "event" -> "When something happened"
             "live" -> if (label.isNotBlank()) "From “$label”" else "From a live activity"

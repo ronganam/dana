@@ -13,16 +13,18 @@ This module owns the one :class:`core.agent.AgentOrchestrator` every
 conversation runs on (:func:`agent`).
 """
 import asyncio
+import contextlib
 import logging
 import time
 import traceback
 import json
 import uuid
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, Iterator, List, Optional
 from core.agent import UNTRUSTED_CONTEXT, AgentOrchestrator, limit_tool_output
 from core.runs import emit, runs, Run, SessionBusyError, add_undos, current_run
 from core import context_chats, device_screen as device_screen_mod
-from core import action_log, answer_ui, shortcuts, speech, thread, tool_failure, undo, usage, user_profile, users
+from core import action_log, answer_ui, budget, purposes, shortcuts, speech, thread, tool_failure, undo, usage
+from core import user_profile, users
 from core.images import image_url_to_data_uri
 from core.models import resolve_profile
 from core.session import (
@@ -167,7 +169,7 @@ async def run_agent_background(user: User, session_id: str, user_text: str, is_v
                                model_id: Optional[str] = None, device: str = "",
                                screen: Optional[Dict[str, str]] = None, has_images: bool = False,
                                device_screen: Optional[Dict[str, Any]] = None, source: str = "",
-                               surface: str = "", tap: Optional[Dict[str, Any]] = None):
+                               surface: str = "", tap: Optional[Dict[str, Any]] = None, purpose: str = "chat"):
     try:
         set_session_status(user.id, session_id, "running")
         usage.bind(source or device or "app")
@@ -194,7 +196,7 @@ async def run_agent_background(user: User, session_id: str, user_text: str, is_v
             UNTRUSTED_CONTEXT if carries_untrusted(extra_context or "") or carries_untrusted(user_text)
             or (tap or {}).get("tainted") else False)
         result = await agent().run(user_message_for_llm, history_for_llm, model_id=model_id,
-                                   extra_context=extra_context, untrusted_content=untrusted)  # run on prior history, run() will append user_text
+                                   extra_context=extra_context, untrusted_content=untrusted, purpose=purpose)  # run on prior history, run() will append user_text
 
         await handle_agent_result(user, session_id, result, is_voice, user_text, model_id=model_id, device=device)
         # A phrase is learned only from a turn the user's own words steered (never a tap's).
@@ -299,7 +301,7 @@ async def run_shortcut_background(user: User, session_id: str, user_text: str, i
         raise e
 
 
-async def resume_agent_background(user: User, session_id: str, action: str, device: str = ""):
+async def resume_agent_background(user: User, session_id: str, action: str, device: str = "", purpose: str = "chat"):
     try:
         set_session_status(user.id, session_id, "running")
 
@@ -380,6 +382,7 @@ async def resume_agent_background(user: User, session_id: str, action: str, devi
             pending_tool_calls=pending["pending_tool_calls"],
             model_id=pending.get("model_id"),
             untrusted_content=pending.get("untrusted_content") or False,
+            purpose=purpose,
         )
 
         await handle_agent_result(user, session_id, result, pending.get("is_voice", False),
@@ -476,7 +479,8 @@ async def handle_agent_result(user: User, session_id: str, result, is_voice: boo
         set_session_status(user.id, session_id, "idle")
         save_session_debug(user.id, session_id, error_context=error_context, agent=orchestrator)
 
-async def resume_iterations_background(user: User, session_id: str, action: str, device: str = ""):
+async def resume_iterations_background(user: User, session_id: str, action: str, device: str = "",
+                                      purpose: str = "chat"):
     """Resume a session that hit the iteration limit.
 
     Args:
@@ -518,6 +522,7 @@ async def resume_iterations_background(user: User, session_id: str, action: str,
             max_iterations=new_max,
             model_id=pending.get("model_id"),
             untrusted_content=pending.get("untrusted_content") or False,
+            purpose=purpose,
         )
 
         await handle_agent_result(
@@ -558,15 +563,19 @@ async def decline_iterations_background(user: User, session_id: str, pending: Di
     return reply, []
 
 
-def _drop_unanswered_prompt(user: User, session_id: str, device: str) -> None:
-    """The shared thread moves on when a new message arrives while an
-    approval / selection / step-limit prompt is still open (often on another
-    device): the prompt counts as declined, and every tool call left without
-    a result gets one, so the history stays valid for the model."""
+NEW_MESSAGE = "Not done: the user sent a new message instead of answering. Do not do this unless they ask again."
+
+
+def decline_prompt(user: User, session_id: str, device: str = "", result: str = NEW_MESSAGE,
+                   answer: str = "no_answer") -> Optional[Dict[str, Any]]:
+    """Close ``user``'s open approval / selection / step-limit prompt in the session without
+    running it: its approval row gets ``answer`` (``no_answer`` / ``denied``), and every tool call
+    left without a result gets ``result``, so the history stays valid for the model. Returns the
+    prompt that was open (None: nothing was)."""
     pending = pop_pending(user.id, session_id)
     if pending is None:
-        return
-    action_log.approval_answered(user, pending.get("log_id"), "no_answer", surface=device or "app")
+        return None
+    action_log.approval_answered(user, pending.get("log_id"), answer, surface=device or "app")
     if pending.get("status") in ("pending_approval", "tool_call", "awaiting_selection"):
         entries = []
         for tc in pending.get("pending_tool_calls") or []:
@@ -574,12 +583,103 @@ def _drop_unanswered_prompt(user: User, session_id: str, device: str) -> None:
                 continue
             tc_id, name, _ = AgentOrchestrator._parse_tool_call(tc)
             if tc_id:
-                entries.append({"role": "tool", "tool_call_id": tc_id, "name": name,
-                                "content": "Not done: the user sent a new message instead of answering. "
-                                           "Do not do this unless they ask again."})
+                entries.append({"role": "tool", "tool_call_id": tc_id, "name": name, "content": result})
         append_history(user.id, session_id, entries, device)
     set_session_status(user.id, session_id, "idle")
-    logger.info(f"Thread {session_id}: dropped an unanswered '{pending.get('status')}' prompt")
+    return pending
+
+
+def _drop_unanswered_prompt(user: User, session_id: str, device: str) -> None:
+    """The shared thread moves on when a new message arrives while an
+    approval / selection / step-limit prompt is still open (often on another
+    device): the prompt counts as declined (:func:`decline_prompt`)."""
+    pending = decline_prompt(user, session_id, device)
+    if pending is not None:
+        logger.info(f"Thread {session_id}: dropped an unanswered '{pending.get('status')}' prompt")
+
+
+# --- Sessions an addon owns (core/addons/hooks.py SessionOwner) ---------------------
+
+def _owner(user: User, session_id: str):
+    return registry.session_owner(user, session_id)
+
+
+@contextlib.contextmanager
+def _owned_why(user: User, session_id: str, owner: Any) -> Iterator[None]:
+    """Start the run inside the owner's why (core/action_log.py): its writes and approvals are the owner's item's."""
+    why = None
+    if owner is not None:
+        try:
+            why = owner[1].why(user, session_id)
+        except Exception:
+            logger.exception(f"The {owner[0]} session owner's why failed for {session_id}")
+    if why is None:
+        yield
+        return
+    with action_log.because(why.kind, why.ref, why.label):
+        yield
+
+
+class SessionGone(LookupError):
+    """The session belongs to an addon's item that no longer exists (a deleted job): nothing may run
+    there, or it would come back as an ordinary chat. ``str()`` says so in words."""
+
+    code = "session_gone"
+
+
+def _refuse_gone(user: User, session_id: str, owner: Any) -> None:
+    """Raise :class:`SessionGone` when the session's owner says its item no longer exists."""
+    if owner is None:
+        return
+    try:
+        gone = owner[1].gone(user, session_id)
+    except Exception:
+        logger.exception(f"The {owner[0]} session owner's gone failed for {session_id}")
+        return
+    if gone:
+        raise SessionGone(str(gone))
+
+
+def _check_budget(purpose: str) -> None:
+    """A background purpose's run waits while the month's budget is spent (core/budget.py).
+
+    Raises:
+        budget.Paused: the caller keeps its work for later.
+    """
+    if purposes.is_background(purpose) and budget.holds(purpose):
+        raise budget.Paused(f"Background work ({purpose}) is paused: this month's model budget is spent")
+
+
+def _owner_finished(run: Run) -> None:
+    """Every run's end (a finish listener): tell the owner of its session, if an addon owns it."""
+    owner = _owner(run.user, run.session_id)
+    if owner is None:
+        return
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+
+    async def tell() -> None:
+        try:
+            with users.acting_as(run.user):
+                await owner[1].finished(run.user, run)
+        except Exception:
+            logger.exception(f"The {owner[0]} session owner failed after run {run.run_id}")
+
+    task = loop.create_task(tell())
+    _owner_tasks.add(task)
+    task.add_done_callback(_owner_tasks.discard)
+
+
+_owner_tasks: set = set()
+runs.add_finish_listener(_owner_finished)
+
+
+async def owners_idle() -> None:
+    """Wait until every session owner's ``finished`` call has ended (tests)."""
+    while _owner_tasks:
+        await asyncio.gather(*list(_owner_tasks), return_exceptions=True)
 
 
 def clear_thread(user: User, session_id: str, device: str = "") -> None:
@@ -659,6 +759,8 @@ def start_agent_task(
     confirmed: bool = False,
     follow_up: bool = True,
     tap: Optional[Dict[str, Any]] = None,
+    purpose: str = "chat",
+    user_started: Optional[bool] = None,
 ) -> Run:
     """Append the user's message to their session (created if missing) and
     start a run answering it, for ``user``.
@@ -686,6 +788,18 @@ def start_agent_task(
             docs/answer-ui.md, "Taps"): ``{ui, button}`` is stored on the message, it is
             never answered by a learned phrase nor teaches one, and the turn is
             untrusted when the surface was tainted.
+        purpose: What the run's model calls are for (core/purposes.py): ``chat`` for the
+            user's own message; a background purpose (a job's wake, a watch's run) for work Dana
+            starts on its own, which waits while the month's budget is spent.
+        user_started: A person started the run, so it supersedes the previous run's follow-up push
+            (core/followup.py); default: not a background ``purpose``. A job passes False for a wake
+            it drained from its queue.
+
+    In a session an addon owns (``@addon.sessions``): the run is pushed when nobody followed it
+    (``follow_up`` is always True), its writes and approvals carry the owner's why, a user's
+    own message (a ``chat`` purpose) is shown to the owner first (``before_message``, once, after
+    the speech check), and a session whose item the owner says is gone is refused
+    (:class:`SessionGone`).
 
     A spoken message (not from Telegram, whose voice notes are sent on purpose)
     is first checked to be meant for Dana (core/speech.py, :func:`_speech_gated`);
@@ -696,11 +810,20 @@ def start_agent_task(
     or images, nor one in a turn that starts with text others wrote: a
     forwarded message, a chat opened from a call or a notification).
 
-    Raises :class:`core.runs.SessionBusyError` if the session is already running.
+    Raises :class:`core.runs.SessionBusyError` if the session is already running,
+    :class:`core.budget.Paused` for a background purpose while the month's budget is spent, and
+    :class:`SessionGone` when an addon owns the session and its item no longer exists.
     """
     busy = runs.active(user.id, session_id)
     if busy is not None:
         raise SessionBusyError(busy)
+    _check_budget(purpose)
+    owner = _owner(user, session_id)
+    _refuse_gone(user, session_id, owner)
+    if owner is not None:
+        follow_up = True
+    if user_started is None:
+        user_started = not purposes.is_background(purpose)
 
     screen = normalize_screen(screen)
     device_screen = device_screen_mod.normalize(device_screen) if device_screen is not None else None
@@ -721,7 +844,13 @@ def start_agent_task(
         user_entry["tap"] = {"ui": tap["ui"], "button": tap["button"]}
 
     def prepare() -> Callable[[], Any]:
-        """Store the message (an open prompt in the thread counts as declined) and pick what answers it."""
+        """Store the message (an open prompt in the thread counts as declined) and pick what answers it.
+        Called once, after the speech check let the message through."""
+        if owner is not None and not purposes.is_background(purpose):
+            try:  # the owner sees the user's own message only when it runs (never a dropped spoken one)
+                owner[1].before_message(user, session_id, user_text)
+            except Exception:
+                logger.exception(f"The {owner[0]} session owner failed before a message in {session_id}")
         if thread.is_thread(session_id):
             _drop_unanswered_prompt(user, session_id, device)
         append_history(user.id, session_id, [user_entry], device, prune=False, input=input, surface=surface)
@@ -737,18 +866,21 @@ def start_agent_task(
                                                    source=source, surface=surface)
         return lambda: run_agent_background(user, session_id, user_text, spoken, model_id,
                                             device=device, screen=screen, has_images=bool(images),
-                                            device_screen=device_screen, source=source, surface=surface, tap=tap)
+                                            device_screen=device_screen, source=source, surface=surface, tap=tap,
+                                            purpose=purpose)
 
     if spoken and not confirmed and surface != "telegram" and not images:
         body = lambda: _speech_gated(user, session_id, user_text, user_entry, device, input, surface, source, prepare)
     else:
         body = prepare()
-    return runs.start(
-        user, session_id, "message", body,
-        model=_model_info(user, model_id),
-        pre_events=pre_events or (),
-        follow_up=follow_up,
-    )
+    with _owned_why(user, session_id, owner):
+        return runs.start(
+            user, session_id, "message", body,
+            model=_model_info(user, model_id),
+            pre_events=pre_events or (),
+            follow_up=follow_up,
+            user_started=user_started,
+        )
 
 
 def start_ignored_message(user: User, session_id: str, seq: int, model_id: Optional[str] = None) -> Optional[Run]:
@@ -780,29 +912,48 @@ def cancel_agent_task(user: User, session_id: str) -> bool:
     return runs.cancel(user.id, session_id)
 
 
-def start_resume_task(user: User, session_id: str, action: str, device: str = "", follow_up: bool = True) -> Run:
+def start_resume_task(user: User, session_id: str, action: str, device: str = "", follow_up: bool = True,
+                      purpose: str = "chat") -> Run:
     """Start a run resuming the user's session after approve/deny/extend/decline
-    (``follow_up``: as for :func:`start_agent_task`)."""
+    (``follow_up`` / ``purpose`` and a session an addon owns: as for :func:`start_agent_task`;
+    an answer is the user's, so ``chat`` by default)."""
+    busy = runs.active(user.id, session_id)
+    if busy is not None:
+        raise SessionBusyError(busy)
+    _check_budget(purpose)
+    owner = _owner(user, session_id)
+    _refuse_gone(user, session_id, owner)
     if action in ("extend_iterations", "decline_iterations"):
-        body = lambda: resume_iterations_background(user, session_id, action, device=device)
+        body = lambda: resume_iterations_background(user, session_id, action, device=device, purpose=purpose)
     else:
-        body = lambda: resume_agent_background(user, session_id, action, device=device)
-    return runs.start(user, session_id, action, body, model=_model_info(user, _pending_model_id(user, session_id)),
-                      follow_up=follow_up)
+        body = lambda: resume_agent_background(user, session_id, action, device=device, purpose=purpose)
+    with _owned_why(user, session_id, owner):
+        return runs.start(user, session_id, action, body, model=_model_info(user, _pending_model_id(user, session_id)),
+                          follow_up=follow_up or owner is not None,
+                          user_started=not purposes.is_background(purpose))
 
 
 def start_resume_selection_task(user: User, session_id: str, selection: List[int], device: str = "",
-                                follow_up: bool = True) -> Run:
+                                follow_up: bool = True, purpose: str = "chat") -> Run:
     """Start a run resuming the user's session after they answered a
-    ``request_user_selection`` prompt (empty selection = cancelled)."""
-    return runs.start(
-        user, session_id, "select",
-        lambda: resume_selection_background(user, session_id, selection, device=device),
-        model=_model_info(user, _pending_model_id(user, session_id)),
-        follow_up=follow_up,
-    )
+    ``request_user_selection`` prompt (empty selection = cancelled; the rest as for :func:`start_resume_task`)."""
+    busy = runs.active(user.id, session_id)
+    if busy is not None:
+        raise SessionBusyError(busy)
+    _check_budget(purpose)
+    owner = _owner(user, session_id)
+    _refuse_gone(user, session_id, owner)
+    with _owned_why(user, session_id, owner):
+        return runs.start(
+            user, session_id, "select",
+            lambda: resume_selection_background(user, session_id, selection, device=device, purpose=purpose),
+            model=_model_info(user, _pending_model_id(user, session_id)),
+            follow_up=follow_up or owner is not None,
+            user_started=not purposes.is_background(purpose),
+        )
 
-async def resume_selection_background(user: User, session_id: str, selection: List[int], device: str = ""):
+async def resume_selection_background(user: User, session_id: str, selection: List[int], device: str = "",
+                                      purpose: str = "chat"):
     """Resume the agent loop after the user answered an interactive selection prompt.
 
     Args:
@@ -868,6 +1019,7 @@ async def resume_selection_background(user: User, session_id: str, selection: Li
             pending_tool_calls=pending["pending_tool_calls"],
             model_id=pending.get("model_id"),
             untrusted_content=pending.get("untrusted_content") or False,
+            purpose=purpose,
         )
 
         await handle_agent_result(

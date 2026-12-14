@@ -171,6 +171,13 @@ its fields and blocks, so an addon's own cards (any `kind`) need nothing here. T
   each part isolated), the primary as the pill (`choices` change its label) and the "⋯" menu (secondary actions,
   "Reply on phone" disabled, "Show details", "Fewer like this"). The details (every block type of `docs/now.md`)
   open in place.
+- **Dana is on it** (`docs/jobs.md`, "Now"; `DanaNow.jobsView`): with the page that opens jobs (`opens: ["job"]`)
+  and an active job, `GET /api/jobs` read with Now (after the pages load, refreshed with it): "Dana is on it" with
+  the count, one row per active job in the server's order (title, the state line as the one supporting line, the
+  server's chip at the end as `.dn-status`), at most 5, then "All jobs · N"; a tap opens the job. A job's decision
+  card in Needs you (`kind` "job") whose primary approves is the approval card (`DanaNow.jobApprovalOf`: the title
+  as the question, its `text` block as the exact words, "Open job" as a text button); its other cards are rows
+  whose client action opens the job (`clientTarget`, ref `job`).
 - **Home** (`home` of the payload; `DanaNow.homeView`): the pinned Home Assistant controls as tiles: on = the
   accent container with a filled icon, off = the surface, a climate shows its temperature. A tap toggles
   optimistically (`POST /api/ha/pinned/toggle`) with a snackbar receipt ("Living room light off", no Undo); a
@@ -297,6 +304,40 @@ as nothing, chart geometry, the HTML, a tap's body and a refusal's words) is `Da
 (`tests/test_web_answer_ui.mjs`, from `tests/fixtures/answer_ui_web.json`); the stream's part (the `final`'s
 text and `ui` on one bubble, stored replies keeping `ui`) is in `tests/test_web_stream.mjs`.
 
+## Jobs (`addons/jobs/web/`: `jobs.js`, `jobs-core.js`, `jobs.css`)
+
+The jobs add-on's page (`docs/jobs.md`, "The Jobs page"), one centred column (720 px):
+
+- **List**: the place header "Jobs" with "4 active · 2 need you"; the filled "New job" opens one box ("What should
+  Dana take care of?", an optional "By when" date, Cancel and the filled "Start job" in place of the button) →
+  `POST /api/jobs` → the job. "Active" (the Now rows: title, state line, the chip), then "Closed" (title, outcome,
+  when it closed). Empty: the one sentence and the button. Loading: shimmer rows; a failed read: the sentence and
+  "Try again".
+- **A job** (`/jobs/<id>`; `routeOf` / `routeArgOf` in `app-panels.js` pass the id to the page): a page header
+  back to the list with the job's title; the chip (and "By <due>", or when it closed), the state line large (the
+  outcome when closed) and "Dana is working on it…" while a run goes. **Needs you**: the approval card
+  (`.dn-approval`, the card's own yes / no words, Approve / Deny by default; `POST /api/jobs/{id}/answer`), a
+  choice's options as radio rows with the filled "Choose", or Dana's question on the warm surface with the Tell box
+  focused below. **Tell Dana about this job**: a pill box and a filled send circle (Enter sends, Shift+Enter a new
+  line) → `POST /api/jobs/{id}/tell`; the run it starts is followed on `GET /api/sessions/job-<id>/stream?run_id=`
+  until its `run_end` / closing `state` frame (the stream is closed then, never left to reconnect), then the job
+  and the list are read again. **Next**: the next step with its time, "Dana looks again <at>: <why>", each open
+  wait ("Waiting for <condition> · until <until>", its "⋯": Open the watch, Stop waiting for this); a step the
+  server derived from the check or a wait is not said twice. **Done so far** / **What happened**: the timeline as
+  joined rows (the kind's icon on its role's tint, the text, the detail, "time · outcome in words"), Dana's replies
+  as her words (a paragraph on a raised surface, in their own direction), Undo while `undo_id` is set. **Footer**:
+  "Open the conversation" (tonal, opens `job-<id>` in Chat), then text buttons "Check now", "Mark done", "Stop
+  job", "Edit" (a dialog: title, goal, by when; `PATCH` sends only what changed); closed: "Reopen", "Edit",
+  "Delete" (error colour, a confirm step with the filled destructive button). Done / Stop / Reopen show a snackbar
+  with Undo.
+- Chips are the server's words (`.dn-status`, `styles.css`: warm for `needs`, the accent for `working`, green for
+  `ok` / `done`, neutral for `waiting` / `stopped`). Rows keep the left text edge for Hebrew titles too.
+
+The pure part (the list and a job's view models, the approval card from the pending prompt, Next's lines, the
+timeline's rows, the bodies sent, a stream frame's meaning, errors in words) is `DanaJobsCore`, tested with Now's
+section, the job card and a push's path by `tests/test_web_jobs.mjs` against `tests/fixtures/jobs_web.json`. A push
+whose `open` is a Dana path (`/jobs/12`) opens it (`notifications.js`, `DanaNotifyCore.pushPath`).
+
 ## Reminders, Inbox
 
 Their pages belong to their add-ons and are described there: Reminders in `docs/tasks-and-triggers.md` ("Web"),
@@ -318,7 +359,7 @@ A core screen (`actions`) under Settings or `/#actions`, drawn from `GET /api/ac
 (`docs/agent-actions.md`): the header's supporting line says how long the log is kept; views as filter chips and a
 search; rows by day under a section title ("Today", "Yesterday", "Thu 3 Dec"), each with a dot in the outcome's hue,
 the title and one supporting line. Undo is the one visible action while possible; "⋯" shows the details. "Show
-older" pages back.
+older" pages back. A job's row says which job ("Job · Dishwasher repair", why kind `jobs`) and its "⋯" opens it.
 
 ## Motion (`static/styles.css`, section 14; `Dana.motion` in `static/dana.js`)
 

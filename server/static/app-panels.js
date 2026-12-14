@@ -5,10 +5,10 @@
  * `web=(…)` of the addons on for them), and loads each page's script, which registers itself with Dana.panel (static/dana.js; may start
  * background work such as a badge). Opening a page loads its style the first time, gives it its own
  * <section id="panel-<id>"> and calls its mount; leaving calls unmount. `/<id>` and `#<id>…` open a page
- * when the app loads. The Addons page announces changes with the `dana:addons-changed` event and the
+ * when the app loads; `/<id>/<arg>` gives the page `arg` (a job's page opens job 12 for `/<its id>/12`). The Addons page announces changes with the `dana:addons-changed` event and the
  * navigation is built again.
  * A page may say which kinds of things it opens (Dana.panel `opens`); `panelOpening(type)` finds it.
- * The pure part (`panelEntries`, `routeOf`, `badgeText`) is tested by tests/test_web_panels.mjs.
+ * The pure part (`panelEntries`, `routeOf`, `routeArgOf`, `badgeText`) is tested by tests/test_web_panels.mjs.
  */
 
 // ══════════════════════════════════════════════════════════════════════
@@ -40,12 +40,21 @@ function panelEntries(payload) {
     return out.sort((x, y) => x.order - y.order || x.label.localeCompare(y.label) || x.id.localeCompare(y.id));
 }
 
-/** The page a URL asks for: "/weather" → "weather", "#weather/week" → "weather", else null. */
+/** The page a URL asks for: "/weather" → "weather", "/weather/12" → "weather", "#weather/week" → "weather", else null.
+ *  A path's second part is the page's argument (`routeArgOf`); deeper paths name no page. */
 function routeOf(pathname, hash) {
     const fromHash = /^#([a-z][a-z0-9_-]*)/.exec(hash || "");
     if (fromHash) return fromHash[1];
-    const fromPath = /^\/([a-z][a-z0-9_-]*)\/?$/.exec(pathname || "");
+    const fromPath = /^\/([a-z][a-z0-9_-]*)(?:\/[A-Za-z0-9_-]+)?\/?$/.exec(pathname || "");
     return fromPath ? fromPath[1] : null;
+}
+
+/** The argument a URL gives its page: the path's second part ("/weather/12" → "12"), else null. A hash keeps its
+ *  own state after the id for the page to read (null here). */
+function routeArgOf(pathname, hash) {
+    if (/^#[a-z]/.test(hash || "")) return null;
+    const m = /^\/[a-z][a-z0-9_-]*\/([A-Za-z0-9_-]+)\/?$/.exec(pathname || "");
+    return m ? m[1] : null;
 }
 
 const panelHost = {
@@ -216,5 +225,5 @@ document.addEventListener("dana:addons-changed", () => { refreshPanels(); });
 async function startPanels() {
     await refreshPanels();
     const wanted = routeOf(location.pathname, location.hash);
-    if (wanted && !CORE_SCREENS.includes(wanted)) await openPanelById(wanted);
+    if (wanted && !CORE_SCREENS.includes(wanted)) await openPanelById(wanted, routeArgOf(location.pathname, location.hash));
 }

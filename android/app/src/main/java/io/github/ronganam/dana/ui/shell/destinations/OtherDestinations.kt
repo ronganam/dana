@@ -90,7 +90,7 @@ fun rememberMoreDestination(viewModel: MainViewModel): Destination {
     // Its addon went away (turned off): back to More's list.
     LaunchedEffect(item, addons) {
         if ((item == MoreItem.SHOPPING && "shopping" !in addons) || (item == MoreItem.MONEY && "money" !in addons) ||
-            (item == MoreItem.PROJECTS && "knowledge" !in addons) ||
+            (item == MoreItem.PROJECTS && "knowledge" !in addons) || (item == MoreItem.JOBS && JOBS_ADDON !in addons && addons.isNotEmpty()) ||
             (item == MoreItem.BROWSER && io.github.ronganam.dana.ui.viewmodels.BrowserController.ADDON !in addons)
         ) toMore()
     }
@@ -99,6 +99,7 @@ fun rememberMoreDestination(viewModel: MainViewModel): Destination {
         MoreItem.MONEY -> takeOver(rememberMoneyDestination(viewModel), toMore)
         MoreItem.PROJECTS -> takeOver(rememberProjectsDestination(viewModel), toMore)
         MoreItem.BROWSER -> takeOver(rememberBrowserDestination(viewModel), toMore)
+        MoreItem.JOBS -> takeOver(rememberJobsDestination(viewModel), toMore)
         MoreItem.PEOPLE -> takeOver(rememberPeopleDestination(viewModel), toMore)
         MoreItem.CALLS -> takeOver(io.github.ronganam.dana.ui.screens.rememberCallsDestination(viewModel), toMore)
         // Settings is a page of its own: it takes the whole place (one pane, its back arrow to More), unfolded as on the cover.
@@ -180,6 +181,22 @@ private fun browserLine(viewModel: MainViewModel): String {
     }
 }
 
+/** The jobs add-on's name in `/api/me`'s `addons`. */
+internal const val JOBS_ADDON = "jobs"
+
+/** More's Jobs row: what needs you, else how many Dana is on, else what a job is. */
+@Composable
+private fun jobsLine(viewModel: MainViewModel): String {
+    val list by viewModel.jobsController.list.collectAsState()
+    val l = list
+    return when {
+        l == null -> "Things Dana takes care of over days"
+        l.counts.needsYou > 0 -> if (l.counts.needsYou == 1) "1 needs you" else "${l.counts.needsYou} need you"
+        l.jobs.isNotEmpty() -> if (l.jobs.size == 1) "Dana is on 1 job" else "Dana is on ${l.jobs.size} jobs"
+        else -> "Things Dana takes care of over days"
+    }
+}
+
 /** "1 person" / "12 people". */
 private fun count(n: Int, one: String, many: String) = if (n == 1) "1 $one" else "$n $many"
 
@@ -201,6 +218,7 @@ private fun MoreList(viewModel: MainViewModel, selected: MoreItem?) {
         MoreRow(MoreItem.SHOPPING, if (toBuy > 0) "$toBuy to buy" else "Your shopping list").takeIf { "shopping" in addons },
         MoreRow(MoreItem.MONEY, "Spending, accounts and savings").takeIf { "money" in addons },
         MoreRow(MoreItem.PROJECTS, "Plans, decisions and files").takeIf { "knowledge" in addons },
+        MoreRow(MoreItem.JOBS, jobsLine(viewModel)).takeIf { JOBS_ADDON in addons },
         MoreRow(MoreItem.BROWSER, browserLine(viewModel)).takeIf { io.github.ronganam.dana.ui.viewmodels.BrowserController.ADDON in addons },
         MoreRow(MoreItem.PEOPLE, if (people.isNotEmpty()) count(people.size, "person", "people") else "The people in your life"),
         MoreRow(MoreItem.CALLS, if (calls.isNotEmpty()) count(calls.size, "call recorded", "calls recorded") else "Your recorded calls and their notes"),
@@ -344,6 +362,7 @@ private fun MoreItem.icon(): ImageVector = when (this) {
     MoreItem.MONEY -> Icons.Outlined.AccountBalanceWallet
     MoreItem.PROJECTS -> Icons.Outlined.FolderOpen
     MoreItem.BROWSER -> Icons.Outlined.Language
+    MoreItem.JOBS -> io.github.ronganam.dana.ui.screens.jobs.JobGlyph
     MoreItem.CALLS -> Icons.Outlined.Call
     MoreItem.PEOPLE -> Icons.Outlined.People
     MoreItem.LOOPS -> Icons.Outlined.Autorenew
@@ -419,7 +438,7 @@ private fun MoreItemStage(viewModel: MainViewModel, item: MoreItem, stacked: Boo
         PaneWindow(Modifier.fillMaxSize()) {
             when (item) {
                 // They take over the place (rememberMoreDestination); never shown in this stage.
-                MoreItem.SHOPPING, MoreItem.MONEY, MoreItem.PROJECTS, MoreItem.BROWSER, MoreItem.PEOPLE, MoreItem.CALLS -> Unit
+                MoreItem.SHOPPING, MoreItem.MONEY, MoreItem.PROJECTS, MoreItem.BROWSER, MoreItem.JOBS, MoreItem.PEOPLE, MoreItem.CALLS -> Unit
                 MoreItem.MEMORY -> MemoryScreen(viewModel, onBack = back)
                 MoreItem.ABOUT -> AboutScreen(viewModel, onBack = coverBack, onOpenSetup = { shell.openSetupFromAbout() })
                 // From About you (Back returns there) or Now's "Dana needs setup" row.

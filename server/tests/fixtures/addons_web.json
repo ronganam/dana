@@ -1,7 +1,7 @@
 {
  "catalog_admin": {
   "body": {
-   "dana_version": "10.15.0",
+   "dana_version": "10.16.0",
    "entries": [
     {
      "author": "Someone",
@@ -408,13 +408,13 @@
      "examples": [],
      "features": [
       "Get the current date, time, day of the week and timezone: the base for any date or time you compute.",
-      "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery). Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
+      "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery) and the jobs Dana is taking care of. Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
       "Ask the user to pick one or more options from a list; their pick comes back to you as the answer.",
+      "Runs only where no chat draws it: the agent loop answers every call in a chat",
       "The weather now and today at the user's Home zone (condition, temperature, high / low, rain chance). Use this for any \"what's the weather\" — not web search.",
       "Search the web for public, general information: business hours, addresses, prices, news, product specs, lists of places or options. Returns an answer written from the pages found, with numbered sources. Never for the user's own data (memories, calendar, calls, contacts have their own tools).",
       "Share one of the user's own items with another person who uses Dana, change what they may do with it, or stop sharing it.",
-      "Run Python 3 in a sandbox and get back what it prints. For calculations, parsing or reshaping data, many similar tool calls in a loop, and edge cases no tool covers. Prefer a dedicated tool when one fits.",
-      "Show the dashboard of the user's tablet or TV (its widgets in order, with their sizes and settings) and the widgets that can go on it, with the values each setting takes. Read it before set_dashboard."
+      "Run Python 3 in a sandbox and get back what it prints. For calculations, parsing or reshaping data, many similar tool calls in a loop, and edge cases no tool covers. Prefer a dedicated tool when one fits."
      ],
      "icon": "sparkles",
      "name": "essentials",
@@ -2039,6 +2039,75 @@
      "check": false,
      "connect_label": null,
      "connect_url": null,
+     "connected": true,
+     "credentials": [],
+     "description": "Dana takes care of things that take days, until they are done",
+     "disconnect_warning": null,
+     "everyone": false,
+     "examples": [
+      "Get the dishwasher fixed: Noam the technician needs the model number",
+      "Get the ₪89 back from the internet company",
+      "Find Maya a birthday gift and have it here by Thursday"
+     ],
+     "features": [
+      "Hand Dana something that takes a few days: a repair, a refund, a gift by Thursday",
+      "Dana works on it, waits for people and looks again when it said it would",
+      "Asks you before it sends, pays or books anything"
+     ],
+     "icon": "briefcase",
+     "name": "jobs",
+     "needs": [
+      {
+       "kind": "addon",
+       "optional": false,
+       "what": "watches",
+       "why": "Waiting for people to answer and for things to happen"
+      }
+     ],
+     "options": false,
+     "pages": [
+      "Jobs"
+     ],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [],
+     "source": "official",
+     "state": "on",
+     "title": "Jobs",
+     "touches": {
+      "acts_outside": true,
+      "hosts": [],
+      "reads": [
+       "watches"
+      ],
+      "stores_credentials": false
+     },
+     "version": "",
+     "web": [
+      {
+       "id": "jobs",
+       "nav": {
+        "icon": "briefcase",
+        "label": "Jobs",
+        "order": 15,
+        "primary": false
+       },
+       "panel": "/addons/jobs/web/jobs.js",
+       "style": "/addons/jobs/web/jobs.css",
+       "watch": []
+      }
+     ],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
      "connected": false,
      "credentials": [],
      "description": "Dana uses a web browser for you, and you can watch it, take over and hand back",
@@ -2213,13 +2282,13 @@
      "examples": [],
      "features": [
       "Get the current date, time, day of the week and timezone: the base for any date or time you compute.",
-      "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery). Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
+      "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery) and the jobs Dana is taking care of. Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
       "Ask the user to pick one or more options from a list; their pick comes back to you as the answer.",
+      "Runs only where no chat draws it: the agent loop answers every call in a chat",
       "The weather now and today at the user's Home zone (condition, temperature, high / low, rain chance). Use this for any \"what's the weather\" — not web search.",
       "Search the web for public, general information: business hours, addresses, prices, news, product specs, lists of places or options. Returns an answer written from the pages found, with numbered sources. Never for the user's own data (memories, calendar, calls, contacts have their own tools).",
       "Share one of the user's own items with another person who uses Dana, change what they may do with it, or stop sharing it.",
-      "Run Python 3 in a sandbox and get back what it prints. For calculations, parsing or reshaping data, many similar tool calls in a loop, and edge cases no tool covers. Prefer a dedicated tool when one fits.",
-      "Show the dashboard of the user's tablet or TV (its widgets in order, with their sizes and settings) and the widgets that can go on it, with the values each setting takes. Read it before set_dashboard."
+      "Run Python 3 in a sandbox and get back what it prints. For calculations, parsing or reshaping data, many similar tool calls in a loop, and edge cases no tool covers. Prefer a dedicated tool when one fits."
      ],
      "icon": "sparkles",
      "name": "essentials",
@@ -3655,6 +3724,62 @@
      "connect_url": null,
      "connected": false,
      "credentials": [],
+     "description": "Dana takes care of things that take days, until they are done",
+     "disconnect_warning": null,
+     "everyone": false,
+     "examples": [
+      "Get the dishwasher fixed: Noam the technician needs the model number",
+      "Get the ₪89 back from the internet company",
+      "Find Maya a birthday gift and have it here by Thursday"
+     ],
+     "features": [
+      "Hand Dana something that takes a few days: a repair, a refund, a gift by Thursday",
+      "Dana works on it, waits for people and looks again when it said it would",
+      "Asks you before it sends, pays or books anything"
+     ],
+     "icon": "briefcase",
+     "name": "jobs",
+     "needs": [
+      {
+       "kind": "addon",
+       "optional": false,
+       "what": "watches",
+       "why": "Waiting for people to answer and for things to happen"
+      }
+     ],
+     "options": false,
+     "pages": [
+      "Jobs"
+     ],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "Jobs",
+     "touches": {
+      "acts_outside": true,
+      "hosts": [],
+      "reads": [
+       "watches"
+      ],
+      "stores_credentials": false
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
      "description": "Dana uses a web browser for you, and you can watch it, take over and hand back",
      "disconnect_warning": "Turning it off deletes your browser profiles: you will need to sign in to sites again.",
      "everyone": false,
@@ -3818,13 +3943,13 @@
      "examples": [],
      "features": [
       "Get the current date, time, day of the week and timezone: the base for any date or time you compute.",
-      "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery). Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
+      "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery) and the jobs Dana is taking care of. Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
       "Ask the user to pick one or more options from a list; their pick comes back to you as the answer.",
+      "Runs only where no chat draws it: the agent loop answers every call in a chat",
       "The weather now and today at the user's Home zone (condition, temperature, high / low, rain chance). Use this for any \"what's the weather\" — not web search.",
       "Search the web for public, general information: business hours, addresses, prices, news, product specs, lists of places or options. Returns an answer written from the pages found, with numbered sources. Never for the user's own data (memories, calendar, calls, contacts have their own tools).",
       "Share one of the user's own items with another person who uses Dana, change what they may do with it, or stop sharing it.",
-      "Run Python 3 in a sandbox and get back what it prints. For calculations, parsing or reshaping data, many similar tool calls in a loop, and edge cases no tool covers. Prefer a dedicated tool when one fits.",
-      "Show the dashboard of the user's tablet or TV (its widgets in order, with their sizes and settings) and the widgets that can go on it, with the values each setting takes. Read it before set_dashboard."
+      "Run Python 3 in a sandbox and get back what it prints. For calculations, parsing or reshaping data, many similar tool calls in a loop, and edge cases no tool covers. Prefer a dedicated tool when one fits."
      ],
      "icon": "sparkles",
      "name": "essentials",
@@ -5274,6 +5399,62 @@
      "connect_url": null,
      "connected": false,
      "credentials": [],
+     "description": "Dana takes care of things that take days, until they are done",
+     "disconnect_warning": null,
+     "everyone": false,
+     "examples": [
+      "Get the dishwasher fixed: Noam the technician needs the model number",
+      "Get the ₪89 back from the internet company",
+      "Find Maya a birthday gift and have it here by Thursday"
+     ],
+     "features": [
+      "Hand Dana something that takes a few days: a repair, a refund, a gift by Thursday",
+      "Dana works on it, waits for people and looks again when it said it would",
+      "Asks you before it sends, pays or books anything"
+     ],
+     "icon": "briefcase",
+     "name": "jobs",
+     "needs": [
+      {
+       "kind": "addon",
+       "optional": false,
+       "what": "watches",
+       "why": "Waiting for people to answer and for things to happen"
+      }
+     ],
+     "options": false,
+     "pages": [
+      "Jobs"
+     ],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "Jobs",
+     "touches": {
+      "acts_outside": true,
+      "hosts": [],
+      "reads": [
+       "watches"
+      ],
+      "stores_credentials": false
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
      "description": "Dana uses a web browser for you, and you can watch it, take over and hand back",
      "disconnect_warning": "Turning it off deletes your browser profiles: you will need to sign in to sites again.",
      "everyone": false,
@@ -5437,13 +5618,13 @@
      "examples": [],
      "features": [
       "Get the current date, time, day of the week and timezone: the base for any date or time you compute.",
-      "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery). Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
+      "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery) and the jobs Dana is taking care of. Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
       "Ask the user to pick one or more options from a list; their pick comes back to you as the answer.",
+      "Runs only where no chat draws it: the agent loop answers every call in a chat",
       "The weather now and today at the user's Home zone (condition, temperature, high / low, rain chance). Use this for any \"what's the weather\" — not web search.",
       "Search the web for public, general information: business hours, addresses, prices, news, product specs, lists of places or options. Returns an answer written from the pages found, with numbered sources. Never for the user's own data (memories, calendar, calls, contacts have their own tools).",
       "Share one of the user's own items with another person who uses Dana, change what they may do with it, or stop sharing it.",
-      "Run Python 3 in a sandbox and get back what it prints. For calculations, parsing or reshaping data, many similar tool calls in a loop, and edge cases no tool covers. Prefer a dedicated tool when one fits.",
-      "Show the dashboard of the user's tablet or TV (its widgets in order, with their sizes and settings) and the widgets that can go on it, with the values each setting takes. Read it before set_dashboard."
+      "Run Python 3 in a sandbox and get back what it prints. For calculations, parsing or reshaping data, many similar tool calls in a loop, and edge cases no tool covers. Prefer a dedicated tool when one fits."
      ],
      "icon": "sparkles",
      "name": "essentials",
@@ -6829,6 +7010,62 @@
      "connect_url": null,
      "connected": false,
      "credentials": [],
+     "description": "Dana takes care of things that take days, until they are done",
+     "disconnect_warning": null,
+     "everyone": false,
+     "examples": [
+      "Get the dishwasher fixed: Noam the technician needs the model number",
+      "Get the ₪89 back from the internet company",
+      "Find Maya a birthday gift and have it here by Thursday"
+     ],
+     "features": [
+      "Hand Dana something that takes a few days: a repair, a refund, a gift by Thursday",
+      "Dana works on it, waits for people and looks again when it said it would",
+      "Asks you before it sends, pays or books anything"
+     ],
+     "icon": "briefcase",
+     "name": "jobs",
+     "needs": [
+      {
+       "kind": "addon",
+       "optional": false,
+       "what": "watches",
+       "why": "Waiting for people to answer and for things to happen"
+      }
+     ],
+     "options": false,
+     "pages": [
+      "Jobs"
+     ],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "Jobs",
+     "touches": {
+      "acts_outside": true,
+      "hosts": [],
+      "reads": [
+       "watches"
+      ],
+      "stores_credentials": false
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
      "description": "Dana uses a web browser for you, and you can watch it, take over and hand back",
      "disconnect_warning": "Turning it off deletes your browser profiles: you will need to sign in to sites again.",
      "everyone": false,
@@ -6997,13 +7234,13 @@
      "examples": [],
      "features": [
       "Get the current date, time, day of the week and timezone: the base for any date or time you compute.",
-      "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery). Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
+      "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery) and the jobs Dana is taking care of. Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
       "Ask the user to pick one or more options from a list; their pick comes back to you as the answer.",
+      "Runs only where no chat draws it: the agent loop answers every call in a chat",
       "The weather now and today at the user's Home zone (condition, temperature, high / low, rain chance). Use this for any \"what's the weather\" — not web search.",
       "Search the web for public, general information: business hours, addresses, prices, news, product specs, lists of places or options. Returns an answer written from the pages found, with numbered sources. Never for the user's own data (memories, calendar, calls, contacts have their own tools).",
       "Share one of the user's own items with another person who uses Dana, change what they may do with it, or stop sharing it.",
-      "Run Python 3 in a sandbox and get back what it prints. For calculations, parsing or reshaping data, many similar tool calls in a loop, and edge cases no tool covers. Prefer a dedicated tool when one fits.",
-      "Show the dashboard of the user's tablet or TV (its widgets in order, with their sizes and settings) and the widgets that can go on it, with the values each setting takes. Read it before set_dashboard."
+      "Run Python 3 in a sandbox and get back what it prints. For calculations, parsing or reshaping data, many similar tool calls in a loop, and edge cases no tool covers. Prefer a dedicated tool when one fits."
      ],
      "icon": "sparkles",
      "name": "essentials",
@@ -8389,6 +8626,62 @@
      "connect_url": null,
      "connected": false,
      "credentials": [],
+     "description": "Dana takes care of things that take days, until they are done",
+     "disconnect_warning": null,
+     "everyone": false,
+     "examples": [
+      "Get the dishwasher fixed: Noam the technician needs the model number",
+      "Get the ₪89 back from the internet company",
+      "Find Maya a birthday gift and have it here by Thursday"
+     ],
+     "features": [
+      "Hand Dana something that takes a few days: a repair, a refund, a gift by Thursday",
+      "Dana works on it, waits for people and looks again when it said it would",
+      "Asks you before it sends, pays or books anything"
+     ],
+     "icon": "briefcase",
+     "name": "jobs",
+     "needs": [
+      {
+       "kind": "addon",
+       "optional": false,
+       "what": "watches",
+       "why": "Waiting for people to answer and for things to happen"
+      }
+     ],
+     "options": false,
+     "pages": [
+      "Jobs"
+     ],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "Jobs",
+     "touches": {
+      "acts_outside": true,
+      "hosts": [],
+      "reads": [
+       "watches"
+      ],
+      "stores_credentials": false
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
      "description": "Dana uses a web browser for you, and you can watch it, take over and hand back",
      "disconnect_warning": "Turning it off deletes your browser profiles: you will need to sign in to sites again.",
      "everyone": false,
@@ -8557,13 +8850,13 @@
      "examples": [],
      "features": [
       "Get the current date, time, day of the week and timezone: the base for any date or time you compute.",
-      "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery). Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
+      "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery) and the jobs Dana is taking care of. Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
       "Ask the user to pick one or more options from a list; their pick comes back to you as the answer.",
+      "Runs only where no chat draws it: the agent loop answers every call in a chat",
       "The weather now and today at the user's Home zone (condition, temperature, high / low, rain chance). Use this for any \"what's the weather\" — not web search.",
       "Search the web for public, general information: business hours, addresses, prices, news, product specs, lists of places or options. Returns an answer written from the pages found, with numbered sources. Never for the user's own data (memories, calendar, calls, contacts have their own tools).",
       "Share one of the user's own items with another person who uses Dana, change what they may do with it, or stop sharing it.",
-      "Run Python 3 in a sandbox and get back what it prints. For calculations, parsing or reshaping data, many similar tool calls in a loop, and edge cases no tool covers. Prefer a dedicated tool when one fits.",
-      "Show the dashboard of the user's tablet or TV (its widgets in order, with their sizes and settings) and the widgets that can go on it, with the values each setting takes. Read it before set_dashboard."
+      "Run Python 3 in a sandbox and get back what it prints. For calculations, parsing or reshaping data, many similar tool calls in a loop, and edge cases no tool covers. Prefer a dedicated tool when one fits."
      ],
      "icon": "sparkles",
      "name": "essentials",
@@ -9936,6 +10229,62 @@
      "connect_url": null,
      "connected": false,
      "credentials": [],
+     "description": "Dana takes care of things that take days, until they are done",
+     "disconnect_warning": null,
+     "everyone": false,
+     "examples": [
+      "Get the dishwasher fixed: Noam the technician needs the model number",
+      "Get the ₪89 back from the internet company",
+      "Find Maya a birthday gift and have it here by Thursday"
+     ],
+     "features": [
+      "Hand Dana something that takes a few days: a repair, a refund, a gift by Thursday",
+      "Dana works on it, waits for people and looks again when it said it would",
+      "Asks you before it sends, pays or books anything"
+     ],
+     "icon": "briefcase",
+     "name": "jobs",
+     "needs": [
+      {
+       "kind": "addon",
+       "optional": false,
+       "what": "watches",
+       "why": "Waiting for people to answer and for things to happen"
+      }
+     ],
+     "options": false,
+     "pages": [
+      "Jobs"
+     ],
+     "requires": null,
+     "server_settings": [],
+     "settings": [],
+     "setup": [],
+     "source": "official",
+     "state": "available",
+     "title": "Jobs",
+     "touches": {
+      "acts_outside": true,
+      "hosts": [],
+      "reads": [
+       "watches"
+      ],
+      "stores_credentials": false
+     },
+     "version": "",
+     "web": [],
+     "webhooks": [],
+     "why_not": null,
+     "worker": false
+    },
+    {
+     "account": null,
+     "can_change": true,
+     "check": false,
+     "connect_label": null,
+     "connect_url": null,
+     "connected": false,
+     "credentials": [],
      "description": "Dana uses a web browser for you, and you can watch it, take over and hand back",
      "disconnect_warning": "Turning it off deletes your browser profiles: you will need to sign in to sites again.",
      "everyone": false,
@@ -10101,7 +10450,8 @@
     "people",
     "phone",
     "homeassistant",
-    "watches"
+    "watches",
+    "jobs"
    ],
    "capabilities": [
     "ops",
@@ -10120,7 +10470,8 @@
     "people",
     "phone",
     "homeassistant",
-    "watches"
+    "watches",
+    "jobs"
    ],
    "languages": [
     "he",

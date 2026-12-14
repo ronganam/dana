@@ -53,6 +53,7 @@ HOOKS: Tuple[Tuple[str, Sequence[str], str], ...] = (
     ("context", ("context",), ""),
     ("context_card", (), "context"),
     ("context_block", (), "context"),
+    ("sessions", (), ""),
     ("provide", ("provide",), ""),
     ("widget", ("widget", "widget_web"), ""),
     ("live_refresh", ("live",), ""),

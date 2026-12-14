@@ -29,6 +29,8 @@ data class Conversation(
     /** The approval's button words from the server's card ("Send" / "Don't send"); "" when it sent none. */
     val yes: String = "",
     val no: String = "",
+    /** The last push's `open` (a Dana path): `/chat/<id>` opens the conversation, another path its screen (`/jobs/12`). */
+    val open: String = "",
 )
 
 /** What a notification action does. */
@@ -93,7 +95,21 @@ object ConversationModel {
             messages = lines.takeLast(MAX_MESSAGES), token = r.actionToken, kind = r.kind,
             callId = r.callId, approvalOpen = r.isApproval && r.callId.isNotEmpty(),
             yes = r.card?.yes?.trim().orEmpty(), no = r.card?.no?.trim().orEmpty(),
+            open = r.open.trim(),
         )
+    }
+
+    /**
+     * Where tapping the notification goes when it is not the conversation: the
+     * push's `open` when it is a Dana path that names no session (`/jobs/12`:
+     * the job; server docs/jobs.md, "Core pieces" 4); null for `/chat/<id>`,
+     * an empty one or anything else (the conversation opens, as before).
+     */
+    fun openPath(conv: Conversation): String? {
+        val open = conv.open.trim()
+        if (!open.startsWith("/") || open.length < 2) return null
+        if (io.github.ronganam.dana.push.LiveActivities.sessionOf(open) != null) return null
+        return open
     }
 
     /** The words of [conv]'s approval buttons: the server's ("Send" / "Don't send"), else [fallback]'s. */

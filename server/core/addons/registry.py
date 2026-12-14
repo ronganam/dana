@@ -37,7 +37,7 @@ from core import action_log, events, tool_usage
 from core.users import User
 from core.addons import state, store
 from core.addons.addon import Addon, Tool, all_tools, find_tool, get_addon, all_addons, version
-from core.addons.hooks import Channel, EventType, Handler, Hook, Job, Service
+from core.addons.hooks import Channel, EventType, Handler, Hook, Job, Service, SessionOwner
 from core.addons.schema import flatten_for_realtime
 
 logger = logging.getLogger(__name__)
@@ -335,6 +335,17 @@ def returns_untrusted(name: Optional[str]) -> bool:
     return bool(tool and tool.untrusted_result)
 
 
+def _own_session_tool(tool: Tool) -> bool:
+    """The current run is in a session ``tool``'s addon owns and trusts its own tools in
+    (``SessionOwner.trusts_own_tools``: a job's ``update_job`` in the job's own chat)."""
+    from core.runs import current_run
+    run = current_run()
+    if run is None:
+        return False
+    owner = session_owner(run.user, run.session_id)
+    return owner is not None and owner[0] == tool.addon and bool(getattr(owner[1], "trusts_own_tools", False))
+
+
 def needs_confirmation(name: str, arguments: Optional[Dict[str, Any]] = None, *, untrusted: bool = False) -> bool:
     """Whether this call must wait for the user's Approve (sends to another
     person or destroys something). ``arguments`` = None answers "can this
@@ -342,12 +353,13 @@ def needs_confirmation(name: str, arguments: Optional[Dict[str, Any]] = None, *,
 
     ``untrusted``: the turn carries content the user did not write (the phone
     screen they shared, an email a tool read). Then every ``acts_outside`` tool asks too, so text on
-    a web page or in a chat can never open the gate on its own. It is per
+    a web page or in a chat can never open the gate on its own (except an addon's own tool in a
+    session it owns and trusts its tools in, ``SessionOwner.trusts_own_tools``). It is per
     call, never global: the agent loop passes its run's flag."""
     tool = find_tool(name)
     if tool is None:
         return False
-    if untrusted and tool.acts_outside:
+    if untrusted and tool.acts_outside and not _own_session_tool(tool):
         return True
     rule = tool.confirm
     if callable(rule):
@@ -460,6 +472,21 @@ def addon_hook_keyed(kind: str, addon: str, key: str, user: User) -> Optional[Ho
     ``screen_action`` of that name: core/screens.py) when the addon is active
     for ``user``; None when it is not, or declares none."""
     return next((h for h in hooks(kind, user) if h.addon == addon and h.key == key), None)
+
+
+def session_owner(user: Optional[User], session_id: Optional[str]) -> Optional[Tuple[str, SessionOwner]]:
+    """(addon name, its :class:`~core.addons.hooks.SessionOwner`) of the addon that owns
+    ``user``'s session ``session_id`` (``@addon.sessions(prefix)``: the id starts with its
+    prefix and the addon is active for them); None for an ordinary session. Never raises."""
+    if user is None or not session_id:
+        return None
+    try:
+        for hook in hooks("sessions", user):
+            if str(session_id).startswith(hook.key):
+                return hook.addon, hook.func
+    except Exception:
+        logger.warning(f"Could not look up the owner of session {session_id}", exc_info=True)
+    return None
 
 
 def providers(key: str, user: Optional[User]) -> List[Hook]:

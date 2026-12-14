@@ -7,7 +7,7 @@ import traceback
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 import litellm
-from core.runs import emit, add_undos
+from core.runs import emit, add_undos, current_run
 from core.models import ModelProfile, escalation, resolve_profile
 from core import answer_ui, clock, llm, tool_failure, undo, usage, user_locale, user_profile, users
 from core.text import carries_untrusted, framed_here, untrusted
@@ -405,6 +405,7 @@ class AgentOrchestrator:
         model_id: Optional[str] = None,
         extra_context: Optional[str] = None,
         untrusted_content: Union[bool, str] = False,
+        purpose: str = "chat",
     ) -> Any:
         """Run the ReAct agent loop.
 
@@ -421,6 +422,9 @@ class AgentOrchestrator:
                 ``core.text.untrusted`` (a transaction's memo, a call, a
                 forwarded message). Every ``acts_outside`` tool asks first. Returned in a suspended result so the resume of
                 the same turn keeps it (core/session_runner.py).
+            purpose: What the run's model calls are for (core/purposes.py; usage is filed under it):
+                ``chat`` for the user's own turns, a background purpose for work Dana does on its own
+                (a job's wake: ``job_work``; a watch's run: ``watch_agent``).
 
         Returns:
             A tuple of (final_text_response, new_messages_to_add_to_history) if completed,
@@ -446,7 +450,7 @@ class AgentOrchestrator:
         messages.append({"role": "user", "content": user_message})
 
         return await self._run_loop(messages, [], 0, max_iterations, model_id=model_id,
-                                    untrusted_content=untrusted_content)
+                                    untrusted_content=untrusted_content, purpose=purpose)
 
     async def resume_run(
         self,
@@ -460,10 +464,11 @@ class AgentOrchestrator:
         pending_tool_calls: List[Any],
         model_id: Optional[str] = None,
         untrusted_content: Union[bool, str] = False,
+        purpose: str = "chat",
     ) -> Any:
         """Resume the ReAct loop after a suspended tool call was answered
         (approved/denied write tool, or a selection prompt).
-        ``untrusted_content``: the suspended turn's flag (see :meth:`run`)."""
+        ``untrusted_content``: the suspended turn's flag; ``purpose``: see :meth:`run`."""
         if pending_tool_calls:
             first = pending_tool_calls[0]
             if isinstance(first, str):
@@ -490,7 +495,7 @@ class AgentOrchestrator:
         new_entries.append(tool_message)
 
         return await self._run_loop(messages, new_entries, iteration, max_iterations, pending_tool_calls,
-                                    model_id=model_id, untrusted_content=untrusted_content)
+                                    model_id=model_id, untrusted_content=untrusted_content, purpose=purpose)
 
     async def resume_iterations(
         self,
@@ -499,6 +504,7 @@ class AgentOrchestrator:
         max_iterations: int,
         model_id: Optional[str] = None,
         untrusted_content: Union[bool, str] = False,
+        purpose: str = "chat",
     ) -> Any:
         """Resume the ReAct loop after the user extended the iteration budget.
 
@@ -506,7 +512,7 @@ class AgentOrchestrator:
         fresh ``new_entries`` list.
         """
         return await self._run_loop(messages, [], iteration, max_iterations, model_id=model_id,
-                                    untrusted_content=untrusted_content)
+                                    untrusted_content=untrusted_content, purpose=purpose)
 
     # --- LLM call -----------------------------------------------------------
 
@@ -532,6 +538,10 @@ class AgentOrchestrator:
         if user is None:
             return [], 0
         wanted = (*loaded, *registry.loaded_by(user, self._calls(messages)))
+        run = current_run()
+        owner = registry.session_owner(user, run.session_id) if run is not None else None
+        if owner is not None and owner[1].tools:  # an addon's own session loads its tools (SessionOwner.tools)
+            wanted = (owner[0], *wanted)
         schemas, prefix = registry.turn_tools(user, wanted)
         if escalate:
             schemas = [*schemas, ESCALATE_SCHEMA]
@@ -728,6 +738,7 @@ class AgentOrchestrator:
         pending_tool_calls: Optional[List[Any]] = None,
         model_id: Optional[str] = None,
         untrusted_content: Union[bool, str] = False,
+        purpose: str = "chat",
     ) -> Any:
         """Internal execution loop of the ReAct agent.
 
@@ -744,7 +755,7 @@ class AgentOrchestrator:
         profile = self._profile(model_id)
         user = users.current()
         target = escalation(profile, user.level) if user is not None else None
-        purpose, handover_why, loaded = "chat", "", ()
+        handover_why, loaded = "", ()
         _route.set({"profile": profile.id, "model": profile.model})
         if target is not None and self._starts_hard(messages):
             handover_why = "a long request"
@@ -761,7 +772,8 @@ class AgentOrchestrator:
                     loaded = tuple(registry.loaded_by(user, self._calls(messages))) if user is not None else ()
                     untrusted_content = self._hand_over(messages, untrusted_content, profile, target, handover_why,
                                                         iteration)
-                    profile, target, purpose, model_id = target, None, "chat_escalated", target.id
+                    profile, target, model_id = target, None, target.id
+                    purpose = "chat_escalated" if purpose == "chat" else purpose
                 iteration += 1
                 logger.info(f"ReAct agent iteration {iteration}/{max_iterations} ({profile.model})")
                 emit({"type": "step_start", "iteration": iteration, "max_iterations": max_iterations})

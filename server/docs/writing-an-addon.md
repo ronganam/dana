@@ -332,6 +332,20 @@ async def refetch(user: User, action: str) -> str:
 
 **Credentials that stopped working**: when the service refuses the stored credentials (HTTP 401 / 403, a revoked token, a signed-out session), say so instead of failing quietly: `store.needs_reconnect(conn.user, conn.addon, "The tide service refused the API key.")` (`from core.addons import store`; `part=` / `label=` for one of several logins, as money does per source). The user gets a Reconnect card on Now, a failing `reconnect:<addon>` check and "Reconnect" on the Addons page, all opening the addon's connect flow (or the manifest's `reconnect_fix=`). New credentials and a connection test that passes clear it; when your own code sees the service accept them again, `store.reconnected(user, name)`. Never call it for a timeout or a 5xx: only the user can fix a refusal, anything else is worth a retry.
 
+**Sessions of your own**: an add-on that works in conversations of its own (the jobs add-on: one session `job-<id>` per job) owns the sessions whose id starts with a prefix, and core asks it about them:
+
+```python
+@addon.sessions("tide-")                                         # session ids "tide-<anything>"
+class TideSessions(SessionOwner):                                # from core.addons import SessionOwner
+    protected, tools, now = True, True, False                    # can't be deleted alone; our tools from turn one; not on core's approval card
+    def why(self, user, session_id):                             # "What Dana did" names it
+        return action_log.Why("background", session_id, "Tides")
+    def push(self, user, run, data):                             # the follow-up push; None sends nothing
+        return {**data, "open": "/tides"}
+    async def finished(self, user, run): ...                     # after every run there
+    def before_message(self, user, session_id, text): ...        # before the user's own message starts one
+```
+
 `core_cards` is `from core import cards as core_cards`. Composer hooks are plain functions (they run in a worker thread); jobs, services, handlers, channels and the action hooks are `async`. Keys (a card prefix, a section, a check) are unique across addons. `core.addons.helpers` has shared time and search helpers (`parse_time`, `ago`, `when_phrase`, `match_score`, `like_pattern`…).
 
 ### Live activities

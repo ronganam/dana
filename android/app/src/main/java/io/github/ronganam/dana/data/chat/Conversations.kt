@@ -46,7 +46,9 @@ object ConversationWords {
         "web" -> "Web"
         "raycast" -> "Raycast"
         "watches" -> "Watching"
+        "jobs" -> "Job"
         "context" -> when (c.contextKind) {
+            "job" -> "Job"
             "call" -> "From a call"
             "suggestion" -> "From a suggestion"
             "task" -> "From a reminder"

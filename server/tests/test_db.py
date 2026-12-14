@@ -295,6 +295,7 @@ def test_convert_9_0():
                   "phone_loops",  # phone m0006: no open loops yet
                   "notification_alert_kinds", "phone_held_pushes",  # phone m0007: no alert choices, nothing held
                   "mcp_servers",  # mcp m0001: no MCP servers yet
+                  "jobs", "job_steps", "job_waits",  # jobs m0001: no jobs yet
                   "ha_pinned", "ha_entity_use"):  # homeassistant m0002: nothing pinned, no use counted yet
         expected[table] = []
     # core m0012: the thread archive starts empty (its FTS tables keep only their config and empty-index rows).

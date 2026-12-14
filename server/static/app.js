@@ -37,7 +37,8 @@
 // ══════════════════════════════════════════════════════════════════════
 // INITIALIZATION
 // ══════════════════════════════════════════════════════════════════════
-switchTab(routeOf(location.pathname, location.hash) === "chat" ? "chat" : "now");
+if (routeOf(location.pathname, location.hash) === "chat") openScreen("chat", routeArgOf(location.pathname, location.hash));   // "/chat/<id>": that chat
+else switchTab("now");
 refreshIcons();
 startPanels();
 

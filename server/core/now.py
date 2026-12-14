@@ -178,13 +178,16 @@ def _approval_items(now: datetime.datetime, user: User) -> List[Dict[str, Any]]:
             rows = conn.execute(
                 "SELECT session_id, pending_approval, title, updated_at FROM sessions "
                 "WHERE user_id = ? AND pending_approval IS NOT NULL "
-                "ORDER BY (session_id = 'main') DESC, updated_at DESC LIMIT 5", (user_id,)).fetchall()
+                "ORDER BY (session_id = 'main') DESC, updated_at DESC LIMIT 20", (user_id,)).fetchall()
     except Exception:
         return []
     for r in rows:
         at = parse_time(r["updated_at"])
         if at and (now - at).total_seconds() > APPROVAL_MAX_HOURS * 3600:
             continue
+        owner = registry.session_owner(user, r["session_id"])
+        if owner is not None and not owner[1].now:
+            continue  # an addon's session that shows its decisions itself (a job's: SessionOwner.now)
         p = cards.loads(r["pending_approval"], {})
         if not isinstance(p, dict):
             continue

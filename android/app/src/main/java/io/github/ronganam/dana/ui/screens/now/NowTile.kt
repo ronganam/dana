@@ -57,6 +57,7 @@ internal fun NowGlyph.vector(): ImageVector = when (this) {
     NowGlyph.MONEY -> Icons.Outlined.CreditCard
     NowGlyph.PERSON -> Icons.Outlined.PersonOutline
     NowGlyph.LOOPS -> Icons.Outlined.SwapHoriz
+    NowGlyph.JOB -> io.github.ronganam.dana.ui.screens.jobs.JobGlyph
 }
 
 /**
@@ -72,7 +73,7 @@ fun NowGlyph.hue(): Hue = when (this) {
     NowGlyph.EVENT -> Hue.SKY
     NowGlyph.REMINDER, NowGlyph.CHECK -> Hue.AMBER
     NowGlyph.REVIEW, NowGlyph.PERSON -> Hue.PLUM
-    NowGlyph.LOOPS -> Hue.EMBER
+    NowGlyph.LOOPS, NowGlyph.JOB -> Hue.EMBER
     NowGlyph.NOTIFICATION, NowGlyph.SUGGESTION -> Hue.TEAL
 }
 

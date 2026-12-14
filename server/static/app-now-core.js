@@ -17,7 +17,7 @@
 
   // A card's hue by its kind (web-design.md, the hues); a kind Dana does not know (an addon's own) is sky.
   const KIND_HUES = { approval: "ember", notification: "teal", suggestion: "plum", reminder: "amber",
-                      money: "sage", check: "rose", reconnect: "rose", review: "sky" };
+                      money: "sage", check: "rose", reconnect: "rose", review: "sky", job: "ember" };
 
   /** The hue of a Now card: by kind; a call's suggestion is sage, a charge that stands out rose. */
   function hueOf(item) {
@@ -148,6 +148,7 @@
   /** An approval answered in place: {view, yes, no} (the indexes of its approve / deny actions in `secondary`),
    *  or null (a pick, or a card without its words: the row's pill opens the thread). */
   function approvalOf(item) {
+    if (item && item.kind === "job") return jobApprovalOf(item);
     if (!item || item.kind !== "approval" || !item.card || typeof item.card !== "object") return null;
     const sec = Array.isArray(item.secondary) ? item.secondary : [];
     const yes = sec.findIndex(a => a && a.action === "approve");
@@ -160,6 +161,42 @@
     view.yes = sec[yes].label || view.yes;
     view.no = sec[no].label || view.no;
     return { view, yes, no };
+  }
+
+  /** A job's decision card (`kind` "job", server/docs/jobs.md "Now") whose primary approves and which can be
+   *  denied: the approval card it is, answered in place. The question is its title, the exact words its `text`
+   *  block; yes is the primary ("p"), no the deny action; "Open job" a text button. Null for a job's other cards
+   *  (a choice, a question: rows with "Open job" / "Answer"). */
+  function jobApprovalOf(item) {
+    const sec = Array.isArray(item.secondary) ? item.secondary : [];
+    const no = sec.findIndex(a => a && a.action === "deny");
+    if (!item.primary || item.primary.action !== "approve" || no < 0) return null;
+    const text = (Array.isArray(item.blocks) ? item.blocks : []).find(b => b && b.type === "text" && b.text);
+    const C = globalThis.DanaCards;
+    const yesWord = String(item.primary.label || "");
+    const view = C ? C.approvalView({ card: { question: item.title, body: text ? text.text : "", yes: yesWord, no: sec[no].label } })
+      : { kind: "other", question: item.title || "", why: "", body: text ? text.text : "", bodyLabel: "", facts: [], asked: "" };
+    view.yes = yesWord || view.yes;
+    view.no = sec[no].label || view.no;
+    const open = sec.findIndex(a => a && a.client && a.action === "open");
+    return { view, yes: "p", no, open: open < 0 ? null : open, openLabel: open < 0 ? "" : String(sec[open].label || "") };
+  }
+
+  /** "Dana is on it" (server/docs/jobs.md, "Now"), from GET /api/jobs: {show, count, rows: [{id, title, state,
+   *  chip: {label, tone} | null, open}], more: "All jobs · N" | ""}; at most `max` rows (5), in the server's order.
+   *  Shown only with an active job. */
+  function jobsView(payload, max = 5) {
+    const jobs = (payload && Array.isArray(payload.jobs) ? payload.jobs : []).filter(j => j && j.id !== undefined && j.id !== null);
+    const counts = (payload && payload.counts) || {};
+    const count = Number.isFinite(counts.active) ? counts.active : jobs.length;
+    const rows = jobs.slice(0, max).map(j => ({
+      id: String(j.id),
+      title: String(j.title || ""),
+      state: String(j.state || ""),
+      chip: j.chip && j.chip.label ? { label: String(j.chip.label), tone: String(j.chip.tone || "") } : null,
+      open: String(j.open || ""),
+    }));
+    return { show: rows.length > 0, count, rows, more: count > rows.length && rows.length ? `All jobs · ${count}` : "" };
   }
 
   const MOMENT_LABELS = { home: "At home", wake: "On waking" };
@@ -333,7 +370,8 @@
 
   /** What a client action (`client: true`) does on the web: {type, …}.
    *  - `reply`: {type: "reply"} — the web cannot reply through the phone's shade (drawn disabled).
-   *  - `open`: the thread of an approval → {type: "session", id}; a review → {type: "screen", id: "review"};
+   *  - `open`: the thread of an approval → {type: "session", id}; a job's card (ref `job`: "Open job", "Answer")
+   *    → the page that opens jobs, {type: "page", id, arg: the job's id}; a review → {type: "screen", id: "review"};
    *    a charge or a saving ("Ask Dana") → {type: "context", kind, id}; a card with blocks still folded →
    *    {type: "expand"}; a page that opens the ref's type (`opens(type)` → page id) → {type: "page", id, arg};
    *    else blocks to fold back → {type: "expand"}; else {type: "none"}. A self-check's card (ref
@@ -351,6 +389,11 @@
     if (name === "url") return /^https:\/\//.test(String(args.url || "")) ? { type: "url", url: String(args.url) } : { type: "none" };
     const ref = (item && item.ref) || {};
     if (ref.type === "thread" && ref.id) return { type: "session", id: String(ref.id) };
+    // A job's card ("Open job", "Answer") opens the job, whatever its blocks.
+    if (ref.type === "job" && ref.id !== undefined && ref.id !== null) {
+      const page = typeof c.opens === "function" ? c.opens("job") : null;
+      return page ? { type: "page", id: page, arg: String(ref.id) } : { type: "none" };
+    }
     if (ref.type === "review") return { type: "screen", id: "review" };
     if (CONTEXT_REFS.includes(ref.type) && ref.id) return { type: "context", kind: ref.type, id: String(ref.id) };
     const hasBlocks = blocksOf(item).length > 0;
@@ -461,7 +504,7 @@
 
   globalThis.DanaNow = {
     KIND_HUES, hueOf, dayHue, parts, dateLine, minutesNow, clock, ledeLine, dayRef, dayCells, greeting, header, calmLine,
-    approvalOf, nextRows, tileState, homeView, toggled, toggleReceipt, pinChoices, DOMAIN_ICONS,
+    approvalOf, jobApprovalOf, jobsView, nextRows, tileState, homeView, toggled, toggleReceipt, pinChoices, DOMAIN_ICONS,
     chosen, isChecked, primaryLabel, chosenMessage, actBody, clientTarget, canDo,
     removeItem, restoreItem, reconcile, notificationsLine, updatedAgo, step, isRtl, appIcon, briefingRow, ledeBesides,
   };

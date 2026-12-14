@@ -73,7 +73,8 @@
           "narrowed": null,
           "backed_off": false,
           "suggestion": null
-        }
+        },
+        "job": null
       },
       "dry_run": {
         "d": {

@@ -38,6 +38,7 @@ from core.session import find_ui, get_pending, set_session_status
 from core.session_runner import (
     cancel_agent_task,
     normalize_screen,
+    SessionGone,
     start_agent_task,
     start_ignored_message,
     start_resume_selection_task,
@@ -48,6 +49,11 @@ from core.users import User
 from core.voice import create_wav_header
 
 logger = logging.getLogger(__name__)
+
+
+def _gone_response(gone: Exception) -> web.Response:
+    """409 ``session_gone``: the session's item was deleted (an addon's session: a job's)."""
+    return web.json_response({"error": str(gone), "code": "session_gone"}, status=409)
 
 
 def _busy_response(err: SessionBusyError) -> web.Response:
@@ -190,6 +196,8 @@ async def assistant_message_api(request: web.Request) -> web.StreamResponse:
                                    confirmed=data.get("confirmed") is True, tap=tap)
         except SessionBusyError as busy:
             return _busy_response(busy)
+        except SessionGone as gone:
+            return _gone_response(gone)
         return await relay_run(request, user, session_id, run)
     except Exception as e:
         logger.error(f"API assistant message error: {e}", exc_info=True)
@@ -267,6 +275,8 @@ async def assistant_voice_api(request: web.Request) -> web.StreamResponse:
             )
         except SessionBusyError as busy:
             return _busy_response(busy)
+        except SessionGone as gone:
+            return _gone_response(gone)
         return await relay_run(request, user, session_id, run, transcription=transcript)
     except Exception as e:
         logger.error(f"API assistant voice error: {e}", exc_info=True)
@@ -433,6 +443,8 @@ async def assistant_approve_api(request: web.Request) -> web.StreamResponse:
                 run = start_resume_task(user, session_id, action, device=device)
         except SessionBusyError as busy:
             return _busy_response(busy)
+        except SessionGone as gone:
+            return _gone_response(gone)
 
         return await relay_run(request, user, session_id, run)
     except Exception as e:
@@ -464,6 +476,8 @@ async def assistant_run_anyway_api(request: web.Request) -> web.StreamResponse:
         run = start_ignored_message(user, session_id, seq, _requested_model_id(user, data.get("model")))
     except SessionBusyError as busy:
         return _busy_response(busy)
+    except SessionGone as gone:
+        return _gone_response(gone)
     if run is None:
         return not_found()
     return await relay_run(request, user, session_id, run)
@@ -533,6 +547,8 @@ async def assistant_message_with_image_api(request: web.Request) -> web.StreamRe
                                    device_screen=_requested_device_screen(form))
         except SessionBusyError as busy:
             return _busy_response(busy)
+        except SessionGone as gone:
+            return _gone_response(gone)
         return await relay_run(request, user, session_id, run)
     except Exception as e:
         logger.error(f"API assistant message with image error: {e}", exc_info=True)

@@ -840,6 +840,22 @@ item of `kind` for another addon's context prompt (e.g. a task's source call).
 
 Example: under `@addon.context`.
 
+### `@addon.sessions(prefix)`
+
+Own every session whose id starts with `prefix` (`"job-"`: lower-case letters,
+digits and `_`, ending with `-`; unique across addons), for users who have this addon
+active. Decorates a `SessionOwner` subclass (instantiated once)
+or instance (`from core.addons import SessionOwner`; docs/jobs.md, "Core pieces"):
+
+- `why(user, session_id) -> action_log.Why | None`: what every run there is for in
+  "What Dana did" (its writes, approvals and resumed calls);
+- `push(user, run, data) -> dict | None`: the run's follow-up push (`dana_reply`; set
+  `open` / `title`; None sends nothing). Runs there always follow up;
+- `async finished(user, run)`: after every run there ends, whoever started it;
+- `before_message(user, session_id, text)`: before a user's own message starts a run there;
+- `protected` (`DELETE /api/sessions/<id>` refuses), `tools` (this addon's tools from
+  the first turn), `now` (False: core's approval card leaves the sessions out).
+
 ### `@addon.provide(key, *, rank=50, source='', label='')`
 
 Register a named capability `key` (sync or async) that core composers

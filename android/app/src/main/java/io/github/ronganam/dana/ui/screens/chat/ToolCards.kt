@@ -149,13 +149,30 @@ private fun ToolStep.State.toStep(): StepState = when (this) {
  */
 @Composable
 fun ApprovalCard(entry: ToolCallEntry, onAnswer: (Boolean) -> Unit, modifier: Modifier = Modifier) {
-    val c = circuitColors
     val view = remember(entry.toolName, entry.toolArgs, entry.approvalCard, entry.approvalReason) {
         approvalView(entry.toolName, entry.toolArgs.ifEmpty { entry.parameters }, entry.approvalCard, entry.approvalReason)
     }
+    ApprovalCardView(view, onAnswer, modifier)
+}
+
+/**
+ * The approval card itself, from its words ([ApprovalView]): the thread's,
+ * and a job's open approval on its page ([bodyLines] there: the whole
+ * message; [enabled] false while the answer is on its way).
+ */
+@Composable
+fun ApprovalCardView(
+    view: io.github.ronganam.dana.data.chat.ApprovalView,
+    onAnswer: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    bodyLines: Int = 8,
+    enabled: Boolean = true,
+    maxWidth: androidx.compose.ui.unit.Dp = CARD_MAX,
+) {
+    val c = circuitColors
     Column(
         modifier
-            .widthIn(max = CARD_MAX)
+            .widthIn(max = maxWidth)
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
             .background(c.warmSurface)
@@ -190,7 +207,7 @@ fun ApprovalCard(entry: ToolCallEntry, onAnswer: (Boolean) -> Unit, modifier: Mo
                 body,
                 style = MaterialTheme.typography.bodyLarge.content(),
                 color = c.ink,
-                maxLines = 8,
+                maxLines = bodyLines,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .padding(top = 12.dp)
@@ -218,8 +235,8 @@ fun ApprovalCard(entry: ToolCallEntry, onAnswer: (Boolean) -> Unit, modifier: Mo
                 Modifier
                     .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(24.dp))
-                    .background(io.github.ronganam.dana.ui.components.accentFill())
-                    .clickable(role = Role.Button) { onAnswer(true) }
+                    .background(io.github.ronganam.dana.ui.components.accentFill(enabled))
+                    .clickable(enabled = enabled, role = Role.Button) { onAnswer(true) }
                     .padding(horizontal = 24.dp, vertical = 12.dp),
                 contentAlignment = Alignment.Center
             ) { Text(view.yes, style = MaterialTheme.typography.labelLarge, color = c.onAccentFilled, maxLines = 1) }
@@ -228,7 +245,7 @@ fun ApprovalCard(entry: ToolCallEntry, onAnswer: (Boolean) -> Unit, modifier: Mo
                 Modifier
                     .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(24.dp))
-                    .clickable(role = Role.Button) { onAnswer(false) }
+                    .clickable(enabled = enabled, role = Role.Button) { onAnswer(false) }
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 contentAlignment = Alignment.Center
             ) { Text(view.no, style = MaterialTheme.typography.labelLarge, color = c.accent, maxLines = 1) }

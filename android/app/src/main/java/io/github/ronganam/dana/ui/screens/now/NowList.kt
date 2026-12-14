@@ -65,7 +65,9 @@ class NowListState(
     /** The pinned home controls with the taps laid over them (null without Home Assistant). */
     val home: io.github.ronganam.dana.data.models.HomeControls? = null,
     /** Today's briefing (its headline), for the row that opens the Morning page. */
-    val briefing: io.github.ronganam.dana.data.models.Briefing? = null
+    val briefing: io.github.ronganam.dana.data.models.Briefing? = null,
+    /** "Dana is on it": the active jobs (at most five), from `GET /api/jobs` loaded with Now. */
+    val jobs: io.github.ronganam.dana.data.jobs.NowJobs? = null
 ) {
     /** Dana's own setup checks, shown as one row at the end. */
     val setup: List<NowItem> get() = payload?.setup.orEmpty()
@@ -93,7 +95,11 @@ class NowListActions(
     /** The ask field tapped: the conversation with the keyboard. */
     val ask: () -> Unit = {},
     /** The ask field's mic: start (or stop) listening. */
-    val talk: () -> Unit = {}
+    val talk: () -> Unit = {},
+    /** A job of "Dana is on it" tapped: its page. */
+    val openJob: (String) -> Unit = {},
+    /** "All jobs · N": the Jobs list. */
+    val allJobs: () -> Unit = {}
 )
 
 /** Two columns from this pane width up (the inner screen in landscape beside the rail, ≈ 790dp). */
@@ -156,6 +162,7 @@ fun NowListPane(
                 if (two) Row(capped.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                     Column(Modifier.weight(1f)) {
                         NeedsSection(state, handlers, live, markOpen)
+                        JobsBlock(state, actions)
                         TodayBlock(state, actions)
                         QuietBlocks(state, actions)
                     }
@@ -166,6 +173,7 @@ fun NowListPane(
                     }
                 } else Column(capped.padding(top = 8.dp)) {
                     NeedsSection(state, handlers, live, markOpen)
+                    JobsBlock(state, actions)
                     HomeBlock(state, actions, columnsWidth = minOf(paneWidth, COLUMN_MAX + gutter * 2) - gutter * 2)
                     TodayBlock(state, actions)
                     GoingOnBlock(state, live)
@@ -249,6 +257,14 @@ private fun NeedsSection(state: NowListState, handlers: NowHandlers, live: LiveH
             }
         }
     }
+}
+
+/** "Dana is on it" after Needs you, while any job is active. */
+@Composable
+private fun JobsBlock(state: NowListState, actions: NowListActions) {
+    val jobs = state.jobs ?: return
+    if (jobs.isEmpty) return
+    JobsOnItSection(jobs, actions.openJob, actions.allJobs, Modifier.padding(top = SECTION_GAP))
 }
 
 @Composable

@@ -5,6 +5,7 @@ import logging
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from core import clock, undo
+from core.addons import registry
 from core.users import User
 from addons.watches import actions, compiler, engine, noise, store, suggest
 from addons.watches import spec as S
@@ -29,7 +30,24 @@ def watch_json(user: User, row: Mapping[str, Any], with_load: bool = True) -> Di
             "fires_count": row["fires_count"], "last_fired_at": row["last_fired_at"], "next_time": row["next_time"],
             "task_id": row["task_id"], "load": engine.load(user, row) if with_load else {},
             # model checks asked for it, and whether it is noisy (addons/watches/noise.py)
-            "checks": int(row.get("checks") or 0), "noise": noise.describe(row)}
+            "checks": int(row.get("checks") or 0), "noise": noise.describe(row),
+            # the job this watch waits for (a job's wait, docs/jobs.md "Waits"), else None
+            "job": job_of(user, sp)}
+
+
+def job_of(user: User, sp: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """``{id, title}`` of the job a watch's ``job`` action wakes (the jobs add-on's ``job_title`` provider);
+    None for an ordinary watch, or when the job is gone or the add-on is off for ``user``."""
+    ids = S.job_ids(sp)
+    if not ids:
+        return None
+    hook = registry.provider("job_title", user)
+    try:
+        title = hook.func(user, ids[0]) if hook is not None else None
+    except Exception:
+        logger.warning(f"job_title failed for job {ids[0]}", exc_info=True)
+        title = None
+    return {"id": ids[0], "title": title} if title else None
 
 
 def fire_json(f: Mapping[str, Any]) -> Dict[str, Any]:
@@ -89,7 +107,11 @@ def validate(user: User, raw: Any, budget: bool = True) -> Dict[str, Any]:
     """
     types = engine.catalog(user)
     sp, errors = S.validate(raw, clock.now(), types, compiler.available_tools(user),
-                            S.known_values(types.values(), user))
+                            S.known_values(types.values(), user), internal=True)
+    for job_id in S.job_ids(sp) if not errors else []:
+        if job_of(user, sp) is None or len(S.job_ids(sp)) > 1:
+            errors.append(f"job {job_id}: a job action names one of your jobs (and needs the jobs add-on)")
+            break
     if not errors and budget:
         kinds = {t.get("event_type") for t in sp["triggers"] if t.get("kind") == "event" and t.get("semantic")}
         if kinds:
@@ -113,10 +135,21 @@ async def set_spec(user: User, row: Mapping[str, Any], sp: Dict[str, Any]) -> Di
 async def change(user: User, row: Mapping[str, Any], words: str) -> Dict[str, Any]:
     """Change a watch by plain words (compiled again from its spec).
 
+    A job's wait (a ``job`` action) keeps its job actions, its kind and ``repeat: once``: the
+    compiler, which never writes one, changes only what it watches for.
+
     Raises:
         compiler.CompileError: no valid spec could be built.
     """
-    compiled = await compiler.compile_request(user, words, old=row["spec"])
+    old = row["spec"]
+    bound = {k: [a for a in old.get(k) or [] if a.get("type") == "job"] for k in ("on_match", "on_deadline")}
+    if any(bound.values()):
+        shown = {k: v for k, v in old.items() if k not in ("on_match", "on_deadline")}
+        compiled = await compiler.compile_request(user, words, old=shown)
+        compiled.spec.update(kind="watch", task_title="", repeat="once", on_match=bound["on_match"],
+                             on_deadline=bound["on_deadline"])
+    else:
+        compiled = await compiler.compile_request(user, words, old=old)
     out = await set_spec(user, row, compiled.spec)
     store.update(user, row["id"], request=f"{row['request']}\n+ {words}".strip())
     return store.get(user, row["id"]) or out

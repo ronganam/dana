@@ -74,7 +74,7 @@ fun NowItemStage(item: NowItem, draft: ItemDraft?, handlers: NowHandlers, onBack
                 Column(Modifier.weight(1f)) {
                     val edge = contentEdge(item.title)
                     Text(
-                        if (item.kind == "approval") isolateRtlRuns(item.title) else item.title,
+                        if (NowModel.isApproval(item)) isolateRtlRuns(item.title) else item.title,
                         style = MaterialTheme.typography.titleLarge.copy(
                             fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Medium,
                             textDirection = TextDirection.Content, textAlign = edge

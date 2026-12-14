@@ -44,7 +44,7 @@ data class RowActions(
 )
 
 /** The icon of a row's leading tile when it is not an app's own (see [NowModel.visual]). */
-enum class NowGlyph { APPROVAL, ALERT, CALL, EVENT, REMINDER, CHECK, REVIEW, NOTIFICATION, SUGGESTION, MONEY, PERSON, LOOPS }
+enum class NowGlyph { APPROVAL, ALERT, CALL, EVENT, REMINDER, CHECK, REVIEW, NOTIFICATION, SUGGESTION, MONEY, PERSON, LOOPS, JOB }
 
 /**
  * What a row's leading tile shows: an app's real icon ([App]; [pkg] is null
@@ -67,6 +67,14 @@ sealed class RowLead {
 }
 
 object NowModel {
+
+    /**
+     * An approval card: core's (`approval`), or a job's open approval (`job`
+     * with an `approve` primary; server docs/jobs.md, "Now"). Its list row
+     * says "Review" and only opens; its page shows the exact words first.
+     */
+    fun isApproval(item: NowItem): Boolean =
+        item.kind == "approval" || (item.kind == "job" && item.primary?.action == "approve")
 
     /** A row's lead (see [RowLead]): the app icon for an item that carries its notification, else the kind's dot. */
     fun rowLead(item: NowItem): RowLead {
@@ -111,6 +119,7 @@ object NowModel {
             "money" -> NowVisual.Glyph(NowGlyph.MONEY)
             "person_proposal" -> NowVisual.Glyph(NowGlyph.PERSON)
             "loops" -> NowVisual.Glyph(NowGlyph.LOOPS)
+            "job" -> NowVisual.Glyph(NowGlyph.JOB)
             else -> when {
                 ref?.type == "call" -> NowVisual.Glyph(NowGlyph.CALL)
                 ref?.type == "notification" ->
@@ -186,7 +195,7 @@ object NowModel {
      * shows once the row is open), every other kind "source · why".
      */
     fun metaLine(item: NowItem, open: Boolean): String =
-        if (item.kind == "approval" && !open) metaLine(item.source, "") else metaLine(item.source, item.why)
+        if (isApproval(item) && !open) metaLine(item.source, "") else metaLine(item.source, item.why)
 
     /**
      * A Needs-you row's one supporting line: who / where · when, short and
@@ -223,14 +232,14 @@ object NowModel {
      * exact words are on its page, never sent from a list row).
      */
     fun rowVerb(item: NowItem, action: NowAction, draft: ItemDraft?): String {
-        if (item.kind == "approval") return "Review"
+        if (isApproval(item)) return "Review"
         val label = primaryLabel(item, action, draft).trim()
         if (label.length <= 12 || ' ' !in label) return label
         return label.substringBefore(' ')
     }
 
     /** Only an approval's primary is filled (ember); every other is a quiet pill. */
-    fun solidPrimary(item: NowItem): Boolean = item.kind == "approval"
+    fun solidPrimary(item: NowItem): Boolean = isApproval(item)
 
     /** The card's first `snooze` secondary (the shortest, server order); never invented for a kind that offers none. */
     fun snoozeAction(item: NowItem): NowAction? = item.secondary.firstOrNull { it.action == "snooze" }
@@ -249,6 +258,7 @@ object NowModel {
         "money" -> if (refType == "transaction") Hue.ROSE else Hue.SAGE
         "person_proposal" -> Hue.PLUM
         "loops" -> Hue.EMBER
+        "job" -> Hue.EMBER
         "check" -> Hue.ROSE
         "review" -> Hue.SKY
         else -> Hue.SKY
@@ -375,7 +385,7 @@ object NowModel {
     }
 
     /** "Fewer like this" is offered on every kind but an approval (the server refuses that one). */
-    fun canFewer(item: NowItem): Boolean = item.kind != "approval"
+    fun canFewer(item: NowItem): Boolean = item.kind != "approval" && item.kind != "job"
 
     /** The Loops section's client `open` ("All loops") leads to the Loops screen. */
     fun opensLoops(item: NowItem): Boolean = item.kind == "loops" || item.ref?.type == "loops"
