@@ -89,6 +89,21 @@ async def test_messages() -> None:
                                _data={"pushName": "Noa Example"}))
     check("redelivery of the same message id: nothing emitted", again == [], again)
 
+    got = await deliver(body(A_ACCOUNT, "default", id="false_100000000000001@lid_L1", **{"from": "100000000000001@lid"},
+                             body="You again?", _data={"pushName": "Noa Example",
+                                                       "key": {"remoteJid": "100000000000001@lid",
+                                                               "remoteJidAlt": "15550100301@s.whatsapp.net"}}))
+    data = got[0][3] if got else {}
+    check("a chat WhatsApp names by its linked id: chat_id is the number's @c.us (a watch on it matches), "
+          "the message id as WhatsApp gave it",
+          (data.get("chat_id"), data.get("message_id"), data.get("chat_kind"))
+          == ("15550100301@c.us", "false_100000000000001@lid_L1", "person"), got)
+
+    got = await deliver(body(A_ACCOUNT, "default", id="false_100000000000002@lid_L2", **{"from": "100000000000002@lid"},
+                             body="No number known", _data={"pushName": "Noa Example"}))
+    check("a linked id without its number: kept as is",
+          got and got[0][3]["chat_id"] == "100000000000002@lid", got)
+
     got = await deliver(body(A_ACCOUNT, "default", id=f"false_{FAMILY}_G1_{NOA}", **{"from": FAMILY},
                              participant=NOA, body="Who is bringing the cake to the wedding?",
                              _data={"pushName": "Noa Example"}))
