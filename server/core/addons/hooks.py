@@ -370,6 +370,61 @@ class Hook:
         return dict(self.options).get(name, default)
 
 
+# --- Sessions an addon owns -------------------------------------------------------------
+
+SESSION_PREFIX = re.compile(r"^[a-z][a-z0-9_]*-$")
+
+
+class SessionOwner:
+    """What an addon that owns some sessions tells core about them (``@addon.sessions(prefix)``:
+    every session of a user whose id starts with ``prefix``, while the addon is active for them;
+    ``jobs`` owns ``job-<id>``). Subclass it and override what you need; each method gets the
+    session's user.
+
+    - :meth:`why`: the action log's why (``core.action_log.Why``) of every run in the session, so
+      approvals, resumed calls and typed messages there are attributed to the owner's item; None:
+      an ordinary chat.
+    - :meth:`push`: the follow-up push (``dana_reply``, core/followup.py) of a run in the session:
+      return the data to send (change ``open``, ``title``…) or None to send nothing. Runs in owned
+      sessions always start with ``follow_up=True``, so core's rules (a run a client followed is not
+      pushed; the grace) still hold.
+    - :meth:`finished` (async): after every run in the session ended, whoever started it.
+    - :meth:`before_message`: before a user's own message (``text``) starts a run in the session
+      (once, after the speech check let it through; not before the owner's own background messages).
+    - :meth:`gone`: words when the session's item no longer exists ("This job was deleted."), else
+      None: nothing may start in such a session (a stale push's reply, a chat left open), which
+      would bring it back as an ordinary chat (``core.session_runner.SessionGone``, a 409), and
+      ``protected`` no longer holds for it.
+
+    ``protected``: ``DELETE /api/sessions/<id>`` answers 400 while the item exists (the owner deletes
+    its sessions).
+    ``tools``: the addon's tools are loaded from the first turn in its sessions (no ``use_tools``).
+    ``trusts_own_tools``: in its sessions the addon's own ``acts_outside`` tools do not ask just
+    because the turn read others' text (they change the session's own item: a job's
+    ``update_job``); everywhere else they ask as usual.
+    ``now``: False leaves its sessions out of core's approval card on Now (the addon shows their
+    decisions itself)."""
+    protected: bool = False
+    tools: bool = False
+    now: bool = True
+    trusts_own_tools: bool = False
+
+    def why(self, user: Any, session_id: str) -> Any:
+        return None
+
+    def push(self, user: Any, run: Any, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        return data
+
+    async def finished(self, user: Any, run: Any) -> None:
+        return None
+
+    def before_message(self, user: Any, session_id: str, text: str) -> None:
+        return None
+
+    def gone(self, user: Any, session_id: str) -> Optional[str]:
+        return None
+
+
 # --- Now ------------------------------------------------------------------------------
 
 

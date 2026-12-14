@@ -30,7 +30,8 @@ from core.access import CAPABILITIES
 from core.users import User
 from core.addons import addresses, crypto
 from core.addons.hooks import (ADDON as ADDON_NEED, CONNECT, DEFAULT_WIDGET_SIZES, EVENT_NAME, WIDGET_SIZES, Channel,
-                               EventType, Fix, Handler, Hook, Job, LlmJob, Need, Page, Service, Touches, WebhookCheck, Worker, checks_of)
+                               EventType, Fix, Handler, Hook, Job, LlmJob, Need, Page, SESSION_PREFIX, Service, SessionOwner,
+                               Touches, WebhookCheck, Worker, checks_of)
 from core.addons.schema import generate_schema
 
 logger = logging.getLogger(__name__)
@@ -74,7 +75,7 @@ FLEX_HOOKS = ("briefing", "provide", "widget", "screen")
 # loader fails the later addon that repeats one). A provider key (``provide``)
 # may be declared by several addons, ranked (core/addons/registry.py ``providers``).
 KEYED_HOOKS = ("now_action", "briefing", "review", "review_action", "selfcheck", "fix", "context", "context_card",
-               "context_block", "widget")
+               "context_block", "widget", "sessions")
 _MISSING = object()
 
 
@@ -1029,6 +1030,37 @@ class Addon:
         if not screens.ACTION_NAME.match(name or ""):
             raise ValueError(f"{self.name}: @addon.screen_action({name!r}): lower-case letters, digits and _")
         return self._hook("screen_action", name)
+
+    # --- Sessions it owns -----------------------------------------------------------
+
+    def sessions(self, prefix: str) -> Callable[[Any], Any]:
+        """Own every session whose id starts with ``prefix`` (``"job-"``: lower-case letters,
+        digits and ``_``, ending with ``-``; unique across addons), for users who have this addon
+        active. Decorates a :class:`~core.addons.hooks.SessionOwner` subclass (instantiated once)
+        or instance (``from core.addons import SessionOwner``; docs/jobs.md, "Core pieces"):
+
+        - ``why(user, session_id) -> action_log.Why | None``: what every run there is for in
+          "What Dana did" (its writes, approvals and resumed calls);
+        - ``push(user, run, data) -> dict | None``: the run's follow-up push (``dana_reply``; set
+          ``open`` / ``title``; None sends nothing). Runs there always follow up;
+        - ``async finished(user, run)``: after every run there ends, whoever started it;
+        - ``before_message(user, session_id, text)``: before a user's own message starts a run there;
+        - ``protected`` (``DELETE /api/sessions/<id>`` refuses), ``tools`` (this addon's tools from
+          the first turn), ``now`` (False: core's approval card leaves the sessions out)."""
+        if not isinstance(prefix, str) or not SESSION_PREFIX.match(prefix):
+            raise ValueError(f"{self.name}: @addon.sessions({prefix!r}): lower-case letters, digits and _, ending with -")
+
+        def decorator(owner: Any) -> Any:
+            instance = owner() if isinstance(owner, type) else owner
+            if not isinstance(instance, SessionOwner):
+                raise TypeError(f"{self.name}: @addon.sessions({prefix!r}) takes a SessionOwner subclass or instance")
+            if not inspect.iscoroutinefunction(instance.finished):
+                raise TypeError(f"{self.name}: a SessionOwner's finished must be async")
+            if any(h.kind == "sessions" for h in self.hooks):
+                raise ValueError(f"{self.name}: @addon.sessions is declared twice (one per addon)")
+            self.hooks.append(Hook(self.name, "sessions", instance, prefix))
+            return owner
+        return decorator
 
     # --- Live activities (core/live.py, docs/live.md) -----------------------------
 

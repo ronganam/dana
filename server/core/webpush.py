@@ -329,12 +329,24 @@ def _clip(value: Any, n: int) -> str:
     return s if len(s) <= n else s[: n - 1] + "…"
 
 
+def dana_path(value: Any) -> Optional[str]:
+    """``value`` when it is a safe path inside Dana (``/jobs/12``): relative, starting with one
+    ``/``, no scheme, no backslash or whitespace; else None."""
+    s = str(value or "")
+    if not s.startswith("/") or s.startswith("//") or len(s) > 300:
+        return None
+    if "\\" in s or ":" in s.split("?", 1)[0] or any(c.isspace() or ord(c) < 32 for c in s):
+        return None
+    return s
+
+
 def render(kind: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """What the service worker shows for a message of ``kind`` (None: not for browsers)."""
     d = data or {}
     if kind == "notify":
         title, body, tag = d.get("title") or "Dana", d.get("text") or "", d.get("tag") or ""
-        url = "/#briefing/evening" if tag == "briefing-evening" else "/"   # the evening edition (core/briefing.py)
+        # The evening edition (core/briefing.py); a message that names a Dana path opens it (a job's nudge).
+        url = "/#briefing/evening" if tag == "briefing-evening" else (dana_path(d.get("open")) or "/")
     elif kind == "reminder":
         several = [r for r in d.get("reminders") or [] if isinstance(r, dict)]
         tag, url = f"reminder-{d.get('task_id') or ''}", "/"
@@ -354,7 +366,9 @@ def render(kind: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     elif kind == "dana_reply":
         title, body = d.get("title") or "Dana", d.get("text") or ""
         sid = str(d.get("session_id") or "main")
-        tag, url = f"dana-{sid}", "/#chat"
+        opens = str(d.get("open") or "")
+        # A job's push opens the job (an addon's session says where: core/followup.py); a chat's opens the chat.
+        tag, url = f"dana-{sid}", (opens if opens.startswith("/jobs/") and "//" not in opens else "/#chat")
     else:
         return None
     if not str(title).strip() and not str(body).strip():

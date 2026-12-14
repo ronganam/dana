@@ -1,0 +1,343 @@
+{
+  "_about": "The jobs add-on's payloads (server/docs/jobs.md). Hand-written contract: test_jobs checks the server's real payloads have exactly these keys; the web (test_web_jobs.mjs) and Android (JobsContractTest) parse these.",
+  "list": {
+    "jobs": [
+      {
+        "id": 12,
+        "title": "Dishwasher repair",
+        "state": "Noam comes Thursday 10:00–12:00, about ₪350.",
+        "status": "active",
+        "chip": {
+          "label": "Needs you",
+          "tone": "needs"
+        },
+        "waiting_on": "you",
+        "ask": "",
+        "running": false,
+        "next": {
+          "text": "Check with Noam if he hasn't confirmed",
+          "when": "2026-12-16T19:00:00+02:00",
+          "when_label": "Wed 19:00"
+        },
+        "due": null,
+        "due_label": "",
+        "outcome": "",
+        "closed_at": null,
+        "closed_label": "",
+        "updated_at": "2026-12-14T12:10:00Z",
+        "open": "/jobs/12"
+      },
+      {
+        "id": 16,
+        "title": "Plumber for the bathroom sink",
+        "state": "Two plumbers can come this week.",
+        "status": "active",
+        "chip": {
+          "label": "Needs you",
+          "tone": "needs"
+        },
+        "waiting_on": "you",
+        "ask": "Which one should I book: Avi on Tuesday (₪280) or Dor on Wednesday (₪250)?",
+        "running": false,
+        "next": null,
+        "due": null,
+        "due_label": "",
+        "outcome": "",
+        "closed_at": null,
+        "closed_label": "",
+        "updated_at": "2026-12-14T09:00:00Z",
+        "open": "/jobs/16"
+      },
+      {
+        "id": 15,
+        "title": "Gift for Maya's birthday",
+        "state": "Ordered the book she wanted; it arrives Thursday.",
+        "status": "active",
+        "chip": {
+          "label": "On track",
+          "tone": "ok"
+        },
+        "waiting_on": "",
+        "ask": "",
+        "running": false,
+        "next": {
+          "text": "Make sure the parcel arrived",
+          "when": "2026-12-17T18:00:00+02:00",
+          "when_label": "Thu 18:00"
+        },
+        "due": "2026-12-18",
+        "due_label": "Fri 18 Dec",
+        "outcome": "",
+        "closed_at": null,
+        "closed_label": "",
+        "updated_at": "2026-12-12T17:05:00Z",
+        "open": "/jobs/15"
+      },
+      {
+        "id": 14,
+        "title": "Internet bill refund",
+        "state": "Asked the provider for ₪89 back on Sunday.",
+        "status": "active",
+        "chip": {
+          "label": "Waiting",
+          "tone": "waiting"
+        },
+        "waiting_on": "them",
+        "ask": "",
+        "running": false,
+        "next": {
+          "text": "Waiting: a reply from the provider's billing email",
+          "when": "2026-12-18T20:00:00+02:00",
+          "when_label": "Fri 20:00"
+        },
+        "due": null,
+        "due_label": "",
+        "outcome": "",
+        "closed_at": null,
+        "closed_label": "",
+        "updated_at": "2026-12-13T08:30:00Z",
+        "open": "/jobs/14"
+      }
+    ],
+    "closed": [
+      {
+        "id": 9,
+        "title": "Car insurance renewal",
+        "state": "Renewed with the same insurer for ₪2,840.",
+        "status": "done",
+        "chip": {
+          "label": "Done",
+          "tone": "done"
+        },
+        "waiting_on": "",
+        "ask": "",
+        "running": false,
+        "next": null,
+        "due": null,
+        "due_label": "",
+        "outcome": "Renewed with the same insurer for ₪2,840, ₪310 less than last year.",
+        "closed_at": "2026-12-02T09:00:00Z",
+        "closed_label": "2 Dec",
+        "updated_at": "2026-12-02T09:00:00Z",
+        "open": "/jobs/9"
+      }
+    ],
+    "counts": {
+      "active": 4,
+      "needs_you": 2
+    }
+  },
+  "job": {
+    "id": 12,
+    "title": "Dishwasher repair",
+    "state": "Noam comes Thursday 10:00–12:00, about ₪350.",
+    "status": "active",
+    "chip": {
+      "label": "Needs you",
+      "tone": "needs"
+    },
+    "waiting_on": "you",
+    "ask": "",
+    "running": false,
+    "next": {
+      "text": "Check with Noam if he hasn't confirmed",
+      "when": "2026-12-16T19:00:00+02:00",
+      "when_label": "Wed 19:00"
+    },
+    "due": null,
+    "due_label": "",
+    "outcome": "",
+    "closed_at": null,
+    "closed_label": "",
+    "updated_at": "2026-12-14T12:10:00Z",
+    "open": "/jobs/12",
+    "goal": "Get the dishwasher fixed. Noam (technician, 050-0000000) can come this week; he needs the model number first. Budget about ₪400.",
+    "session_id": "job-12",
+    "created_at": "2026-12-14T12:00:00Z",
+    "check": {
+      "at": "2026-12-16T19:00:00+02:00",
+      "at_label": "Wed 19:00",
+      "why": "See if Noam confirmed"
+    },
+    "waits": [
+      {
+        "id": 3,
+        "condition": "Noam replies on WhatsApp",
+        "until": "2026-12-16T19:00:00+02:00",
+        "until_label": "Wed 19:00",
+        "status": "waiting",
+        "open": "/watching/41"
+      }
+    ],
+    "pending": {
+      "kind": "approval",
+      "call_id": "toolu_01",
+      "question": "Send a WhatsApp to Noam?",
+      "card": {
+        "title": "WhatsApp to Noam (dishwasher technician)",
+        "heading": "Send a WhatsApp",
+        "emoji": "💬",
+        "body_label": "Message",
+        "body": "Hi Noam, it's a Bosch SMS4HTI45E. See you Thursday, 10–12.",
+        "facts": [
+          [
+            "To",
+            "Noam (dishwasher technician)"
+          ]
+        ],
+        "question": "Send a WhatsApp to Noam?",
+        "yes": "Send",
+        "no": "Don't send"
+      },
+      "options": [],
+      "multiple": false
+    },
+    "timeline": [
+      {
+        "id": "s:44",
+        "at": "2026-12-14T12:09:30Z",
+        "at_label": "Today 14:09",
+        "kind": "reply",
+        "text": "Noam can come Thursday 10–12 for about ₪350. He needs the model number: shall I send it to him?",
+        "detail": "",
+        "outcome": "",
+        "undo_id": null
+      },
+      {
+        "id": "a:7c1e",
+        "at": "2026-12-14T12:09:00Z",
+        "at_label": "Today 14:09",
+        "kind": "approval",
+        "text": "Send a WhatsApp to Noam",
+        "detail": "Hi Noam, it's a Bosch SMS4HTI45E. See you Thursday, 10–12.",
+        "outcome": "asked",
+        "undo_id": null
+      },
+      {
+        "id": "a:5b20",
+        "at": "2026-12-14T12:06:00Z",
+        "at_label": "Today 14:06",
+        "kind": "action",
+        "text": "Added Thursday 10:00–12:00 to the calendar",
+        "detail": "Dishwasher repair · Noam",
+        "outcome": "done",
+        "undo_id": "u_3f9a2c"
+      },
+      {
+        "id": "s:43",
+        "at": "2026-12-14T12:05:00Z",
+        "at_label": "Today 14:05",
+        "kind": "note",
+        "text": "Found the model number in a receipt from March 2023: Bosch SMS4HTI45E",
+        "detail": "",
+        "outcome": "",
+        "undo_id": null
+      },
+      {
+        "id": "s:42",
+        "at": "2026-12-14T12:02:00Z",
+        "at_label": "Today 14:02",
+        "kind": "note",
+        "text": "Took the details from your call with Noam: Thursday 10–12, about ₪350",
+        "detail": "",
+        "outcome": "",
+        "undo_id": null
+      },
+      {
+        "id": "s:41",
+        "at": "2026-12-14T12:00:00Z",
+        "at_label": "Today 14:00",
+        "kind": "start",
+        "text": "You asked Dana to take care of this",
+        "detail": "",
+        "outcome": "",
+        "undo_id": null
+      }
+    ]
+  },
+  "tell_request": {
+    "text": "He can also come Friday morning if Thursday doesn't work."
+  },
+  "create_request": {
+    "request": "Get the dishwasher fixed. Noam the technician, 050-0000000, needs the model number.",
+    "due": null
+  },
+  "act_request": {
+    "action": "done"
+  },
+  "job_selection_pending": {
+    "kind": "selection",
+    "call_id": "toolu_02",
+    "question": "Which plumber should I book?",
+    "card": null,
+    "options": [
+      "Avi, Tuesday 10:00, ₪280",
+      "Dor, Wednesday 16:00, ₪250"
+    ],
+    "multiple": false
+  },
+  "answer_request": {
+    "action": "approve",
+    "call_id": "toolu_01"
+  },
+  "chip_tones": [
+    "needs",
+    "working",
+    "waiting",
+    "ok",
+    "done",
+    "stopped"
+  ],
+  "step_kinds": [
+    "note",
+    "reply",
+    "you",
+    "event",
+    "start",
+    "done",
+    "stopped",
+    "reopened",
+    "stuck",
+    "action",
+    "approval"
+  ],
+  "now_card": {
+    "id": "job:12",
+    "kind": "job",
+    "source": "Job · Dishwasher repair",
+    "title": "Send a WhatsApp to Noam?",
+    "why": "",
+    "primary": {
+      "action": "approve",
+      "label": "Send",
+      "args": {
+        "call_id": "toolu_01"
+      }
+    },
+    "secondary": [
+      {
+        "action": "deny",
+        "label": "Don't send",
+        "args": {
+          "call_id": "toolu_01"
+        }
+      },
+      {
+        "action": "open",
+        "label": "Open job",
+        "client": true
+      }
+    ],
+    "schedulable": false,
+    "ref": {
+      "type": "job",
+      "id": "12"
+    },
+    "blocks": [
+      {
+        "type": "text",
+        "text": "Hi Noam, it's a Bosch SMS4HTI45E. See you Thursday, 10–12."
+      }
+    ]
+  }
+}

@@ -36,6 +36,9 @@ OPS = ["eq", "ne", "in", "contains", "contains_any", "not_contains", "gt", "gte"
        "exists"]
 NUMERIC_OPS = ("gt", "gte", "lt", "lte", "between", "approx")
 ACTIONS = ["notify", "create_task", "complete_task", "tool", "agent"]
+# Actions another add-on binds a watch to, never offered to the compiler or the spec editor: ``job`` wakes a job
+# (the jobs add-on's waits: ``{"type": "job", "job_id": 12}``); accepted only by ``validate(internal=True)``.
+INTERNAL_ACTIONS = ["job"]
 EVERY = ["daily", "weekdays", "weekly", "monthly"]
 URGENCY = ["now", "glance", "later"]
 AUTONOMY = ["ask_first", "act_and_tell"]
@@ -181,13 +184,22 @@ def _strings(value: Any) -> List[str]:
     return [str(v).strip() for v in value or [] if str(v).strip()] if isinstance(value, list) else []
 
 
-def _clean_action(a: Any, where: str, tools: Optional[Set[str]], errs: List[str]) -> Dict[str, Any]:
+def _clean_action(a: Any, where: str, tools: Optional[Set[str]], errs: List[str],
+                  internal: bool = False) -> Dict[str, Any]:
     if not isinstance(a, dict):
         errs.append(f"{where}: an action must be an object")
         return {}
     out = {k: v for k, v in a.items() if k in ("type", "text", "urgency", "tool", "args_json", "instructions",
                                                 "autonomy")}
     kind = out.get("type")
+    if internal and kind in INTERNAL_ACTIONS:
+        try:
+            job_id = int(a.get("job_id"))
+        except (TypeError, ValueError):
+            job_id = 0
+        if job_id <= 0:
+            errs.append(f"{where}.job_id: a job action names its job")
+        return {"type": kind, "job_id": job_id}
     if kind not in ACTIONS:
         errs.append(f"{where}.type: action type must be one of {ACTIONS}, not {kind!r}")
     if out.get("urgency") not in URGENCY:
@@ -352,14 +364,17 @@ def _clean_trigger(t: Any, catalog: Mapping[str, EventType], errs: List[str], pa
 
 
 def validate(spec: Any, now: dt.datetime, catalog: Mapping[str, EventType],
-             tools: Optional[Set[str]] = None, values: Optional[Known] = None) -> Tuple[Dict[str, Any], List[str]]:
+             tools: Optional[Set[str]] = None, values: Optional[Known] = None,
+             internal: bool = False) -> Tuple[Dict[str, Any], List[str]]:
     """The spec in its stored form (defaults filled in, times resolved, the
     window set) and the errors the compiler or the page gets back (empty: valid).
 
     ``catalog``: the user's event types by name; ``tools``: the names of the
     user's tools (None: not checked); ``values``: per event type, the known
     real values of its closed fields (:func:`known_values`): an ``eq`` / ``in``
-    value outside them is an error naming close matches (None: not checked)."""
+    value outside them is an error naming close matches (None: not checked); ``internal``: the
+    :data:`INTERNAL_ACTIONS` are accepted too (a spec Dana made itself or the page re-saves, never the
+    compiler's: ``service.validate`` checks they are the user's)."""
     errs: List[str] = []
     if not isinstance(spec, dict):
         return {}, ["the spec must be a JSON object"]
@@ -406,7 +421,7 @@ def validate(spec: Any, now: dt.datetime, catalog: Mapping[str, EventType],
             raw = []
         if len(raw) > MAX_ACTIONS:
             errs.append(f"{key}: at most {MAX_ACTIONS} actions")
-        out[key] = [_clean_action(a, f"{key}[{i}]", tools, errs) for i, a in enumerate(raw[:MAX_ACTIONS])]
+        out[key] = [_clean_action(a, f"{key}[{i}]", tools, errs, internal) for i, a in enumerate(raw[:MAX_ACTIONS])]
     if not out["on_match"]:
         errs.append("on_match: needs at least one action")
     out["unsupported"] = str(src.get("unsupported") or "").strip()
@@ -431,6 +446,17 @@ def validate(spec: Any, now: dt.datetime, catalog: Mapping[str, EventType],
     out["window_start"] = fmt(start)
     out["window_end"] = fmt(end) if end else src.get("window_end")
     return out, errs
+
+
+def job_ids(spec: Mapping[str, Any]) -> List[int]:
+    """The jobs a spec's ``job`` actions wake (the jobs add-on's waits), in order, each once."""
+    found: List[int] = []
+    for key in ("on_match", "on_deadline"):
+        for a in spec.get(key) or []:
+            if isinstance(a, dict) and a.get("type") == "job" and isinstance(a.get("job_id"), int) \
+                    and a["job_id"] not in found:
+                found.append(a["job_id"])
+    return found
 
 
 # --- Matching -------------------------------------------------------------------------

@@ -11,6 +11,9 @@ Each action returns ``{type, status, detail, run_id, session_id}`` with status
 - ``tool``: run at once when it neither asks nor acts outside Dana and the
   action says ``act_and_tell``; otherwise through an agent run, so the
   normal Approve card appears.
+- ``job``: the watch is a job's wait (docs/jobs.md): ``registry.answer("job_wake", user, job_id,
+  watch_id, "wait" | "deadline", event)`` wakes the job; no answer (the jobs add-on off, the job
+  closed or gone) → ``skipped``.
 - ``agent``: a run of Dana's agent for the user (``core.session_runner``) in
   the watch's own session ``watch-<watch id>`` titled "👀 <watch title>",
   never the shared thread. Its message starts with who the user is and how to
@@ -37,7 +40,7 @@ import logging
 import re
 from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
 
-from core import action_log, approval_text, clock, live, notify, runs, session_runner
+from core import action_log, approval_text, budget, clock, live, notify, runs, session_runner
 from core.addons import registry
 from core.session import create_new_session_db, get_pending, set_session_title
 from core.text import untrusted
@@ -383,9 +386,12 @@ async def _agent_turn(user: User, watch: Dict[str, Any], instructions: str, auto
         _ensure_session(user, session_id, session_title(watch))
         text = _agent_message(user, watch, instructions, autonomy, event, fire_id)
         try:
-            run = session_runner.start_agent_task(user, session_id, text, device="watches", follow_up=False)
+            run = session_runner.start_agent_task(user, session_id, text, device="watches", follow_up=False,
+                                                  purpose="watch_agent")
         except runs.SessionBusyError:
             return fail("Dana was busy in this watch's session")
+        except budget.Paused:
+            return fail("paused: this month's model budget is spent")
         fields = {"detail": f"Dana is on it (session {run.session_id})", "run_id": run.run_id,
                   "session_id": run.session_id}
         action.update(fields)
@@ -451,6 +457,14 @@ async def run_one(user: User, watch: Dict[str, Any], action: Dict[str, Any], eve
                                    event, trigger_id, fire_id, index, kind="tool")
             out = str(await registry.execute(user, name, args))
             return result(kind, FAILED if out.startswith("Error") else DONE, out)
+        if kind == "job":  # a job's wait (docs/jobs.md, "Waits"): the jobs add-on wakes the job
+            what = "deadline" if trigger_id == "deadline" else "wait"
+            seen = None if event is None else {"type": event.type, "summary": S.summary(event.type, event.data),
+                                               "data": event.data}
+            _, out = await registry.answer("job_wake", user, action.get("job_id"), watch["id"], what, seen)
+            if out is None:
+                return result(kind, SKIPPED, "the job is closed or gone")
+            return result(kind, DONE, str(out))
         if kind == "agent":
             await identity.learn(user)
             return start_agent(user, watch, str(action.get("instructions") or action.get("text")),

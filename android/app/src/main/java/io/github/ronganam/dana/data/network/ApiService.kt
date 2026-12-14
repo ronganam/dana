@@ -24,6 +24,7 @@ class ApiService(serverUrl: String, apiToken: String) {
     val shopping = io.github.ronganam.dana.data.shopping.ShoppingApi(http)
     val signals = io.github.ronganam.dana.data.signals.SignalsApi(http)
     val watches = io.github.ronganam.dana.data.watches.WatchesApi(http)
+    val jobs = io.github.ronganam.dana.data.jobs.JobsApi(http)
     val loops = LoopsApi(http)
     val home = HomeApi(http)
     val actions = ActionLogApi(http)

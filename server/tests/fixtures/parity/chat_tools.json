@@ -15,7 +15,7 @@
     "type": "function",
     "function": {
       "name": "whats_up",
-      "description": "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery). Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
+      "description": "What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery) and the jobs Dana is taking care of. Call it once for \"what's going on?\", \"what's up?\", \"what do I have today?\", \"anything I should know?\" and answer from it.",
       "parameters": {
         "type": "object",
         "properties": {},
@@ -3608,6 +3608,272 @@
         },
         "required": [
           "watch_id"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "start_job",
+      "description": "Hand Dana something to take care of over days until it is done ('get the dishwasher fixed', 'get the ₪89 back from the internet company', 'find Maya a gift and have it here by Thursday'). Dana works on it in the background, waits for people, looks again when it should and asks before it sends, pays or books anything.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Short, sentence case, the thing not the activity: 'Dishwasher repair', 'Internet bill refund' (at most 60 characters)."
+          },
+          "goal": {
+            "type": "string",
+            "description": "What done means and everything the conversation knows: people, phone numbers, numbers, constraints, the deadline, in plain text."
+          },
+          "due": {
+            "type": "string",
+            "description": "When it must be done by, local YYYY-MM-DD or YYYY-MM-DDTHH:MM; empty when there is no deadline."
+          }
+        },
+        "required": [
+          "title",
+          "goal"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "list_jobs",
+      "description": "List the user's jobs (things Dana takes care of over days): id, title, where each stands, what it needs from the user, the next step and due date.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "include_closed": {
+            "type": "boolean",
+            "description": "Also list the last 10 closed jobs with their outcome."
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "get_job",
+      "description": "One job in full: its goal, where it stands, the next step, what it waits for and the last 20 lines of what happened.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "job": {
+            "type": "string",
+            "description": "The job's id or title."
+          }
+        },
+        "required": [
+          "job"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "update_job",
+      "description": "Update a job's card; changes only what is given. Call it before every job run ends: state, next, and when to look again (check_at and/or wait_for), or close the job.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "job": {
+            "type": "string",
+            "description": "The job's id or title (implied in the job's own chat)."
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A better short title (at most 60 characters)."
+          },
+          "goal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The whole goal, rewritten with the new constraints the user gave."
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where it stands, the facts in one line (at most 200 characters)."
+          },
+          "done": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What you learned or decided this run, one line each (your tool actions are recorded by themselves)."
+          },
+          "next": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The next step: {\"text\": \"...\", \"when\": \"YYYY-MM-DDTHH:MM\" (optional)} (plain words are the text); {\"text\": \"\"} clears it."
+          },
+          "check_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When to look again on your own, local YYYY-MM-DDTHH:MM, 60 minutes to 60 days ahead; \"\" clears it."
+          },
+          "check_why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why you will look again then (\"See if Noam confirmed\")."
+          },
+          "waiting_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "\"you\" (you need the user: say what in ask), \"them\" (someone else must act) or \"\" (nobody)."
+          },
+          "ask": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With waiting_on \"you\": exactly what you need from the user, as a question."
+          },
+          "wait_for": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Things others must do or that must happen, each {\"condition\": \"Noam replies on WhatsApp\", \"until\": \"YYYY-MM-DDTHH:MM\" (optional: by when it should happen)}; the job wakes when it happens or the time passes. Never wait for the user's own answer: what they say about the job wakes it by itself."
+          },
+          "cancel_waits": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ids of waits to stop waiting for."
+          },
+          "due": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it must be done by, YYYY-MM-DD or YYYY-MM-DDTHH:MM; \"\" clears it."
+          },
+          "close": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Close the job: {\"status\": \"done\" or \"stopped\", \"outcome\": \"what came of it, one or two sentences\"}."
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "tell_job",
+      "description": "Pass on something the user said about one of their jobs in this chat ('Noam said Thursday is fine'): it goes to the job and wakes it; a closed job reopens.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "job": {
+            "type": "string",
+            "description": "The job's id or title."
+          },
+          "text": {
+            "type": "string",
+            "description": "What the user said, in their words, with the names, times and numbers they gave."
+          }
+        },
+        "required": [
+          "job",
+          "text"
         ]
       }
     }

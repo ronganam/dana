@@ -100,6 +100,9 @@ class NowController(
         }
     }
 
+    /** Loaded with every refresh after the queue (the jobs list for "Dana is on it"); its failures stay its own. */
+    var alsoLoad: (suspend () -> Unit)? = null
+
     private val cacheFile = File(appContext.filesDir, "now_cache.json")
     private var refreshJob: Job? = null
     private var pollJob: Job? = null
@@ -157,6 +160,7 @@ class NowController(
                     } catch (e: Exception) {
                         Log.w("Now", "Hidden load failed: $e")
                     }
+                    alsoLoad?.invoke()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

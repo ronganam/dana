@@ -127,7 +127,7 @@ class SessionBusyError(Exception):
 
 class Run:
     def __init__(self, user: User, session_id: str, kind: str, model: Optional[Dict[str, Any]] = None,
-                 follow_up: bool = True):
+                 follow_up: bool = True, user_started: bool = True):
         self.run_id = uuid.uuid4().hex[:16]
         self.user = user
         self.session_id = session_id
@@ -150,6 +150,9 @@ class Run:
         self.attached = 0
         self.delivered = False
         self.follow_up = follow_up
+        # A person started it (a message, an answer): it supersedes the previous run's push
+        # (core/followup.py). False for work Dana starts on its own (a job's wake, a watch's run).
+        self.user_started = user_started
 
     @property
     def last_seq(self) -> int:
@@ -257,10 +260,12 @@ class RunManager:
         model: Optional[Dict[str, Any]] = None,
         pre_events: Iterable[Dict[str, Any]] = (),
         follow_up: bool = True,
+        user_started: bool = True,
     ) -> Run:
         """Create a run for ``user`` and start ``body()`` as its task (with the
         run and the user bound in its context). ``follow_up``: push its end to
-        the user when no client stream got it (see the module docstring).
+        the user when no client stream got it (see the module docstring);
+        ``user_started``: a person started it (:attr:`Run.user_started`).
 
         Raises :class:`SessionBusyError` if the session already has a run.
         """
@@ -268,7 +273,7 @@ class RunManager:
         if existing is not None:
             raise SessionBusyError(existing)
 
-        run = Run(user, session_id, kind, model, follow_up=follow_up)
+        run = Run(user, session_id, kind, model, follow_up=follow_up, user_started=user_started)
         run.emit({"type": "run_start", "kind": kind, "session_id": session_id, "model": model})
         for event in pre_events:
             run.emit(event)

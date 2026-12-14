@@ -43,7 +43,7 @@ def _live_item(activity: live.Current) -> Dict[str, Any]:
 
 @addon.tool(untrusted_result=True)
 async def whats_up(conn: Connection) -> str:
-    """What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery). Call it once for "what's going on?", "what's up?", "what do I have today?", "anything I should know?" and answer from it."""
+    """What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery) and the jobs Dana is taking care of. Call it once for "what's going on?", "what's up?", "what do I have today?", "anything I should know?" and answer from it."""
     user = conn.user
     screen = await now.build(user)
     items = screen.get("items") or []
@@ -72,6 +72,10 @@ async def whats_up(conn: Connection) -> str:
         "notifications_needing_you": (screen.get("notifications") or {}).get("needs_you", 0),
         "dana_setup": [i.get("title") for i in screen.get("setup") or [] if i.get("title")],
     }
+    # What Dana takes care of over days (the jobs addon, docs/jobs.md), when the user has it.
+    _, jobs = await registry.answer("jobs_summary", user)
+    if jobs:
+        out["jobs"] = [{k: j.get(k) for k in ("title", "chip", "state", "ask", "due")} for j in jobs[:10]]
     return json.dumps(out, ensure_ascii=False, default=str)
 
 

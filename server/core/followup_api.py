@@ -12,7 +12,7 @@ Both take the device's own credentials (Bearer token or session cookie: then ``s
 run and call; it expires after ``followup.TOKEN_HOURS``, an approve / deny uses it up). Neither streams: the
 outcome comes as the next push, or in any client that attaches to the run. Errors: 400 ``invalid``, 401 without
 credentials or a valid token, 404 ``not_found`` (another user's session), 409 ``gone`` (the call was answered
-elsewhere or the token used) or ``session_busy``.
+elsewhere or the token used), ``session_busy`` or ``session_gone`` (the session's item was deleted: a job's).
 """
 
 import logging
@@ -22,6 +22,7 @@ from aiohttp import web
 
 from core import followup, users
 from core.runs import SessionBusyError
+from core.session_runner import SessionGone
 from core.session import owned_by_someone_else
 from core.users import User
 
@@ -81,6 +82,8 @@ async def reply_api(request: web.Request) -> web.Response:
             return _error("invalid", str(e), 400)
         except SessionBusyError:
             return _error("session_busy", "Dana is still working on the previous request.", 409)
+        except SessionGone as e:
+            return _error("session_gone", str(e), 409)
     if token is not None:
         followup.use_up(token)
     logger.info(f"Follow-up reply in {session_id} of user {user.id}" + (f" from {surface}" if surface else ""))

@@ -6,9 +6,13 @@ When a run ends and no client stream got its end (core/runs.py: ``Run.attach``,
 reconnects at once still gets it) and sends one ``dana_reply`` message through
 ``core.notify.send`` (the phone's push channel, web push, the room screens'
 glance): what Dana answered, or the approval / selection it waits for, with a
-short-lived action token. A run started with ``follow_up=False`` (Telegram
+short-lived action token. A newer run in the session hides the push only when a
+person started it (``Run.user_started``: a message, an answer); a run Dana started
+on its own (a job's queued wake) never does. A run started with ``follow_up=False`` (Telegram
 answers by itself; a watch's run shows as its own live activity) and a
-cancelled run send nothing.
+cancelled run send nothing. A run in a session an addon owns (``@addon.sessions``,
+a job's) goes through its owner's ``push`` first: it sets ``open`` / ``title``,
+or returns None and nothing is sent (a job run with no news).
 
 ``dana_reply`` (``tests/fixtures/reply_push_web.json``)::
 
@@ -19,7 +23,8 @@ cancelled run send nothing.
      "asked": the user's message it answers ("" when unknown),
      "call_id": the waiting call (approval), "card": core/approval_text.describe (approval),
      "options": [label, …] (selection), "actions": ["reply", "approve", "deny", "select"],
-     "action_token", "token_expires_at", "open": "/chat/<session id>", "created_at"}
+     "action_token", "token_expires_at", "open": "/chat/<session id>" (a Dana path; an addon's session may
+     say another: a job's opens "/jobs/<id>"), "created_at"}
 
 The token answers ``POST /api/followup/reply`` / ``POST /api/followup/answer``
 (core/followup_api.py) without the device's credentials for
@@ -39,6 +44,7 @@ import secrets
 from typing import Any, Dict, List, Optional, Tuple
 
 from core import approval_text, notify, thread
+from core.addons import registry
 from core.db import get_db_connection
 from core.runs import Run, runs
 from core.session import format_session_history, get_pending, get_session_state, thread_state_fields
@@ -89,8 +95,10 @@ async def _later(run: Run) -> None:
     await asyncio.sleep(GRACE)
     if run.delivered:
         return
-    if runs.active(run.user.id, run.session_id) is not None:
-        return  # the user already went on (a new message): that run reports instead
+    newer = runs.active(run.user.id, run.session_id)
+    if newer is not None and newer.user_started:
+        return  # the user already went on (a new message, an answer): that run reports instead
+    # A run Dana started on its own after this one (a job's queued wake) never hides its news.
     try:
         await send(run)
     except Exception:
@@ -213,11 +221,13 @@ def payload(run: Run) -> Optional[Dict[str, Any]]:
                     options=[short(o, 80) for o in options if o][:10], multiple=bool(pending.get("multiple")),
                     call_id=str(pending.get("tool_call_id") or ""), actions=["select", "reply"])
         call_id = data["call_id"]
-    elif status == "iterations_exceeded":
+    elif status == "iterations_exceeded" or _last_event(run, "iterations_exceeded") is not None:
+        # The run's own event too: its owner may have closed the prompt already (a job's run gets stuck).
         data.update(kind="steps", title="Dana needs more steps",
                     text="The task ran out of steps before it finished. Open the chat to let it go on.",
                     actions=["reply"])
-    elif run.status == "error":
+    elif run.status == "error" or (_last_event(run, "error") is not None and _last_event(run, "final") is None):
+        # A failed run: its task raised, or the agent reported an error and never answered.
         err = _last_event(run, "error") or {}
         data.update(kind="error", title="Dana couldn't finish", text=short(err.get("message") or "Something failed."),
                     actions=["reply"])
@@ -226,6 +236,14 @@ def payload(run: Run) -> Optional[Dict[str, Any]]:
         if not final or not str(final.get("content") or "").strip():
             return None
         data.update(kind="answer", title="Dana", text=short(final["content"]), actions=["reply"])
+    owner = registry.session_owner(user, sid)
+    if owner is not None:  # an addon's session (a job's): it says where the push opens, or that none goes
+        try:
+            data = owner[1].push(user, run, data)
+        except Exception:
+            logger.exception(f"The {owner[0]} session owner's push failed for run {run.run_id}")
+        if data is None:
+            return None
     data["action_token"], data["token_expires_at"] = issue_token(user, sid, run.run_id, data["kind"], call_id)
     return data
 

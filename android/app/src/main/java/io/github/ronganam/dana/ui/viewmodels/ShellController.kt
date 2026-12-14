@@ -36,14 +36,14 @@ enum class SettingsPage(val title: String) {
 }
 
 enum class MoreItem(val label: String) {
-    SHOPPING("Shopping"), MONEY("Money"), PROJECTS("Projects"), BROWSER("Browser"), CALLS("Calls"), PEOPLE("People"), LOOPS("Open loops"),
+    SHOPPING("Shopping"), MONEY("Money"), PROJECTS("Projects"), BROWSER("Browser"), JOBS("Jobs"), CALLS("Calls"), PEOPLE("People"), LOOPS("Open loops"),
     ACTIONS("What Dana did"), ABOUT("About you"), HOME("Home controls"),
     SETTINGS("Settings"), SIGNALS("Signals"), MEMORY("Memory"), BRIEFING("Today's briefing"), REVIEW("Weekly review"), SETUP("Dana's setup"),
     /** An add-on's screen ([ShellController.addonScreen] says which; server docs/screens.md). */
     ADDON("Add-on");
 
     /** Items with their own list + stage, shown in place of More's list. */
-    val takesOver: Boolean get() = this == SHOPPING || this == MONEY || this == PROJECTS
+    val takesOver: Boolean get() = this == SHOPPING || this == MONEY || this == PROJECTS || this == JOBS
 
     /** Items that open as a full page over the shell instead of More's stage. */
     val fullPage: FullPage? get() = when (this) {
@@ -275,6 +275,26 @@ class ShellController(
         selectMore(MoreItem.ADDON)
     }
 
+    /** A job to open (a route, a push, a Now card): [id] null = the list; [focusAsk] puts the cursor in its box; [n] makes each request new. */
+    data class JobRequest(val id: String?, val focusAsk: Boolean, val n: Int)
+
+    private val _jobRequest = MutableStateFlow<JobRequest?>(null)
+    /** The last job asked for; the Jobs screen opens it ([io.github.ronganam.dana.ui.viewmodels.JobsController.open]). */
+    val jobRequest: StateFlow<JobRequest?> = _jobRequest.asStateFlow()
+
+    /** More → Jobs with job [id] open (null: the list); [focusAsk]: its box takes the cursor (a Now card's "Answer"). */
+    fun openJob(id: String?, focusAsk: Boolean = false) {
+        closeThread()
+        _place.value = Place.MORE
+        _more.value = MoreItem.JOBS
+        _jobRequest.value = JobRequest(id, focusAsk, (_jobRequest.value?.n ?: 0) + 1)
+    }
+
+    /** The Jobs screen took the request (so coming back to Jobs later doesn't replay it). */
+    fun consumeJobRequest(n: Int) {
+        if (_jobRequest.value?.n == n) _jobRequest.value = null
+    }
+
     private val _browserFocus = MutableStateFlow(0)
     /** Counts "browser" routes (the live activity, a push, the chat's Watch): the Browser screen shows the session that needs you. */
     val browserFocus: StateFlow<Int> = _browserFocus.asStateFlow()
@@ -402,7 +422,7 @@ class ShellController(
      * (`MainViewModel.navigateTo`): "chat", "now", "tasks" / "reminders", "inbox" /
      * "notifications", "watching" / "watches", "shopping", "money", "projects"
      * (under More), "browser" (More → Browser, the session that needs you or runs in front), "calls", "people", "loops" (Open loops), "actions" (What Dana did),
-     * "memory", "about", "settings", "signals", "setup" (Dana's setup checks); "review", "briefing" / "morning", "evening" open a full page ([FullPage]).
+     * "memory", "about", "settings", "signals", "setup" (Dana's setup checks), "jobs" / "jobs/<id>" (More → Jobs); "review", "briefing" / "morning", "evening" open a full page ([FullPage]).
      */
     fun openRoute(route: String) {
         // "screens/<addon>/<id>": an add-on's screen (a live activity's or a card's link).
@@ -411,6 +431,12 @@ class ShellController(
             closeThread()
             _place.value = Place.MORE
             openAddonScreen(io.github.ronganam.dana.data.models.ScreenRef(parts[1], parts[2]))
+            return
+        }
+        // "jobs" / "jobs/<id>": More → Jobs, the list or one job (pushes, live activities, answers with UI).
+        val path = route.substringBefore('?').trim('/').split('/')
+        if (path[0] == "jobs" && path.size <= 2) {
+            openJob(path.getOrNull(1)?.ifBlank { null })
             return
         }
         when (route) {

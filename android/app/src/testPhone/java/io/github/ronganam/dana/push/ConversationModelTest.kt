@@ -22,10 +22,12 @@ class ConversationModelTest {
         actions: List<String> = listOf("reply"),
         options: List<String> = emptyList(),
         card: io.github.ronganam.dana.data.models.ApprovalWords? = null,
+        open: String = "/chat/main",
+        sessionId: String = "main",
     ) = DanaReply(
         kind = kind,
         runId = "run_1",
-        sessionId = "main",
+        sessionId = sessionId,
         sessionTitle = "Dana",
         messageId = messageId,
         title = title,
@@ -37,7 +39,7 @@ class ConversationModelTest {
         actions = actions,
         actionToken = "tok_123",
         tokenExpiresAt = "2026-12-05T20:00:00+00:00",
-        open = "/chat/main",
+        open = open,
         createdAt = "2026-12-05T08:00:00+00:00",
     )
 
@@ -162,5 +164,19 @@ class ConversationModelTest {
         assertEquals("Don't send", ConversationModel.buttonWords(conv, approve = false, fallback = "Deny"))
         // An older server without button words: the fallback.
         assertEquals("Approve", ConversationModel.buttonWords(conv.copy(yes = ""), approve = true, fallback = "Approve"))
+    }
+
+    @Test
+    fun aJobsReplyOpensTheJobAndAChatsOpensTheConversation() {
+        // server docs/jobs.md, "Core pieces" 4: a push whose open is a Dana path that is not /chat/<id> opens that path.
+        val job = ConversationModel.onReply(null, sampleReply(open = "/jobs/12", sessionId = "job-12"), now = 1000L)!!
+        assertEquals("/jobs/12", job.open)
+        assertEquals("/jobs/12", ConversationModel.openPath(job))
+        val chat = ConversationModel.onReply(null, sampleReply(open = "/chat/watch-w1", sessionId = "watch-w1"), now = 1000L)!!
+        assertNull("a conversation's push opens the conversation", ConversationModel.openPath(chat))
+        assertNull(ConversationModel.openPath(ConversationModel.onReply(null, sampleReply(open = ""), now = 1L)!!))
+        assertNull(ConversationModel.openPath(ConversationModel.onReply(null, sampleReply(open = "https://example.org/x"), now = 1L)!!))
+        // A stored conversation from before `open` was kept reads as the conversation.
+        assertNull(ConversationModel.openPath(Conversation("main")))
     }
 }

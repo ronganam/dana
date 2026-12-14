@@ -71,7 +71,8 @@
      "narrowed": null,
      "backed_off": false,
      "suggestion": null
-    }
+    },
+    "job": null
    },
    {
     "id": "9b38681ae82f",
@@ -180,7 +181,8 @@
      "narrowed": null,
      "backed_off": false,
      "suggestion": null
-    }
+    },
+    "job": null
    },
    {
     "id": "417f6ba4907f",
@@ -262,7 +264,8 @@
      "narrowed": null,
      "backed_off": false,
      "suggestion": null
-    }
+    },
+    "job": null
    }
   ]
  },
@@ -374,7 +377,8 @@
     "narrowed": null,
     "backed_off": false,
     "suggestion": null
-   }
+   },
+   "job": null
   },
   "fires": [
    {
@@ -477,7 +481,8 @@
     "narrowed": null,
     "backed_off": false,
     "suggestion": null
-   }
+   },
+   "job": null
   },
   "fires": [
    {

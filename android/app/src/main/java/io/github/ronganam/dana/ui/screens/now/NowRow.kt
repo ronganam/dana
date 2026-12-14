@@ -108,7 +108,7 @@ class LiveHandlers(
 )
 
 /** Whether a kind is something that waits on the owner (warm lead). */
-internal fun needsRing(item: NowItem): Boolean = item.kind in setOf("approval", "notification", "reminder")
+internal fun needsRing(item: NowItem): Boolean = item.kind in setOf("approval", "notification", "reminder", "job")
 
 /** The leading slot of every Now row. */
 internal val LEAD = 40.dp
@@ -273,7 +273,7 @@ fun NeedsRow(
         ) {
             CompositionLocalProvider(LocalNodeSurface provides surface) {
                 NowRowLayout(
-                    title = if (item.kind == "approval") isolateRtlRuns(item.title) else item.title,
+                    title = if (NowModel.isApproval(item)) isolateRtlRuns(item.title) else item.title,
                     supporting = remember(item) { NowModel.shortMeta(item).takeIf { it.isNotEmpty() }?.let { io.github.ronganam.dana.ui.screens.common.isolatedParts(it) } },
                     leading = { ItemLead(item) },
                     selected = selected,
@@ -284,7 +284,7 @@ fun NeedsRow(
                             val verb = NowModel.rowVerb(item, p, draft)
                             TonalAction(verb) {
                                 // An approval's row never sends: its page shows the exact words first.
-                                if (item.kind == "approval") handlers.open(item) else handlers.perform(item, p, true)
+                                if (NowModel.isApproval(item)) handlers.open(item) else handlers.perform(item, p, true)
                             }
                         }
                     }

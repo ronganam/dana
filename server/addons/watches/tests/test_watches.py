@@ -680,7 +680,7 @@ async def test_api(client: TestClient) -> None:
     body = await r.json()
     check("POST /api/watches compiles and stores (201)", r.status == 201 and body["watch"]["title"] == "Transfer of ~22k"
           and set(body["watch"]) == {"id", "title", "kind", "status", "request", "spec", "created_at", "window",
-                                     "fires_count", "last_fired_at", "next_time", "task_id", "load", "checks", "noise"}, body)
+                                     "fires_count", "last_fired_at", "next_time", "task_id", "load", "checks", "noise", "job"}, body)
     bob_id = body["watch"]["id"]
     check("a new watch is on by default", body["watch"]["status"] == "active", body["watch"]["status"])
     COMPILE_REPLIES[:] = [spec_json()]

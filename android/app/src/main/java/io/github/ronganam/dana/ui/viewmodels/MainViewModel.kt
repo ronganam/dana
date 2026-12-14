@@ -100,6 +100,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val moneyController = MoneyController(ctx, appContext)
     /** The Watching place: watches, their checks and runs, a new watch. */
     val watchingController = WatchingController(ctx)
+    /** Jobs (More → Jobs, Now's "Dana is on it"; routes "jobs" / "jobs/<id>"): what Dana takes care of over days. */
+    val jobsController = JobsController(ctx) { nowController.refresh() }
     /** Open loops (More → Open loops; route "loops"). */
     val loopsController = LoopsController(ctx)
     /** What Dana did (Settings → What Dana did; route "actions"). */
@@ -139,6 +141,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             // Approve / Deny on Now resumed a waiting run: the thread follows it.
             "approval" -> chatController.resyncIfIdle()
             "person_proposal" -> peopleController.fetch()
+            // A job's decision answered on Now: its run goes on; the job's page and list follow.
+            "job" -> jobsController.refresh()
             else -> {
                 tasksController.fetchTasks()
                 callsController.fetchSuggestions()
@@ -147,6 +151,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
+    init {
+        // Now's "Dana is on it" comes from the jobs list, fetched and refreshed with Now.
+        nowController.alsoLoad = { jobsController.loadList() }
+    }
+
     /** Search from the ask bar. */
     val searchController = SearchController(ctx)
 

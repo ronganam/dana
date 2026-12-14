@@ -6,7 +6,9 @@ Two kinds of rows (table ``action_log``, core migration ``m0015_action_log``):
 - ``action``: a write tool (``is_write``) run outside a chat turn, recorded
   by :func:`core.addons.registry.execute` through :func:`logged`: a watch's
   tool action, an agent run a watch started, a trigger, a job or event
-  handler, a live activity's button, a learned phrase. Outcome ``done`` or
+  handler, a live activity's button, a learned phrase, any run in a session an
+  addon owns (why ``jobs``: a job's run, its resumed approvals and the messages
+  typed in its chat; ``core.session_runner``). Outcome ``done`` or
   ``failed``; the undo ids it registered (core/undo.py) ride along and are
   offered while still valid.
 - ``approval``: a call that waited for the user's OK, from any surface (the
@@ -46,7 +48,7 @@ from core.users import User
 logger = logging.getLogger(__name__)
 
 KINDS = ("action", "approval")
-WHY_KINDS = ("chat", "watch", "job", "event", "live", "shortcut", "agent", "background")
+WHY_KINDS = ("chat", "watch", "job", "jobs", "event", "live", "shortcut", "agent", "background")
 OUTCOMES = ("done", "failed", "asked", "approved", "denied", "no_answer")
 ANSWERS = ("approved", "denied", "no_answer")
 DEFAULT_DAYS = 180
@@ -102,9 +104,11 @@ def because(kind: str, ref: Any = "", label: Any = "") -> Iterator[Why]:
         raise ValueError(f"why kind must be one of {', '.join(WHY_KINDS)}")
     why = Why(kind, _cut(ref, REF_MAX), _cut(label, LABEL_MAX))
     token = _origin.set(why)
+    opened = _open.set(None)  # a new entry point: not part of a logged call around it
     try:
         yield why
     finally:
+        _open.reset(opened)
         _origin.reset(token)
 
 
@@ -270,9 +274,10 @@ def to_wire(row: Mapping[str, Any]) -> Dict[str, Any]:
 
 
 def entries(user: User, *, kind: Optional[str] = None, why: Optional[str] = None, outcome: Optional[str] = None,
-            query: str = "", before: str = "", limit: int = 50) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+            query: str = "", before: str = "", limit: int = 50,
+            why_ref: Optional[str] = None) -> Tuple[List[Dict[str, Any]], Optional[str]]:
     """``user``'s log, newest first, with optional filters (``kind``, the why's
-    kind, ``outcome``, words in the title / detail / why label), ``limit`` rows
+    kind and its ``why_ref``, ``outcome``, words in the title / detail / why label), ``limit`` rows
     (at most :data:`PAGE_MAX`) older than the cursor ``before``. Returns the
     rows (wire form) and the cursor of the next page (None: no more).
 
@@ -290,6 +295,9 @@ def entries(user: User, *, kind: Optional[str] = None, why: Optional[str] = None
             raise ValueError(f"why must be one of {', '.join(WHY_KINDS)}")
         where.append("why_kind = ?")
         params.append(why)
+    if why_ref is not None:
+        where.append("why_ref = ?")
+        params.append(_cut(why_ref, REF_MAX))
     if outcome:
         if outcome not in OUTCOMES:
             raise ValueError(f"outcome must be one of {', '.join(OUTCOMES)}")

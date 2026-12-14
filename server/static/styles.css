@@ -758,6 +758,15 @@ button.dn-item:hover, a.dn-item:hover, .dn-item[role="button"]:hover, .dn-item.c
 .dn-pill.solid { background: var(--filled); color: var(--on-filled); }
 .dn-pill.solid:hover { box-shadow: 0 2px 10px rgb(var(--accent-rgb) / .28); }
 .dn-pill.small { min-height: 32px; padding: 0 14px; font-size: 13.5px; }
+/* A status the server names (a job's chip: "Needs you", "Working", "Waiting", "On track", "Done", "Stopped"),
+   at the end of a row; its words are always the server's, the tone only colours it (server/docs/jobs.md). */
+.dn-status {
+  display: inline-flex; align-items: center; flex-shrink: 0; min-height: 24px; padding: 0 10px; border-radius: var(--radius-full);
+  background: rgb(var(--ink-rgb) / .08); color: var(--ink-soft); font-size: 12.5px; font-weight: 500; line-height: 1; white-space: nowrap;
+}
+.dn-status[data-tone="needs"] { background: var(--warm-tint); color: var(--warm); }
+.dn-status[data-tone="working"] { background: var(--accent-tint); color: var(--accent); }
+.dn-status[data-tone="ok"], .dn-status[data-tone="done"] { background: rgb(var(--done-rgb) / var(--tint-a)); color: var(--done); }
 .dn-overflow {
   width: 40px; height: 40px; flex-shrink: 0; border-radius: var(--radius-full); display: inline-flex; align-items: center; justify-content: center;
   color: var(--ink-soft); transition: var(--t-state);

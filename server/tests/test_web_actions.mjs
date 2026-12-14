@@ -56,6 +56,12 @@ check("days: yesterday, then a date (with the year when it is another's)",
       A.dayLabel("2026-12-04T23:30:00+02:00", NOW) === "Yesterday" && A.dayLabel("2026-12-03T08:00:00+02:00", NOW) === "Thu 3 Dec"
       && A.dayLabel("2025-12-03T08:00:00+02:00", NOW) === "Wed 3 Dec 2025"
       && A.dayLabel("2026-12-05T00:10:00+02:00", Date.parse("2026-12-04T22:20:00Z")) === "Today");
+check("why in words: a job's row says which job, and points at it",
+      A.whyText({ kind: "jobs", ref: "12", label: "Dishwasher repair" }) === "Job · Dishwasher repair" && A.whyText({ kind: "jobs" }) === "A job"
+      && JSON.stringify(A.refOf({ kind: "jobs", ref: "12" })) === '{"type":"job","id":"12"}' && A.refOf({ kind: "jobs", ref: 12 }).id === "12"
+      && A.refOf({ kind: "jobs" }) === null && A.refOf({ kind: "watch", ref: "3" }) === null && A.refOf({ kind: "jobs", ref: "../x" }) === null
+      && A.WHY_WORDS.jobs === "Jobs"
+      && A.groupsOf([{ id: "j", at: "2026-12-05T09:00:00+02:00", outcome: "done", why: { kind: "jobs", ref: "12", label: "Dishwasher repair" } }], NOW)[0].items[0].ref.id === "12");
 check("why in words: every kind",
       A.whyText({ kind: "job" }) === "On a schedule" && A.whyText({ kind: "event" }) === "When something happened"
       && A.whyText({ kind: "live", label: "Train 17:46" }) === "From “Train 17:46”"

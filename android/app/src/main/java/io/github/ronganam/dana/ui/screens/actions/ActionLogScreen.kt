@@ -143,7 +143,9 @@ fun ActionLogScreen(viewModel: MainViewModel, onBack: (() -> Unit)?) {
         open, undone = open.id in s.undone,
         onUndo = { c.undo(open) },
         onOnlyWhy = { c.setWhy(open.why.kind); openId = null },
-        onDismiss = { openId = null }
+        onDismiss = { openId = null },
+        // A job's run: its page (More → Jobs).
+        onOpenJob = open.why.ref?.takeIf { open.why.kind == "jobs" && it.isNotBlank() }?.let { ref -> { openId = null; viewModel.shellController.openJob(ref) } }
     )
     if (keeping) AlertDialog(
         onDismissRequest = { keeping = false },
@@ -204,7 +206,7 @@ private fun EntryRow(e: ActionLogEntry, index: Int, count: Int, onOpen: () -> Un
 /** One entry's details: what, why, when, the outcome, what came of it, the tool (raw, in mono), Undo while it works. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DetailSheet(e: ActionLogEntry, undone: Boolean, onUndo: () -> Unit, onOnlyWhy: () -> Unit, onDismiss: () -> Unit) {
+private fun DetailSheet(e: ActionLogEntry, undone: Boolean, onUndo: () -> Unit, onOnlyWhy: () -> Unit, onDismiss: () -> Unit, onOpenJob: (() -> Unit)? = null) {
     val cc = circuitColors
     val (icon, tint) = outcomeLook(e)
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
@@ -224,6 +226,7 @@ private fun DetailSheet(e: ActionLogEntry, undone: Boolean, onUndo: () -> Unit, 
             e.tool?.let { Fact("Tool", it, raw = true) }
             if (undone) Fact("Undo", "Undone")
             Row(Modifier.fillMaxWidth().padding(top = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+                if (onOpenJob != null) TextButton(onClick = onOpenJob, modifier = Modifier.heightIn(min = 48.dp)) { Text("Open job") }
                 TextButton(onClick = onOnlyWhy, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text("Only ${ActionLogText.WHY_WORDS[e.why.kind]?.lowercase() ?: "rows like this"}")
                 }

@@ -24,6 +24,8 @@ from aiohttp import web
 
 from core import context_chats, conversations, thread, usage
 from core.agent import AgentOrchestrator
+from core.addons import registry
+from core.addons.addon import get_addon
 from core.auth import request_user
 from core.runs import Run, live_undos, runs, sse_frame
 from core.session import (
@@ -377,6 +379,10 @@ async def delete_session_api(request: web.Request) -> web.Response:
     if thread.is_thread(session_id):
         return web.json_response({"error": "The main conversation cannot be deleted.",
                                   "code": "thread_not_deletable"}, status=400)
+    owner = registry.session_owner(user, session_id)
+    if owner is not None and owner[1].protected and not owner[1].gone(user, session_id):
+        return web.json_response({"error": f"This conversation belongs to {get_addon(owner[0]).title}; delete it there.",
+                                  "code": "session_protected"}, status=400)
     try:
         delete_session_from_db(user.id, session_id)
         return web.json_response({"status": "deleted", "session_id": session_id})

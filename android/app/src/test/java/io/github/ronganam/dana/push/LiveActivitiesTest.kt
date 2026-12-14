@@ -125,6 +125,10 @@ class LiveActivitiesTest {
         assertEquals(Open.Web("https://trains.example.org/x"), LiveActivities.openTarget("https://trains.example.org/x", server))
         assertEquals(Open.Screen("money"), LiveActivities.openTarget("/money/plan", server))
         assertEquals(Open.Screen("browser"), LiveActivities.openTarget("/browser", server))
+        // Jobs (server docs/jobs.md, "Paths"): the list, and one job by its id.
+        assertEquals(Open.Screen("jobs"), LiveActivities.openTarget("/jobs", server))
+        assertEquals(Open.Screen("jobs/12"), LiveActivities.openTarget("/jobs/12", server))
+        assertEquals(Open.Screen("jobs/12"), LiveActivities.openTarget("/jobs/12?from=push", server))
         assertEquals(Open.Web("https://dana.example.org/israel_rail"), LiveActivities.openTarget("/israel_rail", server))
         assertEquals(Open.Home, LiveActivities.openTarget("", server))
         assertEquals(Open.Home, LiveActivities.openTarget("http://plain.example.org", server))

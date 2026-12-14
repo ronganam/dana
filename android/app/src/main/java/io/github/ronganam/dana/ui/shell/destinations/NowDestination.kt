@@ -124,6 +124,8 @@ fun rememberNowDestination(viewModel: MainViewModel): Destination {
     val now by rememberNow()
     val briefing by viewModel.reviewController.briefing.collectAsState()
     LaunchedEffect(Unit) { viewModel.reviewController.fetchBriefing() }
+    val jobsList by viewModel.jobsController.list.collectAsState()
+    val jobs = remember(jobsList) { io.github.ronganam.dana.data.jobs.nowJobs(jobsList) }
 
     val items = remember(payload, hidden) { payload?.items.orEmpty().filter { it.id !in hidden } }
     val quiet = remember(payload, hidden) { payload?.quiet.orEmpty().filter { it.id !in hidden } }
@@ -163,6 +165,8 @@ fun rememberNowDestination(viewModel: MainViewModel): Destination {
     fun openClient(item: NowItem) {
         val n = item.notification
         when {
+            // A job's card: its page ("Answer" puts the cursor in its box).
+            item.ref?.type == "job" -> shell.openJob(item.ref.id)
             item.ref?.type == "thread" -> {
                 viewModel.showConversation(item.ref.id)
                 shell.openThread()
@@ -218,7 +222,8 @@ fun rememberNowDestination(viewModel: MainViewModel): Destination {
         done = done,
         hidden = hiddenCards,
         home = home,
-        briefing = briefing
+        briefing = briefing,
+        jobs = jobs
     )
     val listActions = remember(viewModel, talk) {
         NowListActions(
@@ -233,7 +238,9 @@ fun rememberNowDestination(viewModel: MainViewModel): Destination {
             showAllOf = { f -> nc.fewer(f.kind, false) },
             openSetup = { shell.openRoute("setup") },
             ask = { shell.openThread(); shell.askFocus++ },
-            talk = talk
+            talk = talk,
+            openJob = { id -> shell.openJob(id) },
+            allJobs = { shell.openJob(null) }
         )
     }
 
@@ -278,6 +285,12 @@ fun rememberNowDestination(viewModel: MainViewModel): Destination {
 /** Run [action]: server actions go to the controller, client ones are done here. */
 private fun perform(viewModel: MainViewModel, item: NowItem, action: NowAction, isPrimary: Boolean, openClient: (NowItem) -> Unit) {
     val shell = viewModel.shellController
+    // A job's card (server docs/jobs.md, "Now"): "Open job" opens it, "Answer" opens it with the cursor in its box;
+    // its approve / deny go to the server like any card's.
+    if (item.kind == "job" && item.ref?.type == "job" && (action.client || action.action == "answer")) {
+        shell.openJob(item.ref.id, focusAsk = action.action != "open")
+        return
+    }
     if (!action.client) {
         if (shell.now.value?.id == item.id) shell.selectNow(null)
         viewModel.nowController.act(item, action, isPrimary)
@@ -338,6 +351,11 @@ private fun askAbout(viewModel: MainViewModel, item: NowItem) {
         }
         item.id.startsWith("sug:") -> shell.openThread(ThreadContext("suggestion", item.id.removePrefix("sug:"), item.title))
         ref != null && ref.type in setOf("call", "notification", "task", "review", "person", "transaction") -> shell.openThread(ThreadContext(ref.type, ref.id, item.title))
+        // A job: its own conversation.
+        ref?.type == "job" -> {
+            viewModel.showConversation("job-${ref.id}")
+            shell.openThread()
+        }
         else -> {
             // No context kind for it (a check): start the question in the ask bar.
             val text = "About “${item.title}”: "

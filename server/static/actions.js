@@ -7,7 +7,8 @@
  * A section per day ("Today", "Yesterday", "Thu 3 Dec") with a group of rows: the outcome's icon (done, a failure
  * in the error colour, waiting warm), the title, one supporting line (why · what came of it in words · the time)
  * and Undo as the one visible action while it is possible; the row's "⋯" shows
- * the details or only rows with the same why. The views on top (All, On its own, Approvals, Didn't work) and a
+ * the details or only rows with the same why, and opens the job a job's row was for (why kind `jobs`:
+ * "Job · <title>"). The views on top (All, On its own, Approvals, Didn't work) and a
  * search; "Show older" pages back. The header's "⋯" sets how long the log is kept (when the user may).
  * server/docs/agent-actions.md, "What Dana did".
  *
@@ -35,7 +36,7 @@
                      telegram: "on Telegram", live: "from a live activity", tablet: "on the tablet", tv: "on the TV",
                      mac: "on the Mac" };
   const WHY_WORDS = { chat: "Chats", watch: "Watches", job: "Scheduled work", event: "Events", live: "Live activities",
-                      shortcut: "Learned phrases", agent: "Coding agents", background: "Background work" };
+                      shortcut: "Learned phrases", agent: "Coding agents", jobs: "Jobs", background: "Background work" };
 
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -60,20 +61,24 @@
     return `${DAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}${year}`;
   }
 
+  // Why Dana did it, in words, by the why's kind (core/action_log.py WHY_KINDS); `jobs`: a job's run, its label the
+  // job's title.
+  const WHY_TEXT = {
+    chat: () => "In a chat",
+    watch: (label) => (label ? `Watch “${label}”` : "A watch"),
+    job: () => "On a schedule",
+    event: () => "When something happened",
+    live: (label) => (label ? `From “${label}”` : "From a live activity"),
+    shortcut: (label) => (label ? `Your phrase “${label}”` : "A learned phrase"),
+    agent: (label) => label || "A coding agent",
+    jobs: (label) => (label ? `Job · ${label}` : "A job"),
+  };
+
   /** Why Dana did it, in words. */
   function whyText(why) {
     const w = why || {};
-    const label = w.label || "";
-    switch (w.kind) {
-      case "chat": return "In a chat";
-      case "watch": return label ? `Watch “${label}”` : "A watch";
-      case "job": return "On a schedule";
-      case "event": return "When something happened";
-      case "live": return label ? `From “${label}”` : "From a live activity";
-      case "shortcut": return label ? `Your phrase “${label}”` : "A learned phrase";
-      case "agent": return label || "A coding agent";
-      default: return "In the background";
-    }
+    const words = Object.prototype.hasOwnProperty.call(WHY_TEXT, w.kind) ? WHY_TEXT[w.kind] : null;
+    return words ? words(w.label || "") : "In the background";
   }
 
   /** What came of it, in words (with where an approval was answered). */
@@ -90,6 +95,17 @@
     }
   }
 
+  // The kind of thing a why's ref names, for the why kinds whose ref a page opens (Dana.panel `opens`): a job's runs.
+  const WHY_REFS = { jobs: "job" };
+
+  /** What a row's why points at, {type, id} (a job: {type: "job", id: "12"}), or null. */
+  function refOf(why) {
+    const w = why || {};
+    const type = Object.prototype.hasOwnProperty.call(WHY_REFS, w.kind) ? WHY_REFS[w.kind] : "";
+    const id = w.ref === undefined || w.ref === null ? "" : String(w.ref);
+    return type && /^[A-Za-z0-9_-]+$/.test(id) ? { type, id } : null;
+  }
+
   /** The rows of a payload grouped by day: [{label, items: [{id, title, meta, tone, detail, result, tool, undo, why}]}]. */
   function groupsOf(entries, nowMs) {
     const groups = [];
@@ -104,7 +120,7 @@
         meta: [whyText(e.why), outcomeText(e), p ? p.time : ""].filter(Boolean),
         detail: e.detail || "", result: e.result && e.result !== "for this session" ? e.result : "",
         tool: e.tool || "", undo: e.undo && e.undo.id ? { id: String(e.undo.id), label: e.undo.label || "" } : null,
-        why: (e.why && e.why.kind) || "background", kind: e.kind,
+        why: (e.why && e.why.kind) || "background", kind: e.kind, ref: refOf(e.why),
       });
     }
     return groups;
@@ -164,7 +180,7 @@
       + (u.next ? `<button type="button" class="btn-text act-older" id="act-older"${u.loading ? " disabled" : ""}>${u.loading ? "Loading…" : "Show older"}</button>` : "");
   }
 
-  const core = { VIEWS, WHY_WORDS, parts, dayLabel, whyText, outcomeText, groupsOf, queryOf, keepChoices, renderRow, renderList };
+  const core = { VIEWS, WHY_WORDS, parts, dayLabel, whyText, refOf, outcomeText, groupsOf, queryOf, keepChoices, renderRow, renderList };
   (typeof window !== "undefined" ? window : globalThis).DanaActionsCore = core;
   if (typeof document === "undefined") return;
 
@@ -243,11 +259,17 @@
     await load(false);
   }
 
+  /** The page that opens what a row's why points at (Dana.panel `opens`; app-panels.js), or null. */
+  const pageFor = (ref) => (ref && typeof panelOpening === "function" ? panelOpening(ref.type) : null);
+
   function rowMenu(button, id) {
     const e = S.entries.find((x) => x.id === id);
     if (!e) return;
     const why = (e.why && e.why.kind) || "background";
+    const ref = refOf(e.why);
+    const page = pageFor(ref);
     window.Dana.menu(button, [
+      ...(page ? [{ label: `Open the ${ref.type}`, icon: "external-link", onSelect: () => window.danaSwitchTab?.(page, ref.id) }] : []),
       { label: S.open === id ? "Hide details" : "Show details", icon: "info", onSelect: () => { S.open = S.open === id ? null : id; render(); } },
       { label: `Only ${WHY_WORDS[why] || why}`, icon: "filter", disabled: S.why === why,
         onSelect: () => { S.why = why; S.open = null; load(false); } },

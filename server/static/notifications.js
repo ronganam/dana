@@ -11,10 +11,12 @@
  * Safari tab gets those steps instead of the button. Messages go to the browser when no phone reaches you, and for
  * the kinds ticked under "Also on this browser"; "On tablets and TVs" picks what room screens show.
  *
- * Also: a click on a notification (static/sw.js posts {type: "dana-open"}) opens what it names here: the briefing
- * (`/#briefing`) or the weekly review (`/#review`) full screen, else the chat.
+ * Also: a click on a notification (static/sw.js posts {type: "dana-open"}) opens what it names here: a Dana path
+ * (a `dana_reply`'s `open`: `/jobs/12` opens the job, `/chat/<id>` that chat), the briefing (`/#briefing`) or the
+ * weekly review (`/#review`) full screen, else the chat.
  *
- * DanaNotifyCore (pure, tested by tests/test_web_notifications.mjs): the browser's support and the key's bytes.
+ * DanaNotifyCore (pure, tested by tests/test_web_notifications.mjs): the browser's support, the key's bytes and the
+ * Dana path a push opens.
  */
 (() => {
   "use strict";
@@ -35,7 +37,18 @@
     return Uint8Array.from(bin, (c) => c.charCodeAt(0));
   }
 
-  globalThis.DanaNotifyCore = { support, keyBytes };
+  /** The Dana path a push opens (a `dana_reply`'s `open`, server/docs/jobs.md "Core pieces" 4: `/jobs/12`), from
+   *  its data or its url; null for the root, a hash route or anything that is no Dana path. "/chat/<id>" is one too
+   *  (that chat). */
+  function pushPath(url, data) {
+    for (const s of [data && data.open, url]) {
+      const p = String(s || "").trim();
+      if (/^\/[a-z][a-z0-9_-]*(?:\/[A-Za-z0-9_%-]+)?\/?$/.test(p)) return p.replace(/\/$/, "");
+    }
+    return null;
+  }
+
+  globalThis.DanaNotifyCore = { support, keyBytes, pushPath };
   if (typeof document === "undefined") return;
 
   const $ = (id) => document.getElementById(id);
@@ -156,14 +169,21 @@
     draw();
   }
 
-  // A notification click while Dana is open: go to the chat (the thread, or the session the push names).
+  // A notification click while Dana is open: the Dana path it names (a job), the briefing or the review, else the
+  // chat (the thread, or the session the push names).
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.addEventListener("message", (e) => {
       const m = e.data || {};
       if (m.type !== "dana-open") return;
       const sid = m.data && m.data.session_id;
+      const path = pushPath(m.url, m.data);
+      const target = path && window.DanaLive ? window.DanaLive.openTarget(path) : null;
       const to = window.DanaMoments ? window.DanaMoments.route(m.url) : null;   // "/#briefing", "/#review"
-      if (to && (to.screen === "briefing" || to.screen === "review") && typeof window.danaSwitchTab === "function") window.danaSwitchTab(to.screen, to.arg);
+      if (target && target.type === "screen" && typeof window.danaSwitchTab === "function") {
+        Promise.resolve(window.danaSwitchTab(target.id, target.arg)).then((opened) => {
+          if (!opened && sid && typeof window.danaOpenSession === "function") window.danaOpenSession(sid);
+        });
+      } else if (to && (to.screen === "briefing" || to.screen === "review") && typeof window.danaSwitchTab === "function") window.danaSwitchTab(to.screen, to.arg);
       else if (sid && sid !== "main" && typeof window.danaOpenSession === "function") window.danaOpenSession(sid);
       else if (typeof switchTab === "function") switchTab(String(m.url || "").includes("chat") ? "chat" : "now");
     });

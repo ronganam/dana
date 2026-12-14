@@ -98,6 +98,8 @@ ALLOWED = {
     "create_project": "the user's project", "update_project": "the user's project",
     "create_section": "the user's section", "update_section": "the user's section",
     "list_projects": "project titles the user chose",
+    # Jobs: the job's own card and the user's words; the job's prompt frames what others wrote (docs/jobs.md).
+    "update_job": "the job's card, written by Dana", "tell_job": "the user's own words, passed to the job",
     "keep_chat_images": "the user's own entry and file", "keep_receipt": "the user's own receipt entry",
     "get_weather": "the weather service's numbers", "use_tools": "the names of the user's own tools",
     "get_dashboard": "the user's own layout and entity names", "set_dashboard": "a confirmation",
