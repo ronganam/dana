@@ -26,6 +26,20 @@ def chat_id(payload: Mapping[str, Any]) -> str:
     return str((payload.get("to") if payload.get("fromMe") else payload.get("from")) or "").strip()
 
 
+def phone_chat_id(jid: str, payload: Mapping[str, Any]) -> str:
+    """A 1:1 chat WhatsApp names by a linked id (``…@lid``) under its phone form (``<number>@c.us``) when the
+    payload carries it (NOWEB's ``_data.key.remoteJidAlt``), so a chat has one id whichever form WhatsApp
+    used: a watch on ``<number>@c.us`` matches, and WAHA reads and sends with it as well. Any other id as is."""
+    if not jid.endswith("@lid"):
+        return jid
+    key = (payload.get("_data") or {}).get("key")
+    alt = str(key.get("remoteJidAlt") or "").strip() if isinstance(key, Mapping) else ""
+    number, _, suffix = alt.partition("@")
+    if number.isdigit() and suffix in ("c.us", "s.whatsapp.net"):
+        return f"{number}@c.us"
+    return jid
+
+
 def chat_kind(jid: str) -> str:
     """person | group | channel | broadcast, from a chat id's suffix (a status update is a broadcast)."""
     return next((kind for suffix, kind in CHAT_KINDS.items() if jid.endswith(suffix)), "person")
@@ -36,8 +50,12 @@ def known_values(user: User) -> Dict[str, list]:
     return {"chat_kind": ["person", "group", "channel", "broadcast"]}
 
 
-def _name(jid: str, names: Mapping[str, str]) -> str:
-    return names.get(jid) or names.get(jid.split("@")[0]) or ""
+def _name(jid: str, names: Mapping[str, str], *more: str) -> str:
+    for j in (jid, *more):
+        found = names.get(j) or names.get(j.split("@")[0])
+        if found:
+            return found
+    return ""
 
 
 def media_type(payload: Mapping[str, Any]) -> str:
@@ -65,14 +83,15 @@ def message_data(payload: Mapping[str, Any], names: Mapping[str, str], transcrip
     """``whatsapp.message.received``'s data of one WAHA ``message`` payload;
     ``names``: the connection's chat id → name map (``client.get_chat_id_to_name_map``);
     ``transcript``: the voice note's text when it was transcribed."""
-    jid = chat_id(payload)
+    raw = chat_id(payload)
+    jid = phone_chat_id(raw, payload)
     kind = chat_kind(jid)
     from_me = bool(payload.get("fromMe"))
     sender = get_message_sender_name(dict(payload), dict(names)) or ""
     if kind != "person":
         chat = _name(jid, names) or jid.split("@")[0]
     else:
-        chat = (_name(jid, names) or jid.split("@")[0]) if from_me else (sender or _name(jid, names))
+        chat = (_name(jid, names, raw) or jid.split("@")[0]) if from_me else (sender or _name(jid, names, raw))
     mid = payload.get("id")
     if isinstance(mid, Mapping):  # some engines nest it
         mid = mid.get("_serialized") or mid.get("id")
@@ -94,7 +113,8 @@ WHATSAPP_EVENTS = (
     EventType(EVENT, "A new WhatsApp message in one of the user's chats, groups or channels (as WAHA "
                      "delivers it).",
               {"message_id": "the message's id (forward_whatsapp_message / read_whatsapp_file take it)",
-               "chat_id": "the chat's id (e.g. 15550100301@c.us, 120363…@g.us, or …@lid): pass it as chat_id to "
+               "chat_id": "the chat's id (e.g. 15550100301@c.us, 120363…@g.us; a private chat is its phone "
+                          "number@c.us, …@lid only when WhatsApp gave no number): pass it as chat_id to "
                           "send_whatsapp_message / read_chat_messages to answer in this chat",
                "chat": "the chat's name: the contact for a 1:1 chat, the group's or channel's name otherwise",
                "sender": "who wrote it (a display name; \"Me\" for the user's own)",

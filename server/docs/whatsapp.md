@@ -210,7 +210,10 @@ Docs/knowledge.md → Sections, decisions and files.
   `whatsapp.message.received` for that connection's user (an incoming 1:1
   voice note after its transcription): `{message_id, chat (the contact, or the
   group's name), chat_id (the chat's id: `…@c.us`, `…@g.us`
-  or `…@lid`; what a reply passes as `chat_id`), sender (display name; "Me" for the
+  or `…@lid`; what a reply passes as `chat_id`; a 1:1 chat WhatsApp names by
+  its linked id `…@lid` is given as `<number>@c.us` when the payload carries
+  the number (`_data.key.remoteJidAlt`, `phone_chat_id`), so a watch on a
+  phone number's chat matches it; WAHA reads and sends with either form), sender (display name; "Me" for the
   user's own), chat_kind (person | group | channel | broadcast, from the chat
   id: `@g.us`, `@newsletter`, `@broadcast`, else a person), from_me, text (the body or a caption; empty for a
   voice note), reply_to (the quoted message's text, WAHA's `replyTo.body`;
