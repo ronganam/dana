@@ -117,7 +117,7 @@
     "end": "2027-02-16",
     "events": [
      {
-      "account_id": "603a140ef8cb45eebcf97007cf771210",
+      "account_id": "6d764675e7ef4bb7995e144edbfddbf5",
       "amount": 17300,
       "date": "2026-11-20",
       "estimated": false,
@@ -125,7 +125,7 @@
       "label": "קצבת ילדים"
      },
      {
-      "account_id": "603a140ef8cb45eebcf97007cf771210",
+      "account_id": "6d764675e7ef4bb7995e144edbfddbf5",
       "amount": -450000,
       "date": "2026-11-20",
       "estimated": false,
@@ -133,7 +133,7 @@
       "label": "משכנתא לאומי"
      },
      {
-      "account_id": "1bc601e40add419aaf11604bd1dabdb9",
+      "account_id": "3954b16112ff45dbb76cb17ae4af2305",
       "amount": -120000,
       "date": "2026-11-25",
       "estimated": false,
@@ -153,7 +153,7 @@
       ]
      },
      {
-      "account_id": "603a140ef8cb45eebcf97007cf771210",
+      "account_id": "6d764675e7ef4bb7995e144edbfddbf5",
       "amount": 1500000,
       "date": "2026-12-10",
       "estimated": false,
@@ -161,7 +161,7 @@
       "label": "משכורת נוגה תעשיות"
      },
      {
-      "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+      "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
       "amount": -386601,
       "date": "2026-12-10",
       "estimated": true,
@@ -192,7 +192,7 @@
       ]
      },
      {
-      "account_id": "1bc601e40add419aaf11604bd1dabdb9",
+      "account_id": "3954b16112ff45dbb76cb17ae4af2305",
       "amount": -40000,
       "date": "2026-12-10",
       "estimated": false,
@@ -218,7 +218,7 @@
       ]
      },
      {
-      "account_id": "603a140ef8cb45eebcf97007cf771210",
+      "account_id": "6d764675e7ef4bb7995e144edbfddbf5",
       "amount": 17300,
       "date": "2026-12-20",
       "estimated": false,
@@ -226,7 +226,7 @@
       "label": "קצבת ילדים"
      },
      {
-      "account_id": "603a140ef8cb45eebcf97007cf771210",
+      "account_id": "6d764675e7ef4bb7995e144edbfddbf5",
       "amount": -450000,
       "date": "2026-12-20",
       "estimated": false,
@@ -234,7 +234,7 @@
       "label": "משכנתא לאומי"
      },
      {
-      "account_id": "603a140ef8cb45eebcf97007cf771210",
+      "account_id": "6d764675e7ef4bb7995e144edbfddbf5",
       "amount": 1500000,
       "date": "2027-01-10",
       "estimated": false,
@@ -242,7 +242,7 @@
       "label": "משכורת נוגה תעשיות"
      },
      {
-      "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+      "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
       "amount": -120958,
       "date": "2027-01-10",
       "estimated": true,
@@ -273,7 +273,7 @@
       ]
      },
      {
-      "account_id": "603a140ef8cb45eebcf97007cf771210",
+      "account_id": "6d764675e7ef4bb7995e144edbfddbf5",
       "amount": 17300,
       "date": "2027-01-20",
       "estimated": false,
@@ -281,7 +281,7 @@
       "label": "קצבת ילדים"
      },
      {
-      "account_id": "603a140ef8cb45eebcf97007cf771210",
+      "account_id": "6d764675e7ef4bb7995e144edbfddbf5",
       "amount": -450000,
       "date": "2027-01-20",
       "estimated": false,
@@ -289,7 +289,7 @@
       "label": "משכנתא לאומי"
      },
      {
-      "account_id": "603a140ef8cb45eebcf97007cf771210",
+      "account_id": "6d764675e7ef4bb7995e144edbfddbf5",
       "amount": 1500000,
       "date": "2027-02-10",
       "estimated": false,
@@ -297,7 +297,7 @@
       "label": "משכורת נוגה תעשיות"
      },
      {
-      "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+      "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
       "amount": -120958,
       "date": "2027-02-10",
       "estimated": true,
@@ -336,7 +336,7 @@
     },
     "plans": [
      {
-      "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+      "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
       "amount": 70900,
       "dates": [
        "2027-01-10",
@@ -350,7 +350,7 @@
       "total": 283600
      },
      {
-      "account_id": "1bc601e40add419aaf11604bd1dabdb9",
+      "account_id": "3954b16112ff45dbb76cb17ae4af2305",
       "amount": 40000,
       "dates": [
        "2026-12-10"
@@ -2626,7 +2626,7 @@
  "changes": {
   "body": {
    "changed": true,
-   "cursor": "ee76ee70ef0ef8db"
+   "cursor": "58b765c80bfd1344"
   },
   "request": "GET /api/money/changes",
   "status": 200
@@ -2634,17 +2634,17 @@
  "changes_after_patch": {
   "body": {
    "changed": false,
-   "cursor": "ee76ee70ef0ef8db"
+   "cursor": "58b765c80bfd1344"
   },
-  "request": "GET /api/money/changes?since=ee76ee70ef0ef8db",
+  "request": "GET /api/money/changes?since=58b765c80bfd1344",
   "status": 200
  },
  "changes_unchanged": {
   "body": {
    "changed": false,
-   "cursor": "ee76ee70ef0ef8db"
+   "cursor": "58b765c80bfd1344"
   },
-  "request": "GET /api/money/changes?since=ee76ee70ef0ef8db",
+  "request": "GET /api/money/changes?since=58b765c80bfd1344",
   "status": 200
  },
  "choice": {
@@ -2652,15 +2652,15 @@
    "choice": {
     "choice": "expected",
     "choice_label": "Expected",
-    "created_at": "2026-12-15T00:12:24+00:00",
-    "id": "616df7577b9a4a7b92b2a4ed49a09dc6",
+    "created_at": "2026-12-15T10:00:08+00:00",
+    "id": "f8e8eb41dfbf418bbed8c2e67d980ba4",
     "label": "₪1,500.00 at סופר פארם, 17 Nov 2026",
-    "ref": "5f049ef75a5b46e99a5823151c7a549f",
+    "ref": "ebaa77fb84524833a986e9e124ebfa6c",
     "scope": "charge"
    },
-   "undo_id": "a2ee51899acd"
+   "undo_id": "34f910b3b6ca"
   },
-  "request": "POST /api/money/transactions/5f049ef75a5b46e99a5823151c7a549f/choice",
+  "request": "POST /api/money/transactions/ebaa77fb84524833a986e9e124ebfa6c/choice",
   "request_body": {
    "choice": "expected"
   },
@@ -2671,15 +2671,15 @@
    "removed": {
     "choice": "expected",
     "choice_label": "Expected",
-    "created_at": "2026-12-15T00:12:24+00:00",
-    "id": "616df7577b9a4a7b92b2a4ed49a09dc6",
+    "created_at": "2026-12-15T10:00:08+00:00",
+    "id": "f8e8eb41dfbf418bbed8c2e67d980ba4",
     "label": "₪1,500.00 at סופר פארם, 17 Nov 2026",
-    "ref": "5f049ef75a5b46e99a5823151c7a549f",
+    "ref": "ebaa77fb84524833a986e9e124ebfa6c",
     "scope": "charge"
    },
-   "undo_id": "b124878351db"
+   "undo_id": "165d36a7c191"
   },
-  "request": "DELETE /api/money/choices/616df7577b9a4a7b92b2a4ed49a09dc6",
+  "request": "DELETE /api/money/choices/f8e8eb41dfbf418bbed8c2e67d980ba4",
   "status": 200
  },
  "choices": {
@@ -2688,10 +2688,10 @@
     {
      "choice": "expected",
      "choice_label": "Expected",
-     "created_at": "2026-12-15T00:12:24+00:00",
-     "id": "616df7577b9a4a7b92b2a4ed49a09dc6",
+     "created_at": "2026-12-15T10:00:08+00:00",
+     "id": "f8e8eb41dfbf418bbed8c2e67d980ba4",
      "label": "₪1,500.00 at סופר פארם, 17 Nov 2026",
-     "ref": "5f049ef75a5b46e99a5823151c7a549f",
+     "ref": "ebaa77fb84524833a986e9e124ebfa6c",
      "scope": "charge"
     }
    ]
@@ -2720,14 +2720,14 @@
   "body": {
    "error": "not_found"
   },
-  "request": "GET /api/money/transactions/f48dc2493b7942db892d5bef80dff0a3",
+  "request": "GET /api/money/transactions/49e67be333c34b4eaeb2f9ad84f26539",
   "status": 404
  },
  "explore": {
   "body": {
    "charges": [
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": -150000,
@@ -2740,7 +2740,7 @@
      "flow": "purchase",
      "group": "health",
      "group_label": "Health",
-     "id": "5f049ef75a5b46e99a5823151c7a549f",
+     "id": "ebaa77fb84524833a986e9e124ebfa6c",
      "kind": "everyday",
      "memo": null,
      "merchant": "סופר פארם",
@@ -2752,7 +2752,7 @@
      "status": "completed"
     },
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": -82000,
@@ -2765,7 +2765,7 @@
      "flow": "purchase",
      "group": "food",
      "group_label": "Food",
-     "id": "116e0f6028e54d539e2d10df031bb934",
+     "id": "aaae463564614f49bc78b93a7f8a4852",
      "kind": "everyday",
      "memo": null,
      "merchant": "מסעדת הדג",
@@ -2777,7 +2777,7 @@
      "status": "completed"
     },
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": -70900,
@@ -2796,7 +2796,7 @@
      "flow": "purchase",
      "group": "bills",
      "group_label": "Bills",
-     "id": "41f3f1ca20a144878e179247bebebe04",
+     "id": "e03897f000b54388b9253584b263d1ea",
      "kind": "yearly",
      "memo": null,
      "merchant": "ביטוח רכב ישיר",
@@ -2808,7 +2808,7 @@
      "status": "completed"
     },
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": -50000,
@@ -2821,7 +2821,7 @@
      "flow": "purchase",
      "group": "food",
      "group_label": "Food",
-     "id": "0d4e7758fb8b46938d627b386160a33e",
+     "id": "84478410f4454801ac254afe5ffa9eee",
      "kind": "everyday",
      "memo": null,
      "merchant": "שופרסל דיל",
@@ -2833,7 +2833,7 @@
      "status": "completed"
     },
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": -32000,
@@ -2846,7 +2846,7 @@
      "flow": "purchase",
      "group": "food",
      "group_label": "Food",
-     "id": "0a48f2fe0dc74098b0f8b56bef5ef7fd",
+     "id": "a322185f81f74f85b105b3378d12d693",
      "kind": "everyday",
      "memo": null,
      "merchant": "רמי לוי - יבנה",
@@ -2858,7 +2858,7 @@
      "status": "completed"
     },
     {
-     "account_id": "603a140ef8cb45eebcf97007cf771210",
+     "account_id": "6d764675e7ef4bb7995e144edbfddbf5",
      "account_kind": "bank",
      "account_label": "Sample Bank ••••901",
      "amount": -25000,
@@ -2871,7 +2871,7 @@
      "flow": "transfer_out",
      "group": "people",
      "group_label": "People",
-     "id": "03a64bda9bfd4168bcbdc06d1748436c",
+     "id": "c2cd0161e97f4fd1b47575f42d8e03f5",
      "kind": "everyday",
      "memo": "עבור כרטיסים להופעה",
      "merchant": "העברה לדני כהן",
@@ -2883,7 +2883,7 @@
      "status": "completed"
     },
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": -20000,
@@ -2896,7 +2896,7 @@
      "flow": "purchase",
      "group": "transport",
      "group_label": "Transport",
-     "id": "ace8d38b10974e5ab4487801b64d93df",
+     "id": "22092b4fe9c34fafbea48ba78f438bed",
      "kind": "everyday",
      "memo": null,
      "merchant": "פז דלק",
@@ -2908,7 +2908,7 @@
      "status": "completed"
     },
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": -20000,
@@ -2921,7 +2921,7 @@
      "flow": "purchase",
      "group": "transport",
      "group_label": "Transport",
-     "id": "f163d04da89a4391864d8855f5dd5bad",
+     "id": "8e005f0d8c1740cd9ae7c567dd099e02",
      "kind": "everyday",
      "memo": null,
      "merchant": "פז דלק",
@@ -3235,7 +3235,7 @@
   "body": {
    "charges": [
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": -50000,
@@ -3248,7 +3248,7 @@
      "flow": "purchase",
      "group": "food",
      "group_label": "Food",
-     "id": "0d4e7758fb8b46938d627b386160a33e",
+     "id": "84478410f4454801ac254afe5ffa9eee",
      "kind": "everyday",
      "memo": null,
      "merchant": "שופרסל דיל",
@@ -3260,7 +3260,7 @@
      "status": "completed"
     },
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": -32000,
@@ -3273,7 +3273,7 @@
      "flow": "purchase",
      "group": "food",
      "group_label": "Food",
-     "id": "0a48f2fe0dc74098b0f8b56bef5ef7fd",
+     "id": "a322185f81f74f85b105b3378d12d693",
      "kind": "everyday",
      "memo": null,
      "merchant": "רמי לוי - יבנה",
@@ -3285,7 +3285,7 @@
      "status": "completed"
     },
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": 5000,
@@ -3298,7 +3298,7 @@
      "flow": "refund",
      "group": "food",
      "group_label": "Food",
-     "id": "2df9d0ad074d41b996823e1ff3306493",
+     "id": "fff97e61bf854a4da6231fdfc72c323a",
      "kind": "everyday",
      "memo": null,
      "merchant": "שופרסל דיל",
@@ -3455,7 +3455,7 @@
   "body": {
    "charges": [
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": -82000,
@@ -3468,7 +3468,7 @@
      "flow": "purchase",
      "group": "food",
      "group_label": "Food",
-     "id": "116e0f6028e54d539e2d10df031bb934",
+     "id": "aaae463564614f49bc78b93a7f8a4852",
      "kind": "everyday",
      "memo": null,
      "merchant": "מסעדת הדג",
@@ -3480,7 +3480,7 @@
      "status": "completed"
     },
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": -50000,
@@ -3493,7 +3493,7 @@
      "flow": "purchase",
      "group": "food",
      "group_label": "Food",
-     "id": "0d4e7758fb8b46938d627b386160a33e",
+     "id": "84478410f4454801ac254afe5ffa9eee",
      "kind": "everyday",
      "memo": null,
      "merchant": "שופרסל דיל",
@@ -3505,7 +3505,7 @@
      "status": "completed"
     },
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": -32000,
@@ -3518,7 +3518,7 @@
      "flow": "purchase",
      "group": "food",
      "group_label": "Food",
-     "id": "0a48f2fe0dc74098b0f8b56bef5ef7fd",
+     "id": "a322185f81f74f85b105b3378d12d693",
      "kind": "everyday",
      "memo": null,
      "merchant": "רמי לוי - יבנה",
@@ -3530,7 +3530,7 @@
      "status": "completed"
     },
     {
-     "account_id": "1bc601e40add419aaf11604bd1dabdb9",
+     "account_id": "3954b16112ff45dbb76cb17ae4af2305",
      "account_kind": "card",
      "account_label": "Shared card",
      "amount": -12000,
@@ -3543,7 +3543,7 @@
      "flow": "purchase",
      "group": "food",
      "group_label": "Food",
-     "id": "f52231b394b043c781015189b770577a",
+     "id": "91fed716181c42b0b9a7224d8900608e",
      "kind": "everyday",
      "memo": null,
      "merchant": "קפה לנדוור",
@@ -3555,7 +3555,7 @@
      "status": "completed"
     },
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": -4500,
@@ -3572,7 +3572,7 @@
      "flow": "purchase",
      "group": "food",
      "group_label": "Food",
-     "id": "2ed84c23862a4a2d8c97dbfa1fd22f1b",
+     "id": "253f1c04e34e411482e12a9f2d58489f",
      "kind": "everyday",
      "memo": null,
      "merchant": "WOLT",
@@ -3584,7 +3584,7 @@
      "status": "pending"
     },
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": 5000,
@@ -3597,7 +3597,7 @@
      "flow": "refund",
      "group": "food",
      "group_label": "Food",
-     "id": "2df9d0ad074d41b996823e1ff3306493",
+     "id": "fff97e61bf854a4da6231fdfc72c323a",
      "kind": "everyday",
      "memo": null,
      "merchant": "שופרסל דיל",
@@ -3773,7 +3773,7 @@
   "body": {
    "charges": [
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": -32000,
@@ -3786,7 +3786,7 @@
      "flow": "purchase",
      "group": "food",
      "group_label": "Food",
-     "id": "0a48f2fe0dc74098b0f8b56bef5ef7fd",
+     "id": "a322185f81f74f85b105b3378d12d693",
      "kind": "everyday",
      "memo": null,
      "merchant": "רמי לוי - יבנה",
@@ -3978,7 +3978,7 @@
        "label": "Housing"
       }
      ],
-     "key": "603a140ef8cb45eebcf97007cf771210",
+     "key": "6d764675e7ef4bb7995e144edbfddbf5",
      "label": "Sample Bank ••••901"
     },
     {
@@ -4000,7 +4000,7 @@
        "label": "Bills"
       }
      ],
-     "key": "1c62f0c2e0db41f5aa70175a756353df",
+     "key": "dd9a6e260adb41d9819cc225f401d5d2",
      "label": "Sample Card 8763"
     }
    ],
@@ -4096,6 +4096,707 @@
   "request": "GET /api/money/flow?period=this_pay_cycle",
   "status": 200
  },
+ "flow_slice": {
+  "body": {
+   "by": "kind",
+   "charges": [
+    {
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
+     "account_kind": "card",
+     "account_label": "Sample Card 8763",
+     "amount": -60000,
+     "badges": [],
+     "category": "groceries",
+     "category_label": "Groceries",
+     "category_source": "bank",
+     "charge_date": null,
+     "description": "שופרסל דיל",
+     "flow": "purchase",
+     "group": "food",
+     "group_label": "Food",
+     "id": "c25e633b317b46e8a52a24a4de8f82d4",
+     "kind": "everyday",
+     "memo": null,
+     "merchant": "שופרסל דיל",
+     "merchant_key": "שופרסל דיל",
+     "note": null,
+     "occurred_at": null,
+     "purchase_date": "2026-10-06",
+     "spending": true,
+     "status": "completed"
+    },
+    {
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
+     "account_kind": "card",
+     "account_label": "Sample Card 8763",
+     "amount": -45000,
+     "badges": [],
+     "category": "groceries",
+     "category_label": "Groceries",
+     "category_source": "bank",
+     "charge_date": null,
+     "description": "רמי לוי - יבנה",
+     "flow": "purchase",
+     "group": "food",
+     "group_label": "Food",
+     "id": "1e72fcf5bf244045bd941f534882eeb7",
+     "kind": "everyday",
+     "memo": null,
+     "merchant": "רמי לוי - יבנה",
+     "merchant_key": "רמי לוי יבנה",
+     "note": null,
+     "occurred_at": null,
+     "purchase_date": "2026-10-15",
+     "spending": true,
+     "status": "completed"
+    },
+    {
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
+     "account_kind": "card",
+     "account_label": "Sample Card 8763",
+     "amount": -30000,
+     "badges": [],
+     "category": "restaurants",
+     "category_label": "Restaurants & cafés",
+     "category_source": "bank",
+     "charge_date": null,
+     "description": "מסעדת הדג",
+     "flow": "purchase",
+     "group": "food",
+     "group_label": "Food",
+     "id": "0380da823fed4cf188a38d68ca934e66",
+     "kind": "everyday",
+     "memo": null,
+     "merchant": "מסעדת הדג",
+     "merchant_key": "מסעדת הדג",
+     "note": null,
+     "occurred_at": null,
+     "purchase_date": "2026-10-12",
+     "spending": true,
+     "status": "completed"
+    },
+    {
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
+     "account_kind": "card",
+     "account_label": "Sample Card 8763",
+     "amount": -20000,
+     "badges": [],
+     "category": "restaurants",
+     "category_label": "Restaurants & cafés",
+     "category_source": "bank",
+     "charge_date": null,
+     "description": "מסעדת הדג",
+     "flow": "purchase",
+     "group": "food",
+     "group_label": "Food",
+     "id": "b1c8fc5ceaf44ab9a5edaa280c48fd82",
+     "kind": "everyday",
+     "memo": null,
+     "merchant": "מסעדת הדג",
+     "merchant_key": "מסעדת הדג",
+     "note": null,
+     "occurred_at": null,
+     "purchase_date": "2026-10-25",
+     "spending": true,
+     "status": "completed"
+    },
+    {
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
+     "account_kind": "card",
+     "account_label": "Sample Card 8763",
+     "amount": -12000,
+     "badges": [],
+     "category": "health",
+     "category_label": "Health",
+     "category_source": "bank",
+     "charge_date": null,
+     "description": "סופר פארם",
+     "flow": "purchase",
+     "group": "health",
+     "group_label": "Health",
+     "id": "d73f274ce54a4307bb894e57dd9a68d1",
+     "kind": "everyday",
+     "memo": null,
+     "merchant": "סופר פארם",
+     "merchant_key": "סופר פארם",
+     "note": null,
+     "occurred_at": null,
+     "purchase_date": "2026-10-22",
+     "spending": true,
+     "status": "completed"
+    },
+    {
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
+     "account_kind": "card",
+     "account_label": "Sample Card 8763",
+     "amount": -10000,
+     "badges": [],
+     "category": "health",
+     "category_label": "Health",
+     "category_source": "bank",
+     "charge_date": null,
+     "description": "סופר פארם",
+     "flow": "purchase",
+     "group": "health",
+     "group_label": "Health",
+     "id": "1ec6be0e2fa44665a47b67a2986e614a",
+     "kind": "everyday",
+     "memo": null,
+     "merchant": "סופר פארם",
+     "merchant_key": "סופר פארם",
+     "note": null,
+     "occurred_at": null,
+     "purchase_date": "2026-10-04",
+     "spending": true,
+     "status": "completed"
+    }
+   ],
+   "count": 6,
+   "income": 1517300,
+   "level": "part",
+   "parts": [
+    {
+     "amount": 155000,
+     "count": 4,
+     "drill": true,
+     "group": "food",
+     "key": "food",
+     "label": "Food",
+     "parts": [
+      {
+       "amount": 105000,
+       "drill": true,
+       "group": "food",
+       "key": "groceries",
+       "label": "Groceries"
+      },
+      {
+       "amount": 50000,
+       "drill": true,
+       "group": "food",
+       "key": "restaurants",
+       "label": "Restaurants & cafés"
+      }
+     ],
+     "parts_level": "category"
+    },
+    {
+     "amount": 22000,
+     "count": 2,
+     "drill": true,
+     "group": "health",
+     "key": "health",
+     "label": "Health",
+     "parts": [
+      {
+       "amount": 22000,
+       "drill": true,
+       "group": "health",
+       "key": "סופר פארם",
+       "label": "סופר פארם"
+      }
+     ],
+     "parts_level": "merchant"
+    }
+   ],
+   "parts_level": "group",
+   "path": [
+    {
+     "key": "everyday",
+     "label": "Everyday",
+     "level": "part"
+    }
+   ],
+   "period": {
+    "end": "2026-10-31",
+    "in_progress": false,
+    "key": "2026-10",
+    "label": "October 2026",
+    "start": "2026-10-01"
+   },
+   "taken_off": 0,
+   "total": 177000
+  },
+  "request": "GET /api/money/flow/slice?period=2026-10&by=kind&part=everyday",
+  "status": 200
+ },
+ "flow_slice_category": {
+  "body": {
+   "by": "kind",
+   "charges": [
+    {
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
+     "account_kind": "card",
+     "account_label": "Sample Card 8763",
+     "amount": -60000,
+     "badges": [],
+     "category": "groceries",
+     "category_label": "Groceries",
+     "category_source": "bank",
+     "charge_date": null,
+     "description": "שופרסל דיל",
+     "flow": "purchase",
+     "group": "food",
+     "group_label": "Food",
+     "id": "c25e633b317b46e8a52a24a4de8f82d4",
+     "kind": "everyday",
+     "memo": null,
+     "merchant": "שופרסל דיל",
+     "merchant_key": "שופרסל דיל",
+     "note": null,
+     "occurred_at": null,
+     "purchase_date": "2026-10-06",
+     "spending": true,
+     "status": "completed"
+    },
+    {
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
+     "account_kind": "card",
+     "account_label": "Sample Card 8763",
+     "amount": -45000,
+     "badges": [],
+     "category": "groceries",
+     "category_label": "Groceries",
+     "category_source": "bank",
+     "charge_date": null,
+     "description": "רמי לוי - יבנה",
+     "flow": "purchase",
+     "group": "food",
+     "group_label": "Food",
+     "id": "1e72fcf5bf244045bd941f534882eeb7",
+     "kind": "everyday",
+     "memo": null,
+     "merchant": "רמי לוי - יבנה",
+     "merchant_key": "רמי לוי יבנה",
+     "note": null,
+     "occurred_at": null,
+     "purchase_date": "2026-10-15",
+     "spending": true,
+     "status": "completed"
+    }
+   ],
+   "count": 2,
+   "income": 1517300,
+   "level": "category",
+   "parts": [
+    {
+     "amount": 60000,
+     "count": 1,
+     "drill": true,
+     "group": "food",
+     "key": "שופרסל דיל",
+     "label": "שופרסל דיל",
+     "parts": [],
+     "parts_level": null
+    },
+    {
+     "amount": 45000,
+     "count": 1,
+     "drill": true,
+     "group": "food",
+     "key": "רמי לוי יבנה",
+     "label": "רמי לוי - יבנה",
+     "parts": [],
+     "parts_level": null
+    }
+   ],
+   "parts_level": "merchant",
+   "path": [
+    {
+     "key": "everyday",
+     "label": "Everyday",
+     "level": "part"
+    },
+    {
+     "key": "food",
+     "label": "Food",
+     "level": "group"
+    },
+    {
+     "key": "groceries",
+     "label": "Groceries",
+     "level": "category"
+    }
+   ],
+   "period": {
+    "end": "2026-10-31",
+    "in_progress": false,
+    "key": "2026-10",
+    "label": "October 2026",
+    "start": "2026-10-01"
+   },
+   "taken_off": 0,
+   "total": 105000
+  },
+  "request": "GET /api/money/flow/slice?period=2026-10&by=kind&part=everyday&group=food&category=groceries",
+  "status": 200
+ },
+ "flow_slice_group": {
+  "body": {
+   "by": "kind",
+   "charges": [
+    {
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
+     "account_kind": "card",
+     "account_label": "Sample Card 8763",
+     "amount": -60000,
+     "badges": [],
+     "category": "groceries",
+     "category_label": "Groceries",
+     "category_source": "bank",
+     "charge_date": null,
+     "description": "שופרסל דיל",
+     "flow": "purchase",
+     "group": "food",
+     "group_label": "Food",
+     "id": "c25e633b317b46e8a52a24a4de8f82d4",
+     "kind": "everyday",
+     "memo": null,
+     "merchant": "שופרסל דיל",
+     "merchant_key": "שופרסל דיל",
+     "note": null,
+     "occurred_at": null,
+     "purchase_date": "2026-10-06",
+     "spending": true,
+     "status": "completed"
+    },
+    {
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
+     "account_kind": "card",
+     "account_label": "Sample Card 8763",
+     "amount": -45000,
+     "badges": [],
+     "category": "groceries",
+     "category_label": "Groceries",
+     "category_source": "bank",
+     "charge_date": null,
+     "description": "רמי לוי - יבנה",
+     "flow": "purchase",
+     "group": "food",
+     "group_label": "Food",
+     "id": "1e72fcf5bf244045bd941f534882eeb7",
+     "kind": "everyday",
+     "memo": null,
+     "merchant": "רמי לוי - יבנה",
+     "merchant_key": "רמי לוי יבנה",
+     "note": null,
+     "occurred_at": null,
+     "purchase_date": "2026-10-15",
+     "spending": true,
+     "status": "completed"
+    },
+    {
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
+     "account_kind": "card",
+     "account_label": "Sample Card 8763",
+     "amount": -30000,
+     "badges": [],
+     "category": "restaurants",
+     "category_label": "Restaurants & cafés",
+     "category_source": "bank",
+     "charge_date": null,
+     "description": "מסעדת הדג",
+     "flow": "purchase",
+     "group": "food",
+     "group_label": "Food",
+     "id": "0380da823fed4cf188a38d68ca934e66",
+     "kind": "everyday",
+     "memo": null,
+     "merchant": "מסעדת הדג",
+     "merchant_key": "מסעדת הדג",
+     "note": null,
+     "occurred_at": null,
+     "purchase_date": "2026-10-12",
+     "spending": true,
+     "status": "completed"
+    },
+    {
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
+     "account_kind": "card",
+     "account_label": "Sample Card 8763",
+     "amount": -20000,
+     "badges": [],
+     "category": "restaurants",
+     "category_label": "Restaurants & cafés",
+     "category_source": "bank",
+     "charge_date": null,
+     "description": "מסעדת הדג",
+     "flow": "purchase",
+     "group": "food",
+     "group_label": "Food",
+     "id": "b1c8fc5ceaf44ab9a5edaa280c48fd82",
+     "kind": "everyday",
+     "memo": null,
+     "merchant": "מסעדת הדג",
+     "merchant_key": "מסעדת הדג",
+     "note": null,
+     "occurred_at": null,
+     "purchase_date": "2026-10-25",
+     "spending": true,
+     "status": "completed"
+    }
+   ],
+   "count": 4,
+   "income": 1517300,
+   "level": "group",
+   "parts": [
+    {
+     "amount": 105000,
+     "count": 2,
+     "drill": true,
+     "group": "food",
+     "key": "groceries",
+     "label": "Groceries",
+     "parts": [
+      {
+       "amount": 60000,
+       "drill": true,
+       "group": "food",
+       "key": "שופרסל דיל",
+       "label": "שופרסל דיל"
+      },
+      {
+       "amount": 45000,
+       "drill": true,
+       "group": "food",
+       "key": "רמי לוי יבנה",
+       "label": "רמי לוי - יבנה"
+      }
+     ],
+     "parts_level": "merchant"
+    },
+    {
+     "amount": 50000,
+     "count": 2,
+     "drill": true,
+     "group": "food",
+     "key": "restaurants",
+     "label": "Restaurants & cafés",
+     "parts": [
+      {
+       "amount": 50000,
+       "drill": true,
+       "group": "food",
+       "key": "מסעדת הדג",
+       "label": "מסעדת הדג"
+      }
+     ],
+     "parts_level": "merchant"
+    }
+   ],
+   "parts_level": "category",
+   "path": [
+    {
+     "key": "everyday",
+     "label": "Everyday",
+     "level": "part"
+    },
+    {
+     "key": "food",
+     "label": "Food",
+     "level": "group"
+    }
+   ],
+   "period": {
+    "end": "2026-10-31",
+    "in_progress": false,
+    "key": "2026-10",
+    "label": "October 2026",
+    "start": "2026-10-01"
+   },
+   "taken_off": 0,
+   "total": 155000
+  },
+  "request": "GET /api/money/flow/slice?period=2026-10&by=kind&part=everyday&group=food",
+  "status": 200
+ },
+ "flow_slice_income": {
+  "body": {
+   "by": "kind",
+   "charges": [
+    {
+     "account_id": "6d764675e7ef4bb7995e144edbfddbf5",
+     "account_kind": "bank",
+     "account_label": "Sample Bank ••••901",
+     "amount": 1500000,
+     "badges": [],
+     "category": "salary",
+     "category_label": "Salary",
+     "category_source": "bank",
+     "charge_date": null,
+     "description": "משכורת נוגה תעשיות",
+     "flow": "income",
+     "group": "income",
+     "group_label": "Income",
+     "id": "471753d2c80246108a2d4bbdcd4abb71",
+     "kind": null,
+     "memo": null,
+     "merchant": "משכורת נוגה תעשיות",
+     "merchant_key": "משכורת נוגה תעשיות",
+     "note": null,
+     "occurred_at": null,
+     "purchase_date": "2026-10-10",
+     "spending": false,
+     "status": "completed"
+    },
+    {
+     "account_id": "6d764675e7ef4bb7995e144edbfddbf5",
+     "account_kind": "bank",
+     "account_label": "Sample Bank ••••901",
+     "amount": 17300,
+     "badges": [],
+     "category": "benefits",
+     "category_label": "Benefits",
+     "category_source": "bank",
+     "charge_date": null,
+     "description": "קצבת ילדים",
+     "flow": "income",
+     "group": "income",
+     "group_label": "Income",
+     "id": "d727a2ccc1804a328f7ef0b8ad07e819",
+     "kind": null,
+     "memo": null,
+     "merchant": "קצבת ילדים",
+     "merchant_key": "קצבת ילדים",
+     "note": null,
+     "occurred_at": null,
+     "purchase_date": "2026-10-20",
+     "spending": false,
+     "status": "completed"
+    }
+   ],
+   "count": 2,
+   "income": 1517300,
+   "level": "part",
+   "parts": [
+    {
+     "amount": 1500000,
+     "count": 1,
+     "drill": true,
+     "group": null,
+     "key": "salary",
+     "label": "Salary",
+     "parts": [
+      {
+       "amount": 1500000,
+       "drill": true,
+       "group": null,
+       "key": "משכורת נוגה תעשיות",
+       "label": "משכורת נוגה תעשיות"
+      }
+     ],
+     "parts_level": "merchant"
+    },
+    {
+     "amount": 17300,
+     "count": 1,
+     "drill": true,
+     "group": null,
+     "key": "benefits",
+     "label": "Benefits",
+     "parts": [
+      {
+       "amount": 17300,
+       "drill": true,
+       "group": null,
+       "key": "קצבת ילדים",
+       "label": "קצבת ילדים"
+      }
+     ],
+     "parts_level": "merchant"
+    }
+   ],
+   "parts_level": "category",
+   "path": [
+    {
+     "key": "income",
+     "label": "Income",
+     "level": "part"
+    }
+   ],
+   "period": {
+    "end": "2026-10-31",
+    "in_progress": false,
+    "key": "2026-10",
+    "label": "October 2026",
+    "start": "2026-10-01"
+   },
+   "taken_off": 0,
+   "total": 1517300
+  },
+  "request": "GET /api/money/flow/slice?period=2026-10&by=kind&part=income",
+  "status": 200
+ },
+ "flow_slice_merchant": {
+  "body": {
+   "by": "kind",
+   "charges": [
+    {
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
+     "account_kind": "card",
+     "account_label": "Sample Card 8763",
+     "amount": -60000,
+     "badges": [],
+     "category": "groceries",
+     "category_label": "Groceries",
+     "category_source": "bank",
+     "charge_date": null,
+     "description": "שופרסל דיל",
+     "flow": "purchase",
+     "group": "food",
+     "group_label": "Food",
+     "id": "c25e633b317b46e8a52a24a4de8f82d4",
+     "kind": "everyday",
+     "memo": null,
+     "merchant": "שופרסל דיל",
+     "merchant_key": "שופרסל דיל",
+     "note": null,
+     "occurred_at": null,
+     "purchase_date": "2026-10-06",
+     "spending": true,
+     "status": "completed"
+    }
+   ],
+   "count": 1,
+   "income": 1517300,
+   "level": "merchant",
+   "parts": [],
+   "parts_level": null,
+   "path": [
+    {
+     "key": "everyday",
+     "label": "Everyday",
+     "level": "part"
+    },
+    {
+     "key": "food",
+     "label": "Food",
+     "level": "group"
+    },
+    {
+     "key": "groceries",
+     "label": "Groceries",
+     "level": "category"
+    },
+    {
+     "key": "שופרסל דיל",
+     "label": "שופרסל דיל",
+     "level": "merchant"
+    }
+   ],
+   "period": {
+    "end": "2026-10-31",
+    "in_progress": false,
+    "key": "2026-10",
+    "label": "October 2026",
+    "start": "2026-10-01"
+   },
+   "taken_off": 0,
+   "total": 60000
+  },
+  "request": "GET /api/money/flow/slice?period=2026-10&by=kind&part=everyday&group=food&category=groceries&merchant=%D7%A9%D7%95%D7%A4%D7%A8%D7%A1%D7%9C%20%D7%93%D7%99%D7%9C",
+  "status": 200
+ },
  "insights": {
   "body": {
    "items": [
@@ -4177,7 +4878,7 @@
      "detail": "About 14× the usual ₪105.00 there.",
      "kind": "unusual",
      "link": {
-      "id": "5f049ef75a5b46e99a5823151c7a549f",
+      "id": "ebaa77fb84524833a986e9e124ebfa6c",
       "view": "transactions"
      },
      "title": "₪1,500.00 at סופר פארם",
@@ -4188,7 +4889,7 @@
      "detail": "Charged twice within 4 minutes.",
      "kind": "unusual",
      "link": {
-      "id": "f163d04da89a4391864d8855f5dd5bad",
+      "id": "8e005f0d8c1740cd9ae7c567dd099e02",
       "view": "transactions"
      },
      "title": "₪200.00 at פז דלק",
@@ -5527,10 +6228,10 @@
     "investment": 1,
     "own": [
      {
-      "id": "0d313531543048848e07d78e7139515e",
+      "id": "b3c08680856b4e46a8d9aea0c22ca957",
       "label": "Pension",
       "value": 25000000,
-      "value_at": "2026-12-15T00:12:24+00:00"
+      "value_at": "2026-12-15T10:00:08+00:00"
      }
     ]
    },
@@ -5695,7 +6396,7 @@
     {
      "name": "Sample Card",
      "reason": "bank worker not reachable",
-     "source_id": "c9ca017f30cb41f88b0fc482c9ac1da2",
+     "source_id": "f9926dc95802476497ab18aecf708892",
      "state": "failing"
     }
    ],
@@ -5705,17 +6406,17 @@
      "balance_at": "2026-11-18T05:01:00+00:00",
      "company": "samplebank",
      "company_name": "Sample Bank",
-     "id": "603a140ef8cb45eebcf97007cf771210",
+     "id": "6d764675e7ef4bb7995e144edbfddbf5",
      "label": "Sample Bank ••••901",
      "number": "••••901"
     }
    ],
    "cards": [
     {
-     "billed_from_account_id": "603a140ef8cb45eebcf97007cf771210",
+     "billed_from_account_id": "6d764675e7ef4bb7995e144edbfddbf5",
      "company": "samplecard",
      "company_name": "Sample Card",
-     "id": "1bc601e40add419aaf11604bd1dabdb9",
+     "id": "3954b16112ff45dbb76cb17ae4af2305",
      "label": "Shared card",
      "next_charge": 120000,
      "next_charge_date": "2026-11-25",
@@ -5725,7 +6426,7 @@
      "billed_from_account_id": null,
      "company": "samplecard",
      "company_name": "Sample Card",
-     "id": "1c62f0c2e0db41f5aa70175a756353df",
+     "id": "dd9a6e260adb41d9819cc225f401d5d2",
      "label": "Sample Card 8763",
      "next_charge": 345081,
      "next_charge_date": "2026-12-10",
@@ -5749,7 +6450,7 @@
     },
     "next": [
      {
-      "account_id": "603a140ef8cb45eebcf97007cf771210",
+      "account_id": "6d764675e7ef4bb7995e144edbfddbf5",
       "amount": 17300,
       "date": "2026-11-20",
       "estimated": false,
@@ -5757,7 +6458,7 @@
       "label": "קצבת ילדים"
      },
      {
-      "account_id": "603a140ef8cb45eebcf97007cf771210",
+      "account_id": "6d764675e7ef4bb7995e144edbfddbf5",
       "amount": -450000,
       "date": "2026-11-20",
       "estimated": false,
@@ -5765,7 +6466,7 @@
       "label": "משכנתא לאומי"
      },
      {
-      "account_id": "1bc601e40add419aaf11604bd1dabdb9",
+      "account_id": "3954b16112ff45dbb76cb17ae4af2305",
       "amount": -120000,
       "date": "2026-11-25",
       "estimated": false,
@@ -5785,7 +6486,7 @@
       ]
      },
      {
-      "account_id": "603a140ef8cb45eebcf97007cf771210",
+      "account_id": "6d764675e7ef4bb7995e144edbfddbf5",
       "amount": 1500000,
       "date": "2026-12-10",
       "estimated": false,
@@ -5871,7 +6572,7 @@
     {
      "company": "samplebank",
      "company_name": "Sample Bank",
-     "id": "3b3c72416e3f446bbbc40c63ccd95e6f",
+     "id": "a18c181953a5486799341210ef048efc",
      "label": null,
      "last_ok_at": "2026-11-18T05:01:00+00:00",
      "last_sync_at": "2026-11-18T05:01:00+00:00",
@@ -5883,7 +6584,7 @@
     {
      "company": "samplecard",
      "company_name": "Sample Card",
-     "id": "c9ca017f30cb41f88b0fc482c9ac1da2",
+     "id": "f9926dc95802476497ab18aecf708892",
      "label": null,
      "last_ok_at": "2026-11-17T17:00:00+00:00",
      "last_sync_at": "2026-11-17T17:00:00+00:00",
@@ -5920,7 +6621,7 @@
      "text": "₪1,500.00 at סופר פארם, about 14× the usual ₪105.00 there",
      "title": "₪1,500.00 at סופר פארם",
      "transaction": {
-      "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+      "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
       "account_kind": "card",
       "account_label": "Sample Card 8763",
       "amount": -150000,
@@ -5933,7 +6634,7 @@
       "flow": "purchase",
       "group": "health",
       "group_label": "Health",
-      "id": "5f049ef75a5b46e99a5823151c7a549f",
+      "id": "ebaa77fb84524833a986e9e124ebfa6c",
       "memo": null,
       "merchant": "סופר פארם",
       "merchant_key": "סופר פארם",
@@ -5947,12 +6648,12 @@
      "why": "about 14× the usual ₪105.00 there"
     },
     {
-     "duplicate_of": "ace8d38b10974e5ab4487801b64d93df",
+     "duplicate_of": "22092b4fe9c34fafbea48ba78f438bed",
      "reason": "duplicate",
      "text": "₪200.00 at פז דלק, charged twice within 4 minutes",
      "title": "₪200.00 at פז דלק",
      "transaction": {
-      "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+      "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
       "account_kind": "card",
       "account_label": "Sample Card 8763",
       "amount": -20000,
@@ -5965,7 +6666,7 @@
       "flow": "purchase",
       "group": "transport",
       "group_label": "Transport",
-      "id": "f163d04da89a4391864d8855f5dd5bad",
+      "id": "8e005f0d8c1740cd9ae7c567dd099e02",
       "memo": null,
       "merchant": "פז דלק",
       "merchant_key": "פז דלק",
@@ -5982,7 +6683,7 @@
      "text": "₪2,836.00 at ביטוח רכב ישיר, the first charge from them",
      "title": "₪2,836.00 at ביטוח רכב ישיר",
      "transaction": {
-      "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+      "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
       "account_kind": "card",
       "account_label": "Sample Card 8763",
       "amount": -70900,
@@ -6001,7 +6702,7 @@
       "flow": "purchase",
       "group": "bills",
       "group_label": "Bills",
-      "id": "41f3f1ca20a144878e179247bebebe04",
+      "id": "e03897f000b54388b9253584b263d1ea",
       "memo": null,
       "merchant": "ביטוח רכב ישיר",
       "merchant_key": "ביטוח רכב ישיר",
@@ -6025,7 +6726,7 @@
     {
      "name": "Sample Card",
      "reason": "bank worker not reachable",
-     "source_id": "c9ca017f30cb41f88b0fc482c9ac1da2",
+     "source_id": "f9926dc95802476497ab18aecf708892",
      "state": "failing"
     }
    ],
@@ -6035,17 +6736,17 @@
      "balance_at": "2026-11-18T05:01:00+00:00",
      "company": "samplebank",
      "company_name": "Sample Bank",
-     "id": "603a140ef8cb45eebcf97007cf771210",
+     "id": "6d764675e7ef4bb7995e144edbfddbf5",
      "label": "Sample Bank ••••901",
      "number": "••••901"
     }
    ],
    "cards": [
     {
-     "billed_from_account_id": "603a140ef8cb45eebcf97007cf771210",
+     "billed_from_account_id": "6d764675e7ef4bb7995e144edbfddbf5",
      "company": "samplecard",
      "company_name": "Sample Card",
-     "id": "1bc601e40add419aaf11604bd1dabdb9",
+     "id": "3954b16112ff45dbb76cb17ae4af2305",
      "label": "Shared card",
      "next_charge": 120000,
      "next_charge_date": "2026-11-25",
@@ -6055,7 +6756,7 @@
      "billed_from_account_id": null,
      "company": "samplecard",
      "company_name": "Sample Card",
-     "id": "1c62f0c2e0db41f5aa70175a756353df",
+     "id": "dd9a6e260adb41d9819cc225f401d5d2",
      "label": "Sample Card 8763",
      "next_charge": 345081,
      "next_charge_date": "2026-12-10",
@@ -6079,7 +6780,7 @@
     },
     "next": [
      {
-      "account_id": "603a140ef8cb45eebcf97007cf771210",
+      "account_id": "6d764675e7ef4bb7995e144edbfddbf5",
       "amount": 17300,
       "date": "2026-11-20",
       "estimated": false,
@@ -6087,7 +6788,7 @@
       "label": "קצבת ילדים"
      },
      {
-      "account_id": "603a140ef8cb45eebcf97007cf771210",
+      "account_id": "6d764675e7ef4bb7995e144edbfddbf5",
       "amount": -450000,
       "date": "2026-11-20",
       "estimated": false,
@@ -6095,7 +6796,7 @@
       "label": "משכנתא לאומי"
      },
      {
-      "account_id": "1bc601e40add419aaf11604bd1dabdb9",
+      "account_id": "3954b16112ff45dbb76cb17ae4af2305",
       "amount": -120000,
       "date": "2026-11-25",
       "estimated": false,
@@ -6115,7 +6816,7 @@
       ]
      },
      {
-      "account_id": "603a140ef8cb45eebcf97007cf771210",
+      "account_id": "6d764675e7ef4bb7995e144edbfddbf5",
       "amount": 1500000,
       "date": "2026-12-10",
       "estimated": false,
@@ -6201,7 +6902,7 @@
     {
      "company": "samplebank",
      "company_name": "Sample Bank",
-     "id": "3b3c72416e3f446bbbc40c63ccd95e6f",
+     "id": "a18c181953a5486799341210ef048efc",
      "label": null,
      "last_ok_at": "2026-11-18T05:01:00+00:00",
      "last_sync_at": "2026-11-18T05:01:00+00:00",
@@ -6213,7 +6914,7 @@
     {
      "company": "samplecard",
      "company_name": "Sample Card",
-     "id": "c9ca017f30cb41f88b0fc482c9ac1da2",
+     "id": "f9926dc95802476497ab18aecf708892",
      "label": null,
      "last_ok_at": "2026-11-17T17:00:00+00:00",
      "last_sync_at": "2026-11-17T17:00:00+00:00",
@@ -6246,12 +6947,12 @@
    "uncategorized": 2,
    "unusual": [
     {
-     "duplicate_of": "ace8d38b10974e5ab4487801b64d93df",
+     "duplicate_of": "22092b4fe9c34fafbea48ba78f438bed",
      "reason": "duplicate",
      "text": "₪200.00 at פז דלק, charged twice within 4 minutes",
      "title": "₪200.00 at פז דלק",
      "transaction": {
-      "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+      "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
       "account_kind": "card",
       "account_label": "Sample Card 8763",
       "amount": -20000,
@@ -6264,7 +6965,7 @@
       "flow": "purchase",
       "group": "transport",
       "group_label": "Transport",
-      "id": "f163d04da89a4391864d8855f5dd5bad",
+      "id": "8e005f0d8c1740cd9ae7c567dd099e02",
       "memo": null,
       "merchant": "פז דלק",
       "merchant_key": "פז דלק",
@@ -6281,7 +6982,7 @@
      "text": "₪2,836.00 at ביטוח רכב ישיר, the first charge from them",
      "title": "₪2,836.00 at ביטוח רכב ישיר",
      "transaction": {
-      "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+      "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
       "account_kind": "card",
       "account_label": "Sample Card 8763",
       "amount": -70900,
@@ -6300,7 +7001,7 @@
       "flow": "purchase",
       "group": "bills",
       "group_label": "Bills",
-      "id": "41f3f1ca20a144878e179247bebebe04",
+      "id": "e03897f000b54388b9253584b263d1ea",
       "memo": null,
       "merchant": "ביטוח רכב ישיר",
       "merchant_key": "ביטוח רכב ישיר",
@@ -6324,7 +7025,7 @@
     {
      "name": "Sample Card",
      "reason": "bank worker not reachable",
-     "source_id": "c9ca017f30cb41f88b0fc482c9ac1da2",
+     "source_id": "f9926dc95802476497ab18aecf708892",
      "state": "failing"
     }
    ],
@@ -6334,17 +7035,17 @@
      "balance_at": "2026-11-18T05:01:00+00:00",
      "company": "samplebank",
      "company_name": "Sample Bank",
-     "id": "603a140ef8cb45eebcf97007cf771210",
+     "id": "6d764675e7ef4bb7995e144edbfddbf5",
      "label": "Sample Bank ••••901",
      "number": "••••901"
     }
    ],
    "cards": [
     {
-     "billed_from_account_id": "603a140ef8cb45eebcf97007cf771210",
+     "billed_from_account_id": "6d764675e7ef4bb7995e144edbfddbf5",
      "company": "samplecard",
      "company_name": "Sample Card",
-     "id": "1bc601e40add419aaf11604bd1dabdb9",
+     "id": "3954b16112ff45dbb76cb17ae4af2305",
      "label": "Shared card",
      "next_charge": 120000,
      "next_charge_date": "2026-11-25",
@@ -6354,7 +7055,7 @@
      "billed_from_account_id": null,
      "company": "samplecard",
      "company_name": "Sample Card",
-     "id": "1c62f0c2e0db41f5aa70175a756353df",
+     "id": "dd9a6e260adb41d9819cc225f401d5d2",
      "label": "Sample Card 8763",
      "next_charge": 345081,
      "next_charge_date": "2026-12-10",
@@ -6394,7 +7095,7 @@
     {
      "company": "samplebank",
      "company_name": "Sample Bank",
-     "id": "3b3c72416e3f446bbbc40c63ccd95e6f",
+     "id": "a18c181953a5486799341210ef048efc",
      "label": null,
      "last_ok_at": "2026-11-18T05:01:00+00:00",
      "last_sync_at": "2026-11-18T05:01:00+00:00",
@@ -6406,7 +7107,7 @@
     {
      "company": "samplecard",
      "company_name": "Sample Card",
-     "id": "c9ca017f30cb41f88b0fc482c9ac1da2",
+     "id": "f9926dc95802476497ab18aecf708892",
      "label": null,
      "last_ok_at": "2026-11-17T17:00:00+00:00",
      "last_sync_at": "2026-11-17T17:00:00+00:00",
@@ -6439,10 +7140,10 @@
  "own_account": {
   "body": {
    "account": {
-    "id": "0d313531543048848e07d78e7139515e",
+    "id": "b3c08680856b4e46a8d9aea0c22ca957",
     "label": "Pension",
     "value": 25000000,
-    "value_at": "2026-12-15T00:12:24+00:00"
+    "value_at": "2026-12-15T10:00:08+00:00"
    }
   },
   "request": "POST /api/money/own-accounts",
@@ -6456,19 +7157,19 @@
   "body": {
    "ok": true
   },
-  "request": "DELETE /api/money/own-accounts/0d313531543048848e07d78e7139515e",
+  "request": "DELETE /api/money/own-accounts/b3c08680856b4e46a8d9aea0c22ca957",
   "status": 200
  },
  "own_account_update": {
   "body": {
    "account": {
-    "id": "0d313531543048848e07d78e7139515e",
+    "id": "b3c08680856b4e46a8d9aea0c22ca957",
     "label": "Pension",
     "value": 26000000,
-    "value_at": "2026-12-15T00:12:24+00:00"
+    "value_at": "2026-12-15T10:00:08+00:00"
    }
   },
-  "request": "PATCH /api/money/own-accounts/0d313531543048848e07d78e7139515e",
+  "request": "PATCH /api/money/own-accounts/b3c08680856b4e46a8d9aea0c22ca957",
   "request_body": {
    "value": 26000000
   },
@@ -6617,7 +7318,7 @@
   "body": {
    "changed": 1,
    "transaction": {
-    "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+    "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
     "account_kind": "card",
     "account_label": "Sample Card 8763",
     "amount": -2500,
@@ -6640,7 +7341,7 @@
     "foreign": null,
     "group": "food",
     "group_label": "Food",
-    "id": "04b8139ce92741e1ab59f4f2ce35c42d",
+    "id": "31b0990d4a294cada2a7300b6865da77",
     "installment": null,
     "kind": "everyday",
     "meal_cycle": null,
@@ -6660,12 +7361,12 @@
     "source": "notification",
     "spending": true,
     "status": "provisional",
-    "updated_at": "2026-12-15T00:12:24+00:00",
+    "updated_at": "2026-12-15T10:00:08+00:00",
     "yearly": null
    },
-   "undo_id": "11637154889d"
+   "undo_id": "8770347e2fcb"
   },
-  "request": "PATCH /api/money/transactions/04b8139ce92741e1ab59f4f2ce35c42d",
+  "request": "PATCH /api/money/transactions/31b0990d4a294cada2a7300b6865da77",
   "request_body": {
    "category": "restaurants",
    "for_merchant": true
@@ -6676,7 +7377,7 @@
   "body": {
    "changed": 0,
    "transaction": {
-    "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+    "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
     "account_kind": "card",
     "account_label": "Sample Card 8763",
     "amount": -1594,
@@ -6704,7 +7405,7 @@
     },
     "group": "family",
     "group_label": "Family",
-    "id": "fc34e8d12ede4b1799604a8117419e41",
+    "id": "a479030bc2eb4088a5d0b5b1e6bce1a3",
     "installment": null,
     "kind": null,
     "meal_cycle": null,
@@ -6724,12 +7425,12 @@
     "source": "scrape",
     "spending": false,
     "status": "completed",
-    "updated_at": "2026-12-15T00:12:24+00:00",
+    "updated_at": "2026-12-15T10:00:09+00:00",
     "yearly": null
    },
-   "undo_id": "e411807215aa"
+   "undo_id": "28ed1af48785"
   },
-  "request": "PATCH /api/money/transactions/fc34e8d12ede4b1799604a8117419e41",
+  "request": "PATCH /api/money/transactions/a479030bc2eb4088a5d0b5b1e6bce1a3",
   "request_body": {
    "flow": "investment"
   },
@@ -6739,7 +7440,7 @@
   "body": {
    "changed": 0,
    "transaction": {
-    "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+    "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
     "account_kind": "card",
     "account_label": "Sample Card 8763",
     "amount": -2500,
@@ -6762,7 +7463,7 @@
     "foreign": null,
     "group": null,
     "group_label": null,
-    "id": "04b8139ce92741e1ab59f4f2ce35c42d",
+    "id": "31b0990d4a294cada2a7300b6865da77",
     "installment": null,
     "kind": "everyday",
     "meal_cycle": null,
@@ -6782,12 +7483,12 @@
     "source": "notification",
     "spending": true,
     "status": "provisional",
-    "updated_at": "2026-12-15T00:12:24+00:00",
+    "updated_at": "2026-12-15T10:00:09+00:00",
     "yearly": null
    },
-   "undo_id": "5220b8b62d51"
+   "undo_id": "d62de682e4d4"
   },
-  "request": "PATCH /api/money/transactions/04b8139ce92741e1ab59f4f2ce35c42d",
+  "request": "PATCH /api/money/transactions/31b0990d4a294cada2a7300b6865da77",
   "request_body": {
    "note": "with Noa"
   },
@@ -6797,7 +7498,7 @@
   "body": {
    "changed": 1,
    "transaction": {
-    "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+    "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
     "account_kind": "card",
     "account_label": "Sample Card 8763",
     "amount": -1594,
@@ -6825,7 +7526,7 @@
     },
     "group": "family",
     "group_label": "Family",
-    "id": "fc34e8d12ede4b1799604a8117419e41",
+    "id": "a479030bc2eb4088a5d0b5b1e6bce1a3",
     "installment": null,
     "kind": "one_off",
     "meal_cycle": null,
@@ -6845,12 +7546,12 @@
     "source": "scrape",
     "spending": true,
     "status": "completed",
-    "updated_at": "2026-12-15T00:12:24+00:00",
+    "updated_at": "2026-12-15T10:00:09+00:00",
     "yearly": null
    },
-   "undo_id": "66ce9bab6215"
+   "undo_id": "ce170d16a2f2"
   },
-  "request": "PATCH /api/money/transactions/fc34e8d12ede4b1799604a8117419e41",
+  "request": "PATCH /api/money/transactions/a479030bc2eb4088a5d0b5b1e6bce1a3",
   "request_body": {
    "one_off": true
   },
@@ -6860,7 +7561,7 @@
   "body": {
    "income": [
     {
-     "account_id": "603a140ef8cb45eebcf97007cf771210",
+     "account_id": "6d764675e7ef4bb7995e144edbfddbf5",
      "account_kind": "bank",
      "account_label": "Sample Bank ••••901",
      "amount": 1500000,
@@ -6883,7 +7584,7 @@
      "variable": false
     },
     {
-     "account_id": "603a140ef8cb45eebcf97007cf771210",
+     "account_id": "6d764675e7ef4bb7995e144edbfddbf5",
      "account_kind": "bank",
      "account_label": "Sample Bank ••••901",
      "amount": 17300,
@@ -6908,7 +7609,7 @@
    ],
    "items": [
     {
-     "account_id": "603a140ef8cb45eebcf97007cf771210",
+     "account_id": "6d764675e7ef4bb7995e144edbfddbf5",
      "account_kind": "bank",
      "account_label": "Sample Bank ••••901",
      "amount": 450000,
@@ -6931,7 +7632,7 @@
      "variable": false
     },
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": 4990,
@@ -6958,7 +7659,7 @@
      "variable": false
     },
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": 6000,
@@ -6984,7 +7685,7 @@
    "monthly_total": 455490,
    "yearly": [
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "amount": 283600,
      "category": "insurance",
@@ -6998,7 +7699,7 @@
      "next_date": "2027-11-16",
      "payments": 4,
      "row_ids": [
-      "41f3f1ca20a144878e179247bebebe04"
+      "e03897f000b54388b9253584b263d1ea"
      ]
     }
    ],
@@ -7009,7 +7710,7 @@
  },
  "transaction_chosen": {
   "body": {
-   "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+   "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
    "account_kind": "card",
    "account_label": "Sample Card 8763",
    "amount": -150000,
@@ -7022,10 +7723,10 @@
    "choice": {
     "choice": "expected",
     "choice_label": "Expected",
-    "created_at": "2026-12-15T00:12:24+00:00",
-    "id": "616df7577b9a4a7b92b2a4ed49a09dc6",
+    "created_at": "2026-12-15T10:00:08+00:00",
+    "id": "f8e8eb41dfbf418bbed8c2e67d980ba4",
     "label": "₪1,500.00 at סופר פארם, 17 Nov 2026",
-    "ref": "5f049ef75a5b46e99a5823151c7a549f",
+    "ref": "ebaa77fb84524833a986e9e124ebfa6c",
     "scope": "charge"
    },
    "created_at": "2026-11-01T00:00:00+00:00",
@@ -7039,7 +7740,7 @@
    "foreign": null,
    "group": "health",
    "group_label": "Health",
-   "id": "5f049ef75a5b46e99a5823151c7a549f",
+   "id": "ebaa77fb84524833a986e9e124ebfa6c",
    "installment": null,
    "kind": "everyday",
    "meal_cycle": null,
@@ -7062,12 +7763,12 @@
    "updated_at": "2026-11-01T00:00:00+00:00",
    "yearly": null
   },
-  "request": "GET /api/money/transactions/5f049ef75a5b46e99a5823151c7a549f",
+  "request": "GET /api/money/transactions/ebaa77fb84524833a986e9e124ebfa6c",
   "status": 200
  },
  "transaction_explained": {
   "body": {
-   "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+   "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
    "account_kind": "card",
    "account_label": "Sample Card 8763",
    "amount": -150000,
@@ -7103,7 +7804,7 @@
    "foreign": null,
    "group": "health",
    "group_label": "Health",
-   "id": "5f049ef75a5b46e99a5823151c7a549f",
+   "id": "ebaa77fb84524833a986e9e124ebfa6c",
    "installment": null,
    "kind": "everyday",
    "meal_cycle": null,
@@ -7126,12 +7827,12 @@
    "updated_at": "2026-11-01T00:00:00+00:00",
    "yearly": null
   },
-  "request": "GET /api/money/transactions/5f049ef75a5b46e99a5823151c7a549f",
+  "request": "GET /api/money/transactions/ebaa77fb84524833a986e9e124ebfa6c",
   "status": 200
  },
  "transaction_flagged": {
   "body": {
-   "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+   "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
    "account_kind": "card",
    "account_label": "Sample Card 8763",
    "amount": -150000,
@@ -7153,7 +7854,7 @@
    "foreign": null,
    "group": "health",
    "group_label": "Health",
-   "id": "5f049ef75a5b46e99a5823151c7a549f",
+   "id": "ebaa77fb84524833a986e9e124ebfa6c",
    "installment": null,
    "kind": "everyday",
    "meal_cycle": null,
@@ -7176,12 +7877,12 @@
    "updated_at": "2026-11-01T00:00:00+00:00",
    "yearly": null
   },
-  "request": "GET /api/money/transactions/5f049ef75a5b46e99a5823151c7a549f",
+  "request": "GET /api/money/transactions/ebaa77fb84524833a986e9e124ebfa6c",
   "status": 200
  },
  "transaction_foreign": {
   "body": {
-   "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+   "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
    "account_kind": "card",
    "account_label": "Sample Card 8763",
    "amount": -1594,
@@ -7209,7 +7910,7 @@
    },
    "group": "family",
    "group_label": "Family",
-   "id": "fc34e8d12ede4b1799604a8117419e41",
+   "id": "a479030bc2eb4088a5d0b5b1e6bce1a3",
    "installment": null,
    "kind": "everyday",
    "meal_cycle": null,
@@ -7232,12 +7933,12 @@
    "updated_at": "2026-11-01T00:00:00+00:00",
    "yearly": null
   },
-  "request": "GET /api/money/transactions/fc34e8d12ede4b1799604a8117419e41",
+  "request": "GET /api/money/transactions/a479030bc2eb4088a5d0b5b1e6bce1a3",
   "status": 200
  },
  "transaction_installment": {
   "body": {
-   "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+   "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
    "account_kind": "card",
    "account_label": "Sample Card 8763",
    "amount": -70900,
@@ -7265,7 +7966,7 @@
    "foreign": null,
    "group": "bills",
    "group_label": "Bills",
-   "id": "41f3f1ca20a144878e179247bebebe04",
+   "id": "e03897f000b54388b9253584b263d1ea",
    "installment": {
     "number": 1,
     "purchase_amount": -283600,
@@ -7292,12 +7993,12 @@
    "updated_at": "2026-11-01T00:00:00+00:00",
    "yearly": null
   },
-  "request": "GET /api/money/transactions/41f3f1ca20a144878e179247bebebe04",
+  "request": "GET /api/money/transactions/e03897f000b54388b9253584b263d1ea",
   "status": 200
  },
  "transaction_provisional": {
   "body": {
-   "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+   "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
    "account_kind": "card",
    "account_label": "Sample Card 8763",
    "amount": -2500,
@@ -7320,7 +8021,7 @@
    "foreign": null,
    "group": null,
    "group_label": null,
-   "id": "04b8139ce92741e1ab59f4f2ce35c42d",
+   "id": "31b0990d4a294cada2a7300b6865da77",
    "installment": null,
    "kind": "everyday",
    "meal_cycle": null,
@@ -7343,15 +8044,15 @@
    "updated_at": "2026-11-01T00:00:00+00:00",
    "yearly": null
   },
-  "request": "GET /api/money/transactions/04b8139ce92741e1ab59f4f2ce35c42d",
+  "request": "GET /api/money/transactions/31b0990d4a294cada2a7300b6865da77",
   "status": 200
  },
  "transactions": {
   "body": {
-   "next_cursor": "WyIyMDI2LTExLTEwIiwgIiIsICJiZWM0NzY5ZGQ0Y2E0NDk1Yjk2MzQ5YmIwYTNhNDg3ZSJd",
+   "next_cursor": "WyIyMDI2LTExLTEwIiwgIiIsICIyYjU4ZDU4NTdiMjM0N2JjYTJlNGZlODk2YjFlNTVlZiJd",
    "transactions": [
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": -2500,
@@ -7368,7 +8069,7 @@
      "flow": "purchase",
      "group": null,
      "group_label": null,
-     "id": "04b8139ce92741e1ab59f4f2ce35c42d",
+     "id": "31b0990d4a294cada2a7300b6865da77",
      "kind": "everyday",
      "memo": null,
      "merchant": "קפה קפה",
@@ -7380,7 +8081,7 @@
      "status": "provisional"
     },
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": -150000,
@@ -7393,7 +8094,7 @@
      "flow": "purchase",
      "group": "health",
      "group_label": "Health",
-     "id": "5f049ef75a5b46e99a5823151c7a549f",
+     "id": "ebaa77fb84524833a986e9e124ebfa6c",
      "kind": "everyday",
      "memo": null,
      "merchant": "סופר פארם",
@@ -7405,7 +8106,7 @@
      "status": "completed"
     },
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": -20000,
@@ -7418,7 +8119,7 @@
      "flow": "purchase",
      "group": "transport",
      "group_label": "Transport",
-     "id": "f163d04da89a4391864d8855f5dd5bad",
+     "id": "8e005f0d8c1740cd9ae7c567dd099e02",
      "kind": "everyday",
      "memo": null,
      "merchant": "פז דלק",
@@ -7430,7 +8131,7 @@
      "status": "completed"
     },
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": -20000,
@@ -7443,7 +8144,7 @@
      "flow": "purchase",
      "group": "transport",
      "group_label": "Transport",
-     "id": "ace8d38b10974e5ab4487801b64d93df",
+     "id": "22092b4fe9c34fafbea48ba78f438bed",
      "kind": "everyday",
      "memo": null,
      "merchant": "פז דלק",
@@ -7455,7 +8156,7 @@
      "status": "completed"
     },
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": -4500,
@@ -7472,7 +8173,7 @@
      "flow": "purchase",
      "group": "food",
      "group_label": "Food",
-     "id": "2ed84c23862a4a2d8c97dbfa1fd22f1b",
+     "id": "253f1c04e34e411482e12a9f2d58489f",
      "kind": "everyday",
      "memo": null,
      "merchant": "WOLT",
@@ -7484,7 +8185,7 @@
      "status": "pending"
     },
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": -70900,
@@ -7503,7 +8204,7 @@
      "flow": "purchase",
      "group": "bills",
      "group_label": "Bills",
-     "id": "41f3f1ca20a144878e179247bebebe04",
+     "id": "e03897f000b54388b9253584b263d1ea",
      "kind": "yearly",
      "memo": null,
      "merchant": "ביטוח רכב ישיר",
@@ -7515,7 +8216,7 @@
      "status": "completed"
     },
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": -9900,
@@ -7532,7 +8233,7 @@
      "flow": "purchase",
      "group": "food",
      "group_label": "Food",
-     "id": "2347269c09464547a6c7e29f1ca8a60f",
+     "id": "3b5930ba84534770b185e20a7a2ff326",
      "kind": null,
      "memo": null,
      "merchant": "WOLT",
@@ -7544,7 +8245,7 @@
      "status": "unmatched"
     },
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": 5000,
@@ -7557,7 +8258,7 @@
      "flow": "refund",
      "group": "food",
      "group_label": "Food",
-     "id": "2df9d0ad074d41b996823e1ff3306493",
+     "id": "fff97e61bf854a4da6231fdfc72c323a",
      "kind": "everyday",
      "memo": null,
      "merchant": "שופרסל דיל",
@@ -7569,7 +8270,7 @@
      "status": "completed"
     },
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": -82000,
@@ -7582,7 +8283,7 @@
      "flow": "purchase",
      "group": "food",
      "group_label": "Food",
-     "id": "116e0f6028e54d539e2d10df031bb934",
+     "id": "aaae463564614f49bc78b93a7f8a4852",
      "kind": "everyday",
      "memo": null,
      "merchant": "מסעדת הדג",
@@ -7594,7 +8295,7 @@
      "status": "completed"
     },
     {
-     "account_id": "603a140ef8cb45eebcf97007cf771210",
+     "account_id": "6d764675e7ef4bb7995e144edbfddbf5",
      "account_kind": "bank",
      "account_label": "Sample Bank ••••901",
      "amount": -30000,
@@ -7607,7 +8308,7 @@
      "flow": "other",
      "group": null,
      "group_label": null,
-     "id": "dd6ca7d7a61949178801e19a7656ceea",
+     "id": "5863f2dcc7904fb5aeadefb34eab36f7",
      "kind": null,
      "memo": null,
      "merchant": "משיכת מזומן",
@@ -7619,7 +8320,7 @@
      "status": "completed"
     },
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": -50000,
@@ -7632,7 +8333,7 @@
      "flow": "purchase",
      "group": "food",
      "group_label": "Food",
-     "id": "0d4e7758fb8b46938d627b386160a33e",
+     "id": "84478410f4454801ac254afe5ffa9eee",
      "kind": "everyday",
      "memo": null,
      "merchant": "שופרסל דיל",
@@ -7644,7 +8345,7 @@
      "status": "completed"
     },
     {
-     "account_id": "603a140ef8cb45eebcf97007cf771210",
+     "account_id": "6d764675e7ef4bb7995e144edbfddbf5",
      "account_kind": "bank",
      "account_label": "Sample Bank ••••901",
      "amount": 1500000,
@@ -7657,7 +8358,7 @@
      "flow": "income",
      "group": "income",
      "group_label": "Income",
-     "id": "bec4769dd4ca4495b96349bb0a3a487e",
+     "id": "2b58d5857b2347bca2e4fe896b1e55ef",
      "kind": null,
      "memo": null,
      "merchant": "משכורת נוגה תעשיות",
@@ -7678,7 +8379,7 @@
    "next_cursor": null,
    "transactions": [
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": -82000,
@@ -7691,7 +8392,7 @@
      "flow": "purchase",
      "group": "food",
      "group_label": "Food",
-     "id": "116e0f6028e54d539e2d10df031bb934",
+     "id": "aaae463564614f49bc78b93a7f8a4852",
      "kind": "everyday",
      "memo": null,
      "merchant": "מסעדת הדג",
@@ -7703,7 +8404,7 @@
      "status": "completed"
     },
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": -50000,
@@ -7716,7 +8417,7 @@
      "flow": "purchase",
      "group": "food",
      "group_label": "Food",
-     "id": "0d4e7758fb8b46938d627b386160a33e",
+     "id": "84478410f4454801ac254afe5ffa9eee",
      "kind": "everyday",
      "memo": null,
      "merchant": "שופרסל דיל",
@@ -7728,7 +8429,7 @@
      "status": "completed"
     },
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": -32000,
@@ -7741,7 +8442,7 @@
      "flow": "purchase",
      "group": "food",
      "group_label": "Food",
-     "id": "0a48f2fe0dc74098b0f8b56bef5ef7fd",
+     "id": "a322185f81f74f85b105b3378d12d693",
      "kind": "everyday",
      "memo": null,
      "merchant": "רמי לוי - יבנה",
@@ -7753,7 +8454,7 @@
      "status": "completed"
     },
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": -20000,
@@ -7766,7 +8467,7 @@
      "flow": "purchase",
      "group": "food",
      "group_label": "Food",
-     "id": "8d0ac5e30d884dbb9184efc619cc5f2a",
+     "id": "b1c8fc5ceaf44ab9a5edaa280c48fd82",
      "kind": "everyday",
      "memo": null,
      "merchant": "מסעדת הדג",
@@ -7779,7 +8480,7 @@
     }
    ]
   },
-  "request": "GET /api/money/transactions?period=last_30_days&category=food&account=1c62f0c2e0db41f5aa70175a756353df&min=100",
+  "request": "GET /api/money/transactions?period=last_30_days&category=food&account=dd9a6e260adb41d9819cc225f401d5d2&min=100",
   "status": 200
  },
  "transactions_next": {
@@ -7787,7 +8488,7 @@
    "next_cursor": null,
    "transactions": [
     {
-     "account_id": "1bc601e40add419aaf11604bd1dabdb9",
+     "account_id": "3954b16112ff45dbb76cb17ae4af2305",
      "account_kind": "card",
      "account_label": "Shared card",
      "amount": -6000,
@@ -7800,7 +8501,7 @@
      "flow": "purchase",
      "group": null,
      "group_label": null,
-     "id": "58a2591b205e4db890faf71cfa3334d6",
+     "id": "b1ee63cdf61e429eaac0cb0ea0311c20",
      "kind": "everyday",
      "memo": null,
      "merchant": "חנות כלבו",
@@ -7812,7 +8513,7 @@
      "status": "completed"
     },
     {
-     "account_id": "1bc601e40add419aaf11604bd1dabdb9",
+     "account_id": "3954b16112ff45dbb76cb17ae4af2305",
      "account_kind": "card",
      "account_label": "Shared card",
      "amount": -12000,
@@ -7825,7 +8526,7 @@
      "flow": "purchase",
      "group": "food",
      "group_label": "Food",
-     "id": "f52231b394b043c781015189b770577a",
+     "id": "91fed716181c42b0b9a7224d8900608e",
      "kind": "everyday",
      "memo": null,
      "merchant": "קפה לנדוור",
@@ -7837,7 +8538,7 @@
      "status": "completed"
     },
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": -1594,
@@ -7856,7 +8557,7 @@
      "flow": "purchase",
      "group": "family",
      "group_label": "Family",
-     "id": "fc34e8d12ede4b1799604a8117419e41",
+     "id": "a479030bc2eb4088a5d0b5b1e6bce1a3",
      "kind": "everyday",
      "memo": null,
      "merchant": "ONLINE COURSE CO",
@@ -7868,7 +8569,7 @@
      "status": "completed"
     },
     {
-     "account_id": "603a140ef8cb45eebcf97007cf771210",
+     "account_id": "6d764675e7ef4bb7995e144edbfddbf5",
      "account_kind": "bank",
      "account_label": "Sample Bank ••••901",
      "amount": -25000,
@@ -7881,7 +8582,7 @@
      "flow": "transfer_out",
      "group": "people",
      "group_label": "People",
-     "id": "03a64bda9bfd4168bcbdc06d1748436c",
+     "id": "c2cd0161e97f4fd1b47575f42d8e03f5",
      "kind": "everyday",
      "memo": "עבור כרטיסים להופעה",
      "merchant": "העברה לדני כהן",
@@ -7893,7 +8594,7 @@
      "status": "completed"
     },
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": -32000,
@@ -7906,7 +8607,7 @@
      "flow": "purchase",
      "group": "food",
      "group_label": "Food",
-     "id": "0a48f2fe0dc74098b0f8b56bef5ef7fd",
+     "id": "a322185f81f74f85b105b3378d12d693",
      "kind": "everyday",
      "memo": null,
      "merchant": "רמי לוי - יבנה",
@@ -7918,7 +8619,7 @@
      "status": "completed"
     },
     {
-     "account_id": "603a140ef8cb45eebcf97007cf771210",
+     "account_id": "6d764675e7ef4bb7995e144edbfddbf5",
      "account_kind": "bank",
      "account_label": "Sample Bank ••••901",
      "amount": -100000,
@@ -7931,7 +8632,7 @@
      "flow": "own_transfer",
      "group": null,
      "group_label": null,
-     "id": "997bed3663854c53ba7cd05433b93649",
+     "id": "e2b03f08f8934287806de4b63c748ad7",
      "kind": null,
      "memo": null,
      "merchant": "העברה לחיסכון",
@@ -7943,7 +8644,7 @@
      "status": "completed"
     },
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": -4990,
@@ -7956,7 +8657,7 @@
      "flow": "purchase",
      "group": "bills",
      "group_label": "Bills",
-     "id": "62bc5206f364458e9d110e957e1b6d1f",
+     "id": "5fa927d8f5354f26b176e3337f9a57bf",
      "kind": "fixed",
      "memo": null,
      "merchant": "NETFLIX.COM",
@@ -7968,7 +8669,7 @@
      "status": "completed"
     },
     {
-     "account_id": "603a140ef8cb45eebcf97007cf771210",
+     "account_id": "6d764675e7ef4bb7995e144edbfddbf5",
      "account_kind": "bank",
      "account_label": "Sample Bank ••••901",
      "amount": -345000,
@@ -7981,7 +8682,7 @@
      "flow": "card_bill",
      "group": null,
      "group_label": null,
-     "id": "32bc101581a14596b7643e8cb825bdbe",
+     "id": "514ac0079ee7415fbd063c9f5cf60e1f",
      "kind": null,
      "memo": null,
      "merchant": "כאל",
@@ -7993,7 +8694,7 @@
      "status": "completed"
     },
     {
-     "account_id": "603a140ef8cb45eebcf97007cf771210",
+     "account_id": "6d764675e7ef4bb7995e144edbfddbf5",
      "account_kind": "bank",
      "account_label": "Sample Bank ••••901",
      "amount": -1200,
@@ -8006,7 +8707,7 @@
      "flow": "fee",
      "group": "finance",
      "group_label": "Finance",
-     "id": "d0c4edcdeb414587bebaed2acbefbaad",
+     "id": "8cde812e150249c085e23722af482352",
      "kind": "everyday",
      "memo": null,
      "merchant": "עמלת פעולה",
@@ -8019,7 +8720,7 @@
     }
    ]
   },
-  "request": "GET /api/money/transactions?period=this_month&limit=12&cursor=WyIyMDI2LTExLTEwIiwgIiIsICJiZWM0NzY5ZGQ0Y2E0NDk1Yjk2MzQ5YmIwYTNhNDg3ZSJd",
+  "request": "GET /api/money/transactions?period=this_month&limit=12&cursor=WyIyMDI2LTExLTEwIiwgIiIsICIyYjU4ZDU4NTdiMjM0N2JjYTJlNGZlODk2YjFlNTVlZiJd",
   "status": 200
  },
  "transactions_search": {
@@ -8027,7 +8728,7 @@
    "next_cursor": null,
    "transactions": [
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": -4500,
@@ -8044,7 +8745,7 @@
      "flow": "purchase",
      "group": "food",
      "group_label": "Food",
-     "id": "2ed84c23862a4a2d8c97dbfa1fd22f1b",
+     "id": "253f1c04e34e411482e12a9f2d58489f",
      "kind": "everyday",
      "memo": null,
      "merchant": "WOLT",
@@ -8056,7 +8757,7 @@
      "status": "pending"
     },
     {
-     "account_id": "1c62f0c2e0db41f5aa70175a756353df",
+     "account_id": "dd9a6e260adb41d9819cc225f401d5d2",
      "account_kind": "card",
      "account_label": "Sample Card 8763",
      "amount": -9900,
@@ -8073,7 +8774,7 @@
      "flow": "purchase",
      "group": "food",
      "group_label": "Food",
-     "id": "2347269c09464547a6c7e29f1ca8a60f",
+     "id": "3b5930ba84534770b185e20a7a2ff326",
      "kind": null,
      "memo": null,
      "merchant": "WOLT",
@@ -9014,7 +9715,7 @@
    "label": "Set קפה קפה and its merchant to Restaurants & cafés",
    "ok": true
   },
-  "request": "POST /api/undo/11637154889d",
+  "request": "POST /api/undo/8770347e2fcb",
   "status": 200
  },
  "undo_flow": {
@@ -9022,7 +9723,7 @@
    "label": "Counted ONLINE COURSE CO as money set aside",
    "ok": true
   },
-  "request": "POST /api/undo/e411807215aa",
+  "request": "POST /api/undo/28ed1af48785",
   "status": 200
  },
  "undo_one_off": {
@@ -9030,7 +9731,7 @@
    "label": "Marked ONLINE COURSE CO a one-off",
    "ok": true
   },
-  "request": "POST /api/undo/66ce9bab6215",
+  "request": "POST /api/undo/ce170d16a2f2",
   "status": 200
  }
 }

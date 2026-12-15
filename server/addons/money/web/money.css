@@ -549,8 +549,8 @@ button.mny-catchip:hover { color: var(--ink);  }
 .mny-pd-item-t bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .mny-pd-day { flex-shrink: 0; font-variant-numeric: tabular-nums; min-width: 44px; }
 
-/* ---- Where it went: the Flow chart (a Sankey). Links take their target's colour, faint; a highlighted
-   kind or a focused group brings its links up and fades the rest. ---- */
+/* ---- Where it went: the Flow chart (a Sankey). Links take their target's colour, faint; the part
+   pointed at (or the page's focused group) brings its money up and fades the rest. ---- */
 .fl-savings { --c: var(--amber); } .fl-left { --c: var(--teal); }
 .mny-fl-tools { margin: -4px 0 8px; max-width: 100%; }
 .mny-fl-periods { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
@@ -563,26 +563,32 @@ button.mny-catchip:hover { color: var(--ink);  }
 .mny-fl-link:hover { opacity: .5; }
 .mny-fl-link.on { opacity: .55; }
 .mny-fl-link.dim { opacity: .08; }
+.mny-fl-link.act { cursor: pointer; }
+.mny-fl-wrap svg.trace .mny-fl-link { opacity: .07; }
+.mny-fl-wrap svg.trace .mny-fl-link.tr { opacity: .55; }
+.mny-fl-wrap svg.trace .mny-fl-node { opacity: .35; }
+.mny-fl-wrap svg.trace .mny-fl-node.tr { opacity: 1; }
 .mny-fl-node rect { fill: var(--c); }
 .mny-fl-node { outline: none; transition: opacity var(--dur-fast); }
+.mny-fl-node .hit { fill: transparent; }
 .mny-fl-node.act { cursor: pointer; }
+.mny-fl-node.act:hover .mny-fl-name { text-decoration: underline; }
 .mny-fl-node.dim { opacity: .4; }
-.mny-fl-node:focus-visible rect { stroke: var(--accent); stroke-width: 2; }
+.mny-fl-node:focus-visible rect:not(.hit) { stroke: var(--accent); stroke-width: 2; }
 .mny-fl-node:focus-visible .mny-fl-name { text-decoration: underline; }
 .mny-fl-node.on .mny-fl-name { font-weight: 700; }
 .mny-fl-name, .mny-fl-amt { paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; font-family: var(--font-inter); }
 .mny-fl-name { fill: var(--ink); font-size: 12px; font-weight: 500; }
 .mny-fl-amt { fill: var(--mute); font-size: 11px; font-variant-numeric: tabular-nums; }
+.mny-flow .mny-xp-charges { margin-top: 16px; }
 .mny-fl-groups:empty { display: none; }
 .mny-fl-groups { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
-.mny-fl-gsec.dim { opacity: .5; }
 .mny-fl-gh { display: flex; align-items: center; gap: 8px; padding: 8px 0 2px; font-family: var(--font-sans); font-variant-numeric: tabular-nums; font-size: 13px; letter-spacing: 0; color: var(--mute); }
 .mny-fl-gh .t { flex: 1; min-width: 0; }
 .mny-fl-gh .mny-amt { font-family: var(--font-inter); letter-spacing: 0; color: var(--body-strong); font-size: 12px; }
 .mny-fl-g { display: flex; align-items: center; gap: 8px; width: calc(100% + 16px); margin: 0 -8px; padding: 7px 8px; border-radius: var(--radius-md); text-align: left; color: var(--ink); font: inherit; font-size: 13.5px; }
 .mny-fl-g:hover { background: var(--canvas-soft); }
 .mny-fl-g.on { background: var(--accent-tint); }
-.mny-fl-g.dim { opacity: .5; }
 .mny-fl-g .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mny-fl-g .mny-amt { font-weight: 600; }
 

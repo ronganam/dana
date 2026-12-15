@@ -33,6 +33,7 @@ setting, quiet hours, sent once.
 """
 
 import asyncio
+import dataclasses
 import datetime
 import json
 import os
@@ -67,7 +68,7 @@ from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
 from core import actions_api, clock  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
 from core.addons import store as connections  # noqa: E402
-from addons.money import alerts, api as money_api, dashboard, event_types, ingest, insights, plan, queries, store, tools  # noqa: E402
+from addons.money import alerts, api as money_api, dashboard, flow_slice, event_types, ingest, insights, plan, queries, store, tools  # noqa: E402
 
 results: List[Tuple[str, bool]] = []
 
@@ -572,6 +573,64 @@ def test_plan() -> None:
           sorted(m["key"] for m in acc["middle"]) == sorted([BANK, CARD]) and acc["spent"] == f["spent"]
           and all(m["label"] for m in acc["middle"]), [m["label"] for m in acc["middle"]])
 
+    # Diving into it: every node opens to parts that add up to it, down to the charges.
+    def dive(period=last, by="kind", **kw):
+        return flow_slice.flow_slice(BOOK, period, by, kw.pop("part"), accounts=store.list_accounts(ROBIN), **kw)
+
+    def adds_up(x):
+        return (not x["parts_level"] or sum(p["amount"] for p in x["parts"]) == x["total"] + x["taken_off"]) and all(
+            sum(s["amount"] for s in p["parts"]) >= p["amount"] for p in x["parts"] if p["parts"])
+    wrong = []
+    for per, chart, by in ((last, f, "kind"), (last, acc, "account"), (plan.resolve_period(ROBIN, "2026-04"), apr, "kind")):
+        for m in chart["middle"]:
+            x = dive(per, by, part=m["key"])
+            if x["total"] != m["amount"] or not adds_up(x) or x["path"][0]["label"] != m["label"] \
+                    or {p["key"]: p["amount"] for p in x["parts"]} != {g["key"]: g["amount"] for g in m["groups"]}:
+                wrong.append((by, m["key"]))
+            for g in x["parts"]:
+                y = dive(per, by, part=m["key"], group=g["key"])
+                if y["total"] != g["amount"] or not adds_up(y) or y["parts_level"] != g["parts_level"]:
+                    wrong.append((by, m["key"], g["key"]))
+                for c in y["parts"]:
+                    z = dive(per, by, part=m["key"], group=g["key"], **{y["parts_level"]: c["key"]})
+                    if z["total"] != c["amount"] or not adds_up(z):
+                        wrong.append((by, m["key"], g["key"], c["key"]))
+        inc = dive(per, by, part="income")
+        if inc["total"] != chart["income"] or not adds_up(inc):
+            wrong.append((by, "income"))
+    check("flow slice: a kind / account, its groups, their categories and merchants, and income each equal the node "
+          "they were opened from, and their parts add up to them", not wrong, wrong)
+    aside = dive(plan.resolve_period(ROBIN, "2026-04"), part="set_aside")
+    payer = dive(part="income", category="salary")
+    who = dive(part="income", category="salary", merchant=payer["parts"][0]["key"])
+    check("flow slice: set aside → where it went; income → a source → who paid → the payments themselves",
+          aside["total"] == 4_000_000 and aside["parts_level"] == "merchant" and aside["charges"]
+          and payer["total"] == f["income"] and who["level"] == "merchant" and not who["parts"]
+          and [c["level"] for c in who["path"]] == ["part", "category", "merchant"]
+          and sum(t["amount"] for t in who["charges"]) == f["income"], (aside, who["path"]))
+
+    def refused(**kw):
+        try:
+            dive(**kw)
+            return False
+        except ValueError:
+            return True
+    check("flow slice: an unknown part, group or category, a category outside its group, a group under income → refused",
+          all(refused(**kw) for kw in ({"part": "gifts"}, {"part": "everyday", "group": "planet"}, {"part": "everyday", "category": "x"},
+                                       {"part": "everyday", "group": "food", "category": "fuel"}, {"part": "income", "group": "food"},
+                                       {"part": BANK}, {"part": "kind", "by": "account"})))
+    rows = [{"id": f"m{i}", "purchase_date": "2026-10-05", "amount": -1000 * (i + 1), "category": "groceries", "merchant_key": f"shop{i:02}",
+             "merchant": f"Shop {i:02}"} for i in range(20)]
+    base = next(dict(r) for r in BOOK.rows if BOOK.kinds.get(r["id"]) == "everyday")
+    big = dataclasses.replace(BOOK, rows=[{**base, **r} for r in rows] + [{**base, **rows[19], "id": "back", "amount": 5000, "merchant_key": "refunder"}],
+                              kinds={**{r["id"]: "everyday" for r in rows}, "back": "everyday"})
+    folded = flow_slice.flow_slice(big, last, "kind", "everyday", group="food", category="groceries")
+    over = flow_slice.flow_slice(big, last, "kind", "everyday", group="food")
+    check("flow slice: merchants past 11 fold into one that doesn't drill, a part's small parts too; a refund is said, not hidden",
+          len(folded["parts"]) == 12 and folded["parts"][-1]["label"] == "9 more merchants" and not folded["parts"][-1]["drill"]
+          and folded["total"] == 205_000 and folded["taken_off"] == 5_000 and adds_up(folded)
+          and len(over["parts"][0]["parts"]) == 6 and over["parts"][0]["parts"][-1]["key"] is None, (folded["parts"][-1], over["parts"]))
+
     # Left until payday.
     left = plan.left_until_payday(BOOK)
     expected = left["income"] - left["fixed"] - left["yearly"] - left["set_aside"] - left["due_total"] - left["everyday"]
@@ -718,11 +777,11 @@ async def test_plan_api(client: TestClient) -> None:
           (s, s2, s3) == (200, 200, 200) and f["period"]["key"] == "last_pay_cycle" and fa["by"] == "account"
           and cyc["period"]["start"] == "2026-10-01", (s, s2, s3))
     bad = [(await call(client, "GET", p, who))[0] for p, who in (
-        ("/api/money/flow?by=day", ROBIN), ("/api/money/flow?period=this_pay_cycle", BOB),
+        ("/api/money/flow?by=day", ROBIN), ("/api/money/flow/slice", ROBIN), ("/api/money/flow/slice?part=fixed&group=x", ROBIN), ("/api/money/flow?period=this_pay_cycle", BOB),
         ("/api/money/afford?amount=0", ROBIN), ("/api/money/afford?amount=100&payments=40", ROBIN),
         ("/api/money/afford?amount=100&on=cash", ROBIN), ("/api/money/afford?amount=100&date=soon", ROBIN))]
     check("plan api: a bad by, a pay cycle without a salary, a bad amount / payments / on / date → 400",
-          bad == [400] * 6, bad)
+          bad == [400] * 8, bad)
     s, a = await call(client, "GET", "/api/money/afford?amount=600000&payments=12", ROBIN)
     s2, _ = await call(client, "GET", "/api/money/afford?amount=1000", BOB)
     s3, b = await call(client, "GET", "/api/money/bills?about=insurance", ROBIN)
@@ -730,9 +789,9 @@ async def test_plan_api(client: TestClient) -> None:
           s == 200 and a["payment"] == 50_000 and s2 == 409 and s3 == 200
           and [x["key"] for x in b["sections"]] == ["insurance"] and all("saving" in i for i in b["sections"][0]["items"]),
           (s, s2, s3))
-    statuses = [(await call(client, "GET", p, CARL))[0] for p in ("/api/money/flow", "/api/money/bills",
+    statuses = [(await call(client, "GET", p, CARL))[0] for p in ("/api/money/flow", "/api/money/flow/slice?part=fixed", "/api/money/bills",
                                                                   "/api/money/afford?amount=1")]
-    check("plan api: no money → 403", statuses == [403, 403, 403], statuses)
+    check("plan api: no money → 403", statuses == [403] * 4, statuses)
 
 
 async def test_plan_tools() -> None:

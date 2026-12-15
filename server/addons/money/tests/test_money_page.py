@@ -27,6 +27,7 @@ import datetime
 import json
 import os
 import sys
+import urllib.parse
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
 from unittest.mock import patch
@@ -816,6 +817,12 @@ async def test_web_fixture(client: TestClient) -> None:
     await grab("flow", "GET", "/api/money/flow?period=last_month")
     await grab("flow_cycle", "GET", "/api/money/flow?period=this_pay_cycle")
     await grab("flow_accounts", "GET", "/api/money/flow?period=2026-10&by=account")
+    await grab("flow_slice", "GET", "/api/money/flow/slice?period=2026-10&by=kind&part=everyday")
+    await grab("flow_slice_group", "GET", "/api/money/flow/slice?period=2026-10&by=kind&part=everyday&group=food")
+    shop = await grab("flow_slice_category", "GET", "/api/money/flow/slice?period=2026-10&by=kind&part=everyday&group=food&category=groceries")
+    await grab("flow_slice_merchant", "GET", "/api/money/flow/slice?period=2026-10&by=kind&part=everyday&group=food&category=groceries"
+                                             f"&merchant={urllib.parse.quote(shop['parts'][0]['key'])}")
+    await grab("flow_slice_income", "GET", "/api/money/flow/slice?period=2026-10&by=kind&part=income")
     await grab("bills", "GET", "/api/money/bills")
     await grab("bills_about", "GET", "/api/money/bills?about=subscriptions")
     await grab("afford", "GET", "/api/money/afford?amount=600000&payments=12")
