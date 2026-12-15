@@ -47,13 +47,13 @@ class MoneyDashState(val money: MoneyController) {
     /** Spending's 12 months: false = Everyday (one-offs left out), true = Everything. */
     val everything: StateFlow<Boolean> = _everything.asStateFlow()
 
+    private val _xp = MutableStateFlow(io.github.ronganam.dana.data.money.ExplorePath())
+    /** Spending's explorer: the slice drilled into (its group / category is the page's focus). */
+    val xp: StateFlow<io.github.ronganam.dana.data.money.ExplorePath> = _xp.asStateFlow()
+
     private val _openBills = MutableStateFlow<Set<String>>(emptySet())
     /** Coming up's card bills opened into their parts (keys from [billKey]). */
     val openBills: StateFlow<Set<String>> = _openBills.asStateFlow()
-
-    private val _expanded = MutableStateFlow<Set<String>>(emptySet())
-    /** Spending's groups opened into their categories. */
-    val expanded: StateFlow<Set<String>> = _expanded.asStateFlow()
 
     /** Past / future value lookup on Tracked money (`GET /over-time?at=YYYY-MM-DD`). */
     private val _trackedAt = MutableStateFlow<TrackedPoint?>(null)
@@ -69,8 +69,8 @@ class MoneyDashState(val money: MoneyController) {
     fun setHorizon(days: Int) { _horizon.value = days }
     fun setInvDays(days: Int) { _invDays.value = days }
     fun setEverything(on: Boolean) { _everything.value = on }
+    fun setXp(path: io.github.ronganam.dana.data.money.ExplorePath) { _xp.value = path }
     fun toggleBill(key: String) = _openBills.update { if (key in it) it - key else it + key }
-    fun toggleGroup(key: String) = _expanded.update { if (key in it) it - key else it + key }
 
     fun loadTrackedAt(date: String) {
         val d = date.trim()
@@ -102,7 +102,7 @@ class MoneyDashState(val money: MoneyController) {
     /** What each view loads, by name. */
     private fun needs(view: MoneyView, month: String, current: Boolean): List<String> = when (view) {
         MoneyView.OVERVIEW -> listOf("insights", "trends") + if (current) listOf("balance") else emptyList()
-        MoneyView.SPENDING -> listOf("pace", "trends", "months", "merchants")
+        MoneyView.SPENDING -> listOf("pace", "explore", "trends", "merchants")
         MoneyView.CASHFLOW -> listOf("cashflow", "balance", "recurring", "overtime", "choices", "alerts")
         MoneyView.INVESTMENTS -> listOf("portfolio")
         MoneyView.MEALS -> listOf("meals")
@@ -117,6 +117,7 @@ class MoneyDashState(val money: MoneyController) {
         "cashflow" -> "/cashflow" to mapOf("n" to 12, "end" to month)
         "trends" -> "/trends" to mapOf("month" to month)
         "months" -> "/months" to mapOf("n" to 12, "end" to month)
+        "explore" -> "/explore" to _xp.value.query(month, _everything.value)
         "merchants" -> "/merchants" to mapOf("period" to month, "limit" to 12)
         "recurring" -> "/recurring" to emptyMap()
         "overtime" -> "/over-time" to mapOf("months" to 12)
@@ -162,7 +163,7 @@ class MoneyDashState(val money: MoneyController) {
     fun forget() {
         _data.value = emptyMap()
         _openBills.value = emptySet()
-        _expanded.value = emptySet()
+        _xp.value = io.github.ronganam.dana.data.money.ExplorePath()
         clearTrackedAt()
     }
 

@@ -293,6 +293,8 @@
   /** The 12-month stacked bars (GET /api/money/months): one bar per month, its groups folded into the
    *  chart's series and stacked bottom-up in SERIES order with a 2px gap between segments. */
   function monthsGeometry(payload, size = {}) {
+    const order = size.series || SERIES;
+    const fold = size.series ? (g) => g : (g) => seriesOf(g === "uncategorized" ? null : g);
     const W = size.width || 640, H = size.height || 180;
     const L = size.left ?? 46, R = size.right ?? 6, T = size.top ?? 8, B = size.bottom ?? 22, GAP = size.gap ?? 2;
     const months = payload.months || [];
@@ -304,11 +306,11 @@
     const present = new Set();
     const bars = months.map((m, i) => {
       const sums = {};
-      Object.entries(m.groups || {}).forEach(([g, v]) => { if (v > 0) { const k = seriesOf(g === "uncategorized" ? null : g); sums[k] = (sums[k] || 0) + v; } });
+      Object.entries(m.groups || {}).forEach(([g, v]) => { if (v > 0) { const k = fold(g); sums[k] = (sums[k] || 0) + v; } });
       const x = r1(L + i * slot + (slot - bw) / 2);
       let top = base;
       const segments = [];
-      SERIES.forEach((k) => {
+      order.forEach((k) => {
         const v = sums[k];
         if (!v) return;
         present.add(k);
@@ -326,8 +328,77 @@
     const ticks = [0, 0.5, 1].map((f) => ({ v: max * f, y: r1(base - f * plotH), text: compact(max * f) }));
     const every = months.length > 8 ? 2 : 1;
     const xLabels = bars.map((b, i) => ({ month: b.month, x: b.cx, text: MON[Number(b.month.slice(5)) - 1], show: (months.length - 1 - i) % every === 0 }));
-    const legend = SERIES.filter((k) => present.has(k)).map((k) => ({ key: k, label: SERIES_LABELS[k] || labelOfGroup(payload.groups, k) }));
+    const legend = order.filter((k) => present.has(k)).map((k) => ({ key: k, label: (size.series ? "" : SERIES_LABELS[k]) || labelOfGroup(payload.groups, k) }));
     return { W, H, L, R, T, B, max, base: r1(base), plotH, bars, ticks, xLabels, legend };
+  }
+
+  // ---- the Spending explorer (GET /api/money/explore): All → group → category → merchant → charges ----
+
+  /** The explorer's query string for a path ({group, category, merchant}), a month and a mode. */
+  function exploreQuery(xp, month, mode) {
+    const q = [`month=${encodeURIComponent(month)}`, `mode=${mode === "everything" ? "everything" : "everyday"}`];
+    ["group", "category", "merchant"].forEach((k) => { if (xp && xp[k]) q.push(`${k}=${encodeURIComponent(xp[k])}`); });
+    return q.join("&");
+  }
+  /** The explorer path a page focus (a group or a category key, "uncategorized") stands for; a key that is both
+   *  a group and a category (housing) is the group. */
+  function exploreFocus(taxonomy, key) {
+    if (!key) return {};
+    if (key === "uncategorized") return { group: "uncategorized" };
+    const g = groupOf(taxonomy, key);
+    return !g || g === key ? { group: key } : { group: g, category: key };
+  }
+  /** The page focus of an explorer path (what Transactions filters on): its category, else its group. */
+  const exploreFocusKey = (xp) => (xp && (xp.category || xp.group)) || "";
+  /** The path one step down into a part of the slice (a merchant keeps the group and category above it). */
+  function exploreDrill(x, key) {
+    if (x.parts_level === "group") return { group: key };
+    return { ...exploreUp(x, (x.path || []).length - 1), [x.parts_level]: key };
+  }
+  /** The path of a breadcrumb: -1 = All spending, else the path up to and with x.path[i]. */
+  function exploreUp(x, i) {
+    const out = {};
+    (x.path || []).slice(0, i + 1).forEach((p) => { out[p.level] = p.key; });
+    return out;
+  }
+  /** Each part's colour slot: groups their own hue; below, the first six parts p0…p5 and the rest "rest". */
+  function exploreSlot(x, p, i) {
+    if (x.parts_level === "group") return seriesOf(p.key === "uncategorized" ? null : p.key);
+    return p.key == null || i >= 6 ? "rest" : `p${i}`;
+  }
+  /** The explorer as a months payload for monthsGeometry (with {series}): a bar per month stacked by the parts,
+   *  biggest at the bottom; a merchant (no parts) is one series in its group's hue. */
+  function exploreAsMonths(x) {
+    const months = x.months || [];
+    const parts = x.parts || [];
+    const lone = !parts.length;
+    const loneSlot = seriesOf(((x.path || [])[0] || {}).key === "uncategorized" ? null : ((x.path || [])[0] || {}).key);
+    const series = [], groups = [];
+    const slots = parts.map((p, i) => exploreSlot(x, p, i));
+    (lone ? [loneSlot] : slots).forEach((k, i) => {
+      if (series.includes(k)) return;
+      series.push(k);
+      groups.push({ key: k, label: lone ? ((x.path || []).slice(-1)[0] || {}).label || "" : k === "rest" && parts.filter((_, j) => slots[j] === "rest").length > 1 ? "The rest" : parts[i].label });
+    });
+    return {
+      series, groups,
+      months: months.map((m, i) => {
+        const sums = {};
+        if (lone) sums[loneSlot] = (x.series || [])[i] || 0;
+        else parts.forEach((p, j) => { sums[slots[j]] = (sums[slots[j]] || 0) + ((p.months || [])[i] || 0); });
+        const total = Object.values(sums).reduce((a, v) => a + Math.max(0, v), 0);
+        return { month: m.month, label: m.label, total, net: (x.series || [])[i] || 0, count: null, groups: sums };
+      }),
+    };
+  }
+  /** The slice's total against typical in words: "up 24% on a typical 1,200", "about usual", "" without one. */
+  function exploreVsTypical(x) {
+    const t = x.typical;
+    if (!t || t <= 0) return "";
+    const d = x.total - t;
+    if (Math.abs(d) < Math.max(1000, t * 0.05)) return x.in_progress ? "so far, a typical month is " + money(t, { cents: false, sign: "none" }) : "about usual";
+    const pct = Math.round((Math.abs(d) / t) * 100);
+    return `${x.in_progress ? "so far " : ""}${d > 0 ? "up" : "down"} ${pct}% on a typical ${money(t, { cents: false, sign: "none" })}`;
   }
   const labelOfGroup = (groups, key) => ((groups || []).find((g) => g.key === key) || {}).label || key;
 
@@ -1819,6 +1890,7 @@
     isDay, parseDay, dayIso, todayIso, addDays, shortDate, longDate, dayLabel, timeOf, ago, until, countdown, when, waitText, accountName,
     isMonth, monthOf, shiftMonth, monthLabel, monthBounds,
     niceMax, niceTicks, paceGeometry, paceIndexAt, paceAt, seriesOf, monthsGeometry, barPath, trendsAsMonths, sparkBars,
+    exploreQuery, exploreFocus, exploreFocusKey, exploreDrill, exploreUp, exploreSlot, exploreAsMonths, exploreVsTypical,
     cashflowGeometry, dayNum, balanceGeometry, pointIndexAt, monthLabels,
     visibleTabs, usesMonth, kindIcon, kindWord, cycleLabel, mealTiles, mealCycleBars, pctText, quantityText, unitPrice, portfolioTiles, valueGeometry, valueChangeText, allocationSlices, tradeText,
     saveSection, saveSections, saveTiles, saveHeadline, savingChip, effortText, basisChip, statusLine, statusActions, saveToast, targetAgorot,

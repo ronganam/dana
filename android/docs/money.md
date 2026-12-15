@@ -30,9 +30,8 @@ Layout: one column when folded. Unfolded, the stage takes two columns once it is
 ### Spending
 
 - Everyday pace: this month adds up day by day against the typical month and its usual range; dragging reads each day.
-- Where it went: groups with sparkbars and vs typical. A row expands into its categories. The focused category (the filter's) dims the others; its chip offers "See its transactions" and ×.
-- Movers against a typical month (a tap focuses the category).
-- 12 months: stacked bars in the fixed series order. Everyday (from `trends`, one-offs left out) or Everything (`months`). A tap on a bar opens that month.
+- Where it went: the explorer (`GET explore`, `data/money/MoneyExplore.kt`, the web's `explore*` ported; `MoneyDashState.xp` holds the path): a breadcrumb (All spending › Food › Groceries › a merchant; a back arrow and each crumb go up), Everyday / Everything, the slice's total against typical, its 12 months stacked by its parts (`MonthsChart` with the slots as series; a tap on a coloured part dives into it in that month, elsewhere opens the month, a drag reads a month), the parts as rows with a share bar and typical marked (a tap dives in, a long press lights the part in the chart), then a section of the month's biggest charges (every charge at a merchant). The path's group / category is the filter's category, so a mover or Overview's bars drill it.
+- Movers against a typical month (a tap drills into the category).
 - Top merchants (a tap searches its transactions over all time).
 - Big purchases: the month's one-offs, each with "Not a one-off" (`PATCH /transactions/{id}` `one_off: false`, with Undo).
 

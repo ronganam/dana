@@ -67,7 +67,9 @@
     error: "", loaded: false,
     txns: [], next: null, txLoading: false, txError: "", txLoaded: false, txDirty: true,
     openId: null, detail: null, detailError: "", noteDraft: {}, noteBusy: false,
-    expanded: new Set(), openBills: new Set(), horizon: 90, invDays: 365, spendMode: "everyday",
+    openBills: new Set(), horizon: 90, invDays: 365, spendMode: "everyday",
+    // Spending's explorer: the slice drilled into ({group, category, merchant}); its group / category is the page's focus.
+    xp: {},
     // Save: the open card, the card whose target field is open (and what is typed in it), writes in
     // flight, a price check's last answer in words, the running polls, collapsed sections.
     saveOpen: null, saveTarget: null, saveDraft: {}, saveTargetError: "", saveBusy: {}, checkNote: {}, savePolls: {}, pollGaveUp: new Set(), saveKeys: false,
@@ -166,6 +168,7 @@
     bills: () => "/api/money/bills",
     months: () => `/api/money/months?n=12&end=${S.month}`,
     merchants: () => `/api/money/merchants?period=${S.month}&limit=12`,
+    explore: () => { xpSync(); return `/api/money/explore?${C.exploreQuery(S.xp, S.month, S.spendMode)}`; },
     recurring: () => "/api/money/recurring",
     portfolio: () => "/api/money/portfolio?days=365&trades=50",
     meals: () => "/api/money/meals?months=12",
@@ -175,13 +178,26 @@
     alerts: () => "/api/money/alerts",
   };
   const VIEW_NEEDS = {
-    overview: ["insights", "pace", "cashflow", "trends"], spending: ["flow", "trends", "months", "merchants", "cashflow"],
+    overview: ["insights", "pace", "cashflow", "trends"], spending: ["explore", "flow", "trends", "merchants", "cashflow"],
     plan: ["bills", "balance", "recurring", "overtime", "choices", "alerts"], save: ["savings"], investments: ["portfolio"], meals: ["meals"], transactions: [],
   };
   function wanted() {
     const names = ["overview", "sources", "categories", ...VIEW_NEEDS[S.tab]];
     if (S.tab === "overview" && isCurrent()) names.push("balance");
     return [...new Set(names)];
+  }
+  /** The explorer follows the page's focus when something else set it (a Flow group, a mover, Overview's bars). */
+  function xpSync() {
+    if (C.exploreFocusKey(S.xp) !== (S.f.category || "")) S.xp = C.exploreFocus(S.taxonomy, S.f.category || "");
+  }
+  /** Drill the explorer to a path: the focus follows it, the slice is fetched. */
+  function setXp(xp) {
+    S.xp = Object.fromEntries(Object.entries(xp || {}).filter(([, v]) => v));
+    S.f = C.cleanFilters({ ...S.f, category: C.exploreFocusKey(S.xp), all: false });
+    S.txDirty = true;
+    syncHash();
+    renderView();
+    loadPage();
   }
   function got(name) {
     const e = S.d[name];
@@ -336,7 +352,7 @@
     S.month = m;
     if (S.sheet && S.sheet.type === "detail") S.sheet = null;
     S.openId = null; S.detail = null;
-    S.expanded.clear(); S.openBills.clear();
+    S.openBills.clear();
     S.flowPeriod = "month"; S.flowHi = null; S.paydayOpen = false;
     S.txns = []; S.next = null; S.txLoaded = false; S.txDirty = true;
     syncHash();
@@ -348,7 +364,7 @@
     S.f = C.cleanFilters({ ...S.f, ...patch });
     syncHash();
     if (S.tab === "transactions") { renderTxTools(); loadTxns(); }
-    else { S.txDirty = true; renderView(); }
+    else { S.txDirty = true; renderView(); if (S.tab === "spending") loadPage(); }
   }
   /** One of the views (C.TABS). `anchor`: an element id to scroll to once it is drawn. */
   function setTab(tab, { anchor = null } = {}) {
@@ -1574,12 +1590,6 @@
       if (flowNode != null) document.querySelector(`#mny-fl-wrap [data-fl-node="${flowNode}"]`)?.focus({ preventScroll: true });
       return;
     }
-    if ((n = t.closest("[data-expand]"))) {
-      const k = n.dataset.expand;
-      if (S.expanded.has(k)) S.expanded.delete(k); else S.expanded.add(k);
-      renderView();
-      return;
-    }
     if ((n = t.closest("[data-bill]"))) {
       const k = n.dataset.bill;
       if (S.openBills.has(k)) S.openBills.delete(k); else S.openBills.add(k);
@@ -1617,7 +1627,23 @@
       return;
     }
     if ((n = t.closest("[data-inv-range]"))) { S.invDays = Number(n.dataset.invRange); renderView(); return; }
-    if ((n = t.closest("[data-spend-mode]"))) { S.spendMode = n.dataset.spendMode; renderView(); return; }
+    if ((n = t.closest("[data-spend-mode]"))) { S.spendMode = n.dataset.spendMode; renderView(); loadPage(); return; }
+    if ((n = t.closest("[data-xp-drill]"))) {
+      const x = got("explore");
+      if (x) { setXp(C.exploreDrill(x, n.dataset.xpDrill)); if (n.dataset.xpMonth) setMonth(n.dataset.xpMonth); D.focusExplore(); }
+      return;
+    }
+    if ((n = t.closest("[data-xp-up]"))) { const x = got("explore"); if (x) { setXp(C.exploreUp(x, Number(n.dataset.xpUp))); D.focusExplore(); } return; }
+    if ((n = t.closest("[data-xp-tx]"))) {
+      S.sheet = null; renderSheet();
+      if (!wide()) closeDetail();
+      const x = got("explore");
+      const m = x && x.level === "merchant" ? x.path[x.path.length - 1].label : "";
+      S.f = C.cleanFilters(m ? { q: m, category: S.f.category } : { category: S.f.category });
+      S.txDirty = true;
+      setTab("transactions");
+      return;
+    }
     if ((n = t.closest("[data-month-bar]"))) { setMonth(n.dataset.monthBar); return; }
     if ((n = t.closest("[data-oneoff-no]"))) { const id = n.dataset.oneoffNo; n.disabled = true; patchTxn(id, { one_off: false }, (b) => C.markText(b, "one_off", false)); return; }
     if ((n = t.closest("[data-mark]"))) { setMark(n.dataset.markFor, n.dataset.mark, n.dataset.markValue); return; }

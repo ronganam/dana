@@ -199,6 +199,34 @@ check("everyday bars: trends' groups as 12 months ending with the trend's month 
       tm.months.length === 12 && tm.months[11].month === "2026-11" && tm.months[0].month === "2025-12" && tm.months[0].label === "Dec 2025"
       && C.trendsAsMonths(trendsPast).months[11].month === "2026-10" && same(tm.groups.map((x) => x.key), trends.groups.map((x) => x.key))
       && C.monthsGeometry(tm, {}).bars.length === 12);
+// --- the Spending explorer (GET /api/money/explore) ---------------------------------------------------
+{
+  const xa = body("explore"), xg = body("explore_group"), xc = body("explore_category"), xm = body("explore_merchant");
+  check("explore: the query names the month, the mode and the path; the page focus ↔ a path (a key that is both is the group)",
+        C.exploreQuery({ group: "food", category: "groceries", merchant: "רמי" }, "2026-11", "everyday") === `month=2026-11&mode=everyday&group=food&category=groceries&merchant=${encodeURIComponent("רמי")}`
+        && C.exploreQuery({}, "2026-10", "everything") === "month=2026-10&mode=everything"
+        && same(C.exploreFocus(taxonomy, "groceries"), { group: "food", category: "groceries" }) && same(C.exploreFocus(taxonomy, "food"), { group: "food" })
+        && same(C.exploreFocus(taxonomy, "housing"), { group: "housing" }) && same(C.exploreFocus(taxonomy, "uncategorized"), { group: "uncategorized" })
+        && same(C.exploreFocus(taxonomy, ""), {}) && C.exploreFocusKey({ group: "food", category: "groceries" }) === "groceries" && C.exploreFocusKey({}) === "");
+  const key = xc.parts[0].key;
+  check("explore: diving goes one level down (a merchant keeps its group and category); a breadcrumb goes back up",
+        same(C.exploreDrill(xa, "food"), { group: "food" }) && same(C.exploreDrill(xg, "groceries"), { group: "food", category: "groceries" })
+        && same(C.exploreDrill(xc, key), { group: "food", category: "groceries", merchant: key })
+        && same(C.exploreUp(xm, -1), {}) && same(C.exploreUp(xm, 0), { group: "food" }) && same(C.exploreUp(xm, 1), { group: "food", category: "groceries" }));
+  const am = C.exploreAsMonths(xa), gm = C.exploreAsMonths(xg), mm = C.exploreAsMonths(xm);
+  check("explore: the bars stack the parts (groups in their own hue, below by rank), each month's segments add up to its bars",
+        am.months.length === 12 && am.series.includes("food") && gm.series[0] === "p0" && gm.groups[0].label === xg.parts[0].label
+        && gm.months.every((m, i) => Object.values(m.groups).filter((v) => v > 0).reduce((a, v) => a + v, 0) === m.total)
+        && gm.months[11].net === xg.series[11] && C.monthsGeometry(gm, { series: gm.series }).bars[11].segments.length === xg.parts.length,
+        JSON.stringify(plain(gm.months[11])));
+  check("explore: a merchant is one bar series in its group's hue; a slot beyond six is the rest",
+        same(mm.series, ["food"]) && mm.months[10].total === xm.series[10]
+        && C.exploreSlot(xc, { key: "x" }, 7) === "rest" && C.exploreSlot(xc, { key: null }, 0) === "rest" && C.exploreSlot(xa, { key: "finance" }, 0) === "other");
+  check("explore: vs typical in words (none without a typical)",
+        C.exploreVsTypical(xg) === "" && C.exploreVsTypical({ total: 15000, typical: 10000, in_progress: false }) === "up 50% on a typical ₪100"
+        && C.exploreVsTypical({ total: 5000, typical: 10000, in_progress: true }) === "so far down 50% on a typical ₪100"
+        && C.exploreVsTypical({ total: 10100, typical: 10000 }) === "about usual");
+}
 check("everyday bars: each month's groups add up to its total; one-offs are not in trends' groups",
       tm.months.every((m) => Object.values(m.groups).reduce((a, v) => a + v, 0) === m.total)
       && tm.months[11].total === trends.groups.reduce((a, x) => a + x.months[11], 0) && tm.months[11].groups.housing === undefined

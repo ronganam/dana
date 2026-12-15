@@ -787,6 +787,30 @@ async def test_web_fixture(client: TestClient) -> None:
     await grab("trends", "GET", "/api/money/trends")
     await grab("trends_past", "GET", "/api/money/trends?month=2026-10")
     await grab("merchants", "GET", "/api/money/merchants?period=last_30_days")
+    every = await grab("explore", "GET", "/api/money/explore?mode=everything")
+    food = await grab("explore_group", "GET", "/api/money/explore?group=food")
+    groc = await grab("explore_category", "GET", "/api/money/explore?category=groceries")
+    rami_key = ingest.merchant_key("רמי לוי - יבנה")
+    rami = await grab("explore_merchant", "GET", f"/api/money/explore?category=groceries&merchant={rami_key}")
+    _, health = await call(client, "GET", "/api/money/explore?group=health&month=2026-10", ROBIN)
+    bad_cat, _ = await call(client, "GET", "/api/money/explore?group=food&category=fuel", ROBIN)
+    bad_mode, _ = await call(client, "GET", "/api/money/explore?mode=most", ROBIN)
+    check("explore: All → its groups (adding up to the month), a group → its categories, a category → its "
+          "merchants (refunds net), a merchant → its charges; a one-category group goes to its merchants; "
+          "a category outside its group / a bad mode → 400",
+          every["level"] == "all" and every["total"] == NOV_SPENT and len(every["months"]) == 12
+          and every["series"][-1] == NOV_SPENT and sum(p["total"] for p in every["parts"]) == NOV_SPENT
+          and food["level"] == "group" and food["parts_level"] == "category"
+          and [p["key"] for p in food["parts"]] == ["restaurants", "groceries", "delivery"]
+          and food["total"] == 32_000 + 50_000 - 5_000 + 82_000 + 12_000 + 4_500
+          and [x["label"] for x in groc["path"]] == ["Food", "Groceries"] and groc["parts_level"] == "merchant"
+          and {p["key"]: p["total"] for p in groc["parts"]} == {ingest.merchant_key("שופרסל דיל"): 45_000, rami_key: 32_000}
+          and rami["level"] == "merchant" and [t["id"] for t in rami["charges"]] == [T["rami"]]
+          and rami["path"][-1]["label"] == "רמי לוי - יבנה" and rami["parts"] == [] and rami["series"][-2] == 45_000
+          and health["level"] == "category" and [x["key"] for x in health["path"]] == ["health"]
+          and health["total"] == 22_000 and health["series"][-3:] == [20_000, 22_000, 150_000]
+          and (bad_cat, bad_mode) == (400, 400),
+          (every["total"], every["series"][-1], sum(p["total"] for p in every["parts"]), [p["key"] for p in food["parts"]], health["path"], bad_cat, bad_mode))
     await grab("insights", "GET", "/api/money/insights")
     await grab("insights_past", "GET", "/api/money/insights?month=2026-10")
     await grab("flow", "GET", "/api/money/flow?period=last_month")

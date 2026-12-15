@@ -150,8 +150,10 @@ object MoneyDashGeometry {
         fun barAt(px: Double): Int? = bars.indexOfFirst { px >= it.slotX && px < it.slotX + it.slotW }.takeIf { it >= 0 }
     }
 
-    /** One bar per month, its groups folded into the series and stacked bottom-up in SERIES order with a [gap] between segments. */
-    fun months(payload: MoneyMonths, box: Box, gap: Double = 2.0): MonthsGeo {
+    /** One bar per month, its groups folded into the series and stacked bottom-up in SERIES order with a [gap] between segments;
+     *  with [series] (the explorer's slots), the groups are those series, stacked in that order. */
+    fun months(payload: MoneyMonths, box: Box, gap: Double = 2.0, series: List<String>? = null): MonthsGeo {
+        val order = series ?: SERIES
         val months = payload.months
         val top = niceMax(maxOf(0L, months.maxOfOrNull { it.total } ?: 0L).toDouble())
         val slot = box.plotW / maxOf(1, months.size)
@@ -160,11 +162,11 @@ object MoneyDashGeometry {
         val present = mutableSetOf<String>()
         val bars = months.mapIndexed { i, m ->
             val sums = mutableMapOf<String, Long>()
-            m.groups.forEach { (g, v) -> if (v > 0) { val k = seriesOf(if (g == "uncategorized") null else g); sums[k] = (sums[k] ?: 0) + v } }
+            m.groups.forEach { (g, v) -> if (v > 0) { val k = if (series != null) g else seriesOf(if (g == "uncategorized") null else g); sums[k] = (sums[k] ?: 0) + v } }
             val x = r1(box.l + i * slot + (slot - bw) / 2)
             var stackTop = base
             val segs = mutableListOf<Seg>()
-            SERIES.forEach { k ->
+            order.forEach { k ->
                 val v = sums[k] ?: return@forEach
                 if (v == 0L) return@forEach
                 present += k
@@ -181,7 +183,7 @@ object MoneyDashGeometry {
         val ticks = listOf(0.0, 0.5, 1.0).map { f -> Tick(top * f, r1(base - f * box.plotH), MoneyFormat.compact(top * f)) }
         val every = if (months.size > 8) 2 else 1
         val xLabels = bars.mapIndexed { i, b -> XLabel(b.month, b.cx, MoneyDashText.monthShort(b.month), (months.size - 1 - i) % every == 0) }
-        val legend = SERIES.filter { it in present }.map { k -> Legend(k, SERIES_LABELS[k] ?: payload.groups.firstOrNull { it.key == k }?.label ?: k) }
+        val legend = order.filter { it in present }.map { k -> Legend(k, (if (series == null) SERIES_LABELS[k] else null) ?: payload.groups.firstOrNull { it.key == k }?.label ?: k) }
         return MonthsGeo(box, top, bars, ticks, xLabels, legend)
     }
 

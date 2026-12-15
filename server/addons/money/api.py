@@ -12,7 +12,8 @@ requests (docs/money.md, "API").
   ``GET /api/money/months?n=``, ``GET /api/money/transactions?…``, ``GET|PATCH /api/money/transactions/{id}``,
   ``GET /api/money/recurring``, ``GET /api/money/changes?since=``
 - The dashboards (dashboard.py): ``GET /api/money/cashflow?n=&end=``, ``GET /api/money/balance?days=``,
-  ``GET /api/money/trends|insights?month=``, ``GET /api/money/merchants?period=|start=&end=``
+  ``GET /api/money/trends|insights?month=``, ``GET /api/money/merchants?period=|start=&end=``,
+  ``GET /api/money/explore?month=&mode=&group=&category=&merchant=`` (one slice of the Spending drill)
 - Plan (plan.py): ``GET /api/money/flow?period=|start=&end=&by=``, ``GET /api/money/bills?about=``,
   ``GET /api/money/afford?amount=&payments=&date=&on=&label=``
 - Investments (portfolio.py): ``GET /api/money/portfolio?days=&trades=``; meal cards (meals.py): ``GET /api/money/meals?months=``
@@ -44,7 +45,7 @@ from core import undo, users
 from core.auth import request_user
 from core.users import User
 from core.addons import crypto, store as connections
-from addons.money import (alerts, categories, config, dashboard, imports, insights, marks, meals, otp, over_time, periods,
+from addons.money import (alerts, categories, config, dashboard, explore, imports, insights, marks, meals, otp, over_time, periods,
                           plan, portfolio, providers, queries, rules, savings, schedule, signals, sources, store)
 
 logger = logging.getLogger(__name__)
@@ -316,6 +317,23 @@ async def get_trends(request: web.Request) -> web.Response:
     user = _money_user(request)
     month = _month_arg(request)
     return web.json_response(await asyncio.to_thread(lambda: dashboard.trends(dashboard.load(user), month)))
+
+
+async def get_explore(request: web.Request) -> web.Response:
+    """GET /api/money/explore?month=YYYY-MM&mode=everyday|everything&group=&category=&merchant= → one slice
+    of the month's spending, its parts one level down and its charges (``explore.explore``)."""
+    user = _money_user(request)
+    month = _month_arg(request)
+    q = request.query
+
+    def build() -> Dict[str, Any]:
+        try:
+            return explore.explore(dashboard.load(user), month, mode=q.get("mode") or "everyday",
+                                   group=q.get("group") or None, category=q.get("category") or None,
+                                   merchant=q.get("merchant") or None)
+        except ValueError as e:
+            raise _bad("mode" if "mode" in str(e) else "category", str(e)) from None
+    return web.json_response(await asyncio.to_thread(build))
 
 
 async def get_merchants(request: web.Request) -> web.Response:
@@ -802,6 +820,7 @@ def setup(app: web.Application) -> None:
     app.router.add_get("/api/money/balance", get_balance)
     app.router.add_get("/api/money/trends", get_trends)
     app.router.add_get("/api/money/merchants", get_merchants)
+    app.router.add_get("/api/money/explore", get_explore)
     app.router.add_get("/api/money/insights", get_insights)
     app.router.add_get("/api/money/portfolio", get_portfolio)
     app.router.add_get("/api/money/meals", get_meals)
