@@ -108,6 +108,17 @@ object MoneyPalette {
         else -> series(slot)
     }
 
+    /** A Flow chart node's slot: `k:` a kind, `g:` a group, `a:` an account by rank, `p:` a part by rank. */
+    fun flowSlot(slot: String): Color = when (slot.substringBefore(':')) {
+        "k" -> flow(slot.drop(2))
+        "g" -> series(slot.drop(2))
+        "a" -> series(MoneyDashGeometry.SERIES[(slot.drop(2).toIntOrNull() ?: 0) % 8])
+        "p" -> part(slot.drop(2))
+        "savings" -> Warning
+        "left" -> teal
+        else -> Neutral
+    }
+
     val line = Info
     val good = Success
     val bad = Danger

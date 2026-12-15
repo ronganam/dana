@@ -1,7 +1,7 @@
 package io.github.ronganam.dana.ui.screens.money
 
 import io.github.ronganam.dana.data.money.MoneyFormat
-import io.github.ronganam.dana.data.money.ExploreCrumb
+import io.github.ronganam.dana.data.money.ExploreCharge
 import io.github.ronganam.dana.data.money.ExplorePart
 import io.github.ronganam.dana.data.money.ExplorePath
 import io.github.ronganam.dana.data.money.MoneyExplore
@@ -121,8 +121,13 @@ internal fun SpendingView(d: Dash) {
     val ov = ovJson?.let { runCatching { io.github.ronganam.dana.data.money.MoneyOverview.parse(it) }.getOrNull() }?.takeIf { it.month == d.month }
     Explore(d, x, go)
     Spacer(Modifier.height(28.dp))
+    if (x != null && x.charges.isNotEmpty()) {
+        ExploreCharges(d, x)
+        Spacer(Modifier.height(28.dp))
+    }
+    FlowSection(d, tax, payday = ovJson?.obj("payday") != null)
+    Spacer(Modifier.height(28.dp))
     DashSections(d.twoCols, listOf(
-        0 to { ExploreCharges(d, x) },
         0 to { PaceSection(d, ov) },
         1 to { Movers(t, setFocus) },
         1 to { TopMerchants(d, tax, filter.category, filter.category?.let { if (it == "uncategorized") it else tax.group(it) ?: it }) },
@@ -203,25 +208,26 @@ private fun Explore(d: Dash, x: MoneyExplore?, go: (ExplorePath) -> Unit) {
     }
 }
 
-/** The path: a back arrow, then All spending › Food › Groceries (each a step back up, the last where you are). */
+/** The explorer's path (a step not loaded yet as "…"). */
 @Composable
-private fun Crumbs(x: MoneyExplore?, xp: ExplorePath, go: (ExplorePath) -> Unit) {
-    val path = x?.path ?: listOfNotNull(
-        xp.group?.let { ExploreCrumb("group", it, "…") }, xp.category?.let { ExploreCrumb("category", it, "…") },
-        xp.merchant?.let { ExploreCrumb("merchant", it, "…") }
-    )
-    val up: (Int) -> Unit = { i -> go(x?.up(i) ?: ExplorePath()) }
+private fun Crumbs(x: MoneyExplore?, xp: ExplorePath, go: (ExplorePath) -> Unit) = CrumbTrail(
+    "All spending", x?.path?.map { it.label } ?: listOfNotNull(xp.group, xp.category, xp.merchant).map { "…" }
+) { i -> go(x?.up(i) ?: ExplorePath()) }
+
+/** A drill's path: a back arrow, then [root] › Food › Groceries (each a step back up, the last where you are); [up] -1 = the root. */
+@Composable
+internal fun CrumbTrail(root: String, path: List<String>, up: (Int) -> Unit) {
     // Where you are stays in view: a long path scrolls to its end.
     val scroll = rememberScrollState()
-    LaunchedEffect(path.map { it.label }, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+    LaunchedEffect(path, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         if (path.isNotEmpty()) {
             IconButton(onClick = { up(path.size - 2) }, modifier = Modifier.size(40.dp)) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Up to ${if (path.size > 1) path[path.size - 2].label else "All spending"}")
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Up to ${if (path.size > 1) path[path.size - 2] else root}")
             }
         }
         Row(Modifier.weight(1f).horizontalScroll(scroll), verticalAlignment = Alignment.CenterVertically) {
-        val crumbs = listOf("All spending") + path.map { it.label }
+        val crumbs = listOf(root) + path
         crumbs.forEachIndexed { i, label ->
             val last = i == crumbs.size - 1
             if (i > 0) Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 2.dp))
@@ -295,8 +301,14 @@ private fun PartRow(p: ExplorePart, color: Color, max: Long, onPress: () -> Unit
 private fun ExploreCharges(d: Dash, x: MoneyExplore?) {
     if (x == null || x.charges.isEmpty()) return
     val all = x.level == "merchant"
-    DashSection(if (all) "Charges in ${x.label}" else "Biggest charges in ${x.label}") {
-        x.charges.forEach { c ->
+    ChargeRows(d, if (all) "Charges in ${x.label}" else "Biggest charges in ${x.label}", x.charges, all)
+}
+
+/** Charges as rows (a tap opens one); [all] = every one of a merchant, whose category goes without saying. */
+@Composable
+internal fun ChargeRows(d: Dash, title: String, charges: List<ExploreCharge>, all: Boolean) {
+    DashSection(title) {
+        charges.forEach { c ->
             DashRow(onClick = { d.money.openTransaction(c.id, c.merchant) }) {
                 Column(Modifier.weight(1f).padding(end = 8.dp)) {
                     Name(c.merchant)

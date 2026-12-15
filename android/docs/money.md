@@ -14,6 +14,8 @@ Overview, Spending, Cash flow, Investments and Meal card. The numbers and words 
 | `ui/viewmodels/MoneyDashState.kt` | `money.dash`: what each view needs, the requests (a payload counts only while its request matches, so a month switch shows a thin loading line and a refresh keeps the old data on screen), the switches (balance horizon, investment range, Everyday / Everything, open bills, expanded rows), `forget()` |
 | `ui/screens/money/charts/MoneyCharts.kt` | Compose Canvas charts with a touch readout (`ChartFrame`): drag sideways to read a point or month; a tap pins or clears the point on a line chart and opens the month on a bar chart; the series palette (`MoneyPalette`), legends, sparkbars |
 | `ui/screens/money/MoneyDashViews.kt` | The shared frame (`DashView`: loads on view / month / revision / horizon, one column or two), sections, rows, tiles, the loading line, the chart switches as `SegmentedTabs` |
+| `data/money/MoneyFlow.kt` | Spending's Flow, pure: the payloads (`MoneyFlow`, `MoneyFlowSlice`), what is shown (`FlowChoice`: period, split, path, hidden parts), the Sankey's nodes and links (`FlowGraph`), their pixels (`FlowLayout`) and the zoom (`FlowZoom`) |
+| `ui/screens/money/MoneyFlowView.kt`, `charts/FlowChart.kt` | The Flow section (breadcrumb, period, held part, filter sheet) and its Canvas, whose one gesture handler tells a tap, a hold, a pinch and a pan apart |
 | `data/money/MoneyPlan.kt` | Models for Tracked money (`TrackedMoney`, `TrackedPoint`, `OwnAccount`), flagged charge explanations (`TxnFlag`, `TxnExplanation`), user choices (`MoneyChoice`) and default money watches (`MoneyAlert`) |
 | `MoneyOverviewView.kt`, `MoneySpendingView.kt`, `MoneyCashflowView.kt`, `MoneyPlanSections.kt`, `MoneyHoldingsViews.kt` | The views and Plan sections (Tracked money, Your choices, Money alerts) |
 
@@ -31,6 +33,12 @@ Layout: one column when folded. Unfolded, the stage takes two columns once it is
 
 - Everyday pace: this month adds up day by day against the typical month and its usual range; dragging reads each day.
 - Where it went: the explorer (`GET explore`, `data/money/MoneyExplore.kt`, the web's `explore*` ported; `MoneyDashState.xp` holds the path): a breadcrumb (All spending › Food › Groceries › a merchant; a back arrow and each crumb go up), Everyday / Everything, the slice's total against typical, its 12 months stacked by its parts (`MonthsChart` with the slots as series; a tap on a coloured part dives into it in that month, elsewhere opens the month, a drag reads a month), the parts as rows with a share bar and typical marked (a tap dives in, a long press lights the part in the chart), then a section of the month's biggest charges (every charge at a merchant). The path's group / category is the filter's category, so a mover or Overview's bars drill it.
+- Flow: where a period's money went, as a Sankey (`GET flow`, and `GET flow/slice` for an opened part; `MoneyDashState.flow` holds the `FlowChoice`). Folded it starts at Income; wide it also shows the income sources.
+  - A tap on a bar, its label or a ribbon opens that part (a kind or account → groups → categories → merchants → charges; Income → its sources → who paid; Set aside → where it went); the breadcrumb, or the part's own bar on the left, goes up. An opened part's biggest charges follow the chart.
+  - A hold lights the money through a part and offers Hide and Open.
+  - Filter (a bottom sheet): By kind / By account and a checkbox per part. While parts are hidden the chart starts at "Shown" and a line says "Showing X of Y", with Show all.
+  - Two fingers zoom (to 6×, text keeps its size), one finger pans while zoomed, and −, + and Fit do the same; unzoomed, a vertical drag scrolls the page. Another chart starts unzoomed.
+  - TalkBack gets an "Open …" action per part.
 - Movers against a typical month (a tap drills into the category).
 - Top merchants (a tap searches its transactions over all time).
 - Big purchases: the month's one-offs, each with "Not a one-off" (`PATCH /transactions/{id}` `one_off: false`, with Undo).
