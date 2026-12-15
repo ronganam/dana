@@ -14,7 +14,7 @@ requests (docs/money.md, "API").
 - The dashboards (dashboard.py): ``GET /api/money/cashflow?n=&end=``, ``GET /api/money/balance?days=``,
   ``GET /api/money/trends|insights?month=``, ``GET /api/money/merchants?period=|start=&end=``,
   ``GET /api/money/explore?month=&mode=&group=&category=&merchant=`` (one slice of the Spending drill)
-- Plan (plan.py): ``GET /api/money/flow?period=|start=&end=&by=``, ``GET /api/money/bills?about=``,
+- Plan (plan.py): ``GET /api/money/flow?period=|start=&end=&by=``, ``GET /api/money/flow/slice?…&part=`` (flow_slice.py), ``GET /api/money/bills?about=``,
   ``GET /api/money/afford?amount=&payments=&date=&on=&label=``
 - Investments (portfolio.py): ``GET /api/money/portfolio?days=&trades=``; meal cards (meals.py): ``GET /api/money/meals?months=``
 - Savings (savings.py): ``GET /api/money/savings``, ``GET|PATCH /api/money/savings/{key}``,
@@ -45,7 +45,7 @@ from core import undo, users
 from core.auth import request_user
 from core.users import User
 from core.addons import crypto, store as connections
-from addons.money import (alerts, categories, config, dashboard, explore, imports, insights, marks, meals, otp, over_time, periods,
+from addons.money import (alerts, categories, config, dashboard, explore, flow_slice, imports, insights, marks, meals, otp, over_time, periods,
                           plan, portfolio, providers, queries, rules, savings, schedule, signals, sources, store)
 
 logger = logging.getLogger(__name__)
@@ -496,6 +496,28 @@ async def get_flow(request: web.Request) -> web.Response:
     return web.json_response(await asyncio.to_thread(build))
 
 
+async def get_flow_slice(request: web.Request) -> web.Response:
+    """GET /api/money/flow/slice?period=|start=&end=&by=&part=&group=&category=&merchant= → one node of the
+    Flow chart, its parts and their parts, and its charges (``flow_slice.flow_slice``)."""
+    user = _money_user(request)
+    q = request.query
+
+    def build() -> Dict[str, Any]:
+        book = dashboard.load(user)
+        try:
+            p = plan.resolve_period(user, q.get("period") or None, start=q.get("start") or None,
+                                    end=q.get("end") or None, book=book)
+        except ValueError as e:
+            raise _bad("period", str(e)) from None
+        try:
+            return flow_slice.flow_slice(book, p, q.get("by") or "kind", q.get("part") or "", group=q.get("group") or None,
+                                         category=q.get("category") or None, merchant=q.get("merchant") or None,
+                                         accounts=store.list_accounts(user))
+        except ValueError as e:
+            raise _bad("part", str(e)) from None
+    return web.json_response(await asyncio.to_thread(build))
+
+
 async def get_bills(request: web.Request) -> web.Response:
     """GET /api/money/bills?about= → what the user pays for (``plan.register``), each item with the savings
     item that covers it (``saving``)."""
@@ -826,6 +848,7 @@ def setup(app: web.Application) -> None:
     app.router.add_get("/api/money/meals", get_meals)
     app.router.add_get("/api/money/changes", get_changes)
     app.router.add_get("/api/money/flow", get_flow)
+    app.router.add_get("/api/money/flow/slice", get_flow_slice)
     app.router.add_get("/api/money/bills", get_bills)
     app.router.add_get("/api/money/afford", get_afford)
     app.router.add_get("/api/money/savings", get_savings)

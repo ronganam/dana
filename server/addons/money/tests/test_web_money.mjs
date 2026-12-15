@@ -521,8 +521,49 @@ const many = { ...savF, from_savings: 0, set_aside: 0, income: 500000, left_over
                middle: [{ key: "everyday", label: "Everyday", amount: 120000, groups: Array.from({ length: 14 }, (_, i) => ({ key: `g${i}`, label: `Group ${i}`, amount: i ? 5000 : 55000 })) }] };
 const manyG = C.flowGeometry({ ...many, sources: [{ key: "salary", label: "Salary", amount: 500000 }] }, { width: 900 });
 check("flow: many small groups — the chart grows so every label has its own line", flowSound(manyG).length === 0 && manyG.H >= 14 * LH && manyG.H > 280, JSON.stringify(flowSound(manyG)));
-check("flow: labels pushed apart, kept in range", same(plain(C.spreadLabels([10, 12, 13, 100], 10, 0, 200)), [10, 20, 30, 100])
-      && same(plain(C.spreadLabels([95, 96], 10, 0, 100)), [90, 100]));
+check("flow: a label sits beside its own node, however many there are", [flg, fga, manyG, narrowG].every((g) => g.nodes.every((n) => Math.abs(n.tag.y - (n.y + n.h / 2)) < 0.2)));
+
+// Diving into the Flow chart (GET /api/money/flow/slice).
+{
+  const whole = C.flowGeometry(body("flow_accounts"), { width: 900 });
+  const go = (g, key, type) => plain((g.nodes.find((n) => n.key === key && (!type || n.type === type)) || {}).go ?? null);
+  check("flow dive: every node of the whole chart opens — a source, Income, a kind, a group under its kind — but what was left over",
+        same(go(flg, "salary"), { part: "income", category: "salary" }) && same(go(flg, "income"), { part: "income" }) && same(go(flg, "fixed"), { part: "fixed" })
+        && same(go(flg, "food"), { part: "everyday", group: "food" }) && same(go(sg, "set_aside"), { part: "set_aside" }) && go(flg, "left_over") === null && go(sg, "from_savings") === null);
+  const xs = ["flow_slice", "flow_slice_group", "flow_slice_category"].map(body);
+  const gs = xs.map((x) => C.flowSliceGeometry(x, { width: 900 }, body("flow")));
+  const balanced = (g) => g.nodes.every((n) => { const out = g.links.filter((l) => l.from === n.i).reduce((a, l) => a + l.value, 0); return !out || out <= (n.size ?? n.amount); })
+    && g.nodes.filter((n) => n.col).every((n) => g.links.filter((l) => l.to === n.i).length === 1) && g.nodes.every((n) => n.y >= 0 && n.y + n.h <= g.H + 0.2);
+  check("flow dive: a slice → its parts → their parts, in the kind's, then the groups' colours",
+        gs.every(balanced) && gs[0].nodes[0].slot === "cf-everyday" && gs[0].nodes.find((n) => n.key === "food").slot === "g-food" && gs[0].cols === 3
+        && gs[0].nodes.filter((n) => n.type === "sub").every((n) => n.slot === gs[0].nodes[n.parent].slot) && gs[1].nodes[0].slot === "g-food" && gs[1].nodes[1].slot === "g-p0");
+  const g0 = gs[0].nodes.find((n) => n.key === "groceries");
+  check("flow dive: a click goes one level down, or two from the last column; the query asks for that path",
+        same(go(gs[0], "food"), { part: "everyday", group: "food" }) && same(plain(g0.go), { part: "everyday", group: "food", category: "groceries" })
+        && same(params("GET /x?" + C.flowSliceQuery("month", "2026-10", "kind", g0.go)), params(F.flow_slice_category.request))
+        && same(params("GET /x?" + C.flowSliceQuery("month", "2026-10", "kind", gs[2].nodes[1].go)), params(F.flow_slice_merchant.request)));
+  const xm = body("flow_slice_merchant");
+  check("flow dive: a merchant is its charges (no chart); breadcrumbs go back up, the first to the whole chart",
+        C.flowSliceGeometry(xm) === null && xm.charges.length > 0 && C.flowUp(xm, -1) === null && same(plain(C.flowUp(xm, 1)), { part: "everyday", group: "food" })
+        && C.flowSliceText({ total: 5000, income: 100000, count: 1, taken_off: 1000, path: [{ key: "everyday" }] }) === "5% of income · 1 transaction · after ₪10 of refunds");
+  const fold = { ...xs[0], parts: [{ key: "food", label: "Food", amount: 1000, drill: true, parts_level: "category", parts: [{ key: "groceries", label: "Groceries", amount: 900, drill: true }, { key: null, label: "3 more", amount: 150, drill: false }] },
+    { key: null, label: "2 more merchants", amount: 100, drill: false, parts: [] }], total: 1100 };
+  const fg2 = C.flowSliceGeometry(fold, { width: 900 });
+  check("flow dive: a part's fold opens the part, the slice's own fold nothing; parts beyond a refunded part still fit it",
+        same(plain(fg2.nodes.find((n) => n.label === "3 more").go), { part: "everyday", group: "food" }) && fg2.nodes.find((n) => n.label === "2 more merchants").go === null
+        && balanced(fg2) && fg2.nodes[0].size === 1150);
+  const nar = C.flowSliceGeometry(xs[0], { width: 343, narrow: true });
+  check("flow dive: narrow — the slice and its parts only, inside the width", nar.cols === 2 && nar.nodes.every((n) => n.type !== "sub" && n.x + n.w <= 343 - 100));
+  const names = (g, tr) => [...tr.nodes].map((i) => g.nodes[i].key).sort();
+  const at = (g, key) => g.nodes.find((n) => n.key === key).i;
+  check("flow trace: a group lights its kind, Income and the sources; a kind its groups too; a source stops at Income",
+        ["food", "everyday", "income", "salary"].every((k) => names(flg, C.flowTrace(flg, at(flg, "food"))).includes(k)) && !names(flg, C.flowTrace(flg, at(flg, "food"))).includes("health")
+        && ["food", "health"].every((k) => names(flg, C.flowTrace(flg, at(flg, "everyday"))).includes(k)) && !names(flg, C.flowTrace(flg, at(flg, "everyday"))).includes("fixed")
+        && same(names(flg, C.flowTrace(flg, at(flg, "salary"))), ["income", "salary"]));
+  const li = flg.links.findIndex((l) => flg.nodes[l.to].key === "food");
+  check("flow trace: a ribbon lights what it carries", C.flowTrace(flg, li, true).links.has(li) && same(names(flg, C.flowTrace(flg, li, true)), names(flg, C.flowTrace(flg, at(flg, "food"))))
+        && whole.nodes.length > 0);
+}
 
 const bitems = body("bills").sections.flatMap((x) => x.items);
 const bi = (m) => plain(C.billText(bitems.find((x) => x.merchant === m) || body("bills_about").sections[0].items.find((x) => x.merchant === m), "2026-11-18"));

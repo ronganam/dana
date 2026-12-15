@@ -6,7 +6,7 @@
  * Rendering only: no network and no state of its own — clicks land on data attributes that money.js
  * handles (data-go, data-link-*, data-focus, data-bill, data-horizon, data-spend-mode, data-oneoff-no,
  * data-txn-go, data-merchant, data-month-bar, data-xp-drill, data-xp-up, data-xp-tx, data-inv-range, data-payday-toggle, data-flow-period, data-flow-by,
- * data-flow-hi, data-bills-section, data-save-open, data-afford-*, and the Save view's data-save-*). Geometry, words
+ * data-fl-go, data-fl-up, data-bills-section, data-save-open, data-afford-*, and the Save view's data-save-*). Geometry, words
  * and money formatting are DanaMoneyCore's (money-core.js, tested by test_web_money.mjs). Loaded before money.js.
  *
  *   Overview       overview?month (tiles: left until payday, forecast), insights?month, balance?days= (coming up),
@@ -382,11 +382,11 @@
       }).join("")}</div>`;
     }
 
-    function chargesHtml(x) {
+    function chargesHtml(x, title = "") {
       const list = x.charges || [];
       if (!list.length) return "";
       const all = x.level === "merchant";
-      return `<div class="mny-xp-charges"><div class="mny-xp-sh">${all ? `Charges in ${esc(x.label)}` : `Biggest charges in ${esc(x.label)}`}</div>${list.map((t) => {
+      return `<div class="mny-xp-charges"><div class="mny-xp-sh">${esc(title || `${all ? "Charges" : "Biggest charges"} in ${x.label}`)}</div>${list.map((t) => {
         const sub = [C.shortDate(t.purchase_date, today()), all ? "" : t.category_label, t.kind === "one_off" ? "one-off" : t.kind === "fixed" ? "fixed" : t.kind === "yearly" ? "yearly" : "", t.account_label].filter(Boolean).join(" · ");
         return `<button class="mny-xp-ch" data-txn-go="${esc(t.id)}">
           <span class="mny-mer-main"><bdi dir="auto" class="mny-mer-name">${esc(t.merchant || t.description || "—")}</bdi><span class="mny-mer-sub">${esc(sub)}</span></span>
@@ -444,18 +444,32 @@
         n.addEventListener("blur", () => hl(null));
       });
     }
-    /** After a drill: the keyboard's focus on the breadcrumb, the explorer in view. */
-    function focusExplore() {
+    /** After a drill: the keyboard's focus on the breadcrumb, the explorer (or the Flow chart) in view. */
+    const focusExplore = (kept) => focusDrill("mny-xp-nav", "mny-xp", kept);
+    const focusFlow = (kept) => focusDrill("mny-fl-nav", "mny-flow", kept);
+    function focusDrill(navId, cardId, kept = false) {
+      // Once the slice has loaded: only if its redraw dropped the focus.
+      if (kept && document.activeElement && document.activeElement !== document.body) return;
       requestAnimationFrame(() => {
-        const nav = $("mny-xp-nav");
+        const nav = $(navId);
         if (!nav) return;
         nav.focus({ preventScroll: true });
-        const card = $("mny-xp");
+        if (kept) return;
+        const card = $(cardId);
         if (card && card.getBoundingClientRect().top < 0) card.scrollIntoView({ block: "start", behavior: "smooth" });
       });
     }
 
-    // ---- the Flow chart (under the explorer) ----
+    // ---- the Flow chart (under the explorer): the whole, or the slice a click dove into ----
+
+    /** The path the Flow is at, with labels (the slice's own once loaded). */
+    function flowCrumbs(f, x) {
+      const p = S.flowPath;
+      if (!p) return [];
+      if (x) return x.path;
+      const part = { income: "Income", set_aside: "Set aside" }[p.part] || (((f && f.middle) || []).find((m) => m.key === p.part) || {}).label || "…";
+      return [{ label: part }, p.group && { label: catLabel(p.group) }, p.category && { label: catLabel(p.category) }, p.merchant && { label: "…" }].filter(Boolean);
+    }
 
     function flowHtml() {
       const ov = got("overview");
@@ -464,81 +478,115 @@
         `<button role="radio" aria-checked="${S.flowPeriod === p.key}" class="${S.flowPeriod === p.key ? "on" : ""}" data-flow-period="${esc(p.key)}">${esc(p.label)}</button>`).join("")}</span>`;
       const by = `<span class="mny-seg" role="radiogroup" aria-label="Split the spending">${[["kind", "By kind"], ["account", "By account"]].map(([k, l]) =>
         `<button role="radio" aria-checked="${S.flowBy === k}" class="${S.flowBy === k ? "on" : ""}" data-flow-by="${k}">${l}</button>`).join("")}</span>`;
-      const f = got("flow"), err = failed("flow");
-      const head = `<div class="mny-card-head"><span>Flow</span>${by}</div><div class="mny-fl-tools">${per}</div>`;
+      const f = got("flow"), x = S.flowPath ? got("flowslice") : null;
+      const err = failed("flow") || (S.flowPath ? failed("flowslice") : "");
+      const path = flowCrumbs(f, x);
+      const crumbs = [{ label: "Flow" }, ...path].map((c, i, all) => (i === all.length - 1
+        ? `<span class="mny-xp-crumb cur"${path.length ? ` aria-current="page"` : ""}><bdi dir="auto">${esc(c.label)}</bdi></span>`
+        : `<button class="mny-xp-crumb" data-fl-up="${i - 1}"><bdi dir="auto">${esc(c.label)}</bdi></button>`)).join(`<span class="mny-xp-sep" aria-hidden="true">›</span>`);
+      const up = path.length ? `<button class="icon-btn mny-xp-back" data-fl-up="${path.length - 2}" aria-label="Up to ${esc(path.length > 1 ? path[path.length - 2].label : "the whole flow")}" title="Up one level">${icon("arrow-left")}</button>` : "";
+      const head = `<div class="mny-card-head mny-xp-head"><nav class="mny-xp-crumbs" id="mny-fl-nav" tabindex="-1" aria-label="Where in the flow">${up}${crumbs}</nav>${by}</div><div class="mny-fl-tools">${per}</div>`;
       if (err) return `${head}<div class="mny-empty">${esc(err)}</div>`;
-      if (!f) return `${head}<div class="mny-chart-skel dn-shimmer"></div>`;
-      const label = (f.period && f.period.label) || "";
-      if (!f.income && !f.spent && !f.set_aside) return `${head}<div class="mny-empty">Nothing came in or went out in ${esc(label)}${f.period && f.period.in_progress ? " yet" : ""}.</div>`;
-      return head + `<div class="mny-head-sub mny-fl-sum"><span class="mny-fl-period">${esc(label.charAt(0).toUpperCase() + label.slice(1))}${f.period && f.period.in_progress ? " so far" : ""}</span><span>${esc(C.flowSummary(f))}</span></div>
+      // The skeleton is as tall as the chart it replaces, so the page doesn't jump on a dive.
+      if (!f || (S.flowPath && !x)) return `${head}<div class="mny-chart-skel dn-shimmer"${S.flowHeight ? ` style="height:${S.flowHeight}px"` : ""}></div>`;
+      const label = (f.period && f.period.label) || "", so = f.period && f.period.in_progress;
+      const when = `<span class="mny-fl-period">${esc(label.charAt(0).toUpperCase() + label.slice(1))}${so ? " so far" : ""}</span>`;
+      if (x) return head + flowSliceHtml(x, when, label, so);
+      if (!f.income && !f.spent && !f.set_aside) return `${head}<div class="mny-empty">Nothing came in or went out in ${esc(label)}${so ? " yet" : ""}.</div>`;
+      return head + `<div class="mny-head-sub mny-fl-sum">${when}<span>${esc(C.flowSummary(f))}</span></div>
         <div class="mny-chart-wrap mny-fl-wrap" id="mny-fl-wrap"></div><div class="mny-fl-groups" id="mny-fl-groups"></div>
-        <div class="mny-chart-note">Everything spent, one-offs too. Income pays for each part in turn; what it doesn't cover came from savings. Click a ${S.flowBy === "account" ? "card or account" : "kind"} to highlight its money, a group to focus the page on it.</div>`;
+        <div class="mny-chart-note">Click any part to dive into it. Everything spent counts, one-offs too; what income doesn't cover came from savings.</div>`;
     }
 
+    function flowSliceHtml(x, when, label, so) {
+      const name = x.path[x.path.length - 1].label, money = x.path[0].key === "income";
+      const sum = `<div class="mny-xp-sum"><div class="mny-xp-num">${amt(x.total, { sign: "none", cents: false })}</div>
+        <div class="mny-xp-meta">${when}<span>${esc(C.flowSliceText(x))}</span></div></div>`;
+      if (!x.count) return `${sum}<div class="mny-empty">Nothing ${money ? "came in from" : "went to"} <bdi dir="auto">${esc(name)}</bdi> in ${esc(label)}${so ? " yet" : ""}.</div>`;
+      const word = money ? "payments" : "charges";
+      return `${sum}${x.parts.length ? `<div class="mny-chart-wrap mny-fl-wrap" id="mny-fl-wrap"></div><div class="mny-chart-note">Click a part to dive further, <bdi dir="auto">${esc(name)}</bdi> to go back up.</div>` : ""}
+        ${chargesHtml(x, x.level === "merchant" ? word.charAt(0).toUpperCase() + word.slice(1) : `Biggest ${word}`)}`;
+    }
+
+    const goAttr = (go) => ` data-fl-go="${esc(JSON.stringify(go))}"`;
     function drawFlow() {
       const wrap = $("mny-fl-wrap");
-      const f = got("flow");
-      if (!wrap || !f) return;
+      const f = got("flow"), x = S.flowPath ? got("flowslice") : null;
+      if (!wrap || !f || (S.flowPath && !x)) return;
       const w = width(wrap, 720);
       const narrow = w < 620;
-      const g = C.flowGeometry(f, { width: w, narrow });
+      const g = x ? C.flowSliceGeometry(x, { width: w, narrow }, f) : C.flowGeometry(f, { width: w, narrow });
       const list = $("mny-fl-groups");
       if (!g) { wrap.innerHTML = ""; if (list) list.innerHTML = ""; return; }
-      const fg = focusGroup(), hi = S.flowHi;
-      const fgMids = new Set(fg ? (f.middle || []).filter((m) => (m.groups || []).some((x) => x.key === fg)).map((m) => m.key) : []);
-      const linkState = (l) => {
-        if (hi) return l.mid == null ? "" : l.mid === hi ? " on" : " dim";
-        if (fg) return l.mid == null ? "" : (l.group ? l.group === fg : fgMids.has(l.mid)) ? " on" : " dim";
-        return "";
-      };
-      const nodeState = (n) => {
-        if (hi) return n.type === "middle" ? (n.key === hi ? " on" : " dim") : n.type === "group" ? (n.parent === hi ? "" : " dim") : (n.type === "aside" || n.type === "left") ? " dim" : "";
-        if (fg) return n.type === "group" ? (n.key === fg ? " on" : " dim") : n.type === "middle" ? (fgMids.has(n.key) ? "" : " dim") : (n.type === "aside" || n.type === "left") ? " dim" : "";
-        return "";
-      };
-      const links = g.links.map((l, i) => `<path class="mny-fl-link ${esc(g.nodes[l.to].slot)}${linkState(l)}" d="${l.d}" data-fl-link="${i}"/>`).join("");
+      S.flowHeight = Math.round(g.H);
+      // The whole chart keeps the page's focused group lit.
+      const fg = x ? null : focusGroup();
+      const fgMids = new Set(fg ? (f.middle || []).filter((m) => (m.groups || []).some((y) => y.key === fg)).map((m) => m.key) : []);
+      const linkState = (l) => (!fgMids.size || l.mid == null ? "" : (l.group ? l.group === fg : fgMids.has(l.mid)) ? " on" : " dim");
+      const nodeState = (n) => (!fgMids.size ? "" : n.type === "group" ? (n.key === fg ? " on" : " dim")
+        : n.type === "middle" ? (fgMids.has(n.key) ? "" : " dim") : n.type === "aside" || n.type === "left" ? " dim" : "");
+      // A ribbon opens where it goes; one into Income, where it came from.
+      const linkGo = (l) => (g.nodes[l.to].type === "income" ? g.nodes[l.from].go : g.nodes[l.to].go);
+      const links = g.links.map((l, i) => { const go = linkGo(l); return `<path class="mny-fl-link ${esc(g.nodes[l.to].slot)}${linkState(l)}${go ? " act" : ""}" d="${l.d}" data-fl-link="${i}"${go ? goAttr(go) : ""}/>`; }).join("");
       const nodes = g.nodes.map((n) => {
-        const aria = `${n.label}: ${n.text}${n.share ? `, ${n.share}` : ""}${n.type === "group" ? ` (${(g.nodes.find((x) => x.type === "middle" && x.key === n.parent) || {}).label || ""})` : ""}`;
-        const act = n.type === "group" ? ` role="button" data-focus="${esc(fg === n.key ? "" : n.key)}" aria-pressed="${fg === n.key}"`
-          : n.type === "middle" ? ` role="button" data-flow-hi="${esc(n.key)}" aria-pressed="${hi === n.key}"` : ` role="img"`;
-        const t = n.tag;
-        return `<g class="mny-fl-node ${esc(n.slot)}${nodeState(n)}${n.type === "group" || n.type === "middle" ? " act" : ""}" data-fl-node="${n.i}" tabindex="0"${act} aria-label="${esc(aria)}">
+        const parent = n.type === "group" ? g.nodes.find((m) => m.type === "middle" && m.key === n.parent) : n.type === "sub" ? g.nodes[n.parent] : null;
+        const aria = `${n.label}: ${n.text}${n.share ? `, ${n.share}` : ""}${parent ? ` (${parent.label})` : ""}`;
+        const act = n.type === "root" ? ` role="button" data-fl-up="${x.path.length - 2}"` : n.go ? ` role="button"${goAttr(n.go)}` : ` role="img"`;
+        const t = n.tag, end = t.anchor === "end";
+        // The label takes the click too (its box only: the ribbons beside it are their own targets).
+        return `<g class="mny-fl-node ${esc(n.slot)}${nodeState(n)}${act.includes("button") ? " act" : ""}" data-fl-node="${n.i}" tabindex="0"${act} aria-label="${esc(n.type === "root" ? `${aria}. Back up` : aria)}">
+          <rect class="hit" x="${end ? t.x - 96 : n.x}" y="${t.y - 14}" width="${end ? n.x + n.w - t.x + 96 : t.x + 96 - n.x}" height="29"/>
           <rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="2"/>
           <text class="mny-fl-name" x="${t.x}" y="${t.y - 2}" text-anchor="${t.anchor}">${esc(t.name)}</text>
           <text class="mny-fl-amt" x="${t.x}" y="${t.y + 11}" text-anchor="${t.anchor}">${esc(t.amount)}</text></g>`;
       }).join("");
-      wrap.innerHTML = `<svg viewBox="0 0 ${g.W} ${g.H}" height="${g.H}" role="group" aria-label="Where the money went: ${esc(C.flowSummary(f))}">${links}${nodes}</svg><div class="mny-tip hidden"></div>`;
+      wrap.innerHTML = `<svg viewBox="0 0 ${g.W} ${g.H}" height="${g.H}" role="group" aria-label="${x ? `Where ${esc(x.path[x.path.length - 1].label)} went` : `Where the money went: ${esc(C.flowSummary(f))}`}">${links}${nodes}</svg><div class="mny-tip hidden"></div>`;
       const svg = wrap.querySelector("svg"), tip = wrap.querySelector(".mny-tip");
+      let lit = null;
+      /** Light the money through a node or ribbon, from where it came to where it went; the rest fades. */
+      const trace = (el) => {
+        if (lit === el) return;
+        lit = el;
+        svg.classList.toggle("trace", Boolean(el));
+        const tr = el ? (el.dataset.flNode != null ? C.flowTrace(g, +el.dataset.flNode) : C.flowTrace(g, +el.dataset.flLink, true)) : null;
+        svg.querySelectorAll("[data-fl-node]").forEach((n) => n.classList.toggle("tr", Boolean(tr && tr.nodes.has(+n.dataset.flNode))));
+        svg.querySelectorAll("[data-fl-link]").forEach((n) => n.classList.toggle("tr", Boolean(tr && tr.links.has(+n.dataset.flLink))));
+      };
       const show = (el) => {
-        let x, y, html;
+        let px, y, html;
         if (el.dataset.flNode != null) {
           const n = g.nodes[+el.dataset.flNode];
-          const parent = n.type === "group" ? g.nodes.find((m) => m.type === "middle" && m.key === n.parent) : null;
-          x = n.x + n.w / 2; y = n.y;
-          html = `<strong><bdi dir="auto">${esc(n.label)}</bdi>${parent ? ` <span class="mny-muted">· ${esc(parent.label)}</span>` : ""}</strong><span>${amt(n.amount, { sign: "none", cents: false })}</span>${n.share ? `<span class="mny-muted">${esc(n.share)}</span>` : ""}`;
+          const parent = n.type === "group" ? g.nodes.find((m) => m.type === "middle" && m.key === n.parent) : n.type === "sub" ? g.nodes[n.parent] : null;
+          px = n.x + n.w / 2; y = n.y;
+          html = `<strong><bdi dir="auto">${esc(n.label)}</bdi></strong>${parent ? `<span class="mny-muted"><bdi dir="auto">${esc(parent.label)}</bdi></span>` : ""}<span>${amt(n.amount, { sign: "none", cents: false })}</span>${n.share ? `<span class="mny-muted">${esc(n.share)}</span>` : ""}${
+            n.type === "root" ? `<span class="mny-muted">Click to go back up</span>` : n.go ? `<span class="mny-muted">Click to dive in</span>` : ""}`;
         } else {
           const l = g.links[+el.dataset.flLink], a = g.nodes[l.from], b = g.nodes[l.to];
-          x = (a.x + a.w + b.x) / 2; y = Math.min(l.y0, l.y1);
-          html = `<strong><bdi dir="auto">${esc(a.label)}</bdi> → <bdi dir="auto">${esc(b.label)}</bdi></strong><span>${amt(l.value, { sign: "none", cents: false })}</span>${l.share ? `<span class="mny-muted">${esc(l.share)}</span>` : ""}`;
+          px = (a.x + a.w + b.x) / 2; y = Math.min(l.y0, l.y1);
+          html = `<strong><bdi dir="auto">${esc(a.label)}</bdi> → <bdi dir="auto">${esc(b.label)}</bdi></strong><span>${amt(x ? b.amount : l.value, { sign: "none", cents: false })}</span>${(x ? b.share : l.share) ? `<span class="mny-muted">${esc(x ? b.share : l.share)}</span>` : ""}`;
         }
         tip.innerHTML = html;
-        placeTip(tip, svg, g, x);
+        placeTip(tip, svg, g, px);
         tip.style.top = `${(y / g.H) * svg.getBoundingClientRect().height - 6}px`;
+        trace(el);
       };
-      const hide = () => { tip.classList.add("hidden"); tip.style.top = ""; };
-      svg.addEventListener("pointermove", (ev) => { const el = ev.target.closest("[data-fl-node], [data-fl-link]"); if (el) show(el); else hide(); });
+      const hide = () => { tip.classList.add("hidden"); tip.style.top = ""; trace(null); };
+      svg.addEventListener("pointermove", (ev) => {
+        if (ev.pointerType === "touch") return;   // a tap dives
+        const el = ev.target.closest("[data-fl-node], [data-fl-link]");
+        if (el) show(el); else hide();
+      });
       svg.addEventListener("pointerleave", hide);
-      svg.addEventListener("focusin", (ev) => { const el = ev.target.closest("[data-fl-node]"); if (el) show(el); });
+      svg.addEventListener("focusin", (ev) => { const el = ev.target.closest("[data-fl-node]"); if (el && el.matches(":focus-visible")) show(el); });
       svg.addEventListener("focusout", hide);
       // A narrow chart stops at the kinds: their groups are listed under it.
       if (list) {
-        list.innerHTML = narrow ? C.flowGroups(f).filter((m) => m.groups.length).map((m) => `<div class="mny-fl-gsec${hi && hi !== m.key ? " dim" : ""}">
+        list.innerHTML = narrow ? C.flowGroups(f).filter((m) => m.groups.length).map((m) => `<div class="mny-fl-gsec">
             <div class="mny-fl-gh"><span class="mny-sw ${esc(m.slot)}"></span><span class="t">${esc(m.label)}</span>${whole(m.amount, { sign: "none" })}</div>
-            ${m.groups.map((x) => `<button class="mny-fl-g${fg === x.key ? " on" : ""}${fg && fg !== x.key ? " dim" : ""}" data-focus="${esc(fg === x.key ? "" : x.key)}" aria-pressed="${fg === x.key}">
-              <span class="mny-sw ${esc(x.slot)}"></span><span class="t">${esc(x.label)}</span><span class="mny-muted">${esc(x.share)}</span>${whole(x.amount, { sign: "none" })}</button>`).join("")}</div>`).join("") : "";
+            ${m.groups.map((y) => `<button class="mny-fl-g${fg === y.key ? " on" : ""}"${goAttr({ part: m.key, group: y.key })}>
+              <span class="mny-sw ${esc(y.slot)}"></span><span class="t">${esc(y.label)}</span><span class="mny-muted">${esc(y.share)}</span>${whole(y.amount, { sign: "none" })}</button>`).join("")}</div>`).join("") : "";
       }
     }
-
 
     function moversHtml(t) {
       const head = `<div class="mny-card-head"><span>Movers</span><span class="mny-head-hint">against a typical month</span></div>`;
@@ -1249,6 +1297,6 @@
       icons();
     }
 
-    return { overview, spending, plan, save, investments, meals, redraw, drawFlow, focusExplore };
+    return { overview, spending, plan, save, investments, meals, redraw, drawFlow, focusExplore, focusFlow };
   };
 })();

@@ -13,6 +13,7 @@
  *   GET    /api/money/balance?days=90|180|365   Overview: coming up · Plan: bank balance, installment plans
  *   GET    /api/money/cashflow?n=12&end=        Overview: typical net · Where it went: month by month
  *   GET    /api/money/flow?period=&by=          Where it went: the Flow chart (the month, a pay cycle, a year; by kind / account)
+ *   GET    /api/money/flow/slice?…&part=        Where it went: the part of the Flow chart a click dove into
  *   GET    /api/money/trends?month=             Where it went: by group, movers, big purchases, Everyday bars
  *   GET    /api/money/months?n=12               Where it went: the Everything bars
  *   GET    /api/money/merchants?period=YYYY-MM  Where it went: top merchants
@@ -74,10 +75,10 @@
     // flight, a price check's last answer in words, the running polls, collapsed sections.
     saveOpen: null, saveTarget: null, saveDraft: {}, saveTargetError: "", saveBusy: {}, checkNote: {}, savePolls: {}, pollGaveUp: new Set(), saveKeys: false,
     saveCollapsed: new Set(),
-    // Where it went: the Flow's period ("month" = the page's month, or a period name) and split, the kind or
-    // account highlighted. Overview: the payday breakdown open. Plan: collapsed bill sections, the afford form
+    // Where it went: the Flow's period ("month" = the page's month, or a period name) and split, the path a
+    // click dove to ({part, group, category, merchant}; null = the whole chart), the chart's last height. Overview: the payday breakdown open. Plan: collapsed bill sections, the afford form
     // (what is typed, the request in flight, its answer or error).
-    flowPeriod: "month", flowBy: "kind", flowHi: null, paydayOpen: false, billsCollapsed: new Set(),
+    flowPeriod: "month", flowBy: "kind", flowPath: null, flowHeight: 0, paydayOpen: false, billsCollapsed: new Set(),
     afford: { amount: "", payments: "1", date: "", on: "card", label: "", busy: false, result: null, resultLabel: "", error: "", query: "" },
     errs: {},            // name → {url, text}: the last fetch of that URL failed (the view says so instead of a skeleton)
     cursor: null, fastUntil: 0,
@@ -165,6 +166,7 @@
     cashflow: () => `/api/money/cashflow?n=12&end=${S.month}`,
     trends: () => `/api/money/trends?month=${S.month}`,
     flow: () => `/api/money/flow?${C.flowQuery(S.flowPeriod, S.month, S.flowBy)}`,
+    flowslice: () => `/api/money/flow/slice?${C.flowSliceQuery(S.flowPeriod, S.month, S.flowBy, S.flowPath || {})}`,
     bills: () => "/api/money/bills",
     months: () => `/api/money/months?n=12&end=${S.month}`,
     merchants: () => `/api/money/merchants?period=${S.month}&limit=12`,
@@ -184,9 +186,10 @@
   function wanted() {
     const names = ["overview", "sources", "categories", ...VIEW_NEEDS[S.tab]];
     if (S.tab === "overview" && isCurrent()) names.push("balance");
+    if (S.tab === "spending" && S.flowPath) names.push("flowslice");
     return [...new Set(names)];
   }
-  /** The explorer follows the page's focus when something else set it (a Flow group, a mover, Overview's bars). */
+  /** The explorer follows the page's focus when something else set it (a mover, Overview's bars). */
   function xpSync() {
     if (C.exploreFocusKey(S.xp) !== (S.f.category || "")) S.xp = C.exploreFocus(S.taxonomy, S.f.category || "");
   }
@@ -197,7 +200,7 @@
     S.txDirty = true;
     syncHash();
     renderView();
-    loadPage();
+    loadPage().then(() => D.focusExplore(true));
   }
   function got(name) {
     const e = S.d[name];
@@ -353,7 +356,7 @@
     if (S.sheet && S.sheet.type === "detail") S.sheet = null;
     S.openId = null; S.detail = null;
     S.openBills.clear();
-    S.flowPeriod = "month"; S.flowHi = null; S.paydayOpen = false;
+    S.flowPeriod = "month"; S.paydayOpen = false;
     S.txns = []; S.next = null; S.txLoaded = false; S.txDirty = true;
     syncHash();
     render();
@@ -396,13 +399,22 @@
     renderView();
     loadPage();
   }
-  /** The Flow chart's period (C.flowPeriods' key) or split (kind | account): a new chart, skeleton first. */
+  /** The Flow chart's period (C.flowPeriods' key) or split (kind | account): a new chart, skeleton first. A dive stays
+   *  open over another period, not over the other split. */
   function setFlow(patch) {
     const next = { period: S.flowPeriod, by: S.flowBy, ...patch };
     if (next.period === S.flowPeriod && next.by === S.flowBy) return;
-    S.flowPeriod = next.period; S.flowBy = next.by; S.flowHi = null;
+    if (next.by !== S.flowBy) S.flowPath = null;
+    S.flowPeriod = next.period; S.flowBy = next.by;
     renderView();
     loadPage();
+  }
+  /** Dive the Flow chart to a path, or back to the whole of it (null). */
+  function setFlowPath(path) {
+    S.flowPath = path;
+    renderView();
+    loadPage().then(() => D.focusFlow(true));
+    D.focusFlow();
   }
   /** "Can I afford it?": the form's answer (GET afford), its words drawn by money-dash.js. `quiet`: a refetch
    *  after a change elsewhere, which keeps the last answer on screen meanwhile. */
@@ -1585,9 +1597,7 @@
     if ((n = t.closest("[data-go]"))) { setTab(n.dataset.go, { anchor: n.dataset.anchor || null }); return; }
     if ((n = t.closest("[data-link-view]"))) { followLink(n.dataset.linkView, n.dataset.linkCategory || "", n.dataset.linkId || ""); return; }
     if ((n = t.closest("[data-focus]"))) {
-      const flowNode = n.closest("[data-fl-node]") ? n.dataset.flNode : null;
       setFilter({ category: n.dataset.focus, all: false });
-      if (flowNode != null) document.querySelector(`#mny-fl-wrap [data-fl-node="${flowNode}"]`)?.focus({ preventScroll: true });
       return;
     }
     if ((n = t.closest("[data-bill]"))) {
@@ -1605,11 +1615,11 @@
     }
     if ((n = t.closest("[data-flow-period]"))) { setFlow({ period: n.dataset.flowPeriod }); return; }
     if ((n = t.closest("[data-flow-by]"))) { setFlow({ by: n.dataset.flowBy }); return; }
-    if ((n = t.closest("[data-flow-hi]"))) {
-      const k = n.dataset.flowHi;
-      S.flowHi = S.flowHi === k ? null : k;
-      D.drawFlow(); icons();
-      document.querySelector(`#mny-fl-wrap [data-flow-hi="${CSS.escape(k)}"]`)?.focus({ preventScroll: true });
+    if ((n = t.closest("[data-fl-go]"))) { setFlowPath(JSON.parse(n.dataset.flGo)); return; }
+    if ((n = t.closest("[data-fl-up]"))) {
+      // The first levels of the path asked for, even while its slice loads.
+      const kept = Object.entries(S.flowPath || {}).slice(0, Number(n.dataset.flUp) + 1);
+      setFlowPath(kept.length ? Object.fromEntries(kept) : null);
       return;
     }
     if ((n = t.closest("[data-bills-section]"))) {

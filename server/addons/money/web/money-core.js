@@ -1634,18 +1634,59 @@
             f.from_savings ? `${whole(f.from_savings)} from savings` : `left over ${whole(f.left_over || 0)}`].filter(Boolean).join(" · ");
   }
   const clip = (s, n) => { const t = String(s ?? ""); return t.length > n ? t.slice(0, Math.max(1, n - 1)) + "…" : t; };
-  /** Labels' vertical centres pushed apart to at least `gap` and kept within [lo, hi] (as far as they fit). */
-  function spreadLabels(ys, gap, lo, hi) {
-    const order = ys.map((y, i) => [y, i]).sort((a, b) => a[0] - b[0]);
-    const out = ys.slice();
-    let prev = -Infinity;
-    order.forEach(([y, i]) => { out[i] = Math.max(y, prev + gap, lo); prev = out[i]; });
-    let next = Infinity;
-    order.slice().reverse().forEach(([, i]) => { out[i] = Math.min(out[i], next - gap, hi); next = out[i]; });
-    return out;
-  }
   // The middle nodes' colour slots: a kind its cash flow series, an account its rank, set aside and left over their own.
   const FLOW_KIND_SLOTS = { fixed: "cf-fixed", yearly: "cf-yearly", everyday: "cf-everyday", one_off: "cf-one_off" };
+  /** Places a Sankey's nodes (each with its `col`, `amount` and, when its ribbons add up to more, `size`) and
+   *  draws its links: every column centred, the sources level with `hub`. → the geometry flowGeometry describes. */
+  function sankeyLayout(nodes, links, o, hub = null) {
+    const { W, L, R, T, B, NW, GAP, LH, nameLen, income, narrow } = o;
+    const sizeOf = (n) => n.size ?? n.amount;
+    const used = [0, 1, 2, 3].filter((c) => nodes.some((n) => n.col === c));
+    const cols = used.map((c) => nodes.filter((n) => n.col === c));
+    // One scale, set by the base height; a small node still gets a label's height to itself, so its label sits
+    // beside it, and the chart grows to the tallest column.
+    const base = (o.height || (narrow ? 240 : 280)) - T - B;
+    const total = (c) => c.reduce((a, n) => a + sizeOf(n), 0);
+    const k = Math.max(Math.min(...cols.map((c) => (base - GAP * (c.length - 1)) / total(c))), base / 2 / Math.max(...cols.map(total)));
+    const slot = (n) => Math.max(sizeOf(n) * k + GAP, LH);
+    const heightOf = (c) => c.reduce((a, n) => a + slot(n), 0);
+    const H = r1(Math.max(base, ...cols.map(heightOf)) + T + B);
+    const avail = H - T - B;
+    const last = cols.length - 1;
+    const colX = (ci) => r1(L + (cols.length > 1 ? (ci / last) * (W - L - R - NW) : 0));
+    const stack = (c, ci, y) => c.forEach((n) => {
+      const h = Math.max(1, sizeOf(n) * k);
+      n.x = colX(ci); n.w = NW; n.h = r1(h); n.y = r1(y + (slot(n) - h) / 2); n.out = 0; n.in = 0; y += slot(n);
+    });
+    cols.forEach((c, ci) => stack(c, ci, T + (avail - heightOf(c)) / 2));
+    // The sources line up with Income (From savings hangs under it).
+    if (hub && cols[0][0].col === 0) stack(cols[0], 0, Math.min(Math.max(T, hub.y + hub.h / 2 - heightOf(cols[0]) / 2), H - B - heightOf(cols[0])));
+    cols.forEach((c, ci) => {
+      const anchor = ci === 0 && cols.length > 1 ? "end" : "start";
+      const lx = anchor === "end" ? r1(c[0].x - 6) : r1(c[0].x + NW + 6);
+      c.forEach((n) => { n.tag = { x: lx, y: r1(n.y + n.h / 2), anchor, name: clip(n.label, nameLen), amount: n.text }; });
+    });
+    links.forEach((l) => {
+      const a = nodes[l.from], b = nodes[l.to];
+      const h = l.value * k;
+      const y0 = a.y + a.out, y1 = b.y + b.in;
+      a.out += h; b.in += h;
+      const x0 = a.x + NW, x1 = b.x, xm = r1((x0 + x1) / 2);
+      l.h = r1(h); l.y0 = r1(y0); l.y1 = r1(y1);
+      l.d = `M${x0},${r1(y0)} C${xm},${r1(y0)} ${xm},${r1(y1)} ${x1},${r1(y1)} L${x1},${r1(y1 + h)} C${xm},${r1(y1 + h)} ${xm},${r1(y0 + h)} ${x0},${r1(y0 + h)} Z`;
+      l.text = money(l.value, { cents: false }); l.share = flowShare(l.value, income);
+    });
+    nodes.forEach((n) => { delete n.out; delete n.in; });
+    return { W, H, T, B, k, cols: cols.length, income, narrow, nodes, links };
+  }
+  /** Where a click on a node of the whole chart dives: {part, group?, category?}; null for what has no parts. */
+  function flowInto(n) {
+    if (n.type === "income" || (n.type === "source" && n.key === "other")) return { part: "income" };
+    if (n.type === "source") return { part: "income", category: n.key };
+    if (n.type === "middle") return { part: n.key };
+    if (n.type === "group") return { part: n.parent, group: n.key };
+    return n.type === "aside" ? { part: "set_aside" } : null;
+  }
   /** The Flow chart (GET /api/money/flow) as a Sankey: income sources (column 0) → Income, with From savings
    *  under it when the period spent more than came in (1) → the kinds or accounts, Set aside and Left over
    *  (2) → each one's groups (3; a group under two kinds is two nodes, so every node has one way in). Income
@@ -1654,7 +1695,7 @@
    *  ribbon as thick as its amount; the chart grows taller so every label gets `labelHeight`.
    *  → {W, H, k, cols, income, nodes: [{i, col, type, key, label, amount, text, share, parent?, slot, x, y, w, h,
    *  tag: {x, y, anchor, name (clipped), amount}}], links: [{from, to, value, mid, group, text, share, d}]}; null
-   *  with nothing to show. */
+   *  with nothing to show. A node's `go` is where a click on it dives (flowInto). */
   function flowGeometry(f, size = {}) {
     if (!f) return null;
     const narrow = Boolean(size.narrow);
@@ -1688,38 +1729,74 @@
       link(m, n, g.amount, m.key, g.key);
     }));
     mids.forEach((m) => { delete m.groups; });
-    const used = [0, 1, 2, 3].filter((c) => nodes.some((n) => n.col === c));
-    const cols = used.map((c) => nodes.filter((n) => n.col === c));
-    const most = Math.max(...cols.map((c) => c.length));
-    const H = Math.max(size.height || (narrow ? 240 : 280), most * LH + T + B);
-    const avail = H - T - B;
-    const total = (c) => c.reduce((a, n) => a + n.amount, 0);
-    const k = Math.min(...cols.map((c) => (avail - GAP * (c.length - 1)) / total(c)));
-    const last = cols.length - 1;
-    const colX = (ci) => r1(L + (cols.length > 1 ? (ci / last) * (W - L - R - NW) : 0));
-    const stack = (c, ci, y) => c.forEach((n) => { n.x = colX(ci); n.w = NW; n.h = r1(Math.max(1, n.amount * k)); n.y = r1(y); n.out = 0; n.in = 0; y += n.amount * k + GAP; });
-    const heightOf = (c) => total(c) * k + GAP * (c.length - 1);
-    cols.forEach((c, ci) => stack(c, ci, T + (avail - heightOf(c)) / 2));
-    // The sources line up with Income (From savings hangs under it).
-    if (hub && cols[0][0].col === 0) stack(cols[0], 0, Math.min(Math.max(T, hub.y + hub.h / 2 - heightOf(cols[0]) / 2), H - B - heightOf(cols[0])));
-    cols.forEach((c, ci) => {
-      const anchor = ci === 0 && cols.length > 1 ? "end" : "start";
-      const lx = anchor === "end" ? r1(c[0].x - 6) : r1(c[0].x + NW + 6);
-      const ys = spreadLabels(c.map((n) => n.y + n.h / 2), LH, T + LH / 2 - 4, H - B - LH / 2 + 4);
-      c.forEach((n, j) => { n.tag = { x: lx, y: r1(ys[j]), anchor, name: clip(n.label, nameLen), amount: n.text }; });
+    nodes.forEach((n) => { n.go = flowInto(n); });
+    return sankeyLayout(nodes, links, { ...size, narrow, W, L, R, T, B, NW, GAP, LH, nameLen, income }, hub);
+  }
+  // ---- a slice of the Flow chart (GET /api/money/flow/slice): the node clicked → its parts → their parts ----
+  const FLOW_PATH = ["part", "group", "category", "merchant"];
+  /** The query of a slice: the chart's own, with the path. */
+  const flowSliceQuery = (key, month, by, path) => `${flowQuery(key, month, by)}&${qs(FLOW_PATH.filter((k) => path[k]).map((k) => [k, path[k]]))}`;
+  /** The path of a breadcrumb: -1 = the whole chart (null), else up to and with path[i]. */
+  const flowUp = (s, i) => (i < 0 ? null : Object.fromEntries(s.path.slice(0, i + 1).map((c) => [c.level, c.key])));
+  /** The colour slot of what a slice is: income, set aside, a group's hue, else its kind's or account's. */
+  function flowSliceSlot(s, f) {
+    const part = s.path[0].key, group = s.path.find((c) => c.level === "group");
+    if (part === "income") return "cf-income";
+    if (part === "set_aside") return "cf-set_aside";
+    if (group) return `g-${seriesOf(group.key === "uncategorized" ? null : group.key)}`;
+    if (s.by !== "account") return FLOW_KIND_SLOTS[part] || "g-other";
+    const n = ((f && f.middle) || []).filter((m) => m.amount > 0).findIndex((m) => m.key === part);
+    return `inv-a${Math.max(0, n) % 8}`;
+  }
+  /** A slice as a Sankey: what it is (column 0; a click goes back up) → its parts (1) → their parts (2, left out
+   *  when `narrow`). Groups keep their hue, other parts take theirs by rank; a part's parts take its colour. A
+   *  part's fold ("3 more") dives into the part. `f` (the whole chart) colours an account. Null without parts. */
+  function flowSliceGeometry(s, size = {}, f = null) {
+    const parts = ((s && s.parts) || []).filter((p) => p.amount > 0);
+    if (!parts.length) return null;
+    const narrow = Boolean(size.narrow);
+    const W = size.width || 720, NW = size.nodeWidth ?? (narrow ? 10 : 12);
+    const L = size.left ?? (narrow ? 88 : 132), R = size.right ?? (narrow ? 112 : 168);
+    const nodes = [], links = [];
+    const add = (n) => { n.i = nodes.length; n.text = money(n.amount, { cents: false }); n.share = flowShare(n.amount, s.income); nodes.push(n); return n; };
+    const sum = (list) => list.reduce((a, p) => a + p.amount, 0);
+    const here = flowUp(s, s.path.length - 1), me = s.path[s.path.length - 1];
+    const root = add({ col: 0, type: "root", key: me.key, label: me.label, amount: s.total, size: sum(parts), slot: flowSliceSlot(s, f), go: null });
+    const link = (a, b, value) => links.push({ from: a.i, to: b.i, value });
+    const slotOf = (p, i) => (s.parts_level === "group" ? `g-${seriesOf(p.key === "uncategorized" ? null : p.key)}` : p.key == null || i > 5 ? "g-rest" : `g-p${i}`);
+    const mids = parts.map((p, i) => {
+      const subs = narrow ? [] : (p.parts || []).filter((x) => x.amount > 0);
+      const n = add({ col: 1, type: "part", key: p.key, label: p.label, amount: p.amount, size: Math.max(p.amount, sum(subs)), slot: slotOf(p, i),
+                      go: p.drill ? { ...here, [s.parts_level]: p.key } : null });
+      return { p, n, subs };
     });
-    links.forEach((l) => {
-      const a = nodes[l.from], b = nodes[l.to];
-      const h = l.value * k;
-      const y0 = a.y + a.out, y1 = b.y + b.in;
-      a.out += h; b.in += h;
-      const x0 = a.x + NW, x1 = b.x, xm = r1((x0 + x1) / 2);
-      l.h = r1(h); l.y0 = r1(y0); l.y1 = r1(y1);
-      l.d = `M${x0},${r1(y0)} C${xm},${r1(y0)} ${xm},${r1(y1)} ${x1},${r1(y1)} L${x1},${r1(y1 + h)} C${xm},${r1(y1 + h)} ${xm},${r1(y0 + h)} ${x0},${r1(y0 + h)} Z`;
-      l.text = money(l.value, { cents: false }); l.share = flowShare(l.value, income);
-    });
-    nodes.forEach((n) => { delete n.out; delete n.in; });
-    return { W, H, T, B, k, cols: cols.length, income, narrow, nodes, links };
+    root.size = mids.reduce((a, m) => a + m.n.size, 0);
+    mids.forEach(({ n }) => link(root, n, n.size));
+    mids.forEach(({ p, n, subs }) => subs.forEach((x) => link(n, add({ col: 2, type: "sub", key: x.key, label: x.label, amount: x.amount, slot: n.slot, parent: n.i,
+      go: x.drill ? { ...n.go, [p.parts_level]: x.key } : n.go }), x.amount)));
+    return sankeyLayout(nodes, links, { ...size, narrow, W, L, R, NW, T: size.top ?? 6, B: size.bottom ?? 6, GAP: size.gap ?? 10, LH: size.labelHeight ?? 31,
+                                        nameLen: size.nameLength ?? (narrow ? 14 : 20), income: s.income });
+  }
+  /** A node's (or, with `link`, a ribbon's) money followed both ways: {nodes: Set, links: Set} of indexes. Upstream
+   *  to where it came from, downstream to where it went; a single income source stops at Income, where money mixes. */
+  function flowTrace(g, i, link = false) {
+    const nodes = new Set(), links = new Set();
+    const walk = (n, from, to) => {
+      nodes.add(n);
+      if (from === "to" && i0.type === "source" && g.nodes[n].type === "income") return;
+      g.links.forEach((l, j) => { if (l[to] === n) { links.add(j); walk(l[from], from, to); } });
+    };
+    const a = link ? g.links[i].from : i, b = link ? g.links[i].to : i;
+    const i0 = g.nodes[a];
+    if (link) links.add(i);
+    walk(a, "from", "to");
+    walk(b, "to", "from");
+    return { nodes, links };
+  }
+  /** A slice's line: "₪1,550 · 10% of income · 12 transactions" (and what refunds took off its parts). */
+  function flowSliceText(s) {
+    return [flowShare(s.total, s.income), s.count ? `${s.count} transaction${s.count === 1 ? "" : "s"}` : "",
+            s.taken_off ? `after ${whole(s.taken_off)} ${["income", "set_aside"].includes(s.path[0].key) ? "taken back" : "of refunds"}` : ""].filter(Boolean).join(" · ");
   }
   /** The groups under each kind or account (the narrow chart lists them under itself): [{key, label, amount,
    *  slot, groups: [{key, label, amount, slot, share}]}]. */
@@ -1900,7 +1977,8 @@
     sourceStatus, busy, headerStatus, cadenceLabel, perText, cadenceAmount,
     planText, priceChangeText,
     isolateHebrew, netTile, everydayTile, balanceTile, fixedTile, vsTypical, cardBillParts, upcoming, cashflowTotalsText, forecastNote,
-    tabOf, TAB_PATHS, headline, categoryBars, insightAction, paydayTile, paydayBreakdown, flowPeriods, flowQuery, flowShare, flowSummary, spreadLabels, flowGeometry, flowGroups,
+    tabOf, TAB_PATHS, headline, categoryBars, insightAction, paydayTile, paydayBreakdown, flowPeriods, flowQuery, flowShare, flowSummary, flowGeometry, flowGroups,
+    flowSliceQuery, flowUp, flowSliceGeometry, flowTrace, flowSliceText,
     billText, billsHeader, wholeAgorot, affordQuery, affordText, affordError,
     kindBadge, rowLine, flowLabel, flowChoices, markState, kindText, markText, flowText,
     IMPORT_ROLES, importSummary, importResultText, setMapping, mappingProblem,
