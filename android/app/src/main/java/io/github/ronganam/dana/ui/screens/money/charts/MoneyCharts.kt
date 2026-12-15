@@ -101,6 +101,13 @@ object MoneyPalette {
         else -> series(MoneyDashGeometry.SERIES.getOrElse(slot.drop(1).toIntOrNull() ?: 0) { "other" })
     }
 
+    /** An explorer part's slot: a group's own hue, p0…p5 by rank below a group, the rest neutral. */
+    fun part(slot: String): Color = when {
+        slot == "rest" -> Neutral
+        slot.length == 2 && slot[0] == 'p' && slot[1].isDigit() -> series(MoneyDashGeometry.SERIES.getOrElse(slot[1] - '0') { "other" })
+        else -> series(slot)
+    }
+
     val line = Info
     val good = Success
     val bad = Danger
@@ -192,8 +199,10 @@ fun ChartFrame(
     modifier: Modifier = Modifier,
     onScrubEnd: () -> Unit = {},
     tip: (@Composable () -> Unit)? = null,
+    onTapAt: ((Float, Float) -> Unit)? = null,
     draw: DrawScope.() -> Unit
 ) {
+    val tapAt by rememberUpdatedState(onTapAt)
     val scrub by rememberUpdatedState(onScrub)
     val scrubEnd by rememberUpdatedState(onScrubEnd)
     val tap by rememberUpdatedState(onTap)
@@ -204,7 +213,7 @@ fun ChartFrame(
                     .fillMaxWidth()
                     .height(height)
                     .semantics { contentDescription = description }
-                    .pointerInput(Unit) { detectTapGestures(onTap = { tap(it.x) }) }
+                    .pointerInput(Unit) { detectTapGestures(onTap = { o -> tapAt?.invoke(o.x, o.y) ?: tap(o.x) }) }
                     .pointerInput(Unit) {
                         detectHorizontalDragGestures(
                             onDragStart = { scrub(it.x) },
@@ -418,6 +427,11 @@ fun MonthsChart(
     focus: String?,
     height: Dp,
     narrow: Boolean,
+    series: List<String>? = null,
+    color: (String) -> Color = { MoneyPalette.series(it) },
+    description: String = "Spending per month for 12 months, by group",
+    highlight: String? = null,
+    onSegment: ((month: String, key: String) -> Boolean)? = null,
     onOpen: (String) -> Unit
 ) {
     val ink = chartInk()
@@ -432,30 +446,42 @@ fun MonthsChart(
     val bar = i?.let { geo?.bars?.getOrNull(it) }
     ChartFrame(
         height = height,
-        description = "Spending per month for 12 months, by group",
+        description = description,
         selX = bar?.cx?.toFloat(),
         onScrub = { x -> geo?.barAt(x.toDouble())?.let { sel.value = it } },
         onTap = { x -> geo?.let { g -> g.barAt(x.toDouble())?.let { onOpen(g.bars[it].month) } } },
         onScrubEnd = { sel.value = null },
+        onTapAt = onSegment?.let { seg ->
+            { x, y ->
+                geo?.let { g ->
+                    g.barAt(x.toDouble())?.let { bi ->
+                        val b = g.bars[bi]
+                        val hit = b.segments.firstOrNull { y >= it.y - 1 && y <= it.y + it.h + 3 }
+                        if (hit == null || !seg(b.month, hit.key)) onOpen(b.month)
+                    }
+                }
+            }
+        },
         tip = bar?.let { b ->
             {
                 val m = d.months.getOrNull(i)
                 TipTitle("${b.label} · ${money(b.total)}")
                 val parts = m?.groups?.filter { it.value > 0 }?.entries?.sortedByDescending { it.value }.orEmpty()
                 parts.take(6).forEach { (k, v) ->
-                    TipLine(MoneyPalette.series(MoneyDashGeometry.seriesOf(if (k == "uncategorized") null else k)), "${labels[k] ?: k} ${money(v)}")
+                    TipLine(if (series != null) color(k) else MoneyPalette.series(MoneyDashGeometry.seriesOf(if (k == "uncategorized") null else k)), "${labels[k] ?: k} ${money(v)}")
                 }
                 if (parts.size > 6) TipLine(null, "+ ${parts.size - 6} more", muted = true)
             }
         }
     ) {
-        val g = MoneyDashGeometry.months(d, box(pad), 2.dp.toPx().toDouble())
+        val g = MoneyDashGeometry.months(d, box(pad), 2.dp.toPx().toDouble(), series)
         if (geo != g) geo = g
         grid(tm, g.box, g.ticks, ink, style)
+        val dimOthers = highlight ?: focus
         g.bars.forEachIndexed { bi, b ->
             b.segments.forEach { s ->
-                val c = MoneyPalette.series(s.key)
-                drawSeg(s, if (focus != null && focus != s.key) c.copy(alpha = 0.25f) else c)
+                val c = color(s.key)
+                drawSeg(s, if (dimOthers != null && dimOthers != s.key) c.copy(alpha = 0.25f) else c)
             }
             if (b.month == selectedMonth) {
                 drawRoundRect(ink.accent, Offset((b.slotX + 1).toFloat(), (g.box.t - 4).toFloat()), Size((b.slotW - 2).toFloat(), (g.box.plotH + 8).toFloat()),

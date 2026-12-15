@@ -98,8 +98,10 @@ private fun DashView(money: MoneyController, view: MoneyView, wide: Boolean, mod
     val month by money.month.collectAsState()
     val revision by money.revision.collectAsState()
     val horizon by money.dash.horizon.collectAsState()
+    val xp by money.dash.xp.collectAsState()
+    val everything by money.dash.everything.collectAsState()
     money.sources.collectAsState()
-    LaunchedEffect(view, month, revision, horizon) { money.dash.load(view, month) }
+    LaunchedEffect(view, month, revision, horizon, xp, everything) { money.dash.load(view, month) }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val d = Dash(money, data, month, twoCols = wide && maxWidth >= 600.dp, narrow = maxWidth < 480.dp)
         Column(

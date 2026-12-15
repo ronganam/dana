@@ -5,14 +5,15 @@
  * and calls a view's function to fill its container; redraw() re-measures the charts on screen (resize).
  * Rendering only: no network and no state of its own — clicks land on data attributes that money.js
  * handles (data-go, data-link-*, data-focus, data-bill, data-horizon, data-spend-mode, data-oneoff-no,
- * data-txn-go, data-merchant, data-month-bar, data-inv-range, data-payday-toggle, data-flow-period, data-flow-by,
+ * data-txn-go, data-merchant, data-month-bar, data-xp-drill, data-xp-up, data-xp-tx, data-inv-range, data-payday-toggle, data-flow-period, data-flow-by,
  * data-flow-hi, data-bills-section, data-save-open, data-afford-*, and the Save view's data-save-*). Geometry, words
  * and money formatting are DanaMoneyCore's (money-core.js, tested by test_web_money.mjs). Loaded before money.js.
  *
  *   Overview       overview?month (tiles: left until payday, forecast), insights?month, balance?days= (coming up),
  *                  pace?month (everyday pace), cashflow?end= (the typical net, for the Net tile without a payday)
- *   Where it went  flow?period=&by= (the Flow chart, a Sankey in SVG), trends?month (where it went, movers, big
- *                  purchases, the Everyday bars), months?n=12 (the Everything bars), merchants?period=YYYY-MM,
+ *   Spending       explore?month=&mode=&group=&category=&merchant= (the explorer: a breadcrumb, the slice's 12 months
+ *                  stacked by its parts, the parts, the charges; data-xp-drill / data-xp-up / data-xp-tx), flow?period=&by=
+ *                  (the Flow chart, a Sankey in SVG), trends?month (movers, big purchases), merchants?period=YYYY-MM,
  *                  cashflow?n=12&end= (month by month, in and out)
  *   Plan           bills (what you pay for), afford (on demand: the form's answer, kept by money.js),
  *                  balance?days=90|180|365 (bank balance, installment plans), recurring (regular income),
@@ -305,28 +306,156 @@
 
     function spending(el) {
       const t = got("trends");
-      const focus = S.f.category;
-      const chip = focus ? `<div class="mny-focus">${icon("filter")}<span>Showing <strong>${esc(catLabel(focus))}</strong></span>
-          <button class="mny-link" data-act="focus-tx">See its transactions</button>
-          <button class="icon-btn mny-focus-x" data-focus="" aria-label="Show every category">${icon("x")}</button></div>` : "";
-      el.innerHTML = `${chip}<section class="mny-card mny-flow" id="mny-flow" aria-label="Flow">${flowHtml()}</section>
+      el.innerHTML = `<section class="mny-card mny-xp" id="mny-xp" aria-label="Explore spending">${exploreHtml()}</section>
+        <section class="mny-card mny-flow" id="mny-flow" aria-label="Flow">${flowHtml()}</section>
         <div class="mny-cols">
         <div class="mny-col">
-          <section class="mny-card mny-where o1" aria-label="By group">${whereHtml(t)}</section>
-          <section class="mny-card mny-months o3" aria-label="12 months">${monthsHtml()}</section>
+          <section class="mny-card mny-movers o2" aria-label="Movers">${moversHtml(t)}</section>
+          <section class="mny-card mny-big o5" id="mny-big" aria-label="Big purchases">${bigHtml(t)}</section>
         </div>
         <div class="mny-col">
-          <section class="mny-card mny-movers o2" aria-label="Movers">${moversHtml(t)}</section>
           <section class="mny-card mny-merchants o4" aria-label="Top merchants">${merchantsHtml()}</section>
-          <section class="mny-card mny-big o5" id="mny-big" aria-label="Big purchases">${bigHtml(t)}</section>
         </div></div>
         <section class="mny-card mny-cf" id="mny-mbm" aria-label="Month by month">${cfHtml()}</section>`;
+      drawExplore();
       drawFlow();
-      drawMonths();
       drawCf();
     }
 
-    // ---- the Flow chart (Where it went's top) ----
+    // ---- the explorer (Spending's top): All spending → group → category → merchant → charges ----
+
+        function exploreHtml() {
+      const x = got("explore"), err = failed("explore");
+      const mode = S.spendMode;
+      const seg = `<span class="mny-seg" role="radiogroup" aria-label="Which spending">
+        <button role="radio" aria-checked="${mode === "everyday"}" class="${mode === "everyday" ? "on" : ""}" data-spend-mode="everyday" title="Without one-offs">Everyday</button>
+        <button role="radio" aria-checked="${mode === "everything"}" class="${mode === "everything" ? "on" : ""}" data-spend-mode="everything" title="Every charge, one-offs too">Everything</button></span>`;
+      // The breadcrumb shows the path asked for while its slice loads.
+      const path = x ? x.path : [S.xp.group && { level: "group", key: S.xp.group, label: catLabel(S.xp.group) },
+        S.xp.category && S.xp.category !== S.xp.group && { level: "category", key: S.xp.category, label: catLabel(S.xp.category) },
+        S.xp.merchant && { level: "merchant", key: S.xp.merchant, label: "…" }].filter(Boolean);
+      const crumbs = [{ label: "All spending" }, ...path].map((c, i, all) => (i === all.length - 1
+        ? `<span class="mny-xp-crumb cur" aria-current="page"><bdi dir="auto">${esc(c.label)}</bdi></span>`
+        : `<button class="mny-xp-crumb" data-xp-up="${i - 1}"><bdi dir="auto">${esc(c.label)}</bdi></button>`)).join(`<span class="mny-xp-sep" aria-hidden="true">›</span>`);
+      const up = path.length ? `<button class="icon-btn mny-xp-back" data-xp-up="${path.length - 2}" aria-label="Up to ${esc(path.length > 1 ? path[path.length - 2].label : "All spending")}" title="Up one level">${icon("arrow-left")}</button>` : "";
+      const head = `<div class="mny-card-head mny-xp-head"><nav class="mny-xp-crumbs" aria-label="Where in your spending" tabindex="-1" id="mny-xp-nav">${up}${crumbs}</nav>${seg}</div>`;
+      if (err) return `${head}<div class="mny-empty">${esc(err)}</div>`;
+      if (!x) return `${head}<div class="mny-xp-sum"><div class="mny-row-skel dn-shimmer"></div></div><div class="mny-chart-skel dn-shimmer"></div>${rowsSkel(4)}`;
+      const name = path.length ? path[path.length - 1].label : "";
+      const vs = C.exploreVsTypical(x);
+      const sub = [x.in_progress ? `${x.label}, ${x.elapsed} of ${x.days} days` : x.label,
+        x.count ? `${x.count} charge${x.count === 1 ? "" : "s"}` : "", mode === "everyday" ? "one-offs left out" : ""].filter(Boolean).join(" · ");
+      const sum = `<div class="mny-xp-sum">
+          <div class="mny-xp-num">${amt(x.total, { sign: "none", cents: false })}${vs ? `<span class="mny-xp-vs ${x.typical && x.total > x.typical ? "up" : "down"}">${esc(vs)}</span>` : ""}</div>
+          <div class="mny-xp-meta"><span>${esc(sub)}</span><button class="mny-link" data-xp-tx>${icon("list")}See transactions</button></div></div>`;
+      const anything = (x.series || []).some((v) => v > 0);
+      const chart = anything ? `<div class="mny-chart-wrap mny-xp-wrap" id="mny-xp-wrap"></div>
+        <div class="mny-chart-note">${x.parts.length ? "Click a coloured part to dive into it, a month to open it." : "Click a month to open it."}</div>` : "";
+      const parts = partsHtml(x);
+      const charges = chargesHtml(x);
+      const empty = !x.total && !x.parts.length && !x.charges.length
+        ? `<div class="mny-empty">Nothing spent${name ? ` on <bdi dir="auto">${esc(name)}</bdi>` : ""} in ${esc(x.label)}${x.in_progress ? " yet" : ""}.</div>` : "";
+      return head + sum + chart + empty + `<div class="mny-xp-cols">${parts}${charges}</div>`;
+    }
+
+    function partsHtml(x) {
+      const parts = (x.parts || []).filter((p) => p.total || p.typical);
+      if (!parts.length) return "";
+      const max = Math.max(1, ...parts.map((p) => Math.max(p.total, p.typical || 0)));
+      const word = { group: "Groups", category: "Categories", merchant: "Merchants" }[x.parts_level] || "";
+      return `<div class="mny-xp-parts"><div class="mny-xp-sh">${esc(word)}</div>${parts.map((p) => {
+        const i = x.parts.indexOf(p), slot = C.exploreSlot(x, p, i);
+        const d = p.typical ? p.total - p.typical : null;
+        const delta = d != null && Math.abs(d) >= Math.max(1000, p.typical * 0.1)
+          ? `<span class="mny-delta ${d > 0 ? "up" : "down"}"><bdi dir="ltr">${d > 0 ? "+" : C.MINUS}${esc(C.money(Math.abs(d), { cents: false, sign: "none" }))}</bdi></span>` : "";
+        const subs = [p.count ? `${p.count}×` : "", p.typical ? `typical ${C.moneyText(p.typical, { cents: false })}` : "", p.share ? `${Math.round(p.share * 100)}%` : ""].filter(Boolean).join(" · ");
+        const tag = p.drill ? "button" : "div";
+        const w = Math.max(0, Math.round((Math.max(0, p.total) / max) * 1000) / 10);
+        const tw = p.typical ? Math.round((p.typical / max) * 1000) / 10 : null;
+        return `<${tag} class="mny-xp-row g-${esc(slot)}${p.drill ? "" : " still"}" data-xp-slot="${esc(slot)}"${p.drill ? ` data-xp-drill="${esc(p.key)}" title="Dive into ${esc(p.label)}"` : ""}>
+          <span class="mny-xp-row-top"><span class="mny-sw g-${esc(slot)}"></span>
+            <span class="mny-xp-name"><bdi dir="auto">${esc(p.label)}</bdi></span>
+            <span class="mny-xp-amt">${amt(p.total, { sign: "none", cents: false })}${delta}</span>
+            ${p.drill ? `<span class="mny-xp-go">${icon("chevron-right")}</span>` : `<span class="mny-xp-go"></span>`}</span>
+          <span class="mny-xp-bar" aria-hidden="true"><i style="width:${w}%"></i>${tw != null ? `<b style="left:${Math.min(100, tw)}%" title="Typical"></b>` : ""}</span>
+          ${subs ? `<span class="mny-xp-sub">${esc(subs)}</span>` : ""}</${tag}>`;
+      }).join("")}</div>`;
+    }
+
+    function chargesHtml(x) {
+      const list = x.charges || [];
+      if (!list.length) return "";
+      const all = x.level === "merchant";
+      return `<div class="mny-xp-charges"><div class="mny-xp-sh">${all ? `Charges in ${esc(x.label)}` : `Biggest charges in ${esc(x.label)}`}</div>${list.map((t) => {
+        const sub = [C.shortDate(t.purchase_date, today()), all ? "" : t.category_label, t.kind === "one_off" ? "one-off" : t.kind === "fixed" ? "fixed" : t.kind === "yearly" ? "yearly" : "", t.account_label].filter(Boolean).join(" · ");
+        return `<button class="mny-xp-ch" data-txn-go="${esc(t.id)}">
+          <span class="mny-mer-main"><bdi dir="auto" class="mny-mer-name">${esc(t.merchant || t.description || "—")}</bdi><span class="mny-mer-sub">${esc(sub)}</span></span>
+          <span class="mny-mer-amt">${amt(t.amount, { cents: false })}</span></button>`;
+      }).join("")}</div>`;
+    }
+
+    function drawExplore() {
+      const wrap = $("mny-xp-wrap");
+      const x = got("explore");
+      if (!wrap || !x) return;
+      const d = C.exploreAsMonths(x);
+      const narrow = (wrap.clientWidth || 600) < 480;
+      const g = C.monthsGeometry(d, { width: width(wrap), height: narrow ? 170 : 210, left: narrow ? 40 : 46, series: d.series });
+      const drillOf = {};
+      (x.parts || []).forEach((p, i) => { const k = C.exploreSlot(x, p, i); drillOf[k] = drillOf[k] === undefined && p.drill ? p.key : null; });
+      const hits = g.bars.map((b, i) => `<rect class="mny-hit" data-month-bar="${b.month}" data-i="${i}" x="${b.slotX}" y="0" width="${b.slotW}" height="${g.H}"/>`).join("");
+      const bars = g.bars.map((b, i) => {
+        const sel = b.month === S.month;
+        return `<g class="mny-bar${sel ? " sel" : ""}${i === g.bars.length - 1 && x.in_progress && sel ? " partial" : ""}" data-i="${i}">
+          ${sel ? `<rect class="mny-bar-sel" x="${b.slotX + 1}" y="${g.T - 4}" width="${b.slotW - 2}" height="${g.plotH + 8}" rx="4"/>` : ""}
+          ${b.segments.map((s) => {
+            const k = drillOf[s.key];
+            return `<path class="g-${s.key}${k ? " drill" : ""}" data-slot="${esc(s.key)}" data-i="${i}" d="${C.barPath(s)}"${k ? ` data-xp-drill="${esc(k)}" data-xp-month="${b.month}"` : ` data-month-bar="${b.month}"`}/>`;
+          }).join("")}</g>`;
+      }).join("");
+      const xl = g.xLabels.filter((l) => l.show).map((l) => `<text class="mny-axis${l.month === S.month ? " sel" : ""}" x="${l.x}" y="${g.H - 6}" text-anchor="middle">${esc(l.text)}</text>`).join("");
+      wrap.innerHTML = `<svg viewBox="0 0 ${g.W} ${g.H}" height="${g.H}" role="img" aria-label="Spending per month for 12 months${x.path.length ? `: ${esc(x.path[x.path.length - 1].label)}` : ""}">${gridY(g, g.ticks)}${hits}${bars}${xl}</svg><div class="mny-tip hidden"></div>`;
+      const svg = wrap.querySelector("svg"), tip = wrap.querySelector(".mny-tip");
+      const hl = (slot) => {
+        svg.classList.toggle("hl", Boolean(slot));
+        svg.querySelectorAll("path[data-slot]").forEach((n) => n.classList.toggle("on", n.dataset.slot === slot));
+        document.querySelectorAll("#mny-xp .mny-xp-row").forEach((n) => n.classList.toggle("hl", Boolean(slot) && n.dataset.xpSlot === slot));
+      };
+      svg.addEventListener("pointermove", (ev) => {
+        const hit = ev.target.closest("[data-i]");
+        svg.querySelectorAll(".mny-bar.hover").forEach((n) => n.classList.remove("hover"));
+        if (!hit) { tip.classList.add("hidden"); hl(null); return; }
+        const i = +hit.dataset.i, b = g.bars[i], m = d.months[i];
+        const slot = ev.target.dataset && ev.target.dataset.slot;
+        hl(slot || null);
+        svg.querySelector(`.mny-bar[data-i="${i}"]`)?.classList.add("hover");
+        const parts = (x.parts || []).map((p, j) => ({ p, v: (p.months || [])[i] || 0, slot: C.exploreSlot(x, p, j) })).filter((r) => r.v).sort((a, c) => c.v - a.v);
+        tip.innerHTML = `<strong>${esc(b.label)} · ${amt(m.net, { sign: "none", cents: false })}</strong>
+          ${parts.slice(0, 7).map((r) => `<span class="${slot && r.slot === slot ? "on" : ""}"><i class="mny-key sq g-${esc(r.slot)}"></i><bdi dir="auto">${esc(r.p.label)}</bdi>${amt(r.v, { sign: "none", cents: false })}</span>`).join("")}
+          ${parts.length > 7 ? `<span class="mny-muted">+ ${parts.length - 7} more</span>` : ""}
+          <span class="mny-muted">${slot && drillOf[slot] ? "Click to dive in" : b.month === S.month ? "" : "Click to open the month"}</span>`;
+        placeTip(tip, svg, g, b.cx);
+      });
+      svg.addEventListener("pointerleave", () => { tip.classList.add("hidden"); hl(null); svg.querySelectorAll(".mny-bar.hover").forEach((n) => n.classList.remove("hover")); });
+      document.querySelectorAll("#mny-xp .mny-xp-row").forEach((n) => {
+        n.addEventListener("pointerenter", () => hl(n.dataset.xpSlot));
+        n.addEventListener("pointerleave", () => hl(null));
+        n.addEventListener("focus", () => hl(n.dataset.xpSlot));
+        n.addEventListener("blur", () => hl(null));
+      });
+    }
+    /** After a drill: the keyboard's focus on the breadcrumb, the explorer in view. */
+    function focusExplore() {
+      requestAnimationFrame(() => {
+        const nav = $("mny-xp-nav");
+        if (!nav) return;
+        nav.focus({ preventScroll: true });
+        const card = $("mny-xp");
+        if (card && card.getBoundingClientRect().top < 0) card.scrollIntoView({ block: "start", behavior: "smooth" });
+      });
+    }
+
+    // ---- the Flow chart (under the explorer) ----
 
     function flowHtml() {
       const ov = got("overview");
@@ -411,42 +540,6 @@
     }
 
 
-    function whereHtml(t) {
-      const head = (num = "") => `<div class="mny-card-head"><span>By group</span>${num}</div>`;
-      if (!t) return head() + rowsSkel(6);
-      const live = (x) => x.total > 0 || x.on_track > 0 || x.typical > 0;
-      const groups = (t.groups || []).filter(live);
-      const total = groups.reduce((a, g) => a + (g.total || 0), 0);
-      const oneOffs = (t.one_offs || []).reduce((a, x) => a + Math.abs(x.amount || 0), 0);
-      const on = S.f.category, fg = focusGroup();
-      const row = (x, cls, sub, group) => {
-        const vs = C.vsTypical(x, t.in_progress);
-        const parts = [];
-        if (t.in_progress && x.on_track != null && x.on_track !== x.total) parts.push(`on track ${C.moneyText(x.on_track, { cents: false })}`);
-        if (x.typical > 0) parts.push(`typical ${C.moneyText(x.typical, { cents: false })}`);
-        return `<button class="mny-wrow${sub ? " sub" : ""}${on === x.key ? " on" : ""}" data-focus="${esc(on === x.key ? "" : x.key)}"
-            title="${on === x.key ? "Show every category" : `Focus on ${esc(x.label)}`}">
-          ${sub ? "" : `<span class="mny-sw ${cls}"></span>`}
-          <span class="mny-wrow-name"><span class="mny-wrow-t">${esc(x.label)}</span>${parts.length ? `<span class="mny-wrow-sub">${esc(parts.join(" · "))}</span>` : ""}</span>
-          ${sparkSvg(x.months, cls, { partial: t.in_progress })}
-          <span class="mny-wrow-amt">${amt(x.total || 0, { sign: "none" })}${vs.text ? `<span class="mny-delta ${vs.dir}">${esc(vs.text)}</span>` : ""}</span>
-        </button>`;
-      };
-      const rows = groups.map((g) => {
-        const cls = seriesCls(g.key === "uncategorized" ? null : g.key);
-        const cats = (g.categories || []).filter(live);
-        const multi = cats.length > 1 || (cats[0] && cats[0].key !== g.key);
-        const open = S.expanded.has(g.key) || (fg === g.key && on !== g.key && multi);
-        return `<div class="mny-cat-group${open ? " open" : ""}${fg && fg !== g.key ? " dim" : ""}">
-          <div class="mny-cat-line">${row(g, cls, false)}
-            ${multi ? `<button class="icon-btn mny-exp" data-expand="${esc(g.key)}" aria-expanded="${open}" aria-label="${open ? "Hide" : "Show"} ${esc(g.label)}'s categories">${icon(open ? "chevron-up" : "chevron-down")}</button>` : `<span class="mny-exp-pad"></span>`}
-          </div>${open ? cats.map((c) => row(c, cls, true, g)).join("") : ""}</div>`;
-      }).join("");
-      return head(`<span class="mny-head-num">${amt(total, { sign: "none" })}</span>`)
-        + `<div class="mny-head-sub">${t.in_progress ? `${t.elapsed} of ${t.days} days` : esc(t.label)} · one-offs left out${oneOffs ? ` (${C.moneyText(oneOffs, { cents: false })}, below)` : ""}</div>`
-        + `<div class="mny-cats-list">${rows || `<div class="mny-empty">Nothing spent in ${esc(t.label)}.</div>`}</div>`;
-    }
-
     function moversHtml(t) {
       const head = `<div class="mny-card-head"><span>Movers</span><span class="mny-head-hint">against a typical month</span></div>`;
       if (!t) return head + rowsSkel(3);
@@ -461,54 +554,6 @@
             <span class="mny-mv-sub">${t.in_progress ? "on track for " : ""}${C.moneyText(m.value, { cents: false })} · typical ${C.moneyText(m.typical, { cents: false })}</span></span>
           <span class="mny-delta ${dir}"><bdi dir="ltr">${esc(d)}</bdi></span></button>`;
       }).join("")}</div>`;
-    }
-
-    function monthsHtml() {
-      const mode = S.spendMode;
-      const seg = `<span class="mny-seg" role="radiogroup" aria-label="Which spending">
-        <button role="radio" aria-checked="${mode === "everyday"}" class="${mode === "everyday" ? "on" : ""}" data-spend-mode="everyday" title="Without one-offs">Everyday</button>
-        <button role="radio" aria-checked="${mode === "everything"}" class="${mode === "everything" ? "on" : ""}" data-spend-mode="everything" title="Every charge, one-offs too">Everything</button></span>`;
-      const d = monthsData();
-      const head = `<div class="mny-card-head"><span>12 months</span>${seg}</div>`;
-      if (!d) return head + `<div class="mny-chart-skel dn-shimmer short"></div>`;
-      if (!d.months.some((m) => m.total > 0)) return `${head}<div class="mny-empty">No spending in these 12 months yet.</div>`;
-      return head + `<div class="mny-chart-wrap" id="mny-months-wrap"></div><div class="mny-legend wrap" id="mny-months-legend"></div>
-        <div class="mny-chart-note">${mode === "everyday" ? "Without one-offs" : "Every charge, one-offs too"} · click a month to open it</div>`;
-    }
-    const monthsData = () => (S.spendMode === "everything" ? got("months") : (got("trends") && C.trendsAsMonths(got("trends"))));
-
-    function drawMonths() {
-      const wrap = $("mny-months-wrap");
-      const d = monthsData();
-      if (!wrap || !d) return;
-      const narrow = (wrap.clientWidth || 600) < 480;
-      const g = C.monthsGeometry(d, { width: width(wrap), height: narrow ? 160 : 190, left: narrow ? 40 : 46 });
-      const fs = focusGroup() ? C.seriesOf(focusGroup() === "uncategorized" ? null : focusGroup()) : null;
-      const bars = g.bars.map((b, i) => {
-        const sel = b.month === S.month;
-        return `<g class="mny-bar${sel ? " sel" : ""}" data-i="${i}">
-          ${b.segments.map((s) => `<path class="g-${s.key}${fs && fs !== s.key ? " dim" : ""}" d="${C.barPath(s)}"/>`).join("")}
-          ${sel ? `<rect class="mny-bar-sel" x="${b.slotX + 1}" y="${g.T - 4}" width="${b.slotW - 2}" height="${g.plotH + 8}" rx="4"/>` : ""}</g>`;
-      }).join("");
-      const hits = g.bars.map((b, i) => `<rect class="mny-hit" data-month-bar="${b.month}" data-i="${i}" x="${b.slotX}" y="0" width="${b.slotW}" height="${g.H}"/>`).join("");
-      const xl = g.xLabels.filter((l) => l.show).map((l) => `<text class="mny-axis${l.month === S.month ? " sel" : ""}" x="${l.x}" y="${g.H - 6}" text-anchor="middle">${esc(l.text)}</text>`).join("");
-      wrap.innerHTML = `<svg viewBox="0 0 ${g.W} ${g.H}" height="${g.H}" role="img" aria-label="Spending per month for 12 months, by group">${gridY(g, g.ticks)}${bars}${xl}${hits}</svg><div class="mny-tip hidden"></div>`;
-      $("mny-months-legend").innerHTML = g.legend.map((l) => `<span${fs && fs !== l.key ? ` class="dim"` : ""}><i class="mny-key sq g-${l.key}"></i>${esc(l.label)}</span>`).join("");
-      const svg = wrap.querySelector("svg"), tip = wrap.querySelector(".mny-tip");
-      const labels = Object.fromEntries((d.groups || []).map((x) => [x.key, x.label]));
-      svg.addEventListener("pointermove", (ev) => {
-        const hit = ev.target.closest("[data-month-bar]");
-        svg.querySelectorAll(".mny-bar.hover").forEach((n) => n.classList.remove("hover"));
-        if (!hit) { tip.classList.add("hidden"); return; }
-        const i = +hit.dataset.i, b = g.bars[i], m = d.months[i];
-        svg.querySelector(`.mny-bar[data-i="${i}"]`)?.classList.add("hover");
-        const parts = Object.entries(m.groups || {}).filter(([, v]) => v > 0).sort((a, c) => c[1] - a[1]);
-        tip.innerHTML = `<strong>${esc(b.label)} · ${amt(b.total, { sign: "none" })}</strong>
-          ${parts.slice(0, 6).map(([k, v]) => `<span><i class="mny-key sq g-${C.seriesOf(k === "uncategorized" ? null : k)}"></i>${esc(labels[k] || k)} ${amt(v, { sign: "none" })}</span>`).join("")}
-          ${parts.length > 6 ? `<span class="mny-muted">+ ${parts.length - 6} more</span>` : ""}`;
-        placeTip(tip, svg, g, b.cx);
-      });
-      svg.addEventListener("pointerleave", () => { tip.classList.add("hidden"); svg.querySelectorAll(".mny-bar.hover").forEach((n) => n.classList.remove("hover")); });
     }
 
     function merchantsHtml() {
@@ -1198,12 +1243,12 @@
 
     function redraw() {
       if (S.tab === "overview") drawPace();
-      else if (S.tab === "spending") { drawFlow(); drawMonths(); drawCf(); }
+      else if (S.tab === "spending") { drawExplore(); drawFlow(); drawCf(); }
       else if (S.tab === "plan") { drawBal(); drawTracked(); }
       else if (S.tab === "investments") drawInv();
       icons();
     }
 
-    return { overview, spending, plan, save, investments, meals, redraw, drawFlow };
+    return { overview, spending, plan, save, investments, meals, redraw, drawFlow, focusExplore };
   };
 })();
