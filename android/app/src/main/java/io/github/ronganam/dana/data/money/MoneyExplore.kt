@@ -46,7 +46,18 @@ data class ExploreCharge(
     val categoryLabel: String?,
     val accountLabel: String?,
     val kind: String?
-)
+) {
+    companion object {
+        /** A payload's `charges`. */
+        fun list(o: JsonObject): List<ExploreCharge> = o.arr("charges").objects { t ->
+            ExploreCharge(
+                id = t.string("id"), merchant = t.str("merchant") ?: t.str("description") ?: "—",
+                purchaseDate = t.string("purchase_date"), amount = t.long("amount") ?: 0,
+                categoryLabel = t.str("category_label"), accountLabel = t.str("account_label"), kind = t.str("kind")
+            )
+        }
+    }
+}
 
 data class MoneyExplore(
     val month: String,
@@ -90,13 +101,7 @@ data class MoneyExplore(
                     drill = p.flag("drill")
                 )
             },
-            charges = o.arr("charges").objects { t ->
-                ExploreCharge(
-                    id = t.string("id"), merchant = t.str("merchant") ?: t.str("description") ?: "—",
-                    purchaseDate = t.string("purchase_date"), amount = t.long("amount") ?: 0,
-                    categoryLabel = t.str("category_label"), accountLabel = t.str("account_label"), kind = t.str("kind")
-                )
-            }
+            charges = ExploreCharge.list(o)
         )
 
         /** The path a page focus (a group or category key, "uncategorized") stands for; a key that is both is the group. */

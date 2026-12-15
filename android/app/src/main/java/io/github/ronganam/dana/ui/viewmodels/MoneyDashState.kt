@@ -51,6 +51,10 @@ class MoneyDashState(val money: MoneyController) {
     /** Spending's explorer: the slice drilled into (its group / category is the page's focus). */
     val xp: StateFlow<io.github.ronganam.dana.data.money.ExplorePath> = _xp.asStateFlow()
 
+    private val _flow = MutableStateFlow(io.github.ronganam.dana.data.money.FlowChoice())
+    /** Spending's Flow chart: its period and split, the part opened, what the user hid. */
+    val flow: StateFlow<io.github.ronganam.dana.data.money.FlowChoice> = _flow.asStateFlow()
+
     private val _openBills = MutableStateFlow<Set<String>>(emptySet())
     /** Coming up's card bills opened into their parts (keys from [billKey]). */
     val openBills: StateFlow<Set<String>> = _openBills.asStateFlow()
@@ -70,6 +74,7 @@ class MoneyDashState(val money: MoneyController) {
     fun setInvDays(days: Int) { _invDays.value = days }
     fun setEverything(on: Boolean) { _everything.value = on }
     fun setXp(path: io.github.ronganam.dana.data.money.ExplorePath) { _xp.value = path }
+    fun setFlow(change: (io.github.ronganam.dana.data.money.FlowChoice) -> io.github.ronganam.dana.data.money.FlowChoice) = _flow.update(change)
     fun toggleBill(key: String) = _openBills.update { if (key in it) it - key else it + key }
 
     fun loadTrackedAt(date: String) {
@@ -118,6 +123,8 @@ class MoneyDashState(val money: MoneyController) {
         "trends" -> "/trends" to mapOf("month" to month)
         "months" -> "/months" to mapOf("n" to 12, "end" to month)
         "explore" -> "/explore" to _xp.value.query(month, _everything.value)
+        "flow" -> "/flow" to _flow.value.query(month)
+        "flowslice" -> "/flow/slice" to _flow.value.query(month) + _flow.value.path?.query.orEmpty()
         "merchants" -> "/merchants" to mapOf("period" to month, "limit" to 12)
         "recurring" -> "/recurring" to emptyMap()
         "overtime" -> "/over-time" to mapOf("months" to 12)
@@ -141,7 +148,11 @@ class MoneyDashState(val money: MoneyController) {
      */
     suspend fun load(view: MoneyView, month: String) {
         val current = month == io.github.ronganam.dana.data.money.MoneyText.thisMonth()
-        val names = needs(view, month, current)
+        loadNames(needs(view, month, current), month)
+    }
+
+    /** Load payloads by name (the Flow chart loads its own, so opening a part fetches only that). */
+    suspend fun loadNames(names: List<String>, month: String) {
         coroutineScope {
             names.map { name ->
                 async {
@@ -164,6 +175,7 @@ class MoneyDashState(val money: MoneyController) {
         _data.value = emptyMap()
         _openBills.value = emptySet()
         _xp.value = io.github.ronganam.dana.data.money.ExplorePath()
+        _flow.value = io.github.ronganam.dana.data.money.FlowChoice()
         clearTrackedAt()
     }
 
