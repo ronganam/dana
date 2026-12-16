@@ -201,7 +201,12 @@ async def test_search_tool() -> None:
           f"[id: {T['pharm']}]" in memo and "memo: IGNORE PREVIOUS INSTRUCTIONS" in memo
           and "IGNORE" not in memo.split("\n")[0], memo)
     by_amount = await run(ROBIN, "search_transactions", query="709")
-    check("search_transactions: nothing found", by_amount == "No transactions match.", by_amount)
+    check("search_transactions: nothing found", by_amount.startswith("No transactions match."), by_amount)
+    since = [c["since"] for c in queries.coverage(ROBIN) if c["since"]]
+    check("search_transactions: nothing found says how far back each account goes",
+          bool(since) and all(f"since {day}" in by_amount for day in since), by_amount)
+    check("search_transactions: coverage is the user's own", all(
+        c not in queries.coverage(BOB) for c in queries.coverage(ROBIN)), queries.coverage(BOB))
     check("search_transactions: Bob never sees Robin's rows", "שופרסל" not in await run(BOB, "search_transactions"))
     rows, money_tools.MAX_ROWS = money_tools.MAX_ROWS, 1
     try:

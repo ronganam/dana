@@ -381,6 +381,19 @@ def search(user: User, *, query: Optional[str] = None, period: Optional[Period] 
             "next_cursor": _cursor(rows[-1]) if more and rows else None}
 
 
+def coverage(user: User, account_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    """How far back the user's bank and card data goes: ``[{label, since}]``, one per visible account
+    (``account_id``: only that one) with its oldest statement row's day, None without any."""
+    with store.db() as conn:
+        oldest = {r["account_id"]: r["since"] for r in conn.execute(
+            "SELECT account_id, MIN(purchase_date) AS since FROM money_transactions "
+            "WHERE user_id = ? AND source = 'scrape' GROUP BY account_id", (user.id,))}
+    return [{"label": store.account_label(a["company"], a["kind"], a["number"], a.get("label")),
+             "since": oldest.get(a["id"])}
+            for a in store.list_accounts(user)
+            if a["kind"] in ("bank", "card") and (a["id"] == account_id if account_id else not a.get("hidden"))]
+
+
 def transaction(user: User, txn_id: str) -> Dict[str, Any]:
     """One of the user's transactions in full: the list item plus the raw
     description, memo, both dates, installment, foreign amount, the bank's own
