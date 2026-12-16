@@ -879,13 +879,16 @@ class Addon:
             raise ValueError(f"{self.name}: @addon.review max_items must be at least 1")
         return self._hook("review", key, title=title, max_items=max_items)
 
-    def review_action(self, item_type: str, actions: Sequence[str], *, primary: bool = True) -> Callable[[F], F]:
+    def review_action(self, item_type: str, actions: Sequence[str], *, primary: bool = True,
+                      ask: Sequence[str] = ()) -> Callable[[F], F]:
         """``async def f(user, item, action, decision, today) -> str``: applying
         a weekly-review item of ``item_type`` (``actions``: what the model may
         propose for it; ``keep`` is always allowed). ``primary=False`` marks a
         type that enriches a review without making a user eligible on its own.
+        ``ask``: the actions never ticked for the user, each listed for their
+        yes or no (``delete`` always is).
         Returns the result's words."""
-        return self._hook("review_action", item_type, actions=tuple(actions), primary=primary)
+        return self._hook("review_action", item_type, actions=tuple(actions), primary=primary, ask=tuple(ask))
 
     def search(self, func: F) -> F:
         """``def f(user, query, limit) -> list[Hit]``: at most ``limit`` results in

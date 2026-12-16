@@ -4,7 +4,9 @@ import io.github.ronganam.dana.data.models.Briefing
 import io.github.ronganam.dana.data.models.CallSuggestion
 import io.github.ronganam.dana.data.models.MorningBriefing
 import io.github.ronganam.dana.data.models.ReviewItem
+import io.github.ronganam.dana.data.models.ReviewOutcome
 import io.github.ronganam.dana.data.models.WeeklyReview
+import io.github.ronganam.dana.data.network.UndoOutcome
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,7 +15,7 @@ import java.time.LocalDate
 
 /**
  * The two "moments": the weekly review (Saturday evening; `GET /api/review/latest`,
- * apply / dismiss) and today's briefing (the Morning page, `GET /api/briefing/today`,
+ * apply / dismiss, undo a change) and today's briefing (the Morning page, `GET /api/briefing/today`,
  * with the pending suggestions it can accept or dismiss in place).
  */
 class ReviewController(private val ctx: ControllerContext, private val today: () -> LocalDate = { LocalDate.now() }) {
@@ -58,7 +60,9 @@ class ReviewController(private val ctx: ControllerContext, private val today: ()
         }
     }
 
-    private fun setReview(r: WeeklyReview?) {
+    /** Show [r] (the loaded review; the debug preview's fixture). */
+    internal fun setReview(r: WeeklyReview?) {
+        _loaded.value = true
         _review.value = r
         _items.value = r?.items.orEmpty().map { startDate(it) }
     }
@@ -82,6 +86,18 @@ class ReviewController(private val ctx: ControllerContext, private val today: ()
 
     fun edit(ref: String, change: (ReviewItem) -> ReviewItem) {
         _items.value = _items.value.map { if (it.ref == ref) change(it) else it }
+    }
+
+    /** Answer a proposal that waits for a yes: what Dana proposed, or leave it as it is. */
+    fun decide(ref: String, yes: Boolean) {
+        val proposed = _review.value?.items?.firstOrNull { it.ref == ref } ?: return
+        edit(ref) { old -> if (yes) startDate(proposed.copy(enabled = true)) else old.copy(action = "keep", enabled = false) }
+    }
+
+    /** Ask again (the proposal as it came). */
+    fun reopen(ref: String) {
+        val proposed = _review.value?.items?.firstOrNull { it.ref == ref } ?: return
+        edit(ref) { startDate(proposed.copy(enabled = false)) }
     }
 
     /** Tick or untick a proposal (an item proposed as "keep" has nothing to apply: ticking it does nothing). */
@@ -136,12 +152,31 @@ class ReviewController(private val ctx: ControllerContext, private val today: ()
                 } else {
                     // Show the finished state at once from the answer; the reload confirms it.
                     _review.value = r.copy(status = "applied", result = done)
-                    // Servers up to 10.10 send `result: null` for an applied review: keep the one the apply answered.
-                    ctx.load("Review") { ctx.api.people.latestReview() }?.takeIf { it.id == r.id }?.let { _review.value = if (it.result == null) it.copy(result = done) else it }
+                    // Keep the result the apply answered: only it carries each change's undo.
+                    ctx.load("Review") { ctx.api.people.latestReview() }?.takeIf { it.id == r.id }?.let { _review.value = it.copy(result = done) }
                     onDone()
                 }
             } finally {
                 _busy.value = false
+            }
+        }
+    }
+
+    private val _undone = MutableStateFlow<Set<String>>(emptySet())
+    /** The applied changes (refs) taken back on the finished page. */
+    val undone: StateFlow<Set<String>> = _undone.asStateFlow()
+
+    /** Take back one applied change. */
+    fun undoChange(o: ReviewOutcome) {
+        val id = o.undoId ?: return
+        ctx.scope.launch {
+            try {
+                if (ctx.api.now.undo(id) == UndoOutcome.DONE) _undone.value += o.ref
+                else ctx.messages.post("It's too late to undo this here.")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ctx.messages.post("Couldn't undo it: ${ctx.texts.reason(e)}")
             }
         }
     }
@@ -190,6 +225,7 @@ class ReviewController(private val ctx: ControllerContext, private val today: ()
                 if (got.isSuccess) {
                     _day.value = got.getOrNull()
                     _dayLoaded.value = true
+                    if (got.getOrNull() != null) refreshDay(edition)
                     if (generate && got.getOrNull() == null) ctx.messages.post("Dana couldn't make today's briefing. Try again in a minute.")
                 } else if (generate) ctx.messages.post("Couldn't reach Dana. Check the connection, then try again.")
             } finally {
@@ -197,6 +233,62 @@ class ReviewController(private val ctx: ControllerContext, private val today: ()
             }
         }
         loadSuggestions()
+    }
+
+    /** The briefing's sections as they are now, quietly: without them the stored ones stay. */
+    private fun refreshDay(edition: String) {
+        val before = _handled.value
+        ctx.scope.launch {
+            val live = ctx.load("BriefingLive") { ctx.api.people.briefingDay(edition, live = true) } ?: return@launch
+            if (_day.value?.edition == edition && _day.value?.date == live.date) {
+                _day.value = live
+                // The server knows by now about what was finished before this read.
+                _handled.value -= before
+            }
+        }
+    }
+
+    private val _handled = MutableStateFlow<Set<String>>(emptySet())
+    /** What was finished on the Morning page (`tasks/<id>`, `loops/<id>`): the rows stay, marked done. */
+    val handled: StateFlow<Set<String>> = _handled.asStateFlow()
+
+    /** How to take back each of [handled]. */
+    private val undos = mutableMapOf<String, () -> Unit>()
+
+    /** Take back what was finished on the page ([ref] of a row). */
+    fun undoFinished(ref: String) { undos.remove(ref)?.invoke() ?: ctx.messages.post("It's too late to undo this here.") }
+
+    private fun finished(ref: String, title: String, undo: () -> Unit) {
+        undos[ref] = undo
+        ctx.messages.postUndoable("Done: ${io.github.ronganam.dana.ui.components.quoted(title)}", onUndo = { undos.remove(ref)?.invoke() })
+    }
+
+    fun finishTask(id: String, title: String, tasks: TasksController) {
+        val ref = "tasks/$id"
+        _handled.value += ref
+        tasks.setDone(id, true, undoable = false)
+        finished(ref, title) {
+            _handled.value -= ref
+            tasks.setDone(id, false, undoable = false)
+        }
+    }
+
+    fun finishLoop(id: String, title: String) {
+        val ref = "loops/$id"
+        _handled.value += ref
+        ctx.scope.launch {
+            try {
+                val undo = ctx.api.loops.act(id, "done").undoId ?: return@launch
+                finished(ref, title) {
+                    ctx.action("Couldn't undo") { (ctx.api.now.undo(undo) == UndoOutcome.DONE).also { if (it) _handled.value -= ref } }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _handled.value -= ref
+                ctx.messages.post("Couldn't close it: ${ctx.texts.reason(e)}")
+            }
+        }
     }
 
     private fun loadSuggestions() {

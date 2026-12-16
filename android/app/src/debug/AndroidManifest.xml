@@ -12,5 +12,10 @@
         <activity
             android:name=".debug.JobsPreviewActivity"
             android:exported="true" />
+        <!-- Debug builds only: the morning briefing and the weekly review from the server's fixture
+             (extras: screen briefing|quiet|none|review|applied, theme light). -->
+        <activity
+            android:name=".debug.MomentsPreviewActivity"
+            android:exported="true" />
     </application>
 </manifest>

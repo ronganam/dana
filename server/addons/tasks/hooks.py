@@ -604,11 +604,26 @@ def review_section(user: User, ctx: BriefingContext) -> Section:
                               "someday", "break_down", "keep"))
 async def apply_review_item(user: User, item: Dict[str, Any], action: str, decision: Dict[str, Any],
                             today: datetime.date) -> str:
+    """Do ``action`` to the task, with its undo registered (a step or a project note made on the way has none)."""
     ref = item["ref"]
+    columns = (*service.TASK_COLUMNS, "snooze_count")
     try:
         service.writable_task(user, ref)
     except LookupError:
         raise LookupError("task no longer exists")
+    before = undoable.row("tasks", "id", ref, columns)
+    if action == "delete":
+        service.record_delete_undo(user, f"Deleted “{item['title']}”", ref, "weekly_review")
+    said = await _apply_review_action(user, ref, action, decision, today)
+    after = undoable.row("tasks", "id", ref, columns)
+    if action in ("complete", "reschedule", "move_group", "remind_at_moment", "someday") and before and after:
+        undoable.safe_record(f"Changed “{item['title']}”",
+                             lambda: service.restore_task(user, ref, before, after, columns), "weekly_review")
+    return said
+
+
+async def _apply_review_action(user: User, ref: str, action: str, decision: Dict[str, Any],
+                               today: datetime.date) -> str:
     if action == "complete":
         service.complete_task(user, ref)
     elif action == "delete":

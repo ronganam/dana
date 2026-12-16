@@ -1,6 +1,7 @@
 package io.github.ronganam.dana.ui.screens.review
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -8,40 +9,44 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ArrowDropDown
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.github.ronganam.dana.data.models.ReviewItem
 import io.github.ronganam.dana.data.models.WeeklyReview
 import io.github.ronganam.dana.ui.components.MenuEntry
 import io.github.ronganam.dana.ui.components.OverflowMenu
+import io.github.ronganam.dana.ui.components.circuit.FoldRow
 import io.github.ronganam.dana.ui.components.circuit.GroupedSection
 import io.github.ronganam.dana.ui.components.circuit.MomentColumn
-import io.github.ronganam.dana.ui.components.circuit.MomentHeading
+import io.github.ronganam.dana.ui.components.circuit.MomentHeader
 import io.github.ronganam.dana.ui.components.circuit.MomentLayout
-import io.github.ronganam.dana.ui.components.circuit.MomentLead
+import io.github.ronganam.dana.ui.components.circuit.MomentRow
 import io.github.ronganam.dana.ui.components.circuit.MomentScaffold
 import io.github.ronganam.dana.ui.components.circuit.SectionHeader
+import io.github.ronganam.dana.ui.components.isolate
 import io.github.ronganam.dana.ui.screens.common.LoadingLine
 import io.github.ronganam.dana.ui.screens.now.FilledAction
-import io.github.ronganam.dana.ui.screens.now.IconCircle
 import io.github.ronganam.dana.ui.screens.now.TextAction
 import io.github.ronganam.dana.ui.screens.now.TonalAction
 import io.github.ronganam.dana.ui.theme.circuitColors
@@ -53,28 +58,32 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 
 /**
- * The weekly review as a full page over the shell: a guided, decisive pass
- * through what slipped. Top: the week in words and one filled "Apply N
- * changes". Body: the server's sections, each proposal one row (a checkbox,
- * the title, why it's here, the proposed change as one tonal control opening
- * the allowed actions; dated ones open a date picker). Wide (≥ 700dp): the
- * week and the sections as a list with progress on the left, the picked
- * section's proposals on the right. Then a finished state with what changed,
- * a skipped state, and "No review yet → Make one now".
+ * The weekly review as a full page over the shell. What can't be taken back
+ * lightly (a deletion, a money target) asks one by one and is never ticked
+ * for you; everything else Dana proposes is one row per verb ("Give 3
+ * reminders new dates") that unfolds into its items, each with its reason in
+ * full and its choice; what stays as it is comes last. Then the week itself:
+ * what was finished, spending, the coming days. One filled button says
+ * exactly what it will do. Wide (≥ 700dp): the questions and the week on the
+ * left, what Dana will do on the right, the button under both. After Apply
+ * each change can be taken back.
  */
 @Composable
 fun ReviewScreen(viewModel: MainViewModel, onClose: () -> Unit) {
-    val c = viewModel.reviewController
+    LaunchedEffect(Unit) { viewModel.reviewController.fetch() }
+    ReviewPage(viewModel.reviewController, onClose)
+}
+
+@Composable
+fun ReviewPage(c: ReviewController, onClose: () -> Unit, today: LocalDate = LocalDate.now()) {
     val review by c.review.collectAsState()
     val items by c.items.collectAsState()
     val loaded by c.loaded.collectAsState()
     val busy by c.busy.collectAsState()
-    LaunchedEffect(Unit) { c.fetch() }
 
     val r = review
     val pending = r?.status == "pending"
-    val changes = items.count { it.changes }
-    val groups = remember(r, items) { r?.let { ReviewWords.groups(it, items) }.orEmpty() }
+    val plan = remember(r, items) { r?.let { ReviewPlanner.plan(it, items) } }
 
     MomentScaffold(
         title = "Weekly review",
@@ -89,79 +98,67 @@ fun ReviewScreen(viewModel: MainViewModel, onClose: () -> Unit) {
             )
         },
         bottomBar = { layout ->
-            if (pending && items.isNotEmpty() && !layout.wide) ApplyBar(changes, busy, layout) { c.apply() }
+            if (pending && items.isNotEmpty() && plan != null) ApplyBar(plan, items, busy, layout.gutter) { c.apply() }
         }
     ) { layout ->
         when {
             r == null && !loaded -> LoadingLine()
-            r == null -> NoReview(layout, busy) { c.generate() }
-            r.status == "applied" -> Finished(r, items, layout, onClose)
+            r == null || plan == null -> NoReview(layout, busy) { c.generate() }
+            r.status == "applied" -> Applied(r, items, c, layout, today, onClose)
             r.status != "pending" -> Skipped(r, layout, busy, onAgain = { c.generate() }, onClose = onClose)
-            items.isEmpty() -> MomentColumn(layout) {
-                WeekHero(r)
-                Text("Nothing to decide this week: your lists are in good shape.", style = MaterialTheme.typography.bodyLarge, color = circuitColors.inkSoft, modifier = Modifier.padding(top = 24.dp))
-                Box(Modifier.padding(top = 24.dp)) { FilledAction("Close", onClose) }
-            }
-            layout.wide -> WideReview(r, groups, changes, busy, layout, c)
+            layout.wide -> WideReview(r, plan, items, layout, c, today)
             else -> MomentColumn(layout, bottom = 24.dp) {
-                WeekHero(r)
-                groups.forEach { g ->
-                    GroupBlock(g, r.groups, c, Modifier.padding(top = 32.dp))
+                WeekHeader(r, Modifier.padding(top = 4.dp))
+                Column(Modifier.padding(top = 28.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
+                    Asks(plan, r, c, today)
+                    Changes(plan, r, c, today)
+                    if (items.isEmpty()) NothingToDecide()
+                    WeekPanel(r)
                 }
-                Box(Modifier.padding(top = 16.dp)) { TextAction("Skip this week", circuitColors.accent) { c.dismiss() } }
             }
         }
     }
 }
 
-/** The week: "Your week", its dates, Dana's headline as the lead, then the counts as a sentence and the summary lines. */
+/** "Your week · Week 50 · 7–13 Dec", Dana's headline, and her lines about it as plain text. */
 @Composable
-private fun WeekHero(r: WeeklyReview, modifier: Modifier = Modifier) {
-    val c = circuitColors
-    Column(modifier.fillMaxWidth().padding(top = 8.dp)) {
-        MomentHeading("Your week", ReviewWords.weekLabel(r.week))
-        if (r.headline.isNotBlank()) Text(
-            r.headline, style = MomentLead, color = c.ink,
-            modifier = Modifier.fillMaxWidth().padding(top = 24.dp)
-        )
-        ReviewWords.weekSentence(r.stats)?.let {
-            Text(it, style = MaterialTheme.typography.bodyLarge, color = c.inkSoft, modifier = Modifier.padding(top = 12.dp))
-        }
-        val lines = r.summary.filter { it.isNotBlank() && it.trim() != r.headline.trim() }
-        if (lines.isNotEmpty()) Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            lines.forEach { PointLine(it) }
+private fun WeekHeader(r: WeeklyReview, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth()) {
+        MomentHeader(listOfNotNull("Your week", ReviewWords.weekLabel(r.week)).joinToString(" · "), r.headline.ifBlank { "Your week" })
+        // At large text sizes the decisions come first; the week's panel says the same in numbers.
+        if (LocalDensity.current.fontScale < 1.3f) r.summary.filter { it.isNotBlank() && it.trim() != r.headline.trim() }.forEachIndexed { i, line ->
+            Text(
+                line, style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content, textAlign = TextAlign.Left),
+                color = circuitColors.inkSoft, modifier = Modifier.fillMaxWidth().padding(top = if (i == 0) 12.dp else 4.dp)
+            )
         }
     }
 }
 
-/** One point: a small accent node and the line in its own direction. */
 @Composable
-internal fun PointLine(text: String) {
-    val c = circuitColors
-    Row(verticalAlignment = Alignment.Top) {
-        Box(Modifier.padding(top = 9.dp).size(6.dp).clip(CircleShape).background(c.accent))
-        Text(
-            text,
-            style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content, textAlign = TextAlign.Left),
-            color = c.ink,
-            modifier = Modifier.padding(start = 14.dp).weight(1f)
-        )
-    }
+private fun NothingToDecide() {
+    Text("Nothing to decide this week: your lists are in good shape.", style = MaterialTheme.typography.bodyLarge, color = circuitColors.inkSoft)
 }
 
-/** The cover's sticky action: one filled "Apply N changes" across the bottom. */
+/** Apply, in the words of what it does, over a hairline; what still waits for a yes is said above it. */
 @Composable
-private fun ApplyBar(changes: Int, busy: Boolean, layout: MomentLayout, onApply: () -> Unit) {
+private fun ApplyBar(plan: ReviewPlan, items: List<ReviewItem>, busy: Boolean, gutter: androidx.compose.ui.unit.Dp, onApply: () -> Unit) {
+    val open = plan.ask.count { ReviewPlanner.answer(it) == null }
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
         HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
-        ApplyButton(changes, busy, Modifier.fillMaxWidth().padding(horizontal = layout.gutter, vertical = 12.dp), onApply)
+        if (open > 0) Text(
+            if (open == 1) "1 unanswered stays as it is" else "$open unanswered stay as they are",
+            style = MaterialTheme.typography.bodyMedium, color = circuitColors.inkSoft, textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(start = gutter, end = gutter, top = 10.dp)
+        )
+        ApplyButton(items, busy, Modifier.align(Alignment.CenterHorizontally).widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = gutter, vertical = 12.dp), onApply)
     }
 }
 
 @Composable
-private fun ApplyButton(changes: Int, busy: Boolean, modifier: Modifier = Modifier, onApply: () -> Unit) {
+private fun ApplyButton(items: List<ReviewItem>, busy: Boolean, modifier: Modifier = Modifier, onApply: () -> Unit) {
     val c = circuitColors
-    val enabled = changes > 0 && !busy
+    val enabled = items.any { it.changes } && !busy
     Box(
         modifier
             .heightIn(min = 52.dp)
@@ -172,118 +169,252 @@ private fun ApplyButton(changes: Int, busy: Boolean, modifier: Modifier = Modifi
         contentAlignment = Alignment.Center
     ) {
         if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = c.onAccentFilled)
-        else Text(ReviewWords.applyLabel(changes), style = MaterialTheme.typography.labelLarge, color = c.onAccentFilled, maxLines = 1)
+        else Text(ReviewWords.applyLabel(items), style = MaterialTheme.typography.labelLarge, color = c.onAccentFilled, textAlign = TextAlign.Center)
     }
 }
 
-/** A section: its title with "2 of 3 to change", a text "Tick all" / "Untick all", then its rows as one group. */
+/** The proposals that wait for a yes, each with its whole reason and both answers. */
 @Composable
-private fun GroupBlock(g: ReviewGroup, listGroups: List<String>, c: ReviewController, modifier: Modifier = Modifier) {
+private fun Asks(plan: ReviewPlan, r: WeeklyReview, c: ReviewController, today: LocalDate) {
+    if (plan.ask.isEmpty()) return
+    val open = plan.ask.count { ReviewPlanner.answer(it) == null }
+    Column {
+        SectionHeader("Needs your OK", meta = open.takeIf { it > 0 }?.toString(), metaColor = circuitColors.warm)
+        GroupedSection { plan.ask.forEach { i -> item(key = i.ref) { AskRow(i, r, c, today) } } }
+    }
+}
+
+@Composable
+private fun AskRow(item: ReviewItem, r: WeeklyReview, c: ReviewController, today: LocalDate) {
     val cc = circuitColors
-    val tickable = g.items.filter { it.action != "keep" }
-    val allOn = tickable.isNotEmpty() && tickable.all { it.enabled }
-    Column(modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SectionHeader(g.title, Modifier.weight(1f), meta = if (g.more > 0) "${g.items.size} of ${g.items.size + g.more}" else g.items.size.toString())
-            if (tickable.size > 1) Box(Modifier.padding(start = 4.dp, bottom = 8.dp)) {
-                TextAction(if (allOn) "Untick all" else "Tick all", cc.accent) { c.setMany(g.items.map { it.ref }.toSet(), !allOn) }
+    val error = MaterialTheme.colorScheme.error
+    val answer = ReviewPlanner.answer(item)
+    if (answer != null) {
+        val deletes = answer && item.action == "delete"
+        MomentRow(
+            item.title, supporting = if (!answer) "Stays as it is" else if (deletes) "Will be deleted" else ReviewWords.choiceLabel(item, today),
+            icon = if (!answer) Icons.Outlined.Remove else if (deletes) Icons.Outlined.DeleteOutline else Icons.Outlined.Check,
+            iconTint = if (deletes) error else if (answer) cc.accent else cc.inkSoft,
+            supportingColor = if (deletes) error else cc.inkSoft,
+            trailing = { TextAction("Change", cc.accent) { c.reopen(item.ref) } }
+        )
+        return
+    }
+    val deletes = item.action == "delete"
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 16.dp, bottom = 8.dp)) {
+        Box(Modifier.width(28.dp), contentAlignment = Alignment.TopCenter) {
+            Icon(
+                when { deletes -> Icons.Outlined.DeleteOutline; item.type == "saving" -> Icons.Outlined.Savings; else -> Icons.AutoMirrored.Outlined.HelpOutline },
+                contentDescription = null, tint = if (deletes) error else cc.warm, modifier = Modifier.size(24.dp)
+            )
+        }
+        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+            Text(
+                ReviewWords.question(item), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium, textAlign = TextAlign.Left),
+                color = cc.ink, modifier = Modifier.fillMaxWidth().padding(end = 8.dp)
+            )
+            ItemWords(item, Modifier.padding(top = 4.dp, end = 8.dp), titled = false, soft = true)
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    if (deletes) OutlineAction(ReviewWords.yes(item), error) { c.decide(item.ref, true) }
+                    else TonalAction(ReviewWords.yes(item)) { c.decide(item.ref, true) }
+                    TextAction(if (deletes) "Keep it" else "Not now", cc.accent) { c.decide(item.ref, false) }
+                }
+                ChangeMenu(item, r, c, today, without = setOf(item.action, "keep")) { open ->
+                    IconButton(onClick = open, modifier = Modifier.size(48.dp)) { Icon(Icons.Filled.MoreHoriz, contentDescription = "Something else", tint = cc.inkSoft, modifier = Modifier.size(20.dp)) }
+                }
             }
         }
-        GroupedSection {
-            g.items.forEach { item -> item(key = item.ref) { ReviewRow(item, listGroups, c) } }
+    }
+}
+
+/** A destructive yes: outlined in its colour, so it is never the loudest thing on the page. 40dp tall inside a 48dp touch target. */
+@Composable
+private fun OutlineAction(text: String, color: Color, onClick: () -> Unit) {
+    Box(
+        Modifier.heightIn(min = 48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            Modifier.heightIn(min = 40.dp).border(1.dp, color.copy(alpha = 0.6f), CircleShape).padding(horizontal = 16.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center
+        ) { Text(text, style = MaterialTheme.typography.labelLarge, color = color) }
+    }
+}
+
+/** The title, Dana's reason in full, and the facts behind it. */
+@Composable
+private fun ItemWords(item: ReviewItem, modifier: Modifier = Modifier, dim: Boolean = false, titled: Boolean = true, soft: Boolean = false) {
+    val cc = circuitColors
+    Column(modifier.fillMaxWidth()) {
+        if (titled) Text(
+            item.title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium, textDirection = TextDirection.Content, textAlign = TextAlign.Left),
+            color = if (dim) cc.inkSoft else cc.ink, modifier = Modifier.fillMaxWidth()
+        )
+        if (item.reason.isNotBlank()) Text(
+            item.reason, style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content, textAlign = TextAlign.Left),
+            color = if (titled || dim || soft) cc.inkSoft else cc.ink, modifier = Modifier.fillMaxWidth().padding(top = if (titled) 2.dp else 0.dp)
+        )
+        val facts = ReviewWords.facts(item)
+        if (facts.isNotBlank()) Text(
+            facts, style = MaterialTheme.typography.bodyMedium.copy(textAlign = TextAlign.Left),
+            color = cc.mute, modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
+        )
+    }
+}
+
+/**
+ * What Dana does on Apply: one row per verb ("Give 3 reminders new dates"),
+ * or the thing itself when there is one ("Renew the passport · Good moment"),
+ * each unfolding into its items. What stays as it is sits under them, apart.
+ */
+@Composable
+private fun Changes(plan: ReviewPlan, r: WeeklyReview, c: ReviewController, today: LocalDate) {
+    val stays = plan.kept.size + plan.leftOut.size
+    if (plan.groups.isEmpty() && stays == 0) return
+    var open by rememberSaveable(r.id) { mutableStateOf(listOf<String>()) }
+    val toggle = { k: String -> open = if (k in open) open - k else open + k }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (plan.groups.isNotEmpty()) Column {
+            SectionHeader("Dana will")
+            GroupedSection {
+                plan.groups.forEach { g ->
+                    val one = g.items.singleOrNull()
+                    val title = one?.title ?: ReviewWords.groupTitle(g.action, g.type, g.items.size)
+                    val names = g.items.joinToString(" · ") { isolate(ReviewWords.shortName(it)) }
+                    val line = when {
+                        one != null -> listOf(ReviewWords.willDo(one, today), one.reason.takeIf { one.changes }.orEmpty()).filter { it.isNotBlank() }.joinToString(" · ") { isolate(it) }
+                        g.on < g.items.size -> "${g.on} of ${g.items.size} · $names"
+                        else -> names
+                    }
+                    item(key = g.key) { FoldRow(title, line, verbIcon(g.action, g.type), g.key in open) { toggle(g.key) } }
+                    if (g.key in open) g.items.forEach { i -> item(key = i.ref) { ItemRow(i, r, c, today, titled = one == null) } }
+                }
+            }
+        }
+        if (stays > 0) GroupedSection {
+            val changed = plan.kept.count { it.changes }
+            val names = (plan.kept.map { it.title } + plan.leftOut).joinToString(" · ") { isolate(it) }
+            item(key = ReviewPlan.KEPT) {
+                FoldRow(if (stays == 1) "1 stays as it is" else "$stays stay as they are", if (changed > 0) "$changed changed · $names" else names, Icons.Outlined.PushPin, ReviewPlan.KEPT in open) { toggle(ReviewPlan.KEPT) }
+            }
+            if (ReviewPlan.KEPT in open) {
+                plan.kept.forEach { i -> item(key = i.ref) { ItemRow(i, r, c, today) } }
+                plan.leftOut.forEachIndexed { n, t -> item(key = "left$n") { LeftOut(t) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LeftOut(title: String) {
+    MomentRow(title, Modifier.padding(start = 42.dp), supporting = "Looked at, nothing to suggest", dim = true)
+}
+
+private fun verbIcon(action: String, type: String): ImageVector = when (action) {
+    "reschedule" -> Icons.Outlined.EditCalendar
+    "remind_at_moment" -> Icons.Outlined.Schedule
+    "reach_out" -> Icons.Outlined.ChatBubbleOutline
+    "break_down" -> Icons.Outlined.Checklist
+    "complete", "done" -> Icons.Outlined.TaskAlt
+    "move_group" -> Icons.AutoMirrored.Outlined.DriveFileMove
+    "to_project" -> Icons.Outlined.Folder
+    "someday" -> Icons.Outlined.Bedtime
+    "accept" -> if (type == "person_proposal") Icons.Outlined.PersonOutline else Icons.Outlined.Add
+    "dismiss" -> Icons.Outlined.Close
+    "snooze" -> Icons.Outlined.Snooze
+    else -> Icons.Outlined.AutoAwesome
+}
+
+/** One proposal in full: its tick, its words, and under them what will happen, which opens the other choices. */
+@Composable
+private fun ItemRow(item: ReviewItem, r: WeeklyReview, c: ReviewController, today: LocalDate, titled: Boolean = true) {
+    val cc = circuitColors
+    val keep = item.action == "keep"
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(enabled = !keep, role = Role.Checkbox, onClickLabel = if (item.enabled) "Leave it out" else "Include it") { c.toggle(item.ref) }
+            .semantics { stateDescription = if (item.changes) "Will change" else "Left as is" }
+            .padding(start = 6.dp, end = 16.dp, top = 8.dp, bottom = 6.dp)
+    ) {
+        Checkbox(
+            checked = item.changes, onCheckedChange = { c.toggle(item.ref) }, enabled = !keep,
+            colors = CheckboxDefaults.colors(checkedColor = cc.accent, checkmarkColor = MaterialTheme.colorScheme.onPrimary, uncheckedColor = cc.mute)
+        )
+        Column(Modifier.weight(1f).padding(start = 4.dp, top = 10.dp)) {
+            ItemWords(item, dim = !item.changes && !keep, titled = titled)
+            ChangeMenu(item, r, c, today) { open -> ChoiceControl(ReviewWords.choiceLabel(item, today), on = item.changes, open) }
         }
     }
 }
 
 /**
- * One proposal: the checkbox, the title (one line) and why it's here (one
- * line, the reason in warm when it slipped), then the proposed change as one
- * tonal control; a tap on the row ticks it.
+ * The choices for an item under [trigger]: what the server allows, then, for a
+ * dated one, the coming days with how full each is (or any other date), and
+ * for a move the lists.
  */
 @Composable
-private fun ReviewRow(item: ReviewItem, listGroups: List<String>, c: ReviewController) {
+private fun ChangeMenu(
+    item: ReviewItem, r: WeeklyReview, c: ReviewController, today: LocalDate, without: Set<String> = emptySet(),
+    trigger: @Composable (open: () -> Unit) -> Unit
+) {
     val cc = circuitColors
-    val today = LocalDate.now()
-    val keep = item.action == "keep"
     var menu by remember { mutableStateOf(false) }
     var groupMenu by remember { mutableStateOf(false) }
+    var dayMenu by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 72.dp)
-            .clickable(enabled = !keep, role = Role.Checkbox, onClickLabel = if (item.enabled) "Leave it out" else "Include it") { c.toggle(item.ref) }
-            .semantics { stateDescription = if (item.changes) "Will change" else "Left as is" }
-            .padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Checkbox(
-            checked = item.changes,
-            onCheckedChange = { c.toggle(item.ref) },
-            enabled = !keep,
-            colors = CheckboxDefaults.colors(checkedColor = cc.accent, checkmarkColor = MaterialTheme.colorScheme.onPrimary, uncheckedColor = cc.mute)
-        )
-        Column(Modifier.weight(1f).padding(start = 4.dp)) {
-            Text(
-                item.title,
-                style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content, textAlign = TextAlign.Left),
-                color = if (item.changes) cc.ink else cc.inkSoft,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth()
-            )
-            val (why, slipped) = ReviewWords.why(item)
-            val more = ReviewWords.detail(item)
-            if (why.isNotBlank() || more.isNotBlank()) Text(
-                buildAnnotatedString {
-                    if (why.isNotBlank()) withStyle(SpanStyle(color = if (slipped) cc.warm else cc.inkSoft)) { append(why) }
-                    if (why.isNotBlank() && more.isNotBlank()) append(" · ")
-                    if (more.isNotBlank()) append(io.github.ronganam.dana.ui.components.isolate(more))
-                },
-                style = MaterialTheme.typography.bodyMedium.copy(textAlign = TextAlign.Left),
-                color = cc.inkSoft,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
-            )
+    val groups = r.groups
+    val days = r.nextWeek?.days.orEmpty().filter { d -> runCatching { LocalDate.parse(d.date.take(10)).isAfter(today) }.getOrDefault(false) }
+    Box {
+        trigger { menu = true }
+        Menu(menu, { menu = false }) {
+            item.choices.filter { it !in without && (it != "move_group" || groups.any { g -> g != item.group }) }.forEach { a ->
+                MenuRow(ReviewWords.menuLabel(a), chosen = a == item.action) {
+                    menu = false
+                    c.choose(item.ref, a)
+                    when {
+                        a == "snooze" || (a in ReviewItem.DATED && days.isEmpty()) -> picking = true
+                        a in ReviewItem.DATED -> dayMenu = true
+                        a == "move_group" && groups.size > 1 -> groupMenu = true
+                    }
+                }
+            }
         }
-        Spacer(Modifier.width(8.dp))
-        Box {
-            ChoiceControl(ReviewWords.choiceLabel(item, today), on = item.changes) { menu = true }
-            DropdownMenu(
-                expanded = menu, onDismissRequest = { menu = false },
-                shape = RoundedCornerShape(14.dp), containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-            ) {
-                item.choices.filter { it != "move_group" || listGroups.size > 1 || (listGroups.size == 1 && listGroups[0] != item.group) }.forEach { a ->
-                    DropdownMenuItem(
-                        text = { Text(ReviewWords.menuLabel(a), style = MaterialTheme.typography.bodyLarge) },
-                        trailingIcon = if (a == item.action) ({ Icon(Icons.Outlined.Check, contentDescription = "Chosen", tint = cc.accent) }) else null,
-                        onClick = {
-                            menu = false
-                            c.choose(item.ref, a)
-                            when {
-                                a in ReviewItem.DATED -> picking = true
-                                a == "move_group" && listGroups.size > 1 -> groupMenu = true
-                            }
-                        }
-                    )
+        Menu(dayMenu, { dayMenu = false }) {
+            days.forEach { d ->
+                MenuRow(ReviewWords.weekday(d), chosen = d.date.take(10) == item.dueDate?.take(10), detail = ReviewWords.events(d.count)) {
+                    dayMenu = false
+                    c.setDate(item.ref, LocalDate.parse(d.date.take(10)))
                 }
             }
-            DropdownMenu(
-                expanded = groupMenu, onDismissRequest = { groupMenu = false },
-                shape = RoundedCornerShape(14.dp), containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-            ) {
-                listGroups.forEach { g ->
-                    DropdownMenuItem(
-                        text = { Text(g, style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content)) },
-                        trailingIcon = if (g == item.group) ({ Icon(Icons.Outlined.Check, contentDescription = "Chosen", tint = cc.accent) }) else null,
-                        onClick = { groupMenu = false; c.setGroup(item.ref, g) }
-                    )
-                }
-            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            MenuRow("Another date…", chosen = false) { dayMenu = false; picking = true }
+        }
+        Menu(groupMenu, { groupMenu = false }) {
+            groups.forEach { g -> MenuRow(g, chosen = g == item.group) { groupMenu = false; c.setGroup(item.ref, g) } }
         }
     }
-    if (picking) DatePick(item, onPick = { c.setDate(item.ref, it) }, onDone = { picking = false })
+    if (picking) DatePick(item, today, onPick = { c.setDate(item.ref, it) }, onDone = { picking = false })
+}
+
+@Composable
+private fun Menu(open: Boolean, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    DropdownMenu(expanded = open, onDismissRequest = onClose, shape = RoundedCornerShape(14.dp), containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, content = content)
+}
+
+@Composable
+private fun MenuRow(text: String, chosen: Boolean, detail: String? = null, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = {
+            Column {
+                Text(text, style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content))
+                if (detail != null) Text(detail, style = MaterialTheme.typography.bodyMedium, color = circuitColors.inkSoft)
+            }
+        },
+        trailingIcon = if (chosen) ({ Icon(Icons.Outlined.Check, contentDescription = "Chosen", tint = circuitColors.accent) }) else null,
+        onClick = onClick
+    )
 }
 
 /** The proposed change as a tonal pill with ▾ (a quiet outline-less pill while the row is left out). */
@@ -298,7 +429,6 @@ private fun ChoiceControl(label: String, on: Boolean, onClick: () -> Unit) {
         Row(
             Modifier
                 .heightIn(min = 40.dp)
-                .widthIn(max = 188.dp)
                 .clip(RoundedCornerShape(20.dp))
                 .background(if (on) c.accentTonal.copy(alpha = if (hues.dark) 0.85f else 1f) else MaterialTheme.colorScheme.surfaceContainerHigh)
                 .padding(start = 14.dp, end = 8.dp),
@@ -319,8 +449,8 @@ private fun ChoiceControl(label: String, on: Boolean, onClick: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DatePick(item: ReviewItem, onPick: (LocalDate) -> Unit, onDone: () -> Unit) {
-    val tomorrow = LocalDate.now().plusDays(1)
+private fun DatePick(item: ReviewItem, today: LocalDate, onPick: (LocalDate) -> Unit, onDone: () -> Unit) {
+    val tomorrow = today.plusDays(1)
     val initial = runCatching { LocalDate.parse(item.dueDate?.take(10)) }.getOrNull()?.takeIf { !it.isBefore(tomorrow) } ?: tomorrow
     val state = rememberDatePickerState(
         initialSelectedDateMillis = initial.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
@@ -349,75 +479,32 @@ private fun DatePick(item: ReviewItem, onPick: (LocalDate) -> Unit, onDone: () -
     }
 }
 
-/**
- * Wide: the week, Apply and the sections (each with its count and a tick
- * once looked at) on the left; the picked section's proposals on the right,
- * with "Next: …" leading through them.
- */
+/** Wide: what is asked and the week on the left, everything Dana will do on the right, one button under both. */
 @Composable
-private fun WideReview(r: WeeklyReview, groups: List<ReviewGroup>, changes: Int, busy: Boolean, layout: MomentLayout, c: ReviewController) {
-    val cc = circuitColors
-    var picked by rememberSaveable(r.id) { mutableStateOf(groups.firstOrNull()?.key) }
-    var seen by rememberSaveable(r.id) { mutableStateOf(listOf<String>()) }
-    val current = groups.firstOrNull { it.key == picked } ?: groups.firstOrNull()
-    val pick: (String) -> Unit = { k -> current?.key?.let { if (it !in seen) seen = seen + it }; picked = k }
+private fun WideReview(r: WeeklyReview, plan: ReviewPlan, items: List<ReviewItem>, layout: MomentLayout, c: ReviewController, today: LocalDate) {
+    // With nothing to decide on the right, the week takes that side.
+    val decides = plan.groups.isNotEmpty() || plan.kept.isNotEmpty() || plan.leftOut.isNotEmpty()
     Row(Modifier.fillMaxSize().padding(horizontal = layout.gutter), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-        Column(
-            Modifier.weight(0.42f).widthIn(max = 460.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)
-        ) {
-            WeekHero(r)
-            ApplyButton(changes, busy, Modifier.padding(top = 28.dp).fillMaxWidth()) { c.apply() }
-            Box(Modifier.padding(top = 4.dp).align(Alignment.CenterHorizontally)) { TextAction("Skip this week", cc.accent) { c.dismiss() } }
-            SectionHeader("Sections", Modifier.padding(top = 24.dp), meta = "${seen.count { k -> groups.any { it.key == k } }} of ${groups.size} looked at")
-            GroupedSection {
-                groups.forEach { g ->
-                    item(key = "s_" + g.key) {
-                        SectionRow(g, selected = g.key == current?.key, seen = g.key in seen) { pick(g.key) }
-                    }
-                }
-            }
+        Column(Modifier.weight(0.5f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
+            WeekHeader(r)
+            Asks(plan, r, c, today)
+            if (items.isEmpty()) NothingToDecide()
+            if (decides) WeekPanel(r)
         }
-        Column(Modifier.weight(0.58f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 32.dp)) {
-            if (current != null) {
-                GroupBlock(current, r.groups, c)
-                val next = groups.getOrNull(groups.indexOf(current) + 1)
-                Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.End) {
-                    if (next != null) TonalAction("Next section") { pick(next.key) }
-                    else if (current.key !in seen) TonalAction("Looks right") { seen = seen + current.key }
-                }
-            }
+        Column(Modifier.weight(0.5f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 32.dp)) {
+            if (decides) Changes(plan, r, c, today) else WeekPanel(r)
         }
     }
-}
-
-/** A section in the wide list: a tick once looked at (else its count), the title, how many will change. */
-@Composable
-private fun SectionRow(g: ReviewGroup, selected: Boolean, seen: Boolean, onClick: () -> Unit) {
-    val c = circuitColors
-    io.github.ronganam.dana.ui.screens.now.NowRowLayout(
-        title = g.title,
-        supporting = ReviewWords.sectionLine(g),
-        leading = {
-            if (seen) IconCircle(Icons.Outlined.Check, hues.sage)
-            else Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
-                Text(g.items.size.toString(), style = MaterialTheme.typography.labelLarge, color = c.inkSoft)
-            }
-        },
-        selected = selected,
-        onClick = onClick
-    )
 }
 
 /** No review yet: one sentence and the one filled action. */
 @Composable
 private fun NoReview(layout: MomentLayout, busy: Boolean, onMake: () -> Unit) {
     MomentColumn(layout) {
-        MomentHeading("Your week", "No review yet")
+        MomentHeader("Your week", "No review yet", Modifier.padding(top = 4.dp))
         Text(
             "Dana goes through what slipped every Saturday evening and proposes what to do with each. You can make this week's now.",
-            style = MomentLead.copy(fontSize = MaterialTheme.typography.titleLarge.fontSize, lineHeight = MaterialTheme.typography.titleLarge.lineHeight),
-            color = circuitColors.inkSoft,
-            modifier = Modifier.padding(top = 24.dp)
+            style = MaterialTheme.typography.bodyLarge, color = circuitColors.inkSoft, modifier = Modifier.padding(top = 12.dp)
         )
         Box(Modifier.padding(top = 28.dp)) {
             if (busy) Row(verticalAlignment = Alignment.CenterVertically) {
@@ -428,32 +515,37 @@ private fun NoReview(layout: MomentLayout, busy: Boolean, onMake: () -> Unit) {
     }
 }
 
-/** Applied: "Done — 7 changes made", what changed (and what couldn't), Close. */
+/** Applied: what changed, each with its Undo, what couldn't be changed first; then the week. */
 @Composable
-private fun Finished(r: WeeklyReview, chosen: List<ReviewItem>, layout: MomentLayout, onClose: () -> Unit) {
-    val today = LocalDate.now()
-    val outcomes = r.result?.items.orEmpty()
-    val title: @Composable () -> Unit = {
-        MomentHeading(ReviewWords.doneTitle(r), ReviewWords.doneLine(r).ifBlank { null })
-        if (r.headline.isNotBlank()) Text(r.headline, style = MomentLead, color = circuitColors.inkSoft, modifier = Modifier.padding(top = 24.dp))
-        if (outcomes.isEmpty()) Text("Your choices are in your lists. Dana makes the next review on Saturday evening.", style = MaterialTheme.typography.bodyLarge, color = circuitColors.inkSoft, modifier = Modifier.padding(top = 16.dp))
-        Box(Modifier.padding(top = 28.dp)) { FilledAction("Close", onClose) }
+private fun Applied(r: WeeklyReview, chosen: List<ReviewItem>, c: ReviewController, layout: MomentLayout, today: LocalDate, onClose: () -> Unit) {
+    val undone by c.undone.collectAsState()
+    val cc = circuitColors
+    val error = MaterialTheme.colorScheme.error
+    val outcomes = r.result?.items.orEmpty().sortedBy { it.ok }
+    val head: @Composable () -> Unit = {
+        MomentHeader(listOfNotNull("Your week", ReviewWords.weekLabel(r.week)).joinToString(" · "), ReviewWords.doneTitle(r))
+        Text(
+            listOfNotNull(ReviewWords.failedLine(r), "The next review comes on Saturday evening.").joinToString(" "),
+            style = MaterialTheme.typography.bodyLarge, color = cc.inkSoft, modifier = Modifier.padding(top = 12.dp)
+        )
+        Box(Modifier.padding(top = 16.dp)) { TonalAction("Close", onClose) }
     }
-    val list: @Composable (Modifier) -> Unit = { m ->
-        if (outcomes.isNotEmpty()) Column(m) {
-            SectionHeader("What changed", meta = outcomes.size.toString())
+    val list: @Composable () -> Unit = {
+        if (outcomes.isNotEmpty()) Column {
+            SectionHeader("What changed")
             GroupedSection {
                 outcomes.forEach { o ->
                     item(key = o.ref) {
-                        val name = r.items.firstOrNull { it.ref == o.ref }?.title ?: "An item"
-                        io.github.ronganam.dana.ui.screens.now.NowRowLayout(
-                            title = name,
-                            supporting = ReviewWords.outcomeLine(o, chosen.firstOrNull { it.ref == o.ref }, today),
-                            supportingColor = if (o.ok) circuitColors.inkSoft else MaterialTheme.colorScheme.error,
-                            leading = {
-                                if (o.ok) IconCircle(Icons.Outlined.Check, hues.sage)
-                                else IconCircle(Icons.Outlined.Close, MaterialTheme.colorScheme.error)
-                            }
+                        val was = chosen.firstOrNull { it.ref == o.ref }
+                        val back = o.ref in undone
+                        val failed = !o.ok && !ReviewWords.alreadyDone(o)
+                        MomentRow(
+                            was?.title ?: "An item",
+                            supporting = if (back) "Undone, as it was before" else ReviewWords.outcomeLine(o, was, today),
+                            supportingColor = if (failed) error else cc.inkSoft,
+                            icon = if (back) Icons.AutoMirrored.Outlined.Undo else if (o.ok) Icons.Outlined.Check else if (failed) Icons.Outlined.ErrorOutline else Icons.Outlined.Remove,
+                            iconTint = if (failed) error else if (o.ok && !back) cc.accent else cc.inkSoft, dim = back,
+                            trailing = if (o.ok && !back && o.undoId != null) ({ TextAction("Undo", cc.accent) { c.undoChange(o) } }) else null
                         )
                     }
                 }
@@ -461,11 +553,17 @@ private fun Finished(r: WeeklyReview, chosen: List<ReviewItem>, layout: MomentLa
         }
     }
     if (layout.wide) Row(Modifier.fillMaxSize().padding(horizontal = layout.gutter), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-        Column(Modifier.weight(0.42f).padding(top = 8.dp)) { title() }
-        Column(Modifier.weight(0.58f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 32.dp)) { list(Modifier) }
+        Column(Modifier.weight(0.5f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 32.dp)) {
+            head()
+            Box(Modifier.padding(top = 28.dp)) { list() }
+        }
+        Column(Modifier.weight(0.5f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 32.dp)) { WeekPanel(r) }
     } else MomentColumn(layout) {
-        Column(Modifier.padding(top = 8.dp)) { title() }
-        list(Modifier.padding(top = 32.dp))
+        Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
+            Column { head() }
+            list()
+            WeekPanel(r)
+        }
     }
 }
 
@@ -473,16 +571,15 @@ private fun Finished(r: WeeklyReview, chosen: List<ReviewItem>, layout: MomentLa
 @Composable
 private fun Skipped(r: WeeklyReview, layout: MomentLayout, busy: Boolean, onAgain: () -> Unit, onClose: () -> Unit) {
     MomentColumn(layout) {
-        Column(Modifier.padding(top = 8.dp)) {
-            MomentHeading("Skipped this week", ReviewWords.weekLabel(r.week))
-            Text(
-                "Nothing was changed. Dana makes the next review on Saturday evening.",
-                style = MaterialTheme.typography.bodyLarge, color = circuitColors.inkSoft, modifier = Modifier.padding(top = 20.dp)
-            )
-            Row(Modifier.padding(top = 28.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                FilledAction("Close", onClose)
-                if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else TonalAction("Make a new one", onAgain)
-            }
+        MomentHeader(listOfNotNull("Your week", ReviewWords.weekLabel(r.week)).joinToString(" · "), "Skipped this week", Modifier.padding(top = 4.dp))
+        Text(
+            "Nothing was changed. Dana makes the next review on Saturday evening.",
+            style = MaterialTheme.typography.bodyLarge, color = circuitColors.inkSoft, modifier = Modifier.padding(top = 12.dp)
+        )
+        Row(Modifier.padding(top = 28.dp, bottom = 28.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            FilledAction("Close", onClose)
+            if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else TonalAction("Make a new one", onAgain)
         }
+        WeekPanel(r)
     }
 }

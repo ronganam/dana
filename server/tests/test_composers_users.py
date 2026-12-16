@@ -240,7 +240,7 @@ async def fake_acompletion(**kwargs):
     props = set(kwargs["response_format"]["json_schema"]["schema"]["properties"])
     prompt = kwargs["messages"][0]["content"]
     uid = users.current_id() or ""
-    if props == {"headline", "points"}:
+    if props == {"headline", "points", "about"}:
         SEEN["model"].append({"user": uid, "job": "briefing", "prompt": prompt})
         kwargs["mock_response"] = json.dumps({"headline": f"Day of {NAMES.get(uid, '?')}",
                                               "points": [f"Point for {NAMES.get(uid, '?')}"]})

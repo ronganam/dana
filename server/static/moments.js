@@ -3,7 +3,8 @@
  * bottom bar and the conversation pane included (moments.css). A moment has its own hash while it is open
  * (`#briefing`, `#briefing/evening`, `#review`: what the pushes open, core/webpush.py), closes with its ✕ or
  * Esc back to the screen before it (window.danaBack), and shows its snackbars in its own layer.
- * Exposes window.DanaMomentKit = {esc, api, icons, toast, opened, closed, close, openThing}.
+ * Exposes window.DanaMomentKit = {esc, api, icons, toast, opened, closed, close, openThing,
+ * icon, row, fold, section, paint, wide}.
  */
 (() => {
   "use strict";
@@ -63,16 +64,58 @@
   const close = () => window.danaBack?.();
 
   /** Opens what a row points at: a page by id ({page}) when the user has it, else the page that opens things
-   *  of a type ({opens, id}: "task", "loops"); false when there is none. */
+   *  of a type ({opens, id}: "task", "loops"), else `fallback`, a page id; false when there is none. */
   function openThing(act) {
     if (!act) return false;
     try {
       if (act.page && typeof pageEntry === "function" && pageEntry(act.page)) { window.danaSwitchTab(act.page); return true; }
       const page = act.opens && typeof panelOpening === "function" ? panelOpening(act.opens) : null;
       if (page) { window.danaSwitchTab(page, act.id || null); return true; }
+      if (act.fallback) return openThing({ page: act.fallback });
     } catch (_) { /* the shell is not ready */ }
     return false;
   }
+
+  const icon = (name) => `<i data-lucide="${esc(name)}" aria-hidden="true"></i>`;
+
+  /** One row of a moment: {icon, warm, accent, title, lines: [...], open (attributes of the whole-row button),
+   *  trail (html), off, value}. The button covers the row; what is in `trail` stays its own target. */
+  function row(r) {
+    const title = `<span class="dn-item-title" dir="auto">${esc(r.title)}</span>`;
+    const lines = (r.lines || []).filter(Boolean).map((l) => `<span class="dn-item-sub${r.warm ? " dn-warm" : ""}" dir="auto">${esc(l)}</span>`).join("");
+    return `<li class="dn-item mo-row${r.open ? " clickable" : ""}${r.off ? " off" : ""}">
+        <span class="mo-icon${r.warm ? " warm" : r.accent ? " accent" : r.bad ? " bad" : ""}">${icon(r.icon)}</span>
+        <span class="dn-item-text">${r.open ? `<button type="button" class="mo-hit" ${r.open}>${title}</button>` : title}${lines}</span>
+        ${r.value ? `<span class="mo-value">${esc(r.value)}</span>` : ""}
+        ${r.trail ? `<span class="dn-item-trail">${r.trail}</span>` : r.open ? `<span class="dn-item-trail">${icon("chevron-right")}</span>` : ""}
+      </li>`;
+  }
+
+  /** A row that unfolds into others: its title, what is inside on one line, a chevron. */
+  function fold(key, r, open) {
+    return `<li class="dn-item mo-row clickable"><span class="mo-icon">${icon(r.icon)}</span>
+        <span class="dn-item-text"><button type="button" class="mo-hit" data-fold="${esc(key)}" aria-expanded="${open}"><span class="dn-item-title" dir="auto">${esc(r.title)}</span></button>
+          ${r.sub ? `<span class="dn-item-sub mo-line">${String(r.sub).split(" · ").map((t) => `<bdi>${esc(t)}</bdi>`).join(" · ")}</span>` : ""}</span>
+        <span class="dn-item-trail">${icon(open ? "chevron-up" : "chevron-down")}</span></li>`;
+  }
+
+  /** A titled section of joined rows. */
+  function section(id, title, body, meta, warm) {
+    return `<section class="dn-section" aria-labelledby="mo-h-${id}">
+        <div class="dn-section-head"><h2 class="dn-section-title" id="mo-h-${id}">${esc(title)}</h2>${meta ? `<span class="dn-section-meta${warm ? " warm" : ""}">${esc(meta)}</span>` : ""}</div>
+        ${body}</section>`;
+  }
+
+  /** Draws `html` into `root`, the keyboard's focus kept on the same control (its data attributes). */
+  function paint(root, html) {
+    const f = document.activeElement;
+    const was = f && root.contains(f) ? [...f.attributes].filter((a) => a.name.startsWith("data-")).map((a) => `[${a.name}="${CSS.escape(a.value)}"]`).join("") : "";
+    root.innerHTML = html;
+    icons();
+    if (was) root.querySelector(was)?.focus({ preventScroll: true });
+  }
+
+  const wide = () => window.matchMedia("(min-width: 1000px)").matches;
 
   // Esc closes the moment on screen, unless a menu or a dialog is open over it (they close first).
   document.addEventListener("keydown", (ev) => {
@@ -98,5 +141,5 @@
     }
   }, true);
 
-  window.DanaMomentKit = { esc, api, icons, toast, opened, closed, close, openThing, MOMENTS };
+  window.DanaMomentKit = { esc, api, icons, toast, opened, closed, close, openThing, icon, row, fold, section, paint, wide, MOMENTS };
 })();
