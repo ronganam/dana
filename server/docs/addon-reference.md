@@ -697,12 +697,14 @@ order given (the rest are counted as `more`).
 
 Example: under `@addon.review_action`.
 
-### `@addon.review_action(item_type, actions, *, primary=True)`
+### `@addon.review_action(item_type, actions, *, primary=True, ask=())`
 
 `async def f(user, item, action, decision, today) -> str`: applying
 a weekly-review item of `item_type` (`actions`: what the model may
 propose for it; `keep` is always allowed). `primary=False` marks a
 type that enriches a review without making a user eligible on its own.
+`ask`: the actions never ticked for the user, each listed for their
+yes or no (`delete` always is).
 Returns the result's words.
 
 From [`examples/addons/showcase/now.py`](https://github.com/ronganam/dana/blob/master/examples/addons/showcase/now.py):

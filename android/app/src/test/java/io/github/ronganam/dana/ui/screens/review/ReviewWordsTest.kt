@@ -1,32 +1,50 @@
 package io.github.ronganam.dana.ui.screens.review
 
 import io.github.ronganam.dana.data.models.ReviewItem
+import io.github.ronganam.dana.data.models.ReviewMoney
 import io.github.ronganam.dana.data.models.ReviewOutcome
 import io.github.ronganam.dana.data.models.ReviewResult
-import io.github.ronganam.dana.data.models.ReviewSection
 import io.github.ronganam.dana.data.models.ReviewStats
 import io.github.ronganam.dana.data.models.WeeklyReview
 import io.github.ronganam.dana.data.network.PeopleApi
 import io.github.ronganam.dana.ui.components.isolate
+import io.github.ronganam.dana.ui.components.quoted
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.LocalDate
 
-/** The weekly review's words, its sections and the review it reads (`GET /api/review/latest`). */
+/** The weekly review's words and the review it reads (`GET /api/review/latest`). */
 class ReviewWordsTest {
     private val today = LocalDate.of(2026, 12, 7) // a Monday
 
     @Test
-    fun theWeekAsASentence() {
-        assertEquals("You finished 5 things and added 14; 7 slipped past their date.", ReviewWords.weekSentence(ReviewStats(done = 5, created = 14, overdue = 7)))
-        assertEquals("You finished 1 thing, and nothing slipped.", ReviewWords.weekSentence(ReviewStats(done = 1)))
-        assertEquals("1 slipped past its date.", ReviewWords.weekSentence(ReviewStats(overdue = 1)))
-        assertNull(ReviewWords.weekSentence(ReviewStats()))
+    fun theWeekAndWhatApplyDoes() {
         assertEquals("Week 50 · 7–13 Dec", ReviewWords.weekLabel("2026-W50"))
         assertEquals("Week 49 · 30 Nov–6 Dec", ReviewWords.weekLabel("2026-W49"))
-        assertEquals("Apply 1 change", ReviewWords.applyLabel(1))
-        assertEquals("Apply 9 changes", ReviewWords.applyLabel(9))
+        val move = ReviewItem(ref = "a", action = "reschedule", enabled = true)
+        val delete = ReviewItem(ref = "b", action = "delete", enabled = true)
+        assertEquals("Apply 1 change", ReviewWords.applyLabel(listOf(move)))
+        // A deletion is never one of "the changes".
+        assertEquals("Apply 2 changes and 1 deletion", ReviewWords.applyLabel(listOf(move, move.copy(ref = "c"), delete)))
+        assertEquals("Delete 1 thing", ReviewWords.applyLabel(listOf(delete)))
+        assertEquals("Nothing to apply", ReviewWords.applyLabel(listOf(delete.copy(enabled = false))))
+        assertEquals("10 added · 2 late", ReviewWords.countsLine(ReviewStats(created = 10, overdue = 2)))
+        assertEquals("4 less than a usual week", ReviewWords.spendLine(ReviewMoney(spent = 6, usual = 10)) { "$it" })
+        assertEquals("About a usual week", ReviewWords.spendLine(ReviewMoney(spent = 100, usual = 101)) { "$it" })
+    }
+
+    @Test
+    fun aVerbOrTheThingItself() {
+        assertEquals("Give 3 reminders new dates", ReviewWords.groupTitle("reschedule", "task", 3))
+        assertEquals("Save 2 details about people", ReviewWords.groupTitle("accept", "person_proposal", 2))
+        val passport = ReviewItem(type = "task", title = "Renew the passport", action = "remind_at_moment", enabled = true)
+        assertEquals("Comes back at a good moment", ReviewWords.willDo(passport, today))
+        assertEquals("Moves to tomorrow", ReviewWords.willDo(passport.copy(action = "reschedule", dueDate = "2026-12-08"), today))
+        assertEquals("Dana reminds you to reach out on Wednesday", ReviewWords.willDo(passport.copy(action = "reach_out", dueDate = "2026-12-09"), today))
+        assertEquals("Stays as it is", ReviewWords.willDo(passport.copy(enabled = false), today))
+        assertEquals("Delete ${quoted("Renew the passport")}?", ReviewWords.question(passport.copy(action = "delete")))
+        assertEquals("Robin's birthday", ReviewWords.shortName(ReviewItem(type = "person_proposal", title = "Save Robin's birthday")))
     }
 
     @Test
@@ -55,12 +73,11 @@ class ReviewWordsTest {
     }
 
     @Test
-    fun whyAndDetail() {
+    fun whyAndFacts() {
         val late = ReviewItem(why = "overdue", facts = listOf("due 2026-12-06 (1 days ago)", "snoozed 3 times"))
         assertEquals("Overdue" to true, ReviewWords.why(late))
-        // A raw date fact doesn't read as words: the next one does.
-        assertEquals("snoozed 3 times", ReviewWords.detail(late))
-        assertEquals("Overdue · Sunday is clear", ReviewWords.supporting(late.copy(reason = "Sunday is clear")))
+        assertEquals("Due 6 Dec (1 days ago) · Snoozed 3 times", ReviewWords.facts(late).filter { it !in "\u2068\u2069" })
+        assertEquals("Overdue", ReviewWords.facts(late.copy(facts = emptyList())))
         assertEquals("Waiting on you" to false, ReviewWords.why(ReviewItem(why = "old_suggestion")))
     }
 
@@ -71,28 +88,13 @@ class ReviewWordsTest {
         assertEquals("Marked done", ReviewWords.outcomeLine(ReviewOutcome("b", "complete", ok = true), null, today))
         assertEquals("Couldn't: Not found", ReviewWords.outcomeLine(ReviewOutcome("c", "delete", ok = false, error = "Not found."), null, today))
         assertEquals("Ran the add-on", ReviewWords.outcomeLine(ReviewOutcome("d", "addon_thing", ok = true, result = "Ran the add-on"), null, today))
-        assertEquals("Done — 3 changes made", ReviewWords.doneTitle(WeeklyReview(result = ReviewResult(applied = 3))))
+        assertEquals("3 changes made", ReviewWords.doneTitle(WeeklyReview(result = ReviewResult(applied = 3))))
         assertEquals("Nothing changed", ReviewWords.doneTitle(WeeklyReview(result = ReviewResult(applied = 0, failed = 2))))
-        assertEquals("Week 50 · 7–13 Dec · 1 change couldn't be made", ReviewWords.doneLine(WeeklyReview(week = "2026-W50", result = ReviewResult(applied = 2, failed = 1))))
-    }
-
-    @Test
-    fun sectionsInTheServersOrder() {
-        val items = listOf(
-            ReviewItem(ref = "1", type = "person", section = "people", action = "reach_out", enabled = true),
-            ReviewItem(ref = "2", type = "task", section = "tasks", action = "complete", enabled = true),
-            ReviewItem(ref = "3", type = "task", section = "tasks", action = "keep"),
-            ReviewItem(ref = "4", type = "thing", section = "school", action = "keep"),
-        )
-        val r = WeeklyReview(sections = listOf(ReviewSection("tasks", "Reminders that slipped"), ReviewSection("people", "")))
-        val groups = ReviewWords.groups(r, items)
-        assertEquals(listOf("Reminders that slipped", "People", "Other"), groups.map { it.title })
-        assertEquals("1 of 2 to change", ReviewWords.sectionLine(groups[0]))
-        assertEquals("1 to change", ReviewWords.sectionLine(groups[1]))
-        assertEquals("Nothing to change", ReviewWords.sectionLine(groups[2]))
-        // An older server without sections: grouped by type.
-        val old = ReviewWords.groups(WeeklyReview(), items.map { it.copy(section = null) })
-        assertEquals(listOf("Reminders", "People", "Other"), old.map { it.title })
+        assertEquals("1 change couldn't be made.", ReviewWords.failedLine(WeeklyReview(result = ReviewResult(applied = 2, failed = 1))))
+        // Something dealt with since isn't a failure.
+        val since = ReviewOutcome("e", "dismiss", ok = false, error = "suggestion is no longer pending")
+        assertEquals("Already dealt with, nothing to change", ReviewWords.outcomeLine(since, null, today))
+        assertEquals("1 was already dealt with.", ReviewWords.failedLine(WeeklyReview(result = ReviewResult(applied = 2, failed = 1, items = listOf(since)))))
     }
 
     @Test

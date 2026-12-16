@@ -45,8 +45,9 @@ users.bootstrap()
 from addons import bootstrap as addons_bootstrap  # noqa: E402
 addons_bootstrap.bootstrap()
 
-from core import briefing, briefing_api, clock, devices, notify, weekly_review  # noqa: E402
+from core import briefing, briefing_api, clock, devices, notify, undo, weekly_review  # noqa: E402
 from addons.phone import push as phone_push  # noqa: E402
+from addons.tasks import service  # noqa: E402
 from core.addons import store  # noqa: E402
 from core.addons.hooks import Section  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
@@ -195,6 +196,66 @@ async def test_gather_twice() -> None:
           and b["edition"] == "morning", b["points"])
     gals = await briefing.gather(GAL)
     check("Gal's yesterday is not Robin's", gals["yesterday"] == [], gals["yesterday"])
+
+
+async def test_points_and_live(client: Any) -> None:
+    d = {"date": "x", "events": [{"title": "Dentist", "time": "11:00"}], "weather": {"condition": "rain"},
+         "tasks": {"due": [{"id": "t1", "title": "Pay rent"}]}, "money": {"due": [{"label": "Rent"}]}}
+    points, about = briefing.sourced_points(
+        ["- Dentist at 11:00.", "", "Pay the rent", "Rain", "Rent is due", "A thought"],
+        ["events/Dentist", "", "tasks/t1", "weather/noon", "money/Rent", "date/x"], d)
+    check("points: cleaned, each naming its section and the item it is about (an unknown one named empty)",
+          points == ["Dentist at 11:00", "Pay the rent", "Rain", "Rent is due", "A thought"]
+          and [(a["section"], a["id"]) for a in about] == [("events", "Dentist"), ("tasks", "t1"), ("weather", ""),
+                                                           ("money", "Rent"), ("", "")], (points, about))
+    check("points: a model without sources still gives its points",
+          briefing.sourced_points(["One"], None, d) == (["One"], [{"section": "", "id": ""}]))
+    was, less = {"tasks": {"due": [{"id": "a"}, {"id": "b"}]}}, {"tasks": {"due": [{"id": "b"}]}}
+    swapped = {"tasks": {"due": [{"id": "b"}, {"id": "c"}]}}
+    at = {"section": "tasks", "id": "a"}
+    check("points: dealt with once its item left a shorter list, not when another took its place or it is an event",
+          briefing._gone(at, was, less) and not briefing._gone(at, was, swapped) and not briefing._gone(at, was, was)
+          and not briefing._gone({"section": "events", "id": "Dentist"}, d, {"events": []}))
+    tid = add_overdue(ROBIN, "Return the drill")
+    await briefing.build_and_store(ROBIN, "manual")
+    service.complete_task(ROBIN, tid)
+    body = (await (await client.get("/api/briefing/today", headers=auth(ROBIN))).json())["briefing"]
+    live = (await (await client.get("/api/briefing/today?live=1", headers=auth(ROBIN))).json())["briefing"]
+    was = {t["id"] for t in body["data"]["tasks"]["due"]}
+    now = {t["id"] for t in live["data"]["tasks"]["due"]}
+    check("live=1: what was done since is gone, the words stay, nothing is stored",
+          (tid in was or len(was) >= 3) and tid not in now and live["headline"] == body["headline"] and live["refreshed_at"]
+          and len(body["about"]) == len(body["points"])
+          and "refreshed_at" not in briefing.get_today(ROBIN), (was, now))
+
+
+async def test_review_undo() -> None:
+    gone, moved = add_overdue(ROBIN, "Delete me"), add_overdue(ROBIN, "Move me")
+    r = await weekly_review.generate(ROBIN)
+    due = (TODAY + datetime.timedelta(days=3)).isoformat()
+    with users.acting_as(ROBIN):
+        res = await weekly_review.apply(ROBIN, r["id"], [{"ref": i["ref"], "enabled": False} for i in r["items"]
+                                                         if i["ref"] not in (gone, moved)] + [
+            {"ref": gone, "action": "delete", "enabled": True},
+            {"ref": moved, "action": "reschedule", "due_date": due, "enabled": True}])
+        ids = {x["ref"]: x.get("undo_id") for x in res["items"]}
+        check("review: a deletion and a new date answer with their undo, the stored result without", all(
+            ids.get(x) for x in (gone, moved)) and not any(
+                "undo_id" in x for x in weekly_review.get_review(ROBIN, r["id"])["result"]["items"]), res)
+        for x in (gone, moved):
+            await undo.run(ids[x])
+    back = {t["id"]: t["due_date"] for t in (service.writable_task(ROBIN, x) for x in (gone, moved))}
+    check("review: undone, both tasks are as they were", back[gone] and back[moved] and back[moved] != due, back)
+    c = {**weekly_review.candidates(ROBIN), "items": [{"ref": "x", "type": "task", "title": "X", "why": "stale"}]}
+    m = weekly_review.merge_proposals(c, {"items": [{"ref": "x", "action": "delete"}]}, TODAY)
+    check("review: a proposed deletion is never ticked for the user", m[0]["action"] == "delete" and not m[0]["enabled"], m)
+    check("review: what an addon asks about first is not ticked either",
+          weekly_review.asks_first("saving", "target") and not weekly_review.asks_first("saving", "dismiss")
+          and not weekly_review.asks_first("task", "reschedule"))
+    with get_db_connection() as conn:  # the next tests count their own
+        conn.execute("DELETE FROM weekly_reviews")
+        conn.execute("DELETE FROM tasks WHERE id IN (?, ?)", (gone, moved))
+        conn.commit()
 
 
 # --- 3. The evening edition ---------------------------------------------------------------------
@@ -387,7 +448,9 @@ async def main() -> None:
     test_since_yesterday()
     await test_gather_twice()
     async with TestClient(TestServer(build_app())) as client:
+        await test_points_and_live(client)
         await test_evening(client)
+    await test_review_undo()
     await test_review()
     await test_schedule()
     await test_passed_over_and_worn_out()

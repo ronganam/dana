@@ -151,7 +151,7 @@ def briefing_loops(user: User, ctx: BriefingContext) -> Section:
     theirs = loops.list_loops(user, "open", "waiting_on_them", limit=3, now=ctx.now)
     c = loops.counts(user, ctx.now)
     data = {"waiting_on_me": c["waiting_on_me"], "waiting_on_them": c["waiting_on_them"],
-            "top": [{"title": l["title"], "who": l["who"], "direction": l["direction"], "deadline": l["deadline"]}
+            "top": [{"id": l["id"], "title": l["title"], "who": l["who"], "direction": l["direction"], "deadline": l["deadline"]}
                     for l in mine + theirs]}
     points = []
     if mine:

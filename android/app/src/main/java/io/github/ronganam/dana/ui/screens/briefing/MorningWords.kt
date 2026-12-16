@@ -22,7 +22,11 @@ data class DayLine(
     val allDay: Boolean,
     val reminder: Boolean,
     /** Minutes since midnight (all-day: -1), for the order and "next". */
-    val minutes: Int
+    val minutes: Int,
+    /** When it ends, when known. */
+    val endMinutes: Int? = null,
+    /** A reminder's id. */
+    val id: String = ""
 )
 
 /** The Morning page's words (pure, tested in `MorningWordsTest`). */
@@ -45,15 +49,19 @@ object MorningWords {
         return day.format(DATE)
     }
 
+    /** The quiet line over the headline: "Good morning · Wednesday 9 December", "Tomorrow · Thursday 10 December". */
+    fun kicker(b: MorningBriefing?, evening: Boolean, hour: Int, today: LocalDate): String = title(b, evening, hour) + " · " + dateLine(b, today, evening)
+
     private fun deg(v: Double?): String? = v?.let { "${it.roundToInt()}°" }
 
-    /** "Sunny, 18° · high 22°, low 12° · 40% chance of rain": one quiet line (null without weather). */
+    /** "Rainy, 11°, up to 16° · 68% chance of rain": one quiet line (null without weather). */
     fun weatherLine(w: BriefWeather?): String? {
         w ?: return null
-        val now = listOfNotNull(w.condition.trim().replaceFirstChar { it.uppercase() }.takeIf { it.isNotEmpty() }, deg(w.temperature)).joinToString(", ")
-        val range = listOfNotNull(deg(w.high)?.let { "high $it" }, deg(w.low)?.let { "low $it" }).joinToString(", ")
+        val condition = w.condition.replace('-', ' ').trim().let { if (it == "partlycloudy") "partly cloudy" else it }.replaceFirstChar { it.uppercase() }
+        val high = w.high?.takeIf { w.temperature == null || it.roundToInt() > w.temperature.roundToInt() }
+        val now = listOfNotNull(condition.takeIf { it.isNotEmpty() }, deg(w.temperature), deg(high)?.let { "up to $it" }).joinToString(", ")
         val rain = w.rainChance?.takeIf { it >= 20 }?.let { "$it% chance of rain" }
-        return listOf(now, range, rain).filter { !it.isNullOrBlank() }.joinToString(" · ").ifBlank { null }
+        return listOf(now, rain).filter { !it.isNullOrBlank() }.joinToString(" · ").ifBlank { null }
     }
 
     private fun minutes(hhmm: String): Int? {
@@ -72,20 +80,27 @@ object MorningWords {
                 supporting = listOfNotNull(
                     e.location.trim().takeIf { it.isNotEmpty() },
                     e.end.trim().takeIf { !allDay && it.isNotEmpty() && minutes(it) != null }?.let { "until ${it.take(5)}" }
-                ).joinToString(" · ").replaceFirstChar { it.uppercase() }.ifEmpty { "Calendar" },
-                allDay = allDay, reminder = false, minutes = at ?: -1
+                ).joinToString(" · ").replaceFirstChar { it.uppercase() },
+                allDay = allDay, reminder = false, minutes = at ?: -1, endMinutes = at?.let { minutes(e.end)?.takeIf { end -> end > it } }
             )
         }
         val reminders = b.reminders.mapNotNull { r ->
             val at = minutes(r.time) ?: return@mapNotNull null
-            DayLine(r.time.trim().take(5), r.title, "Reminder", allDay = false, reminder = true, minutes = at)
+            DayLine(r.time.trim().take(5), r.title, "Reminder", allDay = false, reminder = true, minutes = at, id = r.id)
         }
         return (events + reminders).sortedWith(compareBy({ !it.allDay }, { it.minutes }))
     }
 
-    /** The first line still ahead of [nowMinutes] (its time is drawn in the accent); null when none or for tomorrow's page. */
-    fun nextIndex(lines: List<DayLine>, nowMinutes: Int): Int? =
-        lines.indexOfFirst { !it.allDay && it.minutes >= nowMinutes }.takeIf { it >= 0 }
+    fun clock(m: Int) = "%02d:%02d".format(Locale.ENGLISH, m / 60 % 24, m % 60)
+
+    /** "Free 13:30–16:15". */
+    fun freeLine(e: DayEntry.Free): String = "Free ${clock(e.from)}–${clock(e.to)}"
+
+    fun nowLine(e: DayEntry.Now): String = when {
+        e.over -> "Nothing else on the calendar today"
+        e.freeUntil != null -> "Free until ${clock(e.freeUntil)}"
+        else -> "Now"
+    }
 
     /** A due reminder's line: "Was due Sat 28 Nov" (late) or "Due today". */
     fun dueLine(t: BriefTask, today: LocalDate): String {
@@ -115,7 +130,9 @@ object MorningWords {
         else -> "Birthday in ${b.inDays} days"
     }
 
-    fun reachLine(r: BriefReachOut): String = r.daysSince?.let { "Last talked $it days ago" } ?: "It's been a while"
+    fun reachLine(r: BriefReachOut): String = r.daysSince?.let { d ->
+        "Last talked $d days ago" + (r.typicalGapDays?.takeIf { it in 1 until d }?.let { ", usually every $it" } ?: "")
+    } ?: "It's been a while"
 
     /** An add-on's section key as a heading: "school_run" → "School run". */
     fun sectionTitle(key: String): String = key.replace('_', ' ').trim().replaceFirstChar { it.uppercase() }

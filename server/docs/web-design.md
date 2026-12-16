@@ -213,29 +213,34 @@ conversation pane included (`.screen-panel.moment`, fixed, under menus, snackbar
 the moment's name, a "⋯" and the ✕; ✕ or Esc goes back to the screen before (`danaBack`, never to another moment).
 Each has its own hash while open — `#briefing`, `#briefing/evening`, `#review` — which is what the pushes open
 (`core/webpush.py`; a click while Dana is open is routed by `notifications.js`) and what a link or a `hashchange`
-opens. One filled action each.
+opens. At most one filled action each.
 
-- **Morning briefing** (`GET /api/briefing/today`, both editions; opens on the evening's once it is made): wide
-  (≥ 1000 px) two columns. Left, sticky: the date, the greeting in display type (44–64 px), the weather as one line
-  with high / low (rain from 20%), Dana's headline as the lead sentence and the points as a short list (paragraphs:
-  they take their own side), the filled "Ask Dana about today" (closes the moment and asks in the conversation), when
-  it was made. Right, the day: the timeline (events and today's timed reminders; past faint, the next in the
-  accent), Needs you (the Inbox's count with Open Inbox, open loops, tasks due / overdue / high priority, dates from
-  calls, watches waiting; each with one tonal button into its page), Suggestions (the live pending ones, Add + "⋯"
-  Dismiss, each with Undo), People (birthdays, who to reach out to, initials on their hue), then Money and any
-  add-on's section drawn from its plain lines (`section_points`). Narrower: one column in the same order. Evening
-  edition: titled for tomorrow. None yet: "Make today's briefing" (`?generate=1`). "⋯": the other edition, Make it
-  again. Now draws a row for it under its header from the payload's `briefing` (`docs/now.md`).
-- **Weekly review** (`docs/people.md`, "Weekly review"): the week in one sentence with counts as words, Dana's take,
-  the filled "Apply N changes"; a proposal is one row (a checkbox, title and why on one line each, the change as one
-  tonal control opening a menu of its actions; dated ones open the date picker, a group move the groups). Wide: the
-  week, Apply and the sections list with progress on the left, the chosen section on the right ("Next: …").
-  Narrower: the sections stack, Apply in a bar at the bottom. Then the finished page (what changed, in the past
-  tense; what couldn't) or "Make one now".
+- **Both**: a kicker line, Dana's headline in display type over the full width, then joined rows (`DanaMomentKit.row`
+  / `fold` / `section`): a plain icon, the words, one action; the whole row opens what it is about. From 1000 px two
+  columns, narrower one.
+- **Morning briefing** (`GET /api/briefing/today`, both editions; opens on the evening's once it is made, the morning's
+  rows read again with `&live=1`): the headline over the weather in one line (rain from 20%). **What matters today**:
+  Dana's points, each with the icon of what it is about (`about`) and its action; a point about the day or the weather,
+  which the page draws anyway, comes last, and one column shows four before "Show N more". **Today**: all-day titles,
+  then a time line with the time now, the free stretches of an hour or more, the next event in the accent, and what is
+  over folded into "N earlier". **Needs you**: jobs, watches waiting for an OK, reminders due, open loops, unusual
+  charges (five before "Show N more"), the loops and notifications it doesn't list. **Can wait**: the rest, one row per
+  kind that unfolds. Nothing is listed twice: an item a point is about isn't below. Done on a reminder or a loop
+  finishes it and the row stays with Undo; what was finished elsewhere says "Dealt with". Wide: the day | the rest.
+  Ask Dana in the bar; "⋯": the other edition, Make it again. None yet: "Make today's briefing" (`?generate=1`). Now
+  draws a row for it under its header from the payload's `briefing` (`docs/now.md`).
+- **Weekly review** (`docs/people.md`, "Weekly review"): **Needs your OK**, a question per proposal marked `ask` (a
+  deletion, a saving, a target), off until its yes; **Dana will**, the rest by what happens to it, one row per verb
+  ("Give 3 reminders new dates", or the thing itself when there is one) that unfolds into its items, each with its
+  change as one control (a menu of its actions; dated ones open the date picker, a group move the groups); what stays
+  as it is; **Your week** (finished, spending against a usual week) and **Next week** (a bar per day, its events under
+  it). The one filled button sits under everything and says deletions apart ("Apply 11 changes and 1 deletion"). Wide:
+  the questions and the week | what Dana will do. Then the finished page (each change in the past tense with its Undo,
+  what was already dealt with or couldn't be made first) or "Make one now".
 
 Rows in a moment keep the interface's left edge whatever their language (design.md §4). The pure part (routes, the
-briefing's view, the review's sentence, labels, picks, progress and receipts) is `DanaMoments`
-(`tests/test_web_moments.mjs`).
+briefing's plan, the review's plan, labels, picks and receipts) is `DanaMoments` (`tests/test_web_moments.mjs`, on the
+fixture `tests/fixtures/moments_web.json` the Android tests read too: `MorningPlanTest`, `ReviewPlanTest`).
 
 ## Chat (`static/app-chat.js`, `static/app-stream.js`, `static/app-thread.js`, `static/app-voice.js`)
 

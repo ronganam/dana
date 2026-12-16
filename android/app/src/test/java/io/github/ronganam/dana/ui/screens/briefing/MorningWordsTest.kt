@@ -32,34 +32,22 @@ class MorningWordsTest {
 
     @Test
     fun weatherIsOneQuietLine() {
-        assertEquals(
-            "Partly cloudy, 17° · high 21°, low 12° · 30% chance of rain",
-            MorningWords.weatherLine(BriefWeather("partly cloudy", 17.4, "C", 21.0, 12.0, 30))
-        )
-        // A small chance of rain isn't worth saying.
-        assertEquals("Sunny, 18°", MorningWords.weatherLine(BriefWeather("Sunny", 18.0, rainChance = 10)))
+        assertEquals("Partly cloudy, 17°, up to 21° · 30% chance of rain", MorningWords.weatherLine(BriefWeather("partly cloudy", 17.4, "C", 21.0, 12.0, 30)))
+        // A small chance of rain isn't worth saying, nor a high it is already at.
+        assertEquals("Sunny, 18°", MorningWords.weatherLine(BriefWeather("Sunny", 18.0, high = 18.0, rainChance = 10)))
         assertNull(MorningWords.weatherLine(null))
     }
 
     @Test
-    fun theDayIsOneTimelineAllDayFirst() {
+    fun theDaysLinesAllDayFirst() {
         val b = MorningBriefing(
-            events = listOf(
-                BriefEvent("Dentist", "11:00", "11:30", "Main St clinic"),
-                BriefEvent("Gal's birthday"),
-                BriefEvent("Standup", "09:30", "09:45"),
-            ),
+            events = listOf(BriefEvent("Dentist", "11:00", "11:30", "Main St clinic"), BriefEvent("Gal's birthday"), BriefEvent("Standup", "09:30", "09:45")),
             reminders = listOf(BriefReminder(title = "Water the plants", time = "10:00"), BriefReminder(title = "No time")),
         )
         val lines = MorningWords.dayLines(b)
         assertEquals(listOf("Gal's birthday", "Standup", "Water the plants", "Dentist"), lines.map { it.title })
-        assertEquals(listOf("All day", "09:30", "10:00", "11:00"), lines.map { it.time })
-        assertEquals("Calendar", lines[0].supporting)
         assertEquals("Main St clinic · until 11:30", lines[3].supporting)
         assertEquals("Reminder", lines[2].supporting)
-        // Next after 09:40 is the reminder at 10:00 (the all-day event never is).
-        assertEquals(2, MorningWords.nextIndex(lines, 9 * 60 + 40))
-        assertNull(MorningWords.nextIndex(lines, 23 * 60))
     }
 
     @Test

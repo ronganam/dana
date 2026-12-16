@@ -1,8 +1,10 @@
 package io.github.ronganam.dana.data.network
 
+import io.github.ronganam.dana.data.models.BriefAbout
 import io.github.ronganam.dana.data.models.BriefBill
 import io.github.ronganam.dana.data.models.BriefBirthday
 import io.github.ronganam.dana.data.models.BriefEvent
+import io.github.ronganam.dana.data.models.BriefJob
 import io.github.ronganam.dana.data.models.BriefLoop
 import io.github.ronganam.dana.data.models.BriefReachOut
 import io.github.ronganam.dana.data.models.BriefReminder
@@ -148,13 +150,13 @@ private data class MorningTaskWire(val id: String = "", val title: String = "", 
 private data class MorningReminderWire(val id: String = "", val title: String = "", val time: String = "")
 
 @Serializable
-private data class MorningTasksWire(val due: LenientList<MorningTaskWire> = emptyList(), val remindersToday: LenientList<MorningReminderWire> = emptyList())
+private data class MorningTasksWire(val due: LenientList<MorningTaskWire> = emptyList(), val remindersToday: LenientList<MorningReminderWire> = emptyList(), val highPriority: LenientList<MorningTaskWire> = emptyList())
 
 @Serializable
-private data class MorningInboxWire(val needsYou: Int = 0, val active: Int = 0)
+private data class MorningInboxWire(val needsYou: Int = 0, val active: Int = 0, val points: TextList = emptyList())
 
 @Serializable
-private data class MorningLoopWire(val title: String = "", val who: String = "", val direction: String = "", val deadline: OptString = null)
+private data class MorningLoopWire(val id: String = "", val title: String = "", val who: String = "", val direction: String = "", val deadline: OptString = null)
 
 @Serializable
 private data class MorningLoopsWire(val waitingOnMe: Int = 0, val waitingOnThem: Int = 0, val top: LenientList<MorningLoopWire> = emptyList())
@@ -166,7 +168,7 @@ private data class MorningSuggestionsWire(val count: Int = 0, val top: TextList 
 private data class MorningBirthdayWire(val id: String = "", val name: String = "", val inDays: Int = 0)
 
 @Serializable
-private data class MorningReachWire(val id: String = "", val name: String = "", val daysSince: Int? = null)
+private data class MorningReachWire(val id: String = "", val name: String = "", val daysSince: Int? = null, val typicalGapDays: Int? = null)
 
 @Serializable
 private data class MorningPeopleWire(val birthdays: LenientList<MorningBirthdayWire> = emptyList(), val reachOut: LenientList<MorningReachWire> = emptyList())
@@ -181,6 +183,24 @@ private data class MorningUnusualWire(val transactionId: String = "", val title:
 private data class MorningMoneyWire(val due: LenientList<MorningBillWire> = emptyList(), val unusual: LenientList<MorningUnusualWire> = emptyList())
 
 @Serializable
+private data class MorningFiredWire(val title: String = "", val times: Int = 1)
+
+@Serializable
+private data class MorningWatchesWire(val fired: LenientList<MorningFiredWire> = emptyList(), val waiting: TextList = emptyList(), val endingToday: TextList = emptyList())
+
+@Serializable
+private data class MorningJobWire(val id: String = "", val title: String = "", val ask: OptString = null)
+
+@Serializable
+private data class MorningJobsWire(val needYou: LenientList<MorningJobWire> = emptyList())
+
+@Serializable
+private data class MorningCallWire(val title: String = "")
+
+@Serializable
+private data class MorningCallsWire(val today: LenientList<MorningCallWire> = emptyList())
+
+@Serializable
 private data class MorningDataWire(
     val weekday: String = "",
     val forDate: String = "",
@@ -193,6 +213,9 @@ private data class MorningDataWire(
     val suggestions: MorningSuggestionsWire? = null,
     val people: MorningPeopleWire? = null,
     val money: MorningMoneyWire? = null,
+    val watches: MorningWatchesWire? = null,
+    val jobs: MorningJobsWire? = null,
+    val calls: MorningCallsWire? = null,
     val changed: TextList = emptyList(),
     val sectionPoints: Map<String, TextList> = emptyMap()
 )
@@ -203,38 +226,46 @@ private data class MorningWire(
     val edition: String = "morning",
     val headline: String = "",
     val points: TextList = emptyList(),
+    val about: LenientList<BriefAbout> = emptyList(),
     val data: MorningDataWire? = null,
     val createdAt: OptString = null,
-    val deliveredAt: OptString = null
+    val deliveredAt: OptString = null,
+    val refreshedAt: OptString = null
 ) {
     fun toModel(): MorningBriefing {
         val d = data ?: MorningDataWire()
         val w = d.weather?.takeIf { it.condition.isNotBlank() || it.temperature != null }
         return MorningBriefing(
             date = date, edition = edition, headline = headline, points = points,
+            about = points.indices.map { about.getOrNull(it) ?: BriefAbout() },
             weekday = d.weekday, forDate = d.forDate.ifBlank { date },
             weather = w?.let { BriefWeather(it.condition, it.temperature, it.unit, it.high, it.low, it.rainChance?.toInt()) },
             calendarOk = d.calendarOk,
             events = d.events.filter { it.title.isNotBlank() }.map { BriefEvent(it.title, it.time, it.end, it.location) },
             due = d.tasks?.due.orEmpty().filter { it.title.isNotBlank() }.map { BriefTask(it.id, it.title, it.dueDate, it.overdue) },
             reminders = d.tasks?.remindersToday.orEmpty().filter { it.title.isNotBlank() }.map { BriefReminder(it.id, it.title, it.time) },
-            inboxNeedsYou = d.inbox?.needsYou ?: 0, inboxActive = d.inbox?.active ?: 0,
+            important = d.tasks?.highPriority.orEmpty().filter { it.title.isNotBlank() }.map { BriefTask(it.id, it.title) },
+            inboxNeedsYou = d.inbox?.needsYou ?: 0, inboxActive = d.inbox?.active ?: 0, inboxPoints = d.inbox?.points.orEmpty(),
             loopsOnMe = d.loops?.waitingOnMe ?: 0, loopsOnThem = d.loops?.waitingOnThem ?: 0,
-            loops = d.loops?.top.orEmpty().filter { it.title.isNotBlank() }.map { BriefLoop(it.title, it.who, it.direction, it.deadline) },
+            loops = d.loops?.top.orEmpty().filter { it.title.isNotBlank() }.map { BriefLoop(it.title, it.who, it.direction, it.deadline, it.id) },
             suggestionsCount = d.suggestions?.count ?: 0, suggestionTitles = d.suggestions?.top.orEmpty(),
             birthdays = d.people?.birthdays.orEmpty().filter { it.name.isNotBlank() }.map { BriefBirthday(it.id, it.name, it.inDays) },
-            reachOut = d.people?.reachOut.orEmpty().filter { it.name.isNotBlank() }.map { BriefReachOut(it.id, it.name, it.daysSince) },
+            reachOut = d.people?.reachOut.orEmpty().filter { it.name.isNotBlank() }.map { BriefReachOut(it.id, it.name, it.daysSince, it.typicalGapDays) },
             moneyDue = d.money?.due.orEmpty().filter { it.label.isNotBlank() }.map { BriefBill(it.label, it.amount, it.estimated) },
             moneyUnusual = d.money?.unusual.orEmpty().filter { it.title.isNotBlank() }.map { BriefUnusual(it.transactionId, it.title, it.why) },
+            watchesFired = d.watches?.fired.orEmpty().filter { it.title.isNotBlank() }.map { it.title },
+            watchesWaiting = d.watches?.waiting.orEmpty(), watchesEnding = d.watches?.endingToday.orEmpty(),
+            jobs = d.jobs?.needYou.orEmpty().filter { it.title.isNotBlank() }.map { BriefJob(it.id, it.title, it.ask.orEmpty()) },
+            calls = d.calls?.today.orEmpty().map { it.title }.filter { it.isNotBlank() },
             changed = d.changed,
             otherSections = d.sectionPoints.filterKeys { it !in DRAWN_SECTIONS }.filterValues { it.isNotEmpty() }.toList(),
-            createdAt = createdAt, deliveredAt = deliveredAt
+            createdAt = createdAt, deliveredAt = deliveredAt, refreshedAt = refreshedAt
         )
     }
 }
 
 /** The sections the Morning page draws itself; any other (an add-on's) shows its plain lines. */
-private val DRAWN_SECTIONS = setOf("weather", "events", "tasks", "inbox", "loops", "suggestions", "people", "money", "calls")
+private val DRAWN_SECTIONS = setOf("weather", "events", "tasks", "inbox", "loops", "suggestions", "people", "money", "calls", "watches", "jobs")
 
 @Serializable
 private data class MorningAnswer(val briefing: MorningWire? = null)
@@ -293,11 +324,12 @@ class PeopleApi(private val http: ApiClient) {
 
     /**
      * Today's briefing read in full for the Morning page ([edition] `morning` or `evening`);
-     * [generate] makes the morning's now when there's none yet. Null: none (yet), or no briefing for this user.
+     * [generate] makes the morning's now when there's none yet; [live] reads its sections again
+     * (the words stay as written, what was dealt with since is marked). Null: none (yet), or no briefing for this user.
      */
-    suspend fun briefingDay(edition: String = "morning", generate: Boolean = false): MorningBriefing? =
+    suspend fun briefingDay(edition: String = "morning", generate: Boolean = false, live: Boolean = false): MorningBriefing? =
         briefingDayOf(http.text(
-            http.request("/api/briefing/today?edition=${enc(edition)}${if (generate) "&generate=1" else ""}"),
+            http.request("/api/briefing/today?edition=${enc(edition)}${if (generate) "&generate=1" else ""}${if (live) "&live=1" else ""}"),
             "Failed to load the briefing", "{}"
         ))
 

@@ -621,7 +621,7 @@ def week(user: User, now: Optional[datetime.date] = None, history: int = 8) -> D
     start = p.start.isoformat()
     fresh = [i for i in rec["items"] if i["last_date"] >= start and i["count"] == _min_count(i["cadence"])]
     changed = [i for i in rec["items"] if i["price_change"] and i["price_change"]["since"] >= start]
-    return {"start": start, "end": p.end.isoformat(), "spent": spent["total"], "usual": usual, "weeks": len(totals),
+    return {"start": start, "end": p.end.isoformat(), "currency": store.home_currency(), "spent": spent["total"], "usual": usual, "weeks": len(totals),
             "top": [{"key": b["key"], "label": b["label"], "total": b["total"]} for b in spent["breakdown"][:3]],
             "new_recurring": fresh, "price_changes": changed}
 

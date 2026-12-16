@@ -32,9 +32,9 @@ async def _json(request: web.Request) -> dict:
 # --- Briefing ----------------------------------------------------------------
 
 async def briefing_today_api(request: web.Request) -> web.Response:
-    """GET /api/briefing/today?generate=1&edition=morning|evening — the caller's briefing of today (the
+    """GET /api/briefing/today?generate=1&edition=morning|evening&live=1 — the caller's briefing of today (the
     morning's by default); with generate=1 the morning's is made now if missing (null for a user who gets
-    none)."""
+    none); with live=1 its sections are read again (what is done since is gone, ``briefing.refreshed``)."""
     user = request_user(request)
     edition = request.query.get("edition") or briefing.MORNING
     if edition not in briefing.EDITIONS:
@@ -47,6 +47,8 @@ async def briefing_today_api(request: web.Request) -> web.Response:
             b = await briefing.ensure_today(user, trigger="app_open")
         except Exception as e:
             logger.warning(f"Briefing on demand failed: {e}")
+    if b and request.query.get("live") in ("1", "true"):
+        b = await briefing.refreshed(user, b)
     return web.json_response({"briefing": b})
 
 

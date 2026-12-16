@@ -122,7 +122,7 @@ async def fake_acompletion(**kwargs):
     """The model, at the LiteLLM boundary (core/llm.py runs for real)."""
     props = set(kwargs["response_format"]["json_schema"]["schema"]["properties"])
     prompt = kwargs["messages"][0]["content"]
-    kind = "brief" if props == {"points", "open"} else "briefing" if props == {"headline", "points"} else \
+    kind = "brief" if props == {"points", "open"} else "briefing" if props == {"headline", "points", "about"} else \
         "review" if props == {"headline", "summary", "items"} else "?"
     seen["model"].append((kind, prompt))
     if kind in seen["fail"]:

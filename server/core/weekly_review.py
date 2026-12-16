@@ -46,7 +46,7 @@ import re
 import uuid
 from typing import Any, Dict, List, Optional
 
-from core import briefing, budget, clock, composers, llm, notify as notify_mod, user_locale, user_profile, users
+from core import briefing, budget, clock, composers, llm, notify as notify_mod, undo, user_locale, user_profile, users
 from core.addons import BriefingContext, registry, store
 from core.addons.helpers import next_weekday, valid_future_date
 from core.db import get_db_connection
@@ -61,6 +61,8 @@ REVIEW_TELEGRAM = os.getenv("REVIEW_TELEGRAM", "1") != "0"
 # How long a snoozed item stays out of the reviews when no date is given.
 SNOOZE_DAYS = 14
 SNOOZE = "snooze"
+# Proposed but never ticked for the user, whatever the type (an addon names more: ``review_action(ask=…)``).
+ASK_FIRST = ("delete",)
 # An item passed over in this many reviews in a row is left out until it changes.
 IGNORED_REVIEWS = 2
 DEFAULT_SECTION_ITEMS = 8
@@ -272,7 +274,8 @@ def money_week(user: User, now: datetime.datetime) -> Optional[Dict[str, Any]]:
 
 
 async def next_week(user: User, now: Optional[datetime.datetime] = None) -> Optional[Dict[str, Any]]:
-    """Events per day of ``user``'s calendar for the coming 7 days (from tomorrow); None without it."""
+    """Events per day of ``user``'s calendar for the coming 7 days (from tomorrow), the free ones included;
+    None without it."""
     now = now or clock.now()
     hook = registry.provider("events_between", user)
     if hook is None:
@@ -285,12 +288,12 @@ async def next_week(user: User, now: Optional[datetime.datetime] = None) -> Opti
     except Exception as e:
         logger.info(f"Review: calendar unavailable ({e})")
         return None
-    days: Dict[str, List[str]] = {}
+    days: Dict[str, List[str]] = {(start + datetime.timedelta(days=i)).date().isoformat(): [] for i in range(7)}
     for e in evs:
         days.setdefault(str(e["start"])[:10], []).append(e["title"])
-    per_day = [{"date": d, "weekday": datetime.date.fromisoformat(d).strftime("%a"), "count": len(t), "titles": t[:4]}
+    per_day = [{"date": d, "weekday": datetime.date.fromisoformat(d).strftime("%a"), "count": len(t), "titles": t[:6]}
                for d, t in sorted(days.items())]
-    busiest = max(per_day, key=lambda d: d["count"]) if per_day else None
+    busiest = max(per_day, key=lambda d: d["count"]) if evs else None
     return {"events": len(evs), "days": per_day, "busiest": busiest}
 
 
@@ -355,6 +358,12 @@ _SCHEMA = {"type": "object", "properties": {
     "required": ["headline", "summary", "items"]}
 
 
+def asks_first(item_type: str, action: str) -> bool:
+    """Whether ``action`` waits for the user's own yes instead of being ticked for them."""
+    return action in ASK_FIRST or any(action in h.option("ask", ()) for h in registry.hooks("review_action", None)
+                                      if h.key == item_type)
+
+
 def merge_proposals(c: Dict[str, Any], raw: Optional[Dict[str, Any]], today: datetime.date) -> List[Dict[str, Any]]:
     by_ref = {str(p.get("ref")): p for p in ((raw or {}).get("items") or []) if isinstance(p, dict)}
     groups_lower = {g.lower(): g for g in c["groups"]}
@@ -373,7 +382,8 @@ def merge_proposals(c: Dict[str, Any], raw: Optional[Dict[str, Any]], today: dat
                 proposal = {"action": "keep", "reason": proposal.get("reason", "")}
             else:
                 proposal["group"] = g
-        out.append({**item, **proposal, "enabled": proposal["action"] != "keep"})
+        ask = asks_first(item["type"], proposal["action"])
+        out.append({**item, **proposal, "ask": ask, "enabled": proposal["action"] != "keep" and not ask})
     return out
 
 
@@ -511,7 +521,8 @@ async def apply(user: User, rid: str, decisions: Optional[List[Dict[str, Any]]] 
     client) override the stored proposals per ref: {ref, action?, due_date?,
     group?, enabled?}; ``snooze`` (any item) keeps it out of the reviews until
     ``due_date`` (default :data:`SNOOZE_DAYS`). Without it, the stored proposals
-    are applied as they are."""
+    are applied as they are. Each change that can be taken back answers with its
+    ``undo_id`` (``POST /api/undo/{id}``)."""
     r = get_review(user, rid)
     if not r:
         raise LookupError("Review not found")
@@ -520,6 +531,7 @@ async def apply(user: User, rid: str, decisions: Optional[List[Dict[str, Any]]] 
     today = clock.now().date()
     over = {str(d.get("ref")): d for d in (decisions or []) if isinstance(d, dict) and d.get("ref")}
     results = []
+    undo_ids: Dict[str, str] = {}
     for item in r["items"]:
         d = {**item, **{k: v for k, v in over.get(item["ref"], {}).items() if k in ("action", "due_date", "group", "enabled")}}
         if not d.get("enabled") or d.get("action") == "keep":
@@ -535,8 +547,11 @@ async def apply(user: User, rid: str, decisions: Optional[List[Dict[str, Any]]] 
             results.append({"ref": item["ref"], "ok": False, "error": f"'{action}' isn't allowed here"})
             continue
         try:
-            msg = await _apply_one(item, action, d, today, user)
+            with undo.collect() as undos:
+                msg = await _apply_one(item, action, d, today, user)
             results.append({"ref": item["ref"], "action": action, "ok": True, "result": msg})
+            if len(undos) == 1:
+                undo_ids[str(item["ref"])] = undos[0]["id"]
         except Exception as e:
             results.append({"ref": item["ref"], "action": action, "ok": False, "error": str(e)})
     summary = {"applied": sum(1 for x in results if x["ok"]), "failed": sum(1 for x in results if not x["ok"]),
@@ -546,7 +561,9 @@ async def apply(user: User, rid: str, decisions: Optional[List[Dict[str, Any]]] 
                      (json.dumps(summary, ensure_ascii=False), _now_iso(), rid, user.id))
         conn.commit()
     logger.info(f"Weekly review {r['week']} applied: {summary['applied']} ok, {summary['failed']} failed")
-    return summary
+    # An undo lives minutes, the stored result for good: only this answer carries the ids.
+    return {**summary, "items": [{**x, "undo_id": undo_ids[x["ref"]]} if x["ok"] and x["ref"] in undo_ids else x
+                                 for x in results]}
 
 
 async def _apply_one(item, action, d, today, user: User) -> str:

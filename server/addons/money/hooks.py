@@ -303,7 +303,8 @@ def review_items(user: User, today: datetime.date) -> List[Dict[str, Any]]:
     return out
 
 
-@addon.review_action("saving", ("accept", "dismiss", "target"), primary=False)
+@addon.review_action("saving", ("accept", "dismiss", "target"), primary=False,
+                     ask=("accept", "target"))
 async def apply_review_saving(user: User, item: Dict[str, Any], action: str, decision: Dict[str, Any],
                               today: datetime.date) -> str:
     """accept: on it (a way to save) or worth it (spending to watch); dismiss: not for the user; target: watch it
@@ -326,7 +327,7 @@ async def apply_review_saving(user: User, item: Dict[str, Any], action: str, dec
 def briefing_money(user: User, ctx: BriefingContext) -> Optional[Section]:
     """Bills due today (card bills, standing orders, yearly charges: the forecast's events) and the unusual
     charges since yesterday: ``{due: [{label, kind, amount, estimated}], unusual: [{transaction_id, title,
-    why}]}`` (amounts positive, in minor units)."""
+    why}], currency}`` (amounts positive, in minor units)."""
     today = ctx.now.date()
     try:
         book = money_dashboard.load(user, today)
@@ -343,7 +344,7 @@ def briefing_money(user: User, ctx: BriefingContext) -> Optional[Section]:
     sh = money_store.money_text
     points = [f"{d['label']} {'about ' if d['estimated'] else ''}{sh(d['amount'])} due today" for d in due[:3]]
     points += [f"Unusual: {u['title']} ({u['why']})" for u in unusual[:2]]
-    return Section({"due": due, "unusual": unusual}, points=points)
+    return Section({"due": due, "unusual": unusual, "currency": money_store.home_currency()}, points=points)
 
 
 @addon.search

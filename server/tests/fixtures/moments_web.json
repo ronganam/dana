@@ -1,0 +1,1806 @@
+{
+ "briefing": {
+  "date": "2026-12-09",
+  "edition": "morning",
+  "headline": "Busy until 13:30, kids at 16:15",
+  "points": [
+   "Standup at 09:30, then the dentist at 11:00 on Main St",
+   "Gal is waiting for the signed lease since Sunday",
+   "68% chance of rain from noon, take a jacket",
+   "Car insurance renews today, about ₪1,240",
+   "Robin turns 40 tomorrow",
+   "An unusual charge of ₪389 at Galaxy Parking"
+  ],
+  "about": [
+   {
+    "section": "events",
+    "id": "Dentist"
+   },
+   {
+    "section": "loops",
+    "id": "l1"
+   },
+   {
+    "section": "weather",
+    "id": ""
+   },
+   {
+    "section": "money",
+    "id": "Car insurance"
+   },
+   {
+    "section": "people",
+    "id": "p1"
+   },
+   {
+    "section": "money",
+    "id": "x1"
+   }
+  ],
+  "trigger": "wake",
+  "created_at": "2026-12-09T07:12:04+02:00",
+  "delivered_at": "2026-12-09T07:12:06+02:00",
+  "data": {
+   "date": "2026-12-09",
+   "edition": "morning",
+   "for_date": "2026-12-09",
+   "weekday": "Wednesday",
+   "calendar_ok": true,
+   "weather": {
+    "condition": "rainy",
+    "temperature": 10.8,
+    "unit": "°C",
+    "high": 16.4,
+    "low": 9.5,
+    "rain_chance": 68
+   },
+   "events": [
+    {
+     "title": "חנוכה",
+     "time": "all day",
+     "end": "",
+     "location": ""
+    },
+    {
+     "title": "Maya in Haifa",
+     "time": "all day",
+     "end": "",
+     "location": ""
+    },
+    {
+     "title": "Standup",
+     "time": "09:30",
+     "end": "09:45",
+     "location": ""
+    },
+    {
+     "title": "Dentist",
+     "time": "11:00",
+     "end": "11:40",
+     "location": "12 Main St"
+    },
+    {
+     "title": "Design review with Robin",
+     "time": "12:30",
+     "end": "13:30",
+     "location": "Room 4"
+    },
+    {
+     "title": "Pick up the kids",
+     "time": "16:15",
+     "end": "16:45",
+     "location": "School gate"
+    }
+   ],
+   "tasks": {
+    "due": [
+     {
+      "id": "t1",
+      "title": "לשלם ארנונה",
+      "priority": "high",
+      "due_date": "2026-12-02",
+      "overdue": true
+     },
+     {
+      "id": "t2",
+      "title": "Return the library books",
+      "priority": "medium",
+      "due_date": "2026-12-06",
+      "overdue": true
+     },
+     {
+      "id": "t3",
+      "title": "Send the school form",
+      "priority": "high",
+      "due_date": "2026-12-09",
+      "overdue": false
+     }
+    ],
+    "high_priority": [
+     {
+      "id": "t4",
+      "title": "Renew the passport"
+     }
+    ],
+    "reminders_today": [
+     {
+      "id": "t5",
+      "title": "Water the plants",
+      "time": "18:00"
+     }
+    ]
+   },
+   "inbox": {
+    "needs_you": 16,
+    "active": 114,
+    "points": [
+     "Gal asks if Friday dinner is still on",
+     "The bank wants a new ID photo",
+     "כיתה ב׳: לאשר את הטיול עד מחר"
+    ]
+   },
+   "loops": {
+    "waiting_on_me": 11,
+    "waiting_on_them": 2,
+    "top": [
+     {
+      "id": "l1",
+      "title": "Sign the lease",
+      "who": "Gal",
+      "direction": "waiting_on_me",
+      "deadline": "2026-12-10"
+     },
+     {
+      "id": "l2",
+      "title": "לשלוח תמונות מהטיול",
+      "who": "Maya",
+      "direction": "waiting_on_me",
+      "deadline": null
+     },
+     {
+      "id": "l3",
+      "title": "A quote for the kitchen",
+      "who": "Robin",
+      "direction": "waiting_on_them",
+      "deadline": null
+     }
+    ]
+   },
+   "suggestions": {
+    "count": 2,
+    "top": [
+     "Dentist follow-up on Monday",
+     "Buy a gift for Robin"
+    ]
+   },
+   "people": {
+    "birthdays": [
+     {
+      "id": "p1",
+      "name": "Robin",
+      "in_days": 1
+     }
+    ],
+    "reach_out": [
+     {
+      "id": "p2",
+      "name": "Noa",
+      "days_since": 65,
+      "typical_gap_days": 19
+     }
+    ]
+   },
+   "money": {
+    "currency": "ILS",
+    "due": [
+     {
+      "label": "Car insurance",
+      "kind": "standing",
+      "amount": 124000,
+      "estimated": true
+     }
+    ],
+    "unusual": [
+     {
+      "transaction_id": "x1",
+      "title": "Galaxy Parking",
+      "why": "₪389, usually about ₪40"
+     }
+    ]
+   },
+   "watches": {
+    "fired": [
+     {
+      "title": "Parcel at the pickup point",
+      "times": 1
+     },
+     {
+      "title": "Laundry done",
+      "times": 2
+     }
+    ],
+    "waiting": [
+     "Reply to the courier about a time"
+    ],
+    "ending_today": []
+   },
+   "jobs": {
+    "need_you": [
+     {
+      "id": "j1",
+      "title": "Find a plumber for Thursday",
+      "ask": "Two can come: pick one"
+     }
+    ]
+   },
+   "trains": {
+    "from": {
+     "en": "Harbor"
+    },
+    "to": {
+     "en": "Central"
+    },
+    "trains": [
+     {
+      "depart": "08:47",
+      "arrive": "09:14",
+      "platform": "2",
+      "delay_min": 4
+     }
+    ]
+   },
+   "changed": [
+    "16 notification(s) need you"
+   ],
+   "yesterday": [
+    "Quiet day"
+   ],
+   "section_points": {
+    "weather": [
+     "Rainy, 10.8°, high 16.4°"
+    ],
+    "events": [
+     "all day חנוכה + 5 more"
+    ],
+    "money": [
+     "Car insurance about ₪1,240 due today"
+    ],
+    "jobs": [
+     "Job Find a plumber for Thursday: Two can come: pick one"
+    ],
+    "trains": [
+     "Next train to Central: 08:47, platform 2, 4 min late"
+    ],
+    "inbox": [
+     "16 notification(s) need you"
+    ],
+    "loops": [
+     "Waiting on you: Sign the lease"
+    ],
+    "suggestions": [
+     "2 suggestion(s) waiting"
+    ],
+    "watches": [
+     "Waiting for your OK: Reply to the courier about a time",
+     "Watch fired: Parcel at the pickup point"
+    ],
+    "tasks": [
+     "3 due"
+    ],
+    "people": [
+     "Robin's birthday in 1 days"
+    ]
+   },
+   "model": true
+  }
+ },
+ "briefing_live": {
+  "date": "2026-12-09",
+  "edition": "morning",
+  "headline": "Busy until 13:30, kids at 16:15",
+  "points": [
+   "Standup at 09:30, then the dentist at 11:00 on Main St",
+   "Gal is waiting for the signed lease since Sunday",
+   "68% chance of rain from noon, take a jacket",
+   "Car insurance renews today, about ₪1,240",
+   "Robin turns 40 tomorrow",
+   "An unusual charge of ₪389 at Galaxy Parking"
+  ],
+  "about": [
+   {
+    "section": "events",
+    "id": "Dentist"
+   },
+   {
+    "section": "loops",
+    "id": "l1",
+    "gone": true
+   },
+   {
+    "section": "weather",
+    "id": ""
+   },
+   {
+    "section": "money",
+    "id": "Car insurance"
+   },
+   {
+    "section": "people",
+    "id": "p1"
+   },
+   {
+    "section": "money",
+    "id": "x1"
+   }
+  ],
+  "trigger": "wake",
+  "created_at": "2026-12-09T07:12:04+02:00",
+  "delivered_at": "2026-12-09T07:12:06+02:00",
+  "data": {
+   "date": "2026-12-09",
+   "edition": "morning",
+   "for_date": "2026-12-09",
+   "weekday": "Wednesday",
+   "calendar_ok": true,
+   "weather": {
+    "condition": "rainy",
+    "temperature": 10.8,
+    "unit": "°C",
+    "high": 16.4,
+    "low": 9.5,
+    "rain_chance": 68
+   },
+   "events": [
+    {
+     "title": "חנוכה",
+     "time": "all day",
+     "end": "",
+     "location": ""
+    },
+    {
+     "title": "Maya in Haifa",
+     "time": "all day",
+     "end": "",
+     "location": ""
+    },
+    {
+     "title": "Standup",
+     "time": "09:30",
+     "end": "09:45",
+     "location": ""
+    },
+    {
+     "title": "Dentist",
+     "time": "11:00",
+     "end": "11:40",
+     "location": "12 Main St"
+    },
+    {
+     "title": "Design review with Robin",
+     "time": "12:30",
+     "end": "13:30",
+     "location": "Room 4"
+    },
+    {
+     "title": "Pick up the kids",
+     "time": "16:15",
+     "end": "16:45",
+     "location": "School gate"
+    }
+   ],
+   "tasks": {
+    "due": [
+     {
+      "id": "t2",
+      "title": "Return the library books",
+      "priority": "medium",
+      "due_date": "2026-12-06",
+      "overdue": true
+     },
+     {
+      "id": "t3",
+      "title": "Send the school form",
+      "priority": "high",
+      "due_date": "2026-12-09",
+      "overdue": false
+     }
+    ],
+    "high_priority": [
+     {
+      "id": "t4",
+      "title": "Renew the passport"
+     }
+    ],
+    "reminders_today": [
+     {
+      "id": "t5",
+      "title": "Water the plants",
+      "time": "18:00"
+     }
+    ]
+   },
+   "inbox": {
+    "needs_you": 16,
+    "active": 114,
+    "points": [
+     "Gal asks if Friday dinner is still on",
+     "The bank wants a new ID photo",
+     "כיתה ב׳: לאשר את הטיול עד מחר"
+    ]
+   },
+   "loops": {
+    "waiting_on_me": 10,
+    "waiting_on_them": 2,
+    "top": [
+     {
+      "id": "l2",
+      "title": "לשלוח תמונות מהטיול",
+      "who": "Maya",
+      "direction": "waiting_on_me",
+      "deadline": null
+     },
+     {
+      "id": "l3",
+      "title": "A quote for the kitchen",
+      "who": "Robin",
+      "direction": "waiting_on_them",
+      "deadline": null
+     }
+    ]
+   },
+   "suggestions": {
+    "count": 2,
+    "top": [
+     "Dentist follow-up on Monday",
+     "Buy a gift for Robin"
+    ]
+   },
+   "people": {
+    "birthdays": [
+     {
+      "id": "p1",
+      "name": "Robin",
+      "in_days": 1
+     }
+    ],
+    "reach_out": [
+     {
+      "id": "p2",
+      "name": "Noa",
+      "days_since": 65,
+      "typical_gap_days": 19
+     }
+    ]
+   },
+   "money": {
+    "currency": "ILS",
+    "due": [
+     {
+      "label": "Car insurance",
+      "kind": "standing",
+      "amount": 124000,
+      "estimated": true
+     }
+    ],
+    "unusual": [
+     {
+      "transaction_id": "x1",
+      "title": "Galaxy Parking",
+      "why": "₪389, usually about ₪40"
+     }
+    ]
+   },
+   "watches": {
+    "fired": [
+     {
+      "title": "Parcel at the pickup point",
+      "times": 1
+     },
+     {
+      "title": "Laundry done",
+      "times": 2
+     }
+    ],
+    "waiting": [
+     "Reply to the courier about a time"
+    ],
+    "ending_today": []
+   },
+   "jobs": {
+    "need_you": [
+     {
+      "id": "j1",
+      "title": "Find a plumber for Thursday",
+      "ask": "Two can come: pick one"
+     }
+    ]
+   },
+   "trains": {
+    "from": {
+     "en": "Harbor"
+    },
+    "to": {
+     "en": "Central"
+    },
+    "trains": [
+     {
+      "depart": "08:47",
+      "arrive": "09:14",
+      "platform": "2",
+      "delay_min": 4
+     }
+    ]
+   },
+   "changed": [
+    "16 notification(s) need you"
+   ],
+   "yesterday": [
+    "Quiet day"
+   ],
+   "section_points": {
+    "weather": [
+     "Rainy, 10.8°, high 16.4°"
+    ],
+    "events": [
+     "all day חנוכה + 5 more"
+    ],
+    "money": [
+     "Car insurance about ₪1,240 due today"
+    ],
+    "jobs": [
+     "Job Find a plumber for Thursday: Two can come: pick one"
+    ],
+    "trains": [
+     "Next train to Central: 08:47, platform 2, 4 min late"
+    ],
+    "inbox": [
+     "16 notification(s) need you"
+    ],
+    "loops": [
+     "Waiting on you: Sign the lease"
+    ],
+    "suggestions": [
+     "2 suggestion(s) waiting"
+    ],
+    "watches": [
+     "Waiting for your OK: Reply to the courier about a time",
+     "Watch fired: Parcel at the pickup point"
+    ],
+    "tasks": [
+     "3 due"
+    ],
+    "people": [
+     "Robin's birthday in 1 days"
+    ]
+   },
+   "model": true
+  },
+  "refreshed_at": "2026-12-09T08:20:00+02:00"
+ },
+ "briefing_quiet": {
+  "date": "2026-12-09",
+  "edition": "morning",
+  "headline": "Wednesday: a clear calendar",
+  "points": [
+   "Nothing new since yesterday"
+  ],
+  "about": [
+   {
+    "section": "",
+    "id": ""
+   }
+  ],
+  "trigger": "wake",
+  "created_at": "2026-12-09T07:12:04+02:00",
+  "delivered_at": null,
+  "data": {
+   "date": "2026-12-09",
+   "edition": "morning",
+   "for_date": "2026-12-09",
+   "weekday": "Wednesday",
+   "calendar_ok": true,
+   "weather": {
+    "condition": "sunny",
+    "temperature": 18,
+    "unit": "°C",
+    "high": 22,
+    "low": 12,
+    "rain_chance": 0
+   },
+   "events": [],
+   "tasks": {
+    "due": [],
+    "high_priority": [],
+    "reminders_today": []
+   },
+   "section_points": {}
+  }
+ },
+ "suggestions": [
+  {
+   "id": "s1",
+   "kind": "event",
+   "status": "pending",
+   "payload": {
+    "title": "Dentist follow-up on Monday"
+   },
+   "source_type": "call",
+   "call": {
+    "contact": "Dr. Levi"
+   }
+  },
+  {
+   "id": "s2",
+   "kind": "task",
+   "status": "pending",
+   "payload": {
+    "title": "Buy a gift for Robin"
+   },
+   "source_type": "notification"
+  }
+ ],
+ "review": {
+  "id": "rv1",
+  "week": "2026-W50",
+  "status": "pending",
+  "headline": "A solid week, a few things stuck",
+  "summary": [
+   "Nine things finished, the passport still waits",
+   "Tuesday is the busy one next week"
+  ],
+  "stats": {
+   "done": 9,
+   "done_titles": [
+    "Book the flights",
+    "Fix the bike",
+    "לקבוע תור לרופא",
+    "Send the invoice",
+    "Order school shirts",
+    "Clean the filters",
+    "Pay the plumber",
+    "Reply to the landlord"
+   ],
+   "created": 10,
+   "open": 19,
+   "overdue": 2
+  },
+  "next_week": {
+   "events": 13,
+   "days": [
+    {
+     "date": "2026-12-13",
+     "weekday": "Sun",
+     "count": 2,
+     "titles": [
+      "Standup",
+      "Parents evening"
+     ]
+    },
+    {
+     "date": "2026-12-14",
+     "weekday": "Mon",
+     "count": 3,
+     "titles": [
+      "Standup",
+      "Swimming",
+      "Dinner at Gal's"
+     ]
+    },
+    {
+     "date": "2026-12-15",
+     "weekday": "Tue",
+     "count": 5,
+     "titles": [
+      "Planning",
+      "Dentist",
+      "School play",
+      "Design review",
+      "Dinner with Robin"
+     ]
+    },
+    {
+     "date": "2026-12-16",
+     "weekday": "Wed",
+     "count": 1,
+     "titles": [
+      "Standup"
+     ]
+    },
+    {
+     "date": "2026-12-17",
+     "weekday": "Thu",
+     "count": 2,
+     "titles": [
+      "Standup",
+      "Flight to Eilat"
+     ]
+    },
+    {
+     "date": "2026-12-18",
+     "weekday": "Fri",
+     "count": 0,
+     "titles": []
+    },
+    {
+     "date": "2026-12-19",
+     "weekday": "Sat",
+     "count": 0,
+     "titles": []
+    }
+   ],
+   "busiest": {
+    "date": "2026-12-15",
+    "weekday": "Tue",
+    "count": 5,
+    "titles": [
+     "Planning",
+     "Dentist",
+     "School play",
+     "Design review",
+     "Dinner with Robin"
+    ]
+   }
+  },
+  "groups": [
+   "Errands",
+   "Home",
+   "Personal",
+   "Work"
+  ],
+  "sections": [
+   {
+    "key": "tasks",
+    "title": "Tasks",
+    "count": 8,
+    "more": 0,
+    "left_out": 1
+   },
+   {
+    "key": "people",
+    "title": "People to reach out to",
+    "count": 4,
+    "more": 0,
+    "left_out": 0
+   },
+   {
+    "key": "phone",
+    "title": "Old suggestions",
+    "count": 1,
+    "more": 0,
+    "left_out": 0
+   },
+   {
+    "key": "money",
+    "title": "Money",
+    "count": 2,
+    "more": 0,
+    "left_out": 0
+   }
+  ],
+  "items": [
+   {
+    "ref": "a1",
+    "type": "task",
+    "title": "לתקן את הברז במטבח",
+    "why": "overdue",
+    "facts": [
+     "due 2026-12-02 (10 days ago)",
+     "snoozed 2×"
+    ],
+    "action": "reschedule",
+    "reason": "Sunday is clear",
+    "section": "tasks",
+    "actions": [
+     "reschedule",
+     "complete",
+     "delete",
+     "move_group",
+     "someday",
+     "break_down",
+     "snooze",
+     "keep"
+    ],
+    "due_date": "2026-12-13",
+    "group": "Home",
+    "enabled": true,
+    "ask": false
+   },
+   {
+    "ref": "a2",
+    "type": "task",
+    "title": "Return the library books",
+    "why": "overdue",
+    "facts": [
+     "due 2026-12-06 (6 days ago)"
+    ],
+    "action": "reschedule",
+    "reason": "On the way to the school pickup",
+    "section": "tasks",
+    "actions": [
+     "reschedule",
+     "complete",
+     "delete",
+     "move_group",
+     "someday",
+     "break_down",
+     "snooze",
+     "keep"
+    ],
+    "due_date": "2026-12-14",
+    "group": "Errands",
+    "enabled": true,
+    "ask": false
+   },
+   {
+    "ref": "a3",
+    "type": "task",
+    "title": "Learn to bake sourdough",
+    "why": "worn_out",
+    "facts": [
+     "untouched 140 days"
+    ],
+    "action": "someday",
+    "reason": "Untouched for months",
+    "section": "tasks",
+    "actions": [
+     "delete",
+     "someday",
+     "break_down",
+     "snooze",
+     "keep"
+    ],
+    "due_date": null,
+    "group": "Personal",
+    "enabled": true,
+    "ask": false
+   },
+   {
+    "ref": "a4",
+    "type": "task",
+    "title": "Sort the garage",
+    "why": "worn_out",
+    "facts": [
+     "snoozed 9×"
+    ],
+    "action": "break_down",
+    "reason": "Too big to start in one go",
+    "section": "tasks",
+    "actions": [
+     "delete",
+     "someday",
+     "break_down",
+     "snooze",
+     "keep"
+    ],
+    "due_date": null,
+    "group": "Home",
+    "enabled": true,
+    "ask": false
+   },
+   {
+    "ref": "a5",
+    "type": "task",
+    "title": "Call about the old phone plan",
+    "why": "worn_out",
+    "facts": [
+     "untouched 121 days"
+    ],
+    "action": "delete",
+    "reason": "The plan already ended",
+    "section": "tasks",
+    "actions": [
+     "delete",
+     "someday",
+     "break_down",
+     "snooze",
+     "keep"
+    ],
+    "due_date": null,
+    "group": "Errands",
+    "enabled": false,
+    "ask": true
+   },
+   {
+    "ref": "a6",
+    "type": "task",
+    "title": "Renew the passport",
+    "why": "snoozed_often",
+    "facts": [
+     "snoozed 5×"
+    ],
+    "action": "remind_at_moment",
+    "reason": "Evenings at home work for you",
+    "section": "tasks",
+    "actions": [
+     "remind_at_moment",
+     "reschedule",
+     "complete",
+     "delete",
+     "move_group",
+     "someday",
+     "break_down",
+     "snooze",
+     "keep"
+    ],
+    "due_date": null,
+    "group": "Personal",
+    "enabled": true,
+    "ask": false
+   },
+   {
+    "ref": "a7",
+    "type": "task",
+    "title": "Compare internet providers",
+    "why": "stale",
+    "facts": [
+     "untouched 33 days"
+    ],
+    "action": "reschedule",
+    "reason": "After Tuesday's busy day",
+    "section": "tasks",
+    "actions": [
+     "reschedule",
+     "complete",
+     "delete",
+     "move_group",
+     "someday",
+     "break_down",
+     "snooze",
+     "keep"
+    ],
+    "due_date": "2026-12-16",
+    "group": "Home",
+    "enabled": true,
+    "ask": false
+   },
+   {
+    "ref": "a8",
+    "type": "task",
+    "title": "Print the photos",
+    "why": "stale",
+    "facts": [
+     "untouched 41 days"
+    ],
+    "action": "keep",
+    "reason": "",
+    "section": "tasks",
+    "actions": [
+     "reschedule",
+     "complete",
+     "delete",
+     "move_group",
+     "someday",
+     "break_down",
+     "snooze",
+     "keep"
+    ],
+    "due_date": null,
+    "group": "Personal",
+    "enabled": false,
+    "ask": false
+   },
+   {
+    "ref": "b1",
+    "type": "person",
+    "title": "Noa",
+    "why": "drifting",
+    "facts": [
+     "last contact 65 days ago",
+     "usually every ~19 days",
+     "Friend"
+    ],
+    "action": "reach_out",
+    "reason": "Three times longer than usual",
+    "section": "people",
+    "actions": [
+     "reach_out",
+     "snooze",
+     "keep"
+    ],
+    "due_date": "2026-12-13",
+    "group": null,
+    "enabled": true,
+    "ask": false
+   },
+   {
+    "ref": "b2",
+    "type": "person_proposal",
+    "title": "Save Robin's birthday",
+    "why": "proposal",
+    "facts": [
+     "Said in a call on 3 Dec",
+     "birthday: 10 December"
+    ],
+    "action": "accept",
+    "reason": "Heard it in two calls",
+    "section": "people",
+    "actions": [
+     "accept",
+     "dismiss",
+     "snooze",
+     "keep"
+    ],
+    "due_date": null,
+    "group": null,
+    "enabled": true,
+    "ask": false
+   },
+   {
+    "ref": "b3",
+    "type": "person_proposal",
+    "title": "Save Maya's email",
+    "why": "proposal",
+    "facts": [
+     "From her mail signature",
+     "email: maya@example.org"
+    ],
+    "action": "accept",
+    "reason": "Same address in five mails",
+    "section": "people",
+    "actions": [
+     "accept",
+     "dismiss",
+     "snooze",
+     "keep"
+    ],
+    "due_date": null,
+    "group": null,
+    "enabled": true,
+    "ask": false
+   },
+   {
+    "ref": "b4",
+    "type": "person_proposal",
+    "title": "Gal works at Harbor Labs",
+    "why": "proposal",
+    "facts": [
+     "Mentioned in a chat",
+     "work: Harbor Labs"
+    ],
+    "action": "accept",
+    "reason": "Mentioned in a chat",
+    "section": "people",
+    "actions": [
+     "accept",
+     "dismiss",
+     "snooze",
+     "keep"
+    ],
+    "due_date": null,
+    "group": null,
+    "enabled": true,
+    "ask": false
+   },
+   {
+    "ref": "c1",
+    "type": "suggestion",
+    "title": "Coffee with the new neighbours",
+    "why": "old_suggestion",
+    "facts": [
+     "pending 12 days",
+     "a task"
+    ],
+    "action": "dismiss",
+    "reason": "The date has passed",
+    "section": "phone",
+    "actions": [
+     "accept",
+     "dismiss",
+     "snooze",
+     "keep"
+    ],
+    "due_date": null,
+    "group": null,
+    "enabled": true,
+    "ask": false
+   },
+   {
+    "ref": "d1",
+    "type": "saving",
+    "title": "Cheaper mobile plan",
+    "why": "saving_idea",
+    "facts": [
+     "saves ₪420–₪600 a year",
+     "first step: compare three plans"
+    ],
+    "action": "accept",
+    "reason": "The biggest easy saving",
+    "section": "money",
+    "actions": [
+     "accept",
+     "dismiss",
+     "target",
+     "snooze",
+     "keep"
+    ],
+    "due_date": null,
+    "group": null,
+    "enabled": false,
+    "ask": true
+   },
+   {
+    "ref": "d2",
+    "type": "saving",
+    "title": "Food deliveries",
+    "why": "saving_idea",
+    "facts": [
+     "₪3,100 a year at stake",
+     "a target of ₪450 a month"
+    ],
+    "action": "target",
+    "reason": "Up a third since October",
+    "section": "money",
+    "actions": [
+     "accept",
+     "dismiss",
+     "target",
+     "snooze",
+     "keep"
+    ],
+    "due_date": null,
+    "group": null,
+    "enabled": false,
+    "ask": true
+   }
+  ],
+  "money": {
+   "currency": "ILS",
+   "start": "2026-12-06",
+   "end": "2026-12-12",
+   "spent": 105000,
+   "usual": 149800,
+   "weeks": 8,
+   "top": [
+    {
+     "key": "food",
+     "label": "Groceries",
+     "total": 39400
+    },
+    {
+     "key": "car",
+     "label": "Car",
+     "total": 28100
+    },
+    {
+     "key": "eat",
+     "label": "Eating out",
+     "total": 17600
+    }
+   ],
+   "new_recurring": [],
+   "price_changes": [],
+   "savings": "3 ideas could save ₪4,100 a year"
+  },
+  "left_out": [
+   {
+    "ref": "z1",
+    "type": "task",
+    "title": "Clean the balcony",
+    "section": "tasks"
+   }
+  ],
+  "result": null,
+  "created_at": "2026-12-12T20:01:02+02:00",
+  "resolved_at": null
+ },
+ "review_applied": {
+  "id": "rv1",
+  "week": "2026-W50",
+  "status": "applied",
+  "headline": "A solid week, a few things stuck",
+  "summary": [
+   "Nine things finished, the passport still waits",
+   "Tuesday is the busy one next week"
+  ],
+  "stats": {
+   "done": 9,
+   "done_titles": [
+    "Book the flights",
+    "Fix the bike",
+    "לקבוע תור לרופא",
+    "Send the invoice",
+    "Order school shirts",
+    "Clean the filters",
+    "Pay the plumber",
+    "Reply to the landlord"
+   ],
+   "created": 10,
+   "open": 19,
+   "overdue": 2
+  },
+  "next_week": {
+   "events": 13,
+   "days": [
+    {
+     "date": "2026-12-13",
+     "weekday": "Sun",
+     "count": 2,
+     "titles": [
+      "Standup",
+      "Parents evening"
+     ]
+    },
+    {
+     "date": "2026-12-14",
+     "weekday": "Mon",
+     "count": 3,
+     "titles": [
+      "Standup",
+      "Swimming",
+      "Dinner at Gal's"
+     ]
+    },
+    {
+     "date": "2026-12-15",
+     "weekday": "Tue",
+     "count": 5,
+     "titles": [
+      "Planning",
+      "Dentist",
+      "School play",
+      "Design review",
+      "Dinner with Robin"
+     ]
+    },
+    {
+     "date": "2026-12-16",
+     "weekday": "Wed",
+     "count": 1,
+     "titles": [
+      "Standup"
+     ]
+    },
+    {
+     "date": "2026-12-17",
+     "weekday": "Thu",
+     "count": 2,
+     "titles": [
+      "Standup",
+      "Flight to Eilat"
+     ]
+    },
+    {
+     "date": "2026-12-18",
+     "weekday": "Fri",
+     "count": 0,
+     "titles": []
+    },
+    {
+     "date": "2026-12-19",
+     "weekday": "Sat",
+     "count": 0,
+     "titles": []
+    }
+   ],
+   "busiest": {
+    "date": "2026-12-15",
+    "weekday": "Tue",
+    "count": 5,
+    "titles": [
+     "Planning",
+     "Dentist",
+     "School play",
+     "Design review",
+     "Dinner with Robin"
+    ]
+   }
+  },
+  "groups": [
+   "Errands",
+   "Home",
+   "Personal",
+   "Work"
+  ],
+  "sections": [
+   {
+    "key": "tasks",
+    "title": "Tasks",
+    "count": 8,
+    "more": 0,
+    "left_out": 1
+   },
+   {
+    "key": "people",
+    "title": "People to reach out to",
+    "count": 4,
+    "more": 0,
+    "left_out": 0
+   },
+   {
+    "key": "phone",
+    "title": "Old suggestions",
+    "count": 1,
+    "more": 0,
+    "left_out": 0
+   },
+   {
+    "key": "money",
+    "title": "Money",
+    "count": 2,
+    "more": 0,
+    "left_out": 0
+   }
+  ],
+  "items": [
+   {
+    "ref": "a1",
+    "type": "task",
+    "title": "לתקן את הברז במטבח",
+    "why": "overdue",
+    "facts": [
+     "due 2026-12-02 (10 days ago)",
+     "snoozed 2×"
+    ],
+    "action": "reschedule",
+    "reason": "Sunday is clear",
+    "section": "tasks",
+    "actions": [
+     "reschedule",
+     "complete",
+     "delete",
+     "move_group",
+     "someday",
+     "break_down",
+     "snooze",
+     "keep"
+    ],
+    "due_date": "2026-12-13",
+    "group": "Home",
+    "enabled": true,
+    "ask": false
+   },
+   {
+    "ref": "a2",
+    "type": "task",
+    "title": "Return the library books",
+    "why": "overdue",
+    "facts": [
+     "due 2026-12-06 (6 days ago)"
+    ],
+    "action": "reschedule",
+    "reason": "On the way to the school pickup",
+    "section": "tasks",
+    "actions": [
+     "reschedule",
+     "complete",
+     "delete",
+     "move_group",
+     "someday",
+     "break_down",
+     "snooze",
+     "keep"
+    ],
+    "due_date": "2026-12-14",
+    "group": "Errands",
+    "enabled": true,
+    "ask": false
+   },
+   {
+    "ref": "a3",
+    "type": "task",
+    "title": "Learn to bake sourdough",
+    "why": "worn_out",
+    "facts": [
+     "untouched 140 days"
+    ],
+    "action": "someday",
+    "reason": "Untouched for months",
+    "section": "tasks",
+    "actions": [
+     "delete",
+     "someday",
+     "break_down",
+     "snooze",
+     "keep"
+    ],
+    "due_date": null,
+    "group": "Personal",
+    "enabled": true,
+    "ask": false
+   },
+   {
+    "ref": "a4",
+    "type": "task",
+    "title": "Sort the garage",
+    "why": "worn_out",
+    "facts": [
+     "snoozed 9×"
+    ],
+    "action": "break_down",
+    "reason": "Too big to start in one go",
+    "section": "tasks",
+    "actions": [
+     "delete",
+     "someday",
+     "break_down",
+     "snooze",
+     "keep"
+    ],
+    "due_date": null,
+    "group": "Home",
+    "enabled": true,
+    "ask": false
+   },
+   {
+    "ref": "a5",
+    "type": "task",
+    "title": "Call about the old phone plan",
+    "why": "worn_out",
+    "facts": [
+     "untouched 121 days"
+    ],
+    "action": "delete",
+    "reason": "The plan already ended",
+    "section": "tasks",
+    "actions": [
+     "delete",
+     "someday",
+     "break_down",
+     "snooze",
+     "keep"
+    ],
+    "due_date": null,
+    "group": "Errands",
+    "enabled": false,
+    "ask": true
+   },
+   {
+    "ref": "a6",
+    "type": "task",
+    "title": "Renew the passport",
+    "why": "snoozed_often",
+    "facts": [
+     "snoozed 5×"
+    ],
+    "action": "remind_at_moment",
+    "reason": "Evenings at home work for you",
+    "section": "tasks",
+    "actions": [
+     "remind_at_moment",
+     "reschedule",
+     "complete",
+     "delete",
+     "move_group",
+     "someday",
+     "break_down",
+     "snooze",
+     "keep"
+    ],
+    "due_date": null,
+    "group": "Personal",
+    "enabled": true,
+    "ask": false
+   },
+   {
+    "ref": "a7",
+    "type": "task",
+    "title": "Compare internet providers",
+    "why": "stale",
+    "facts": [
+     "untouched 33 days"
+    ],
+    "action": "reschedule",
+    "reason": "After Tuesday's busy day",
+    "section": "tasks",
+    "actions": [
+     "reschedule",
+     "complete",
+     "delete",
+     "move_group",
+     "someday",
+     "break_down",
+     "snooze",
+     "keep"
+    ],
+    "due_date": "2026-12-16",
+    "group": "Home",
+    "enabled": true,
+    "ask": false
+   },
+   {
+    "ref": "a8",
+    "type": "task",
+    "title": "Print the photos",
+    "why": "stale",
+    "facts": [
+     "untouched 41 days"
+    ],
+    "action": "keep",
+    "reason": "",
+    "section": "tasks",
+    "actions": [
+     "reschedule",
+     "complete",
+     "delete",
+     "move_group",
+     "someday",
+     "break_down",
+     "snooze",
+     "keep"
+    ],
+    "due_date": null,
+    "group": "Personal",
+    "enabled": false,
+    "ask": false
+   },
+   {
+    "ref": "b1",
+    "type": "person",
+    "title": "Noa",
+    "why": "drifting",
+    "facts": [
+     "last contact 65 days ago",
+     "usually every ~19 days",
+     "Friend"
+    ],
+    "action": "reach_out",
+    "reason": "Three times longer than usual",
+    "section": "people",
+    "actions": [
+     "reach_out",
+     "snooze",
+     "keep"
+    ],
+    "due_date": "2026-12-13",
+    "group": null,
+    "enabled": true,
+    "ask": false
+   },
+   {
+    "ref": "b2",
+    "type": "person_proposal",
+    "title": "Save Robin's birthday",
+    "why": "proposal",
+    "facts": [
+     "Said in a call on 3 Dec",
+     "birthday: 10 December"
+    ],
+    "action": "accept",
+    "reason": "Heard it in two calls",
+    "section": "people",
+    "actions": [
+     "accept",
+     "dismiss",
+     "snooze",
+     "keep"
+    ],
+    "due_date": null,
+    "group": null,
+    "enabled": true,
+    "ask": false
+   },
+   {
+    "ref": "b3",
+    "type": "person_proposal",
+    "title": "Save Maya's email",
+    "why": "proposal",
+    "facts": [
+     "From her mail signature",
+     "email: maya@example.org"
+    ],
+    "action": "accept",
+    "reason": "Same address in five mails",
+    "section": "people",
+    "actions": [
+     "accept",
+     "dismiss",
+     "snooze",
+     "keep"
+    ],
+    "due_date": null,
+    "group": null,
+    "enabled": true,
+    "ask": false
+   },
+   {
+    "ref": "b4",
+    "type": "person_proposal",
+    "title": "Gal works at Harbor Labs",
+    "why": "proposal",
+    "facts": [
+     "Mentioned in a chat",
+     "work: Harbor Labs"
+    ],
+    "action": "accept",
+    "reason": "Mentioned in a chat",
+    "section": "people",
+    "actions": [
+     "accept",
+     "dismiss",
+     "snooze",
+     "keep"
+    ],
+    "due_date": null,
+    "group": null,
+    "enabled": true,
+    "ask": false
+   },
+   {
+    "ref": "c1",
+    "type": "suggestion",
+    "title": "Coffee with the new neighbours",
+    "why": "old_suggestion",
+    "facts": [
+     "pending 12 days",
+     "a task"
+    ],
+    "action": "dismiss",
+    "reason": "The date has passed",
+    "section": "phone",
+    "actions": [
+     "accept",
+     "dismiss",
+     "snooze",
+     "keep"
+    ],
+    "due_date": null,
+    "group": null,
+    "enabled": true,
+    "ask": false
+   },
+   {
+    "ref": "d1",
+    "type": "saving",
+    "title": "Cheaper mobile plan",
+    "why": "saving_idea",
+    "facts": [
+     "saves ₪420–₪600 a year",
+     "first step: compare three plans"
+    ],
+    "action": "accept",
+    "reason": "The biggest easy saving",
+    "section": "money",
+    "actions": [
+     "accept",
+     "dismiss",
+     "target",
+     "snooze",
+     "keep"
+    ],
+    "due_date": null,
+    "group": null,
+    "enabled": false,
+    "ask": true
+   },
+   {
+    "ref": "d2",
+    "type": "saving",
+    "title": "Food deliveries",
+    "why": "saving_idea",
+    "facts": [
+     "₪3,100 a year at stake",
+     "a target of ₪450 a month"
+    ],
+    "action": "target",
+    "reason": "Up a third since October",
+    "section": "money",
+    "actions": [
+     "accept",
+     "dismiss",
+     "target",
+     "snooze",
+     "keep"
+    ],
+    "due_date": null,
+    "group": null,
+    "enabled": false,
+    "ask": true
+   }
+  ],
+  "money": {
+   "currency": "ILS",
+   "start": "2026-12-06",
+   "end": "2026-12-12",
+   "spent": 105000,
+   "usual": 149800,
+   "weeks": 8,
+   "top": [
+    {
+     "key": "food",
+     "label": "Groceries",
+     "total": 39400
+    },
+    {
+     "key": "car",
+     "label": "Car",
+     "total": 28100
+    },
+    {
+     "key": "eat",
+     "label": "Eating out",
+     "total": 17600
+    }
+   ],
+   "new_recurring": [],
+   "price_changes": [],
+   "savings": "3 ideas could save ₪4,100 a year"
+  },
+  "left_out": [
+   {
+    "ref": "z1",
+    "type": "task",
+    "title": "Clean the balcony",
+    "section": "tasks"
+   }
+  ],
+  "result": {
+   "applied": 4,
+   "failed": 1,
+   "items": [
+    {
+     "ref": "a1",
+     "action": "reschedule",
+     "ok": true,
+     "result": "due 2026-12-13"
+    },
+    {
+     "ref": "a5",
+     "action": "delete",
+     "ok": true,
+     "result": "deleted"
+    },
+    {
+     "ref": "a4",
+     "action": "break_down",
+     "ok": true,
+     "result": "first step: Clear one shelf (due 2026-12-14)"
+    },
+    {
+     "ref": "b2",
+     "action": "accept",
+     "ok": true,
+     "result": "saved to Robin"
+    },
+    {
+     "ref": "c1",
+     "action": "dismiss",
+     "ok": false,
+     "error": "suggestion is no longer pending"
+    }
+   ]
+  },
+  "created_at": "2026-12-12T20:01:02+02:00",
+  "resolved_at": "2026-12-12T20:20:00+02:00"
+ },
+ "apply_answer": {
+  "ok": true,
+  "applied": 4,
+  "failed": 1,
+  "items": [
+   {
+    "ref": "a1",
+    "action": "reschedule",
+    "ok": true,
+    "result": "due 2026-12-13",
+    "undo_id": "u1"
+   },
+   {
+    "ref": "a5",
+    "action": "delete",
+    "ok": true,
+    "result": "deleted",
+    "undo_id": "u2"
+   },
+   {
+    "ref": "a4",
+    "action": "break_down",
+    "ok": true,
+    "result": "first step: Clear one shelf (due 2026-12-14)",
+    "undo_id": "u3"
+   },
+   {
+    "ref": "b2",
+    "action": "accept",
+    "ok": true,
+    "result": "saved to Robin",
+    "undo_id": "u4"
+   },
+   {
+    "ref": "c1",
+    "action": "dismiss",
+    "ok": false,
+    "error": "suggestion is no longer pending"
+   }
+  ]
+ }
+}

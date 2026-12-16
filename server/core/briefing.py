@@ -46,7 +46,7 @@ import logging
 import os
 import re
 import time
-from typing import Any, Dict, FrozenSet, List, Optional, Tuple
+from typing import Any, Dict, FrozenSet, List, Optional, Set, Tuple
 
 from core import budget, clock, composers, llm, notify as notify_mod, signals, user_locale, user_profile, users, webpush
 from core.addons import BriefingContext, Section, registry, store
@@ -68,13 +68,17 @@ MEETING_BACKOFF_SECONDS = 900
 SECTIONS = "_sections"
 # The sections whose lines are all yesterday's (only named to the model; never stored).
 UNCHANGED = "_unchanged"
+# What each point is about ({section, id} per point, "" when unknown), stored with the data, given as `about`.
+ABOUT = "_about"
+# How long a live re-read of the sections may take before the stored ones are shown.
+LIVE_SECONDS = float(os.getenv("BRIEFING_LIVE_SECONDS", "6"))
 MORNING, EVENING = "morning", "evening"
 EDITIONS = (MORNING, EVENING)
 # The moment an evening edition's sections speak for: the next morning at this hour.
 EVENING_FOR_HOUR = 8
 # The keys of the briefing's own metadata: an addon section under one of these is left out.
 CORE_KEYS = frozenset({"date", "weekday", "edition", "for_date", "calendar_ok", "changed", "yesterday",
-                       "section_points", "open_loops", SECTIONS, UNCHANGED})
+                       "section_points", "open_loops", SECTIONS, UNCHANGED, ABOUT})
 
 # user id → the lock that keeps one build of their briefing at a time.
 _build_locks: Dict[str, asyncio.Lock] = {}
@@ -132,8 +136,11 @@ def _now_iso() -> str:
 
 def _row_to_api(r) -> Dict[str, Any]:
     data = json.loads(r["data"] or "{}")
+    points = json.loads(r["points"] or "[]")
+    about = list(data.pop(ABOUT, None) or [])[:len(points)]
+    about += [{"section": "", "id": ""} for _ in points[len(about):]]
     return {"date": r["date"], "edition": r["edition"], "headline": r["headline"],
-            "points": json.loads(r["points"] or "[]"), "data": data, "trigger": r["trigger"],
+            "points": points, "about": about, "data": data, "trigger": r["trigger"],
             "created_at": r["created_at"], "delivered_at": r["delivered_at"]}
 
 
@@ -213,9 +220,11 @@ def collect(kind: str, user: User, now: datetime.datetime,
 
 
 async def collect_async(kind: str, user: User, now: datetime.datetime,
-                        reserved: FrozenSet[str] = frozenset(), edition: str = MORNING) -> Dict[str, Section]:
+                        reserved: FrozenSet[str] = frozenset(), edition: str = MORNING,
+                        failed: Optional[Set[str]] = None) -> Dict[str, Section]:
     """Async counterpart to :func:`collect`: runs both sync (in a thread) and
-    async ``@addon.<kind>`` hooks for ``user`` in rank / addon order."""
+    async ``@addon.<kind>`` hooks for ``user`` in rank / addon order. ``failed``
+    collects the keys of the sections that raised."""
     out: Dict[str, Section] = {}
     ctx = BriefingContext(now=now, edition=edition)
     hooks = sorted(registry.hooks(kind, user), key=lambda h: h.option("rank", 50))
@@ -230,6 +239,8 @@ async def collect_async(kind: str, user: User, now: datetime.datetime,
                 section = await asyncio.to_thread(hook.func, user, ctx)
         except Exception as e:
             logger.warning(f"The {kind} section of {hook.addon} failed for user {user.id}: {e}", exc_info=True)
+            if failed is not None:
+                failed.add(hook.key)
             continue
         if section is None:
             continue
@@ -314,6 +325,49 @@ async def gather(user: User, edition: str = MORNING) -> Dict[str, Any]:
     return data
 
 
+def _gone(source: Dict[str, Any], stored: Dict[str, Any], fresh: Dict[str, Any]) -> bool:
+    """Whether the item a point names left its section since the briefing was written. Sections list only their
+    first items, so one that left a list as long as before may just have been pushed off: not known, False."""
+    key, ref = source.get("section") or "", source.get("id") or ""
+    if not ref or key == "events":  # a past event leaves the calendar read without being dealt with
+        return False
+    before, after = _items(stored.get(key)), _items(fresh.get(key))
+    ids = {item_id(i) for i in after}
+    return ref in {item_id(i) for i in before} and ref not in ids and len(after) < len(before)
+
+
+async def refreshed(user: User, b: Dict[str, Any]) -> Dict[str, Any]:
+    """Today's stored briefing ``b`` with its sections as they are now (no model call, nothing stored): the
+    headline and points stay as written, ``data`` and ``section_points`` are read again, ``refreshed_at``
+    says when, and an ``about`` whose item is dealt with since gets ``gone``. A section that fails, and a calendar that can't be read, keep what was stored; so does everything
+    when the read takes longer than :data:`LIVE_SECONDS`."""
+    now = clock.now()
+    failed: Set[str] = set()
+    try:
+        parts = await asyncio.wait_for(
+            collect_async("briefing", user, speaks_for(now, b["edition"]), CORE_KEYS, b["edition"], failed), LIVE_SECONDS)
+    except asyncio.TimeoutError:
+        logger.info(f"Briefing of user {user.id}: the live read took too long, showing the stored one")
+        return b
+    stored = b["data"]
+    points = dict(stored.get("section_points") or {})
+    data = dict(stored)
+    for hook in registry.hooks("briefing", user):
+        key = hook.key
+        if key in parts:
+            data[key] = parts[key].data
+            points[key] = list(parts[key].points)
+        elif key not in failed and key != "events" and key not in CORE_KEYS:  # nothing to say any more
+            points.pop(key, None)
+            data.pop(key, None)
+            if hook.option("has_default", False):
+                data[key] = copy.deepcopy(hook.option("default"))
+    data["section_points"] = points
+    data["calendar_ok"] = bool(stored.get("calendar_ok")) or "events" in parts
+    about = [{**a, "gone": True} if _gone(a, stored, data) else a for a in b.get("about") or []]
+    return {**b, "about": about, "data": data, "refreshed_at": now.isoformat(timespec="seconds")}
+
+
 # ---------------------------------------------------------------------------
 # Writing
 # ---------------------------------------------------------------------------
@@ -353,7 +407,7 @@ def plain_briefing(d: Dict[str, Any]) -> Dict[str, Any]:
     return {"headline": headline, "points": pts[:6] or ["Nothing new since yesterday"]}
 
 
-_HIDDEN = ("calendar_ok", "section_points", "changed", "yesterday", SECTIONS, UNCHANGED)
+_HIDDEN = ("calendar_ok", ABOUT, "section_points", "changed", "yesterday", SECTIONS, UNCHANGED)
 
 
 def briefing_prompt(d: Dict[str, Any], user: Optional[User]) -> str:
@@ -369,6 +423,7 @@ def briefing_prompt(d: Dict[str, Any], user: Optional[User]) -> str:
             if unchanged else "")
     yesterday = (f"Yesterday's briefing said: {json.dumps(d['yesterday'], ensure_ascii=False)}\n"
                  if d.get("yesterday") else "")
+    keys = ", ".join(k for k in shown if k not in CORE_KEYS)
     changed = f"New since yesterday, most useful first: {json.dumps(d['changed'], ensure_ascii=False)}\n" \
         if d.get("changed") else ""
     if d.get("edition") == EVENING:
@@ -381,8 +436,9 @@ Tomorrow's data (JSON):
 {calendar}
 {same}{changed}
 Return:
-- `headline`: 3–8 words on the shape of tomorrow ("Early start, dentist at 8", "Quiet day, one bill due").
+- `headline`: 3–8 words on the shape of tomorrow ("Early start, dentist at 8", "Quiet day, one bill due"). Any time in it must match the events.
 - `points`: 2–4 short fragments (4–12 words): tomorrow's first event and when to leave if it matters, what is due tomorrow, how many loops are open (open_loops) when there are any, a bill due. Skip empty categories; never pad.
+- `about`: one entry per point, in the same order, naming what it comes from: the key of the data above ({keys}), then "/" and that item's `id` (its exact title or name when it has no id) when the point is about one item, e.g. "tasks/4f2c", "events/Dentist", "weather"; "" when none fits.
 Fragments, not sentences; no trailing periods; no emoji; no advice beyond the facts. Use 24h times. Write in {language}; keep names, event titles and task titles as written, in their own language."""
     return f"""Write {who.name}'s morning briefing. {who.pronoun.capitalize()} just woke up and will glance at it on {his} phone, watch and bedroom tablet.
 
@@ -393,14 +449,52 @@ Today's data (JSON):
 {calendar}
 {same}{yesterday}{changed}
 Return:
-- `headline`: 3–8 words capturing the shape of the day ("Busy morning, free after 2", "Quiet Friday, two things due").
+- `headline`: 3–8 words capturing the shape of the day ("Busy morning, free after 2", "Quiet Friday, two things due"). Any time in it must match the events ("free after" only when nothing follows).
 - `points`: 3–6 short fragments (4–12 words), leading with what changed since yesterday: the first event and anything time-critical, what's newly due, what a watch did or waits for, what needs {who.obj} in the Inbox, a bill due today, weather only if it matters (rain, heat, cold), birthdays, one person to reach out to. Never repeat a line of yesterday's briefing unless its number changed. Skip empty categories; never pad (fewer points is fine).
+- `about`: one entry per point, in the same order, naming what it comes from: the key of the data above ({keys}), then "/" and that item's `id` (its exact title or name when it has no id) when the point is about one item, e.g. "tasks/4f2c", "events/Dentist", "weather"; "" when none fits.
 Fragments, not sentences; no trailing periods; no emoji; no advice beyond the facts. Use 24h times. Write in {language}; keep names, event titles and task titles as written, in their own language."""
 
 
 _SCHEMA = {"type": "object", "properties": {"headline": {"type": "string"},
-                                            "points": {"type": "array", "items": {"type": "string"}}},
-           "required": ["headline", "points"]}
+                                            "points": {"type": "array", "items": {"type": "string"}},
+                                            "about": {"type": "array", "items": {"type": "string"}}},
+           "required": ["headline", "points", "about"]}
+
+
+def _items(value: Any) -> List[Dict[str, Any]]:
+    """The items a section's data lists: a list's own, or those of a mapping's lists."""
+    lists = [value] if isinstance(value, list) else list(value.values()) if isinstance(value, dict) else []
+    return [i for x in lists if isinstance(x, list) for i in x if isinstance(i, dict)]
+
+
+def item_id(item: Dict[str, Any]) -> str:
+    """What names an item of a section: its id, else its title / name / label."""
+    return str(next((item[k] for k in ("id", "transaction_id", "title", "name", "label") if item.get(k)), ""))
+
+
+def point_source(raw: Any, d: Dict[str, Any]) -> Dict[str, str]:
+    """The model's "section/item" as {section, id}; an unknown section gives both empty, an unknown item no id."""
+    key, _, ref = str(raw or "").strip().partition("/")
+    if key not in d or key in CORE_KEYS:
+        return {"section": "", "id": ""}
+    ref = ref.strip()
+    found = next((item_id(i) for i in _items(d[key])
+                  if ref and ref in (item_id(i), i.get("title"), i.get("name"), i.get("label"))), "")
+    return {"section": key, "id": found}
+
+
+def sourced_points(raw_points: Any, raw_about: Any, d: Dict[str, Any]) -> Tuple[List[str], List[Dict[str, str]]]:
+    """The model's points cleaned, and beside each what it is about (:func:`point_source`)."""
+    raw_points = raw_points if isinstance(raw_points, list) else [raw_points]
+    raw_about = raw_about if isinstance(raw_about, list) else []
+    points: List[str] = []
+    about: List[Dict[str, str]] = []
+    for i, raw in enumerate(raw_points):
+        clean = llm.clean_points([raw] if raw else [], 1, chars=140)
+        if clean and len(points) < 6:
+            points.append(clean[0])
+            about.append(point_source(raw_about[i] if i < len(raw_about) else "", d))
+    return points, about
 
 
 async def compose(d: Dict[str, Any], user: User) -> Dict[str, Any]:
@@ -411,13 +505,15 @@ async def compose(d: Dict[str, Any], user: User) -> Dict[str, Any]:
             with users.acting_as(user):  # usage is theirs
                 raw = await llm.complete_json(briefing_prompt(d, user), _SCHEMA, job="briefs", temperature=0.3,
                                               purpose="wake_briefing")
-            points = llm.clean_points(raw.get("points"), 6, chars=140)
+            points, about = sourced_points(raw.get("points"), raw.get("about"), d)
             headline = re.sub(r"\s+", " ", str(raw.get("headline") or "")).strip().rstrip(".")[:80]
             if headline and points:
-                return {"headline": headline, "points": points, "model": True}
+                return {"headline": headline, "points": points, "about": about, "model": True}
         except Exception as e:
             logger.warning(f"Briefing: the model failed, using the plain version ({e})")
-    return {**plain_briefing(d), "model": False}
+    plain = plain_briefing(d)
+    said = {p: key for key, lines in (d.get("section_points") or {}).items() for p in lines}
+    return {**plain, "about": [{"section": said.get(p, ""), "id": ""} for p in plain["points"]], "model": False}
 
 
 async def build_and_store(user: User, trigger: str, edition: str = MORNING) -> Dict[str, Any]:
@@ -428,6 +524,7 @@ async def build_and_store(user: User, trigger: str, edition: str = MORNING) -> D
         d.pop(SECTIONS, None)
         d.pop(UNCHANGED, None)
         d["model"] = text.pop("model", False)
+        d[ABOUT] = text.pop("about", [])
         with get_db_connection() as conn:
             prev = conn.execute("SELECT delivered_at FROM briefings WHERE user_id = ? AND date = ? AND edition = ?",
                                 (user.id, d["date"], edition)).fetchone()

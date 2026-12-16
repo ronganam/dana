@@ -407,6 +407,31 @@ def delete_task(user: User, task_id: str) -> Dict[str, Any]:
     return task
 
 
+def record_delete_undo(user: User, label: str, task_id: str, source: str) -> Optional[str]:
+    """Register the undo of a deletion ``user`` is about to make (call it before :func:`delete_task`): the task
+    and its links come back as they are now, on the list it was in when they may still write there."""
+    before = writable_task(user, task_id)
+    task = undoable.row("tasks", "id", task_id) or {}
+    with get_db_connection() as conn:
+        # scoped: writable_task(user, task_id) checked above
+        links = [dict(r) for r in conn.execute("SELECT * FROM task_links WHERE task_id = ?", (task_id,))]
+
+    def _restore() -> None:
+        sets = dict(task)
+        try:
+            if before.get("group_id"):
+                sets["group_id"], sets["user_id"] = _target_group(user, before["group_id"])
+        except (LookupError, ReadOnly):
+            raise UndoConflict(NO_LONGER) from None
+        with get_db_connection() as conn:
+            for table, row in [("tasks", sets), *(("task_links", link) for link in links)]:
+                conn.execute(f"INSERT OR IGNORE INTO {table} ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})",
+                             tuple(row.values()))
+            conn.commit()
+
+    return undoable.safe_record(label, _restore, source)
+
+
 def remove_task_rows(task_id: str) -> None:
     """Delete a task and its links, no questions asked: for undoing a task the
     caller itself just created (access was checked when it was created)."""

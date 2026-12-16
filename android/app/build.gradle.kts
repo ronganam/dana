@@ -207,8 +207,13 @@ val jobsFixture = tasks.register<FixtureAsset>("jobsFixture") {
     fixture.set(rootProject.layout.projectDirectory.file("../server/tests/fixtures/jobs_web.json"))
 }
 
+val momentsFixture = tasks.register<FixtureAsset>("momentsFixture") {
+    fixture.set(rootProject.layout.projectDirectory.file("../server/tests/fixtures/moments_web.json"))
+}
+
 androidComponents {
     onVariants(selector().withBuildType("debug")) { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(momentsFixture, FixtureAsset::output)
         variant.sources.assets?.addGeneratedSourceDirectory(answerUiFixture, FixtureAsset::output)
         variant.sources.assets?.addGeneratedSourceDirectory(jobsFixture, FixtureAsset::output)
     }
