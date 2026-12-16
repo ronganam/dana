@@ -157,6 +157,17 @@ def _row_line(t: Dict[str, Any]) -> str:
     return "- " + " · ".join(str(b) for b in bits if b) + f" [id: {t['id']}]"
 
 
+def _nothing_found(user: User, account_id: Optional[str]) -> str:
+    """No match, with how far back each account's data goes: a payment from before it, or on an
+    account that is not connected, is not "never paid"."""
+    covered = "; ".join(f"{c['label']} since {c['since']}" if c["since"] else f"{c['label']}: no transactions"
+                        for c in queries.coverage(user, account_id))
+    if not covered:
+        return "No transactions match: no bank or card account has data."
+    return (f"No transactions match. The data covers only: {covered}. Anything earlier, or on an account not listed, "
+            "cannot be found here: tell the user so, and look for a receipt in their mail when you can.")
+
+
 @addon.tool(untrusted_result=True)
 async def search_transactions(conn: Connection, query: Optional[str] = None, period: Optional[str] = None,
                               start: Optional[str] = None, end: Optional[str] = None,
@@ -179,13 +190,14 @@ async def search_transactions(conn: Connection, query: Optional[str] = None, per
     user = conn.user
     try:
         p = _period(user, period, start, end) if (period or start) else None
-        found = queries.search(user, query=query, period=p, category=category, account_id=_account_id(user, account),
+        account_id = _account_id(user, account)
+        found = queries.search(user, query=query, period=p, category=category, account_id=account_id,
                                min_amount=min_amount, max_amount=max_amount, limit=MAX_ROWS, cursor=cursor or None)
     except (ValueError, LookupError) as e:
         return f"Error: {e}"
     rows = found["transactions"]
     if not rows:
-        return "No transactions match."
+        return _nothing_found(user, account_id)
     head = f"{len(rows)} transaction{'s' if len(rows) != 1 else ''}"
     more = ""
     if found["next_cursor"]:
