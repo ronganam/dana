@@ -210,7 +210,18 @@ def _describe_ha_service(user: Optional[User], a: Dict[str, Any]) -> Approval:
     name = _entity_name(user, entity) if entity else ""
     title = f"{service[:1].upper()}{service[1:]} {isolate(name) if name else 'a device'}"
     return Approval(title, "Home", "🏠", title + "?", yes=service[:1].upper() + service[1:], no="Don't",
-                    facts=[("Device", entity if name and name != entity else ""), ("Data", a.get("service_data"))])
+                    facts=[("Device", entity if name and name != entity else ""), *_setting_facts(a.get("service_data"))])
+
+
+def _setting_facts(data: Any) -> List[Tuple[str, Any]]:
+    """What is sent with the service, one line per setting in words ("Brightness pct", 40), so the card
+    reads as a list and never as JSON; a list of plain values is joined with commas."""
+    if not isinstance(data, dict):
+        return [("Data", data)] if data else []
+    return [(str(k).replace("_", " ").strip().capitalize() or str(k),
+             ", ".join(str(x) for x in v) if isinstance(v, (list, tuple)) and not any(
+                 isinstance(x, (dict, list, tuple)) for x in v) else v)
+            for k, v in data.items()]
 
 
 def _names(text: Optional[str], default: str) -> FrozenSet[str]:

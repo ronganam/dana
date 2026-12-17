@@ -67,7 +67,7 @@
           {
             "name": "get_user_context",
             "tool": "get_user_context",
-            "title": "Get context on the user",
+            "title": "Get context about you",
             "class": "read",
             "allowable": false
           },

@@ -165,7 +165,9 @@
     return {
       address,
       claude: ["Open Claude's Settings, then Connectors.", "Choose Add custom connector.",
-               `Give it a name, the address ${address}, and the token as its key.`],
+               `Give it a name and the address ${address}.`,
+               'For sign-in choose "API key" and paste the token.'],
+      claudeNote: "Claude calls Dana from Anthropic's servers, so this works only where Dana has a public HTTPS address. Claude Code on your own network needs none.",
       claudeCode: `claude mcp add --transport http dana ${address} --header "Authorization: Bearer ${token}"`,
     };
   }
@@ -349,6 +351,7 @@
       <h4 class="cn-step-title">In Claude</h4>
       <ol class="cn-steps">${s.claude.map((l) => `<li>${esc(l)}</li>`).join("")}</ol>
       <div class="cn-code"><code dir="ltr" data-address>${esc(s.address)}</code><button type="button" class="btn-tonal" data-copy="address">Copy</button></div>
+      <p class="dev-note">${esc(s.claudeNote)}</p>
       <h4 class="cn-step-title">In Claude Code</h4>
       <p class="dev-note">Run this in a terminal:</p>
       <div class="cn-code"><code dir="ltr" data-command>${esc(s.claudeCode)}</code><button type="button" class="btn-tonal" data-copy="command">Copy</button></div>

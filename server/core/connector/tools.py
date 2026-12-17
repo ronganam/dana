@@ -316,7 +316,7 @@ class CoreTool:
 
 
 CORE: Dict[str, CoreTool] = {t.name: t for t in (
-    CoreTool(CONTEXT, "Get context on the user",
+    CoreTool(CONTEXT, "Get context about you",
              "Call once first: who the user is (name, other names, their own accounts, time zone, places, the "
              "names of their household), which of their add-ons this app has, and which calls wait for the "
              "user's approval in Dana.", _schema({}), catalog.READ, _context_tool),

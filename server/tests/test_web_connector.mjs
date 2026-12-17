@@ -67,7 +67,7 @@ check("add: only the offered add-ons (never core's own), each with the server's 
       && addonChoices.every(c => c.about && picks.includes(c.about.replace(/'/g, "&#39;"))) && !picks.includes('value=""')
       && /value="lab" checked/.test(picks) && !/value="tasks" checked/.test(picks));
 check("add: no add-on to pick says what the app still has, from core's own tools",
-      C.addonPicks(choices.filter(c => c.core), new sb.Set(), "").includes("Get context on the user"));
+      C.addonPicks(choices.filter(c => c.core), new sb.Set(), "").includes("Get context about you"));
 check("add: the level picker starts on reads only", /data-level="read" aria-checked="true"/.test(C.levelPick("read")));
 
 const origin = "https://dana.example";
@@ -75,7 +75,7 @@ const token = C.tokenHtml(F.created, origin);
 check("token: shown, with copy, and said to be shown once", token.includes(F.created.token) && token.includes('data-copy="token"') && /only this once/.test(token));
 const steps = C.clientSteps(origin + "/", F.created.path, F.created.token);
 check("token: Claude's steps (Settings → Connectors → Add custom connector, the address)",
-      steps.address === "https://dana.example/mcp" && steps.claude.join(" ").includes("Connectors") && steps.claude.join(" ").includes("Add custom connector")
+      steps.address === "https://dana.example/mcp" && steps.claude.join(" ").includes("Connectors") && steps.claude.join(" ").includes("Add custom connector") && steps.claude.join(" ").includes('"API key"') && steps.claudeNote.includes("public HTTPS")
       && token.includes("https://dana.example/mcp"));
 check("token: the Claude Code command", steps.claudeCode === `claude mcp add --transport http dana https://dana.example/mcp --header "Authorization: Bearer ${F.created.token}"`
       && token.includes("claude mcp add --transport http dana"));
