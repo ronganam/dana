@@ -348,6 +348,9 @@
   function autosize(ta) { if (!ta) return; ta.style.height = "auto"; ta.style.height = `${Math.min(ta.scrollHeight, 120)}px`; }
 
   async function setStatus(id, status) {
+    // A watch whose connected app can no longer act becomes the user's when they turn it on: say so first.
+    const takeOver = status === "active" ? C.takeOverWords(watchOf(id)) : "";
+    if (takeOver && !window.confirm(takeOver)) { renderList(); if (S.selected === id) renderDetail(); return; }
     const r = await A.json("PATCH", `/api/watches/${encodeURIComponent(id)}`, { status });
     if (r.status === 200 && r.body && r.body.watch) {
       const wasFresh = S.fresh === id;
@@ -829,7 +832,7 @@
       pane.innerHTML = `
         ${pageHeader(w.title || s.title || "Untitled", `<button type="button" class="dn-overflow" data-act="more" aria-haspopup="menu" aria-expanded="false" aria-label="More" title="More">${icon("more-horizontal")}</button>`)}
         <div class="wch-d">
-          ${w.request ? `<p class="wch-said"><span class="wch-said-label">${w.app ? `${esc(w.app.name || "A removed app")} asked (a connected app)` : "You said"}</span><span class="wch-said-text" dir="auto">${esc(w.request)}</span></p>` : ""}
+          ${w.request ? `<p class="wch-said"><span class="wch-said-label">${w.app ? `${esc(w.app.name || "A removed app")} asked (a connected app${w.app.usable === false ? " that can no longer act: turning it on makes it yours" : ""})` : "You said"}</span><span class="wch-said-text" dir="auto">${esc(w.request)}</span></p>` : ""}
           ${fresh ? freshHtml(w) : `
           ${canToggle ? `
           <div class="dn-group">

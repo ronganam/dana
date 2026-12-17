@@ -234,8 +234,17 @@ def _not_a_task(user: User, args: Dict[str, Any]) -> bool:
     return found is not None and (found.get("kind") != "task" or not may_see("tasks"))
 
 
+def _pin_suggestion(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
+    """A connected app's accept names one suggestion by its exact id (``Connector(pin=)``): a prefix the
+    agent shortened becomes that id; none, or several, is refused."""
+    sid = suggestion_actions.resolve_suggestion_id(user, str(args.get("suggestion_id") or ""))
+    if not sid:
+        raise ValueError("No suggestion has that ID: take it from list_call_suggestions.")
+    return {**args, "suggestion_id": sid}
+
+
 @addon.tool(is_write=True, needs=("tasks",), connector=Connector(
-    "accept_call_suggestion", "Accept a suggestion", ask=_not_a_task, others_text=True,
+    "accept_call_suggestion", "Accept a suggestion", ask=_not_a_task, pin=_pin_suggestion, others_text=True,
     description=("Create the task or calendar event that a suggestion from a call or a phone notification describes "
                  "(list_call_suggestions), optionally with changes; it is linked to its source and can be undone in "
                  "Dana. Pass only the fields that change: everything else comes from the suggestion."),

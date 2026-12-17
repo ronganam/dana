@@ -26,7 +26,13 @@ A watch made for a connected app (``app_id``, docs/watches.md "Made by a connect
 runs every action as that app's work (core/connector/scope.py ``acting_for``): only the
 app's tools, decided by the connector's policy for that app, its runs untrusted, never
 ``act_and_tell``. When the app is paused, expired or removed, the fire pauses the watch
-and tells the user instead (:func:`run_all`).
+and tells the user instead (:func:`run_all`); so does a fire on an event of an add-on the app
+may not see.
+
+A run waiting for an approval turns its live activity into the card (:func:`approval_activity`):
+Approve only when the whole card fits what the activity shows (``approval_text.fits``), else
+Deny and a tap that opens it whole; the activity's Approve answers only the call it showed
+(:func:`answer`).
 
 One run at a time per watch: the agent runs of one user's watch go one after
 another (:func:`start_agent` queues, in memory), so each sees in its session
@@ -48,7 +54,7 @@ from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
 
 from core import action_log, approval_text, budget, clock, live, notify, runs, session_runner
 from core.addons import may_see, registry
-from core.connector import apps as connector_apps, scope as connector_scope
+from core.connector import apps as connector_apps, asks as connector_asks, scope as connector_scope
 from core.session import create_new_session_db, get_pending, set_session_title
 from core.text import untrusted
 from core.users import User
@@ -304,11 +310,7 @@ async def follow(user: User, run: runs.Run, title: str, fire_id: str = "", index
     _set_action(user, fire_id, index, fields)
     asks = pending.get("status") == "pending_approval" and bool(pending.get("tool_name"))
     if asks:
-        what = approval_text.plain(approval_text.describe(pending["tool_name"], pending.get("tool_args")))
-        await _live(live.update, user, addon, key, live.Activity(
-            title=title[:120], text=what[:240], context="Watch · needs your OK", icon="bot", tone="warn",
-            alert=f"ok:{run.run_id}", open=opens,
-            actions=(live.Action("approve", "Approve"), live.Action("deny", "Deny"))))
+        await _live(live.update, user, addon, key, approval_activity(user, run.session_id, pending, title, opens))
     elif waiting:
         await _live(live.end, user, addon, key, live.Final("Dana is waiting for you in the chat", tone="warn",
                                                             open=opens))
@@ -321,9 +323,31 @@ async def follow(user: User, run: runs.Run, title: str, fire_id: str = "", index
     return final
 
 
+# A run's approval activity keeps the call it shows in its ``alert`` (``ok:<call id>``): its Approve / Deny
+# answers that call and no other (:func:`answer`).
+CALL_ALERT = "ok:"
+
+
+def approval_activity(user: User, session_id: str, pending: Mapping[str, Any], title: str,
+                      opens: str) -> live.Activity:
+    """The live activity of a run waiting for the user's OK on call ``pending``: the card as a notification
+    shows it (saying which connected app asks, for a watch an app made: ``scope.pending_card``). Approve /
+    Deny only when the whole card fits what the activity shows (``approval_text.fits``, the phone's rule);
+    otherwise Deny, and a tap opens the session where the card opens whole."""
+    card = connector_scope.pending_card(user, session_id, dict(pending))
+    whole = approval_text.fits(card)
+    text = approval_text.shown_text(card) if whole else (
+        f"{str(card.get('title') or '')[:150]} · open it to read all before approving")
+    acts = (live.Action("approve", "Approve"), live.Action("deny", "Deny")) if whole else (live.Action("deny", "Deny"),)
+    return live.Activity(title=title[:120], text=text[:240], context="Watch · needs your OK", icon="bot", tone="warn",
+                         alert=(CALL_ALERT + str(pending.get("tool_call_id") or ""))[:live.MAX_ALERT], open=opens,
+                         actions=acts)
+
+
 async def answer(user: User, current: live.Current, action: str) -> Optional[str]:
-    """Approve / Deny pressed on a run's live activity: resume that session's run and follow it in a new
-    activity. Returns an error word, or None."""
+    """Approve / Deny pressed on a run's live activity: resume that session's run on the call the activity
+    shows (its ``alert``: a different call, one already answered or one that expired is ``gone``) and follow
+    it in a new activity. Returns an error word, or None."""
     parts = current.key.split(":", 2)
     if len(parts) != 3 or parts[0] != "run":
         return "unknown"
@@ -331,11 +355,19 @@ async def answer(user: User, current: live.Current, action: str) -> Optional[str
     pending = get_pending(user.id, session_id)
     if pending is None or pending.get("status") != "pending_approval":
         return "gone"
+    shown = current.activity.alert
+    if (not shown.startswith(CALL_ALERT) or not pending.get("tool_call_id")
+            or shown != (CALL_ALERT + str(pending["tool_call_id"]))[:live.MAX_ALERT]):
+        return "gone"
+    if connector_asks.prompt_expired(pending, session_id):
+        return "gone"
     try:
         run = session_runner.start_resume_task(user, session_id, "approve" if action == "approve" else "deny",
                                                device="live", follow_up=False)
     except runs.SessionBusyError:
         return "busy"
+    except session_runner.SessionGone:
+        return "gone"
     task = asyncio.ensure_future(follow(user, run, current.activity.title))
     _followers.add(task)
     task.add_done_callback(_followers.discard)
@@ -487,14 +519,20 @@ async def run_one(user: User, watch: Dict[str, Any], action: Dict[str, Any], eve
         return result(kind, FAILED, str(e) or type(e).__name__)
 
 
-async def _pause_orphan(user: User, watch: Dict[str, Any]) -> None:
-    """Pause a watch made for a connected app that is paused, expired or removed, and tell the user once."""
+async def _pause_orphan(user: User, watch: Dict[str, Any], event_type: str = "") -> None:
+    """Pause a watch made for a connected app that is paused, expired or removed (or, with ``event_type``,
+    that fired on an event that app may not see), and tell the user once."""
     app = connector_apps.get(user, str(watch.get("app_id") or ""))
     store.update(user, watch["id"], status=store.PAUSED)
     who = app.name if app is not None else "a connected app that was removed"
-    text = (f"Paused the watch “{watch['title']}”: it was made by {who}, which can no longer act for you. "
-            "Resume it in Watches if you still want it.")
-    logger.info(f"Watch {watch['id']} of user {user.id} paused: its connected app is no longer usable")
+    if event_type:
+        text = (f"Paused the watch “{watch['title']}”: it was made by {who}, and it fired on something from an "
+                "add-on that app may not see, so nothing was done. Resuming it in Watches makes it yours.")
+    else:
+        text = (f"Paused the watch “{watch['title']}”: it was made by {who}, which can no longer act for you. "
+                "Resuming it in Watches makes it yours.")
+    logger.info(f"Watch {watch['id']} of user {user.id} paused: "
+                + (f"{event_type} is outside its connected app" if event_type else "its connected app is not usable"))
     await notify.send(user, notify.Message(f"👀 {text}", kind="notify",
                                            data={"title": watch["title"][:200], "text": text,
                                                  "tag": f"watch-{watch['id']}", "channel": "updates"}))
@@ -513,6 +551,15 @@ async def run_all(user: User, watch: Dict[str, Any], actions: List[Dict[str, Any
                for a in actions]
         store.set_fire_actions(user, fire_id, out)
         return out
+    if app_id and event is not None:
+        with connector_scope.acting_for(user, app_id):
+            outside = not registry.may_see_event(event.type)
+        if outside:  # a spec edited later, or the app's add-ons shrank: its data never reaches the app's run
+            await _pause_orphan(user, watch, event.type)
+            out = [result(str(a.get("type") or ""), SKIPPED, "paused: the event is outside the connected app's add-ons")
+                   for a in actions]
+            store.set_fire_actions(user, fire_id, out)
+            return out
     for i, action in enumerate(actions):
         # "What Dana did" says which watch; a watch an app made is that app's work.
         with action_log.because("watch", watch["id"], watch.get("title") or ""), \

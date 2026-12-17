@@ -51,7 +51,7 @@ from core.db import get_db_connection  # noqa: E402
 from core.text import UNTRUSTED_FENCE, carries_untrusted, untrusted  # noqa: E402
 from core.addons import Addon, Card, Connector, Hit, registry, store  # noqa: E402
 from core.addons.addon import CONNECTOR_CORE_TOOLS, all_tools, find_tool  # noqa: E402
-from core.connector import api as connector_api, apps, arguments as connector_arguments, catalog, held, policy, record, tools as connector_tools  # noqa: E402
+from core.connector import api as connector_api, apps, arguments as connector_arguments, catalog, held, policy, record, scope, tools as connector_tools  # noqa: E402
 from addons.tasks.groups import ensure_default_groups_for_everyone  # noqa: E402
 import addons.tasks.titles as task_titles  # noqa: E402
 from cli import main as cli_main  # noqa: E402
@@ -988,6 +988,11 @@ async def test_context(c: TestClient, token: str, reader: str) -> None:
           data["household"])
     body = await call(c, reader, "get_user_context")
     check("get_user_context: offered at level read too", not body["result"]["isError"] and json.loads(text_of(body))["app"]["level"] == "read")
+    lab_token, lab_app = apps.create(ROBIN, "Lab only", ["lab"])
+    body = await call(c, lab_token, "get_user_context")
+    apps.remove(ROBIN, lab_app)
+    check("attack: get_user_context gives an app without tasks none of the user's places (the tasks add-on's zones)",
+          json.loads(text_of(body))["places"] == [] and "Studio" not in text_of(body), text_of(body)[:300])
     card = approval_text.describe("lab_send", {"to": "Gal", "text": "hi", "api_token": "s3cret"}, ROBIN)
     check("the approval card hides a secret-looking argument (both doors)",
           "s3cret" not in json.dumps(card) and ["Api token", "…"] in [list(f) for f in card["facts"]], card["facts"])
@@ -1221,6 +1226,35 @@ async def test_attacks(c: TestClient) -> None:
         ("missing", {"where": {}}), ("extra", {"where": {"room": "hall", "door": "x"}}), ("not an object", {"where": 1}))}
     check("attack: arguments behind a $ref are checked like any others",
           got["good"] is None and all(got[k] for k in ("wrong type", "missing", "extra", "not an object")), got)
+
+    # 15. Work started inside one user's app work for another user is that user's own work, never the app's.
+    robin_app = next(a for a in apps.list_for(ROBIN))
+    with scope.acting_for(ROBIN, robin_app.id):
+        inherited = (scope.app_of_run(ROBIN, "main"), scope.app_of_run(GAL, "main"), scope.current_app(GAL))
+        with scope.runs_in(GAL, "main"):
+            gal_work = registry.acting_for()
+        with scope.runs_in(ROBIN, "main"):
+            robin_work = registry.acting_for()
+    check("attack: a run for another user started inside an app's work does not inherit the app (two users)",
+          inherited == (robin_app.id, None, None) and gal_work is None
+          and robin_work is not None and robin_work.app_id == robin_app.id and robin_work.user_id == ROBIN.id,
+          (inherited, gal_work, robin_work))
+
+    # 14. A schema that refers to itself neither recurses to a server error nor lets a deep value through.
+    loop = {"type": "object", "properties": {"x": {"$ref": "#/$defs/a"}}, "required": ["x"],
+            "$defs": {"a": {"anyOf": [{"$ref": "#/$defs/b"}, {"$ref": "#/$defs/a"}]}, "b": {"$ref": "#/$defs/a"},
+                      "tree": {"type": "object", "properties": {"in": {"$ref": "#/$defs/tree"}}}}}
+    deep_value: Dict[str, Any] = {}
+    for _ in range(40):
+        deep_value = {"in": deep_value}
+    tree = {**loop, "properties": {"x": {"$ref": "#/$defs/tree"}}}
+    try:
+        got = (connector_arguments.problem("t", loop, {"x": 1}), connector_arguments.problem("t", tree, {"x": deep_value}),
+               connector_arguments.problem("t", tree, {"x": {"in": {"in": {}}}}))
+    except RecursionError as e:
+        got = (str(e), None, "")
+    check("attack: a self-referencing schema is refused in a sentence and a value deeper than the check is refused",
+          bool(got[0]) and bool(got[1]) and got[2] is None, got)
     store.disconnect(ROBIN, "attic")
 
 

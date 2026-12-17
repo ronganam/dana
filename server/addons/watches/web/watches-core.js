@@ -219,6 +219,14 @@
     }
   }
 
+  /** What turning a watch on means when the connected app that made it can no longer act (paused, expired or
+   *  removed: `app.usable` false): it becomes the user's own, acting with all their tools. "" otherwise. */
+  function takeOverWords(w) {
+    if (!w || !w.app || w.app.usable !== false) return "";
+    const who = w.app.name ? `“${w.app.name}”` : "A connected app that was removed";
+    return `${who} made this watch and can no longer act for you. Turning it on makes it yours: it will act with all your tools and add-ons. Turn it on?`;
+  }
+
   /** The list row's chips: triggers [{kind: "time"|"event", label, title, icon, hue, ai}] then actions. */
   function triggerChips(spec, now = new Date()) {
     return triggersOf(spec).map((t) => {
@@ -1058,7 +1066,7 @@
 
   globalThis.DanaWatchesCore = {
     OPS, OP_WORDS, NUMERIC_OPS: [...NUMERIC_OPS], EVERY, EVERY_WORDS, ACTION_TYPES, ACTION_WORDS, URGENCY_WORDS, STATUS_WORDS, SINKS, BUDGET,
-    laneOf, eventLabel, fieldWords, conditionWords, triggerWords, actionWords, triggerChips, actionChips,
+    laneOf, eventLabel, fieldWords, conditionWords, triggerWords, actionWords, triggerChips, actionChips, takeOverWords,
     parseWhen, whenWords, agoWords, toInput, fromInput, splitDuring, joinDuring,
     matchesQuery, groupWatches, rowStatus, rowHue, kicker,
     sourceWords, actionShort, rowLine, rowWhen, detailLine, noiseWords, steps, CHECK_GROUPS, checkGroups, dryWords,

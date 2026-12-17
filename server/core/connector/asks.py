@@ -92,9 +92,10 @@ def _set(user: User, action_id: str, status: str, reply: str) -> None:
 
 
 def prompt_expired(pending: Optional[Dict[str, Any]], session_id: str, at: Optional[float] = None) -> bool:
-    """``pending`` (a session's open approval / pick) is a connected app's session's and was asked
-    longer ago than a held call waits (``CONNECTOR_HOLD_MINUTES``)."""
-    if not pending or not str(session_id or "").startswith(SESSION_PREFIX):
+    """``pending`` (a session's open approval / pick) was asked for a connected app (in its session, or in
+    work done for it anywhere else: ``for_app``, a watch the app made) longer ago than a held call waits
+    (``CONNECTOR_HOLD_MINUTES``)."""
+    if not pending or not (str(session_id or "").startswith(SESSION_PREFIX) or pending.get("for_app")):
         return False
     asked = pending.get("asked_at")
     if not isinstance(asked, (int, float)):

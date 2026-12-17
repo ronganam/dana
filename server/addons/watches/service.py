@@ -5,8 +5,8 @@ import logging
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from core import clock, undo
-from core.addons import registry
-from core.connector import apps as connector_apps
+from core.addons import may_see, registry
+from core.connector import apps as connector_apps, scope as connector_scope
 from core.users import User
 from addons.watches import actions, compiler, engine, noise, store, suggest
 from addons.watches import spec as S
@@ -39,12 +39,44 @@ def watch_json(user: User, row: Mapping[str, Any], with_load: bool = True) -> Di
 
 
 def made_by(user: User, row: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
-    """``{id, name}`` of the connected app watch ``row`` was made for (name "" once the app is gone), else None."""
+    """``{id, name, usable}`` of the connected app watch ``row`` was made for (name "" once the app is gone;
+    ``usable`` False once it is paused, expired or removed: resuming the watch then makes it the user's),
+    else None."""
     app_id = row.get("app_id")
     if not app_id:
         return None
     app = connector_apps.get(user, app_id)
-    return {"id": app_id, "name": app.name if app is not None else ""}
+    return {"id": app_id, "name": app.name if app is not None else "", "usable": bool(app is not None and app.usable)}
+
+
+def outside_app(user: User, sp: Mapping[str, Any]) -> List[str]:
+    """What of spec ``sp`` work done for a connected app may not use, in words (empty: nothing, and always for
+    Dana's own work): an event of an add-on it may not see, a tool it does not have, a task without the tasks
+    add-on, a job."""
+    if registry.acting_for() is None:
+        return []
+    types, tools = engine.catalog(user), compiler.available_tools(user)
+    out = [f"{t.get('event_type')} events" for t in sp.get("triggers") or []
+           if t.get("kind") == "event" and t.get("event_type") not in types]
+    acts = [a for k in ("on_match", "on_deadline") for a in sp.get(k) or [] if isinstance(a, Mapping)]
+    out += [f"the tool {a.get('tool')}" for a in acts if a.get("type") == "tool" and a.get("tool") not in tools]
+    if not may_see("tasks") and (sp.get("kind") == "reminder"
+                                 or any(a.get("type") in ("create_task", "complete_task") for a in acts)):
+        out.append("tasks")
+    out += ["a job" for a in acts if a.get("type") == "job"][:1]
+    return out
+
+
+def app_sees(user: User, row: Mapping[str, Any]) -> bool:
+    """Whether the current work may see watch ``row``: Dana's own work every watch; work done for a connected
+    app its own watches and the user's own whose every event is one it may see (never another app's)."""
+    doing_for = registry.acting_for()
+    if doing_for is None:
+        return True
+    if row.get("app_id"):
+        return row["app_id"] == doing_for.app_id
+    return all(registry.may_see_event(str(t.get("event_type"))) for t in row["spec"].get("triggers") or []
+               if t.get("kind") == "event")
 
 
 def job_of(user: User, sp: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
@@ -180,12 +212,18 @@ async def enable(user: User, row: Mapping[str, Any]) -> Dict[str, Any]:
 
 
 def set_status(user: User, row: Mapping[str, Any], status: str) -> Dict[str, Any]:
-    """Pause or resume a watch (resuming a closed one makes it active again)."""
+    """Pause or resume a watch (resuming a closed one makes it active again). The user resuming a watch whose
+    connected app can no longer act (Dana's own work: the page, Dana's chat; never an app) takes it over: it
+    becomes theirs (``app_id`` cleared)."""
     if status not in (store.ACTIVE, store.PAUSED):
         raise Invalid(["status must be active or paused"])
     sp = row["spec"]
+    fields: Dict[str, Any] = {}
+    if (status == store.ACTIVE and row.get("app_id") and registry.acting_for() is None
+            and connector_scope.usable_app(user, row["app_id"]) is None):
+        fields["app_id"] = None
     out = store.update(user, row["id"], status=status, closed_at=None,
-                       next_time=_next(sp) if status == store.ACTIVE else row["next_time"])
+                       next_time=_next(sp) if status == store.ACTIVE else row["next_time"], **fields)
     return out or dict(row)
 
 

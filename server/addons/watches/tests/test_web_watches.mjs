@@ -415,6 +415,11 @@ check("checks grouped: fired, couldn't check, held back, didn't match (unknown o
 check("dry run in words", C.dryWords({ t1: { matches: 2 }, t2: { matches: 1 } }) === "Would have matched 3 times in the last 2 weeks"
   && C.dryWords({ t1: { matches: 1 } }) === "Would have matched once in the last 2 weeks"
   && C.dryWords({ t1: { matches: 0 } }) === "Wouldn't have matched anything in the last 2 weeks" && C.dryWords({}) === "");
+check("taking over: turning on a watch whose app can no longer act says it becomes the user's; otherwise nothing",
+  C.takeOverWords({ app: { id: "a1", name: "Helper", usable: false } }).includes("makes it yours")
+  && C.takeOverWords({ app: { id: "a1", name: "", usable: false } }).startsWith("A connected app that was removed")
+  && C.takeOverWords({ app: { id: "a1", name: "Helper", usable: true } }) === "" && C.takeOverWords({ app: null }) === ""
+  && page.includes("C.takeOverWords(watchOf(id))"));
 check("the page: no explainer pane, no chips on rows, a switch for On / Paused, a new watch stored paused first",
   !page.includes("How a watch works") && !page.includes("wch-chip") && page.includes('role="switch"') && page.includes('status: "paused"') && page.includes('data-act="fresh-on"'));
 
