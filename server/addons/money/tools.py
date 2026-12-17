@@ -550,7 +550,8 @@ async def meal_card(conn: Connection) -> str:
     return "\n".join(lines)
 
 
-@addon.tool(connector=Connector("get_investment_portfolio", "Get the investment portfolio"))
+# Holdings are named by the provider: framed over the connector.
+@addon.tool(connector=Connector("get_investment_portfolio", "Get the investment portfolio", others_text=True))
 async def investment_portfolio(conn: Connection) -> str:
     """The user's investment accounts: value, cash, today's change, profit against cost, every holding (value, share of the account, quantity, profit), how the value moved over the last month and year, and the latest activity (buys, sells, dividends, taxes). Read-only: Dana cannot trade."""
     data = portfolio.portfolio(conn.user, days=365, trades=10)

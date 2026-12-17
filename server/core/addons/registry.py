@@ -29,9 +29,11 @@ key. The scheduler checks jobs and services itself.
 """
 
 import asyncio
+import contextlib
+import contextvars
 import inspect
 import logging
-from typing import Any, Dict, FrozenSet, Iterable, List, Mapping, Optional, Tuple
+from typing import Any, Dict, FrozenSet, Iterable, Iterator, List, Mapping, Optional, Tuple
 
 from core import action_log, events, tool_usage
 from core.users import User
@@ -55,6 +57,43 @@ class ToolNotAvailable(ValueError):
     def __init__(self, name: str) -> None:
         super().__init__(f"Tool '{name}' is not registered.")
         self.name = name
+
+
+# The tools the work in this context may use at most (None: all the user has): a connected app's
+# session runs with the tools that app sees (core/connector/scope.py), so Dana's agent there can
+# never do more than the app could by calling them itself.
+_only: "contextvars.ContextVar[Optional[FrozenSet[str]]]" = contextvars.ContextVar("registry_only", default=None)
+
+
+@contextlib.contextmanager
+def only(names: Iterable[str]) -> Iterator[None]:
+    """Inside, the user's tools are at most ``names``: listing (:func:`tools_for` and everything
+    built on it: a turn's tools, :data:`LOAD_TOOL`, the prompt's add-on list), :func:`has_tool`,
+    :func:`execute` and the prompt's sections and parts (only add-ons with a tool left) honour it.
+    Tasks started inside keep it (a run's task copies the context)."""
+    token = _only.set(frozenset(names))
+    try:
+        yield
+    finally:
+        _only.reset(token)
+
+
+def scope() -> Optional[FrozenSet[str]]:
+    """The tool names the current work is limited to (:func:`only`), or None."""
+    return _only.get()
+
+
+def _in_scope(tools: Tuple[Tool, ...]) -> Tuple[Tool, ...]:
+    limit = _only.get()
+    return tools if limit is None else tuple(t for t in tools if t.name in limit)
+
+
+def _scoped_addons() -> Optional[FrozenSet[str]]:
+    """The add-ons with a tool in :func:`only`'s names (None: no limit)."""
+    limit = _only.get()
+    if limit is None:
+        return None
+    return frozenset(t.addon for t in all_tools() if t.name in limit)
 
 
 _ListKey = Tuple[int, FrozenSet[str], FrozenSet[str]]
@@ -103,12 +142,14 @@ def _available(user: User) -> Tuple[Tuple[Tool, ...], List[Dict[str, Any]], List
 
 
 def tools_for(user: User) -> Tuple[Tool, ...]:
-    """The tools ``user`` has, in order."""
-    return _available(user)[0]
+    """The tools ``user`` has, in order (within :func:`only`'s names)."""
+    return _in_scope(_available(user)[0])
 
 
 def tool_schemas(user: User) -> List[Dict[str, Any]]:
     """``user``'s tool list for chat models (do not modify the result)."""
+    if _only.get() is not None:
+        return [t.schema for t in tools_for(user)]
     return _available(user)[1]
 
 
@@ -116,7 +157,9 @@ def realtime_tool_schemas(user: User) -> List[Dict[str, Any]]:
     """``user``'s tool list in the flat shape of the OpenAI Realtime API,
     without the tools of addons kept out of realtime voice
     (``Addon(realtime=False)``; do not modify the result)."""
-    return _available(user)[2]
+    limit = _only.get()
+    found = _available(user)[2]
+    return found if limit is None else [s for s in found if s.get("name") in limit]
 
 
 def _always_on(user: User, offered: Tuple[Tool, ...]) -> List[Tool]:
@@ -217,7 +260,8 @@ def has_tool(user: Optional[User], name: str) -> bool:
     connected for them and its availability rule (if any) allows them
     (False without a user)."""
     tool = find_tool(name)
-    if user is None or tool is None:
+    limit = _only.get()
+    if user is None or tool is None or (limit is not None and name not in limit):
         return False
     connected = store.connected_addons(user)
     return all(k in connected for k in tool.addons) and _passes(tool, user)
@@ -298,7 +342,10 @@ def prompt_sections(user: Optional[User]) -> List[str]:
     if user is None:
         return []
     out = []
+    scoped = _scoped_addons()
     for name in active_addons(user):
+        if scoped is not None and name not in scoped:
+            continue
         text = prompt_section(user, name).strip()
         if text:
             out.append(text)
@@ -312,6 +359,9 @@ def prompt_parts(user: Optional[User], slot: str) -> List[str]:
     if user is None:
         return []
     connected = set(store.connected_addons(user))
+    scoped = _scoped_addons()
+    if scoped is not None:
+        connected &= scoped
     found = [(part.rank, i, part.text) for i, k in enumerate(all_addons()) if k.name in connected
              for part in k.prompt_parts if part.slot == slot and set(part.needs) <= connected]
     return [text for _, _, text in sorted(found, key=lambda f: (f[0], f[1]))]

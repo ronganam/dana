@@ -203,6 +203,20 @@ async def test_send() -> None:
     SENT.clear()
     out = await registry.execute(ADMIN, SEND, {"chat": "Tech", "text": "x"})
     check("send: several matching chats -> the candidates, nothing sent", "Several" in out and not SENT, out)
+    from addons.telegram_account import tools as tg_tools
+    from core import approval_text
+    pinned = (await tg_tools._pin_send(ADMIN, {"chat": "Noa", "text": "hi"}))["chat"]
+    refused = []
+    for given in ("Tech", "Nobody"):
+        try:
+            await tg_tools._pin_send(ADMIN, {"chat": given, "text": "hi"})
+        except ValueError as e:
+            refused.append(str(e))
+    with users.acting_as(ADMIN):
+        card = approval_text.describe(SEND, {"chat": pinned, "text": "hi"})
+    check("attack: a connected app's chat name is pinned to its id (several or none refused) and the card names "
+          "the chat with its id", pinned == "42" and len(refused) == 2 and "Several" in refused[0]
+          and "Noa" in card["title"] and "42" in card["title"], (pinned, refused, card["title"]))
     out = await registry.execute(ADMIN, SEND, {"chat": "Nobody", "text": "x"})
     check("send: no matching chat -> an error, nothing sent", out.startswith("Error:") and not SENT, out)
     out = await registry.execute(ADMIN, SEND, {"chat": "Noa", "text": "   "})

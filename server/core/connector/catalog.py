@@ -9,6 +9,7 @@ Nothing here knows connected apps: callers pass the user, the add-ons and the le
 """
 
 import copy
+import inspect
 import re
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -64,6 +65,30 @@ def asks(tool: Tool, user: User, args: Dict[str, Any]) -> bool:
         return bool(rule(user, dict(args)))
     except Exception:
         return True
+
+
+async def pin(tool: Tool, user: User, args: Dict[str, Any]) -> Dict[str, Any]:
+    """The call's arguments with loose targets made exact by the tool's ``Connector(pin=)`` (as they
+    are without one): what the card shows, the user approves and the tool runs with.
+
+    Raises:
+        ValueError: the arguments name no one target (its sentence says why).
+    """
+    rule = tool.connector.pin if tool.connector is not None else None
+    if rule is None:
+        return args
+    pinned = rule(user, dict(args))
+    if inspect.isawaitable(pinned):
+        pinned = await pinned
+    if not isinstance(pinned, dict):
+        raise ValueError("Dana could not tell exactly what this call is for.")
+    return pinned
+
+
+def frames_result(tool: Tool) -> bool:
+    """Over the connector the tool's result is framed as text other people wrote: it is
+    ``untrusted_result`` for Dana's agent too, or its connector says ``others_text``."""
+    return bool(tool.untrusted_result or (tool.connector is not None and tool.connector.others_text))
 
 
 def annotations(tool: Tool) -> Dict[str, bool]:

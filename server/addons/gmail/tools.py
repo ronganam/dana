@@ -313,8 +313,7 @@ def _describe_send_email(user: Optional[User], a: Dict[str, Any]) -> Approval:
     title = f"Send an email to {isolate(to, _RECIPIENTS_LIMIT) or 'nobody'}"
     return Approval(title, "Email", "✉️", title + "?", yes="Send", no="Don't send", body_label="Message", body=a.get("body"),
                     facts=[("Subject", content.one_line(a.get("subject")) or "(no subject)"),
-                           ("Cc", _recipients(a.get("cc"), "cc")), ("Bcc", _recipients(a.get("bcc"), "bcc"))],
-                    fact_limit=_RECIPIENTS_LIMIT)
+                           ("Cc", _recipients(a.get("cc"), "cc")), ("Bcc", _recipients(a.get("bcc"), "bcc"))])
 
 
 def _describe_reply_to_email(user: Optional[User], a: Dict[str, Any]) -> Approval:
@@ -332,8 +331,7 @@ def _describe_reply_to_email(user: Optional[User], a: Dict[str, Any]) -> Approva
                         facts=[("Message", a.get("message_id"))])
     title = f"Reply to {isolate(content.show_all(reply.to, limit=len(reply.to)), _RECIPIENTS_LIMIT)}"
     return Approval(title, "Email reply", "✉️", title + "?", yes="Send", no="Don't send", body_label="Reply", body=a.get("body"),
-                    facts=[("Subject", reply.subject), ("Cc", content.show_all(reply.cc, limit=len(reply.cc)))],
-                    fact_limit=_RECIPIENTS_LIMIT)
+                    facts=[("Subject", reply.subject), ("Cc", content.show_all(reply.cc, limit=len(reply.cc)))])
 
 
 @addon.tool(is_write=True, confirm=True, describe=_describe_send_email)

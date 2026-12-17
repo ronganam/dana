@@ -27,6 +27,7 @@ import hashlib
 import hmac
 import json
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
 
@@ -708,11 +709,25 @@ def clean(value: Any, limit: int = 600) -> str:
 FSI, PDI = "\u2068", "\u2069"  # first-strong isolate … pop directional isolate (W3C bidi)
 
 
+def one_line(value: Any) -> str:
+    """``value`` as one line a person reads as it is: control characters (newlines included) and
+    invisible format characters (bidi overrides and isolates, zero-width ones) dropped, runs of
+    spaces made one."""
+    if value is None:
+        return ""
+    if isinstance(value, (dict, list)):
+        value = json.dumps(value, ensure_ascii=False)
+    kept = "".join(" " if unicodedata.category(ch) == "Cc" else ch for ch in str(value)
+                   if unicodedata.category(ch) != "Cf")
+    return " ".join(kept.split())
+
+
 def isolate(text: Any, limit: int = 80) -> str:
-    """``text`` (cleaned, cut at ``limit``) wrapped in FSI…PDI, so a Hebrew name or
-    title inside an English sentence keeps its own direction and the punctuation
-    around it lands where it belongs ("" for nothing)."""
-    s = clean(text, limit).replace(FSI, "").replace(PDI, "")
+    """``text`` on one line (:func:`one_line`: no newline, control or bidi character can bend the
+    sentence around it), cut at ``limit``, wrapped in FSI…PDI, so a Hebrew name or title inside
+    an English sentence keeps its own direction and the punctuation around it lands where it
+    belongs ("" for nothing)."""
+    s = clean(one_line(text), limit)
     return f"{FSI}{s}{PDI}" if s else ""
 
 
@@ -720,6 +735,11 @@ def quoted(text: Any, limit: int = 80) -> str:
     """``text`` isolated (:func:`isolate`) inside single quotes: ‘⁨…⁩’ ("" for nothing)."""
     s = isolate(text, limit)
     return f"\u2018{s}\u2019" if s else ""
+
+
+# The most an approval card's body or one of its facts holds: a person approves only what they could
+# read in full (a connected app's call whose card would hold more is refused, never held).
+CARD_MAX = 8000
 
 
 @dataclass
@@ -739,14 +759,15 @@ class Approval:
     body_label: str = ""
     body: Any = ""
     facts: Sequence[Tuple[str, Any]] = ()
-    fact_limit: int = 300
     yes: str = ""
     no: str = ""
 
     def to_json(self) -> Dict[str, Any]:
+        """The card: the body and each fact whole up to :data:`CARD_MAX` characters (a longer one
+        is cut one character past it, so ``approval_text.too_long`` tells it was cut)."""
         return {"title": self.title, "heading": self.heading, "emoji": self.emoji,
-                "body_label": self.body_label if self.body else "", "body": clean(self.body, 1500),
-                "facts": [(k, clean(v, self.fact_limit)) for k, v in self.facts if clean(v)],
+                "body_label": self.body_label if self.body else "", "body": clean(self.body, CARD_MAX + 1),
+                "facts": [(k, clean(v, CARD_MAX + 1)) for k, v in self.facts if clean(v)],
                 "question": self.question, "yes": self.yes or "Approve", "no": self.no or "Deny"}
 
 
@@ -758,6 +779,9 @@ MAX_CONNECTOR_TITLE = 80
 MAX_CONNECTOR_DESCRIPTION = 1000
 # ask(user, args) -> whether this call must always wait for the user's OK.
 ConnectorAsk = Union[bool, Callable[[Any, Dict[str, Any]], bool]]
+# pin(user, args) -> the arguments with loose targets made exact (or an awaitable of them); raises
+# ValueError with a sentence for a call that names no one target.
+ConnectorPin = Callable[[Any, Dict[str, Any]], Any]
 
 
 @dataclass(frozen=True)
@@ -775,13 +799,21 @@ class Connector:
     always wait for the user's OK, even when the user let the connected app run the tool
     without asking: True for every call, or ``ask(user, args) -> bool`` (a lock, a garage
     door). ``params`` maps a parameter's name to its words over the connector, for a
-    parameter whose docstring text speaks of what only Dana's agent has. The input schema
-    is otherwise the tool's own; what a call may do follows its flags."""
+    parameter whose docstring text speaks of what only Dana's agent has. ``pin``
+    (``pin(user, args)``, plain or async) replaces loose targets in a call's arguments
+    with exact ids before its approval card is made and it is held, so what the user
+    approves is what runs (a chat's name → its chat id); it raises ``ValueError`` with a
+    sentence for arguments that name no one target. ``others_text`` frames the tool's
+    result over the connector as text other people wrote (a device's or a list's names)
+    when the tool is not ``untrusted_result`` for Dana's own agent. The input schema is
+    otherwise the tool's own; what a call may do follows its flags."""
     name: str
     title: str
     description: Optional[str] = None
     ask: Optional[ConnectorAsk] = None
     params: Optional[Mapping[str, str]] = field(default=None, hash=False)
+    pin: Optional[ConnectorPin] = None
+    others_text: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not CONNECTOR_NAME.match(self.name) \
@@ -795,6 +827,10 @@ class Connector:
                              f"{MAX_CONNECTOR_DESCRIPTION} characters")
         if self.ask is not None and not isinstance(self.ask, bool) and not callable(self.ask):
             raise ValueError(f"Connector({self.name!r}): ask must be True or a function of (user, args)")
+        if self.pin is not None and not callable(self.pin):
+            raise ValueError(f"Connector({self.name!r}): pin must be a function of (user, args)")
+        if not isinstance(self.others_text, bool):
+            raise ValueError(f"Connector({self.name!r}): others_text must be True or False")
         if self.params is not None and (not isinstance(self.params, Mapping) or any(
                 not isinstance(k, str) or not isinstance(v, str) or not v.strip()
                 or len(v) > MAX_CONNECTOR_DESCRIPTION for k, v in self.params.items())):

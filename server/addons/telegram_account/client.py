@@ -234,6 +234,14 @@ def _to_chat(d: Any) -> Chat:
                 read_inbox_max_id=int(getattr(raw, "read_inbox_max_id", 0) or 0), entity=d.entity)
 
 
+def cached_chat(conn: Connection, chat_id: Any) -> Optional[Chat]:
+    """The chat with this id from the last list of chats read for this connection (no network: an
+    approval card is made without it), or None."""
+    entry = _clients.get(_key(conn))
+    found = [c for c in (entry.dialogs if entry is not None and entry.dialogs else []) if str(c.id) == str(chat_id)]
+    return found[0] if found else None
+
+
 async def dialogs(conn: Connection, *, fresh: bool = False) -> List[Chat]:
     """Every chat of the account, most recent first (archived ones included)."""
     client = await acquire(conn)

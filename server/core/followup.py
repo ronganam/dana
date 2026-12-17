@@ -26,6 +26,9 @@ or returns None and nothing is sent (a job run with no news).
      "action_token", "token_expires_at", "open": "/chat/<session id>" (a Dana path; an addon's session may
      say another: a job's opens "/jobs/<id>"), "created_at"}
 
+A run in a connected app's session (``connector-<app id>``, core/connector/scope.py) offers no
+``reply``: what is said there is the app's, and a reply would run as if the user typed it.
+
 A connected app's call waiting for the user's OK (a held call, core/connector/held.py)
 is pushed the same way when it is asked (``core.held_call.asked``): one ``dana_reply`` of
 kind ``approval`` in a session of its own, ``held-<held id>`` (:func:`held_payload`; its
@@ -56,7 +59,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from core import approval_text, events, notify, thread
 from core.addons import registry
-from core.connector import apps as connector_apps, held as held_calls, record as connector_record
+from core.connector import (apps as connector_apps, held as held_calls, record as connector_record,
+                            scope as connector_scope)
 from core.db import get_db_connection
 from core.runs import Run, runs
 from core.session import format_session_history, get_pending, get_session_state, thread_state_fields
@@ -253,6 +257,8 @@ def payload(run: Run) -> Optional[Dict[str, Any]]:
         if not final or not str(final.get("content") or "").strip():
             return None
         data.update(kind="answer", title="Dana", text=short(final["content"]), actions=["reply"])
+    if connector_scope.owned(sid):  # a connected app's session: its words are the app's, so no typed reply
+        data["actions"] = [a for a in data["actions"] if a != "reply"]
     owner = registry.session_owner(user, sid)
     if owner is not None:  # an addon's session (a job's): it says where the push opens, or that none goes
         try:
@@ -284,6 +290,8 @@ def reply(user: User, session_id: str, text: str, device: str = "", input: str =
         raise ValueError("text is required")
     if held_of(session_id) is not None:
         raise ValueError("A connected app's request takes no reply: approve or deny it.")
+    if connector_scope.owned(session_id):
+        raise ValueError("A connected app's chat takes no reply from a notification: open it in Dana.")
     return start_agent_task(user, session_id, text[:4000], device=device, input=input, surface=surface,
                             confirmed=True)
 

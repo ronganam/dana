@@ -54,6 +54,11 @@ check("the HTML: one filled yes, the no as text, the request isolated",
 check("the HTML: busy buttons wait, an error shows in the alert line",
       C.approvalHtml(v, { busy: true }).includes('data-approve="yes" disabled')
       && C.approvalHtml(v, { error: "Dana is still working." }).includes('role="alert">Dana is still working.'));
+const longView = C.approvalView({ card: { title: "Send a WhatsApp message to Gal", body: "x".repeat(900) } });
+const longHtml = C.approvalHtml(longView, { id: "ap2" });
+check("a long card: its words collapsed behind \"Read all\", the yes button disabled until they are open",
+      C.approvalLong(longView) && !C.approvalLong(v) && longHtml.includes("data-collapsed") && longHtml.includes("data-approval-more")
+      && longHtml.includes('data-approve="yes" disabled data-unread') && !html.includes("data-approval-more"));
 
 // --- The step line -------------------------------------------------------------------------------------
 const run = (toolName, extra) => C.stepLine({ toolName, ...extra });
