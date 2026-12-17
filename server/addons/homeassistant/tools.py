@@ -18,14 +18,16 @@ go straight to call_ha_service.
 import asyncio
 import logging
 import re
-from typing import Any, Dict, List, Literal, Optional, Tuple, get_args
+from typing import Any, Dict, FrozenSet, List, Literal, Optional, Tuple, get_args
 
-from core.addons import Approval, Connection, isolate, quoted
+from core.addons import Approval, Connection, Connector, isolate, quoted, store
 from core.text import untrusted
 from core.users import User
-from addons.homeassistant import client as ha_api, home_map, pinned as ha_pinned, players as ha_players
+from addons.homeassistant import (client as ha_api, home_map, pinned as ha_pinned, players as ha_players,
+                                  states as ha_states)
 from addons.homeassistant.addon import addon
-from addons.homeassistant.config import TV, TV_CHANNEL, setting
+from addons.homeassistant.config import (ADDON, ASK_COVERS, ASK_DOMAINS, DEFAULT_ASK_COVERS, DEFAULT_ASK_DOMAINS, TV,
+                                         TV_CHANNEL, setting)
 
 logger = logging.getLogger(__name__)
 
@@ -127,7 +129,11 @@ def _build_entity_line(eid: str, name: str, aliases: List[str],
 # Tool 1 — get_ha_exposed_entities
 # ---------------------------------------------------------------------------
 
-@addon.tool(shortcut_prep=True)
+@addon.tool(shortcut_prep=True, connector=Connector(
+    "list_home_devices", "List home devices",
+    description=("Live state of the user's Home Assistant devices (the entities exposed to its voice assistant): state, "
+                 "key attributes and aliases, grouped by domain; with search, only those matching a word. The entity "
+                 "ids control_home_device takes come from here.")))
 async def get_ha_exposed_entities(conn: Connection, search: Optional[str] = None) -> str:
     """Live state of the Home Assistant entities exposed to the voice assistant (state, key attributes, aliases), grouped by domain. Use it for a device's current state (is it on, the temperature, what is playing) or a device missing from the Home Devices list; never just to look up ids that list already has, and never guess ids.
 
@@ -206,7 +212,45 @@ def _describe_ha_service(user: Optional[User], a: Dict[str, Any]) -> Approval:
                     facts=[("Device", entity if name and name != entity else ""), ("Data", a.get("service_data"))])
 
 
-@addon.tool(acts_outside=True, describe=_describe_ha_service, shortcut=True, shortcut_describe=_shortcut_ha_service)
+def _names(text: Optional[str], default: str) -> FrozenSet[str]:
+    return frozenset(n.strip().lower() for n in (text or default).split(",") if n.strip())
+
+
+# Keys of service_data that make Home Assistant act on more than entity_id (a whole area, a device…).
+_MORE_TARGETS = ("area_id", "device_id", "floor_id", "label_id")
+
+
+def always_asks(user: User, args: Dict[str, Any]) -> bool:
+    """A call_ha_service a connected app never makes without the user's OK, even when allowed to
+    control the home (``Connector(ask=)``): it touches an entity of a domain in the connection's
+    ``connector_ask_domains`` (locks, alarms), a cover whose device class is in
+    ``connector_ask_cover_classes`` (doors, gates, garages), or what it touches cannot be told
+    (more targets than its one entity, a cover Dana has not read). Dana's own agent is not changed."""
+    conn = store.get(user, ADDON)
+    if conn is None:
+        return True
+    data = args.get("service_data") or {}
+    entity = str(args.get("entity_id") or "")
+    if not isinstance(data, dict) or any(k in data for k in _MORE_TARGETS) or not ha_api.valid_entity_id(entity):
+        return True
+    kind = entity.split(".", 1)[0]
+    if {kind, str(args.get("domain") or "").lower()} & _names(setting(conn, ASK_DOMAINS), DEFAULT_ASK_DOMAINS):
+        return True
+    if kind != "cover":
+        return False
+    known = ha_states.known_entities(user).get(entity)
+    return known is None or known.device_class.lower() in _names(setting(conn, ASK_COVERS), DEFAULT_ASK_COVERS)
+
+
+@addon.tool(acts_outside=True, describe=_describe_ha_service, shortcut=True, shortcut_describe=_shortcut_ha_service,
+            connector=Connector(
+                "control_home_device", "Control a home device", ask=always_asks,
+                description=("Call a Home Assistant service on one device: turn a light or switch on or off, set the "
+                             "AC's temperature or mode, open or close a cover, play or pause media, run a script or "
+                             "scene (e.g. light / turn_on with brightness 0-255, climate / set_temperature, cover / "
+                             "set_cover_position with position 0-100). The entity id comes from list_home_devices. "
+                             "The user approves the call in the Dana app unless they let this app control the home "
+                             "without asking; locks, alarms, doors, gates and garages always ask.")))
 async def call_ha_service(
     conn: Connection,
     domain: str,
@@ -234,7 +278,7 @@ async def call_ha_service(
     Args:
         domain: The HA service domain (e.g. 'light', 'switch', 'climate', 'cover').
         service: The service name (e.g. 'turn_on', 'set_temperature', 'open_cover').
-        entity_id: The target entity ID (from the Home Devices list or get_ha_exposed_entities).
+        entity_id: The target entity ID, as the list of home devices gives it.
         service_data: Optional extra parameters (e.g. {'temperature': 22.5} or {'brightness': 200}).
     """
     if not ha_api.valid_entity_id(entity_id):
@@ -262,7 +306,7 @@ async def call_ha_service(
 # Tool 3 — get_media_players: what each player is doing and can do
 # ---------------------------------------------------------------------------
 
-@addon.tool(shortcut_prep=True)
+@addon.tool(shortcut_prep=True, connector=Connector("list_media_players", "List TVs and media players"))
 async def get_media_players(conn: Connection, player: Optional[str] = None) -> str:
     """The TVs and media players now: state, app or source, volume, what is playing, and what each can do (its real sources and apps). Use it before guessing a source or app name, or to answer what is on.
 
@@ -384,12 +428,13 @@ def _describe_open(user: Optional[User], a: Dict[str, Any]) -> Approval:
     return Approval(title, "TV", "📺", title + "?", yes="Open", no="Don't", facts=[("Player", a.get("target_player"))])
 
 
-@addon.tool(acts_outside=True, describe=_describe_open, shortcut=True, shortcut_describe=_shortcut_open)
+@addon.tool(acts_outside=True, describe=_describe_open, shortcut=True, shortcut_describe=_shortcut_open,
+            connector=Connector("open_on_tv", "Open something on the TV"))
 async def tv_open(conn: Connection, what: str, target_player: Optional[str] = None, app: Optional[str] = None) -> str:
     """Open something on a TV or media player in one step: an app ('Netflix', 'YouTube', a package id), a source or input ('HDMI 1', 'Live TV'), a link (a title's URL on a streaming service, a YouTube link, an app deep link), or a title to find. It turns the TV on, picks the right service from what the player supports (source, app, link, search) and says what is on after. For a title the player cannot search, look up its link online and pass the URL.
 
     Args:
-        what: The app, source, link or title, as the user said it (names from the prompt's player list).
+        what: The app, source, link or title, as the user said it (names as the player list gives them).
         target_player: The player's entity id or name; default the user's TV.
         app: When `what` is a title to find inside an app, that app (e.g. what='Severance', app='Apple TV').
     """
@@ -437,7 +482,8 @@ def _describe_volume(user: Optional[User], a: Dict[str, Any]) -> Approval:
     return Approval(title, "TV", "📺", title + "?", yes="Go ahead", no="Don't", facts=[("Player", a.get("target_player"))])
 
 
-@addon.tool(acts_outside=True, describe=_describe_volume, shortcut=True, shortcut_describe=_shortcut_volume)
+@addon.tool(acts_outside=True, describe=_describe_volume, shortcut=True, shortcut_describe=_shortcut_volume,
+            connector=Connector("set_tv_volume", "Set the TV volume"))
 async def tv_volume(conn: Connection, target_player: Optional[str] = None, level: Optional[int] = None,
                     change: Optional[int] = None, mute: Optional[bool] = None) -> str:
     """Set a TV's or player's volume at once: an exact level, a relative change (louder / quieter), or mute. Says the volume after.

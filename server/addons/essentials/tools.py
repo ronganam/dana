@@ -16,14 +16,14 @@ from typing import Any, Dict, List, Optional
 from core import answer_ui, briefing, clock, live, now, sandbox, signal_history, undo, users
 from core.text import untrusted
 from core.users import User
-from core.addons import Approval, Connection, isolate, quoted, registry, sharing, store
+from core.addons import Approval, Connection, Connector, isolate, quoted, registry, sharing, store
 from addons.essentials.addon import addon
 
 logger = logging.getLogger(__name__)
 
 
 
-@addon.tool()
+@addon.tool(connector=Connector("get_current_time", "Get the current time"))
 def get_current_time(conn: Connection) -> str:
     """Get the current date, time, day of the week and timezone: the base for any date or time you compute."""
     now = clock.now()
@@ -41,7 +41,7 @@ def _live_item(activity: live.Current) -> Dict[str, Any]:
     return {k: shown[k] for k in ("source", "title", "text", "context", "chip") if shown.get(k)}
 
 
-@addon.tool(untrusted_result=True)
+@addon.tool(untrusted_result=True, connector=Connector("get_today_overview", "Get today's overview"))
 async def whats_up(conn: Connection) -> str:
     """What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery) and the jobs Dana is taking care of. Call it once for "what's going on?", "what's up?", "what do I have today?", "anything I should know?" and answer from it."""
     user = conn.user
@@ -117,7 +117,7 @@ addon.add_tool(answer_ui.TOOL_NAME, show, description=answer_ui.DESCRIPTION, par
                available=answer_ui.available, realtime=False)
 
 
-@addon.tool()
+@addon.tool(connector=Connector("get_weather", "Get the weather"))
 async def get_weather(conn: Connection) -> str:
     """The weather now and today at the user's Home zone (condition, temperature, high / low, rain chance). Use this for any "what's the weather" — not web search."""
     from core import briefing
@@ -394,7 +394,7 @@ def _length(minutes: Optional[int]) -> str:
     return f" ({h} h {m:02d} min)" if h else f" ({m} min)"
 
 
-@addon.tool(available=_places_known)
+@addon.tool(available=_places_known, connector=Connector("list_place_visits", "List visits to places"))
 def where_was_i(conn: Connection, days: int = 7, place: str = "") -> str:
     """Where the user was, from their arrivals at and departures from their places (Dana's phone app): per day, each place with its arrival, departure and how long they stayed. Use for "which days was I at the office", "when did I get home yesterday", "how long was I at the gym this week".
 

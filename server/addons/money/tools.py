@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Literal, Optional
 
 from core import answer_ui, clock
 from core.users import User
-from core.addons import Connection
+from core.addons import Connection, Connector
 from addons.money import (categories, dashboard, insights, meals, over_time, periods, plan, portfolio, queries, rules,
                           savings, schedule, store)
 from addons.money.addon import addon
@@ -81,7 +81,7 @@ def _offer_breakdown(title: str, what: str, group_by: str, breakdown: List[Dict[
                             answer_ui.Field("count", "Transactions", "number")])
 
 
-@addon.tool(untrusted_result=True)
+@addon.tool(untrusted_result=True, connector=Connector("get_spending_summary", "Summarize spending or income"))
 async def money_summary(conn: Connection, period: str = "this_month", start: Optional[str] = None,
                         end: Optional[str] = None, category: Optional[str] = None, merchant: Optional[str] = None,
                         account: Optional[str] = None, flow: Optional[Flow] = None,
@@ -168,7 +168,7 @@ def _nothing_found(user: User, account_id: Optional[str]) -> str:
             "cannot be found here: tell the user so, and look for a receipt in their mail when you can.")
 
 
-@addon.tool(untrusted_result=True)
+@addon.tool(untrusted_result=True, connector=Connector("search_transactions", "Search bank transactions"))
 async def search_transactions(conn: Connection, query: Optional[str] = None, period: Optional[str] = None,
                               start: Optional[str] = None, end: Optional[str] = None,
                               category: Optional[str] = None, min_amount: Optional[float] = None,
@@ -178,7 +178,7 @@ async def search_transactions(conn: Connection, query: Optional[str] = None, per
 
     Args:
         query: Words from the merchant, description, transfer note or note ("wolt", "ביטוח"), or an amount alone ("709").
-        period: As in money_summary (this_month, last_week, 2026-10, …); default all time.
+        period: today, yesterday, this_week, last_week, this_month, last_month, last_30_days, this_year, last_year, this_pay_cycle, last_pay_cycle (salary to salary), or a month YYYY-MM; default all time.
         start: First day (YYYY-MM-DD) of a custom range.
         end: Last day (YYYY-MM-DD, inclusive) of a custom range.
         category: A group, a category or "uncategorized".
@@ -224,7 +224,7 @@ def _payday_text(pay: Dict[str, Any]) -> str:
             + (f"; one-offs {money_text(pay['one_off'])} (not counted)" if pay["one_off"] else "") + f".{late}")
 
 
-@addon.tool(untrusted_result=True)
+@addon.tool(untrusted_result=True, connector=Connector("get_money_overview", "Get a money overview"))
 async def money_overview(conn: Connection) -> str:
     """The user's money right now: spent and earned this month (with the same point last month), what is left for everyday spending until payday, everyday spending against a typical month, the net so far, bank balances, each card's next bill and date, the lowest bank balance coming up (one-offs left out), fixed costs a month, what stands out this month (categories well above or below typical, price changes, yearly charges coming up, unusual charges), the last sync and anything that needs attention."""
     user = conn.user
@@ -285,7 +285,7 @@ async def money_overview(conn: Connection) -> str:
     return "\n".join(lines)
 
 
-@addon.tool(untrusted_result=True)
+@addon.tool(untrusted_result=True, connector=Connector("list_recurring_charges", "List recurring charges"))
 async def recurring_charges(conn: Connection, about: Optional[str] = None) -> str:
     """What the user pays for: subscriptions and standing orders (weekly, monthly, every-2-months or yearly charges at a similar amount) with their cost, price changes and next expected date; charges that come once a year (insurance renewals, the car licence); and regular income. With about, only those bills, a month and a year each ("what do I pay for insurance?", "how much is Partner?").
 
@@ -347,13 +347,13 @@ def _register_text(reg: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-@addon.tool(untrusted_result=True)
+@addon.tool(untrusted_result=True, connector=Connector("get_money_flow", "See where money went"))
 async def money_flow(conn: Connection, period: str = "last_month", start: Optional[str] = None,
                      end: Optional[str] = None) -> str:
     """Where a period's money went: income by source, then spending split into fixed costs, yearly charges, everyday spending and one-offs (each by group), money set aside, and what was left over or taken from savings. Use it for "where did my money go last month?", "what did this pay cycle look like?".
 
     Args:
-        period: As in money_summary (last_month by default; this_pay_cycle / last_pay_cycle run salary to salary).
+        period: today, yesterday, this_week, last_week, this_month, last_month (the default), last_30_days, this_year, last_year, this_pay_cycle, last_pay_cycle (salary to salary), or a month YYYY-MM.
         start: First day (YYYY-MM-DD) of a custom range.
         end: Last day (YYYY-MM-DD, inclusive) of a custom range; default today.
     """
@@ -407,7 +407,12 @@ def _afford(user: User, amount: float, payments: int, date: Optional[str], on: s
     return "\n".join(lines)
 
 
-@addon.tool(untrusted_result=True)
+@addon.tool(untrusted_result=True, connector=Connector(
+    "get_balance_forecast", "Forecast the bank balance",
+    description=("The user's bank balance ahead, day by day from today's balance: recurring income, standing orders, "
+                 "card bills and yearly charges on their days, with the lowest point. With purchase: whether that "
+                 "purchase fits (the lowest balance with and without it). For everything the user has, investments "
+                 "too, on a date, use get_money_over_time.")))
 async def money_forecast(conn: Connection, days: int = 45, purchase: Optional[float] = None, payments: int = 1,
                          purchase_date: Optional[str] = None, on: Literal["card", "bank"] = "card") -> str:
     """The user's bank balance ahead, day by day from today's balance: recurring income and standing orders on their days, each card bill on its day (what is on it already, installment plans, recurring and yearly charges, everyday spending at the usual rate) and yearly charges; the lowest point, and the one-offs it leaves out. Use it for "what's coming before my salary?", "will I go into overdraft?". With purchase: whether that purchase fits ("can I afford a 6,000 sofa in 12 payments?"): the lowest balance with and without it and what is left until payday. For everything the user has (investments too) on a date, use money_over_time.
@@ -464,7 +469,7 @@ def _point_text(p: Dict[str, Any]) -> str:
     return f"{total}{rng}: {', '.join(parts)}" + (" — some of it unknown that day" if p["partial"] else "")
 
 
-@addon.tool()
+@addon.tool(connector=Connector("get_money_over_time", "Track money over time"))
 async def money_over_time(conn: Connection, date: Optional[str] = None, months: int = 12) -> str:
     """Everything Dana tracks of the user's money over time — the bank balance plus the investment accounts minus the card bills not paid yet ("tracked money", not net worth: only accounts Dana can see, plus own accounts the user added) — each month's end, today, and a projection ahead as a range. With date: the value on that day, past ("what did I have on 1 March?") or future ("how much will I have in total on 1 June?", up to a year ahead).
 
@@ -510,7 +515,7 @@ def _quantity(value: Optional[float]) -> str:
     return f"{value:,.0f}" if float(value).is_integer() else f"{value:,.4f}".rstrip("0").rstrip(".")
 
 
-@addon.tool(untrusted_result=True)
+@addon.tool(untrusted_result=True, connector=Connector("get_meal_card", "Check the meal card"))
 async def meal_card(conn: Connection) -> str:
     """The user's meal card from work: what is left of this cycle's budget and until when, the pace (when it runs out), what went on the user's own card beyond the budget, each past cycle, the places used most and the latest meals. The employer's budget is not the user's spending; only the part on their own card is."""
     data = await asyncio.to_thread(meals.meals, conn.user, 6, 10)
@@ -545,7 +550,7 @@ async def meal_card(conn: Connection) -> str:
     return "\n".join(lines)
 
 
-@addon.tool()
+@addon.tool(connector=Connector("get_investment_portfolio", "Get the investment portfolio"))
 async def investment_portfolio(conn: Connection) -> str:
     """The user's investment accounts: value, cash, today's change, profit against cost, every holding (value, share of the account, quantity, profit), how the value moved over the last month and year, and the latest activity (buys, sells, dividends, taxes). Read-only: Dana cannot trade."""
     data = portfolio.portfolio(conn.user, days=365, trades=10)
@@ -691,7 +696,7 @@ def _saving_text(i: Dict[str, Any]) -> str:
     return f"{money_text(i['at_stake'])} a year at stake" if i.get("at_stake") else ""
 
 
-@addon.tool(untrusted_result=True)
+@addon.tool(untrusted_result=True, connector=Connector("list_saving_opportunities", "List ways to save"))
 async def saving_opportunities(conn: Connection) -> str:
     """Ways the user could save money, found in their own charges (a bill that went up, idle cash, card fees, foreign-currency markups, subscriptions, insurance renewals, electricity…), each with what it saves or what is at stake a year, the effort and the first step; spending habits to watch with any monthly targets and this month's progress; what they already saved; and the choices they made (dismissed, worth it, snoozed). Every number is computed from the data."""
     data = await asyncio.to_thread(savings.overview, conn.user)

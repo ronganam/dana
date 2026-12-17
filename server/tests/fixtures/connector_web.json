@@ -59,6 +59,33 @@
     ],
     "choices": [
       {
+        "addon": "essentials",
+        "title": "Essentials",
+        "tools": [
+          {
+            "name": "get_current_time",
+            "tool": "get_current_time",
+            "title": "Get the current time",
+            "class": "read",
+            "allowable": false
+          },
+          {
+            "name": "get_today_overview",
+            "tool": "whats_up",
+            "title": "Get today's overview",
+            "class": "read",
+            "allowable": false
+          },
+          {
+            "name": "get_weather",
+            "tool": "get_weather",
+            "title": "Get the weather",
+            "class": "read",
+            "allowable": false
+          }
+        ]
+      },
+      {
         "addon": "tasks",
         "title": "Tasks",
         "tools": [
@@ -72,7 +99,7 @@
           {
             "name": "update_task",
             "tool": "update_task",
-            "title": "Change a task",
+            "title": "Update a task",
             "class": "change",
             "allowable": false
           },
@@ -84,9 +111,9 @@
             "allowable": false
           },
           {
-            "name": "get_zones",
+            "name": "list_places",
             "tool": "get_zones",
-            "title": "List the user's places",
+            "title": "List saved places",
             "class": "read",
             "allowable": false
           },

@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from core import llm, user_profile
 from core.text import untrusted
-from core.addons import Approval, Connection, isolate
+from core.addons import Approval, Connection, Connector, isolate
 from core.users import User
 from addons.telegram_account import client as tg
 from addons.telegram_account.addon import addon
@@ -41,7 +41,7 @@ def _unread(chats: List[tg.Chat], types: Optional[set], include_muted: bool, inc
             and (include_muted or not c.muted) and (include_archived or not c.archived)]
 
 
-@addon.tool(untrusted_result=True)
+@addon.tool(untrusted_result=True, connector=Connector("list_unread_telegram_chats", "List unread Telegram chats"))
 async def list_telegram_unread(conn: Connection, chat_type: str = "all", include_muted: bool = False,
                                include_archived: bool = False, limit: int = 30) -> str:
     """List the user's own Telegram chats and channels that have unread messages (their personal
@@ -98,13 +98,13 @@ def _resolve(chats: List[tg.Chat], query: str) -> Tuple[Optional[tg.Chat], List[
     return None, partial[:10]
 
 
-@addon.tool(untrusted_result=True)
+@addon.tool(untrusted_result=True, connector=Connector("read_telegram_chat", "Read a Telegram chat"))
 async def read_telegram_chat(conn: Connection, chat: str, limit: int = 20, unread_only: bool = False,
                              search: Optional[str] = None) -> str:
     """Read messages from one of the user's own Telegram chats, groups or channels, newest last.
 
     Args:
-        chat: The chat's name (or part of it), @username, or id from list_telegram_unread.
+        chat: The chat's name (or part of it), @username, or id from the list of unread chats.
         limit: How many of the latest messages (default 20, at most 100).
         unread_only: Only messages after the user's read mark (default False).
         search: Only messages containing these words (searches the chat's whole history).
@@ -142,14 +142,15 @@ def _describe_send(user: Optional[User], a: Dict[str, Any]) -> Approval:
                     body_label="Message", body=(a or {}).get("text"))
 
 
-@addon.tool(is_write=True, confirm=True, describe=_describe_send)
+@addon.tool(is_write=True, confirm=True, describe=_describe_send,
+            connector=Connector("send_telegram_message", "Send a Telegram message"))
 async def send_telegram_message(conn: Connection, chat: str, text: str) -> str:
     """Send a Telegram message as the user (from their own account, not Dana's bot) to one of their
     chats: a person, a group, a channel they can post in, or their own Saved Messages. Asks the user
     first.
 
     Args:
-        chat: The chat's name (or part of it), @username, phone number, or id (as list_telegram_unread shows).
+        chat: The chat's name (or part of it), @username, phone number, or id (as the list of unread chats shows).
         text: The message text, as the user wants it sent (a long text is sent as several messages).
     """
     text = (text or "").strip()
