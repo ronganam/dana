@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -29,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.ronganam.dana.data.chat.ApprovalKind
+import io.github.ronganam.dana.data.chat.ApprovalReading
 import io.github.ronganam.dana.data.chat.ThreadItem
 import io.github.ronganam.dana.data.chat.ToolStep
 import io.github.ronganam.dana.data.chat.approvalView
@@ -156,26 +158,38 @@ fun ApprovalCard(entry: ToolCallEntry, onAnswer: (Boolean) -> Unit, modifier: Mo
 }
 
 /**
- * The approval card itself, from its words ([ApprovalView]): the thread's,
- * and a job's open approval on its page ([bodyLines] there: the whole
- * message; [enabled] false while the answer is on its way).
+ * The approval card itself, from its words ([ApprovalView]): the thread's, a connected app's
+ * held call ([io.github.ronganam.dana.ui.components.HeldCallCard]) and a job's open approval on
+ * its page ([open] there: the whole message from the start; [enabled] false while the answer is
+ * on its way). Closed, it draws the body in [ApprovalReading.BODY_LINES] lines and the first
+ * [ApprovalReading.FACTS] facts; when that leaves any text out, "Read all before answering"
+ * opens the whole card in place and the yes waits until then ([ApprovalReading]). The no always
+ * works.
  */
 @Composable
 fun ApprovalCardView(
     view: io.github.ronganam.dana.data.chat.ApprovalView,
     onAnswer: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    bodyLines: Int = 8,
+    open: Boolean = false,
     enabled: Boolean = true,
     maxWidth: androidx.compose.ui.unit.Dp = CARD_MAX,
 ) {
     val c = circuitColors
+    var opened by rememberSaveable(view) { mutableStateOf(open) }
+    // What the closed card's layout cut, per text: -1 the body, 2i fact i's label, 2i + 1 its value.
+    val cuts = remember(view) { mutableStateMapOf<Int, Boolean>() }
+    val drawn = ApprovalReading.Drawn(bodyCut = cuts[-1] == true, factCut = cuts.any { (k, v) -> k >= 0 && v })
+    val measured = cuts.size >= ApprovalReading.textsDrawn(view)
+    val hides = ApprovalReading.hidesText(view, drawn)
+    val yesEnabled = ApprovalReading.canApprove(view, drawn, measured, opened, enabled)
     Column(
         modifier
             .widthIn(max = maxWidth)
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
             .background(c.warmSurface)
+            .animateContentSize()
             .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp)
     ) {
         Row(verticalAlignment = Alignment.Top) {
@@ -207,8 +221,9 @@ fun ApprovalCardView(
                 body,
                 style = MaterialTheme.typography.bodyLarge.content(),
                 color = c.ink,
-                maxLines = bodyLines,
+                maxLines = if (opened) Int.MAX_VALUE else ApprovalReading.BODY_LINES,
                 overflow = TextOverflow.Ellipsis,
+                onTextLayout = { if (!opened) cuts[-1] = it.hasVisualOverflow },
                 modifier = Modifier
                     .padding(top = 12.dp)
                     .fillMaxWidth()
@@ -218,25 +233,51 @@ fun ApprovalCardView(
             )
         }
         if (view.details.isNotEmpty()) Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            view.details.take(5).forEach { (label, value) ->
+            val facts = if (opened) view.details else view.details.take(ApprovalReading.FACTS)
+            facts.forEachIndexed { i, (label, value) ->
                 Row {
-                    Text(label, style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = Modifier.width(96.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        label, style = MaterialTheme.typography.bodyMedium, color = c.inkSoft,
+                        maxLines = if (opened) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { if (!opened) cuts[2 * i] = it.hasVisualOverflow },
+                        modifier = Modifier.width(96.dp)
+                    )
                     Text(
                         value,
                         style = MaterialTheme.typography.bodyMedium.content(),
-                        color = c.ink, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        color = c.ink,
+                        maxLines = if (opened) Int.MAX_VALUE else ApprovalReading.FACT_LINES, overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { if (!opened) cuts[2 * i + 1] = it.hasVisualOverflow },
                         modifier = Modifier.weight(1f)
                     )
                 }
             }
+        }
+        // Some of it is left out: the whole card opens in place (the list around it scrolls), and only then the yes.
+        if (!opened && hides) Row(
+            Modifier
+                .padding(top = 8.dp)
+                .heightIn(min = 36.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .clickable(role = Role.Button) { opened = true }
+                .padding(end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, tint = c.mute, modifier = Modifier.size(16.dp))
+            Text(
+                "Read all before answering",
+                style = MaterialTheme.typography.bodyMedium,
+                color = c.inkSoft,
+                modifier = Modifier.padding(start = 10.dp)
+            )
         }
         Row(Modifier.padding(top = 16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier
                     .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(24.dp))
-                    .background(io.github.ronganam.dana.ui.components.accentFill(enabled))
-                    .clickable(enabled = enabled, role = Role.Button) { onAnswer(true) }
+                    .background(io.github.ronganam.dana.ui.components.accentFill(yesEnabled))
+                    .clickable(enabled = yesEnabled, role = Role.Button) { onAnswer(true) }
                     .padding(horizontal = 24.dp, vertical = 12.dp),
                 contentAlignment = Alignment.Center
             ) { Text(view.yes, style = MaterialTheme.typography.labelLarge, color = c.onAccentFilled, maxLines = 1) }

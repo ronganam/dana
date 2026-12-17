@@ -32,8 +32,11 @@ import kotlinx.serialization.json.JsonObject
  * (the app icon) and the user as self, a long-lived conversation shortcut, a Reply action with
  * a [RemoteInput] (semantic REPLY, no UI: Auto reads the message aloud and takes the answer by
  * voice; the watch offers voice and keyboard), an invisible Mark as read (semantic MARK_AS_READ),
- * and for an approval Approve (unlock first, no semantic action) / Deny. Not local-only, so it is
- * bridged to the watch. The actions go to [ConversationReceiver].
+ * and for an approval Approve (unlock first, no semantic action; only when the whole card fits
+ * the notification, [ConversationModel.fitsNotification]) / Deny, else Deny / Open. Not
+ * local-only, so it is bridged to the watch, but while an approval is open the watch gets only
+ * the actions marked [ConvAction.onWatch] (never Approve: the watch answers approvals on its own
+ * Waiting screen). The actions go to [ConversationReceiver].
  */
 object DanaConversation {
     private const val TAG = "DanaConversation"
@@ -53,9 +56,12 @@ object DanaConversation {
         if (changed) post(context, conv, alert = ConversationModel.alerts(reply))
     }
 
-    /** A line from Dana made on the phone ([alert]: the car brief alerts, a failed send doesn't). */
-    fun showLocal(context: Context, sessionId: String, text: String, alert: Boolean) {
-        val conv = ConversationStore.update(context, sessionId) { ConversationModel.onLocal(it, sessionId, text, System.currentTimeMillis()) }
+    /**
+     * A line from Dana made on the phone ([alert]: the car brief alerts, a failed send doesn't);
+     * [keepAnswer] keeps an open approval's buttons (a stale button's "already answered" must not close a newer one).
+     */
+    fun showLocal(context: Context, sessionId: String, text: String, alert: Boolean, keepAnswer: Boolean = false) {
+        val conv = ConversationStore.update(context, sessionId) { ConversationModel.onLocal(it, sessionId, text, System.currentTimeMillis(), keepAnswer) }
         if (conv != null) post(context, conv, alert)
     }
 
@@ -98,10 +104,14 @@ object DanaConversation {
                     .setImportance(if (alert) NotificationManagerCompat.IMPORTANCE_HIGH else NotificationManagerCompat.IMPORTANCE_LOW)
                     .build()
             )
-        for (a in ConversationModel.actions(conv)) {
-            val action = action(context, conv, a)
+        val actions = ConversationModel.actions(conv)
+        val built = actions.map { it to action(context, conv, it) }
+        for ((a, action) in built) {
             if (a.visible) builder.addAction(action) else builder.addInvisibleAction(action)
         }
+        // Wearable actions replace the phone's on the bridged notification: no bare Approve on the wrist.
+        if (conv.approvalOpen) builder.extend(NotificationCompat.WearableExtender()
+            .addActions(built.filter { (a, _) -> a.visible && a.onWatch }.map { it.second }))
         try {
             nm.notify(NOTIFICATION_TAG + conv.sessionId, 1, builder.build())
         } catch (e: SecurityException) {
@@ -116,9 +126,13 @@ object DanaConversation {
             ConvActionKind.MARK_READ -> Triple(R.string.conversation_mark_read, android.R.drawable.ic_menu_close_clear_cancel, ConversationReceiver.ACTION_READ)
             ConvActionKind.APPROVE -> Triple(R.string.conversation_approve, android.R.drawable.ic_menu_save, ConversationReceiver.ACTION_APPROVE)
             ConvActionKind.DENY -> Triple(R.string.conversation_deny, android.R.drawable.ic_menu_close_clear_cancel, ConversationReceiver.ACTION_DENY)
+            ConvActionKind.OPEN -> Triple(R.string.conversation_open, android.R.drawable.ic_menu_view, "")
         }
-        // A RemoteInput's result is written into the intent: only that one may be mutable.
-        val pi = ConversationReceiver.intent(context, receiverAction, sessionId, mutable = a.remoteInputKey != null)
+        // An approval's answer names the call it answers, so a stale button never answers a newer one.
+        val callId = if (a.kind == ConvActionKind.APPROVE || a.kind == ConvActionKind.DENY) conv.callId else ""
+        // A RemoteInput's result is written into the intent: only that one may be mutable. Open is the tap's own intent.
+        val pi = if (a.kind == ConvActionKind.OPEN) open(context, conv)
+            else ConversationReceiver.intent(context, receiverAction, sessionId, mutable = a.remoteInputKey != null, callId = callId)
         // An approval's buttons say what the server's card says ("Send" / "Don't send"), as on every surface.
         val words = when (a.kind) {
             ConvActionKind.APPROVE -> ConversationModel.buttonWords(conv, true, context.getString(label))

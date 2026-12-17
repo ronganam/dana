@@ -49,9 +49,9 @@ class ConversationReceiver : BroadcastReceiver() {
                     val km = app.getSystemService(KeyguardManager::class.java)
                     if (km?.isDeviceLocked == true) return
                 }
-                later { answer(app, sessionId, approve = true) }
+                later { answer(app, sessionId, callIdOf(intent), approve = true) }
             }
-            ACTION_DENY -> later { answer(app, sessionId, approve = false) }
+            ACTION_DENY -> later { answer(app, sessionId, callIdOf(intent), approve = false) }
         }
     }
 
@@ -75,9 +75,26 @@ class ConversationReceiver : BroadcastReceiver() {
         send(context, sessionId) { ServerConfig.load(context).api().followup.reply(ConversationModel.replyBody(conv, text, inCar)) }
     }
 
-    private suspend fun answer(context: Context, sessionId: String, approve: Boolean) {
-        val conv = ConversationStore.get(context, sessionId)?.takeIf { it.approvalOpen } ?: return
-        val ok = send(context, sessionId) { ServerConfig.load(context).api().followup.answer(ConversationModel.answerBody(conv, approve)) }
+    private fun callIdOf(intent: Intent): String = intent.data?.getQueryParameter("c").orEmpty()
+
+    private suspend fun answer(context: Context, sessionId: String, callId: String, approve: Boolean) {
+        val stored = ConversationStore.get(context, sessionId)
+        val body = when (val plan = ConversationModel.answerPlan(stored, sessionId, callId, approve)) {
+            is AnswerPlan.Send -> plan.body
+            is AnswerPlan.Gone -> {
+                // Answered or expired since (or a newer approval took its place): say so, approve nothing.
+                DanaConversation.showLocal(context, sessionId,
+                    context.getString(if (plan.held) R.string.conversation_held_gone else R.string.conversation_gone), alert = false,
+                    keepAnswer = stored?.approvalOpen == true)
+                return
+            }
+            AnswerPlan.NotShown -> {
+                Log.w(TAG, "Approve refused: the notification didn't show the whole card")
+                return
+            }
+        }
+        val conv = stored ?: return
+        val ok = send(context, sessionId) { ServerConfig.load(context).api().followup.answer(body) }
         if (ok) {
             // The user's line is the button they chose ("Send" / "Don't send"), else Approved / Denied.
             val label = ConversationModel.buttonWords(conv, approve, context.getString(if (approve) R.string.conversation_approved else R.string.conversation_denied))
@@ -114,12 +131,16 @@ class ConversationReceiver : BroadcastReceiver() {
         const val ACTION_DISMISS = "io.github.ronganam.dana.conversation.DISMISS"
         private const val EXTRA_SESSION = "session_id"
 
-        /** The broadcast for [action] on session [sessionId]'s conversation; [mutable] only for the RemoteInput's. */
-        fun intent(context: Context, action: String, sessionId: String, mutable: Boolean): PendingIntent {
+        /**
+         * The broadcast for [action] on session [sessionId]'s conversation; [mutable] only for the
+         * RemoteInput's; [callId] the approval an Approve / Deny answers.
+         */
+        fun intent(context: Context, action: String, sessionId: String, mutable: Boolean, callId: String = ""): PendingIntent {
             val uri = Uri.Builder()
                 .scheme("dana-conv")
                 .authority(action.substringAfterLast('.'))
                 .appendQueryParameter("s", sessionId)
+                .apply { if (callId.isNotEmpty()) appendQueryParameter("c", callId) }
                 .build()
             val intent = Intent(context, ConversationReceiver::class.java)
                 .setAction(action)
