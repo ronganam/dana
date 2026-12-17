@@ -30,9 +30,11 @@ and tells the user instead (:func:`run_all`); so does a fire on an event of an a
 may not see.
 
 A run waiting for an approval turns its live activity into the card (:func:`approval_activity`):
-Approve only when the whole card fits what the activity shows (``approval_text.fits``), else
-Deny and a tap that opens it whole; the activity's Approve answers only the call it showed
-(:func:`answer`).
+Approve only when the whole card fits what the activity shows and Dana's own agent asks
+(``approval_text.approve_outside``), else Deny and a tap that opens it whole; the activity's Approve
+answers only the call it showed (:func:`answer`). A run of a watch a connected app made never offers
+Approve there, and :func:`answer` refuses one (``card_only``) whatever the client sent: it is approved
+on its card, in the run's chat (docs/connector.md, "Approve only on the card").
 
 One run at a time per watch: the agent runs of one user's watch go one after
 another (:func:`start_agent` queues, in memory), so each sees in its session
@@ -326,28 +328,44 @@ async def follow(user: User, run: runs.Run, title: str, fire_id: str = "", index
 # A run's approval activity keeps the call it shows in its ``alert`` (``ok:<call id>``): its Approve / Deny
 # answers that call and no other (:func:`answer`).
 CALL_ALERT = "ok:"
+# :func:`answer`'s refusal of an approve that only the card may give (a connected app's request).
+CARD_ONLY = "card_only"
 
 
 def approval_activity(user: User, session_id: str, pending: Mapping[str, Any], title: str,
                       opens: str) -> live.Activity:
     """The live activity of a run waiting for the user's OK on call ``pending``: the card as a notification
     shows it (saying which connected app asks, for a watch an app made: ``scope.pending_card``). Approve /
-    Deny only when the whole card fits what the activity shows (``approval_text.fits``, the phone's rule);
-    otherwise Deny, and a tap opens the session where the card opens whole."""
+    Deny only when the whole card fits what the activity shows and Dana's own agent asks
+    (``approval_text.approve_outside``, the phone's rule); otherwise Deny, and a tap opens the session where
+    the card opens whole (a connected app's request: always)."""
     card = connector_scope.pending_card(user, session_id, dict(pending))
-    whole = approval_text.fits(card)
+    by_app = connector_scope.asking_app(session_id, pending) is not None
+    whole = approval_text.approve_outside(card, by_app)
     text = approval_text.shown_text(card) if whole else (
-        f"{str(card.get('title') or '')[:150]} · open it to read all before approving")
+        f"{str(card.get('title') or '')[:150]} · open it to read all and answer" if by_app or card.get("asker")
+        else f"{str(card.get('title') or '')[:150]} · open it to read all before approving")
     acts = (live.Action("approve", "Approve"), live.Action("deny", "Deny")) if whole else (live.Action("deny", "Deny"),)
     return live.Activity(title=title[:120], text=text[:240], context="Watch · needs your OK", icon="bot", tone="warn",
                          alert=(CALL_ALERT + str(pending.get("tool_call_id") or ""))[:live.MAX_ALERT], open=opens,
                          actions=acts)
 
 
+def redrawn(user: User, current: live.Current) -> Optional[live.Activity]:
+    """``current``'s approval activity drawn again from its session's open prompt (without the Approve an
+    older one may still show for a connected app's request); None when nothing waits there."""
+    parts = current.key.split(":", 2)
+    pending = get_pending(user.id, parts[1]) if len(parts) == 3 and parts[0] == "run" else None
+    if not pending or pending.get("status") != "pending_approval" or not pending.get("tool_name"):
+        return None
+    return approval_activity(user, parts[1], pending, current.activity.title, current.activity.open)
+
+
 async def answer(user: User, current: live.Current, action: str) -> Optional[str]:
     """Approve / Deny pressed on a run's live activity: resume that session's run on the call the activity
     shows (its ``alert``: a different call, one already answered or one that expired is ``gone``) and follow
-    it in a new activity. Returns an error word, or None."""
+    it in a new activity. Approve of a connected app's request (a watch an app made) is ``card_only``: nothing
+    runs (an activity from before this rule may still show the button). Returns an error word, or None."""
     parts = current.key.split(":", 2)
     if len(parts) != 3 or parts[0] != "run":
         return "unknown"
@@ -361,6 +379,9 @@ async def answer(user: User, current: live.Current, action: str) -> Optional[str
         return "gone"
     if connector_asks.prompt_expired(pending, session_id):
         return "gone"
+    if action == "approve" and connector_scope.asking_app(session_id, pending) is not None:
+        logger.warning(f"Refused an approve of a connected app's request from a live activity ({session_id})")
+        return CARD_ONLY
     try:
         run = session_runner.start_resume_task(user, session_id, "approve" if action == "approve" else "deny",
                                                device="live", follow_up=False)

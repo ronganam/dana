@@ -17,8 +17,9 @@ showing another add-on's data, and Dana's agent decides each call with the conne
 for that app (core/connector/policy.py ``judge_in_run``). An app that is gone, paused or expired
 leaves such work with no tools at all. An approval or a pick Dana's agent asks for in work done
 for an app (its session, or a watch it made: the prompt's ``for_app``) expires like a held call
-(``CONNECTOR_HOLD_MINUTES``: ``asks.prompt_expired``), and its card says which app asks
-(:func:`pending_card`). The carried value names the user it is for: a run for another user started
+(``CONNECTOR_HOLD_MINUTES``: ``asks.prompt_expired``), its card says which app asks
+(:func:`pending_card`), and it is approved only on that card, never from a notification, a live activity,
+the watch or the car (:func:`asking_app`; docs/connector.md, "Approve only on the card"). The carried value names the user it is for: a run for another user started
 inside it is that user's own work (:func:`app_of_run`, :func:`runs_in`).
 """
 
@@ -90,12 +91,19 @@ def app_of_run(user: User, session_id: str) -> Optional[str]:
     return str(pending.get("for_app") or "") or None
 
 
+def asking_app(session_id: Optional[str], pending: Optional[Dict[str, Any]]) -> Optional[str]:
+    """The connected app a session's open prompt was asked for (its session, or ``for_app``: a watch the app
+    made), whether or not the app is still there; None for Dana's own prompt. Such a prompt is approved only
+    on its card (docs/connector.md, "Approve only on the card")."""
+    return app_id_of(session_id) or (str((pending or {}).get("for_app") or "") or None)
+
+
 def pending_card(user: User, session_id: str, pending: Dict[str, Any]) -> Dict[str, Any]:
     """The approval card of a session's open prompt (``core.approval_text.describe``), saying which connected
     app asks (``approval_text.asked_by``) when it was asked in work done for one (its session, or ``for_app``:
     a watch the app made)."""
     card = approval_text.describe(str(pending.get("tool_name") or ""), pending.get("tool_args"), user)
-    app_id = app_id_of(session_id) or str(pending.get("for_app") or "")
+    app_id = asking_app(session_id, pending)
     app = apps.get(user, app_id) if app_id else None
     return approval_text.asked_by(card, app.name) if app is not None else card
 

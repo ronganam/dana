@@ -24,7 +24,7 @@ Code: `server/core/connector/` (`apps.py` the connected apps, `policy.py` what a
 | Who reasons | Dana's model (LiteLLM) | the other assistant |
 | Tools | all of the user's add-ons | the tools marked for the connector, of the add-ons the connected app may see |
 | Approval | the turn's own rule | always the rule of a turn that carries others' text |
-| Where the user approves | the chat's card, Now, push, Telegram, the watch | the same card, same places |
+| Where the user approves | the chat's card, Now, push, Telegram, the watch | only on the card (Now, the chat, the web, the TV, Telegram's whole message); push, live activities, the watch and the car offer only the no and Open |
 | Proactive | watches, wake, briefing, jobs | none (the other assistant pulls on its own schedule) |
 | Cost in Dana's model budget | every turn | none, except `ask_dana` |
 | Changes in this design | none | everything below |
@@ -120,7 +120,7 @@ For an `acts_outside` tool only, the user may let one connected app run it witho
 - `confirm` tools can never be allowed: sending to another person and deleting always ask, as in Dana's own chat.
 - A tool may name calls that can never be allowed (`Connector(ask=)`, a rule on the arguments). Home Assistant's is an allow list, not a deny list: only the ordinary state services of the domains in the add-on's setting (lights, fans, climate, media players, window coverings by default; a `switch` only when the user adds it, since a switch can be a gate) run without asking; everything else is held whatever the app's list says: locks, alarms, scripts, scenes, buttons, covers of a door or with no class. Dana's own agent is not changed by it.
 - What the user approved is what runs: a tool that takes a loose target (a chat by name, a task by title, a watch in words) resolves it before the card is made (`Connector(pin=)`), the card shows the exact target, and the held call runs those arguments.
-- Approve is offered only where the whole card was shown: the web, the phone and the TV wait behind "Read all before answering"; notifications, live activities, the watch and the car offer only the no (and Open) for a card that does not fit.
+- **Approve only on the card.** A connected app's request (a held call, the approval of a run of a watch the app made, a prompt in the app's own session) is approved only where its card is shown: Now, the chat, the assistant overlay and the incoming-call card on the phone, the TV's card, the web (Now, the chat, the Connected apps page), each waiting behind "Read all before answering" when long, and Telegram's message, which shows the whole card or no buttons. A notification and its heads-up form, a live activity (phone and watch), a browser push, the watch and the car say who asks and what, and offer only the no and Open (the card), however short the card: they show only its beginning, and its words come from arguments another model chose. The server enforces it, not only the buttons: an approve through the notification route (`/api/followup/answer`, with the push's token or with the device's credentials), a live activity, or Now's card sent by the watch or the car is refused (403 `card_only`) and nothing runs. Dana's own approvals keep their rule: Approve outside the card when the whole card fits (`approval_text.fits`).
 
 ## `ask_dana`
 

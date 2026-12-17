@@ -118,17 +118,24 @@ internal data class NowItemWire(
     val schedulable: Boolean = false,
     val ref: NowRefWire? = null,
     val notification: NowNotificationWire? = null,
-    val blocks: LenientList<NowBlockWire> = emptyList()
+    val blocks: LenientList<NowBlockWire> = emptyList(),
+    /** An approval's card: only who asks is read here (the blocks carry its words). */
+    val card: NowCardWire? = null
 ) {
     fun toModel(): NowItem? = id?.let {
         NowItem(
             id = it, kind = kind ?: it.substringBefore(':'), source = source.orEmpty(), title = title.orEmpty(),
             why = why?.takeIf { it.isNotBlank() } ?: asked?.trim()?.takeIf { it.isNotEmpty() }?.let { "You asked: ${io.github.ronganam.dana.ui.components.quoted(it)}" }.orEmpty(),
             primary = primary?.toModel(), secondary = secondary.mapNotNull { a -> a.toModel() }, schedulable = schedulable,
-            ref = ref?.toModel(), notification = notification?.toModel(), blocks = blocks.map { b -> b.toModel() }
+            ref = ref?.toModel(), notification = notification?.toModel(), blocks = blocks.map { b -> b.toModel() },
+            asker = card?.asker?.trim().orEmpty()
         )
     }
 }
+
+/** An approval item's card (server core/approval_text.py): [asker] the connected app that asks, if any. */
+@Serializable
+internal data class NowCardWire(val asker: OptString = null)
 
 @Serializable
 internal data class QuietWire(

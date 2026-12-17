@@ -38,7 +38,14 @@ data class DanaReply(
     val heldId: String = "",
     val status: String = "",
 ) {
-    val isApproval: Boolean get() = kind == "approval" && "approve" in actions
+    /** An approval waits: it may be answered here (Approve and Deny, or Deny only: [approveOffered]). */
+    val isApproval: Boolean get() = kind == "approval" && ("approve" in actions || "deny" in actions)
+    /**
+     * The push offers Approve: never for a connected app's request (a held call, a prompt asked for an
+     * app: the server sends `deny` only, and its card says who asks), which is approved on its card.
+     * Whether the notification may show it also depends on the card fitting (the phone's `ConversationModel.fitsNotification`).
+     */
+    val approveOffered: Boolean get() = kind == "approval" && "approve" in actions && !isHeld && card?.byApp != true
     val isHeld: Boolean get() = heldId.isNotEmpty()
 }
 

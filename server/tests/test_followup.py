@@ -1,4 +1,4 @@
-"""Follow-up push (core/followup.py, core/followup_api.py): a run nobody followed ends with one ``dana_reply`` (answer, approval, error), none when a client stream got it, when a client reattached in time, or for a run started with follow_up=False; the action token answers an approval without credentials once, a stale call is refused, a reply continues the session; Now's approval card approves; a connected app's held call pushed as an approval, answered once with its token, its outcome (decided elsewhere, expired: also a notice) after it; per user; the payload fixture (tests/fixtures/reply_push_web.json).
+"""Follow-up push (core/followup.py, core/followup_api.py): a run nobody followed ends with one ``dana_reply`` (answer, approval, error), none when a client stream got it, when a client reattached in time, or for a run started with follow_up=False; the action token answers an approval without credentials once, a stale call is refused, a reply continues the session; Now's approval card approves; a prompt asked for a connected app (a watch it made, its session) is approved only on its card (not from the push, the watch, the car); a connected app's held call pushed as an approval with Deny only (an approve with its token or on the notification route with credentials is refused: approved only on its card), its Deny answered once with its token, its outcome (decided elsewhere, expired: also a notice) after it; per user; the payload fixture (tests/fixtures/reply_push_web.json).
 
 Run: bin/test test_followup  (WRITE_WEB_FIXTURE=1 rewrites the fixture)
 
@@ -33,7 +33,7 @@ from core.agent import AgentOrchestrator  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
 from core.runs import runs  # noqa: E402
-from core.session import get_history, get_pending  # noqa: E402
+from core.session import create_new_session_db, get_history, get_pending, pop_pending, set_pending  # noqa: E402
 from addons.essentials.addon import addon as essentials_addon  # noqa: E402
 
 results: List[Tuple[str, bool]] = []
@@ -119,6 +119,7 @@ def build_app() -> web.Application:
     app = web.Application()
     setup_auth(app)
     app.router.add_post("/api/assistant/message", assistant_api.assistant_message_api)
+    app.router.add_post("/api/assistant/approve", assistant_api.assistant_approve_api)
     app.router.add_get("/api/sessions/{session_id}/stream", sessions_api.session_stream_api)
     followup_api.setup(app)
     return app
@@ -344,22 +345,35 @@ async def test_held_push(c: TestClient) -> Dict[str, Any]:
     got = sent_for(ROBIN)
     data = got[0] if got else {}
     out["held"] = data
-    check("held call: one dana_reply approval in its own session, its card saying which app asks, Approve / Deny",
+    check("held call: one dana_reply approval in its own session, its card saying which app asks, Deny only "
+          "(it is approved on its card)",
           len(got) == 1 and data["kind"] == "approval" and data["session_id"] == f"held-{first.id}"
-          and data["call_id"] == data["held_id"] == first.id and data["actions"] == ["approve", "deny"]
+          and data["call_id"] == data["held_id"] == first.id and data["actions"] == ["deny"]
           and data["app"]["name"] == "Claude" and data["card"]["asker"] == "Claude"
           and data["title"].startswith("Let \u2068Claude\u2069") and data["action_token"], data)
     check("held call: the card's secret-looking argument is hidden", "k-123" not in json.dumps(data), data.get("card"))
     r = await c.post("/api/followup/answer", headers=AUTH[GAL.id],
-                     json={"action": "approve", "session_id": data["session_id"], "call_id": first.id})
-    check("held push: another user's credentials answer 404, nothing runs", r.status == 404 and not HELD_RAN)
+                     json={"action": "deny", "session_id": data["session_id"], "call_id": first.id})
+    check("held push: another user's credentials answer 404, nothing changes", r.status == 404 and not HELD_RAN
+          and held_calls.get(ROBIN, first.id).status == "waiting")
     r = await c.post("/api/followup/reply", json={"token": data["action_token"], "text": "what is it?"})
     check("held push: no reply (400)", r.status == 400)
     SENT.clear()
+    # Attack: an approve with the notification's token (a forged action, an old app's button) never runs it.
     r = await c.post("/api/followup/answer", json={"token": data["action_token"], "action": "approve"})
     body = await r.json()
-    check("held push: the token approves it, once; it ran as Robin",
-          r.status == 200 and body["held"]["status"] == "approved" and HELD_RAN == [(ROBIN.id, "hello")], body)
+    check("attack: an approve with a held call's push token → 403 card_only, nothing ran, it still waits",
+          r.status == 403 and body["error"] == "card_only" and not HELD_RAN
+          and held_calls.get(ROBIN, first.id).status == "waiting", body)
+    for extra in ({"call_id": first.id}, {"call_id": first.id, "device": "phone", "surface": "app"}):
+        r = await c.post("/api/followup/answer", headers=AUTH[ROBIN.id],
+                         json={"action": "approve", "session_id": data["session_id"], **extra})
+        check("attack: an approve on the notification route with Robin's own credentials → 403 too, nothing ran",
+              r.status == 403 and (await r.json())["error"] == "card_only" and not HELD_RAN)
+    r = await c.post("/api/followup/answer", json={"token": data["action_token"], "action": "deny"})
+    body = await r.json()
+    check("held push: the refused approve left the token: its Deny answers it, once",
+          r.status == 200 and body["held"]["status"] == "denied" and not HELD_RAN, body)
     r = await c.post("/api/followup/answer", json={"token": data["action_token"], "action": "deny"})
     check("held push: the same token again → 409 gone", r.status == 409 and (await r.json())["error"] == "gone")
     await events.drain()
@@ -367,14 +381,21 @@ async def test_held_push(c: TestClient) -> Dict[str, Any]:
     out["held_outcome"] = after[0] if after else {}
     check("held push: its outcome follows in the same session (no actions)",
           [d["kind"] for d in after] == ["answer"] and after[0]["session_id"] == data["session_id"]
-          and after[0]["status"] == "approved" and after[0]["actions"] == [] and "done" in after[0]["text"], after)
+          and after[0]["status"] == "denied" and after[0]["actions"] == [] and "you said no" in after[0]["text"], after)
+    # The card approves it (Now, the chat, the Connected apps page: POST /api/connector/held/{id}).
+    on_card, _ = held_calls.hold(app, ROBIN, find_tool("zz_fu_held"), {"text": "hello"})
+    await events.drain()
+    answered, decided = await held_calls.answer(ROBIN, on_card.id, "approve", surface="phone")
+    check("held call: approved on its card, it runs as Robin", decided and answered is not None
+          and answered.status == "approved" and HELD_RAN == [(ROBIN.id, "hello")], answered)
+    await events.drain()
     # Decided elsewhere: the push's token is refused (Gone), the outcome retires it.
     second, _ = held_calls.hold(app, ROBIN, find_tool("zz_fu_held"), {"text": "later"})
     await events.drain()
     token = sent_for(ROBIN)[-1]["action_token"]
     SENT.clear()
     await held_calls.answer(ROBIN, second.id, "deny", surface="web")
-    r = await c.post("/api/followup/answer", json={"token": token, "action": "approve"})
+    r = await c.post("/api/followup/answer", json={"token": token, "action": "deny"})
     await events.drain()
     check("held push: decided elsewhere → the token is gone (409), the outcome pushed",
           r.status == 409 and [(d["kind"], d.get("status")) for d in sent_for(ROBIN)] == [("answer", "denied")]
@@ -402,6 +423,78 @@ async def test_held_push(c: TestClient) -> Dict[str, Any]:
     check("held push: an expired one is pushed as its outcome and said once as a notice",
           len(texts) == 1 and "Nobody answered in time" in texts[0], [(m.kind, m.text) for m in notices])
     return out
+
+
+async def test_app_prompt_card_only(c: TestClient) -> None:
+    """A prompt Dana's agent asks in work done for a connected app (a watch the app made: ``for_app``; the app's
+    own session) is approved only on its card: the push offers no approve, and an approve from the notification
+    route (token or credentials) or from the watch through Now is refused and nothing resumes."""
+    _, app = connector_apps.create(GAL, "Claude", ["essentials"])
+    resumed: List[Tuple[str, str]] = []
+    real_resume = followup.start_resume_task
+
+    def fake_resume(user: users.User, session_id: str, action: str, **kw: Any) -> Any:
+        resumed.append((session_id, action))
+        raise followup.Gone("test: not resumed")
+    followup.start_resume_task = fake_resume
+    try:
+        for sid, extra in ((f"watch-{'ab' * 4}", {"for_app": app.id}), (f"connector-{app.id}", {})):
+            create_new_session_db(GAL.id, sid)
+            set_pending(GAL.id, sid, {"status": "pending_approval", "tool_name": "zz_fu_send", "tool_args": {"text": "hi"},
+                                      "tool_call_id": "call_app", "asked_at": time.time(), **extra})
+            check(f"app prompt ({sid.split('-')[0]}): followup.app_asks", followup.app_asks(GAL, sid))
+            run = type("R", (), {"user": GAL, "session_id": sid, "run_id": "r_app", "events": [], "status": "done"})()
+            data = followup.payload(run) or {}
+            check(f"app prompt ({sid.split('-')[0]}): its push offers no approve; its card says who asks",
+                  data.get("kind") == "approval" and "approve" not in data["actions"] and "deny" in data["actions"]
+                  and data["card"].get("asker") == "Claude", data.get("actions"))
+            r = await c.post("/api/followup/answer", json={"token": data["action_token"], "action": "approve"})
+            check(f"attack ({sid.split('-')[0]}): an approve with its push token → 403 card_only, nothing resumed",
+                  r.status == 403 and (await r.json())["error"] == "card_only" and not resumed
+                  and followup.redeem(data["action_token"])["used_at"] is None)
+            r = await c.post("/api/followup/answer", headers=AUTH[GAL.id],
+                             json={"action": "approve", "session_id": sid, "call_id": "call_app"})
+            check(f"attack ({sid.split('-')[0]}): with Gal's credentials on the notification route → 403, nothing resumed",
+                  r.status == 403 and not resumed)
+            try:
+                await now.act(GAL, f"approval:{sid}", "approve", {"call_id": "call_app", "device": "watch"})
+                status = 200
+            except Exception as e:
+                status = getattr(e, "status", 0)
+            check(f"attack ({sid.split('-')[0]}): approve sent by the watch through Now → 403, nothing resumed",
+                  status == 403 and not resumed)
+            for device in ("watch", "car"):
+                r = await c.post("/api/assistant/approve", headers=AUTH[GAL.id],
+                                 json={"session_id": sid, "action": "approve", "device": device})
+                check(f"attack ({sid.split('-')[0]}): the chat's approve sent by the {device} → 403 card_only, it still waits",
+                      r.status == 403 and (await r.json())["error"] == "card_only"
+                      and get_pending(GAL.id, sid) is not None and not resumed)
+            try:
+                followup.answer(GAL, sid, "approve", "call_app")
+                refused = False
+            except followup.CardOnly:
+                refused = True
+            check(f"app prompt ({sid.split('-')[0]}): followup.answer refuses an approve not on the card", refused
+                  and not resumed)
+            try:
+                await now.act(GAL, f"approval:{sid}", "approve", {"call_id": "call_app"})
+            except Exception:
+                pass
+            check(f"app prompt ({sid.split('-')[0]}): Now's card itself may approve it (it resumes)",
+                  resumed == [(sid, "approve")], resumed)
+            resumed.clear()
+            pop_pending(GAL.id, sid)
+        # Dana's own prompt keeps its rule: approved from the notification route.
+        set_pending(GAL.id, "main", {"status": "pending_approval", "tool_name": "zz_fu_send", "tool_args": {"text": "x"},
+                                     "tool_call_id": "call_own"})
+        try:
+            followup.answer(GAL, "main", "approve", "call_own")
+        except followup.Gone:
+            pass
+        check("Dana's own prompt: still approved from outside the card (unchanged)", resumed == [("main", "approve")])
+    finally:
+        followup.start_resume_task = real_resume
+        pop_pending(GAL.id, "main")
 
 
 def test_fixture(answer: Dict[str, Any], approval: Dict[str, Any], held: Dict[str, Any]) -> None:
@@ -436,6 +529,7 @@ async def main() -> None:
         await test_reply(c, answer)
         await test_now_card_approves()
         held = await test_held_push(c)
+        await test_app_prompt_card_only(c)
         test_fixture(answer, approval, held)
 
 

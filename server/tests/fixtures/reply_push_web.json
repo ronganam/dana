@@ -86,7 +86,6 @@
       "asker": "Claude"
     },
     "actions": [
-      "approve",
       "deny"
     ],
     "expires_at": "2026-12-05T08:10:00+00:00",
@@ -102,10 +101,10 @@
     "session_title": "Claude",
     "message_id": null,
     "title": "Dana",
-    "text": "⁨Claude⁩ asked to send a note to Maya: done.",
+    "text": "⁨Claude⁩ asked to send a note to Maya: you said no, so I didn't.",
     "asked": "",
     "held_id": "held_1",
-    "status": "approved",
+    "status": "denied",
     "actions": [],
     "open": "/",
     "created_at": "2026-12-05T08:00:00+00:00"

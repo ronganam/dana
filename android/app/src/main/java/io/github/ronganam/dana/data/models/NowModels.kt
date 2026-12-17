@@ -49,7 +49,13 @@ data class NowItem(
     val schedulable: Boolean,
     val ref: NowRef?,
     val notification: NowNotification?,
-    val blocks: List<NowBlock>
+    val blocks: List<NowBlock>,
+    /**
+     * An approval a connected app asks for (its card's `asker`, "Claude"; "" for Dana's own): it is
+     * approved only on its card in the app, never from the car or the watch (server
+     * docs/connector.md, "Approve only on the card").
+     */
+    val asker: String = ""
 )
 
 /** `client = true`: the phone does it itself (`open`, `reply`) and never posts it. */

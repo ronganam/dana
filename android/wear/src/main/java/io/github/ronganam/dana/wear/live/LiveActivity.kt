@@ -256,7 +256,11 @@ fun WaitingScreen() {
                         title = entry.title,
                         why = entry.approval.why,
                         body = entry.detail,
-                        note = if (entry.approval.cut) stringResource(R.string.waiting_cut) else ""
+                        note = when {
+                            entry.approval.asker.isNotBlank() -> stringResource(R.string.waiting_app, entry.approval.asker)
+                            entry.approval.cut -> stringResource(R.string.waiting_cut)
+                            else -> ""
+                        }
                     )
                     is WaitingEntry.Prompt -> Column(Modifier.fillMaxWidth()) {
                         ApprovalCard(title = entry.title, why = entry.live.context, body = entry.detail)
@@ -281,7 +285,7 @@ fun WaitingScreen() {
                                 else -> TextButton(button.label, onClick = onClick)
                             }
                         }
-                        if (entry is WaitingEntry.Approval && entry.approval.cut) {
+                        if (entry is WaitingEntry.Approval && WaitingModel.phoneOnly(entry.approval)) {
                             TonalButton(stringResource(R.string.open_on_phone), onClick = {
                                 scope.launch {
                                     val ok = PhoneHandoff.openThread(context, entry.approval.sessionId)

@@ -86,15 +86,16 @@ object WaitingModel {
     /**
      * The answers an entry takes, in the order to show them. An approval:
      * its yes and no in the card's words ("Send" / "Don't send"; Approve / Deny from an older phone), only the no when its content was cut (it can't be read
-     * in full here). A prompt: the activity's own answers (the server already
-     * offers only Deny for what it couldn't show in full).
+     * in full here) or a connected app asks ([WatchApproval.asker]: approved only on its card on the
+     * phone). A prompt: the activity's own answers (the server already offers only Deny for what it
+     * couldn't show in full, and for a connected app's request).
      */
     fun buttons(entry: WaitingEntry, approve: String, deny: String): List<AnswerButton> = when (entry) {
         is WaitingEntry.Approval -> {
             val a = entry.approval
             fun answer(action: String) = WatchAnswer(WatchAnswer.APPROVAL, a.id, action, a.callId)
             listOfNotNull(
-                AnswerButton(a.yes.ifBlank { approve }, answer("approve"), positive = true).takeIf { !a.cut },
+                AnswerButton(a.yes.ifBlank { approve }, answer("approve"), positive = true).takeIf { !a.cut && a.asker.isBlank() },
                 AnswerButton(a.no.ifBlank { deny }, answer("deny"), positive = false),
             )
         }
@@ -102,6 +103,9 @@ object WaitingModel {
             AnswerButton(it.label, WatchAnswer(WatchAnswer.LIVE, entry.live.id, it.id), positive = !it.id.startsWith("deny"))
         }
     }
+
+    /** An approval answered on the phone only: too long to read here, or a connected app asks. */
+    fun phoneOnly(a: WatchApproval): Boolean = a.cut || a.asker.isNotBlank()
 
     /** A countdown to [toMs] at [nowMs]: "7:42", "1 h 05"; null once it passed. */
     fun countdown(toMs: Long, nowMs: Long): String? {

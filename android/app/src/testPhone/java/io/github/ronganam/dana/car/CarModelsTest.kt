@@ -131,7 +131,9 @@ class CarModelsTest {
         assertEquals("held:h1", first.id)
         assertEquals("Let Claude send a note to Maya?", first.title)
         assertEquals("hello", first.fullDetail)
-        assertEquals(listOf("Send", "Don't send"), first.actions.map { it.label })
+        // A connected app's request: only its no in the car; its yes on its card in the app.
+        assertEquals(listOf("Don't send"), first.actions.map { it.label })
+        assertTrue(first.cardOnly)
         assertEquals(2, CarNow.count(withHeld, Instant.parse("2026-12-05T10:10:00Z").toEpochMilli()))
     }
 

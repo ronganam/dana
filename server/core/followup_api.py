@@ -8,15 +8,23 @@
   ``approve`` / ``deny`` the waiting call, or ``select`` options (indices)
 
 A held call's push (session ``held-<held id>``, core/followup.py) is answered by ``/api/followup/answer`` too:
-``approve`` / ``deny`` decide the held call (core/connector/held.py ``answer``; approving runs it) →
-``{ok, session_id, run_id: "", held}``; ``/api/followup/reply`` refuses it (400 ``invalid``: no reply).
+``deny`` decides the held call (core/connector/held.py ``answer``) → ``{ok, session_id, run_id: "", held}``;
+``/api/followup/reply`` refuses it (400 ``invalid``: no reply).
+
+**A connected app's request is never approved here** (docs/connector.md, "Approve only on the card"): an
+``approve`` of a held call, or of a prompt asked in work done for an app (``followup.app_asks``), answers
+403 ``card_only`` and nothing runs, with the push's token or with the device's credentials alike: this
+route answers notifications, browser pushes and the car, which show only the start of a card. The token
+stays unused (its Deny still works). Such a request is approved on its card: Now
+(``POST /api/connector/held/{id}``, ``POST /api/now/act``), the chat, the Connected apps page.
 
 Both take the device's own credentials (Bearer token or session cookie: then ``session_id`` names the session,
 ``main`` by default, and ``call_id`` the call an answer is for) or, without any, the push's ``token`` (its session,
 run and call; it expires after ``followup.TOKEN_HOURS``, an approve / deny uses it up). Neither streams: the
 outcome comes as the next push, or in any client that attaches to the run. Errors: 400 ``invalid``, 401 without
 credentials or a valid token, 404 ``not_found`` (another user's session), 409 ``gone`` (the call was answered
-elsewhere or the token used), ``session_busy`` or ``session_gone`` (the session's item was deleted: a job's).
+elsewhere or the token used), ``session_busy`` or ``session_gone`` (the session's item was deleted: a job's),
+403 ``card_only`` (above).
 """
 
 import logging
@@ -63,6 +71,10 @@ def _who(request: web.Request, body: Dict[str, Any]) -> Union[Tuple[User, str, s
     return owner, row["session_id"], row["call_id"], token, row
 
 
+def _card_only() -> web.Response:
+    return _error("card_only", followup.CARD_ONLY, 403)
+
+
 def _started(session_id: str, run: Any) -> web.Response:
     return web.json_response({"ok": True, "session_id": session_id, "run_id": run.run_id})
 
@@ -107,7 +119,13 @@ async def answer_api(request: web.Request) -> web.Response:
     action = str(body.get("action") or "")
     selection = body.get("selection")
     held_id = followup.held_of(session_id)
-    if held_id is not None or (row is not None and row.get("kind") == followup.HELD_KIND):
+    is_held = held_id is not None or (row is not None and row.get("kind") == followup.HELD_KIND)
+    # A connected app's request is approved only on its card: never from a notification, whoever sends it.
+    if action == "approve" and (is_held or followup.app_asks(user, session_id)):
+        logger.warning(f"Refused an approve of a connected app's request from outside its card ({session_id}, "
+                       f"user {user.id}, {'token' if token is not None else 'credentials'})")
+        return _card_only()
+    if is_held:
         return await _answer_held(user, session_id, held_id or "", call_id, action, token, row,
                                   str(body.get("device") or ""))
     if row is not None:
@@ -124,6 +142,10 @@ async def answer_api(request: web.Request) -> web.Response:
                                   device=str(body.get("device") or ""))
         except followup.Gone as e:
             return _error("gone", str(e), 409)
+        except followup.CardOnly:
+            if token is not None:
+                followup.unconsume(token)
+            return _card_only()
         except ValueError as e:
             if token is not None:
                 followup.unconsume(token)
@@ -137,7 +159,9 @@ async def answer_api(request: web.Request) -> web.Response:
 
 async def _answer_held(user: User, session_id: str, held_id: str, call_id: str, action: str, token: Optional[str],
                        row: Optional[Dict[str, Any]], device: str) -> web.Response:
-    """Approve / Deny on a held call's push: decides the held call (once; approving runs it)."""
+    """Deny on a held call's push: decides the held call (once). Approve never reaches here (``answer_api``)."""
+    if action == "approve":
+        return _card_only()
     if action not in held_calls.ACTIONS:
         return _error("invalid", "This notification cannot answer that.", 400)
     if not held_id or (call_id and call_id != held_id):
