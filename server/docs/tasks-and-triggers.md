@@ -43,6 +43,8 @@ The `tasks` addon (`addons/tasks/`) owns lists, tasks, links and the trigger eng
 - `list_tasks` shows open tasks (newest first) or completed ones (latest first), optionally one list, at most `limit` (default 50, a line says when there are more); a description is cut at 200 characters with a visible mark.
 - Errors start with `Error:` and name the valid values (priorities, the user's lists, their zones).
 
+**Connected apps** (`connector.md`): reads `list_tasks`, `list_task_groups`, `list_places` (`get_zones`); changes `add_task`, `update_task`; `delete_task` (`confirm`) is always held for the user's approval in Dana.
+
 ## Already on the list (`matching.py`, `tools.add_task`)
 
 A task is the one record of an errand, so `add_task` never adds a second one for it. When the user has open tasks, the new title and description go to `matching.match` as a `todo`, with the whole open list: the tasks the user can see and created, at most 60, the most recently changed first, each with its title (no emoji), its note (200 characters), due date and creation time. No keyword filter comes first: a task in English and a message in Hebrew are the normal case, so the model reads the list. The prompt is written for the user (`user_profile.for_user`), the tasks and the new things are framed as others' text (`core.text.untrusted`), and the answer is JSON: per item the best task or none, with `same`, `about`, `done` (0-1) and a short `why`. The purpose is `task_match` (background model, low effort; a paused budget, no open tasks, a failed call or an answer that cannot be read all mean "no match").

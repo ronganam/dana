@@ -11,7 +11,7 @@ from core import outbound, undoable
 from core.db import get_db_connection
 from core.text import escape_markdown
 from core.users import User
-from core.addons import Approval, Connection, quoted, sharing
+from core.addons import Approval, Connection, Connector, quoted, sharing
 from core.addons.hooks import clean
 from addons.knowledge import entries, files, keep, keeper, links, projects, sections
 from addons.knowledge.entries import ENTRY_COLUMNS
@@ -172,7 +172,10 @@ async def create_project(conn: Connection, title: str, description: str = "", ic
         return f"Error creating project: {e}"
 
 
-@addon.tool()
+@addon.tool(connector=Connector(
+    "list_knowledge_projects", "List knowledge projects",
+    description=("List the projects (topics) of the user's knowledge base in Dana, with their IDs and entry and task "
+                 "counts, optionally by status ('active' or 'archived'). Every saved entry belongs to one.")))
 async def list_projects(conn: Connection, status: Optional[str] = None) -> str:
     """List all projects/topics (titles + IDs + entry/task counts), optionally filtered by status.
 
@@ -212,7 +215,7 @@ async def list_projects(conn: Connection, status: Optional[str] = None) -> str:
 
 
 # Entry titles and previews can come from outside (a linked page's or video's title, a received file's name).
-@addon.tool(untrusted_result=True)
+@addon.tool(untrusted_result=True, connector=Connector("list_knowledge_entries", "List a project's entries"))
 async def list_project_entries(conn: Connection, project_id: str, kind: Optional[str] = None,
                                status: Optional[str] = None, limit: int = 80) -> str:
     """Show a project's structure: its sections (with their columns and summary state) and every entry
@@ -223,7 +226,7 @@ async def list_project_entries(conn: Connection, project_id: str, kind: Optional
     truncated — call `get_knowledge_item` with the entry ID to read one in full (with its files).
 
     Args:
-        project_id: The ID of the project to list (from `list_projects`).
+        project_id: The ID of the project to list (from the list of projects).
         kind: Optional filter by kind ('note', 'record' or 'link'). Defaults to None (all kinds).
         status: Optional filter by status ('open', 'in_progress', 'done' or 'archived').
         limit: Maximum number of entries to return. Defaults to 80.
@@ -291,7 +294,11 @@ async def list_project_entries(conn: Connection, project_id: str, kind: Optional
         return f"Error listing project entries: {e}"
 
 
-@addon.tool(untrusted_result=True)
+@addon.tool(untrusted_result=True, connector=Connector(
+    "get_knowledge_item", "Get a saved entry",
+    description=("Read one saved entry of the user's knowledge base in full: its Markdown body, fields, summary, tags, "
+                 "comments and the text of its files (a PDF's or a photo's text, a recording's transcript). "
+                 "search_knowledge and list_knowledge_entries give only a short preview.")))
 async def get_knowledge_item(conn: Connection, item_id: str) -> str:
     """Read one saved entry in full: its Markdown body, fields, summary, tags, comments and the
     text of its files (a PDF's or a photo's text, a recording's transcript; read now if not yet).
@@ -300,7 +307,7 @@ async def get_knowledge_item(conn: Connection, item_id: str) -> str:
     you need the actual details of a specific item (prices, contacts, decisions, dates).
 
     Args:
-        item_id: The entry ID, as returned by `search_knowledge` or `list_project_entries`.
+        item_id: The entry ID, as a search or a project's list of entries returns it.
     """
     try:
         row = entries.entry_row(conn.user, item_id)
@@ -363,7 +370,12 @@ async def get_knowledge_item(conn: Connection, item_id: str) -> str:
         return f"Error getting knowledge item: {e}"
 
 
-@addon.tool(is_write=True)
+@addon.tool(is_write=True, connector=Connector(
+    "add_knowledge_item", "Add a knowledge entry",
+    description=("Save an entry into a project of the user's knowledge base and return its ID: a note (free text), a "
+                 "record (structured, with fields) or a link (a URL Dana turns into a transcript, summary and media). "
+                 "list_knowledge_entries shows what a project already holds. In an 'options' section the entry is "
+                 "one option: name its `fields` exactly as the section's columns, in their types.")))
 async def save_knowledge_item(conn: Connection, project_id: str, kind: str = "note", title: str = "", body: str = "",
                               fields: Optional[list] = None, tags: Optional[list] = None,
                               priority: str = "medium", due_at: Optional[str] = None,
@@ -416,7 +428,7 @@ async def save_knowledge_item(conn: Connection, project_id: str, kind: str = "no
 
 
 # Matches AI summaries and transcripts of linked pages, videos and received files.
-@addon.tool(untrusted_result=True)
+@addon.tool(untrusted_result=True, connector=Connector("search_knowledge", "Search saved knowledge"))
 async def search_knowledge(conn: Connection, query: str, project_id: Optional[str] = None) -> str:
     """Search the knowledge base (titles, bodies, AI summaries, transcripts, tags, fields, the text of
     attached files) by word prefix; shows the text around each hit.
@@ -572,7 +584,7 @@ CHANGE_WORDS = {"title": "title", "body": "body", "kind": "kind", "fields": "fie
                 "section_id": "section", "decision": "decision"}
 
 
-@addon.tool(is_write=True)
+@addon.tool(is_write=True, connector=Connector("update_knowledge_item", "Update a knowledge entry"))
 async def update_knowledge_item(conn: Connection, item_id: str, title: Optional[str] = None, body: Optional[str] = None,
                                 body_edits: Optional[list] = None, kind: Optional[str] = None,
                                 fields: Optional[list] = None, tags: Optional[list] = None,

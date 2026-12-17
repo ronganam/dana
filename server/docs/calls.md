@@ -52,3 +52,7 @@ The web page `calls` (title "Calls"; `web/calls.js`, pure part `web/calls-core.j
 - **Who the prompts are about**: the owner's profile, `core/user_profile.for_user(user)` (see Per user; set with `bin/dana users update`). "Saved contacts / people" in the analysis prompt are old `memories` rows, only for a user with `people` who owns the old memories (`context.known_people(user)`).
 - **Retention**: audio older than `CALL_AUDIO_RETENTION_DAYS` (90) is deleted every 6 h, per user (`retention.purge_all()`; `audio_deleted_at` set; transcript/summary kept; `/audio` → 410 to the owner).
 - **Backfill**: `python -m addons.phone.calls.backfill [--user ID] [--apply] [--redo] [--limit N]` — every user with `phone` (or one), each as that user; dry-run by default; marks duplicates/unusable transcripts, labels everything, regenerates only broken titles/summaries, and creates suggestions only for future-dated items. Report → `<data dir>/call_backfill_report_<user id>.json`.
+
+## Connected apps
+
+**Connected apps** (`connector.md`): reads `list_recent_calls`, `search_calls`, `get_call_transcript`, `list_call_suggestions`; changes (run at once, with their undo) `accept_call_suggestion`, `dismiss_call_suggestion`. The notification tools: `notifications.md`.

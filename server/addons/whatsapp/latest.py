@@ -7,14 +7,18 @@ import logging
 
 import httpx
 
-from core.addons import Connection
+from core.addons import Connection, Connector
 from addons.whatsapp import client as waha, messages as messages_fmt
 from addons.whatsapp.addon import addon
 
 logger = logging.getLogger(__name__)
 
 
-@addon.tool(untrusted_result=True)
+@addon.tool(untrusted_result=True, connector=Connector(
+    "read_latest_whatsapp_messages", "Read latest WhatsApp messages",
+    description=("Recent messages across the user's WhatsApp chats, filtered by read status (unread or read) and chat "
+                 "type (direct or groups). Voice messages are transcribed, other files listed by name and type "
+                 "(read_whatsapp_file reads one), and each message ends with its id (`id: ...`).")))
 async def get_latest_messages(
     conn: Connection,
     read_filter: str = "both",
