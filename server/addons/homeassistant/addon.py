@@ -3,8 +3,8 @@
 from core.addons import ADDRESS, Field, Addon, PromptPart, Need, Touches
 from addons.homeassistant import client, home_map, options, states
 from addons.homeassistant.event_types import HOMEASSISTANT_EVENTS
-from addons.homeassistant.config import (ADDON, ASK_COVERS, ASK_DOMAINS, BATTERY_SENSOR, DEFAULT_ASK_COVERS,
-                                         DEFAULT_ASK_DOMAINS, TV, TV_CHANNEL)
+from addons.homeassistant.config import (ADDON, APP_COVERS, APP_DOMAINS, BATTERY_SENSOR, DEFAULT_APP_COVERS,
+                                         DEFAULT_APP_DOMAINS, TV, TV_CHANNEL)
 
 # Entity settings have no default: whose entities they are is the user's
 # choice, set on the Addons page.
@@ -31,13 +31,15 @@ addon = Addon(
         Field(TV_CHANNEL, "ADB command that tunes the TV to a channel, with {channel} in it (e.g. your TV "
               "provider app's deep link); unset: no channel changes", label="TV channel command",
               help="Optional, for changing channels: a command with {channel} where the number goes."),
-        Field(ASK_DOMAINS, "Domains a connected app's control_home_device call always asks for, even when the "
-              "app may control the home without asking (comma-separated; empty: the default)",
-              default=DEFAULT_ASK_DOMAINS, label="Always ask other apps for",
-              help="Home Assistant domains, e.g. lock, alarm_control_panel."),
-        Field(ASK_COVERS, "Cover device classes a connected app's control_home_device call always asks for "
-              "(comma-separated; empty: the default)", default=DEFAULT_ASK_COVERS,
-              label="Always ask other apps for covers", help="Cover device classes, e.g. door, gate, garage."),
+        Field(APP_DOMAINS, "Domains whose devices a connected app allowed to control the home may switch, set "
+              "and play without asking (comma-separated; empty: the default); everything else asks",
+              default=DEFAULT_APP_DOMAINS, label="Other apps may control without asking",
+              help="Home Assistant domains, e.g. light, switch, climate. Scripts, scenes, locks and alarms "
+                   "always ask."),
+        Field(APP_COVERS, "Cover device classes a connected app allowed to control the home may move without "
+              "asking (comma-separated; empty: the default); other covers, and covers with no class, ask",
+              default=DEFAULT_APP_COVERS, label="Covers apps may move without asking",
+              help="Cover device classes, e.g. blind, shutter, window. Covers of other classes (a door, a gate, a garage) ask."),
     ),
     needs=(Need("hardware", "a Home Assistant server Dana's server can reach", "Lights, devices and rooms come from it"),
            Need("account", "a Home Assistant long-lived access token", "Dana signs in to Home Assistant with it")),

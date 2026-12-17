@@ -455,8 +455,9 @@ def _day_or_none(value: Optional[str]) -> Optional[datetime.date]:
         return None
 
 
+# Titles can be others' words (a task made from a call's or a notification's suggestion): framed over the connector.
 @addon.tool(connector=Connector(
-    "list_tasks", "List tasks",
+    "list_tasks", "List tasks", others_text=True,
     description=("List the user's open tasks in Dana (or completed ones, latest first) with their ids, groups, due "
                  "dates and reminders.")))
 async def list_tasks(conn: Connection, completed: bool = False, group: Optional[str] = None, limit: int = 50) -> str:

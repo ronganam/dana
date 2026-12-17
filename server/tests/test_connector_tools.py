@@ -11,7 +11,11 @@ puts connector names in) name no tool of Dana's that the connector does not offe
 none of the Dana-only things Dana's agent reads about (its prompt's lists, the chat
 context, ``use_tools``). Home Assistant: with ``control_home_device`` in Robin's app's allowed list, a
 light runs, while a lock, an alarm, a garage cover, a cover Dana has not read, a call
-aimed at an area and an entity id that is not one are held; without it, all are held.
+aimed at an area and an entity id that is not one are held; without it, all are held. Every marked
+tool's result goes out framed as others' text (``untrusted_result`` or ``Connector(others_text=True)``)
+unless it is on the reviewed list of tools that return only what the user wrote or Dana computed.
+Over the connector ``update_person`` is held when it changes how a person is reached or named, and
+``accept_call_suggestion`` unless the suggestion is a plain task.
 """
 
 import os
@@ -188,7 +192,13 @@ def test_home_assistant_asks() -> None:
                   {"entity_id": "lock.front_door", "state": "locked", "attributes": {}},
                   {"entity_id": "alarm_control_panel.home", "state": "armed_away", "attributes": {}},
                   {"entity_id": "cover.garage", "state": "closed", "attributes": {"device_class": "garage"}},
-                  {"entity_id": "cover.blinds", "state": "open", "attributes": {"device_class": "blind"}}])
+                  {"entity_id": "cover.blinds", "state": "open", "attributes": {"device_class": "blind"}},
+                  {"entity_id": "cover.plain", "state": "open", "attributes": {}},
+                  {"entity_id": "switch.kettle", "state": "off", "attributes": {}},
+                  {"entity_id": "media_player.tv", "state": "on", "attributes": {}},
+                  {"entity_id": "script.leave_home", "state": "off", "attributes": {}},
+                  {"entity_id": "scene.movie", "state": "off", "attributes": {}},
+                  {"entity_id": "button.gate", "state": "unknown", "attributes": {}}])
     check("the tracker is Robin's", ha_states.known_entities(robin).get("cover.garage") is not None
           and ha_client.signature(conn) == tracker.signature)
     tool = find_tool("call_ha_service")
@@ -207,26 +217,102 @@ def test_home_assistant_asks() -> None:
         ("a light and a whole area", {"domain": "light", "service": "turn_on", "entity_id": "light.kitchen",
                                       "service_data": {"area_id": "hall"}}, "hold"),
         ("not an entity id", {"domain": "light", "service": "turn_on", "entity_id": "all"}, "hold"),
+        ("a light through homeassistant", {"domain": "homeassistant", "service": "toggle",
+                                           "entity_id": "light.kitchen"}, "run"),
+        ("a switch through the light domain", {"domain": "light", "service": "turn_on",
+                                               "entity_id": "switch.kettle"}, "hold"),
+        ("the TV's volume", {"domain": "media_player", "service": "volume_set", "entity_id": "media_player.tv",
+                             "service_data": {"volume_level": 0.2}}, "run"),
+        ("media to play on the TV", {"domain": "media_player", "service": "play_media",
+                                     "entity_id": "media_player.tv"}, "hold"),
+        ("a cover with no class", {"domain": "cover", "service": "open_cover", "entity_id": "cover.plain"}, "hold"),
+        ("a script", {"domain": "script", "service": "turn_on", "entity_id": "script.leave_home"}, "hold"),
+        ("a script by its own service", {"domain": "script", "service": "leave_home"}, "hold"),
+        ("a scene", {"domain": "scene", "service": "turn_on", "entity_id": "scene.movie"}, "hold"),
+        ("a button", {"domain": "button", "service": "press", "entity_id": "button.gate"}, "hold"),
+        ("a service with no entity", {"domain": "light", "service": "turn_on"}, "hold"),
+        ("a light and a device", {"domain": "light", "service": "turn_on", "entity_id": "light.kitchen",
+                                  "service_data": {"device_id": "abc"}}, "hold"),
+        ("a light and a label", {"domain": "light", "service": "turn_off", "entity_id": "light.kitchen",
+                                 "service_data": {"label_id": "all"}}, "hold"),
+        ("a light and a floor", {"domain": "light", "service": "turn_off", "entity_id": "light.kitchen",
+                                 "service_data": {"floor_id": "up"}}, "hold"),
+        ("a light and more entities", {"domain": "light", "service": "turn_off", "entity_id": "light.kitchen",
+                                       "service_data": {"entity_id": "lock.front_door"}}, "hold"),
     ]
     got = {what: (policy.decide(trusted, robin, tool, args).action, policy.decide(plain, robin, tool, args).action)
            for what, args, _ in cases}
     want = {what: (action, "hold") for what, _, action in cases}
-    check("control_home_device allowed: a light and a blind run; a lock, an alarm, a garage, an unknown cover, an "
-          "area and a non-entity are held; not allowed: all held", got == want, got)
-    store.update(robin, "homeassistant", settings={"connector_ask_cover_classes": "blind"})
-    blind = policy.decide(trusted, robin, tool, {"domain": "cover", "service": "open_cover",
-                                                 "entity_id": "cover.blinds"}).action
-    garage = policy.decide(trusted, robin, tool, {"domain": "cover", "service": "open_cover",
-                                                  "entity_id": "cover.garage"}).action
-    check("the cover classes are the add-on's setting", (blind, garage) == ("hold", "run"), (blind, garage))
+    check("control_home_device allowed: only an ordinary state service of an allowed domain on that one entity runs; "
+          "everything else is held; not allowed: all held", got == want, {k: v for k, v in got.items() if v != want[k]})
+    store.update(robin, "homeassistant", settings={"connector_cover_classes": "garage", "connector_domains": "cover, switch"})
+
+    def action(domain: str, service: str, entity: str) -> str:
+        return policy.decide(trusted, robin, tool, {"domain": domain, "service": service, "entity_id": entity}).action
+    got = (action("cover", "open_cover", "cover.blinds"), action("cover", "open_cover", "cover.garage"),
+           action("light", "turn_on", "light.kitchen"), action("switch", "turn_on", "switch.kettle"))
+    check("the domains and cover classes are the add-on's settings", got == ("hold", "run", "hold", "run"), got)
     check("Dana's own agent is not changed: call_ha_service has no confirm rule",
           not tool.confirm and catalog.allowable(tool))
 
+
+# Marked tools whose results are only what the user wrote or Dana computed (reviewed): nothing else may go
+# out unframed. A new marked tool is framed, or reviewed and added here.
+NOT_OTHERS_TEXT = {
+    "get_current_time", "get_weather", "where_was_i",
+    "add_task", "update_task", "delete_task", "get_zones", "list_task_groups",
+    "add_shopping_items", "update_shopping_items",
+    "list_projects", "save_knowledge_item", "update_knowledge_item",
+    "update_person",
+    "dismiss_call_suggestion", "dismiss_notifications", "snooze_notifications",
+    "call_ha_service", "tv_volume",
+    "money_over_time",
+    "create_watch", "list_watches", "pause_watch", "resume_watch",
+}
+
+
+def test_others_text() -> None:
+    unframed = sorted(t.name for t in marked if not catalog.frames_result(t) and t.name not in NOT_OTHERS_TEXT)
+    stale = sorted(NOT_OTHERS_TEXT - {t.name for t in marked if not catalog.frames_result(t)})
+    check("every marked tool's result is framed as others' text, or reviewed as the user's own or Dana's",
+          not unframed and not stale, {"unframed": unframed, "stale": stale})
+
+
+def test_people_and_suggestions() -> None:
+    robin = users.first_admin() or users.create("Robin", access.ADMIN)
+    for name in ("people", "phone"):
+        if not store.is_connected(robin, name):
+            store.connect(robin, name)
+    _, app = apps.create(robin, "Claude with people", ["people", "phone"])
+    person = find_tool("update_person")
+    got = {what: policy.decide(app, robin, person, {"person": "Gal", **args}).action for what, args in (
+        ("a note", {"note": "Likes tea"}), ("a phone", {"add_phone": "+15550100"}),
+        ("an alias", {"add_alias": "Mum"}), ("a new name", {"rename_to": "Maya"}))}
+    check("attack: over the connector update_person runs for a note but is held when it adds a phone or an alias "
+          "or renames (who a message reaches)",
+          got == {"a note": "run", "a phone": "hold", "an alias": "hold", "a new name": "hold"}, got)
+    import json
+    import uuid
+    from core.db import get_db_connection
+    accept = find_tool("accept_call_suggestion")
+    ids = {}
+    with get_db_connection() as conn:
+        for kind in ("task", "event"):
+            ids[kind] = str(uuid.uuid4())
+            conn.execute("INSERT INTO call_suggestions (id, user_id, call_id, source_type, kind, payload, status) "
+                         "VALUES (?, ?, 'call_x', 'call', ?, ?, 'pending')",
+                         (ids[kind], robin.id, kind, json.dumps({"title": f"A {kind}"})))
+        conn.commit()
+    got = {kind: policy.decide(app, robin, accept, {"suggestion_id": sid}).action for kind, sid in ids.items()}
+    check("attack: over the connector accepting a task suggestion runs; anything else (a calendar event) is held",
+          got == {"task": "run", "event": "hold"}, got)
 
 test_first_set()
 test_names_and_titles()
 test_words()
 test_home_assistant_asks()
+test_others_text()
+test_people_and_suggestions()
 failed = [n for n, ok in results if not ok]
 print(f"\n{len(results) - len(failed)}/{len(results)} passed")
 sys.exit(1 if failed else 0)

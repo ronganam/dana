@@ -149,7 +149,13 @@ async def get_person(conn: Connection, person: str) -> str:
     return "\n".join(out)
 
 
-@addon.tool(is_write=True, connector=Connector("update_person", "Update a person"))
+def _changes_who(user: User, args: Dict[str, Any]) -> bool:
+    """A connected app's ``update_person`` that changes whom a later approval card names (a number, another
+    name, a new display name) waits for the user's OK (``Connector(ask=)``)."""
+    return any(args.get(k) not in (None, "") for k in ("add_phone", "add_alias", "rename_to"))
+
+
+@addon.tool(is_write=True, connector=Connector("update_person", "Update a person", ask=_changes_who))
 async def update_person(conn: Connection, person: str, relation: Optional[str] = None, notes: Optional[str] = None,
                         append_note: Optional[str] = None, birthday: Optional[str] = None,
                         add_alias: Optional[str] = None, add_phone: Optional[str] = None,

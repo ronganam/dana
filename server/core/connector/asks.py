@@ -3,19 +3,21 @@
 An ask is one turn of Dana's agent in the app's own session (``connector-<app id>``),
 known to the app by its ``action_id``. Its row says where that turn is:
 ``working``, ``waiting_for_user`` (an approval, a pick, the step limit: ``reply`` says
-which), ``answered`` (``reply`` is Dana's), ``failed`` or ``superseded`` (a later ask
-of the app came while this one still waited for the user). A run that ends in the
+which), ``answered`` (``reply`` is Dana's), ``failed``, ``superseded`` (a later ask
+of the app came while this one still waited for the user) or ``expired`` (the user did
+not answer within ``CONNECTOR_HOLD_MINUTES``, core/connector/scope.py). A run that ends in the
 session settles the app's open ask (:func:`settle`, a finish listener of
 ``core.runs``): the turn's own run, or the run that resumes it once the user answered.
 So an action id keeps answering for its own call after the app asks again.
 """
 
 import datetime
+import time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
 from core import approval_text
-from core.connector import record
+from core.connector import held, record
 from core.db import get_db_connection
 from core.runs import Run, runs
 from core.session import get_pending
@@ -23,7 +25,9 @@ from core.users import User
 
 SESSION_PREFIX = "connector-"
 ACTION_PREFIX = "ask_"
-WORKING, WAITING, ANSWERED, FAILED, SUPERSEDED = "working", "waiting_for_user", "answered", "failed", "superseded"
+WORKING, WAITING, ANSWERED, FAILED, SUPERSEDED, EXPIRED = ("working", "waiting_for_user", "answered", "failed",
+                                                            "superseded", "expired")
+EXPIRED_REPLY = "Nobody answered in time, so nothing was done."
 OPEN = (WORKING, WAITING)
 
 
@@ -87,6 +91,24 @@ def _set(user: User, action_id: str, status: str, reply: str) -> None:
         conn.commit()
 
 
+def prompt_expired(pending: Optional[Dict[str, Any]], session_id: str, at: Optional[float] = None) -> bool:
+    """``pending`` (a session's open approval / pick) is a connected app's session's and was asked
+    longer ago than a held call waits (``CONNECTOR_HOLD_MINUTES``)."""
+    if not pending or not str(session_id or "").startswith(SESSION_PREFIX):
+        return False
+    asked = pending.get("asked_at")
+    if not isinstance(asked, (int, float)):
+        return True
+    return (at if at is not None else time.time()) - asked > held.hold_minutes() * 60
+
+
+def expire(user: User, app_id: str) -> None:
+    """The app's ask that waited for the user expired unanswered."""
+    found = _latest_open(user, app_id)
+    if found is not None:
+        _set(user, found.id, EXPIRED, EXPIRED_REPLY)
+
+
 def waits_for_user(user: User, session_id: str) -> Optional[str]:
     """What the session waits for from the user, in a sentence (None: nothing)."""
     pending = get_pending(user.id, session_id) or {}
@@ -141,6 +163,9 @@ def current(user: User, app_id: str, action_id: str) -> Optional[Ask]:
     sid = session_of(app_id)
     if runs.active(user.id, sid) is not None:
         return Ask(found.id, found.app_id, WORKING, "")
+    if prompt_expired(get_pending(user.id, sid), sid):
+        _set(user, found.id, EXPIRED, EXPIRED_REPLY)
+        return Ask(found.id, found.app_id, EXPIRED, EXPIRED_REPLY)
     if found.status == WORKING:
         waiting = waits_for_user(user, sid)
         status, reply = (WAITING, waiting) if waiting is not None else (FAILED, "Dana stopped before answering.")

@@ -89,7 +89,7 @@ check("tools: core's own first, then grouped by its add-ons", eq(view.map(g => g
 check("tools: the switch only on the allowable tools", eq(switches, ["lab_switch", "lab_door"]));
 check("tools: each class in words", eq(Object.fromEntries(view.flatMap(g => g.tools).map(t => [t.name, t.words])), {
     get_user_context: "Reads", search: "Reads", get_today_overview: "Reads", list_live_activities: "Reads",
-    get_action_status: "Reads", ask_dana: "Anything outside Dana asks you first",
+    get_action_status: "Reads", ask_dana: "Dana answers with this app's tools only; anything outside Dana asks you first",
     add_task: "Changes, with Undo", update_task: "Changes, with Undo", delete_task: "Always asks you first", list_places: "Reads",
     list_tasks: "Reads", list_task_groups: "Reads", lab_read: "Reads", lab_framed: "Reads", lab_fail: "Reads",
     lab_switch: "Asks you first", lab_door: "Asks you first", lab_send: "Always asks you first", lab_plan: "Always asks you first" }));

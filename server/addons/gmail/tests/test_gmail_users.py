@@ -957,7 +957,10 @@ async def test_approval_text() -> None:
               and d["body"].startswith("היי דנה,") and d["question"] == d["title"] + "?"
               and (d["yes"], d["no"]) == ("Send", "Don't send"), d)
         long = approval_text.describe("send_email", {"to": "a@example.test", "subject": "s", "body": "x" * 5000})
-        check("card: a long text shows its start", len(long["body"]) == 1500 and long["body"].endswith("…"))
+        check("card: a long text is shown whole, up to the card's limit",
+              long["body"] == "x" * 5000
+              and approval_text.too_long(approval_text.describe("send_email", {"to": "a@example.test", "subject": "s",
+                                                                               "body": "x" * 9000})))
         spoof = approval_text.describe("send_email", {"to": '"boss@work.example" <thief@evil.example>', "subject": "s", "body": "b"})
         check("card: a name that looks like an address is not shown, the real address is",
               spoof["title"] == "Send an email to \u2068thief@evil.example\u2069", spoof["title"])

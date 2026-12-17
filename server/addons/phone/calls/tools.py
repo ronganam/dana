@@ -225,8 +225,16 @@ async def list_call_suggestions(conn: Connection,
     return f"{len(items)} suggestion(s):\n" + "\n".join(lines)
 
 
+def _not_a_task(user: User, args: Dict[str, Any]) -> bool:
+    """A connected app's accept of anything but a plain task suggestion (a calendar event, another
+    add-on's kind) waits for the user's OK (``Connector(ask=)``): it writes beyond the app's add-ons."""
+    sid = suggestion_actions.resolve_suggestion_id(user, str(args.get("suggestion_id") or ""))
+    found = phone_suggestions.get_suggestion(user, sid) if sid else None
+    return found is not None and found.get("kind") != "task"
+
+
 @addon.tool(is_write=True, needs=("tasks",), connector=Connector(
-    "accept_call_suggestion", "Accept a suggestion",
+    "accept_call_suggestion", "Accept a suggestion", ask=_not_a_task, others_text=True,
     description=("Create the task or calendar event that a suggestion from a call or a phone notification describes "
                  "(list_call_suggestions), optionally with changes; it is linked to its source and can be undone in "
                  "Dana. Pass only the fields that change: everything else comes from the suggestion."),

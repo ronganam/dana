@@ -62,7 +62,7 @@
         "addon": "",
         "core": true,
         "title": "Dana",
-        "about": "Every connected app has these, whichever add-ons it sees.",
+        "about": "Every connected app has these. Search, today's overview and live activities reach only the add-ons it sees; asking Dana runs Dana with this app's own tools, nothing more.",
         "tools": [
           {
             "name": "get_user_context",

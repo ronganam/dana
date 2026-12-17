@@ -368,7 +368,7 @@ Items are found by name without reading the list first: the normalised name,
 else the one item whose name contains the words. A name that matches nothing,
 or several items, is reported back with the candidates.
 
-**Connected apps** (`connector.md`): `get_shopping_list` (a read), `add_shopping_items` and `update_shopping_items` (changes, with their undo).
+**Connected apps** (`connector.md`): `get_shopping_list` (a read; its result framed as others' text, since a shared list holds what others wrote), `add_shopping_items` and `update_shopping_items` (changes, with their undo).
 
 ## Not part of it
 

@@ -98,6 +98,8 @@ _SETUP_PATHS = frozenset({"/setup", "/api/setup", "/api/setup/admin", "/api/heal
 # The path of Dana's MCP endpoint and the label of the connected apps' tokens (core/connector/).
 MCP_PATH = "/mcp"
 MCP_LABEL = "mcp"
+# What every refusal of a credential says (on /mcp too, whatever the token was).
+UNAUTHORIZED = {"error": "Unauthorized"}
 
 # Answers to a follow-up push: without credentials they prove themselves with the push's action token
 # (core/followup_api.py); with credentials they are the caller's like any route.
@@ -256,8 +258,8 @@ async def auth_middleware(request: web.Request, handler: Handler) -> web.StreamR
         return await handler(request)
     identity = _request_identity(request)
     if identity and (identity.label == MCP_LABEL) != (request.path == MCP_PATH):
-        if request.path == MCP_PATH:
-            return web.json_response({"error": "Unauthorized", "detail": "needs a token labelled mcp"}, status=401)
+        if request.path == MCP_PATH:  # the same 401 as a wrong token: a valid one of another kind is not told apart
+            return web.json_response(UNAUTHORIZED, status=401)
         return web.json_response({"error": "forbidden", "detail": "an mcp token opens only /mcp"}, status=403)
     if identity:
         return await _as(identity, request, handler)
@@ -271,7 +273,7 @@ async def auth_middleware(request: web.Request, handler: Handler) -> web.StreamR
 
     if request.method == "GET" and not request.path.startswith(_API_PREFIXES):
         raise web.HTTPFound(URL("/login").with_query(next=request.path_qs))
-    return web.json_response({"error": "Unauthorized"}, status=401)
+    return web.json_response(UNAUTHORIZED, status=401)
 
 
 async def login_page(request: web.Request) -> web.StreamResponse:

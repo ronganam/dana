@@ -13,13 +13,13 @@ import mimetypes
 import re
 from collections import OrderedDict
 from pathlib import Path
-from typing import Any, Dict, NamedTuple, Optional, Tuple
+from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
 import httpx
 
 from core import clock, llm
-from core.addons import Approval, Connection, Connector, isolate, registry
-from core.addons.hooks import clean
+from core.addons import Approval, Connection, Connector, isolate, registry, store
+from core.addons.hooks import clean, one_line
 from core.users import User
 from addons.whatsapp import client as waha, contacts as saved_contacts, messages as messages_fmt, resolve
 from addons.whatsapp.addon import addon
@@ -37,6 +37,18 @@ BAD_ID = ("Error: message_id must be a message's full id as shown (`id: ...`) by
           "get_latest_messages (e.g. 'false_15550101234@c.us_3EB0C0FFEE'). Read the chat first.")
 
 
+def _person_name(user: Optional[User], digits: str) -> Optional[str]:
+    """The name of ``user``'s person with this number (the people add-on), or None."""
+    if user is None or not digits:
+        return None
+    try:
+        from addons.people import store as people_store
+        pid = people_store.find_by_phone(user, digits)
+        return people_store.name_of(user, pid) if pid else None
+    except Exception:
+        return None
+
+
 def _whatsapp_who(user: Optional[User], chat_id: Any) -> str:
     """A WhatsApp chat id as a person: a name as given, a known number as the
     person's name, else the number; groups by id → 'a WhatsApp group'."""
@@ -48,16 +60,7 @@ def _whatsapp_who(user: Optional[User], chat_id: Any) -> str:
     if "@" not in raw and not re.fullmatch(r"[\d\s+\-()]+", raw):
         return raw
     digits = re.sub(r"\D", "", raw.split("@")[0])
-    if user is not None and digits:
-        try:
-            from addons.people import store as people_store
-            pid = people_store.find_by_phone(user, digits)
-            name = people_store.name_of(user, pid) if pid else None
-            if name:
-                return name
-        except Exception:
-            pass
-    return f"+{digits}" if digits else raw
+    return _person_name(user, digits) or (f"+{digits}" if digits else raw)
 
 
 def _whatsapp_source(user: Optional[User], message_id: Any) -> str:
@@ -67,16 +70,77 @@ def _whatsapp_source(user: Optional[User], message_id: Any) -> str:
     return _whatsapp_who(user, parts[1])
 
 
+def _known_chat(user: Optional[User], value: str) -> Optional[str]:
+    """The chat id a name resolves to before WhatsApp is asked (the user's saved and preferred
+    contacts, exactly as the send resolves it), or None."""
+    if user is None or not value:
+        return None
+    low = value.lower()
+    try:
+        rows = saved_contacts.resolve_rows(user, low, low.replace(" ", "_").replace("-", "_"))
+    except Exception:
+        rows = []
+    if rows:
+        exact = [r for r in rows if r["key"] == low.replace(" ", "_").replace("-", "_")]
+        return str((exact or rows)[0]["value"]).strip()
+    return saved_contacts.preferred(user, low)
+
+
 def _who(user: Optional[User], chat_id: Any) -> str:
-    """:func:`_whatsapp_who`, isolated (FSI…PDI) for the card's sentence."""
-    who = _whatsapp_who(user, chat_id)
-    return who if who in ("someone", "a WhatsApp group") else isolate(who, 120)
+    """Exactly where a message goes, for the card's sentence (names isolated, FSI…PDI): a person by
+    their name with their number (or chat id) beside it, a group by its name with its id, and a
+    name not yet resolved as it was given (``_by_name`` adds the fact that says so)."""
+    raw = one_line(chat_id)[:200].strip().strip("`")
+    if not raw:
+        return "someone"
+    target = resolve.chat_of(raw) or _known_chat(user, raw)
+    if target is None:
+        return isolate(raw, 120)
+    conn = store.get(user, "whatsapp") if user is not None else None
+    named = waha.cached_name(conn, target) if conn is not None else None
+    if target.endswith("@g.us"):
+        return f"the group {isolate(named, 120)} ({target})" if named and named != target else f"the group {target}"
+    digits = target.split("@")[0]
+    number = f"+{digits}" if target.endswith(("@c.us", "@s.whatsapp.net")) else target
+    name = _person_name(user, digits) or (named if named and named != target and named != digits else None)
+    return f"{isolate(name, 120)} ({number})" if name else number
+
+
+def _by_name(user: Optional[User], chat_id: Any) -> Tuple[str, Optional[str]]:
+    """The card's fact for a target that is still a name: WhatsApp picks the chat when it sends."""
+    raw = one_line(chat_id)[:200].strip().strip("`")
+    unresolved = bool(raw) and resolve.chat_of(raw) is None and _known_chat(user, raw) is None
+    return ("Chat", "picked by this name when it is sent" if unresolved else None)
+
+
+def _replying_to(user: Optional[User], message_id: Any) -> str:
+    """What a message replies to, exactly: whose message and its id."""
+    ref = one_line(message_id).strip("`")
+    if not ref:
+        return ""
+    who = _whatsapp_source(user, ref)
+    return f"{who}'s message {ref}" if who else f"the message {ref}"
 
 
 def _describe_send(user: Optional[User], a: Dict[str, Any]) -> Approval:
     title = f"Send a WhatsApp message to {_who(user, a.get('chat_id'))}"
     return Approval(title, "WhatsApp message", "💬", title + "?", yes="Send", no="Don't send",
-                    body_label="Message", body=a.get("text"))
+                    body_label="Message", body=a.get("text"), facts=[_by_name(user, a.get("chat_id")), ("In reply to", _replying_to(user, a.get("reply_to")))])
+
+
+async def _pin_send(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
+    """``send_whatsapp_message``'s arguments with the chat pinned (``Connector(pin=)``): a name becomes
+    the one chat id it names (several or none: an error, never a guess), a reply names a message
+    of that chat. The chats' names are read, so the card can name a group."""
+    conn = store.require(user, "whatsapp")
+    chat_id, _ = await resolve.exact_chat(conn, str(args.get("chat_id") or ""))
+    out = {**args, "chat_id": chat_id}
+    if args.get("reply_to"):
+        ref = _message_id(str(args["reply_to"]))
+        if ref is None or resolve.chat_of(ref) != chat_id:
+            raise ValueError("reply_to must be the id of a message in that chat, as read_whatsapp_chat shows it.")
+        out["reply_to"] = ref
+    return out
 
 
 URL_RE = re.compile(r"^https?://\S+$", re.IGNORECASE)
@@ -145,7 +209,7 @@ def _describe_file(user: Optional[User], a: Dict[str, Any]) -> Approval:
     ref = str(a.get("file") or "").strip()
     fn = str(a.get("filename") or "").strip()
     facts = None if URL_RE.match(ref) else held_file_facts(user, ref)
-    card_facts: List[Tuple[str, Any]] = []
+    card_facts: List[Tuple[str, Any]] = [_by_name(user, a.get("chat_id"))]
     if facts:
         shown = f"{facts[0]} (as {fn}) ({_size(facts[2])})" if fn and fn != facts[0] else f"{facts[0]} ({_size(facts[2])})"
         card_facts.append(("File", shown))
@@ -162,18 +226,19 @@ def _describe_file(user: Optional[User], a: Dict[str, Any]) -> Approval:
 def _describe_forward(user: Optional[User], a: Dict[str, Any]) -> Approval:
     title = f"Forward a WhatsApp message to {_who(user, a.get('chat_id'))}"
     return Approval(title, "Forward on WhatsApp", "💬", title + "?", yes="Forward", no="Don't forward", body_label="What", body=a.get("what"),
-                    facts=[("From", _whatsapp_source(user, a.get("message_id")))])
+                    facts=[_by_name(user, a.get("chat_id")), ("From", _whatsapp_source(user, a.get("message_id")))])
 
 
 def _describe_edit(user: Optional[User], a: Dict[str, Any]) -> Approval:
     title = f"Edit your WhatsApp message to {_who(user, a.get('chat_id'))}"
     return Approval(title, "Edit WhatsApp message", "💬", title + "?", yes="Edit", no="Leave it",
-                    body_label="New text", body=a.get("new_text"))
+                    body_label="New text", body=a.get("new_text"), facts=[_by_name(user, a.get("chat_id"))])
 
 
 def _describe_delete(user: Optional[User], a: Dict[str, Any]) -> Approval:
     title = f"Delete your WhatsApp message to {_who(user, a.get('chat_id'))} for everyone"
-    return Approval(title, "Delete WhatsApp message", "💬", title + "?", yes="Delete", no="Keep it")
+    return Approval(title, "Delete WhatsApp message", "💬", title + "?", yes="Delete", no="Keep it",
+                    facts=[_by_name(user, a.get("chat_id"))])
 
 
 @addon.tool(untrusted_result=True, connector=Connector("list_whatsapp_chats", "List recent WhatsApp chats"))
@@ -440,10 +505,11 @@ async def read_chat_messages(conn: Connection, chat_id: str, limit: int = 20, af
 
 
 @addon.tool(is_write=True, confirm=True, describe=_describe_send, connector=Connector(
-    "send_whatsapp_message", "Send a WhatsApp message",
+    "send_whatsapp_message", "Send a WhatsApp message", pin=_pin_send, others_text=True,
     description=("Send a WhatsApp text message from the user's account to a chat, by contact or group name or chat ID "
-                 "(a chat ID ends in @c.us for a person, @g.us for a group; a bare phone number is not one). The text "
-                 "is sent exactly as given. The user approves every message in the Dana app before it is sent.")))
+                 "(ends in @c.us for a person, @g.us for a group; a bare phone number is not one); a name must match "
+                 "exactly one chat. The text is sent exactly as given. The user approves every message "
+                 "in the Dana app before it is sent.")))
 async def send_whatsapp_message(conn: Connection, chat_id: str, text: str, reply_to: Optional[str] = None) -> str:
     """Send a WhatsApp text message to a chat by contact/group name or chat ID.
 

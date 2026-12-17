@@ -13,7 +13,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from core import llm, user_profile
 from core.text import untrusted
-from core.addons import Approval, Connection, Connector, isolate
+from core.addons import Approval, Connection, Connector, isolate, store
+from core.addons.hooks import one_line
 from core.users import User
 from addons.telegram_account import client as tg
 from addons.telegram_account.addon import addon
@@ -135,15 +136,54 @@ async def read_telegram_chat(conn: Connection, chat: str, limit: int = 20, unrea
             + "\n".join(lines) + f"\n{NOT_MARKED}")
 
 
+def _where(user: Optional[User], chat: Any) -> str:
+    """Exactly where a message goes, for the card's sentence: a chat id as the chat's name (when Dana
+    has read the chats) with its kind and id; anything else as it was given (the card's fact says
+    Telegram picks that chat when it sends)."""
+    given = one_line(chat).strip("`")
+    if not given:
+        return "a chat"
+    conn = store.get(user, "telegram_account") if user is not None and given.lstrip("-").isdigit() else None
+    found = tg.cached_chat(conn, given) if conn is not None else None
+    if found is not None:
+        return f"{isolate(found.name, 120)} ({found.type}, id {found.id})"
+    if given.lstrip("-").isdigit():
+        return f"the chat with id {given}"
+    return isolate(given, 120)
+
+
+def _by_name(chat: Any) -> Optional[str]:
+    """The card's fact for a chat given by name or @username: Telegram picks it when it sends."""
+    given = one_line(chat).strip("`")
+    return "picked by this name when it is sent" if given and not given.lstrip("-").isdigit() else None
+
+
 def _describe_send(user: Optional[User], a: Dict[str, Any]) -> Approval:
-    chat = isolate(str((a or {}).get("chat") or "").strip().strip("`")) or "a chat"
-    title = f"Send a Telegram message to {chat}"
+    title = f"Send a Telegram message to {_where(user, (a or {}).get('chat'))}"
     return Approval(title, "Telegram message", "✈️", title + "?", yes="Send", no="Don't send",
-                    body_label="Message", body=(a or {}).get("text"))
+                    body_label="Message", body=(a or {}).get("text"), facts=[("Chat", _by_name((a or {}).get("chat")))])
+
+
+async def _pin_send(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
+    """``send_telegram_message``'s arguments with the chat pinned to its id (``Connector(pin=)``): the one
+    chat the name, @username, number or id names (several or none: an error, never a guess)."""
+    conn = store.require(user, "telegram_account")
+    try:
+        chats = await tg.dialogs(conn)
+    except Exception as e:
+        raise ValueError(tg.explain(e, conn)) from None
+    found, candidates = _resolve(chats, str(args.get("chat") or ""))
+    if found is None:
+        if candidates:
+            raise ValueError(f"Several Telegram chats match '{args.get('chat')}': "
+                             + "; ".join(f"{c.name} (id {c.id})" for c in candidates) + ". Pass the id of the one meant.")
+        raise ValueError(f"No Telegram chat matches '{args.get('chat')}'.")
+    return {**args, "chat": str(found.id)}
 
 
 @addon.tool(is_write=True, confirm=True, describe=_describe_send,
-            connector=Connector("send_telegram_message", "Send a Telegram message"))
+            connector=Connector("send_telegram_message", "Send a Telegram message", pin=_pin_send,
+                                others_text=True))
 async def send_telegram_message(conn: Connection, chat: str, text: str) -> str:
     """Send a Telegram message as the user (from their own account, not Dana's bot) to one of their
     chats: a person, a group, a channel they can post in, or their own Saved Messages. Asks the user

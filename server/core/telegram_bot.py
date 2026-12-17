@@ -23,6 +23,7 @@ from core.runs import SessionBusyError, live_undos
 from core import undo
 from core.images import save_image
 from core.addons import registry, store
+from core.addons.hooks import one_line
 import asyncio
 import os
 
@@ -31,6 +32,8 @@ logger = logging.getLogger(__name__)
 UNAUTHORIZED_TEXT = "⛔ You are not authorized to use this bot."
 # A held call's Approve / Deny buttons: "held:<approve|deny>:<held id>" (core/connector/held.py).
 HELD_BUTTON = "held:"
+# The most one Telegram message holds.
+TELEGRAM_MAX_CHARS = 4096
 HELD_MARKS = {"approved": "✅", "failed": "⚠️", "denied": "❌", "expired": "⌛"}
 
 
@@ -590,16 +593,27 @@ class TelegramBot:
         chat_id = user.telegram_chat_id
         if found is None or found.status != "waiting" or chat_id is None:
             return
-        keyboard = types.InlineKeyboardMarkup(inline_keyboard=[[
-            types.InlineKeyboardButton(text="✅ Approve", callback_data=f"{HELD_BUTTON}approve:{found.id}"),
-            types.InlineKeyboardButton(text="❌ Deny", callback_data=f"{HELD_BUTTON}deny:{found.id}")]])
+        text, keyboard = self.held_message(found)
         try:
-            sent = await self.bot.send_message(chat_id=chat_id, text=approval_text.telegram_text(found.card),
-                                               reply_markup=keyboard, parse_mode="Markdown")
+            sent = await self.bot.send_message(chat_id=chat_id, text=text, reply_markup=keyboard,
+                                               parse_mode="Markdown")
         except Exception as e:
             logger.error(f"Telegram: held call {found.id} not sent to user {user.id}: {e}")
             return
         self.held_messages[found.id] = (chat_id, sent.message_id)
+
+    @staticmethod
+    def held_message(found: held_calls.Held) -> Tuple[str, Optional[types.InlineKeyboardMarkup]]:
+        """A held call's message and its Approve / Deny buttons. A card longer than a Telegram message
+        holds is never cut: the message says so and sends the user to Dana, with no buttons."""
+        text = approval_text.telegram_text(found.card)
+        if len(text) > TELEGRAM_MAX_CHARS:
+            asker = str(found.card.get("asker") or "A connected app")
+            return (f"{escape_markdown(one_line(asker))} asks for something too long to show here in full. "
+                    "Open Dana to read it all and approve or deny it there."), None
+        return text, types.InlineKeyboardMarkup(inline_keyboard=[[
+            types.InlineKeyboardButton(text="✅ Approve", callback_data=f"{HELD_BUTTON}approve:{found.id}"),
+            types.InlineKeyboardButton(text="❌ Deny", callback_data=f"{HELD_BUTTON}deny:{found.id}")]])
 
     @staticmethod
     def held_outcome_text(found: held_calls.Held) -> str:

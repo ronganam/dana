@@ -147,6 +147,10 @@ What Now and Chat draw the same way:
   because of untrusted content), the exact words on the raised warm surface (`.dn-approval-quote`), the facts (each
   part isolated in a `<bdi>`, so a phone number keeps its order beside Hebrew), then a filled `yes` and a text `no`.
   The request it answers is one muted line ("You asked: …"). Nothing about it hides behind ⋯ or a Review button.
+  A long card (`approvalLong`: words and facts over 700 characters or 12 lines) shows them collapsed
+  (`.dn-approval-long[data-collapsed]`, faded at the bottom) with the text button "Read all before answering";
+  the yes button stays disabled until it is pressed (one document click handler opens it and remembers the card's
+  id, so a redraw keeps it open).
 - **The step line** (`stepLine`, `stepPhrases`): a tool call in words: present tense while it runs ("Checking the
   calendar…"), past when done ("Checked the calendar"), and on `ok: false` "Couldn't <do it>" with the server's
   `error` sentence under it, in the error colour, never a success verb. Brand names keep their case (WhatsApp).

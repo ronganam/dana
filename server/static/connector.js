@@ -93,7 +93,7 @@
     return `${n("calls_today")} call${n("calls_today") === 1 ? "" : "s"} today · ${n("calls_7d")} in 7 days`;
   }
 
-  /** A row of the list: {id, name, state, sees ("Tasks, Lab" or "Only Dana's search and Now"), level, used, counts}. */
+  /** A row of the list: {id, name, state, sees ("Tasks, Lab" or "No add-ons"), level, used, counts}. */
   function appRow(app, choices, now) {
     const titles = addonTitles(app, choices);
     return { id: app.id, name: app.name, state: stateOf(app), sees: titles.length ? titles.join(", ") : "No add-ons",
@@ -102,11 +102,11 @@
 
   /** What a tool does, in words: reads; changes, with Undo; asks you first (it may be allowed without asking);
    *  always asks you first (it sends, deletes, or must ask every time: never allowed). Core's one tool that acts
-   *  (asking Dana) runs, and what it would do outside Dana asks you first. */
+   *  (asking Dana) runs Dana with the app's own tools only, and what it would do outside Dana asks you first. */
   function classWords(tool, core) {
     if (tool.class === "read") return "Reads";
     if (tool.class === "change") return "Changes, with Undo";
-    if (tool.class === "outside" && core) return "Anything outside Dana asks you first";
+    if (tool.class === "outside" && core) return "Dana answers with this app's tools only; anything outside Dana asks you first";
     if (tool.class === "outside" && tool.allowable) return "Asks you first";
     return "Always asks you first";
   }
