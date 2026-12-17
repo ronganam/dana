@@ -18,6 +18,15 @@ Names and titles inside ``title`` / ``question`` are wrapped in FSI…PDI
 (U+2068 / U+2069, ``core.addons.isolate`` / ``quoted``) so Hebrew content keeps
 its direction inside the English sentence; clients show them as they are.
 
+A call a connected app asked for (a held call, core/connector/held.py) carries who
+asks (:func:`asked_by`): ``title`` "⁨Claude⁩ asks to send a WhatsApp message to ⁨דן⁩",
+``question`` "Let ⁨Claude⁩ send a WhatsApp message to ⁨דן⁩?", ``action`` the title as
+it was, ``asker`` the app's name. :func:`outcome` says how
+such a call ended, in the same words.
+
+Secrets are never shown: an argument or a fact whose name looks like one
+(``core.text.secret_key``: a token, a password, a key) shows as "…".
+
 Each tool declared with ``@addon.tool(describe=fn)`` provides its own wording
 (``fn(user, args)`` → :class:`core.addons.Approval`, the same shape; called with
 the user the call belongs to — ``user=`` or the current one — so a delete names
@@ -33,8 +42,8 @@ from typing import Any, Dict, Optional, Tuple
 
 from core import users
 from core.addons.addon import find_tool
-from core.addons.hooks import clean
-from core.text import escape_markdown
+from core.addons.hooks import clean, isolate
+from core.text import HIDDEN, escape_markdown, secret_key
 
 logger = logging.getLogger(__name__)
 
@@ -48,7 +57,8 @@ def _label(key: str) -> str:
 
 def _generic(tool_name: str, args: Dict[str, Any]) -> Dict[str, Any]:
     action = clean(tool_name, 80).replace("_", " ").strip() or "an action"
-    facts = [(_label(k), clean(v, 300)) for k, v in args.items() if v not in (None, "", [], {})]
+    facts = [(_label(k), HIDDEN if secret_key(k) else clean(v, 300))
+             for k, v in args.items() if v not in (None, "", [], {})]
     return {"title": action[:1].upper() + action[1:], "heading": "Action", "emoji": "⚠️",
             "body_label": "", "body": "", "facts": facts, "question": "Go ahead?", "yes": "Approve", "no": "Deny"}
 
@@ -62,11 +72,43 @@ def describe(tool_name: str, tool_args: Optional[Dict[str, Any]],
     tool = find_tool(t)
     if tool is not None and tool.describe is not None:
         try:
-            return tool.describe(user or users.current(), a).to_json()
+            return _no_secrets(tool.describe(user or users.current(), a).to_json())
         except Exception:
             logger.warning(f"describe= of {t} failed; showing the default card", exc_info=True)
-            return _generic(t, a)
     return _generic(t, a)
+
+
+def _no_secrets(desc: Dict[str, Any]) -> Dict[str, Any]:
+    """A tool's own card with the value of any fact (or body) whose label looks like a secret hidden."""
+    facts = [(k, HIDDEN if secret_key(k) else v) for k, v in desc.get("facts") or []]
+    hidden_body = bool(desc.get("body")) and secret_key(desc.get("body_label") or "")
+    return {**desc, "facts": facts, **({"body": HIDDEN} if hidden_body else {})}
+
+
+def _lower_first(text: str) -> str:
+    """"Send a message" → "send a message"; a word in capitals ("TV on") stays."""
+    return text[:1].lower() + text[1:] if text[1:2].islower() else text
+
+
+def asked_by(desc: Dict[str, Any], who: str) -> Dict[str, Any]:
+    """The card of a call a connected app ``who`` asked for: its ``title`` and ``question`` say who
+    asks ("⁨Claude⁩ asks to delete the task …", "Let ⁨Claude⁩ delete the task …?"), ``action`` keeps
+    the title as it was, ``asker`` the name."""
+    action = str(desc.get("title") or "")
+    doing = _lower_first(action)
+    return {**desc, "title": f"{isolate(who)} asks to {doing}", "question": f"Let {isolate(who)} {doing}?",
+            "action": action, "asker": who}
+
+
+def outcome(desc: Dict[str, Any], status: str) -> str:
+    """How a connected app's call (a card made by :func:`asked_by`) ended, in one sentence: ``status``
+    ``approved``, ``failed``, ``denied`` or ``expired`` (``running``: approved, still running)."""
+    action = _lower_first(str(desc.get("action") or desc.get("title") or ""))
+    asked = f"{isolate(desc.get('asker') or '') or 'An app'} asked to {action}"
+    return {"approved": f"{asked}: done.", "failed": f"{asked}, and it didn't work.",
+            "denied": f"{asked}: you said no, so I didn't.",
+            "expired": f"{asked}. Nobody answered in time, so I didn't.",
+            "running": f"{asked}: on it."}.get(status, f"{asked}.")
 
 
 def plain(desc: Dict[str, Any]) -> str:
@@ -79,8 +121,12 @@ def plain(desc: Dict[str, Any]) -> str:
 
 
 def telegram(tool_name: str, tool_args: Optional[Dict[str, Any]], user: Optional[users.User] = None) -> str:
-    """The Telegram Approve / Deny message (legacy Markdown, values escaped)."""
-    d = describe(tool_name, tool_args, user)
+    """The Telegram Approve / Deny message of a pending call (legacy Markdown, values escaped)."""
+    return telegram_text(describe(tool_name, tool_args, user))
+
+
+def telegram_text(d: Dict[str, Any]) -> str:
+    """The Telegram Approve / Deny message of a card (legacy Markdown, values escaped)."""
     msg = f"{d['emoji']} *{escape_markdown(d['heading'])}*\n\n{escape_markdown(d['title'])}\n"
     if d["body"]:
         msg += f"• *{escape_markdown(d['body_label'] or 'Content')}:* {escape_markdown(d['body'])}\n"

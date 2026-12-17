@@ -8,6 +8,10 @@ own cards (``approval``, ``check``, ``review``, ``budget``) here, and every addo
 through its ``@addon.now_action(<prefix>)`` — registering an undo
 (``core/undo.py``) for every reversible action.
 
+A connected app's calls waiting for the user's OK (core/connector/held.py) are approval
+cards of their own key, ``held`` (:func:`held_items`): old clients, which answer an
+approval through its session, never see them.
+
 Cards without a snooze of their own (checks, review, suggestions) are hidden
 until a time in ``now_hidden`` (per user: core/now_hidden.py). The contract is
 in docs/now.md.
@@ -27,6 +31,7 @@ from core import (approval_text, briefing, budget, cards, checks, clock, followu
 from core.runs import SessionBusyError
 from core.addons import DayItem, NowContext, registry
 from core.addons.helpers import ago, fmt_date, parse_time, when_phrase
+from core.connector import apps as connector_apps, held as held_calls, record as connector_record
 from core.db import get_db_connection
 from core.users import User
 
@@ -203,15 +208,10 @@ def _approval_items(now: datetime.datetime, user: User) -> List[Dict[str, Any]]:
             if opts:
                 blocks.append({"type": "facts", "label": "Options", "items": [cards.clip(o, 80) for o in opts if o]})
         else:
-            d = card = approval_text.describe(str(p.get("tool_name") or ""), p.get("tool_args"), user)
-            title = cards.clip(d["title"], 160)
+            card = approval_text.describe(str(p.get("tool_name") or ""), p.get("tool_args"), user)
+            title = cards.clip(card["title"], 160)
             label = "Review"
-            blocks = []
-            if d["body"]:
-                blocks.append({"type": "text", "label": d["body_label"] or "Content", "text": cards.clip(d["body"], 600)})
-            if d["facts"]:
-                blocks.append({"type": "facts", "label": "Details",
-                               "items": [cards.clip(f"{k}: {v}", 200) for k, v in d["facts"]]})
+            blocks = _card_blocks(card)
         return [{
             "id": f"approval:{sid}", "kind": "approval",
             "source": f"Chat · {r['title'] or 'Dana'}" + (f" · {ago(at, now)}" if at else ""),
@@ -227,6 +227,44 @@ def _approval_items(now: datetime.datetime, user: User) -> List[Dict[str, Any]]:
             "blocks": blocks,
         }]
     return []
+
+
+def _card_blocks(card: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """An approval card's exact words and details as Now's blocks."""
+    blocks: List[Dict[str, Any]] = []
+    if card.get("body"):
+        blocks.append({"type": "text", "label": card.get("body_label") or "Content", "text": cards.clip(card["body"], 600)})
+    if card.get("facts"):
+        blocks.append({"type": "facts", "label": "Details",
+                       "items": [cards.clip(f"{k}: {v}", 200) for k, v in card["facts"]]})
+    return blocks
+
+
+def held_items(now: datetime.datetime, user: User) -> List[Dict[str, Any]]:
+    """``user``'s held calls (a connected app's call waiting for their OK, core/connector/held.py),
+    oldest first, as approval cards beside the chat's (docs/now.md, "Held calls"): ``card`` says which
+    app asks, ``ref`` ``{type: "held", id}``, and Approve / Deny are answered with
+    ``POST /api/connector/held/{id} {action}`` (``answer``), never ``/api/now/act``."""
+    out: List[Dict[str, Any]] = []
+    for h in held_calls.open_for(user):
+        app = connector_apps.get(user, h.app_id)
+        name = app.name if app else str(h.card.get("asker") or "")
+        at = parse_time(h.created_at)
+        out.append({
+            "id": f"held:{h.id}", "kind": "approval",
+            "source": name + (f" · {ago(at, now)}" if at else ""),
+            "title": cards.clip(h.card.get("title") or h.tool, 160),
+            "card": h.card,
+            "secondary": [cards.action("approve", h.card.get("yes") or "Approve"),
+                          cards.action("deny", h.card.get("no") or "Deny")],
+            "schedulable": False,
+            "ref": {"type": "held", "id": h.id},
+            "app": {"id": h.app_id, "name": name},
+            "answer": f"/api/connector/held/{h.id}",
+            "expires_at": connector_record.wire_time(h.expires_at),
+            "blocks": _card_blocks(h.card),
+        })
+    return out
 
 
 def snooze_options(user: User, now: datetime.datetime) -> List[Dict[str, Any]]:
@@ -578,6 +616,7 @@ async def _build(user: User) -> Dict[str, Any]:
                 "lede": _lede(user, now, events, weather, items),
                 "briefing": briefing_row(user, now),
                 "items": items,
+                "held": held_items(now, user),
                 "setup": setup,
                 "quiet": quiet,
                 "quiet_total": quiet_total,

@@ -12,7 +12,8 @@ from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import BufferedInputFile, ReplyKeyboardMarkup, KeyboardButton
 from core.agent import AgentOrchestrator
 from core import llm
-from core import action_log, debug_env, notify, session_runner, users
+from core import action_log, approval_text, debug_env, events, notify, session_runner, users
+from core.connector import held as held_calls
 from core.text import escape_markdown, untrusted
 from core.session import (build_session_debug_payload, clear_history, get_pending, save_session_debug,
                           waiting_for_someone_else)
@@ -28,6 +29,9 @@ import os
 logger = logging.getLogger(__name__)
 
 UNAUTHORIZED_TEXT = "⛔ You are not authorized to use this bot."
+# A held call's Approve / Deny buttons: "held:<approve|deny>:<held id>" (core/connector/held.py).
+HELD_BUTTON = "held:"
+HELD_MARKS = {"approved": "✅", "failed": "⚠️", "denied": "❌", "expired": "⌛"}
 
 
 def unauthorized_text(telegram_user_id: int) -> str:
@@ -184,8 +188,12 @@ class TelegramBot:
         # Must be registered before the catch-all approval callback handler.
         self.dp.callback_query.register(self.handle_addon_button, F.data.startswith(notify.BUTTON_PREFIX))
         self.dp.callback_query.register(self.handle_undo_callback, F.data.startswith("undo:"))
+        self.dp.callback_query.register(self.handle_held_callback, F.data.startswith(HELD_BUTTON))
         self.dp.callback_query.register(self.handle_approval_callback)
 
+        # A connected app's held call: (chat id, message id) of its Approve / Deny message, by held id.
+        self.held_messages: Dict[str, Tuple[int, int]] = {}
+        events.tap(self.on_held_event)
         notify.register_telegram(self)
 
     async def send_text(self, chat_id: int, text: str, parse_mode: Optional[str] = None,
@@ -561,6 +569,71 @@ class TelegramBot:
                 await callback_query.answer("⚠️ That did not work.", show_alert=True)
             except Exception:
                 pass
+
+    # --- A connected app's held calls (core/connector/held.py) -------------------------------
+
+    async def on_held_event(self, name: str, user: User, data: Dict[str, Any]) -> None:
+        """An events tap: a held call asked → its Approve / Deny message in the user's chat; ended
+        anywhere else (or expired) → that message says the outcome."""
+        held_id = str(data.get("held_id") or "")
+        if name == held_calls.ASKED:
+            await self.send_held(user, held_id)
+        elif name == held_calls.DECIDED:
+            where = self.held_messages.pop(held_id, None)
+            found = held_calls.get(user, held_id)
+            if where is not None and found is not None:
+                await self._edit_held(where[0], where[1], found)
+
+    async def send_held(self, user: User, held_id: str) -> None:
+        """Send ``user``'s waiting held call to their chat with Approve / Deny (the chat approval's buttons)."""
+        found = held_calls.get(user, held_id)
+        chat_id = user.telegram_chat_id
+        if found is None or found.status != "waiting" or chat_id is None:
+            return
+        keyboard = types.InlineKeyboardMarkup(inline_keyboard=[[
+            types.InlineKeyboardButton(text="✅ Approve", callback_data=f"{HELD_BUTTON}approve:{found.id}"),
+            types.InlineKeyboardButton(text="❌ Deny", callback_data=f"{HELD_BUTTON}deny:{found.id}")]])
+        try:
+            sent = await self.bot.send_message(chat_id=chat_id, text=approval_text.telegram_text(found.card),
+                                               reply_markup=keyboard, parse_mode="Markdown")
+        except Exception as e:
+            logger.error(f"Telegram: held call {found.id} not sent to user {user.id}: {e}")
+            return
+        self.held_messages[found.id] = (chat_id, sent.message_id)
+
+    @staticmethod
+    def held_outcome_text(found: held_calls.Held) -> str:
+        """The outcome a held call's message is edited to (legacy Markdown, escaped)."""
+        mark = HELD_MARKS.get(found.status, "")
+        return f"{mark} {escape_markdown(approval_text.outcome(found.card, found.status))}".strip()
+
+    async def _edit_held(self, chat_id: int, message_id: int, found: held_calls.Held) -> None:
+        try:
+            await self.bot.edit_message_text(chat_id=chat_id, message_id=message_id,
+                                             text=self.held_outcome_text(found), parse_mode="Markdown")
+        except Exception as e:
+            logger.warning(f"Telegram: held call {found.id}'s message not edited: {e}")
+
+    async def handle_held_callback(self, callback_query: types.CallbackQuery, user: User):
+        """Approve / Deny on a held call's message: only the user whose call it is can answer it
+        (anyone else gets an alert, nothing changes); the message is edited to the outcome."""
+        _, _, rest = (callback_query.data or "").partition(HELD_BUTTON)
+        action, _, held_id = rest.partition(":")
+        found = held_calls.get(user, held_id)
+        if found is None or action not in held_calls.ACTIONS:
+            await callback_query.answer("⛔ This is waiting for someone else.", show_alert=True)
+            return
+        await callback_query.answer()
+        self.held_messages.pop(held_id, None)  # this message is edited here, not by the event
+        if found.status == "waiting":
+            answered, _ = await held_calls.answer(user, held_id, action, surface="telegram")
+            found = answered or found
+        message = callback_query.message
+        if isinstance(message, types.Message):
+            try:
+                await message.edit_text(self.held_outcome_text(found), parse_mode="Markdown")
+            except Exception as e:
+                logger.warning(f"Telegram: held call {held_id}'s message not edited: {e}")
 
     async def handle_approval_callback(self, callback_query: types.CallbackQuery, user: User):
         """Handle inline button actions for approving/denying non-read-only tool executions.

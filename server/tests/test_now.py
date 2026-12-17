@@ -11,7 +11,9 @@ snoozes for checks and the review, review skip / apply, errors); no suggestion
 pop-up for notification suggestions but still for fresh calls; the
 Notifications overview (rule mapping, noise, sorting, summaries) and rule
 suggestions accept / decline; clearing by app / the noise with undo; checks
-(ok, quiet, ignored, the Now card); search across kinds (Hebrew + English).
+(ok, quiet, ignored, the Now card); search across kinds (Hebrew + English); a connected app's held call under
+``held`` (its user only, gone once decided; WRITE_WEB_FIXTURE=1 rewrites
+tests/fixtures/now_web.json).
 Calendar, the model and FCM are mocked; no network.
 
 Run: bin/test test_now
@@ -367,6 +369,57 @@ def notif_row(nid):
 
 def sugg_status(sid):
     return phone_suggestions.get_suggestion(OWNER, sid)["status"]
+
+
+NOW_FIXTURE = testenv.FIXTURES / "now_web.json"
+
+
+def _stable_held(items):
+    """Held cards with ids and times as fixed stand-ins (tests/fixtures/now_web.json)."""
+    out = json.loads(json.dumps(items))
+    for n, it in enumerate(out, 1):
+        hid = it["ref"]["id"]
+        it.update(id=f"held:held-{n}", answer=f"/api/connector/held/held-{n}", expires_at="2026-12-17T09:40:00+02:00",
+                  ref={"type": "held", "id": f"held-{n}"}, app={**it["app"], "id": "app-1"})
+        assert hid not in json.dumps(it)
+    return out
+
+
+async def test_held_calls(get_now):
+    """A connected app's held call on Now: its user's only, in its own key (old clients answer an
+    approval through its session), saying which app asks; gone once decided."""
+    from core.addons.addon import find_tool
+    from core.connector import apps as connector_apps, held as held_calls
+    gal = users.create("Gal")
+    for u in (OWNER, gal):
+        if not store.is_connected(u, "tasks"):
+            store.connect(u, "tasks")
+    ensure_default_groups_for_everyone()
+    with users.acting_as(OWNER):
+        await todos.add_task(store.require(OWNER, "tasks"), "Renew the parking permit")
+    _, app = connector_apps.create(OWNER, "Claude", ["tasks"])
+    held, _ = held_calls.hold(app, OWNER, find_tool("delete_task"), {"item": "Renew the parking permit"})
+    p = await get_now()
+    cards = p.get("held") or []
+    card = cards[0] if cards else {}
+    check("held call: on Now under its own key, never among the items old clients answer by session",
+          len(cards) == 1 and card["id"] == f"held:{held.id}" and card["kind"] == "approval"
+          and not any(i["id"] == card["id"] for i in p["items"]), cards)
+    check("held call: the approval card says which app asks; Approve / Deny on its own route",
+          card["title"].startswith("\u2068Claude\u2069 asks to delete") and card["card"]["asker"] == "Claude"
+          and card["card"]["question"].startswith("Let \u2068Claude\u2069 delete")
+          and card["source"].startswith("Claude") and card["ref"] == {"type": "held", "id": held.id}
+          and card["answer"] == f"/api/connector/held/{held.id}"
+          and [a["action"] for a in card["secondary"]] == ["approve", "deny"], card)
+    other = await now_mod.build(gal)
+    check("held call: not on another user's Now", other.get("held") == [])
+    if os.environ.get("WRITE_WEB_FIXTURE"):
+        NOW_FIXTURE.write_text(json.dumps({"held": _stable_held(cards)}, ensure_ascii=False, indent=2) + "\n")
+    check("fixture: tests/fixtures/now_web.json is Now's held cards (WRITE_WEB_FIXTURE=1 rewrites it)",
+          json.loads(NOW_FIXTURE.read_text()) == {"held": _stable_held(cards)})
+    await held_calls.answer(OWNER, held.id, "deny", surface="web")
+    p = await get_now()
+    check("held call: gone from Now once decided", p.get("held") == [], p.get("held"))
 
 
 async def main():
@@ -1127,6 +1180,8 @@ async def main():
         res = await search("bread")
         check("search: other kinds unchanged (no routing extras)",
               all(set(x) == {"kind", "id", "title", "subtitle"} for x in res if x["kind"] == "shopping"), res)
+
+        await test_held_calls(get_now)
 
     passed = sum(1 for _, ok in results if ok)
     print(f"\n{passed}/{len(results)} passed")

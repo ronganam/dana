@@ -1,0 +1,45 @@
+{
+  "held": [
+    {
+      "id": "held:held-1",
+      "kind": "approval",
+      "source": "Claude · just now",
+      "title": "⁨Claude⁩ asks to delete the reminder ‘⁨Renew the parking permit⁩’",
+      "card": {
+        "title": "⁨Claude⁩ asks to delete the reminder ‘⁨Renew the parking permit⁩’",
+        "heading": "Delete reminder",
+        "emoji": "❌",
+        "body_label": "",
+        "body": "",
+        "facts": [],
+        "question": "Let ⁨Claude⁩ delete the reminder ‘⁨Renew the parking permit⁩’?",
+        "yes": "Delete",
+        "no": "Keep it",
+        "action": "Delete the reminder ‘⁨Renew the parking permit⁩’",
+        "asker": "Claude"
+      },
+      "secondary": [
+        {
+          "action": "approve",
+          "label": "Delete"
+        },
+        {
+          "action": "deny",
+          "label": "Keep it"
+        }
+      ],
+      "schedulable": false,
+      "ref": {
+        "type": "held",
+        "id": "held-1"
+      },
+      "app": {
+        "id": "app-1",
+        "name": "Claude"
+      },
+      "answer": "/api/connector/held/held-1",
+      "expires_at": "2026-12-17T09:40:00+02:00",
+      "blocks": []
+    }
+  ]
+}

@@ -253,13 +253,26 @@ def remove(user: User, app: App) -> None:
     logger.info(f"Connected app {app.id} of user {user.id} removed")
 
 
-def touch(app: App, client: str) -> None:
+def touch(app: App, client: str) -> bool:
     """Record that ``app`` made a call from ``client`` (at most once per
-    :data:`TOUCH_INTERVAL_SECONDS` unless the address changed). Never raises."""
+    :data:`TOUCH_INTERVAL_SECONDS` unless the address changed). Returns True for the app's
+    first call ever (once, even when two first calls race). Never raises."""
     client = (client or "")[:CLIENT_MAX]
     now = time.monotonic()
+    if app.last_used_at is None and app.id not in _touched:
+        _touched[app.id] = now
+        try:
+            with get_db_connection() as conn:
+                first = conn.execute("UPDATE connected_apps SET last_used_at = ?, last_client = ? WHERE id = ? "
+                                     "AND user_id = ? AND last_used_at IS NULL",
+                                     (_iso(_now()), client, app.id, app.user_id)).rowcount == 1
+                conn.commit()
+            return first
+        except Exception as e:
+            logger.warning(f"Could not record connected app use: {e}")
+            return False
     if client == app.last_client and now - _touched.get(app.id, -TOUCH_INTERVAL_SECONDS) < TOUCH_INTERVAL_SECONDS:
-        return
+        return False
     _touched[app.id] = now
     try:
         with get_db_connection() as conn:
@@ -268,3 +281,4 @@ def touch(app: App, client: str) -> None:
             conn.commit()
     except Exception as e:
         logger.warning(f"Could not record connected app use: {e}")
+    return False

@@ -26,6 +26,17 @@ or returns None and nothing is sent (a job run with no news).
      "action_token", "token_expires_at", "open": "/chat/<session id>" (a Dana path; an addon's session may
      say another: a job's opens "/jobs/<id>"), "created_at"}
 
+A connected app's call waiting for the user's OK (a held call, core/connector/held.py)
+is pushed the same way when it is asked (``core.held_call.asked``): one ``dana_reply`` of
+kind ``approval`` in a session of its own, ``held-<held id>`` (:func:`held_payload`; its
+``call_id`` and ``held_id`` are the held call's, ``app`` the connected app, ``actions``
+``approve`` / ``deny``, no reply), answered through ``/api/followup/answer`` like any
+approval (with the push's token, or the device's credentials and that session). When it
+ends (``core.held_call.decided``), however it was answered or when it expired, its outcome
+follows in the same session as a ``dana_reply`` of kind ``answer``
+(:func:`held_outcome_payload`), which takes the approval's place on every device, as the
+outcome of a chat approval does; an expiry is also said on Telegram (the user's notice).
+
 The token answers ``POST /api/followup/reply`` / ``POST /api/followup/answer``
 (core/followup_api.py) without the device's credentials for
 :data:`TOKEN_HOURS`; an approve / deny uses it up. Only its SHA-256 is stored
@@ -43,8 +54,9 @@ import re
 import secrets
 from typing import Any, Dict, List, Optional, Tuple
 
-from core import approval_text, notify, thread
+from core import approval_text, events, notify, thread
 from core.addons import registry
+from core.connector import apps as connector_apps, held as held_calls, record as connector_record
 from core.db import get_db_connection
 from core.runs import Run, runs
 from core.session import format_session_history, get_pending, get_session_state, thread_state_fields
@@ -58,6 +70,10 @@ GRACE = 3.0
 TOKEN_HOURS = 12
 TEXT_MAX = 400
 ACTIONS = ("approve", "deny", "select")
+# The session of a held call's push: held-<held id> (no such session exists; it names the notification).
+HELD_PREFIX = "held-"
+# A push action token that answers a held call.
+HELD_KIND = "held"
 _tasks: set = set()
 
 
@@ -74,8 +90,9 @@ def _hash(token: str) -> str:
 
 
 def install() -> None:
-    """Follow every run's end from now on (idempotent; core/followup_api.py's ``setup``)."""
+    """Follow every run's end and every held call from now on (idempotent; core/followup_api.py's ``setup``)."""
     runs.add_finish_listener(finished)
+    events.tap(held_event)
 
 
 def finished(run: Run) -> None:
@@ -265,6 +282,8 @@ def reply(user: User, session_id: str, text: str, device: str = "", input: str =
     text = (text or "").strip()
     if not text:
         raise ValueError("text is required")
+    if held_of(session_id) is not None:
+        raise ValueError("A connected app's request takes no reply: approve or deny it.")
     return start_agent_task(user, session_id, text[:4000], device=device, input=input, surface=surface,
                             confirmed=True)
 
@@ -293,3 +312,64 @@ def answer(user: User, session_id: str, action: str, call_id: str = "", selectio
     if status not in ("pending_approval", "tool_call"):
         raise ValueError("Dana is not waiting for an OK here.")
     return start_resume_task(user, session_id, action, device=device)
+
+
+# --- Held calls ---------------------------------------------------------------------------
+
+def held_session(held_id: str) -> str:
+    """The push session of held call ``held_id``."""
+    return HELD_PREFIX + held_id
+
+
+def held_of(session_id: str) -> Optional[str]:
+    """The held call a push session names (None: an ordinary session)."""
+    sid = str(session_id or "")
+    return sid[len(HELD_PREFIX):] or None if sid.startswith(HELD_PREFIX) else None
+
+
+def held_payload(user: User, held: held_calls.Held, app_name: str) -> Dict[str, Any]:
+    """The ``dana_reply`` approval push of ``user``'s held call (its card says which app asks),
+    with a new action token for Approve / Deny."""
+    card = held.card
+    sid = held_session(held.id)
+    body = approval_text.plain(card).split("\n", 1)
+    data: Dict[str, Any] = {
+        "kind": "approval", "run_id": "", "session_id": sid, "session_title": app_name, "message_id": None,
+        "title": short(card.get("question") or card.get("title"), 120),
+        "text": short(str(card.get("title") or "") + (" — " + body[1] if len(body) > 1 else "")),
+        "asked": "", "call_id": held.id, "held_id": held.id, "app": {"id": held.app_id, "name": app_name},
+        "card": card, "actions": ["approve", "deny"], "expires_at": connector_record.wire_time(held.expires_at),
+        "open": "/", "created_at": _utc()}
+    data["action_token"], data["token_expires_at"] = issue_token(user, sid, "", HELD_KIND, held.id)
+    return data
+
+
+def held_outcome_payload(held: held_calls.Held, app_name: str) -> Dict[str, Any]:
+    """The ``dana_reply`` that follows a held call's end in its push session: how it ended, in words."""
+    return {"kind": "answer", "run_id": "", "session_id": held_session(held.id), "session_title": app_name,
+            "message_id": None, "title": "Dana", "text": short(approval_text.outcome(held.card, held.status)),
+            "asked": "", "held_id": held.id, "status": held.status, "actions": [], "open": "/",
+            "created_at": _utc()}
+
+
+async def held_event(name: str, user: User, data: Dict[str, Any]) -> None:
+    """An events tap: push a held call when it is asked, and its outcome when it ends (the outcome of
+    one that expired is also the user's notice: said on Telegram too, unless the app was removed)."""
+    if name not in (held_calls.ASKED, held_calls.DECIDED):
+        return
+    found = held_calls.get(user, str(data.get("held_id") or ""))
+    if found is None:
+        return
+    app = connector_apps.get(user, found.app_id)
+    app_name = app.name if app else str(data.get("app") or found.card.get("asker") or "")
+    if name == held_calls.ASKED:
+        if found.status != "waiting":
+            return
+        message = notify.Message(kind=KIND, data=held_payload(user, found, app_name))
+    else:
+        outcome = held_outcome_payload(found, app_name)
+        notice = outcome["text"] if found.status == "expired" and app is not None else ""
+        message = notify.Message(text=notice, kind=KIND, data=outcome)
+    res = await notify.send(user, message)
+    logger.info(f"Follow-up push: held call {found.id} ({found.status}) → "
+                + (", ".join(k for k, v in res.items() if v) or "no channel"))
