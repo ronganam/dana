@@ -131,6 +131,8 @@ Dana's answer reaches the user when nobody was looking: when a run ends and no c
 
 **Sessions an add-on owns** (`@addon.sessions(prefix)`, `core.addons.SessionOwner`; docs/jobs.md, "Core pieces"): a run in such a session always follows up (whoever started it), and before the push goes out the owner's `push(user, run, data)` may change it (its `title`, its `open`: a job's run opens `/jobs/<id>`) or return None to send nothing (a job's `NOTHING_NEW`). Clients open `open` when it is a Dana path: the web push (`core/webpush.py`: `/jobs/<id>`, else `/#chat`) and the phone. Once the owner says the session's item is gone (`gone(user, session_id)`: a deleted job), nothing starts there any more (a stale push's reply: 409 `session_gone`, "This job was deleted.") and the session can be deleted like any other.
 
+**A connected app's session** (`connector-<app id>`, docs/connector.md): its push has no `reply` in `actions` and `POST /api/followup/reply` refuses it (400: its words are the app's, so the user answers in Dana); an approval or pick asked there and answered after `CONNECTOR_HOLD_MINUTES` is refused as `session_gone` ("Nobody answered in time…").
+
 On the phone it is the event `dana_reply` (`addons/phone/push.py`, TTL 12 h); in a browser, a notification with Approve / Deny buttons for an approval (`static/sw.js`); on the owner's room screens a glance when they chose answers there (docs/dashboard.md).
 
 **Answering from the notification.** Both routes accept the device's credentials or, for 12 h (`TOKEN_HOURS`), the push's `action_token` alone (only its SHA-256 is stored, table `push_actions`; core/auth.py `ACTION_TOKEN_PATHS`):

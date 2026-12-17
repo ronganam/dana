@@ -42,6 +42,7 @@ from core.session import (
 from core.text import carries_untrusted
 from core.users import User
 from core.addons import registry
+from core.connector import asks as connector_asks, scope as connector_scope
 
 logger = logging.getLogger(__name__)
 
@@ -436,6 +437,8 @@ async def handle_agent_result(user: User, session_id: str, result, is_voice: boo
             # The turn carries the shared phone screen (True) or a context others wrote
             # ("untrusted_context"): its resume keeps asking before acts_outside tools.
             "untrusted_content": result.get("untrusted_content") or False,
+            # When it was asked (epoch seconds): a connected app's session's prompt expires like a held call.
+            "asked_at": time.time(),
         }
         if result.get("approval_reason"):
             payload["approval_reason"] = result["approval_reason"]
@@ -566,6 +569,7 @@ async def decline_iterations_background(user: User, session_id: str, pending: Di
 
 
 NEW_MESSAGE = "Not done: the user sent a new message instead of answering. Do not do this unless they ask again."
+EXPIRED = "Not done: nobody answered in time. Do not do this unless the user asks again."
 
 
 def decline_prompt(user: User, session_id: str, device: str = "", result: str = NEW_MESSAGE,
@@ -604,6 +608,28 @@ def _drop_unanswered_prompt(user: User, session_id: str, device: str) -> None:
 
 def _owner(user: User, session_id: str):
     return registry.session_owner(user, session_id)
+
+
+@contextlib.contextmanager
+def _run_context(user: User, session_id: str, owner: Any) -> Iterator[None]:
+    """Start a run inside this: the owner's why (:func:`_owned_why`) and, in a connected app's
+    session, only the tools that app sees (core/connector/scope.py ``runs_in``)."""
+    with _owned_why(user, session_id, owner), connector_scope.runs_in(user, session_id):
+        yield
+
+
+def _refuse_expired(user: User, session_id: str, device: str) -> None:
+    """In a connected app's session, an approval or pick asked longer ago than a held call waits
+    has expired: it is closed unanswered (nothing runs; the app's ask says ``expired``).
+
+    Raises:
+        SessionGone: it expired.
+    """
+    if not connector_asks.prompt_expired(get_pending(user.id, session_id), session_id):
+        return
+    decline_prompt(user, session_id, device, result=EXPIRED)
+    connector_asks.expire(user, connector_scope.app_id_of(session_id) or "")
+    raise SessionGone("Nobody answered in time, so it expired and nothing was done.")
 
 
 @contextlib.contextmanager
@@ -829,6 +855,9 @@ def start_agent_task(
     _refuse_gone(user, session_id, owner)
     if owner is not None:
         follow_up = True
+    # A connected app's session holds what the app wrote: every turn there carries others' text,
+    # whoever typed it (core/connector/scope.py).
+    untrusted = untrusted or connector_scope.owned(session_id)
     if user_started is None:
         user_started = not purposes.is_background(purpose)
 
@@ -881,7 +910,7 @@ def start_agent_task(
         body = lambda: _speech_gated(user, session_id, user_text, user_entry, device, input, surface, source, prepare)
     else:
         body = prepare()
-    with _owned_why(user, session_id, owner):
+    with _run_context(user, session_id, owner):
         return runs.start(
             user, session_id, "message", body,
             model=_model_info(user, model_id),
@@ -931,11 +960,12 @@ def start_resume_task(user: User, session_id: str, action: str, device: str = ""
     _check_budget(purpose)
     owner = _owner(user, session_id)
     _refuse_gone(user, session_id, owner)
+    _refuse_expired(user, session_id, device)
     if action in ("extend_iterations", "decline_iterations"):
         body = lambda: resume_iterations_background(user, session_id, action, device=device, purpose=purpose)
     else:
         body = lambda: resume_agent_background(user, session_id, action, device=device, purpose=purpose)
-    with _owned_why(user, session_id, owner):
+    with _run_context(user, session_id, owner):
         return runs.start(user, session_id, action, body, model=_model_info(user, _pending_model_id(user, session_id)),
                           follow_up=follow_up or owner is not None,
                           user_started=not purposes.is_background(purpose))
@@ -951,7 +981,8 @@ def start_resume_selection_task(user: User, session_id: str, selection: List[int
     _check_budget(purpose)
     owner = _owner(user, session_id)
     _refuse_gone(user, session_id, owner)
-    with _owned_why(user, session_id, owner):
+    _refuse_expired(user, session_id, device)
+    with _run_context(user, session_id, owner):
         return runs.start(
             user, session_id, "select",
             lambda: resume_selection_background(user, session_id, selection, device=device, purpose=purpose),

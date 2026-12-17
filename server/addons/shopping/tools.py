@@ -46,7 +46,8 @@ def _line(item: Dict[str, Any]) -> str:
     return f"- {item['name']}{extra}{note} [id: {item['id']}]"
 
 
-@addon.tool(connector=Connector("get_shopping_list", "Get the shopping list"))
+# A shared list holds what others added: framed over the connector.
+@addon.tool(connector=Connector("get_shopping_list", "Get the shopping list", others_text=True))
 async def get_shopping_list(conn: Connection) -> str:
     """Show the shopping list (groceries and supermarket products) by aisle: each item with its id, quantity and note, and what was bought.
 

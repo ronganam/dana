@@ -3,8 +3,9 @@ connected app sees").
 
 Core's tools (:data:`CORE`), offered to every connected app before the add-ons' marked
 tools: ``get_user_context`` (who the user is, what this app has, what waits for
-approval), ``search`` (Dana's search), ``get_today_overview`` (what is going on now,
-from the Now screen: ``core.now.overview``), ``list_live_activities``,
+approval), ``search`` (Dana's search over the app's add-ons), ``get_today_overview``
+(what is going on now from the app's add-ons: ``core.now.overview_for``),
+``list_live_activities`` (the app's add-ons'),
 ``get_action_status`` (a held call's answer, or an ``ask_dana``'s) and ``ask_dana`` (a
 turn of Dana's agent in the app's own session, carrying others' text). Their names are
 reserved for core (``core.addons.addon.CONNECTOR_CORE_TOOLS``). A tool that changes
@@ -14,7 +15,8 @@ anything is left out at level ``read``.
 in the app's own session (``asks.session_of``, titled with the app's name, listed with
 the user's chats; never the shared thread) as a turn that carries others' text
 (``session_runner.start_agent_task(untrusted=True)``: its ``acts_outside`` tools ask
-first). It waits ``CONNECTOR_HOLD_SECONDS``: the reply when the run ended by then, else
+first) with exactly the app's tools (core/connector/scope.py); its reply goes back framed
+as others' text. It waits ``CONNECTOR_HOLD_SECONDS``: the reply when the run ended by then, else
 ``{"status": "working", "action_id"}``; ``get_action_status`` with that id answers for
 that ask (core/connector/asks.py): still working, waiting for the user (an approval
 there is a normal chat approval, pushed like one), its reply, or superseded (a new ask
@@ -22,7 +24,8 @@ while the last one still waits for the user declines that prompt, as a new messa
 does in the shared thread).
 
 :class:`Reply` is what a call returns over MCP; :func:`result_reply` turns a tool's
-result into one (an ``untrusted_result`` tool's inside ``core.text.untrusted``'s frame,
+result into one (an ``untrusted_result`` or ``Connector(others_text=True)`` tool's inside
+``core.text.untrusted``'s frame,
 capped like Dana's agent caps it; a failure as one sentence a person can read,
 ``isError``), :func:`held_reply` a held call's state.
 """
@@ -35,12 +38,12 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 from core import (clock, followup, live, now as now_screen, search as search_mod, session_runner, tool_failure,
                   user_profile, users, zones)
 from core.addons import store
-from core.addons.addon import CONNECTOR_CORE_TOOLS, connector_tool, get_addon
-from core.agent import for_model, limit_tool_output
+from core.addons.addon import CONNECTOR_CORE_TOOLS, connector_tool, find_tool, get_addon
+from core.agent import limit_tool_output
 from core.connector import apps, asks, catalog, held as held_calls, record
 from core.runs import Run, SessionBusyError, runs
 from core.session import create_new_session_db, get_session_state, set_session_title
-from core.text import untrusted
+from core.text import framed_here, untrusted
 from core.users import User
 
 DEVICE = "mcp"
@@ -81,12 +84,23 @@ def failure(sentence: str) -> Reply:
     return Reply([sentence], error=True)
 
 
+def framed(source: str, text: str) -> str:
+    """``text`` inside ``core.text.untrusted``'s frame, unless a frame made here holds it already."""
+    return text if framed_here(text) else untrusted(source, text)
+
+
 def result_reply(tool_name: str, value: Any) -> Reply:
-    """A tool's result as the caller gets it."""
+    """A tool's result as the caller gets it: capped as Dana's agent caps it, framed as others'
+    text when the tool's result carries it (``catalog.frames_result``)."""
     text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
     if tool_failure.looks_failed(text):
         return failure(tool_failure.sentence(tool_name, text))
-    return Reply([for_model(tool_name, limit_tool_output(text))])
+    text = limit_tool_output(text)
+    tool = find_tool(tool_name)
+    if tool is not None and catalog.frames_result(tool):
+        name = tool.connector.name if tool.connector is not None else tool_name
+        text = framed(f"what the {name} tool returned", text)
+    return Reply([text])
 
 
 def held_reply(held: held_calls.Held, *, first: bool) -> Reply:
@@ -124,18 +138,24 @@ def _text(value: Any) -> Reply:
     return Reply([value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)])
 
 
+def _framed_json(tool: str, value: Any) -> Reply:
+    """A core tool's JSON result framed as others' text (titles, notes and previews can be theirs)."""
+    return Reply([framed(f"what the {tool} tool returned", json.dumps(value, ensure_ascii=False, default=str))])
+
+
 async def _search(app: apps.App, user: User, args: Dict[str, Any]) -> Reply:
-    hits = await asyncio.to_thread(search_mod.search, user, str(args.get("query") or ""), int(args.get("limit") or 8))
-    return _text(hits)
+    hits = await asyncio.to_thread(search_mod.search, user, str(args.get("query") or ""), int(args.get("limit") or 8),
+                                   app.addons)
+    return _framed_json(SEARCH, hits)
 
 
 async def _overview(app: apps.App, user: User, args: Dict[str, Any]) -> Reply:
-    data = await now_screen.overview(user)
-    return Reply([untrusted(f"what the {OVERVIEW} tool returned", json.dumps(data, ensure_ascii=False, default=str))])
+    return _framed_json(OVERVIEW, await now_screen.overview_for(user, app.addons))
 
 
 async def _live(app: apps.App, user: User, args: Dict[str, Any]) -> Reply:
-    return _text(await asyncio.to_thread(live.payload, user))
+    shown = [live.to_json(c) for c in await asyncio.to_thread(live.listed, user) if c.addon in app.addons]
+    return _framed_json(LIVE, {"activities": shown})
 
 
 async def _action_status(app: apps.App, user: User, args: Dict[str, Any]) -> Reply:
@@ -156,12 +176,19 @@ def ask_message(app: apps.App, message: str) -> str:
     return f"[Sent by {app.name}, an app the user connected to Dana]\n{message}"
 
 
+def dana_said(reply: str) -> str:
+    """Dana's reply to an ask, framed as others' text: it can quote messages, mail, notifications."""
+    return framed(f"Dana's reply to this app's {ASK}", reply)
+
+
 def ask_reply(ask: asks.Ask) -> Reply:
-    """An ask's state as ``get_action_status`` gives it."""
+    """An ask's state as ``get_action_status`` gives it (an answer framed: :func:`dana_said`)."""
     structured = {"status": ask.status, "action_id": ask.id}
     words = {asks.WORKING: "Dana is still working on it.",
              asks.SUPERSEDED: f"A later {ASK} of this app came before the user answered this one; it was left "
                               "unanswered."}.get(ask.status) or ask.reply or "Dana did not answer."
+    if ask.status == asks.ANSWERED:
+        words = dana_said(words)
     return Reply([json.dumps(structured), words], structured, error=ask.status == asks.FAILED)
 
 
@@ -213,7 +240,7 @@ async def _ask(app: apps.App, user: User, args: Dict[str, Any]) -> Reply:
     if found.status == asks.WAITING:
         _push_prompt(run)
         return Reply([json.dumps(structured), found.reply], structured)
-    return Reply([found.reply or "Dana did not answer."], structured)
+    return Reply([dana_said(found.reply or "Dana did not answer.")], structured)
 
 
 def _context(app: apps.App, user: User, args: Dict[str, Any]) -> Dict[str, Any]:
@@ -234,12 +261,16 @@ def _context(app: apps.App, user: User, args: Dict[str, Any]) -> Dict[str, Any]:
         face = {"name": tool.connector.name, "title": tool.connector.title}
         cls = catalog.tool_class(tool)
         if cls == catalog.SEND:
-            (always if tool.confirm is True else depends).append(face)
+            (always if tool.confirm is True or tool.connector.ask is True else depends).append(face)
         elif cls == catalog.OUTSIDE:
             if tool.connector.name not in app.allowed or tool.connector.ask is True:
                 always.append(face)
             elif tool.connector.ask is not None:
                 depends.append(face)
+        elif tool.connector.ask is True:
+            always.append(face)
+        elif tool.connector.ask is not None:
+            depends.append(face)
     addons = []
     for name in app.addons:
         try:
@@ -288,18 +319,20 @@ CORE: Dict[str, CoreTool] = {t.name: t for t in (
              "names of their household), which of their add-ons this app has, and which calls wait for the "
              "user's approval in Dana.", _schema({}), catalog.READ, _context_tool),
     CoreTool(SEARCH, "Search Dana",
-             "Search the user's things in Dana (tasks, notes, people, messages and more, from their add-ons).",
+             "Search the user's things in Dana kept by the add-ons this app has (tasks, notes, people and more: "
+             "only those add-ons' items).",
              _schema({"query": {"type": "string", "description": "What to look for"},
                       "limit": {"type": "integer", "description": "At most this many results per kind (1-20)"}},
                      ("query",)), catalog.READ, _search),
     CoreTool(OVERVIEW, "Get today's overview",
-             "What is going on for the user now, from the same source as their home screen in Dana: what needs "
-             "them (most important first), what waits for their approval, the rest of today by part of the day, "
-             "today's briefing, what is live right now (a ride, a timer, a delivery) and the jobs Dana is taking "
-             "care of. Call it once for \"what's going on?\" or \"what do I have today?\".",
+             "What is going on for the user now, from the add-ons this app has: the date and time, the cards on "
+             "their home screen in Dana that those add-ons made (most important first), the rest of today from "
+             "them by part of the day, what of theirs is live right now and, with the weather add-on, the "
+             "weather. Call it once for \"what's going on?\" or \"what do I have today?\".",
              _schema({}), catalog.READ, _overview),
     CoreTool(LIVE, "List live activities",
-             "The user's live activities now (timers, trains, agent sessions and the like).", _schema({}),
+             "The user's live activities now (timers, trains and the like) that the add-ons this app has run.",
+             _schema({}),
              catalog.READ, _live),
     CoreTool(STATUS, "Get an action's status",
              f"The answer to a call that returned an action_id, by that id: a call that waited for the user's "
@@ -308,10 +341,10 @@ CORE: Dict[str, CoreTool] = {t.name: t for t in (
              _schema({"action_id": {"type": "string", "description": "The action_id the call returned"}},
                      ("action_id",)), catalog.READ, _action_status),
     CoreTool(ASK, "Ask Dana",
-             "Hand Dana's own agent a request (it runs in this app's own chat in Dana and can use everything Dana "
-             "can: the user's home, calendar, messages and more; anything that sends or acts outside Dana waits "
-             "for the user's approval in the Dana app). Answers within about half a minute, else status working "
-             f"with an action_id: check it with {STATUS}.",
+             "Hand Dana's own agent a request in words: it runs in this app's own chat in Dana with the same tools "
+             "this app has (nothing more), and anything that sends or acts outside Dana waits for the user's "
+             "approval in the Dana app. Answers within about half a minute, else status working with an "
+             f"action_id: check it with {STATUS}.",
              _schema({"message": {"type": "string", "description": "The request, in the user's words or yours"}},
                      ("message",)), catalog.OUTSIDE, _ask,
              {"readOnlyHint": False, "destructiveHint": True, "openWorldHint": True}),
@@ -324,7 +357,8 @@ def choice() -> Dict[str, Any]:
     """Core's own tools as a group of ``GET /api/connector/apps``'s ``choices``: every connected
     app has them (at level ``read``, those that read)."""
     return {"addon": "", "core": True, "title": "Dana",
-            "about": "Every connected app has these, whichever add-ons it sees.",
+            "about": "Every connected app has these. Search, today's overview and live activities reach only the "
+                     "add-ons it sees; asking Dana runs Dana with this app's own tools, nothing more.",
             "tools": [{"name": t.name, "tool": t.name, "title": t.title, "class": t.cls, "allowable": False}
                       for t in CORE.values()]}
 

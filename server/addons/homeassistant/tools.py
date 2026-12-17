@@ -26,7 +26,7 @@ from core.users import User
 from addons.homeassistant import (client as ha_api, home_map, pinned as ha_pinned, players as ha_players,
                                   states as ha_states)
 from addons.homeassistant.addon import addon
-from addons.homeassistant.config import (ADDON, ASK_COVERS, ASK_DOMAINS, DEFAULT_ASK_COVERS, DEFAULT_ASK_DOMAINS, TV,
+from addons.homeassistant.config import (ADDON, APP_COVERS, APP_DOMAINS, DEFAULT_APP_COVERS, DEFAULT_APP_DOMAINS, TV,
                                          TV_CHANNEL, setting)
 
 logger = logging.getLogger(__name__)
@@ -129,8 +129,9 @@ def _build_entity_line(eid: str, name: str, aliases: List[str],
 # Tool 1 — get_ha_exposed_entities
 # ---------------------------------------------------------------------------
 
+# Device names and what a player plays are others' words: framed over the connector.
 @addon.tool(shortcut_prep=True, connector=Connector(
-    "list_home_devices", "List home devices",
+    "list_home_devices", "List home devices", others_text=True,
     description=("Live state of the user's Home Assistant devices (the entities exposed to its voice assistant): state, "
                  "key attributes and aliases, grouped by domain; with search, only those matching a word. The entity "
                  "ids control_home_device takes come from here.")))
@@ -216,30 +217,57 @@ def _names(text: Optional[str], default: str) -> FrozenSet[str]:
     return frozenset(n.strip().lower() for n in (text or default).split(",") if n.strip())
 
 
-# Keys of service_data that make Home Assistant act on more than entity_id (a whole area, a device…).
-_MORE_TARGETS = ("area_id", "device_id", "floor_id", "label_id")
+# Keys of service_data that make Home Assistant act on more than (or other than) entity_id.
+_MORE_TARGETS = ("area_id", "device_id", "floor_id", "label_id", "entity_id")
+_SWITCHING = frozenset({"turn_on", "turn_off", "toggle"})
+# The ordinary state services of each domain a connected app may call without asking (when its
+# domain is in the connection's connector_domains): switching, setting a level, a temperature, a
+# mode, a speed, a position, a volume or a source, and the media transport. Never play_media (any
+# link), a script, a scene, an automation, a button, a lock or an alarm.
+APP_SERVICES: Dict[str, FrozenSet[str]] = {
+    "light": _SWITCHING,
+    "switch": _SWITCHING,
+    "fan": _SWITCHING | {"set_percentage", "increase_speed", "decrease_speed", "oscillate", "set_direction",
+                         "set_preset_mode"},
+    "climate": _SWITCHING | {"set_temperature", "set_hvac_mode", "set_fan_mode", "set_humidity", "set_preset_mode",
+                             "set_swing_mode"},
+    "media_player": _SWITCHING | {"volume_set", "volume_up", "volume_down", "volume_mute", "select_source",
+                                  "media_play", "media_pause", "media_play_pause", "media_stop", "media_next_track",
+                                  "media_previous_track", "shuffle_set", "repeat_set"},
+    "cover": frozenset({"open_cover", "close_cover", "stop_cover", "toggle", "set_cover_position", "open_cover_tilt",
+                        "close_cover_tilt", "stop_cover_tilt", "set_cover_tilt_position", "toggle_cover_tilt"}),
+}
 
 
-def always_asks(user: User, args: Dict[str, Any]) -> bool:
-    """A call_ha_service a connected app never makes without the user's OK, even when allowed to
-    control the home (``Connector(ask=)``): it touches an entity of a domain in the connection's
-    ``connector_ask_domains`` (locks, alarms), a cover whose device class is in
-    ``connector_ask_cover_classes`` (doors, gates, garages), or what it touches cannot be told
-    (more targets than its one entity, a cover Dana has not read). Dana's own agent is not changed."""
+def runs_without_asking(user: User, args: Dict[str, Any]) -> bool:
+    """A call_ha_service a connected app allowed to control the home may make without the user's OK
+    (an allow list; Dana's own agent is not changed): its one entity's domain is in the connection's
+    ``connector_domains``, the service is that domain's (or ``homeassistant.turn_on`` / ``turn_off`` /
+    ``toggle``, judged by the entity's domain) and one of its ordinary state services
+    (:data:`APP_SERVICES`), ``service_data`` names no other target, and a cover is one Dana has read
+    with a device class in ``connector_cover_classes``."""
     conn = store.get(user, ADDON)
     if conn is None:
-        return True
+        return False
     data = args.get("service_data") or {}
     entity = str(args.get("entity_id") or "")
     if not isinstance(data, dict) or any(k in data for k in _MORE_TARGETS) or not ha_api.valid_entity_id(entity):
-        return True
-    kind = entity.split(".", 1)[0]
-    if {kind, str(args.get("domain") or "").lower()} & _names(setting(conn, ASK_DOMAINS), DEFAULT_ASK_DOMAINS):
-        return True
-    if kind != "cover":
         return False
+    kind = entity.split(".", 1)[0].lower()
+    domain, service = str(args.get("domain") or "").lower(), str(args.get("service") or "").lower()
+    if domain != kind and not (domain == "homeassistant" and service in _SWITCHING):
+        return False
+    if kind not in _names(setting(conn, APP_DOMAINS), DEFAULT_APP_DOMAINS) or service not in APP_SERVICES.get(kind, ()):
+        return False
+    if kind != "cover":
+        return True
     known = ha_states.known_entities(user).get(entity)
-    return known is None or known.device_class.lower() in _names(setting(conn, ASK_COVERS), DEFAULT_ASK_COVERS)
+    return known is not None and known.device_class.lower() in _names(setting(conn, APP_COVERS), DEFAULT_APP_COVERS)
+
+
+def always_asks(user: User, args: Dict[str, Any]) -> bool:
+    """``Connector(ask=)`` of control_home_device: every call but those :func:`runs_without_asking`."""
+    return not runs_without_asking(user, args)
 
 
 @addon.tool(acts_outside=True, describe=_describe_ha_service, shortcut=True, shortcut_describe=_shortcut_ha_service,
@@ -250,7 +278,8 @@ def always_asks(user: User, args: Dict[str, Any]) -> bool:
                              "scene (e.g. light / turn_on with brightness 0-255, climate / set_temperature, cover / "
                              "set_cover_position with position 0-100). The entity id comes from list_home_devices. "
                              "The user approves the call in the Dana app unless they let this app control the home "
-                             "without asking; locks, alarms, doors, gates and garages always ask."),
+                             "without asking, and even then only switching, setting and playing lights, switches, "
+                             "fans, climate, media players and blinds run at once; anything else always asks."),
                 params={"entity_id": "The target entity ID (from list_home_devices)."}))
 async def call_ha_service(
     conn: Connection,
@@ -307,7 +336,8 @@ async def call_ha_service(
 # Tool 3 — get_media_players: what each player is doing and can do
 # ---------------------------------------------------------------------------
 
-@addon.tool(shortcut_prep=True, connector=Connector("list_media_players", "List TVs and media players"))
+@addon.tool(shortcut_prep=True, connector=Connector("list_media_players", "List TVs and media players",
+                                                    others_text=True))
 async def get_media_players(conn: Connection, player: Optional[str] = None) -> str:
     """The TVs and media players now: state, app or source, volume, what is playing, and what each can do (its real sources and apps). Use it before guessing a source or app name, or to answer what is on.
 
@@ -430,7 +460,7 @@ def _describe_open(user: Optional[User], a: Dict[str, Any]) -> Approval:
 
 
 @addon.tool(acts_outside=True, describe=_describe_open, shortcut=True, shortcut_describe=_shortcut_open,
-            connector=Connector("open_on_tv", "Open something on the TV", params={
+            connector=Connector("open_on_tv", "Open something on the TV", others_text=True, params={
                 "what": ("The app, source, link or title, as the user said it (names as list_media_players "
                          "gives them).")}))
 async def tv_open(conn: Connection, what: str, target_player: Optional[str] = None, app: Optional[str] = None) -> str:

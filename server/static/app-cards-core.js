@@ -1,12 +1,15 @@
 /* The web app — the cards Now and the conversation share (static/app.js says how the app's scripts fit
  * together): the approval card, the step line's words, the receipt under a reply and the conversation's
- * suggestions. Sets globalThis.DanaCards; no DOM here, tested by tests/test_web_cards.mjs.
+ * suggestions. Sets globalThis.DanaCards; no DOM here but one click handler, tested by tests/test_web_cards.mjs.
  *
  * docs/design.md, "Components": an approval is one object on every surface (the question naming the target,
  * one line why it asks, the exact words on a raised warm surface, label · value facts, the filled outcome verb
  * and the text no); a step reads in the present while it runs ("Checking the calendar…"), in the past when done
  * ("Checked the calendar"), and "Couldn't …: <the server's sentence>" when it failed — never a success verb on a
  * failure.
+ * A long card (approvalLong) shows its words collapsed under "Read all", and its yes button acts only once they
+ * were opened: the one document click handler at the end opens it, and remembers the card's id so a redraw keeps
+ * it open.
  */
 (() => {
   "use strict";
@@ -90,29 +93,66 @@
 
   const KIND_ICONS = { send: "send", delete: "trash-2", other: "shield-check" };
 
+  // A card whose words and facts run past this many characters or lines shows them collapsed.
+  const LONG_CHARS = 700;
+  const LONG_LINES = 12;
+  const readCards = new Set();
+
+  /** Whether a card's words and facts are too long to show whole before the buttons. */
+  function approvalLong(view) {
+    const v = view || {};
+    const text = [String(v.body || ""), ...(v.facts || []).map(([k, val]) => `${k} ${val}`)].join("\n");
+    return text.length > LONG_CHARS || text.split("\n").length > LONG_LINES;
+  }
+
   /** The card's HTML (classes `.dn-approval*`, styles.css §3d). `opts`: {id (the element's id), busy (the
    *  buttons wait), error (a failed answer, shown in the error colour), extra (HTML after the buttons: a quiet
-   *  link)}. The yes button carries data-approve="yes", the no data-approve="no". */
+   *  link)}. The yes button carries data-approve="yes", the no data-approve="no". A long card (approvalLong)
+   *  shows its words collapsed with a "Read all" button, and its yes button stays disabled until they are open. */
   function approvalHtml(view, opts) {
     const v = view || approvalView({});
     const o = opts || {};
     const id = o.id ? esc(o.id) : "";
     const facts = v.facts.length
       ? `<dl class="dn-approval-facts">${v.facts.map(([k, val]) => `<dt>${esc(k)}</dt><dd>${String(val).split(" · ").map((part) => `<bdi>${esc(part)}</bdi>`).join(" · ")}</dd>`).join("")}</dl>` : "";
+    const words = (v.body ? `<div class="dn-approval-quote-wrap">${v.bodyLabel ? `<span class="dn-approval-label">${esc(v.bodyLabel)}</span>` : ""}`
+        + `<blockquote class="dn-approval-quote" dir="auto">${esc(v.body)}</blockquote></div>` : "")
+      + facts;
+    const unread = approvalLong(v) && !(o.id && readCards.has(String(o.id)));
+    const shown = !approvalLong(v) ? words
+      : `<div class="dn-approval-long" tabindex="-1"${unread ? " data-collapsed" : ""}${id ? ` id="${id}-words"` : ""}>${words}</div>`
+        + (unread ? `<button type="button" class="btn-text dn-approval-more" data-approval-more${id ? ` aria-controls="${id}-words"` : ""} aria-expanded="false">Read all before answering</button>` : "");
     return `<article class="dn-approval" role="group"${id ? ` id="${id}" aria-labelledby="${id}-q"` : ""}>`
       + `<span class="dn-approval-icon" aria-hidden="true"><i data-lucide="${KIND_ICONS[v.kind] || "shield-check"}"></i></span>`
       + `<div class="dn-approval-body"><h3 class="dn-approval-q"${id ? ` id="${id}-q"` : ""} dir="auto">${esc(v.question)}</h3>`
       + `<p class="dn-approval-why">${esc(v.why)}</p></div>`
-      + (v.body ? `<div class="dn-approval-quote-wrap">${v.bodyLabel ? `<span class="dn-approval-label">${esc(v.bodyLabel)}</span>` : ""}`
-          + `<blockquote class="dn-approval-quote" dir="auto">${esc(v.body)}</blockquote></div>` : "")
-      + facts
+      + shown
       + (v.asked ? `<p class="dn-approval-asked">You asked: <bdi>${esc(v.asked)}</bdi></p>` : "")
       + (o.error ? `<p class="dn-approval-err" role="alert">${esc(o.error)}</p>` : "")
       + `<div class="dn-approval-acts">`
-      + `<button type="button" class="btn-primary" data-approve="yes"${o.busy ? " disabled" : ""}>${esc(v.yes)}</button>`
+      + `<button type="button" class="btn-primary" data-approve="yes"${o.busy || unread ? " disabled" : ""}${unread ? " data-unread" : ""}>${esc(v.yes)}</button>`
       + `<button type="button" class="btn-text" data-approve="no"${o.busy ? " disabled" : ""}>${esc(v.no)}</button>`
       + (o.extra || "")
       + `</div></article>`;
+  }
+
+  /** "Read all" on a long card: opens its words, enables its yes button and remembers the card. */
+  function openLongCard(button) {
+    const card = button.closest(".dn-approval");
+    if (!card) return;
+    if (card.id) readCards.add(card.id);
+    card.querySelector(".dn-approval-long")?.removeAttribute("data-collapsed");
+    const yes = card.querySelector("[data-approve=\"yes\"][data-unread]");
+    if (yes) { yes.removeAttribute("data-unread"); yes.disabled = false; }
+    button.remove();
+    card.querySelector(".dn-approval-long")?.focus?.();
+  }
+
+  if (typeof document !== "undefined" && document.addEventListener) {
+    document.addEventListener("click", (e) => {
+      const more = e.target && e.target.closest ? e.target.closest("[data-approval-more]") : null;
+      if (more) openLongCard(more);
+    });
   }
 
   // ── The step line ─────────────────────────────────────────────────────
@@ -277,7 +317,7 @@
   }
 
   globalThis.DanaCards = {
-    approvalKind, approvalWhy, approvalView, approvalHtml, factPairs, stepPhrases, stepLine, stepsSummary,
+    approvalKind, approvalWhy, approvalView, approvalHtml, approvalLong, factPairs, stepPhrases, stepLine, stepsSummary,
     receiptLabel, suggestions, watchScreen, setWatchScreens, esc,
   };
 })();

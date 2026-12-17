@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from core import clock, users
+from core.addons.hooks import one_line
 from core.auth import MCP_LABEL
 from core.connector import catalog
 from core.connector.catalog import Invalid
@@ -82,14 +83,16 @@ def _app(row: sqlite3.Row) -> App:
 
 
 def clean_name(name: Any) -> str:
-    """An app's name as stored.
+    """An app's name as stored: one line, without control or invisible format characters (it is
+    shown inside the user's approval cards), at most :data:`NAME_MAX` characters.
 
     Raises:
         Invalid: not text, or empty.
     """
-    if not isinstance(name, str) or not " ".join(name.split()):
+    shown = one_line(name) if isinstance(name, str) else ""
+    if not shown:
         raise Invalid("name", "name must be a few words (\"Claude\", \"Claude Code on the laptop\")")
-    return " ".join(name.split())[:NAME_MAX]
+    return shown[:NAME_MAX].strip()
 
 
 def parse_expiry(value: Any) -> Optional[str]:

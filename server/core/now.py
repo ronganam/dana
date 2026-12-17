@@ -24,14 +24,15 @@ import datetime
 import logging
 import os
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from core import (approval_text, briefing, budget, cards, checks, clock, followup, live, now_hidden, undo, users,
                   wake, weekly_review, zones)
 from core.runs import SessionBusyError
 from core.addons import DayItem, NowContext, registry
 from core.addons.helpers import ago, fmt_date, parse_time, when_phrase
-from core.connector import apps as connector_apps, held as held_calls, record as connector_record
+from core.connector import (apps as connector_apps, asks as connector_asks, held as held_calls,
+                            record as connector_record)
 from core.db import get_db_connection
 from core.users import User
 
@@ -194,8 +195,8 @@ def _approval_items(now: datetime.datetime, user: User) -> List[Dict[str, Any]]:
         if owner is not None and not owner[1].now:
             continue  # an addon's session that shows its decisions itself (a job's: SessionOwner.now)
         p = cards.loads(r["pending_approval"], {})
-        if not isinstance(p, dict):
-            continue
+        if not isinstance(p, dict) or connector_asks.prompt_expired(p, r["session_id"]):
+            continue  # a connected app's session's prompt expires like a held call
         status = p.get("status") or "pending_approval"
         if status not in ("pending_approval", "tool_call", "awaiting_selection"):
             continue
@@ -230,13 +231,13 @@ def _approval_items(now: datetime.datetime, user: User) -> List[Dict[str, Any]]:
 
 
 def _card_blocks(card: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """An approval card's exact words and details as Now's blocks."""
+    """An approval card's exact words and details as Now's blocks, whole: a person approves only
+    what they could read in full (the card holds at most ``CARD_MAX`` characters a part)."""
     blocks: List[Dict[str, Any]] = []
     if card.get("body"):
-        blocks.append({"type": "text", "label": card.get("body_label") or "Content", "text": cards.clip(card["body"], 600)})
+        blocks.append({"type": "text", "label": card.get("body_label") or "Content", "text": str(card["body"])})
     if card.get("facts"):
-        blocks.append({"type": "facts", "label": "Details",
-                       "items": [cards.clip(f"{k}: {v}", 200) for k, v in card["facts"]]})
+        blocks.append({"type": "facts", "label": "Details", "items": [f"{k}: {v}" for k, v in card["facts"]]})
     return blocks
 
 
@@ -253,7 +254,7 @@ def held_items(now: datetime.datetime, user: User) -> List[Dict[str, Any]]:
         out.append({
             "id": f"held:{h.id}", "kind": "approval",
             "source": name + (f" · {ago(at, now)}" if at else ""),
-            "title": cards.clip(h.card.get("title") or h.tool, 160),
+            "title": str(h.card.get("title") or h.tool),
             "card": h.card,
             "secondary": [cards.action("approve", h.card.get("yes") or "Approve"),
                           cards.action("deny", h.card.get("no") or "Deny")],
@@ -279,10 +280,13 @@ def snooze_options(user: User, now: datetime.datetime) -> List[Dict[str, Any]]:
     return opts
 
 
-def _hook_cards(user: User, ctx: NowContext) -> List[Dict[str, Any]]:
-    """The cards of every ``@addon.now_cards`` of an addon ``user`` has, ordered by ``order=``."""
+def _hook_cards(user: User, ctx: NowContext, addons: Optional[Set[str]] = None) -> List[Dict[str, Any]]:
+    """The cards of every ``@addon.now_cards`` of an addon ``user`` has (of ``addons`` only, when
+    given), ordered by ``order=``."""
     out: List[Dict[str, Any]] = []
     for hook in sorted(registry.hooks("now_cards", user), key=lambda h: h.option("order", 50)):
+        if addons is not None and hook.addon not in addons:
+            continue
         try:
             out += [c.to_json() for c in hook.func(user, ctx) or []]
         except Exception as e:
@@ -290,10 +294,13 @@ def _hook_cards(user: User, ctx: NowContext) -> List[Dict[str, Any]]:
     return out
 
 
-def _hook_day_items(user: User, ctx: NowContext) -> List[DayItem]:
-    """The day-strip items of every ``@addon.day_items`` of an addon ``user`` has."""
+def _hook_day_items(user: User, ctx: NowContext, addons: Optional[Set[str]] = None) -> List[DayItem]:
+    """The day-strip items of every ``@addon.day_items`` of an addon ``user`` has (of ``addons``
+    only, when given)."""
     out: List[DayItem] = []
     for hook in registry.hooks("day_items", user):
+        if addons is not None and hook.addon not in addons:
+            continue
         try:
             out += list(hook.func(user, ctx) or [])
         except Exception as e:
@@ -444,10 +451,12 @@ def day_hours(now: datetime.datetime) -> List[int]:
 
 def day_slots(user: User, now: datetime.datetime, events: Optional[List[Dict[str, Any]]],
               ctx: Optional[NowContext] = None,
-              today_out: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+              today_out: Optional[List[Dict[str, Any]]] = None,
+              addons: Optional[Set[str]] = None) -> List[Dict[str, Any]]:
     """The day strip of ``user``: hour slots, then "At home" and "On waking".
     ``today_out`` (when given) receives today's items without a time: all-day
-    events, then reminders due today with no time (``DayItem(slot="today")``)."""
+    events, then reminders due today with no time (``DayItem(slot="today")``).
+    ``addons``: only those add-ons' day items."""
     hours = day_hours(now)
     first = hours[0] if hours else 24
     slots = {str(h): {"key": str(h), "label": f"{h:02d}:00", "items": []} for h in hours}
@@ -467,7 +476,7 @@ def day_slots(user: User, now: datetime.datetime, events: Optional[List[Dict[str
             s["items"].append({"title": e.get("title") or "(No title)", "kind": "event",
                                "time": st.strftime("%H:%M"), "event_id": e.get("id")})
     by_slot = {"home": home, "wake": waking}
-    for item in _hook_day_items(user, ctx or NowContext(now=now, hidden={}, events=events)):
+    for item in _hook_day_items(user, ctx or NowContext(now=now, hidden={}, events=events), addons):
         if item.slot == "today":
             today.append(item.to_json())
             continue
@@ -633,6 +642,16 @@ def _overview_item(item: Dict[str, Any]) -> Dict[str, Any]:
     return {k: item[k] for k in ("kind", "title", "source", "why") if item.get(k)}
 
 
+def _overview_day(slots: List[Dict[str, Any]], today: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The rest of today for a model: "09:30 Dentist" lines by part of the day, those with no set time first."""
+    day = [{"when": slot["label"], "items": [" ".join(str(x) for x in (i.get("time"), i.get("title")) if x)
+                                             for i in slot["items"]]} for slot in slots if slot.get("items")]
+    all_day = [str(i.get("title")) for i in today if i.get("title")]
+    if all_day:
+        day.insert(0, {"when": "Today (no set time)", "items": all_day})
+    return day
+
+
 def _overview_live(activity: live.Current) -> Dict[str, Any]:
     """A running live activity in a few fields for a model."""
     shown = live.to_json(activity)
@@ -641,26 +660,20 @@ def _overview_live(activity: live.Current) -> Dict[str, Any]:
 
 async def overview(user: User, screen: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """What is going on for ``user`` now, for a model to answer from (the essentials tool
-    ``whats_up`` and the connector's ``get_today_overview``): the Now screen (``screen``, else
+    ``whats_up``; a connected app gets :func:`overview_for`, its add-ons' part): the Now screen (``screen``, else
     built) as what needs them, what waits for their approval, the rest of today by part of the
     day, today's briefing, what is live, the notifications needing them, Dana's setup cards and
     the jobs Dana takes care of. Others' text can be in it (notifications, messages)."""
     if screen is None:
         screen = await build(user)
     items = screen.get("items") or []
-    slots = [slot for slot in (screen.get("day") or {}).get("slots") or [] if slot.get("items")]
-    day = [{"when": slot["label"], "items": [" ".join(str(x) for x in (i.get("time"), i.get("title")) if x)
-                                             for i in slot["items"]]} for slot in slots]
-    all_day = [str(i.get("title")) for i in (screen.get("day") or {}).get("today") or [] if i.get("title")]
-    if all_day:
-        day.insert(0, {"when": "Today (no set time)", "items": all_day})
     today = briefing.get_today(user)
     out: Dict[str, Any] = {
         "now": screen.get("now"),
         "headline": screen.get("lede") or "",
         "needs_you": [_overview_item(i) for i in items if i.get("kind") != "approval"],
         "waiting_for_approval": [_overview_item(i) for i in items if i.get("kind") == "approval"],
-        "today": day,
+        "today": _overview_day((screen.get("day") or {}).get("slots") or [], (screen.get("day") or {}).get("today") or []),
         "briefing": {"headline": today.get("headline") or "", "points": today.get("points") or []} if today else None,
         "live": [_overview_live(a) for a in live.active(user)],
         "notifications_needing_you": (screen.get("notifications") or {}).get("needs_you", 0),
@@ -670,6 +683,38 @@ async def overview(user: User, screen: Optional[Dict[str, Any]] = None) -> Dict[
     _, jobs = await registry.answer("jobs_summary", user)
     if jobs:
         out["jobs"] = [{k: j.get(k) for k in ("title", "chip", "state", "ask", "due")} for j in jobs[:10]]
+    return out
+
+
+async def overview_for(user: User, addons: Iterable[str]) -> Dict[str, Any]:
+    """What is going on for ``user`` now from ``addons`` only (a connected app's
+    ``get_today_overview``; docs/connector.md): the date and time, the Now cards those add-ons made,
+    the rest of today from their day items, their running live activities and the weather when
+    one of them provides it. Nothing that cannot be told to be one of theirs: the chat's
+    approvals, the briefing and the lede (made from every add-on), the calendar, the setup and
+    budget cards, the weekly review, the jobs."""
+    wanted = set(addons)
+    with users.acting_as(user):
+        now = clock.now()
+        hidden = await asyncio.to_thread(now_hidden.active, user)
+        ctx = NowContext(now=now, hidden=hidden, events=None)
+
+        def compose() -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
+            today: List[Dict[str, Any]] = []
+            cards_ = [c for c in _hook_cards(user, ctx, wanted) if c.get("id") not in hidden]
+            return cards_, day_slots(user, now, None, ctx, today, wanted), today
+
+        items, slots, today = await asyncio.to_thread(compose)
+        weather_hook = registry.provider("weather", user)
+        weather = weather_cached(user) if weather_hook is not None and weather_hook.addon in wanted else None
+    out: Dict[str, Any] = {
+        "now": now.isoformat(timespec="seconds"),
+        "needs_you": [_overview_item(i) for i in items],
+        "today": _overview_day(slots, today),
+        "live": [_overview_live(a) for a in live.active(user) if a.addon in wanted],
+    }
+    if weather:
+        out["weather"] = weather
     return out
 
 
