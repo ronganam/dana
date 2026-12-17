@@ -42,6 +42,7 @@ from addons import bootstrap as addons_bootstrap
 from addons.calendar import events as calendar_events
 from addons.essentials import weather as open_meteo
 from addons.essentials.hooks import room_actions
+from addons.homeassistant import widgets as ha_widgets
 from addons.shopping import items as shopping_items, lists as shopping_lists
 from addons.shopping.names import ItemInput
 from addons.tasks import service as tasks_service
@@ -77,6 +78,10 @@ HA = FakeHA("robin", "tok-robin", {
     "climate.office": ("off", {"friendly_name": "Office AC", "hvac_modes": ["off", "cool"], "temperature": 24}),
     "light.hall": ("on", {"friendly_name": "Hall", "brightness": 128}),
     "light.kitchen": ("off", {"friendly_name": "Kitchen"}),
+    "fan.bedroom_ceiling": ("on", {"friendly_name": "Bedroom ceiling fan", "percentage": 50, "percentage_step": 100 / 6,
+                                   "supported_features": 53}),
+    "fan.desk": ("off", {"friendly_name": "Desk fan", "supported_features": 48}),
+    "switch.bedroom_heater": ("unavailable", {"friendly_name": "Bedroom heater"}),
     "sensor.robin_phone_battery": ("81", {"friendly_name": "Robin's phone battery", "unit_of_measurement": "%"}),
     "sensor.robin_watch_battery": ("15", {"friendly_name": "Robin's watch battery", "unit_of_measurement": "%"}),
 }, {}, "UTC")
@@ -128,7 +133,7 @@ def test_hook() -> None:
     check("hook: the official widgets, each from its addon",
           keys == {"clock": "essentials", "now": "essentials", "live": "essentials", "reminders": "tasks",
                    "shopping": "shopping", "ha_climate": "homeassistant", "ha_lights": "homeassistant", "ha_entities": "homeassistant",
-                   "ha_batteries": "homeassistant", "calendar": "calendar", "money": "money", "cameras": "cameras"},
+                   "ha_batteries": "homeassistant", "ha_room": "homeassistant", "calendar": "calendar", "money": "money", "cameras": "cameras"},
           keys)
     probe = Addon("dash_probe", title="Probe")
     refused = []
@@ -166,20 +171,19 @@ def test_presets() -> None:
     check("presets: clock and weather on all four", has("clock") == ["bedroom", "hall", "kitchen", "living_room"])
     check("presets: Now in the kitchen, hall and living room", has("now") == ["hall", "kitchen", "living_room"])
     check("presets: shopping in the kitchen", has("shopping") == ["kitchen"])
-    check("presets: calendar in the kitchen, hall and living room", has("calendar") == ["hall", "kitchen", "living_room"])
-    check("presets: reminders in the kitchen, bedroom and hall", has("reminders") == ["bedroom", "hall", "kitchen"])
+    check("presets: calendar in every room", has("calendar") == ["bedroom", "hall", "kitchen", "living_room"])
+    check("presets: reminders in the kitchen and hall", has("reminders") == ["hall", "kitchen"])
     check("presets: cameras in the bedroom, hall and living room", has("cameras") == ["bedroom", "hall", "living_room"])
     ha = sorted(room for room, ws in table.items() if any(w.startswith("ha_") for w in ws))
     check("presets: Home Assistant in the kitchen, bedroom and living room", ha == ["bedroom", "kitchen", "living_room"])
     check("presets: money in the living room", has("money") == ["living_room"])
     bedroom = dashboard.preset_widgets("bedroom")
-    check("presets: the bedroom's widgets, sizes and order (the old bedroom dashboard)",
+    check("presets: the bedside tablet's widgets, sizes and order (time, camera, the room's controls, the week)",
           [(w["widget"], w["size"]) for w in bedroom] == [("clock", "medium"), ("cameras", "large"),
-                                                          ("reminders", "medium"), ("ha_climate", "medium"),
-                                                          ("ha_batteries", "small")], bedroom)
-    check("presets: the bedroom's camera, climate entity and battery sensors are settings (empty in the preset)",
+                                                          ("ha_room", "medium"), ("calendar", "wide")], bedroom)
+    check("presets: the bedroom's camera, climate entity, lights and fans are settings (empty in the preset)",
           {w["widget"]: w["settings"] for w in bedroom if w["settings"]}
-          == {"cameras": {"camera": ""}, "ha_climate": {"entity": ""}, "ha_batteries": {"sensors": ""}})
+          == {"cameras": {"camera": ""}, "ha_room": {"climate": "", "entities": ""}, "calendar": {"weeks": "1"}})
     declared = {h.key: {f.name for f in h.option("settings", ())} for h in registry.hooks("widget", None)}
     check("presets: every preset widget exists, at a size it has, with settings it declares",
           all(w in declared and set(s) <= declared[w]
@@ -213,24 +217,46 @@ async def test_read(client: TestClient, captured: Dict[str, Any]) -> None:
     captured["bedroom_tablet"] = {"status": s, "body": own}
     check("read: a tablet without ?device= gets its own dashboard, its role's preset",
           s == 200 and own["device"]["id"] == rt and own["preset"] == "bedroom" and own["edited"] is False
-          and [w["widget"] for w in own["widgets"]] == ["clock", "cameras", "reminders", "ha_climate", "ha_batteries"],
+          and [w["widget"] for w in own["widgets"]] == ["clock", "cameras", "ha_room", "calendar"],
           (s, own))
-    rem = by_widget(own, "reminders")
-    check("read: its data is its owner's (Robin's task, not Gal's)",
-          [t["title"] for t in rem["data"]["due"]] == ["Pay the water bill"] and rem["script"].startswith(
-              "/addons/tasks/web/widget.js?v="), rem)
+    cal_own = by_widget(own, "calendar")
+    check("read: its data is its owner's (Robin's calendar)",
+          [e["title"] for e in cal_own["data"]["days"][0]["events"]] == ["Dentist"] and cal_own["script"].startswith(
+              "/addons/calendar/web/widget.js?v="), cal_own)
     cam = by_widget(own, "cameras")
     check("read: a widget of an addon its owner lacks answers not_connected (no data, no error elsewhere)",
           cam["error"] == "not_connected" and cam["addon"] == "cameras" and cam["data"] is None, cam)
-    climate = by_widget(own, "ha_climate")
-    check("read: Home Assistant climate with no entity chosen: the first climate device, from Robin's own instance",
-          climate["data"]["entity_id"] == "climate.bedroom" and climate["data"]["current"] == 23.5
-          and climate["data"]["modes"] == ["off", "cool", "heat"]
-          and all(tok == "tok-robin" for _, tok in HA.requests), climate)
-    batt = by_widget(own, "ha_batteries")
+    room = by_widget(own, "ha_room")
+    check("read: Room with nothing chosen: the first climate device, from Robin's own instance, and no controls",
+          room["data"]["climate"]["entity_id"] == "climate.bedroom" and room["data"]["climate"]["current"] == 23.5
+          and room["data"]["climate"]["modes"] == ["off", "cool", "heat"] and room["data"]["controls"] == []
+          and all(tok == "tok-robin" for _, tok in HA.requests), room)
+    ctx = lambda **settings: WidgetContext(settings=settings, size="medium", now=clock.now())  # noqa: E731
+    room = await ha_widgets.room_widget(ROBIN, ctx(
+        climate="climate.office", entities="fan.bedroom_ceiling, light.hall, fan.desk, switch.bedroom_heater, "
+                                            "sensor.robin_phone_battery, light.gone"))
+    check("Room: the chosen climate device and controls in order (a sensor and a missing one left out)",
+          room["climate"]["entity_id"] == "climate.office" and [c["entity_id"] for c in room["controls"]]
+          == ["fan.bedroom_ceiling", "light.hall", "fan.desk", "switch.bedroom_heater"], room)
+    fan, light, desk, heater = room["controls"]
+    check("Room: a fan with speeds: its steps from percentage_step and the speed it runs at",
+          fan == {"entity_id": "fan.bedroom_ceiling", "name": "Bedroom ceiling fan", "on": True, "available": True,
+                  "speeds": 6, "speed": 3}, fan)
+    check("Room: a fan without set-speed is on / off only; a light has its brightness; an unavailable switch says so",
+          desk["speeds"] == 0 and desk["speed"] == 0 and light["brightness"] == 50 and heater["available"] is False
+          and heater["on"] is False, (desk, light, heater))
+    lights_only = await ha_widgets.room_widget(ROBIN, ctx(climate="none", entities="light.hall"))
+    check("Room: climate none: no AC (a room of lights and fans), offered first in the editor",
+          lights_only["climate"] == {"entity_id": None, "none": True} and len(lights_only["controls"]) == 1
+          and (await ha_widgets.room_climate_choices(ROBIN))[0]["value"] == "none", lights_only)
+    choices = [c["value"] for c in await ha_widgets.room_choices(ROBIN)]
+    check("Room: the editor offers lights, fans and switches (no sensors or climate)",
+          set(choices) == {"fan.bedroom_ceiling", "fan.desk", "light.hall", "light.kitchen", "switch.bedroom_heater"},
+          choices)
+    batt = await ha_widgets.batteries_widget(ROBIN, ctx(sensors=""))
     check("read: batteries with none chosen: the phone battery sensor from the Home Assistant settings",
-          batt["data"]["batteries"] == [{"entity_id": "sensor.robin_phone_battery", "name": "Robin's phone battery",
-                                         "level": 81}], batt)
+          batt["batteries"] == [{"entity_id": "sensor.robin_phone_battery", "name": "Robin's phone battery",
+                                 "level": 81}], batt)
     clock_w = by_widget(own, "clock")
     check("read: the clock's weather through the weather provider (Open-Meteo at Robin's Home zone)",
           (clock_w["data"]["weather"] or {}).get("temperature") == 27, clock_w)
@@ -278,8 +304,9 @@ async def test_read(client: TestClient, captured: Dict[str, Any]) -> None:
           s == 200 and all(w["data"] is None and w["error"] == "private" for w in admin_view["widgets"]), admin_view)
 
     # One widget again.
-    s, one = await get(client, "/api/dashboard/widget?id=reminders-1", "robin_tablet")
-    check("widget: one widget's data again", s == 200 and one["id"] == "reminders-1" and one["data"]["due"], (s, one))
+    s, one = await get(client, "/api/dashboard/widget?id=ha_room-1", "robin_tablet")
+    check("widget: one widget's data again", s == 200 and one["id"] == "ha_room-1"
+          and one["data"]["climate"]["entity_id"] == "climate.bedroom", (s, one))
     s, one = await get(client, "/api/dashboard/widget?id=cameras-1", "robin_tablet")
     check("widget: an addon its owner lacks: 403 not_connected", s == 403 and one == {"error": "not_connected",
                                                                                          "addon": "cameras"}, (s, one))

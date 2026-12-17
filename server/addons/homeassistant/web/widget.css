@@ -1,15 +1,117 @@
-/* The Home Assistant addon's dashboard widgets (web/widget.js): Climate (the chosen mode on the accent container),
+/* The Home Assistant addon's dashboard widgets (web/widget.js): Climate and Room (the chosen mode in its hue: cool sky,
+ * heat ember, fan teal, dry amber, auto plum; the AC's fan on the accent container),
  * Lights and entities as tiles with their domain's hue as a 3 px start bar (as on the TV: lights amber, switches
  * and fans teal, covers sage, locks rose, media plum, the rest sky; full when on, half when off, the hue's tint
  * filling a tile that is on), Batteries (sage / amber / rose by level). Plain values: older WebViews. */
-.hw-climate { display: flex; flex-direction: column; gap: 12px; height: 100%; }
-.hw-temps { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.hw-cur { font-size: 64px; }
-.hw-target { display: flex; align-items: center; gap: 8px; }
-.hw-target .dw-pill { font-size: 28px; font-weight: 500; padding: 0; }
-.hw-set { font-size: 28px; font-weight: 600; min-width: 72px; text-align: center; font-variant-numeric: tabular-nums; }
-.hw-modes, .hw-fans { display: flex; flex-wrap: wrap; gap: 8px; }
-.hw-missing .hw-temps, .hw-missing .hw-modes, .hw-missing .hw-fans { display: none; }
+/* --- Climate and Room (.hr-*): dense; each row takes its share of the widget's height between a floor (presses at
+   least 40 px) and a cap (no pillars on a large widget). A short widget drops the AC's fan row first. --- */
+.hr-body { padding: 14px !important; container-type: size; }
+html[data-layout="narrow"] .hr-body { container-type: inline-size; }   /* rows sized by their content there */
+.hr-wrap { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
+.hr-ac { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: center; gap: 8px; }
+.hr-ac.hr-missing { align-items: flex-start; }
+.hr-ac-head { flex: 0 0 auto; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; min-width: 0; padding: 0 2px; }
+.hr-ac-name { font-size: 17px; font-weight: 600; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.hr-ac-now { flex: 0 0 auto; font-size: 16px; color: var(--mute); font-variant-numeric: tabular-nums; }
+
+/* The target: − 24° + on one bar, the value in the middle. */
+.hr-target { flex: 1.25 1 0; min-height: 44px; max-height: 76px; display: flex; align-items: stretch; gap: 6px; }
+.hr-step {
+    flex: 0 0 auto; min-width: 52px; border-radius: 14px; background: var(--surface-high); color: var(--body-strong);
+    font-size: 26px; font-weight: 500; line-height: 1; display: inline-flex; align-items: center; justify-content: center;
+    transition: transform var(--dur-fast) var(--ease-standard), background var(--dur-fast) var(--ease-standard);
+}
+.hr-step:active { transform: scale(0.94); background: var(--surface-highest); }
+.hr-step:disabled { opacity: 0.35; }
+.hr-set { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; min-width: 0; color: var(--ink); }
+.hr-num { font-size: clamp(30px, 3.4vw, 46px); font-weight: 600; letter-spacing: -1px; font-variant-numeric: tabular-nums; line-height: 1; }
+.hr-num sup { font-size: 0.55em; font-weight: 500; color: var(--ink-soft); vertical-align: 0.6em; line-height: 0; margin-left: 1px; }
+.hr-off .hr-num, .hr-off .hr-num sup { color: var(--mute); }
+
+/* Segmented rows: the modes (an icon, and the word where there is room), the AC's fan. */
+.hr-seg { display: flex; gap: 3px; padding: 3px; border-radius: 14px; background: var(--canvas); }
+.hr-modes { flex: 1 1 0; min-height: 44px; max-height: 64px; }
+.hr-fans { flex: 0.85 1 0; min-height: 44px; max-height: 52px; }
+.hr-seg button {
+    flex: 1 1 0; min-width: 0; border-radius: 11px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    font-size: 15px; font-weight: 600; color: var(--ink-soft); white-space: nowrap; overflow: hidden;
+    transition: transform var(--dur-fast) var(--ease-standard);
+}
+.hr-seg button:active { transform: scale(0.95); }
+.hr-seg button:disabled { opacity: 0.35; }
+.hr-seg svg { width: 22px; height: 22px; flex-shrink: 0; }
+.hr-mode span { display: none; }
+.hr-seg button.active { background: var(--surface-highest); color: var(--ink); }
+.hr-mode.active.hr-m-cool { background: var(--sky-tint); color: var(--sky); box-shadow: inset 0 0 0 1.5px var(--sky); }
+.hr-mode.active.hr-m-heat { background: var(--ember-tint); color: var(--ember); box-shadow: inset 0 0 0 1.5px var(--ember); }
+.hr-mode.active.hr-m-fan_only { background: var(--teal-tint); color: var(--teal); box-shadow: inset 0 0 0 1.5px var(--teal); }
+.hr-mode.active.hr-m-dry { background: var(--amber-tint); color: var(--amber); box-shadow: inset 0 0 0 1.5px var(--amber); }
+.hr-mode.active.hr-m-auto, .hr-mode.active.hr-m-heat_cool { background: var(--plum-tint); color: var(--plum); box-shadow: inset 0 0 0 1.5px var(--plum); }
+.hr-fan.active { background: var(--accent-container) !important; color: var(--on-accent-container) !important; }
+/* Off: the AC's fan waits, dimmed; the modes stay bright (the way back on). */
+.hr-off .hr-fans { opacity: 0.55; }
+.hr-off .hr-fan.active { background: var(--surface-high) !important; color: var(--ink-soft) !important; }
+
+/* Room: the AC on top, the lights and fans under it as rows (each the whole width; a fan's speed beside it). */
+.hr-room .hr-ac { flex: 1.9 1 0; }
+.hr-controls { flex: 1 1 0; display: flex; flex-direction: column; justify-content: center; gap: 6px; }
+.hr-room[data-controls="0"] .hr-ac { flex: 1 1 auto; }
+.hr-row {
+    flex: 1 1 0; min-height: 44px; max-height: 64px; container-type: inline-size;
+    position: relative; display: flex; align-items: stretch; gap: 4px; min-width: 0;
+    border-radius: 14px; background: var(--surface-high); overflow: hidden;
+}
+.hr-row::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--hw-hue, var(--sky)); opacity: 0.5; }
+.hr-row.hw-on { background: var(--hw-tint, var(--sky-tint)); }
+.hr-row.hw-on::before { opacity: 1; }
+.hr-row.hr-gone { opacity: 0.5; }
+.hr-toggle {
+    flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 14px; text-align: start;
+    color: var(--ink-soft); transition: transform var(--dur-fast) var(--ease-standard);
+}
+.hr-toggle:active { transform: scale(0.97); }
+.hr-toggle svg { width: 22px; height: 22px; flex-shrink: 0; color: var(--mute); }
+.hr-row.hw-on .hr-toggle svg { color: var(--hw-hue, var(--sky)); }
+.hr-row .hw-tile-name { font-size: 16px; }
+.hr-row .hw-tile-state { font-size: 14px; }
+.hr-speed { flex: 0 0 auto; display: flex; align-items: stretch; gap: 4px; padding: 3px; }
+.hr-speed .hr-step { min-width: 46px; font-size: 22px; border-radius: 11px; background: rgba(0, 0, 0, 0.22); }
+.hr-dots { display: none; gap: 3px; align-items: center; padding: 0 4px; }
+.hr-dots i { width: 6px; height: 14px; border-radius: 2px; background: var(--hairline-strong); }
+.hr-dots i.lit { background: var(--hw-hue, var(--teal)); }
+.hr-toggle:focus-visible, .hr-step:focus-visible, .hr-seg button:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+html[data-tv] .hr-toggle:focus, html[data-tv] .hr-step:focus, html[data-tv] .hr-seg button:focus { outline: 3px solid var(--accent); outline-offset: -3px; }
+
+/* The speed's dots only where the row itself has room for them and the name. */
+@container (min-width: 320px) { .hr-dots { display: flex; } }
+/* With room (a large or wide widget, or a wide box): mode words; side by side from 480 px. */
+@container (min-width: 330px) { .hr-mode span { display: inline; } }
+@container (min-width: 480px) {
+    .hr-room .hr-wrap { flex-direction: row; gap: 12px; }
+    .hr-room .hr-ac { flex: 1.2 1 0; }
+    .hr-room .hr-controls { flex: 1 1 0; }
+}
+/* Short (a TV's 540 px screen, a medium widget on a small tablet): the AC's fan row goes first. */
+@container (max-height: 290px) { .hr-room .hr-fans { display: none; } }
+/* More than two lights and fans: the AC's fan row makes room for them unless the widget is tall; five or more
+   go two to a row. */
+@container (max-height: 420px) { .hr-room:not([data-controls="0"]):not([data-controls="1"]):not([data-controls="2"]) .hr-fans { display: none; } }
+.hr-room:not([data-controls="0"]):not([data-controls="1"]):not([data-controls="2"]):not([data-controls="3"]):not([data-controls="4"]) .hr-controls {
+    display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: minmax(44px, 64px); align-content: center;
+}
+@container (max-height: 240px) { .hr-fans { display: none; } .hr-ac-head { display: none; } }
+/* A narrow row: the name keeps the room, the icon goes (the hue bar still says what it is). */
+@container (max-width: 230px) {
+    .hr-toggle svg { display: none; }
+    .hr-toggle { padding-left: 12px; }
+    .hr-speed .hr-step { min-width: 42px; }
+}
+/* The narrow layout (a phone-sized screen) sizes rows by their content: every row at its floor, nothing shared. */
+html[data-layout="narrow"] .hr-wrap { overflow: visible; }
+html[data-layout="narrow"] .hr-ac, html[data-layout="narrow"] .hr-controls,
+html[data-layout="narrow"] .hr-room .hr-ac { flex: 0 0 auto; }
+html[data-layout="narrow"] .hr-target, html[data-layout="narrow"] .hr-modes, html[data-layout="narrow"] .hr-fans,
+html[data-layout="narrow"] .hr-row { flex: 0 0 auto; height: 48px; }
 
 .hw-count { margin-bottom: 12px; }
 .hw-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 8px; overflow: hidden; align-content: start; }

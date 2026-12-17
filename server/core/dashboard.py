@@ -61,11 +61,11 @@ PRESETS: Dict[str, Preset] = {p.key: p for p in (
     Preset("kitchen", "Kitchen", (
         ("clock", "medium", {}), ("now", "medium", {}), ("shopping", "large", {}), ("calendar", "medium", {}),
         ("reminders", "medium", {}), ("ha_lights", "small", {}))),
-    # The bedroom tablet: the camera with its events, the room's AC and the phone / watch batteries. Which
-    # camera, climate entity and battery sensors are the user's own: settings, chosen in the editor.
+    # The bedside tablet: the time, a camera, the room's AC with its lights and fans, and the week. Which camera,
+    # climate entity, lights and fans are the user's own: settings, chosen in the editor.
     Preset("bedroom", "Bedroom", (
-        ("clock", "medium", {}), ("cameras", "large", {"camera": ""}), ("reminders", "medium", {}),
-        ("ha_climate", "medium", {"entity": ""}), ("ha_batteries", "small", {"sensors": ""}))),
+        ("clock", "medium", {}), ("cameras", "large", {"camera": ""}),
+        ("ha_room", "medium", {"climate": "", "entities": ""}), ("calendar", "wide", {"weeks": "1"}))),
     Preset("hall", "Hall", (
         ("clock", "medium", {}), ("now", "medium", {}), ("calendar", "medium", {}), ("reminders", "medium", {}),
         ("cameras", "medium", {"camera": ""}))),

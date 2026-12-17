@@ -29,10 +29,11 @@ the empty cells beside them until none is left (`pack()` in `static/dashboard.js
 | `now` Now | essentials | the top of the user's Now screen: `lede`, `total`, `items` (3 / 5 / 8 by size), each with `actions` `[{action, label, args}]` (its server actions, at most 4: Done, Snooze, Approve / Deny…). A row is a button (touch or D-pad: arrows move, Enter / OK opens it) that shows its actions as pills; one posts `POST /api/now/act {id, action, args}` and the widget reads again | |
 | `live` Live | essentials | the user's live activities, `GET /api/live`'s JSON (docs/live.md): each with its icon, title, text, timer, its server actions (`POST /api/live/{id}/act`) and Stop (`DELETE`); read again on a live change (see "Events") | |
 | `shopping` Shopping list | shopping | the active list: `list`, `to_buy`, `items` (6 / 12 / 30); live: the script follows `/api/shopping/events` | |
-| `calendar` Calendar | calendar | `days`: today and tomorrow with their events (the user's Google Calendar); `weeks`: the 14 days from the start of this week (`clock.week_start`). With room (wide, large, or a box ≥ 480 px) a week grid with a 1W / 2W switch that shows one or two weeks on the spot (remembered per widget); narrower, today and tomorrow. A tap on a day (or on the list) opens the full-screen calendar, two weeks, the same switch (keys 1 / 2, Escape closes; it closes by itself after 3 idle minutes) | `weeks` (1 or 2: what the grid starts on) |
+| `calendar` Calendar | calendar | `days`: today and tomorrow with their events (the user's Google Calendar); `weeks`: the 14 days from the start of this week (`clock.week_start`). With room (wide, large, or a box ≥ 480 px) a week grid with a 1W / 2W switch that shows one or two weeks on the spot (remembered per widget); narrower, today and tomorrow. A tap anywhere on it but the switch opens the full-screen calendar (two weeks at first, the same switch; keys 1 / 2); a tap anywhere on that but the switch, Escape, or 3 idle minutes close it. It is drawn ahead in idle time and kept in the page (hidden), so opening and closing is a class, not a redraw; a day's "fit" resets every day first and measures them all in one layout | `weeks` (1 or 2: what the grid starts on) |
 | `reminders` Reminders | tasks | due today and overdue, high priority, today's timed reminders, and before noon today's briefing (`headline`, three `points`) | |
 | `cameras` Camera | cameras | `camera`, `title`, `webrtc` (`/api/frigate/webrtc/<stream>`: the main stream at the large size, else its sub stream), at the large size the latest 3 events | `camera` (one of the Frigate cameras; matched by name, stream or title in any case; empty: the first) |
 | `ha_climate` Climate | homeassistant | an AC / thermostat: modes, fan modes, current / target temperature, humidity; controls call `POST /api/ha/service` | `entity` (one of the `climate.*`; empty: the first) |
+| `ha_room` Room | homeassistant | one room's controls in one card: `climate` (as Climate's data) and `controls`, the chosen lights, fans and switches (`{entity_id, name, on, available}`, a light's `brightness`, a fan's `speed` of `speeds`: its steps from `percentage_step`, 0 when it has no set speed). The AC: the room's reading, the target with − / +, the modes, the AC's fan; each control a row that a tap switches, a fan with speeds − / + beside it (`fan.set_percentage`; at 0 `fan.turn_off`). A press shows at once and wins over reads for 6 s (a failed call lets go at once); presses in a row (− / +) send one call, and an Off press cancels a temperature or speed still waiting to go. Focus stays on the control across redraws. `climate` `none`: no AC (a room of lights and fans). Rows drop the first word every name shares ("Bedroom") | `climate` (one `climate.*`; empty: the first; `none`: none), `entities` (several lights, fans, switches) |
 | `ha_lights` Lights | homeassistant | lights on / off and brightness, a tap toggles | `entities` (several of the lights; empty: every light, up to 12) |
 | `ha_entities` Home Assistant | homeassistant | the chosen entities' states; switches toggle | `entities` (several of the entities worth showing: sensors, switches, covers…) |
 | `ha_batteries` Batteries | homeassistant | battery levels | `sensors` (several `battery` sensors; empty: the phone battery sensor of the Home Assistant settings) |
@@ -51,13 +52,14 @@ the presets.
 | Clock and weather | medium | medium | medium | medium |
 | Now | medium | | medium | medium |
 | Shopping list | large | | | |
-| Calendar | medium | | medium | medium |
-| Reminders | medium | medium | medium | |
+| Calendar | medium | wide (one week) | medium | medium |
+| Reminders | medium | | medium | |
 | Camera | | large | medium | medium |
-| Home Assistant | Lights (small) | Climate (medium), Batteries (small) | | Lights (medium) |
+| Home Assistant | Lights (small) | Room (medium) | | Lights (medium) |
 | Money | | | | medium |
 
-The order is the table's (Bedroom: clock, camera, reminders, climate, batteries). A device starts from the preset of
+The order is the table's (Bedroom: clock, camera, room, calendar: on a tablet the time, the camera and the room's AC,
+lights and fans above, the week under them). A device starts from the preset of
 its household role (`devices.role`: kitchen, bedroom, hall, living_room), else a tablet from Kitchen and a TV from
 Living room. Saving a dashboard stores the chosen preset and, once edited, the whole widget list
 (`dashboards.widgets`, JSON: `[{id, widget, size, settings}]`; null = the preset's own). Each placed widget has an
@@ -135,17 +137,21 @@ page's: `size`, `settings`, `refresh()`, `night()`, `kiosk` (`window.DanaKiosk` 
   backlight (`DanaKiosk.setBacklight(?backlight=6)`; by day `setBacklight(-1)`, the system's adaptive brightness).
   Elsewhere, or without a reading, the 22-7 schedule decides and a black overlay dims (`?nightdim=0.55`).
   `?night=23-6` forces a schedule, `?night=off` turns it off. At night the clock drops its seconds, the layout
-  drifts a few pixels (burn-in) and a tap restores full brightness for 2 minutes.
+  drifts a few pixels (burn-in) and a tap restores full brightness for 2 minutes and does nothing else (the press is
+  swallowed, so a half-asleep touch changes no setting).
 - **Ask Dana** (`#ask-dana`, kiosk only) calls `DanaKiosk.openAssistant()`.
 - **Glance**: a `glance` event shows as a card over the dashboard for 45 s (OK, or any key, closes it; at night it
   wakes the screen). `?glance=off` turns them off for that screen.
 - **Screensaver**: `?screensaver=1` (the kiosk's or TV's idle mode): low power, the layout dimmed and drifting slowly
   (up to 18 px, once a minute) against burn-in, widgets read half as often. A tap or key leaves it
   (`DanaKiosk.exitScreensaver()` in the app, else the page without the parameter).
-- **Look** (`docs/web-design.md`, "Dashboards"): the web tokens at room scale, dark only. A widget's title line is
-  18 px in sentence case; rows 20 px (`.dw-item`, at least 56 px tall); values 56 px (`.dw-big`) and the clock up to
-  96 px (168 px large); every press (an action pill, a mode, a Home Assistant tile, the calendar's switch) at least
-  64 px. Home Assistant's lights and entities are tiles with their domain's hue as a 3 px start bar, as on the TV
+- **Look** (`docs/web-design.md`, "Dashboards"): the web tokens at room scale, dark only, packed tight (10 px between
+  widgets and around them, 20 px corners, a title line of 17 px in sentence case on 14 px of padding). Rows 20 px
+  (`.dw-item`, at least 56 px tall); values 56 px (`.dw-big`); the clock's time fills its widget's width where the
+  browser has container queries (else up to 96 px, 168 px large); Climate and Room share every row's height out of
+  what the widget is given (each row takes its share between a floor and a cap, presses at least 40 px; a short widget drops the AC's fan row
+  first; the chosen mode in its hue: cool sky, heat ember, fan teal); every other press (an action pill, a Home Assistant
+  tile) at least 64 px, the calendar's switch 40 px (52 px full-screen). Home Assistant's lights and entities are tiles with their domain's hue as a 3 px start bar, as on the TV
   (lights amber, switches and fans teal, covers sage, locks and alarms rose, media plum, the rest sky; full when on,
   half when off, the hue's tint filling a tile that is on). Today in the calendar is the accent; late in the warm
   role; a camera's badge says Live / Connecting / Frozen in words, with a still dot (no pulse).

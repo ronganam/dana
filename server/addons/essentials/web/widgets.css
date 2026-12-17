@@ -1,12 +1,24 @@
 /* The essentials addon's dashboard widgets (web/widgets.js): the clock, Now and Live, read from across a room. */
-.ew-clock { display: flex; flex-direction: column; justify-content: center; height: 100%; gap: 4px; padding: 24px 28px; }
+.ew-clock { display: flex; flex-direction: column; justify-content: center; height: 100%; gap: 4px; padding: 10px 8px; }
 .ew-date { font-size: 22px; font-weight: 500; color: var(--ink-soft); }
 .ew-time { font-size: clamp(48px, 5vw, 96px); font-weight: 600; letter-spacing: -2px; font-variant-numeric: tabular-nums; line-height: 1; color: var(--ink); }
-.dw-small .ew-clock { padding: 16px 20px; }
+.dw-small .ew-clock { padding: 6px 4px; }
 .dw-small .ew-date { font-size: 18px; }
 .dw-small .ew-time { font-size: clamp(36px, 3.4vw, 56px); letter-spacing: -1px; }
 .dw-large .ew-time, .dw-wide .ew-time { font-size: clamp(72px, 9vw, 168px); }
 .ew-weather { margin-top: 8px; font-size: 20px; }
+.ew-time { white-space: nowrap; }
+.ew-sec { font-size: 0.4em; font-weight: 500; letter-spacing: 0; color: var(--mute); margin-left: 0.08em; }
+/* Where the browser can, the time fills its widget's width (a tall narrow clock beside a bedside camera). */
+.dw[data-widget="clock"] .dw-body { container-type: size; }
+html[data-layout="narrow"] .dw[data-widget="clock"] .dw-body { container-type: inline-size; }
+@container (min-width: 160px) {
+    .ew-clock { gap: 2px; }
+    .ew-time { font-size: min(30cqw, 40cqh); letter-spacing: -0.03em; }
+    .dw-small .ew-time { font-size: min(26cqw, 48cqh); }
+    .ew-date { font-size: clamp(17px, 7.2cqw, 30px); }
+    .ew-weather { font-size: clamp(16px, 6.6cqw, 24px); }
+}
 .ew-lede { margin-bottom: 8px; }
 .ew-kind-task, .ew-kind-reminder { background: var(--amber); }
 .ew-kind-approval { background: var(--warm); }

@@ -47,7 +47,7 @@ check("preset list: an unknown preset is empty", eq(plain(C.presetList(presets, 
 
 const layout = fixture.bedroom_tablet.body.widgets.map((w) => plain(C.entry(w, catalog)));
 check("entry: a placed widget keeps its id, size and settings (as strings)",
-      eq(layout[3], { id: "ha_climate-1", widget: "ha_climate", size: "medium", settings: { entity: "" } }), layout[3]);
+      eq(layout[2], { id: "ha_room-1", widget: "ha_room", size: "medium", settings: { climate: "", entities: "" } }), layout[2]);
 check("entry: a widget whose addon is gone keeps its own settings",
       eq(plain(C.entry({ id: "cameras-1", widget: "cameras", size: "large", settings: { camera: "door" } }, [])).settings,
          { camera: "door" }));
@@ -79,10 +79,10 @@ check("add: at the end, its first size, settings at their defaults, no id",
 
 check("save: the preset's own widgets go as null", eq(plain(C.saveBody("kitchen", kitchen, presets, catalog)),
                                                       { preset: "kitchen", widgets: null }));
-const body = plain(C.saveBody("bedroom", [layout[3], ...C.add([], climate)], presets, catalog));
+const body = plain(C.saveBody("bedroom", [layout[2], ...C.add([], climate)], presets, catalog));
 check("save: an edited list goes whole, ids kept where there are, none for new ones",
       eq(body, { preset: "bedroom", widgets: [
-          { widget: "ha_climate", size: "medium", settings: { entity: "" }, id: "ha_climate-1" },
+          { widget: "ha_room", size: "medium", settings: { climate: "", entities: "" }, id: "ha_room-1" },
           { widget: "ha_climate", size: climate.sizes[0], settings: { entity: "" } }] }), body);
 
 const offered = plain(C.addable(catalog, kitchen)).map((c) => c.key);
