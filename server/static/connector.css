@@ -8,11 +8,13 @@
 /* A row of the list: two supporting lines, the state as a word at the end (as the Add-ons rows). */
 .cn-row .dn-item-sub { white-space: normal; }
 .cn-row.off .dn-item-title { color: var(--ink-soft); }
+.cn-row.off .dn-item-lead { opacity: .6; }
 .cn-meta { color: var(--mute); font-variant-numeric: tabular-nums; }
 .cn-state { font-size: var(--fs-support); font-weight: 500; color: var(--ink-soft); white-space: nowrap; }
 .cn-state.paused, .cn-state.expired { color: var(--mute); }
 .cn-state.expired { color: var(--error); }
-.cn-chev { width: 18px; height: 18px; color: var(--mute); }
+.cn-chev { width: 18px; height: 18px; color: var(--mute); flex-shrink: 0; }
+span.cn-chev { display: inline-block; }  /* a record row with nothing to open keeps its outcome in line */
 
 /* Waiting for you: the shared approval cards, one under the other. */
 .cn-held { display: flex; flex-direction: column; gap: 12px; }
@@ -39,8 +41,11 @@
 .cn-outcome.ok { color: var(--done); }
 .cn-outcome.needs { color: var(--warm); }
 .cn-outcome.bad { color: var(--error); }
-.cn-args { margin: 0; padding: 12px 16px; border-radius: var(--radius-inner); background: var(--code-well); color: var(--ink);
-  font-family: var(--font-code); font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The arguments: label · value, as the approval card's facts. */
+.cn-args { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 0; padding: 4px 16px 14px 16px;
+  background: var(--surface); border-radius: 0 0 var(--radius-inner) var(--radius-inner); font-size: var(--fs-support); line-height: 1.45; }
+.cn-args dt { color: var(--ink-soft); }
+.cn-args dd { margin: 0; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; text-align: start; }
 .cn-more { align-self: flex-start; margin-top: 8px; }
 
 /* The new app's token and the steps for Claude and Claude Code. */

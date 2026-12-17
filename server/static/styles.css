@@ -836,11 +836,16 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width
 .dn-approval-why { font-size: var(--fs-support); color: var(--ink-soft); }
 .dn-approval-quote-wrap { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .dn-approval-label { font-size: 13px; font-weight: 500; color: var(--ink-soft); padding-inline: 4px; }
-.dn-approval-quote { margin: 0; padding: 14px 16px; border-radius: var(--r-16); background: var(--warm-surface-high); font-size: var(--fs-body); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+.dn-approval-quote { margin: 0; padding: 14px 16px; border-radius: var(--r-16); background: var(--warm-surface-high); font-size: var(--fs-body); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink);
+  /* Each line of the words takes its own direction: a Hebrew greeting over English lines keeps both readable. */
+  unicode-bidi: plaintext; text-align: start; }
 .dn-approval-facts { grid-column: 1 / -1; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; font-size: var(--fs-support); padding-inline: 4px; }
 .dn-approval-facts dt { color: var(--ink-soft); }
 .dn-approval-facts dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
-.dn-approval-long { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.dn-approval-long { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 12px; min-width: 0; border-radius: var(--r-16); }
+/* Focused by script once opened (so a screen reader reads on); it is no control, so no ring around the words
+   (beats the shared [tabindex] ring in section 14). */
+.dn-approval .dn-approval-long:focus, .dn-approval .dn-approval-long:focus-visible { outline: none; box-shadow: none; }
 .dn-approval-long[data-collapsed] { max-height: 220px; overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent); mask-image: linear-gradient(to bottom, #000 70%, transparent); }
 .dn-approval-more { grid-column: 1 / -1; justify-self: start; color: var(--warm); }
 .dn-approval-asked { grid-column: 1 / -1; font-size: var(--fs-support); color: var(--ink-soft); padding-inline: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

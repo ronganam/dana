@@ -420,6 +420,12 @@ check("taking over: turning on a watch whose app can no longer act says it becom
   && C.takeOverWords({ app: { id: "a1", name: "", usable: false } }).startsWith("A connected app that was removed")
   && C.takeOverWords({ app: { id: "a1", name: "Helper", usable: true } }) === "" && C.takeOverWords({ app: null }) === ""
   && page.includes("C.takeOverWords(watchOf(id))"));
+check("who asked: you, or the connected app by name (and, when it can no longer act, what turning it on means)",
+  eq(C.saidWords({ app: null }), { label: "You said", note: "" })
+  && eq(C.saidWords({ app: { id: "a1", name: "Helper", usable: true } }), { label: "Asked by Helper, a connected app", note: "" })
+  && C.saidWords({ app: { id: "a1", name: "Helper", usable: false } }).note.includes("makes it yours")
+  && C.saidWords({ app: { id: "a1", name: "", usable: false } }).label === "Asked by a connected app that was removed"
+  && page.includes("C.saidWords(w)"));
 check("the page: no explainer pane, no chips on rows, a switch for On / Paused, a new watch stored paused first",
   !page.includes("How a watch works") && !page.includes("wch-chip") && page.includes('role="switch"') && page.includes('status: "paused"') && page.includes('data-act="fresh-on"'));
 

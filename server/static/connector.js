@@ -81,9 +81,10 @@
     return (app.addons || []).map((a) => (addonChoices(choices).find((c) => c.addon === a) || { title: a }).title);
   }
 
-  /** "Last used 4 min ago from 127.0.0.1" / "Not used yet". */
-  function usedLine(app, now) {
+  /** "Last used 4 min ago from 127.0.0.1" / "Not used yet"; `short`: "Used 4 min ago" (the list's row). */
+  function usedLine(app, now, short) {
     if (!app.last_used_at) return "Not used yet";
+    if (short) return `Used ${ago(app.last_used_at, now)}`;
     return `Last used ${ago(app.last_used_at, now)}${app.last_client ? ` from ${app.last_client}` : ""}`;
   }
 
@@ -93,11 +94,14 @@
     return `${n("calls_today")} call${n("calls_today") === 1 ? "" : "s"} today · ${n("calls_7d")} in 7 days`;
   }
 
-  /** A row of the list: {id, name, state, sees ("Tasks, Lab" or "No add-ons"), level, used, counts}. */
+  /** A row of the list: {id, name, state, sees ("Tasks, Lab" or "No add-ons"), level, used ("Used 4 min ago"),
+   *  counts ("25 calls today", or "" with none)}. Where from and the week's count are on the app's own view. */
   function appRow(app, choices, now) {
     const titles = addonTitles(app, choices);
+    const today = Number(app.calls_today || 0);
     return { id: app.id, name: app.name, state: stateOf(app), sees: titles.length ? titles.join(", ") : "No add-ons",
-             level: levelLabel(app.level), used: usedLine(app, now), counts: countsLine(app) };
+             level: levelLabel(app.level), used: usedLine(app, now, true),
+             counts: today ? `${today} call${today === 1 ? "" : "s"} today` : "" };
   }
 
   /** What a tool does, in words: reads; changes, with Undo; asks you first (it may be allowed without asking);
@@ -216,14 +220,41 @@
     return { done: false, text: errorOf(status, body).text, tone: "bad" };
   }
 
-  /** A row of the record: {id, when, title (the server's; a tool no longer offered by its name), outcome, tone,
-   *  args (pretty JSON or "")}. */
+  const sentenceCase = (name) => String(name || "").replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+
+  /** The arguments as recorded, as [label, value] pairs: the name in words ("chat_id" → "Chat id"), a text as it
+   *  is, a list of texts joined, anything else as compact JSON. */
+  function argFacts(args) {
+    return Object.entries(args || {}).map(([k, v]) => [sentenceCase(k),
+      typeof v === "string" ? v : Array.isArray(v) && v.every((x) => typeof x === "string") ? v.join(", ")
+        : typeof v === "number" || typeof v === "boolean" ? String(v) : JSON.stringify(v)]);
+  }
+
+  const HINT_KEYS = ["text", "title", "item", "request", "query", "message", "name"];
+
+  const looksLikeId = (s) => /^[0-9a-f-]{12,}$/i.test(s) || /^\S+@\S+\.\S+$/.test(s);
+
+  /** What a call was about, in a few words from its arguments (so rows of the same tool tell apart): the first of
+   *  the usual texts (the message, the title, the item, the request…) that is words, not an id; its first line, at
+   *  most 80 characters; "" without one. */
+  function argHint(args) {
+    const a = args || {};
+    const text = (k) => (typeof a[k] === "string" ? a[k].split("\n").map((l) => l.trim()).find(Boolean) || "" : "");
+    const key = HINT_KEYS.find((k) => text(k) && !looksLikeId(text(k)));
+    if (!key) return "";
+    const line = text(key).replace(/\s+/g, " ");
+    return line.length > 80 ? `${line.slice(0, 79).trimEnd()}…` : line;
+  }
+
+  /** A row of the record: {id, when, title (the server's; a tool no longer offered by its name), hint (what it was
+   *  about: argHint), outcome, tone, args ([label, value] pairs, maybe none)}. */
   function callRow(call, now) {
-    const title = call.title || String(call.tool || "").replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
-    const args = call.arguments && Object.keys(call.arguments).length ? JSON.stringify(call.arguments, null, 2) : "";
+    const title = call.title || sentenceCase(call.tool);
+    const args = argFacts(call.arguments);
+    const hint = argHint(call.arguments);
     const tone = call.outcome === "held" ? "needs" : ["failed", "refused"].includes(call.outcome) ? "bad"
       : ["ran", "approved"].includes(call.outcome) ? "ok" : "";
-    return { id: call.id, when: timeWords(call.at, now), title, outcome: outcomeWords(call.outcome), tone, args };
+    return { id: call.id, when: timeWords(call.at, now), title, hint, outcome: outcomeWords(call.outcome), tone, args };
   }
 
   // ---------------------------------------------------------------- HTML (pure)
@@ -235,16 +266,16 @@
   /** The list: one row per app (name; what it sees · level; last used · counts; its state at the end). */
   function listHtml(apps, choices, now) {
     if (!apps.length) {
-      return `<div class="dn-empty"><span>A connected app is another assistant, such as Claude, that uses your Dana with its own key: it sees only the add-ons you pick, and anything that reaches outside Dana waits for your OK here.</span>
+      return `<div class="dn-empty"><span>Add Claude or Claude Code here to let it use your Dana.</span>
         <button class="btn-tonal" data-add-empty><i data-lucide="plus"></i>Add a connected app</button></div>`;
     }
     return section("Your connected apps", `<div class="dn-group">${apps.map((a) => {
       const r = appRow(a, choices, now);
       return `<button class="dn-item cn-row${r.state.key === "on" ? "" : " off"}" data-open="${esc(r.id)}">
-        <span class="dn-item-lead"><i data-lucide="${r.state.key === "on" ? "plug" : "plug-zap"}"></i></span>
+        <span class="dn-item-lead"><i data-lucide="plug"></i></span>
         <span class="dn-item-text"><span class="dn-item-title" dir="auto">${esc(r.name)}</span>
-          <span class="dn-item-sub">${esc(r.sees)} · ${esc(r.level)}</span>
-          <span class="dn-item-sub cn-meta">${esc(r.used)} · ${esc(r.counts)}</span></span>
+          <span class="dn-item-sub">${esc(r.level)} · ${esc(r.sees)}</span>
+          <span class="dn-item-sub cn-meta">${esc([r.used, r.counts].filter(Boolean).join(" · "))}</span></span>
         <span class="dn-item-trail"><span class="cn-state ${r.state.key}">${esc(r.state.label)}</span><i data-lucide="chevron-right" class="cn-chev"></i></span></button>`;
     }).join("")}</div>`, { meta: String(apps.length) });
   }
@@ -270,11 +301,11 @@
     if (!rows.length) return `<p class="dn-empty">It has not used Dana yet.</p>`;
     return `<div class="dn-group">${rows.map((r) => `
       <div class="cn-call${open.has(r.id) ? " open" : ""}" data-call="${esc(r.id)}">
-        <button class="dn-item cn-call-row" data-call-toggle="${esc(r.id)}" aria-expanded="${open.has(r.id)}"${r.args ? "" : " disabled"}>
+        <button class="dn-item cn-call-row" data-call-toggle="${esc(r.id)}" aria-expanded="${open.has(r.id)}"${r.args.length ? "" : " disabled"}>
           <span class="dn-item-text"><span class="dn-item-title">${esc(r.title)}</span>
-            <span class="dn-item-sub tabular">${esc(r.when)}</span></span>
-          <span class="dn-item-trail"><span class="cn-outcome ${r.tone}">${esc(r.outcome)}</span>${r.args ? `<i data-lucide="chevron-down" class="cn-chev"></i>` : ""}</span></button>
-        ${r.args && open.has(r.id) ? `<pre class="cn-args" dir="ltr">${esc(r.args)}</pre>` : ""}</div>`).join("")}</div>`;
+            <span class="dn-item-sub tabular">${esc(r.when)}</span>${r.hint ? `<span class="dn-item-sub" dir="auto">${esc(r.hint)}</span>` : ""}</span>
+          <span class="dn-item-trail"><span class="cn-outcome ${r.tone}">${esc(r.outcome)}</span>${r.args.length ? `<i data-lucide="chevron-down" class="cn-chev"></i>` : `<span class="cn-chev" aria-hidden="true"></span>`}</span></button>
+        ${r.args.length && open.has(r.id) ? `<dl class="cn-args">${r.args.map(([k, v]) => `<dt>${esc(k)}</dt><dd dir="auto">${esc(v)}</dd>`).join("")}</dl>` : ""}</div>`).join("")}</div>`;
   }
 
   /** The waiting calls: the shared approval card each, or the line saying what happened to it. */
@@ -326,7 +357,7 @@
 
   const core = {
     LEVELS, OUTCOMES, levelLabel, outcomeWords, stateOf, addonTitles, usedLine, countsLine, appRow,
-    classWords, toolsView, allowBody, createBody, changesBody, clientSteps, errorOf, heldView,
+    classWords, toolsView, allowBody, argFacts, argHint, createBody, changesBody, clientSteps, errorOf, heldView,
     answerText, callRow, listHtml, toolsHtml, callsHtml, heldHtml, addonPicks, levelPick, tokenHtml, dateWords,
   };
   G.DanaConnectorCore = core;
@@ -381,7 +412,8 @@
   async function loadCalls(more) {
     const id = S.open;
     if (!id) return;
-    const q = more && S.next ? `?before=${encodeURIComponent(S.next)}` : "";
+    // A page of ten: the record opens the app's view, so it stays short; Show older brings the rest.
+    const q = `?limit=10${more && S.next ? `&before=${encodeURIComponent(S.next)}` : ""}`;
     const r = await request("GET", `/api/connector/apps/${encodeURIComponent(id)}/calls${q}`);
     if (S.open !== id) return;
     if (r.status !== 200) { S.callsError = errorOf(r.status, r.body).text; renderCalls(); return; }
@@ -436,16 +468,18 @@
         ${err("")}
         <div class="itg-actions"><button type="submit" class="btn-primary"${S.busy ? " disabled" : ""}>${S.busy === "save" ? "Saving…" : "Save"}</button></div>
       </form></div>`);
+    // An expired app has nothing to pause: its note says how to bring it back.
     const actions = `<div class="itg-actions cn-actions">
-        ${app.state === "paused" ? `<button class="btn-tonal" data-act="resume"${S.busy ? " disabled" : ""}><i data-lucide="play"></i>Resume</button>`
+        ${app.expired ? "" : app.state === "paused" ? `<button class="btn-tonal" data-act="resume"${S.busy ? " disabled" : ""}><i data-lucide="play"></i>Resume</button>`
           : `<button class="btn-tonal" data-act="pause"${S.busy ? " disabled" : ""}><i data-lucide="pause"></i>Pause</button>`}
         <button class="btn-ghost-danger" data-act="remove"${S.busy ? " disabled" : ""}>Remove</button></div>`;
     return `<div class="itg-detail cn-detail" data-detail="${esc(app.id)}">
       <header class="itg-hero"><span class="itg-icon big"><i data-lucide="plug"></i></span>
         <div class="itg-hero-text"><p>${esc(levelLabel(app.level))} · ${esc(addonTitles(app, S.choices).join(", ") || "No add-ons")}</p>
           <span class="itg-hero-meta"><span class="cn-state ${st.key}">${esc(st.label)}</span><span class="itg-row-meta">${esc(usedLine(app, Date.now()))}${app.expires_at ? ` · ${app.expired ? "ended" : "ends"} ${esc(dateWords(app.expires_at))}` : ""}</span></span></div></header>
-      ${note}${settings}${toolsHtml(app, S.choices)}${actions}
-      ${section("Its record", `<div id="cn-calls"></div>`, { meta: countsLine(app), support: "Every call it made, newest first. Open one to see what it sent." })}
+      ${actions}${note}
+      ${section("Its record", `<div id="cn-calls"></div>`, { meta: countsLine(app), support: "What it did, newest first. Open one to see what it sent." })}
+      ${toolsHtml(app, S.choices)}${settings}
     </div>`;
   }
 
