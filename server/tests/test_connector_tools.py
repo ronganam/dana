@@ -208,6 +208,12 @@ def test_home_assistant_asks() -> None:
           and ha_client.signature(conn) == tracker.signature)
     tool = find_tool("call_ha_service")
     _, plain = apps.create(robin, "Claude", ["homeassistant"])
+    card = approval_text.describe("call_ha_service", {"service": "turn_on", "entity_id": "light.kitchen", "service_data": {
+        "brightness_pct": 40, "rgb_color": [255, 180, 120]}}, robin)
+    check("the card lists what is sent one setting a line, in words, never as JSON",
+          ("Brightness pct", "40") in [(k, str(v)) for k, v in card["facts"]]
+          and ("Rgb color", "255, 180, 120") in [(k, str(v)) for k, v in card["facts"]]
+          and not any("{" in str(v) for _, v in card["facts"]), card)
     _, trusted = apps.create(robin, "Claude at home", ["homeassistant"], allowed=["control_home_device"])
     cases = [
         ("a light", {"domain": "light", "service": "turn_on", "entity_id": "light.kitchen"}, "run"),
