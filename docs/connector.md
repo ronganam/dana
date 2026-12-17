@@ -1,6 +1,6 @@
 # Dana as a connector: two front doors
 
-**Status: design (2026-12-17), not built.** What exists today is in `server/docs/mcp.md`. When a part of this is built, its section moves into that doc and the part's own docs.
+**Status (2026-12-17): step 1 is built; steps 2 and 3 are design.** What is built is described in `server/docs/connector.md`; where the two differ, that doc is right. This one keeps the reasons and the steps still ahead.
 
 Dana gets a second front door. The first stays as it is: Dana's own agent, reached from the apps, the web, voice, Telegram, watches, jobs and the briefing. The second is the **connector**: another assistant (Claude and its apps, Claude Code, any MCP client) is the agent, and Dana gives it what it lacks: the bank, call transcripts, phone notifications, WhatsApp, the home.
 
@@ -11,7 +11,7 @@ Code: `server/core/connector/` (`apps.py` the connected apps, `policy.py` what a
 ## Principles
 
 1. **One set of tools, two callers.** The connector calls the add-ons' tools through `registry.execute`, as Dana's agent does. There is no second implementation of anything, so the doors cannot drift apart.
-2. **The connector is never trusted more than Dana's agent in a turn that carries others' text.** Dana cannot see the conversation the other assistant is in. That assistant may have read a web page or a mail a minute ago. So every connector call is decided with `registry.needs_confirmation(name, args, untrusted=True)`: the rule Dana already has for such turns (`server/docs/agent-actions.md`).
+2. **The connector is never trusted more than Dana's agent in a turn that carries others' text.** Dana cannot see the conversation the other assistant is in. That assistant may have read a web page or a mail a minute ago. So every connector call is decided with `registry.needs_confirmation(name, args, untrusted=True)`: the rule Dana already has for such turns (`server/docs/agent-actions.md`). And whatever is done for a connected app, by any path (a direct call, an `ask_dana` run, a held call approved later, a watch it made firing next week), carries that app, is decided by the same policy and sees only that app's add-ons.
 3. **Off by default, narrow when on.** No connected app exists until a user makes one. A connected app sees only the add-ons its user picked for it.
 4. **The user's approval happens in Dana**, on their own devices, for anything that sends, destroys or acts outside. The other assistant's own "allow this tool?" prompt is a second layer, never the only one.
 5. **Every call is recorded**, reads included: with a read connector, what leaves is the risk.
@@ -118,11 +118,13 @@ A held call is written to "What Dana did" as an approval (`action_log.approval_a
 For an `acts_outside` tool only, the user may let one connected app run it without asking (the app's `allowed` list, set on its page, never by a call). This is how "turn on the living-room light" works from Claude without a card each time.
 
 - `confirm` tools can never be allowed: sending to another person and deleting always ask, as in Dana's own chat.
-- A tool may name calls that can never be allowed (`Connector(ask=)`, a rule on the arguments). Home Assistant's covers the domains `lock` and `alarm_control_panel` and the covers of a door, gate or garage (a setting of the add-on): those are held whatever the app's list says. Dana's own agent is not changed by it.
+- A tool may name calls that can never be allowed (`Connector(ask=)`, a rule on the arguments). Home Assistant's is an allow list, not a deny list: only the ordinary state services of the domains in the add-on's setting (lights, fans, climate, media players, window coverings by default; a `switch` only when the user adds it, since a switch can be a gate) run without asking; everything else is held whatever the app's list says: locks, alarms, scripts, scenes, buttons, covers of a door or with no class. Dana's own agent is not changed by it.
+- What the user approved is what runs: a tool that takes a loose target (a chat by name, a task by title, a watch in words) resolves it before the card is made (`Connector(pin=)`), the card shows the exact target, and the held call runs those arguments.
+- Approve is offered only where the whole card was shown: the web, the phone and the TV wait behind "Read all before answering"; notifications, live activities, the watch and the car offer only the no (and Open) for a card that does not fit.
 
 ## `ask_dana`
 
-Kept: it is where the doors meet (the other assistant hands Dana's agent a whole request). Three changes:
+Kept: it is where the doors meet (the other assistant hands Dana's agent a whole request). Its run is offered exactly the tools the app itself sees, each call decided by the same policy, so it can do nothing the app could not do by calling directly. Three changes:
 
 - **The run carries the untrusted flag** (`UNTRUSTED_CONTEXT`, as a forwarded message does), and its message is prefaced with which connected app sent it. Today the message counts as typed by the user, so text a web page planted in the other assistant's conversation could reach `call_ha_service` with no approval. The message is not fenced: Dana should still do what it asks, with every outside action asking first.
 - **Its own session per connected app** ("Claude", listed with the chats), not the shared thread: it no longer collides with a message the user is typing, and the thread is not written by another model.
@@ -193,7 +195,7 @@ Claude calls a connector from Anthropic's cloud, not from the user's device, so 
 
 | Step | What | Reaches the internet |
 |---|---|---|
-| 1 | Connections, `connector=` on the first set, classes and annotations, held calls with their card, `get_user_context`, the new `ask_dana`, the record. Used from Claude Code on the LAN | no |
+| 1 (built) | Connected apps, `Connector(...)` on the first set, classes and annotations, held calls with their card on every surface, `get_user_context`, the new `ask_dana`, the record, the Connected apps page. Used from Claude Code on the LAN | no |
 | 2 | The connector listener, source ranges, limits, the switch; operations doc for both TLS paths. One `cloud` connected app at level `read` (money, phone) for a week, then `act` | yes |
 | 3 | OAuth; key connected apps stay for local clients | yes |
 | Later | A `notify` tool (the other assistant reaches the user's Dana devices, marked as from it), a queue of things for its next check-in, results with UI (MCP Apps) for the money Flow and cameras, a skill served with the connector | |
