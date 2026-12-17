@@ -126,7 +126,7 @@ No linter/formatter/typecheck — only `pyrightconfig.json` (points to `.venv`).
 | `docs/telegram-account.md` | The user's own Telegram account: the server's app, the QR sign-in, reading without marking read, the tools and the summary |
 | `docs/money.md` | The money addon: providers extension point (companies, statements and push words, rates, price checks, savings rules), statement import, sources, sync and SMS codes, investment accounts, meal cards, schedule, ingest, categories, API, check, insights, dashboards and balance forecast, plan (pay cycles, Flow, payday, afford, bills), alerts, savings, Dana's money tools, the web Money tab |
 | `docs/mcp.md` | The mcp add-on: connecting external MCP servers (streamable HTTP / admin stdio) as per-user Dana tools |
-| `docs/connector.md` | Dana for other assistants over MCP (`/mcp`): connected apps, the marked tools and their classes, the policy, held calls, results, the record, the routes and the CLI |
+| `docs/connector.md` | Dana for other assistants over MCP (`/mcp`): connected apps, the marked tools and their classes, the policy, held calls, results, the record, the Connected apps page, the routes and the CLI |
 | `docs/devices.md` | Devices and their tokens, pairing (`/api/pair`, the Devices page, tablets and TVs), finding the server on the LAN, setup mode, the setup page and the first-run wizard |
 | `docs/household.md` | Settings → Household (members, levels, invites) and the sample household (`/api/demo`, each addon's `demo.py`) |
 | `docs/zones.md` | Zones: each user's places, Home, the Zones card, place search, the Home Assistant import, how location reminders use them |

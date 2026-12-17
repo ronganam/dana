@@ -1,0 +1,57 @@
+/* Connected apps (static/connector.js): the Devices page's column and dialogs (devices.css) and the Add-ons page's
+   view of one item (addons.css: .itg-hero, .itg-form, .itg-field, .itg-status), on the shell's sections and groups
+   (styles.css §3d). Only what those lack is here. */
+#cn-list { display: flex; flex-direction: column; gap: 28px; }
+.cn-sec { gap: 12px; }
+.cn-support { margin: -4px 0 0; padding-inline: 4px; }
+
+/* A row of the list: two supporting lines, the state as a word at the end (as the Add-ons rows). */
+.cn-row .dn-item-sub { white-space: normal; }
+.cn-row.off .dn-item-title { color: var(--ink-soft); }
+.cn-meta { color: var(--mute); font-variant-numeric: tabular-nums; }
+.cn-state { font-size: var(--fs-support); font-weight: 500; color: var(--ink-soft); white-space: nowrap; }
+.cn-state.paused, .cn-state.expired { color: var(--mute); }
+.cn-state.expired { color: var(--error); }
+.cn-chev { width: 18px; height: 18px; color: var(--mute); }
+
+/* Waiting for you: the shared approval cards, one under the other. */
+.cn-held { display: flex; flex-direction: column; gap: 12px; }
+
+/* What it may do: a small title per add-on, then its tools; the "without asking" switch at a row's end. */
+.cn-tools { display: flex; flex-direction: column; gap: 8px; }
+.cn-tools + .cn-tools { margin-top: 8px; }
+.cn-tools-title { margin: 0; padding-inline: 4px; font-size: var(--fs-row); font-weight: 500; color: var(--ink); }
+.cn-tool .dn-item-sub { white-space: normal; }
+.cn-allow { display: inline-flex; align-items: center; gap: 10px; font-size: var(--fs-support); color: var(--ink-soft); cursor: pointer; }
+.cn-pick { cursor: pointer; }
+.cn-pick .dn-item-sub { white-space: normal; }
+.cn-picks { margin: 0; }
+.cn-level { align-self: flex-start; max-width: 100%; }
+.cn-level-help { font-size: var(--fs-support); }
+.cn-date { max-width: 220px; }
+.cn-actions { flex-wrap: wrap; }
+
+/* The record: a row opens to the arguments as recorded. */
+.cn-call-row { width: 100%; text-align: start; }
+.cn-call-row:disabled { cursor: default; opacity: 1; }
+.cn-call.open .cn-chev { transform: rotate(180deg); }
+.cn-outcome { font-size: var(--fs-support); font-weight: 500; color: var(--ink-soft); white-space: nowrap; }
+.cn-outcome.ok { color: var(--done); }
+.cn-outcome.needs { color: var(--warm); }
+.cn-outcome.bad { color: var(--error); }
+.cn-args { margin: 0; padding: 12px 16px; border-radius: var(--radius-inner); background: var(--code-well); color: var(--ink);
+  font-family: var(--font-code); font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cn-more { align-self: flex-start; margin-top: 8px; }
+
+/* The new app's token and the steps for Claude and Claude Code. */
+.cn-dialog { max-width: 560px; }
+.cn-code { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; border-radius: var(--r-16); background: var(--code-well); }
+.cn-code code { flex: 1; min-width: 0; font-family: var(--font-code); font-size: 13px; color: var(--ink); overflow-wrap: anywhere; user-select: all; }
+.cn-code .btn-tonal { flex-shrink: 0; }
+.cn-step-title { margin: 4px 0 0; font-size: var(--fs-row); font-weight: 500; }
+.cn-steps { margin: 0; padding-inline-start: 20px; color: var(--ink-soft); font-size: 15px; line-height: 1.6; overflow-wrap: anywhere; }
+
+@media (max-width: 600px) {
+  .cn-allow > span { display: none; }
+  .cn-code { flex-wrap: wrap; }
+}

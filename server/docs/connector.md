@@ -21,7 +21,7 @@ A connected app is one other app's access for one user (never called a "connecti
 
 A token labelled `mcp` made before the connector is a connected app named "MCP token", level `act`, with `tasks` when its user has it. `bin/dana users tokens issue --label mcp` is refused: MCP access is a connected app.
 
-Made and changed on the Connected apps page (`/api/connector/apps`, below) or with `bin/dana connector list | add USER NAME --addons a,b [--level read] | pause ID | resume ID | remove ID`.
+Made and changed on the Connected apps page ("The page", below) or with `bin/dana connector list | add USER NAME --addons a,b [--level read] | pause ID | resume ID | remove ID`.
 
 ## The tools an app sees
 
@@ -79,6 +79,18 @@ A result is text. An `untrusted_result` tool's result goes out inside `core.text
 ## The record
 
 Every call of every app, reads included (`connector_calls`): when, the app, the tool, its class, the arguments (JSON, each text cut to 200 characters, the whole to 1,000; values of keys that look secret, such as `token`, `password`, `api_key`, left out), the outcome (`ran`, `held`, `approved`, `denied`, `expired`, `refused`, `failed`; a held call's row is settled when it ends), the result's size and the client's address. Kept `CONNECTOR_LOG_DAYS` (90), pruned at most hourly as rows are written. Removing an app removes its record.
+
+## The page
+
+**Connected apps** (`static/connector.js`, `static/connector.css`; the core screen `connector`, `/#connector`), under Settings → This Dana beside Devices; the MCP servers page (the `mcp` add-on) links to it in one line. It reads only the routes below.
+
+- **Waiting for you** (when `GET /api/connector/held` has any): each held call as the shared approval card (`DanaCards.approvalHtml`, `static/app-cards-core.js`), its why line naming the app ("Claude asked for this."), the card's own yes / no. An answer (`POST /api/connector/held/{id}`) replaces the card with what happened ("Approved. <the start of the result>", "Denied. Nothing was done."); a 409 `decided` closes it the same way with what had already happened ("Already approved elsewhere.", "It expired before an answer.").
+- **The list**: one row per app: its name, the add-ons it sees by title · its level in words ("Reads only" / "Reads and acts"), last used and from where · calls today and in 7 days, its state at the end (On, Paused, Expired). Empty: one sentence on what a connected app is and Add.
+- **Add** (a dialog): the name, the add-ons of `choices` (each with its tools in a line: "6 tools: 3 read, 2 change with Undo, 1 always asks you first"), the level (reads only by default). On 201 the dialog shows the token once with Copy, the address (`location.origin` + `path`, as Devices does for pairing) and the steps for Claude (Settings → Connectors → Add custom connector) and Claude Code (`claude mcp add --transport http dana <address> --header "Authorization: Bearer <token>"`); closing it drops the token from the page.
+- **One app** (opened in place, as an add-on on the Add-ons page: the header names it, its back arrow returns to the list): Settings (name, add-ons, level, an optional end date; Save sends only what changed), **What it may do** by add-on (each tool's title and class in words: Reads; Changes, with Undo; Asks you first; Always asks you first; at level `read` only the reading tools), a "Without asking" switch on the tools whose `allowable` is true (it PATCHes the whole `allowed` list), core's own tools in one line, Pause / Resume, Remove (a confirm: the token stops at once). **Its record**: the calls newest first (when, the tool's title, the outcome in words), a row opening to the arguments as recorded, "Show older" with `next`.
+- Errors: a 400 `invalid` shows the server's sentence at its field (the field's name put in words: "The end date is already past."), a 404 sends back to the list.
+
+The pure part is `DanaConnectorCore` (`tests/test_web_connector.mjs`, on `tests/fixtures/connector_web.json`).
 
 ## Routes
 
