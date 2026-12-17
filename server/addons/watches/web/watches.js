@@ -832,7 +832,7 @@
       pane.innerHTML = `
         ${pageHeader(w.title || s.title || "Untitled", `<button type="button" class="dn-overflow" data-act="more" aria-haspopup="menu" aria-expanded="false" aria-label="More" title="More">${icon("more-horizontal")}</button>`)}
         <div class="wch-d">
-          ${w.request ? `<p class="wch-said"><span class="wch-said-label">${w.app ? `${esc(w.app.name || "A removed app")} asked (a connected app${w.app.usable === false ? " that can no longer act: turning it on makes it yours" : ""})` : "You said"}</span><span class="wch-said-text" dir="auto">${esc(w.request)}</span></p>` : ""}
+          ${w.request ? ((said) => `<p class="wch-said"><span class="wch-said-label">${esc(said.label)}</span><span class="wch-said-text" dir="auto">${esc(w.request)}</span>${said.note ? `<span class="wch-said-label">${esc(said.note)}</span>` : ""}</p>`)(C.saidWords(w)) : ""}
           ${fresh ? freshHtml(w) : `
           ${canToggle ? `
           <div class="dn-group">

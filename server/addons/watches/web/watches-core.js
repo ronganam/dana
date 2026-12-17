@@ -227,6 +227,14 @@
     return `${who} made this watch and can no longer act for you. Turning it on makes it yours: it will act with all your tools and add-ons. Turn it on?`;
   }
 
+  /** Who asked for a watch, over its request: {label ("You said" / "Asked by Helper, a connected app"), note (when
+   *  that app can no longer act: what turning it on means; else "")}. */
+  function saidWords(w) {
+    if (!w || !w.app) return { label: "You said", note: "" };
+    const label = w.app.name ? `Asked by ${w.app.name}, a connected app` : "Asked by a connected app that was removed";
+    return { label, note: w.app.usable === false ? "It can no longer act for you. Turning the watch on makes it yours." : "" };
+  }
+
   /** The list row's chips: triggers [{kind: "time"|"event", label, title, icon, hue, ai}] then actions. */
   function triggerChips(spec, now = new Date()) {
     return triggersOf(spec).map((t) => {
@@ -1066,7 +1074,7 @@
 
   globalThis.DanaWatchesCore = {
     OPS, OP_WORDS, NUMERIC_OPS: [...NUMERIC_OPS], EVERY, EVERY_WORDS, ACTION_TYPES, ACTION_WORDS, URGENCY_WORDS, STATUS_WORDS, SINKS, BUDGET,
-    laneOf, eventLabel, fieldWords, conditionWords, triggerWords, actionWords, triggerChips, actionChips, takeOverWords,
+    laneOf, eventLabel, fieldWords, conditionWords, triggerWords, actionWords, triggerChips, actionChips, takeOverWords, saidWords,
     parseWhen, whenWords, agoWords, toInput, fromInput, splitDuring, joinDuring,
     matchesQuery, groupWatches, rowStatus, rowHue, kicker,
     sourceWords, actionShort, rowLine, rowWhen, detailLine, noiseWords, steps, CHECK_GROUPS, checkGroups, dryWords,
