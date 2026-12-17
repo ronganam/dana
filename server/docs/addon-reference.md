@@ -419,7 +419,7 @@ Called with the user right after `update` changed the stored credentials (anothe
 
 Declared with a decorator on the `addon` object, in any module the loader imports. Composer hooks (`now_cards`, `day_items`, `review`, `search`, `selfcheck`, `context*`) are plain functions; jobs, services, handlers, channels, the action hooks and the live hooks are `async`; `briefing`, `provide`, `widget` and `screen` may be either. Keys (a card prefix, a section, a check, a widget) are unique across addons; a provider key may be declared by several, ranked.
 
-### `@addon.tool(name=None, *, is_write=False, confirm=False, acts_outside=False, needs=(), available=None, untrusted_result=False, describe=None, shortcut=False, shortcut_prep=False, shortcut_describe=None)`
+### `@addon.tool(name=None, *, is_write=False, confirm=False, acts_outside=False, needs=(), available=None, untrusted_result=False, describe=None, shortcut=False, shortcut_prep=False, shortcut_describe=None, connector=None)`
 
 Register a function as a tool of this addon. The function's first
 parameter is `conn` (the user's connection), never in the schema.
@@ -468,6 +468,11 @@ Args:
         in a turn that teaches a phrase.
     shortcut_describe: `f(user, args) -> str`: what a learned phrase
         for this call does, in words (default: the name and arguments).
+    connector: Offer the tool to other assistants over Dana's connector
+        (`Connector`: its name, title, words
+        and the calls that always ask; server/docs/connector.md). What a
+        call may do follows the flags above, decided as in a turn that
+        carries others' text. Without it no connected app sees the tool.
 
 Re-registering a name in the same addon replaces that tool in place
 (tests swap a tool for a fake this way); a name owned by another addon
@@ -476,7 +481,8 @@ is refused.
 From [`examples/addons/showcase/tools.py`](https://github.com/ronganam/dana/blob/master/examples/addons/showcase/tools.py):
 
 ```python
-@addon.tool(is_write=True)
+# connector=: other assistants may call it too, over Dana's connector (a change: it runs and keeps its undo).
+@addon.tool(is_write=True, connector=Connector("showcase_add_plant", "Add a house plant"))
 def showcase_add_plant(conn: Connection, name: str, every_days: int = 3) -> str:
     """Add a house plant to look after.
 
@@ -1270,6 +1276,28 @@ Names and titles inside the sentences go through `quoted` /
 | `fact_limit` | int | `300` |
 | `yes` | str | `''` |
 | `no` | str | `''` |
+
+### Connector
+
+A tool's face on Dana's connector (`@addon.tool(connector=Connector(...))`;
+server/docs/connector.md), for other assistants that call Dana over MCP. A tool
+without one does not exist for any connected app.
+
+`name` is what the other assistant calls it (lower case, digits, `_`; at most
+64 characters; unique across every marked tool and core's own connector tools),
+`title` the words a person reads in that assistant's own prompts ("Add a task"),
+`description` replaces the docstring's first part when that speaks of things only
+Dana's agent has (another tool's name, Dana's prompt), and `ask` names calls that
+always wait for the user's OK, even when the user let the connected app run the tool
+without asking: True for every call, or `ask(user, args) -> bool` (a lock, a garage
+door). The input schema is the tool's own; what a call may do follows its flags.
+
+| Field | Type | Default |
+|---|---|---|
+| `name` | str | required |
+| `title` | str | required |
+| `description` | str or None | `None` |
+| `ask` | function | `None` |
 
 ### WidgetContext
 

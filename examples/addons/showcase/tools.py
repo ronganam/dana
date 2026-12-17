@@ -7,14 +7,15 @@ from typing import Any, Dict, List
 from aiohttp import ClientSession, ClientTimeout
 
 from core import answer_ui, clock, llm, undo
-from core.addons import Approval, Connection, quoted
+from core.addons import Approval, Connection, Connector, quoted
 from core.users import User
 from addons.showcase import service, store
 from addons.showcase.addon import addon
 
 
 # --- reference: tool ---
-@addon.tool(is_write=True)
+# connector=: other assistants may call it too, over Dana's connector (a change: it runs and keeps its undo).
+@addon.tool(is_write=True, connector=Connector("showcase_add_plant", "Add a house plant"))
 def showcase_add_plant(conn: Connection, name: str, every_days: int = 3) -> str:
     """Add a house plant to look after.
 

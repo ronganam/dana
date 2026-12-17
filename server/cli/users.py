@@ -15,7 +15,7 @@ Commands (``bin/dana users <command> --help`` for each)::
     users update USER [--name] [--access] [--context] [--pronoun] [--languages] [--currency] [--other-names]
                       [--prompt-name] [--telegram-chat]
     users remove USER [--delete-data]       without the flag: says what would be deleted, removes nothing
-    users tokens issue USER [--label]       prints the token once
+    users tokens issue USER [--label]       prints the token once (not for MCP: bin/dana connector add)
     users tokens list [USER]
     users tokens revoke TOKEN_ID
     users telegram add USER TELEGRAM_ID
@@ -45,6 +45,7 @@ from typing import Any, Dict, List, Optional, Sequence, TextIO
 
 import addons  # noqa: F401 — first: registers every addon (and the sharing item types)
 from core import access, db, user_locale, user_rows, users
+from core.auth import MCP_LABEL
 from core.addons import sharing, state
 from core.db import get_db_connection
 from core.paths import APP_ICONS_DIR, IMAGES_DIR, RECORDINGS_DIR
@@ -361,6 +362,9 @@ def cmd_remove(args: argparse.Namespace, out: TextIO, stdin: TextIO) -> None:
 
 def cmd_tokens_issue(args: argparse.Namespace, out: TextIO, stdin: TextIO) -> None:
     user = find_user(args.user)
+    if (args.label or "").strip() == MCP_LABEL:
+        raise CliError("A token labelled mcp opens only /mcp, and /mcp takes only a connected app's token: make one "
+                       "with bin/dana connector add USER NAME --addons a,b")
     raw, token = users.issue_token(user.id, args.label or "")
     print(f"Token {token.id} for {user.name}{f' ({token.label})' if token.label else ''}:", file=out)
     print(raw, file=out)

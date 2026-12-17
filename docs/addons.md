@@ -146,6 +146,7 @@ Per-user data: every query filters by the acting user. Addons can use `core.addo
 | `core.signal.car` | `action` (enter \| leave), `source`, `late`, `drive_minutes` | the signal history (`server/docs/signals.md`, "History") |
 | `core.signal.location` | `action` (arrive \| leave), `zone` (the place's name), `target` (the same), `source`, `late`, `stayed_minutes`, `away_minutes`, `usual_time`, `vs_usual_minutes` | the signal history |
 | `core.user.woke` | `why` | the wake log |
+| `core.held_call.asked` / `core.held_call.decided` | `held_id, app_id, app, tool, name, title`, + `expires_at` when asked, `status` (approved \| denied \| expired \| failed) and `surface` when decided (`server/docs/connector.md`, "Held calls") | none |
 | `phone.notification.received` | `notification_id, app, sender, conversation, is_group, chat_kind, title, text, category, priority, amount` (`server/docs/notifications.md`) | the Inbox |
 | `phone.email.received` | `notification_id, account, from, subject, text, amount` (`server/docs/notifications.md`) | the Inbox |
 | `gmail.email.received` | `message_id, thread_id, from, from_name, from_email, to, cc, subject, snippet, labels, amount` (`server/docs/gmail.md`, "New mail for watches") | the emails announced (30 days) |

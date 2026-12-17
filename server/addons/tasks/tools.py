@@ -15,7 +15,7 @@ import sqlite3
 from typing import Any, Dict, List, Literal, Optional, Tuple
 
 from core import answer_ui, clock, undoable, users, zones
-from core.addons import Connection, sharing
+from core.addons import Connection, Connector, sharing
 from core.db import get_db_connection
 from core.users import User
 from addons.tasks import approvals, groups, matching, moments as task_moments, service
@@ -191,7 +191,13 @@ async def _nothing() -> None:
     return None
 
 
-@addon.tool(is_write=True, describe=approvals.add_task)
+@addon.tool(is_write=True, describe=approvals.add_task, connector=Connector(
+    "add_task", "Add a task",
+    description=("Add a task to the user's task list in Dana; a time, place, car or wake-up trigger makes it a "
+                 "reminder on their phone. With no trigger and no due date Dana picks the next natural moment from "
+                 "the user's habits (getting home, leaving a place, this evening, waking up) and names it in the "
+                 "result. An errand already on the list gets no second task: its new details go on the existing "
+                 "one, and the result says so.")))
 async def add_task(
     conn: Connection,
     title: str,
@@ -287,7 +293,10 @@ async def add_task(
             + (f", {', '.join(when)}" if when else "") + call_note + "." + picked)
 
 
-@addon.tool(is_write=True, describe=approvals.update_task)
+@addon.tool(is_write=True, describe=approvals.update_task, connector=Connector(
+    "update_task", "Change a task",
+    description=("Change one of the user's tasks in Dana: complete or reopen it, rename it, or change its details, "
+                 "group or reminders. Only what you pass changes; '' removes a field.")))
 async def update_task(
     conn: Connection,
     item: str,
@@ -397,7 +406,10 @@ async def update_task(
     return f"Updated task '{title}' (ID: {task_id}): {changed}."
 
 
-@addon.tool(is_write=True, confirm=True, describe=approvals.delete_task)
+@addon.tool(is_write=True, confirm=True, describe=approvals.delete_task, connector=Connector(
+    "delete_task", "Delete a task",
+    description=("Delete one of the user's tasks for good; the user approves it in the Dana app first. A finished "
+                 "task is completed with update_task instead.")))
 async def delete_task(conn: Connection, item: str) -> str:
     """Delete a task for good (the user is asked first). A finished task is completed with update_task instead.
 
@@ -417,7 +429,11 @@ async def delete_task(conn: Connection, item: str) -> str:
         return f"Error: Failed to delete the task: {e}"
 
 
-@addon.tool()
+@addon.tool(connector=Connector(
+    "get_zones", "List the user's places",
+    description=("The user's places in Dana (Home and the others they added): the names a location reminder of "
+                 "add_task or update_task can use. Map what the user said ('work', 'my parents') to one of them; "
+                 "new places are added in Dana's settings.")))
 async def get_zones(conn: Connection) -> str:
     """List the user's zones: the places a location reminder can name (Home and the others they added).
 
@@ -439,7 +455,10 @@ def _day_or_none(value: Optional[str]) -> Optional[datetime.date]:
         return None
 
 
-@addon.tool()
+@addon.tool(connector=Connector(
+    "list_tasks", "List tasks",
+    description=("List the user's open tasks in Dana (or completed ones, latest first) with their ids, groups, due "
+                 "dates and reminders.")))
 async def list_tasks(conn: Connection, completed: bool = False, group: Optional[str] = None, limit: int = 50) -> str:
     """List open tasks (or completed ones, latest first) with their IDs, groups, due dates and triggers. Not needed before update_task / delete_task when you know the title.
 
@@ -501,7 +520,7 @@ async def list_tasks(conn: Connection, completed: bool = False, group: Optional[
     return "\n".join(lines)
 
 
-@addon.tool()
+@addon.tool(connector=Connector("list_task_groups", "List task groups"))
 async def list_task_groups(conn: Connection) -> str:
     """List the task groups the user can see (their own and shared ones) with emoji and task count."""
     try:

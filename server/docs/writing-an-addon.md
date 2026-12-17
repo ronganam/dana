@@ -251,6 +251,17 @@ What makes a tool work well for the model:
 - **Reliable and cheap.** A timeout on every request, independent requests run together (`asyncio.gather`), nothing fetched or computed again that a short cache can keep, errors caught and logged rather than raised.
 - **Content, not handles.** If the answer is inside a file, return its text (`llm.read_file` reads PDFs, photos and audio); a path or a file name alone leaves the model guessing.
 
+#### On the connector
+
+Other assistants (Claude, Claude Code, any MCP client) can call a tool too, as one of the user's connected apps, when the add-on marks it (`docs/connector.md`):
+
+```python
+@addon.tool(is_write=True, connector=Connector("add_task", "Add a task",
+                                               description="Add a task to the user's task list in Dana; …"))
+```
+
+`Connector(name, title, description=None, ask=None)` (from `core.addons`): `name` is what the other assistant calls it (lower case, digits, `_`, at most 64 characters, unique across marked tools; `search`, `now`, `context`, `live_activities`, `ask` and `action_status` are core's), `title` what a person reads in that assistant's prompts. That assistant has none of Dana's prompt, so give a `description` whenever the docstring names a Dana-only tool (`get_current_time`, another tool's "call this first") or leans on Dana's context; the input schema stays the tool's own. What a call may do follows the flags, decided as in a turn that carries others' text: reads and undoable writes run, `confirm` and `acts_outside` calls wait for the user's approval in Dana. `ask=` (True, or `ask(user, args) -> bool`) names calls that always wait, even when the user let the app run the tool without asking (a lock, a garage door). Mark what another assistant cannot get elsewhere; never mark a tool that runs code, drives a browser or a device shell, writes what every later prompt carries, or summarises with Dana's own model.
+
 ### Datasets
 
 A tool whose answer is a series, a list or one thing's details can also offer it as data, so the model may answer with UI under its reply (`show()`: a chart, a list, a table, facts; `docs/answer-ui.md`). Its text result stays as it was; Dana adds the dataset's note line after it for the model (after the frame of an `untrusted_result` tool), keeps the rows on the chat run and formats every value itself (the user's currency symbol, thousands, "Jul" for a month):

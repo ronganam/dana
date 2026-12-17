@@ -261,4 +261,17 @@ CORE_EVENTS: Tuple[EventType, ...] = (
               history=signal_history.location_history),
     EventType("core.user.woke", "The user is up for the day (once a day, from the phone's unlocks or screen time).",
               {"why": "what showed they are up, in a few words"}, history=_woke_history),
+    # core/connector/held.py: a connected app's call that waits for the user's OK.
+    EventType("core.held_call.asked", "A connected app (another assistant using Dana) asked to do something that "
+              "waits for the user's OK.",
+              {"held_id": "the held call's id (POST /api/connector/held/{id})", "app_id": "the connected app's id",
+               "app": "the connected app's name (\"Claude\")", "tool": "the Dana tool it would run",
+               "name": "the tool's name on the connector", "title": "what it would do, in words (the card's title)",
+               "expires_at": "when it expires unanswered (ISO 8601, the server's zone)"}),
+    EventType("core.held_call.decided", "A connected app's held call ended: approved and run, denied, expired "
+              "unanswered, or failed.",
+              {"held_id": "the held call's id", "app_id": "the connected app's id", "app": "the connected app's name",
+               "tool": "the Dana tool", "name": "the tool's name on the connector",
+               "title": "what it would do, in words", "status": "approved | denied | expired | failed",
+               "surface": "where the user answered (empty when nobody did)"}),
 )

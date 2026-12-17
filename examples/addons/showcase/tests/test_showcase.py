@@ -35,6 +35,7 @@ from core.addons import (BriefingContext, ContextRequest, InvalidValue, NotConne
 from core.addons import loader, registry, scheduler, store, webhooks  # noqa: E402
 from core.addons.addon import get_addon  # noqa: E402
 from core.addons.registry import ToolNotAvailable  # noqa: E402
+from core.connector import catalog  # noqa: E402
 from addons.showcase import hooks as showcase_hooks  # noqa: E402
 from addons.showcase import store as plants  # noqa: E402
 import fakes  # noqa: E402
@@ -122,6 +123,11 @@ async def tools_and_manifest() -> None:
           and set(schema["parameters"]["properties"]) == {"name", "every_days"}
           and schema["parameters"]["required"] == ["name"]
           and schema["parameters"]["properties"]["every_days"]["type"] == "integer", schema)
+    marked = catalog.marked(ROBIN, ["showcase"])
+    check("connector: showcase_add_plant is marked (a change), offered to the users who have it only",
+          [(t.name, t.connector.title, catalog.tool_class(t)) for t in marked]
+          == [("showcase_add_plant", "Add a house plant", "change")] and catalog.marked(MAYA, ["showcase"]) == [],
+          marked)
     check("confirm: showcase_forget asks first, the others do not",
           registry.needs_confirmation("showcase_forget", {"plant_id": fern["id"]})
           and not registry.needs_confirmation("showcase_water", {"plant_id": fern["id"]}))

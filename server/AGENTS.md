@@ -55,7 +55,7 @@ No linter/formatter/typecheck — only `pyrightconfig.json` (points to `.venv`).
   | watches | any request compiled into a watch (time / relative / repeating / event triggers, deadlines) and fired by a cheap engine: Python filter → keywords → fast-model check on candidates; notify / task / tool / agent actions; the web Watches page with the live pipeline diagram (SSE) | `docs/watches.md` |
   | jobs | something Dana takes care of over days until it is done: its own session `job-<id>` (`@addon.sessions`), woken by a check time, a wait (a watch bound to the job), the day before it is due or the user; `update_job` keeps its card; Now's "Needs you" and "Dana is on it", the Jobs page | `docs/jobs.md` |
   | cameras | Frigate behind `/api/frigate/*` (no tools) and the dashboards' Camera widget | `docs/dashboard.md` |
-  | mcp | MCP client (connect any user's streamable HTTP or admin stdio MCP servers as Dana tools) and MCP server (`/mcp` with `mcp`-scoped tokens) | `docs/mcp.md` |
+  | mcp | MCP client (connect any user's streamable HTTP or admin stdio MCP servers as Dana tools); Dana's own `/mcp` is the connector (below) | `docs/mcp.md` |
   | ops | read-only kubectl + Python on the server that asks first (admin only, opt-in; not a sandbox) | `docs/access.md` (Security rules) |
   | browser | a real browser for Dana: persistent profiles or fresh sandboxes in the worker sidecar (Patchright + Chromium + uBlock Origin Lite, `addons/browser/worker`), a browsing sub-agent per task, ask modes, the live view the user can take over (web and phone Browser screens) | `docs/browser.md` |
   | *installed addons* | every other addon, in `<data dir>/addons/`: from the catalog, a git commit or an uploaded folder (`DANA_ADDON_DIRS` for tests/dev); tested examples in `../examples/addons/hello/` (the smallest) and `../examples/addons/showcase/` (every capability once) | `../docs/addons.md`, `docs/writing-an-addon.md` |
@@ -125,7 +125,8 @@ No linter/formatter/typecheck — only `pyrightconfig.json` (points to `.venv`).
 | `docs/gmail.md` | Gmail: the tools, approval and undo, the untrusted-content rules, why it is not offered in voice |
 | `docs/telegram-account.md` | The user's own Telegram account: the server's app, the QR sign-in, reading without marking read, the tools and the summary |
 | `docs/money.md` | The money addon: providers extension point (companies, statements and push words, rates, price checks, savings rules), statement import, sources, sync and SMS codes, investment accounts, meal cards, schedule, ingest, categories, API, check, insights, dashboards and balance forecast, plan (pay cycles, Flow, payday, afford, bills), alerts, savings, Dana's money tools, the web Money tab |
-| `docs/mcp.md` | MCP both ways: connecting external MCP servers (streamable HTTP / admin stdio) as per-user Dana tools, and exposing Dana over `/mcp` with `mcp`-scoped tokens |
+| `docs/mcp.md` | The mcp add-on: connecting external MCP servers (streamable HTTP / admin stdio) as per-user Dana tools |
+| `docs/connector.md` | Dana for other assistants over MCP (`/mcp`): connected apps, the marked tools and their classes, the policy, held calls, results, the record, the routes and the CLI |
 | `docs/devices.md` | Devices and their tokens, pairing (`/api/pair`, the Devices page, tablets and TVs), finding the server on the LAN, setup mode, the setup page and the first-run wizard |
 | `docs/household.md` | Settings → Household (members, levels, invites) and the sample household (`/api/demo`, each addon's `demo.py`) |
 | `docs/zones.md` | Zones: each user's places, Home, the Zones card, place search, the Home Assistant import, how location reminders use them |

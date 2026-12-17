@@ -1,0 +1,150 @@
+"""The add-ons' tools on the connector (docs/connector.md, "The tools a connected app sees").
+
+A tool exists for connected apps only when its add-on marked it
+(``@addon.tool(connector=Connector(...))``); a connected app sees the marked tools of
+the add-ons it may see that its user has (``registry.tools_for``), without those that
+change anything at level ``read``. Each has a **class**, from the flags it already has
+(:func:`tool_class`), and the MCP annotations of that class (:func:`annotations`).
+Nothing here knows connected apps: callers pass the user, the add-ons and the level.
+"""
+
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+
+from core.addons import registry
+from core.addons.addon import Tool, get_addon
+from core.users import User
+
+READ, CHANGE, OUTSIDE, SEND = "read", "change", "outside", "send_or_destroy"
+CLASSES = (READ, CHANGE, OUTSIDE, SEND)
+LEVELS = ("read", "act")
+
+
+class Invalid(ValueError):
+    """A connected app's field that cannot be set: ``field`` and a sentence."""
+
+    def __init__(self, field: str, detail: str) -> None:
+        super().__init__(field, detail)
+        self.field = field
+        self.detail = detail
+
+
+def tool_class(tool: Tool, args: Optional[Dict[str, Any]] = None) -> str:
+    """The tool's class for these arguments (None: the most it can be): ``send_or_destroy``
+    when its ``confirm`` rule asks, ``outside`` when it acts outside Dana, ``change`` when it
+    writes, else ``read``."""
+    if registry.needs_confirmation(tool.name, args):
+        return SEND
+    if tool.acts_outside:
+        return OUTSIDE
+    return CHANGE if tool.is_write else READ
+
+
+def changes(tool: Tool) -> bool:
+    """Any call of the tool may change something (it is more than a read)."""
+    return tool_class(tool) != READ
+
+
+def allowable(tool: Tool) -> bool:
+    """The user may let a connected app run the tool without asking: it acts outside Dana,
+    has no ``confirm`` rule and its connector does not ask for every call."""
+    return bool(tool.acts_outside and not tool.confirm and tool.connector is not None
+                and tool.connector.ask is not True)
+
+
+def asks(tool: Tool, user: User, args: Dict[str, Any]) -> bool:
+    """The tool's ``Connector(ask=)`` rule matches this call (a failing rule asks)."""
+    rule = tool.connector.ask if tool.connector is not None else None
+    if rule is None or rule is False:
+        return False
+    if rule is True:
+        return True
+    try:
+        return bool(rule(user, dict(args)))
+    except Exception:
+        return True
+
+
+def annotations(tool: Tool) -> Dict[str, bool]:
+    """The MCP annotations of the tool's class (docs/connector.md, "Classes")."""
+    cls = tool_class(tool)
+    if cls == READ:
+        return {"readOnlyHint": True}
+    if cls == CHANGE:
+        return {"readOnlyHint": False, "destructiveHint": False}
+    if cls == OUTSIDE:
+        return {"readOnlyHint": False, "destructiveHint": True, "openWorldHint": True}
+    sends = tool.acts_outside or get_addon(tool.addon).touches.acts_outside
+    return {"readOnlyHint": False, "destructiveHint": True, **({"openWorldHint": True} if sends else {})}
+
+
+def marked(user: User, addons: Iterable[str] = ()) -> List[Tool]:
+    """The marked tools ``user`` has, of ``addons`` (every add-on when empty), in order."""
+    wanted = set(addons)
+    return [t for t in registry.tools_for(user) if t.connector is not None and (not wanted or t.addon in wanted)]
+
+
+def visible(user: User, addons: Sequence[str], level: str) -> List[Tool]:
+    """The tools a connected app of ``user`` with ``addons`` and ``level`` sees."""
+    if not addons:
+        return []
+    return [t for t in marked(user, addons) if level == "act" or not changes(t)]
+
+
+def find(user: User, addons: Sequence[str], level: str, name: str) -> Optional[Tool]:
+    """The tool such an app calls ``name`` (its connector name), or None when it does not see one."""
+    return next((t for t in visible(user, addons, level) if t.connector is not None and t.connector.name == name), None)
+
+
+def describe(tool: Tool) -> Dict[str, Any]:
+    """The tool as ``tools/list`` gives it: name, title, description, input schema, annotations."""
+    assert tool.connector is not None
+    function = tool.schema.get("function") or {}
+    return {"name": tool.connector.name, "title": tool.connector.title,
+            "description": tool.connector.description or function.get("description") or tool.connector.title,
+            "inputSchema": function.get("parameters") or {"type": "object", "properties": {}},
+            "annotations": annotations(tool)}
+
+
+def choices(user: User) -> List[Dict[str, Any]]:
+    """What ``user`` may pick for a connected app: each add-on of theirs with marked tools, and
+    its tools with their class and whether they may be allowed without asking."""
+    out: Dict[str, Dict[str, Any]] = {}
+    for tool in marked(user):
+        assert tool.connector is not None
+        entry = out.setdefault(tool.addon, {"addon": tool.addon, "title": get_addon(tool.addon).title, "tools": []})
+        entry["tools"].append({"name": tool.connector.name, "tool": tool.name, "title": tool.connector.title,
+                               "class": tool_class(tool), "allowable": allowable(tool)})
+    return list(out.values())
+
+
+def check(user: User, addons: Iterable[Any], level: str, allowed: Iterable[Any]) -> Tuple[Tuple[str, ...], Tuple[str, ...]]:
+    """``addons`` and ``allowed`` as stored (in order, each once), when ``user`` may give them to
+    an app at ``level``.
+
+    Raises:
+        Invalid: an add-on the user does not have or that has no connector tools, an unknown
+            level, a tool in ``allowed`` the app would not see or that may not be allowed
+            (``confirm`` tools never are).
+    """
+    if level not in LEVELS:
+        raise Invalid("level", f"level must be one of {', '.join(LEVELS)}")
+    offered = [t.addon for t in marked(user)]
+    picked = [a for a in addons]
+    if any(not isinstance(a, str) for a in picked):
+        raise Invalid("addons", "addons must be add-on names")
+    unknown = [a for a in picked if a not in offered]
+    if unknown:
+        raise Invalid("addons", f"{', '.join(unknown)}: not an add-on of yours with tools for connected apps")
+    order = list(dict.fromkeys(offered))
+    stored = tuple(a for a in order if a in set(picked))
+    names = [n for n in allowed]
+    if any(not isinstance(n, str) for n in names):
+        raise Invalid("allowed", "allowed must be tool names")
+    seen = {t.connector.name: t for t in visible(user, stored, level) if t.connector is not None}
+    for name in names:
+        tool = seen.get(name)
+        if tool is None:
+            raise Invalid("allowed", f"{name}: not a tool this app sees")
+        if not allowable(tool):
+            raise Invalid("allowed", f"{name}: always asks first (it sends, deletes or must ask every time)")
+    return stored, tuple(dict.fromkeys(names))
