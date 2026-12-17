@@ -8,7 +8,7 @@ LiteLLM stream), phone push and the Telegram network are faked.
 Covers: the converted 9.0 rows stay the first admin's; own sessions and
 own ``main`` thread per user; 404 for another user's session, run, stream,
 debug and undo ids; approvals only for their user (HTTP and the Telegram
-callback); learned phrases per user; usage rows and ``/api/usage`` scoping;
+callback, a connected app's held call too); learned phrases per user; usage rows and ``/api/usage`` scoping;
 ``notify`` reaching the right chat (and nothing without one); a background
 entry point running as the given user.
 
@@ -71,7 +71,9 @@ from core.db import get_db_connection
 from core.telegram_bot import AuthMiddleware, TelegramBot
 from addons.essentials.addon import addon as essentials_addon
 from addons.homeassistant.addon import addon as homeassistant_addon
-from core.addons import store
+from core.addons import Connector, store
+from core.addons.addon import find_tool
+from core.connector import apps as connector_apps, held as held_calls
 from addons.phone import push as phone_push
 
 results = []
@@ -114,6 +116,17 @@ async def zz_mu_whoami(conn) -> str:
 @essentials_addon.tool(name="zz_mu_send", is_write=True, confirm=True)
 async def zz_mu_send(conn, text: str) -> str:
     """Send something to someone (asks first).
+
+    Args:
+        text: What to send.
+    """
+    SENT.append((users.current_id(), text))
+    return "sent"
+
+
+@essentials_addon.tool(name="zz_mu_held", confirm=True, connector=Connector("zz_mu_held", "Send something"))
+async def zz_mu_held(conn, text: str) -> str:
+    """Send something for a connected app (asks first).
 
     Args:
         text: What to send.
@@ -455,6 +468,38 @@ async def test_approvals_telegram():
                              message=None)
         await AuthMiddleware()(lambda event, d: bot.handle_undo_callback(event), cb, {})
         check("telegram: the owner's Undo works", CHANGED["value"] is None, str(cb.answer.await_args))
+
+    # A connected app's held call: its own message with Approve / Deny, answered only by its owner.
+    bot.held_messages = {}
+    bot.bot.send_message.return_value = SimpleNamespace(message_id=31)
+    _, app = connector_apps.create(ADMIN, "Claude", ["essentials"])
+    held, _ = held_calls.hold(app, ADMIN, find_tool("zz_mu_held"), {"text": "held hello"})
+    await bot.on_held_event(held_calls.ASKED, ADMIN, {"held_id": held.id})
+    sent = bot.bot.send_message.await_args.kwargs
+    buttons = [b.callback_data for b in sent["reply_markup"].inline_keyboard[0]]
+    check("telegram: a held call reaches its owner's chat with Approve / Deny, saying which app asks",
+          sent["chat_id"] == 1111 and "Claude" in sent["text"] and "asks to" in sent["text"]
+          and buttons == [f"held:approve:{held.id}", f"held:deny:{held.id}"], str(sent))
+    n_sent = len(SENT)
+    with patch.object(types.Message, "edit_text", new=AsyncMock()) as edit:
+        cb = SimpleNamespace(from_user=SimpleNamespace(id=222), data=buttons[0], answer=AsyncMock(), message=message)
+        await AuthMiddleware()(lambda event, d: bot.handle_held_callback(event, d["user"]), cb, {})
+        check("telegram: another user's press on a held call gets an alert, nothing runs",
+              cb.answer.await_args.kwargs.get("show_alert") is True and len(SENT) == n_sent and not edit.await_count
+              and held_calls.get(ADMIN, held.id).status == "waiting", str(cb.answer.await_args))
+        cb = SimpleNamespace(from_user=SimpleNamespace(id=111), data=buttons[0], answer=AsyncMock(), message=message)
+        await AuthMiddleware()(lambda event, d: bot.handle_held_callback(event, d["user"]), cb, {})
+        check("telegram: the owner's press runs the held call as them and edits the message to the outcome",
+              held_calls.get(ADMIN, held.id).status == "approved" and SENT[-1] == (ADMIN.id, "held hello")
+              and edit.await_count == 1 and "done" in edit.await_args.args[0], str(edit.await_args))
+    later, _ = held_calls.hold(app, ADMIN, find_tool("zz_mu_held"), {"text": "later"})
+    await bot.on_held_event(held_calls.ASKED, ADMIN, {"held_id": later.id})
+    await held_calls.answer(ADMIN, later.id, "deny", surface="web")
+    await bot.on_held_event(held_calls.DECIDED, ADMIN, {"held_id": later.id})
+    edited = bot.bot.edit_message_text.await_args.kwargs
+    check("telegram: a held call answered elsewhere: its message is edited to the outcome",
+          edited["message_id"] == 31 and "you said no" in edited["text"] and later.id not in bot.held_messages,
+          str(edited))
 
 
 # --- 5. Learned phrases ------------------------------------------------------------------

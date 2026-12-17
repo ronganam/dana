@@ -51,5 +51,63 @@
     ],
     "action_token": "tok_example",
     "token_expires_at": "2026-12-05T20:00:00+00:00"
+  },
+  "held": {
+    "kind": "approval",
+    "run_id": "",
+    "session_id": "held-held_1",
+    "session_title": "Claude",
+    "message_id": null,
+    "title": "Let ⁨Claude⁩ send a note to Maya?",
+    "text": "⁨Claude⁩ asks to send a note to Maya — Note: hello Api key: …",
+    "asked": "",
+    "call_id": "held_1",
+    "held_id": "held_1",
+    "app": {
+      "id": "app_1",
+      "name": "Claude"
+    },
+    "card": {
+      "title": "⁨Claude⁩ asks to send a note to Maya",
+      "heading": "Note",
+      "emoji": "✉️",
+      "body_label": "Note",
+      "body": "hello",
+      "facts": [
+        [
+          "Api key",
+          "…"
+        ]
+      ],
+      "question": "Let ⁨Claude⁩ send a note to Maya?",
+      "yes": "Send",
+      "no": "Don't send",
+      "action": "Send a note to Maya",
+      "asker": "Claude"
+    },
+    "actions": [
+      "approve",
+      "deny"
+    ],
+    "expires_at": "2026-12-05T08:10:00+00:00",
+    "open": "/",
+    "created_at": "2026-12-05T08:00:00+00:00",
+    "action_token": "tok_example",
+    "token_expires_at": "2026-12-05T20:00:00+00:00"
+  },
+  "held_outcome": {
+    "kind": "answer",
+    "run_id": "",
+    "session_id": "held-held_1",
+    "session_title": "Claude",
+    "message_id": null,
+    "title": "Dana",
+    "text": "⁨Claude⁩ asked to send a note to Maya: done.",
+    "asked": "",
+    "held_id": "held_1",
+    "status": "approved",
+    "actions": [],
+    "open": "/",
+    "created_at": "2026-12-05T08:00:00+00:00"
   }
 }

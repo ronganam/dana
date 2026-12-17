@@ -3,7 +3,8 @@
  * The screen the app opens on, from GET /api/now (server/docs/now.md; a core composer, so the shell names it),
  * in a fixed order so position carries meaning (docs/design.md; the phone's Now): the place header (a greeting,
  * the date, the server's lede as one plain line), **Needs you** (approvals answered in place: the question
- * naming the target, the exact words, the filled yes and the text no; then the other cards as joined rows: a
+ * naming the target, the exact words, the filled yes and the text no; a connected app's held calls among them,
+ * saying which app asks and answered on POST /api/connector/held/{id}; then the other cards as joined rows: a
  * 40 px leading tile, the title, one supporting line, the one visible primary and every other action in the
  * row's "⋯" menu, details folded, acted on optimistically with Undo), **Dana is on it** (the active jobs from
  * GET /api/jobs, read with Now when the user has the page that opens jobs: title, state line, the server's chip;
@@ -225,7 +226,7 @@ function drawNow() {
     drawBriefRow(brief);
     paintStale();
 
-    const rec = C.reconcile(nowState.items, d.items || [], nowState.pending);
+    const rec = C.reconcile(nowState.items, C.needsItems(d), nowState.pending);
     nowState.items = rec.items;
     for (const id of rec.removed) { nowState.expanded.delete(id); delete nowState.forms[id]; delete nowState.errors[id]; }
     drawCards(rec, first);
@@ -599,7 +600,8 @@ async function nowAct(id, which) {
     // Keep the keyboard on the list: the next card (or the one before) takes focus once this one is gone.
     const hadFocus = el && el.contains(document.activeElement);
     const neighbour = el && (el.nextElementSibling || el.previousElementSibling);
-    const request = nowRequest("POST", "/api/now/act", body);
+    const held = C.heldRequest(item, action);   // a connected app's call: answered on its own route
+    const request = held ? nowRequest("POST", held.path, held.body) : nowRequest("POST", "/api/now/act", body);
     await window.Dana.motion.complete(el);
     const out = C.removeItem(inQuiet ? folded() : nowState.items, id);
     if (inSetup) nowState.setup = out.items; else if (inQuiet) nowState.quiet = out.items; else nowState.items = out.items;
@@ -608,13 +610,16 @@ async function nowAct(id, which) {
     if (inSetup) paintSetupCount(); else if (inQuiet) paintQuietCount(); else paintNeedsCount();
     const r = await request;
     nowState.pending.delete(id);
-    if (r.status === 200 && r.body && r.body.ok !== false) {
-        nowToast(r.body.message || C.chosenMessage(item, nowState.forms[id]) || "Done", r.body.undo_id || null);
+    const answered = held ? C.heldOutcome(r.status, r.body) : null;
+    if (answered ? answered.ok : (r.status === 200 && r.body && r.body.ok !== false)) {
+        if (answered) nowToast(answered.message);
+        else nowToast(r.body.message || C.chosenMessage(item, nowState.forms[id]) || "Done", r.body.undo_id || null);
         refreshNow();
         return;
     }
     // The card comes back with the message.
-    const msg = (r.body && (r.body.error || r.body.message)) || (r.status ? `Couldn't do that (${r.status})` : "No connection: nothing changed");
+    const msg = answered ? answered.message : (r.body && (r.body.error || r.body.message))
+        || (r.status ? `Couldn't do that (${r.status})` : "No connection: nothing changed");
     if (inSetup) {
         nowState.setup = C.restoreItem(nowState.setup, item, out.index);
         drawSetup();

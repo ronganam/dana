@@ -1,4 +1,4 @@
-"""Follow-up push (core/followup.py, core/followup_api.py): a run nobody followed ends with one ``dana_reply`` (answer, approval, error), none when a client stream got it, when a client reattached in time, or for a run started with follow_up=False; the action token answers an approval without credentials once, a stale call is refused, a reply continues the session; Now's approval card approves; per user; the payload fixture (tests/fixtures/reply_push_web.json).
+"""Follow-up push (core/followup.py, core/followup_api.py): a run nobody followed ends with one ``dana_reply`` (answer, approval, error), none when a client stream got it, when a client reattached in time, or for a run started with follow_up=False; the action token answers an approval without credentials once, a stale call is refused, a reply continues the session; Now's approval card approves; a connected app's held call pushed as an approval, answered once with its token, its outcome (decided elsewhere, expired: also a notice) after it; per user; the payload fixture (tests/fixtures/reply_push_web.json).
 
 Run: bin/test test_followup  (WRITE_WEB_FIXTURE=1 rewrites the fixture)
 
@@ -25,8 +25,10 @@ from litellm.types.utils import (ChatCompletionDeltaToolCall, Delta, Function,  
 from core import db, users  # noqa: E402
 db.migrate()
 users.bootstrap()
-from core import assistant_api, followup, followup_api, notify, now, session_runner, sessions_api, thread  # noqa: E402
-from core.addons import store  # noqa: E402
+from core import assistant_api, events, followup, followup_api, notify, now, session_runner, sessions_api, thread  # noqa: E402
+from core.addons import Approval, Connector, store  # noqa: E402
+from core.addons.addon import find_tool  # noqa: E402
+from core.connector import apps as connector_apps, held as held_calls  # noqa: E402
 from core.agent import AgentOrchestrator  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
@@ -309,13 +311,115 @@ async def test_now_card_approves() -> None:
           and get_pending(GAL.id, "main") is None)
 
 
-def test_fixture(answer: Dict[str, Any], approval: Dict[str, Any]) -> None:
+def _describe_note(user: users.User, args: Dict[str, Any]) -> Approval:
+    return Approval(title="Send a note to Maya", heading="Note", emoji="✉️", body_label="Note",
+                    body=str(args.get("text") or ""), facts=[("Api key", str(args.get("api_key") or ""))],
+                    question="Send it?", yes="Send", no="Don't send")
+
+
+@essentials_addon.tool(name="zz_fu_held", confirm=True, connector=Connector("zz_fu_held", "Send a note"),
+                       describe=_describe_note)
+async def zz_fu_held(conn, text: str, api_key: str = "") -> str:
+    """Send a note to someone (asks first).
+
+    Args:
+        text: What to send.
+        api_key: A key the note service takes (hidden on every card).
+    """
+    HELD_RAN.append((users.current_id(), text))
+    return f"noted {text}"
+
+
+HELD_RAN: List[Tuple[str, str]] = []
+
+
+async def test_held_push(c: TestClient) -> Dict[str, Any]:
+    """A connected app's held call: pushed as an approval, answered once with the push's token, its outcome
+    pushed after it; one decided elsewhere or expired is retired the same way (an expiry also said as a notice)."""
+    out: Dict[str, Any] = {}
+    _, app = connector_apps.create(ROBIN, "Claude", ["essentials"])
+    SENT.clear()
+    first, _ = held_calls.hold(app, ROBIN, find_tool("zz_fu_held"), {"text": "hello", "api_key": "k-123"})
+    await events.drain()
+    got = sent_for(ROBIN)
+    data = got[0] if got else {}
+    out["held"] = data
+    check("held call: one dana_reply approval in its own session, its card saying which app asks, Approve / Deny",
+          len(got) == 1 and data["kind"] == "approval" and data["session_id"] == f"held-{first.id}"
+          and data["call_id"] == data["held_id"] == first.id and data["actions"] == ["approve", "deny"]
+          and data["app"]["name"] == "Claude" and data["card"]["asker"] == "Claude"
+          and data["title"].startswith("Let \u2068Claude\u2069") and data["action_token"], data)
+    check("held call: the card's secret-looking argument is hidden", "k-123" not in json.dumps(data), data.get("card"))
+    r = await c.post("/api/followup/answer", headers=AUTH[GAL.id],
+                     json={"action": "approve", "session_id": data["session_id"], "call_id": first.id})
+    check("held push: another user's credentials answer 404, nothing runs", r.status == 404 and not HELD_RAN)
+    r = await c.post("/api/followup/reply", json={"token": data["action_token"], "text": "what is it?"})
+    check("held push: no reply (400)", r.status == 400)
+    SENT.clear()
+    r = await c.post("/api/followup/answer", json={"token": data["action_token"], "action": "approve"})
+    body = await r.json()
+    check("held push: the token approves it, once; it ran as Robin",
+          r.status == 200 and body["held"]["status"] == "approved" and HELD_RAN == [(ROBIN.id, "hello")], body)
+    r = await c.post("/api/followup/answer", json={"token": data["action_token"], "action": "deny"})
+    check("held push: the same token again → 409 gone", r.status == 409 and (await r.json())["error"] == "gone")
+    await events.drain()
+    after = sent_for(ROBIN)
+    out["held_outcome"] = after[0] if after else {}
+    check("held push: its outcome follows in the same session (no actions)",
+          [d["kind"] for d in after] == ["answer"] and after[0]["session_id"] == data["session_id"]
+          and after[0]["status"] == "approved" and after[0]["actions"] == [] and "done" in after[0]["text"], after)
+    # Decided elsewhere: the push's token is refused (Gone), the outcome retires it.
+    second, _ = held_calls.hold(app, ROBIN, find_tool("zz_fu_held"), {"text": "later"})
+    await events.drain()
+    token = sent_for(ROBIN)[-1]["action_token"]
+    SENT.clear()
+    await held_calls.answer(ROBIN, second.id, "deny", surface="web")
+    r = await c.post("/api/followup/answer", json={"token": token, "action": "approve"})
+    await events.drain()
+    check("held push: decided elsewhere → the token is gone (409), the outcome pushed",
+          r.status == 409 and [(d["kind"], d.get("status")) for d in sent_for(ROBIN)] == [("answer", "denied")]
+          and HELD_RAN == [(ROBIN.id, "hello")], sent_for(ROBIN))
+    # Expired: the outcome is also the user's notice (with text, so Telegram says it too).
+    third, _ = held_calls.hold(app, ROBIN, find_tool("zz_fu_held"), {"text": "never"})
+    await events.drain()
+    notices: List[notify.Message] = []
+    real = notify.send
+
+    async def keep(user: users.User, message: notify.Message) -> Dict[str, bool]:
+        notices.append(message)
+        return await real(user, message)
+    notify.send = keep
+    try:
+        with get_db_connection() as conn:
+            conn.execute("UPDATE held_calls SET expires_at = '2001-01-01T00:00:00.000000+00:00' WHERE id = ?",
+                         (third.id,))
+            conn.commit()
+        held_calls.expire_due()
+        await events.drain()
+    finally:
+        notify.send = real
+    texts = [m.text for m in notices if m.data.get("held_id") == third.id]
+    check("held push: an expired one is pushed as its outcome and said once as a notice",
+          len(texts) == 1 and "Nobody answered in time" in texts[0], [(m.kind, m.text) for m in notices])
+    return out
+
+
+def test_fixture(answer: Dict[str, Any], approval: Dict[str, Any], held: Dict[str, Any]) -> None:
     def stable(d: Dict[str, Any]) -> Dict[str, Any]:
         out = dict(d)
         out.update(run_id="5f3c2a9e8b7d6c41", action_token="tok_example", token_expires_at="2026-12-05T20:00:00+00:00",
                    created_at="2026-12-05T08:00:00+00:00")
+        if d.get("held_id"):
+            out.update(run_id="", held_id="held_1", session_id="held-held_1",
+                       **({"call_id": "held_1"} if "call_id" in d else {}),
+                       **({"expires_at": "2026-12-05T08:10:00+00:00"} if "expires_at" in d else {}),
+                       **({"app": {**d["app"], "id": "app_1"}} if "app" in d else {}))
+            if "action_token" not in d:
+                out.pop("action_token")
+                out.pop("token_expires_at")
         return out
-    shapes = {"answer": stable(answer), "approval": stable(approval)}
+    shapes = {"answer": stable(answer), "approval": stable(approval), "held": stable(held["held"]),
+              "held_outcome": stable(held["held_outcome"])}
     if os.environ.get("WRITE_WEB_FIXTURE"):
         FIXTURE.write_text(json.dumps(shapes, ensure_ascii=False, indent=2) + "\n")
     stored = json.loads(FIXTURE.read_text())
@@ -331,7 +435,8 @@ async def main() -> None:
         approval = await test_approval(c)
         await test_reply(c, answer)
         await test_now_card_approves()
-        test_fixture(answer, approval)
+        held = await test_held_push(c)
+        test_fixture(answer, approval, held)
 
 
 asyncio.run(main())

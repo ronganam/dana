@@ -169,7 +169,8 @@ async def run_agent_background(user: User, session_id: str, user_text: str, is_v
                                model_id: Optional[str] = None, device: str = "",
                                screen: Optional[Dict[str, str]] = None, has_images: bool = False,
                                device_screen: Optional[Dict[str, Any]] = None, source: str = "",
-                               surface: str = "", tap: Optional[Dict[str, Any]] = None, purpose: str = "chat"):
+                               surface: str = "", tap: Optional[Dict[str, Any]] = None, purpose: str = "chat",
+                               untrusted_message: bool = False):
     try:
         set_session_status(user.id, session_id, "running")
         usage.bind(source or device or "app")
@@ -190,11 +191,12 @@ async def run_agent_background(user: User, session_id: str, user_text: str, is_v
         # Run agent loop
         extra_context = _extra_context(user, session_id, screen, device_screen, surface)
         # The shared phone screen, a context others wrote, a message quoting others (a forwarded
-        # one) or a tap on a surface made from others' text is untrusted from the turn's first
-        # step: its acts_outside tools ask first (the flag rides on the run's suspended state).
+        # one), a message another app sent (a connected app's ask) or a tap on a surface made from
+        # others' text is untrusted from the turn's first step: its acts_outside tools ask first
+        # (the flag rides on the run's suspended state).
         untrusted: Any = True if device_screen else (
-            UNTRUSTED_CONTEXT if carries_untrusted(extra_context or "") or carries_untrusted(user_text)
-            or (tap or {}).get("tainted") else False)
+            UNTRUSTED_CONTEXT if untrusted_message or carries_untrusted(extra_context or "")
+            or carries_untrusted(user_text) or (tap or {}).get("tainted") else False)
         result = await agent().run(user_message_for_llm, history_for_llm, model_id=model_id,
                                    extra_context=extra_context, untrusted_content=untrusted, purpose=purpose)  # run on prior history, run() will append user_text
 
@@ -761,6 +763,7 @@ def start_agent_task(
     tap: Optional[Dict[str, Any]] = None,
     purpose: str = "chat",
     user_started: Optional[bool] = None,
+    untrusted: bool = False,
 ) -> Run:
     """Append the user's message to their session (created if missing) and
     start a run answering it, for ``user``.
@@ -794,6 +797,10 @@ def start_agent_task(
         user_started: A person started the run, so it supersedes the previous run's follow-up push
             (core/followup.py); default: not a background ``purpose``. A job passes False for a wake
             it drained from its queue.
+        untrusted: The message was not written by the user (a connected app's ``ask``,
+            core/connector/tools.py): the turn carries others' text from its first step
+            (``UNTRUSTED_CONTEXT``: its ``acts_outside`` tools ask first, also after an approval),
+            no learned phrase answers it and none is learned from it.
 
     In a session an addon owns (``@addon.sessions``): the run is pushed when nobody followed it
     (``follow_up`` is always True), its writes and approvals carry the owner's why, a user's
@@ -855,7 +862,8 @@ def start_agent_task(
             _drop_unanswered_prompt(user, session_id, device)
         append_history(user.id, session_id, [user_entry], device, prune=False, input=input, surface=surface)
         shortcut = None
-        if (not images and not screen and not device_screen and not tap and get_pending(user.id, session_id) is None
+        if (not images and not screen and not device_screen and not tap and not untrusted
+                and get_pending(user.id, session_id) is None
                 and not carries_untrusted(user_text) and not _untrusted_context(user, session_id, None)):
             try:
                 shortcut = shortcuts.match(user, user_text)
@@ -867,7 +875,7 @@ def start_agent_task(
         return lambda: run_agent_background(user, session_id, user_text, spoken, model_id,
                                             device=device, screen=screen, has_images=bool(images),
                                             device_screen=device_screen, source=source, surface=surface, tap=tap,
-                                            purpose=purpose)
+                                            purpose=purpose, untrusted_message=untrusted)
 
     if spoken and not confirmed and surface != "telegram" and not images:
         body = lambda: _speech_gated(user, session_id, user_text, user_entry, device, input, surface, source, prepare)

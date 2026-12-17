@@ -1,5 +1,5 @@
 /**
- * The web Now screen's pure part (static/app-now-core.js, DanaNow): hues by kind (unknown kinds sky), the date line and the lede's fallback, the day's items (past / next, refs, hidden when empty, the calendar note), the header (greeting, date, lede) and the calm line, Next's timeline rows (today first, past / next), approvals answered in place, the Home tiles (state words, disabled when unreachable, the optimistic toggle and its receipt, the Edit checklist), the primary's label and body with choices / checks, what client actions open, acting optimistically and restoring, reconciling a refresh (only new cards are added), the notifications line, "Updated … ago", keyboard steps, a notification's app icon (src, letter fallback, other kinds keep the dot).
+ * The web Now screen's pure part (static/app-now-core.js, DanaNow): hues by kind (unknown kinds sky), the date line and the lede's fallback, the day's items (past / next, refs, hidden when empty, the calendar note), the header (greeting, date, lede) and the calm line, Next's timeline rows (today first, past / next), approvals answered in place (a connected app's held call too, from the server's now_web.json), the Home tiles (state words, disabled when unreachable, the optimistic toggle and its receipt, the Edit checklist), the primary's label and body with choices / checks, what client actions open, acting optimistically and restoring, reconciling a refresh (only new cards are added), the notifications line, "Updated … ago", keyboard steps, a notification's app icon (src, letter fallback, other kinds keep the dot).
  *
  * Run: bin/test test_web_now
  */
@@ -118,6 +118,23 @@ check("the user's request is kept apart (one muted line), the facts as pairs",
 check("a pick or a card without approve / deny stays a row (its pill opens the thread)",
       N.approvalOf({ ...APPROVAL, card: undefined }) === null && N.approvalOf({ ...APPROVAL, secondary: [] }) === null
       && N.approvalOf({ kind: "notification" }) === null && N.approvalOf(null) === null);
+
+// --- A connected app's held call (the server's fixture, tests/fixtures/now_web.json) ----------------------
+const HELD = JSON.parse(fs.readFileSync(path.join(here, "fixtures/now_web.json"), "utf8")).held[0];
+check("held calls come first among what needs you; a payload without the key is as before",
+      eq(N.needsItems({ held: [HELD], items: [APPROVAL] }).map(i => i.id), [HELD.id, "approval:main"])
+      && N.needsItems({ items: [APPROVAL] }).length === 1 && N.needsItems(null).length === 0);
+const hp = N.approvalOf(HELD);
+check("a held call is answered in place like a chat approval: its card says which app asks",
+      hp && hp.view.question === HELD.card.question && HELD.card.question.includes("Claude")
+      && hp.view.yes === HELD.card.yes && hp.view.no === HELD.card.no && hp.yes === 0 && hp.no === 1, plain(hp));
+check("its Approve / Deny go to the connector's answer, not /api/now/act",
+      eq(N.heldRequest(HELD, HELD.secondary[0]), { path: HELD.answer, body: { action: "approve" } })
+      && eq(N.heldRequest(HELD, HELD.secondary[1]), { path: HELD.answer, body: { action: "deny" } })
+      && N.heldRequest(APPROVAL, APPROVAL.secondary[0]) === null && N.heldRequest(HELD, { action: "open" }) === null);
+check("answering it: done / denied keep the card gone; already answered or expired brings no retry",
+      N.heldOutcome(200, { held: { status: "approved" } }).ok && N.heldOutcome(200, { held: { status: "denied" } }).message === "Denied"
+      && !N.heldOutcome(409, {}).ok && !N.heldOutcome(404, {}).ok && !N.heldOutcome(0, null).ok);
 
 // --- Home tiles -------------------------------------------------------------------------------------
 const HOME = { reachable: true, custom: false, pinned: [

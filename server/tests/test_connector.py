@@ -12,7 +12,10 @@ old ``mcp`` token, ``tools/list`` per app and level, the parity of the policy wi
 ``needs_confirmation(untrusted=True)`` minus ``allowed``, results (frame, cap, failure),
 held calls (approve in time, approve late, deny, expire, the same call twice, approve
 twice, a restart in between, at most 5, availability checked again), the record, the
-events, and the payload fixture for the web page and the apps.
+events, and the payload fixture for the web page and the apps. At the end: ``ask`` (its own
+session per app, the untrusted flag holding an outside tool, the shared thread untouched,
+returning early and ``action_status`` giving the reply) and ``context`` (nothing of another
+user beyond a name).
 """
 
 import asyncio
@@ -384,8 +387,8 @@ async def test_auth(c: TestClient, t: Dict[str, Any]) -> None:
 async def test_tool_lists(c: TestClient, t: Dict[str, Any]) -> None:
     _, body = await rpc(c, t["robin"], "tools/list")
     listed = {x["name"]: x for x in body["result"]["tools"]}
-    check("tools/list (act): core's five, then tasks' six, then lab's seven",
-          list(listed) == ["search", "now", "live_activities", "action_status", "ask", "add_task", "update_task",
+    check("tools/list (act): core's six, then tasks' six, then lab's seven",
+          list(listed) == ["context", "search", "now", "live_activities", "action_status", "ask", "add_task", "update_task",
                            "delete_task", "list_places", "list_tasks", "list_task_groups", "lab_read", "lab_framed",
                            "lab_fail", "lab_switch", "lab_door", "lab_send", "lab_plan"], list(listed))
     add = listed["add_task"]
@@ -403,7 +406,7 @@ async def test_tool_lists(c: TestClient, t: Dict[str, Any]) -> None:
     _, body = await rpc(c, t["reader"], "tools/list")
     names = [x["name"] for x in body["result"]["tools"]]
     check("tools/list (read): no ask, no tool that changes anything",
-          names == ["search", "now", "live_activities", "action_status", "list_places", "list_tasks", "list_task_groups",
+          names == ["context", "search", "now", "live_activities", "action_status", "list_places", "list_tasks", "list_task_groups",
                     "lab_read", "lab_framed", "lab_fail"], names)
     _, body = await rpc(c, t["tasks_only"], "tools/list")
     check("an app sees no tool of an add-on outside its list", not any(x["name"].startswith("lab_")
@@ -726,6 +729,152 @@ async def main() -> None:
 
 
 asyncio.run(main())
+
+
+# --- ask and context (docs/connector.md, "ask" and "context") ------------------------------------
+# A scripted LLM (as in test_followup) drives Dana's own agent for ask; context is read as data.
+
+import litellm  # noqa: E402
+from litellm.types.utils import (ChatCompletionDeltaToolCall, Delta, Function,  # noqa: E402
+                                 ModelResponseStream, StreamingChoices)
+from core import approval_text, conversations, session_runner, zones  # noqa: E402
+from core.agent import AgentOrchestrator  # noqa: E402
+from core.session import get_history, get_pending  # noqa: E402
+
+
+class AskLLM:
+    """Scripted streams; ``delay`` seconds before each answer."""
+
+    def __init__(self) -> None:
+        self.scripts: List[List[Any]] = []
+        self.delay = 0.0
+
+    async def acompletion(self, **kwargs: Any) -> Any:
+        await asyncio.sleep(self.delay)
+        script = self.scripts.pop(0) if self.scripts else [_ask_text("…")]
+
+        async def gen():
+            for item in script:
+                yield item
+        return gen()
+
+
+def _ask_text(text: str) -> ModelResponseStream:
+    return ModelResponseStream(model="fake", choices=[StreamingChoices(index=0, delta=Delta(content=text),
+                                                                       finish_reason="stop")])
+
+
+def _ask_tool(call_id: str, name: str, args: Dict[str, Any]) -> ModelResponseStream:
+    return ModelResponseStream(model="fake", choices=[StreamingChoices(index=0, delta=Delta(content=None, tool_calls=[
+        ChatCompletionDeltaToolCall(id=call_id, index=0, type="function",
+                                    function=Function(name=name, arguments=json.dumps(args)))]),
+        finish_reason="tool_calls")])
+
+
+async def test_ask(c: TestClient, token: str, app_id: str) -> None:
+    llm = AskLLM()
+    litellm.acompletion = llm.acompletion
+    session_runner.set_agent(AgentOrchestrator(model="gemini/server-default"))
+    sid = f"connector-{app_id}"
+    thread_before = get_history(ROBIN.id, "main")
+    switched = RAN.get("lab_switch", 0)
+    os.environ["CONNECTOR_HOLD_SECONDS"] = "5"
+    llm.scripts = [[_ask_tool("sw1", "lab_switch", {"on": False})]]
+    body = await call(c, token, "ask", {"message": "Turn the lab light off"})
+    structured = body["result"].get("structuredContent") or {}
+    pending = get_pending(ROBIN.id, sid) or {}
+    check("ask: an outside tool of its run waits for the user's OK (lab_switch is allowed for the app, yet "
+          "the ask's turn carries others' text), nothing ran",
+          structured.get("status") == "waiting_for_user" and pending.get("tool_name") == "lab_switch"
+          and RAN.get("lab_switch", 0) == switched and "approval" in text_of(body), (body, pending))
+    said = [m for m in get_history(ROBIN.id, sid) if m.get("role") == "user"]
+    check("ask: its own session, the message prefaced with the app; the shared thread untouched",
+          said and said[0]["content"].startswith("[Sent by Claude") and "Turn the lab light off" in said[0]["content"]
+          and get_history(ROBIN.id, "main") == thread_before, said)
+    listed = {x.get("id") or x.get("session_id"): x for x in conversations.list_conversations(ROBIN)["conversations"]}
+    check("ask: the session is titled with the app's name and listed with the user's chats",
+          listed.get(sid, {}).get("title") == "Claude", list(listed.values())[:3])
+    status = await call(c, token, "action_status", {"action_id": structured.get("action_id")})
+    check("action_status of an ask waiting for the user: the approval it waits for",
+          status["result"]["structuredContent"]["status"] == "waiting_for_user"
+          and "approve" in text_of(status), status)
+    llm.scripts = [[_ask_text("Left it on.")]]
+    session_runner.start_resume_task(ROBIN, sid, "deny")
+    for _ in range(100):
+        if not runs_active(sid):
+            break
+        await asyncio.sleep(0.02)
+    # Returns early, then action_status gives the reply.
+    os.environ["CONNECTOR_HOLD_SECONDS"] = "0.2"
+    llm.delay = 0.8
+    llm.scripts = [[_ask_text("Robin has two tasks today.")]]
+    body = await call(c, token, "ask", {"message": "What's on today?"})
+    early = body["result"].get("structuredContent") or {}
+    busy = await call(c, token, "ask", {"message": "And tomorrow?"})
+    check("ask: past CONNECTOR_HOLD_SECONDS it answers {status: working, action_id}; another ask meanwhile is refused",
+          early.get("status") == "working" and early.get("action_id", "").startswith("ask_")
+          and busy["result"]["isError"], (body, busy))
+    answer = None
+    for _ in range(100):
+        answer = await call(c, token, "action_status", {"action_id": early["action_id"]})
+        if answer["result"]["structuredContent"]["status"] != "working":
+            break
+        await asyncio.sleep(0.05)
+    check("action_status of an ask: its reply once Dana answered",
+          answer and answer["result"]["structuredContent"]["status"] == "answered"
+          and "Robin has two tasks today." in text_of(answer), answer)
+    llm.delay = 0.0
+    os.environ["CONNECTOR_HOLD_SECONDS"] = "0.3"
+    with get_db_connection() as conn:
+        asks = conn.execute("SELECT outcome FROM connector_calls WHERE app_id = ? AND tool = 'ask'", (app_id,)).fetchall()
+    check("ask: recorded like any call", len(asks) == 3 and [r[0] for r in asks].count("failed") == 1, [r[0] for r in asks])
+
+
+def runs_active(sid: str) -> bool:
+    from core.runs import runs
+    return runs.active(ROBIN.id, sid) is not None
+
+
+async def test_context(c: TestClient, token: str, reader: str) -> None:
+    zones.create(ROBIN, "Studio", 32.07, 34.78)
+    zones.create(GAL, "Gal's secret office", 31.77, 35.21)
+    users.update(GAL.id, other_names="Galush")
+    users.update(ROBIN.id, other_names="Rob")
+    body = await call(c, token, "context")
+    data = json.loads(text_of(body))
+    raw = json.dumps(data, ensure_ascii=False)
+    check("context: who the user is, their places, time zone and the app's add-ons",
+          data["user"]["name"] == ROBIN.name and data["user"]["other_names"] == "Rob"
+          and data["user"]["time_zone"] == "Asia/Jerusalem" and {"name": "Studio", "home": False} in data["places"]
+          and [a["name"] for a in data["app"]["addons"]] == ["tasks", "lab"], data)
+    check("context: which calls wait for approval, and what runs without asking",
+          {t["name"] for t in data["approval"]["always_asks"]} >= {"lab_send", "delete_task"}
+          and {t["name"] for t in data["approval"]["asks_for_some_arguments"]} == {"lab_plan", "lab_door"}
+          and data["approval"]["runs_without_asking"] == ["lab_switch", "lab_door"], data["approval"])
+    check("context: other users only by name (nothing else of Gal's: not her place, not her other names)",
+          set(data["household"]) == {GAL.name, MAYA.name} and "secret office" not in raw and "Galush" not in raw,
+          data["household"])
+    body = await call(c, reader, "context")
+    check("context: offered at level read too", not body["result"]["isError"] and json.loads(text_of(body))["app"]["level"] == "read")
+    card = approval_text.describe("lab_send", {"to": "Gal", "text": "hi", "api_token": "s3cret"}, ROBIN)
+    check("the approval card hides a secret-looking argument (both doors)",
+          "s3cret" not in json.dumps(card) and ["Api token", "…"] in [list(f) for f in card["facts"]], card["facts"])
+
+
+async def ask_and_context() -> None:
+    claude = next(a for a in apps.list_for(ROBIN) if a.name == "Claude")
+    reader = next(a for a in apps.list_for(ROBIN) if a.name == "Reader")
+    tokens = {}
+    for app in (claude, reader):  # new tokens for the two apps (their first were shown once)
+        apps.remove(ROBIN, app)
+        token, made = apps.create(ROBIN, app.name, list(app.addons), level=app.level, allowed=list(app.allowed))
+        tokens[app.name] = (token, made.id)
+    async with TestClient(TestServer(build_app())) as c:
+        await test_ask(c, *tokens["Claude"])
+        await test_context(c, tokens["Claude"][0], tokens["Reader"][0])
+
+
+asyncio.run(ask_and_context())
 failed = [n for n, ok in results if not ok]
 print(f"\n{len(results) - len(failed)}/{len(results)} passed")
 sys.exit(1 if failed else 0)
