@@ -180,7 +180,7 @@
       {
         "addon": "essentials",
         "title": "Essentials",
-        "about": "The time, what's going on, asking you to pick, web search, the weather at Home, Python in a sandbox, your dashboards. Reaches the web search chosen in Settings (Google, Claude, OpenAI or DuckDuckGo), api.open-meteo.com.",
+        "about": "The time, what's going on, asking you to pick, web search, the weather at Home, Python in a sandbox, your dashboards. Read only.",
         "tools": [
           {
             "name": "get_current_time",
@@ -201,7 +201,7 @@
       {
         "addon": "gate",
         "title": "Gate",
-        "about": "Connector door test add-on.",
+        "about": "Connector door test add-on. Reads; write a slow note runs at once, with Undo; open the gate asks you first; send a gate message always asks you first.",
         "tools": [
           {
             "name": "gate_read",
