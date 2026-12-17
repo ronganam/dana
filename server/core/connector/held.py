@@ -1,7 +1,8 @@
 """Held calls: a connector call that waits for the user's OK (docs/connector.md, "Held
 calls"; table ``held_calls``).
 
-:func:`hold` stores the call with its approval card (``core/approval_text.describe``),
+:func:`hold` stores the call with its approval card (``core/approval_text.describe``,
+saying which app asks: ``approval_text.asked_by``),
 writes it to "What Dana did" as an approval (why ``connector``, the app's name) and
 emits :data:`ASKED` (core.events) for the surfaces that show the card. The MCP call
 then :func:`wait`\\ s up to :func:`hold_seconds` for the answer. The user answers with
@@ -167,7 +168,7 @@ def hold(app: apps.App, user: User, tool: Tool, args: Dict[str, Any]) -> Tuple[H
                                "AND status IN ('waiting', 'running')", (app.id, user.id)).fetchone()[0]
     if waiting >= MAX_OPEN:
         raise TooMany(app.id)
-    card = approval_text.describe(tool.name, args, user)
+    card = approval_text.asked_by(approval_text.describe(tool.name, args, user), app.name)
     log_id = action_log.approval_asked(user, tool.name, args, action_log.Why("connector", app.id, app.name))
     now = _now()
     held_id = uuid.uuid4().hex

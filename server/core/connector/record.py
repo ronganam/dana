@@ -13,12 +13,12 @@ import datetime
 import json
 import logging
 import os
-import re
 import time
 import uuid
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from core import clock
+from core.text import HIDDEN, secret_key
 from core.db import get_db_connection
 from core.users import User
 
@@ -31,7 +31,6 @@ ARGS_MAX = 1000
 VALUE_MAX = 200
 PAGE_MAX = 200
 PRUNE_EVERY = 3600
-SECRET_KEY = re.compile(r"token|password|passwd|secret|api_?key|credential|cookie|authorization", re.I)
 _last_prune = 0.0
 
 
@@ -51,7 +50,7 @@ def _clip(value: Any) -> Any:
     if isinstance(value, str):
         return value if len(value) <= VALUE_MAX else value[:VALUE_MAX - 1] + "…"
     if isinstance(value, Mapping):
-        return {str(k): ("…" if SECRET_KEY.search(str(k)) else _clip(v)) for k, v in value.items()}
+        return {str(k): (HIDDEN if secret_key(k) else _clip(v)) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
         return [_clip(v) for v in list(value)[:20]]
     return value

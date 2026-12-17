@@ -6,7 +6,7 @@ import datetime
 import re
 import secrets
 import unicodedata
-from typing import Iterable, List, Optional
+from typing import Any, Iterable, List, Mapping, Optional
 
 from core import user_locale
 
@@ -21,6 +21,27 @@ _HE_EN = {
 
 _OTP_CONTEXT = re.compile(r"(code|otp|password|passcode|verification|verify|pin|קוד|סיסמ|אימות)", re.I)
 _OTP_NUMBER = re.compile(r"(?<!\d)(\d[\d\- ]{2,8}\d)(?!\d)")
+
+
+# Keys whose values are secrets (a token, a password, a key): their values are shown and kept nowhere
+# (an approval card's facts, the connector's record).
+SECRET_KEY = re.compile(r"token|password|passwd|secret|api[ _-]?key|credential|cookie|authorization", re.I)
+HIDDEN = "…"
+
+
+def secret_key(key: object) -> bool:
+    """``key`` (an argument's name, a card's label) looks like it names a secret."""
+    return bool(SECRET_KEY.search(str(key)))
+
+
+def without_secrets(value: Any) -> Any:
+    """``value`` with the value of every secret-looking key (:func:`secret_key`) of every mapping in it
+    replaced by :data:`HIDDEN`; everything else as it is."""
+    if isinstance(value, Mapping):
+        return {k: (HIDDEN if secret_key(k) else without_secrets(v)) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [without_secrets(v) for v in value]
+    return value
 
 
 def escape_markdown(text: str) -> str:

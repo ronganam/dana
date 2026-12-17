@@ -44,7 +44,10 @@ async def add_task(conn, title: str, …) -> str: ...
 | `outside` | `acts_outside` | `readOnlyHint: false, destructiveHint: true, openWorldHint: true` |
 | `send_or_destroy` | a `confirm` rule (for these arguments; listed: when it can ask) | `readOnlyHint: false, destructiveHint: true`, and `openWorldHint: true` when the tool or its add-on (`Touches.acts_outside`) acts outside |
 
-Core's own tools (`core/connector/tools.py`): `search` (Dana's search), `now` (the Now screen), `live_activities`, `action_status` (a held call's answer, by its `action_id`), and `ask` (a turn of Dana's agent in the user's main thread, as if typed in the app, device `mcp`; waits up to 4 minutes; not offered at level `read`). The name `context` is reserved for core.
+Core's own tools (`core/connector/tools.py`), in this order: `context`, `search` (Dana's search), `now` (the Now screen), `live_activities`, `action_status` (a held call's answer, or an `ask`'s, by its `action_id`), and `ask` (not offered at level `read`).
+
+- **`context`** (a read, at both levels): who the user is (`user`: `name`, `other_names`, `pronoun`, `time_zone`, `own_accounts`: the addresses and numbers of their own connected accounts), their `places` (the names of their zones), the `household` (the other users' names, nothing else about them), the `app` itself (`name`, `level`, `addons`) and `approval`: which of the app's tools always wait for the user's OK, which wait for some arguments, which run without asking, and how waiting works.
+- **`ask`**: a turn of Dana's agent, as if the user had typed the message, in the app's own session (`connector-<app id>`, titled with the app's name, listed with the user's chats with source `app`; never the shared thread). The message is prefaced with which connected app sent it ("[Sent by Claude, an app the user connected to Dana]"), and the turn runs with `session_runner.start_agent_task(untrusted=True)`: it counts as carrying others' text (docs/agent-actions.md, "Text written by others"), so every `acts_outside` call in it waits for the user's OK in Dana, on the same surfaces as any chat approval, and no learned phrase answers it. Device `mcp`. A second `ask` while the app's session is still working is an `isError` ("still working on the last one"). The call waits `CONNECTOR_HOLD_SECONDS` (25); the reply in that time is `{"status": "answered", "reply"}`; a turn that stopped for the user's OK or pick is `{"status": "waiting_for_user", "action_id"}` (the user is told through the follow-up push); otherwise `{"status": "working", "action_id"}`. `action_status(action_id)` for an `ask` answers `working`, `waiting_for_user` or `answered` (with the reply) from the session's state. Every `ask` is in the record.
 
 Marked so far: the tasks add-on (`list_tasks`, `list_task_groups`, `get_zones`, `add_task`, `update_task`, `delete_task`). Never marked (a test fails if one is): `run_python`, `run_kubectl`, `run_code`, the browser's tools, `control_android_tv`, `remember_info`, `forget_info`, `share_item`, `sync_money`, `set_dashboard`, `use_tools`, `request_user_selection`, `summarize_telegram_unread`.
 
@@ -56,7 +59,7 @@ Every call of an add-on's tool goes through `policy.decide(app, user, tool, args
 
 A call that must ask becomes a held call (`held_calls`): the app, the tool, its arguments, the approval card (`core/approval_text.describe`), a status and, once run, the result.
 
-1. It is written to "What Dana did" as an approval (why `connector`, the app's name) and emits `core.held_call.asked` (core's event catalog) for the surfaces that show the card.
+1. It is written to "What Dana did" as an approval (why `connector`, the app's name) and emits `core.held_call.asked` (core's event catalog) for the surfaces that show the card (below).
 2. The MCP call waits up to `CONNECTOR_HOLD_SECONDS` (25) for the answer. Approved in that time, the tool runs and the call returns its result.
 3. Otherwise it returns, not as an error, `structuredContent` `{"status": "waiting_for_approval", "action_id", "expires_at"}` and a sentence saying the user was asked in the Dana app and the call must not be repeated. `action_status(action_id)` answers `waiting`, `approved` (with the result), `denied`, `expired` or `failed`.
 4. Unanswered, it expires after `CONNECTOR_HOLD_MINUTES` (10): the expiry loop runs every 15 s, and before every lookup.
@@ -72,13 +75,23 @@ Events (core/events.py `CORE_EVENTS`):
 | `core.held_call.asked` | `held_id, app_id, app` (its name), `tool` (Dana's name), `name` (its connector name), `title` (the card's), `expires_at` |
 | `core.held_call.decided` | `held_id, app_id, app, tool, name, title, status, surface` |
 
+### Where the user answers
+
+A held call reaches the user as every other approval in Dana does, with the same card (`core/approval_text.describe`), made to say which app asks by `approval_text.asked_by`: `title` "⁨Claude⁩ asks to delete the reminder ‘⁨…⁩’", `question` "Let ⁨Claude⁩ delete the reminder ‘⁨…⁩’?", plus `action` (the card's own title) and `asker` (the app's name). `approval_text.outcome(card, status)` is the one sentence for how it ended ("⁨Claude⁩ asked to …: done." / ", and it didn't work." / ": you said no, so I didn't." / ". Nobody answered in time, so I didn't."). The surfaces hang on the two events; none changes how a held call is decided.
+
+- **Now**: under the payload's own key `held`, approval items answered with `POST /api/connector/held/{id}` (docs/now.md, "Held calls").
+- **Follow-up push**: a `dana_reply` approval in the session `held-<id>`, its token answering it through `POST /api/followup/answer`; when the call ends anywhere (or expires), its outcome replaces it (docs/live.md, "Follow-up push").
+- **Telegram**: the card with ✅ Approve / ❌ Deny (`held:approve:<id>`, `held:deny:<id>`) in the user's chat; only the user whose call it is can press them (anyone else: an alert, nothing changes); the message is edited to the outcome, wherever it was answered.
+
+**Notices** (`core.notify`, once each): an app's first call ever ("Claude just used Dana for the first time…", kind `notify`; `apps.touch` says which call was the first) and a held call that expired unanswered (the outcome push carries it as its text, so Telegram and the phone say it too).
+
 ## Results
 
 A result is text. An `untrusted_result` tool's result goes out inside `core.text.untrusted`'s frame (a result the tool framed itself is not framed again); every result is capped as Dana's agent caps a tool's (`MAX_TOOL_RESULT_CHARS`). A tool that failed (it raised, or its text starts with "Error") is `isError: true` with one sentence a person can read (`core/tool_failure.py`). The server's `instructions` say what Dana is, that some calls wait for approval (and `action_status`), and what the fences mean.
 
 ## The record
 
-Every call of every app, reads included (`connector_calls`): when, the app, the tool, its class, the arguments (JSON, each text cut to 200 characters, the whole to 1,000; values of keys that look secret, such as `token`, `password`, `api_key`, left out), the outcome (`ran`, `held`, `approved`, `denied`, `expired`, `refused`, `failed`; a held call's row is settled when it ends), the result's size and the client's address. Kept `CONNECTOR_LOG_DAYS` (90), pruned at most hourly as rows are written. Removing an app removes its record.
+Every call of every app, reads included (`connector_calls`): when, the app, the tool, its class, the arguments (JSON, each text cut to 200 characters, the whole to 1,000; values of keys that look secret, such as `token`, `password`, `api_key`, shown as "…": `core.text.secret_key`, the same rule that hides them on the approval card, for both doors), the outcome (`ran`, `held`, `approved`, `denied`, `expired`, `refused`, `failed`; a held call's row is settled when it ends), the result's size and the client's address. Kept `CONNECTOR_LOG_DAYS` (90), pruned at most hourly as rows are written. Removing an app removes its record.
 
 ## Routes
 
