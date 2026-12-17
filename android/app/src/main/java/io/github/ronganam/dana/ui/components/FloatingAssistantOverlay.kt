@@ -270,6 +270,8 @@ fun FloatingAssistantOverlay(
     // A connected app's calls waiting for the owner: the chat's approval card, after the conversation.
     val heldAll by viewModel.heldController.calls.collectAsState()
     val heldAnswers by viewModel.heldController.answers.collectAsState()
+    val heldPaused by viewModel.heldController.paused.collectAsState()
+    val heldRefusals by viewModel.heldController.refusals.collectAsState()
     val held = if (heldCalls) heldAll else emptyList()
     // Scroll to reveal a prompt: a selection, or a tool that asks first.
     val pendingApproval by chat.pendingApproval.collectAsState()
@@ -528,7 +530,7 @@ fun FloatingAssistantOverlay(
                                             )
                                             is ThreadItem.Approval -> ApprovalCard(
                                                 item.entry,
-                                                onAnswer = { approved -> chat.approveAction(approved) },
+                                                onApprove = { read -> chat.approveAction(read) }, onDeny = { chat.denyAction() },
                                                 modifier = anim
                                             )
                                         }
@@ -537,8 +539,10 @@ fun FloatingAssistantOverlay(
                                     items(held, key = { "held_" + it.id }) { call ->
                                         io.github.ronganam.dana.ui.components.HeldCallCard(
                                             call, heldAnswers[call.id],
-                                            onAnswer = { approve -> viewModel.heldController.answer(call, approve) },
-                                            modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)
+                                            onApprove = { read -> viewModel.heldController.approve(call, read) },
+                                            onDeny = { viewModel.heldController.deny(call) },
+                                            modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
+                                            refusal = heldPaused ?: heldRefusals[call.id]
                                         )
                                     }
                                     // Receipts under the reply, as in the thread.

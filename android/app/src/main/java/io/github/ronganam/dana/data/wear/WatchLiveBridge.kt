@@ -226,7 +226,8 @@ object WatchLiveBridge {
                         // (a watch from before this rule may still send it): nothing is sent.
                         if (request.action == "approve") throw CardOnly()
                         val id = request.callId.ifBlank { request.id.removePrefix(HELD_PREFIX) }
-                        val outcome = api.held.answer(HeldCalls.answerPath(id), approve = request.action == "approve")
+                        // Deny only: approving takes the card's proof it was read, which only the card on the phone makes.
+                        val outcome = api.held.deny(HeldCalls.answerPath(id))
                         // Answered elsewhere first, or it expired: say so (the next snapshot takes it away).
                         if (outcome.already) throw HeldGone(outcome.status)
                     } else {

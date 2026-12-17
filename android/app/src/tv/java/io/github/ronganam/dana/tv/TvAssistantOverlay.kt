@@ -213,7 +213,8 @@ fun TvAssistantOverlay(vm: MainViewModel, onListen: () -> Unit) {
             approval?.let { a ->
                 ApprovalRow(
                     io.github.ronganam.dana.data.chat.approvalView(a.toolName, a.toolArgs, a.card, a.reason),
-                    onAnswer = { vm.chatController.approveAction(it) }
+                    onApprove = { read -> vm.chatController.approveAction(read) },
+                    onDeny = { vm.chatController.denyAction() }
                 )
             }
             selection?.let { sel ->
@@ -287,10 +288,10 @@ private fun StatusOrb(recording: Boolean, thinking: Boolean, offline: Boolean) {
  * takes no focus. OK on it opens the card's text as a region the D-pad scrolls (focus
  * on it; Up / Down scroll, Down at its end moves on to the buttons); the yes comes
  * once its end was on screen. A card drawn whole puts focus on the yes as before.
- * The no always works.
+ * The yes hands [onApprove] the proof the card was read ([ApprovalReading.Read]). The no always works.
  */
 @Composable
-internal fun ApprovalRow(view: io.github.ronganam.dana.data.chat.ApprovalView, onAnswer: (Boolean) -> Unit) {
+internal fun ApprovalRow(view: io.github.ronganam.dana.data.chat.ApprovalView, onApprove: (ApprovalReading.Read) -> Unit, onDeny: () -> Unit) {
     val c = circuitColors
     val content = TvType.body.copy(textDirection = TextDirection.Content)
     var opened by remember(view) { mutableStateOf(false) }
@@ -300,7 +301,9 @@ internal fun ApprovalRow(view: io.github.ronganam.dana.data.chat.ApprovalView, o
     val drawn = ApprovalReading.Drawn(bodyCut = cuts[-1] == true, factCut = cuts.any { (k, v) -> k >= 0 && v })
     val measured = cuts.size >= TvApprovalReading.textsDrawn(view)
     val hides = TvApprovalReading.hidesText(view, drawn)
-    val yesEnabled = TvApprovalReading.canApprove(view, drawn, measured, opened, seenEnd)
+    // The proof the card was read, which the yes hands on (null: the yes is off).
+    val read = TvApprovalReading.read(view, drawn, measured, opened, seenEnd)
+    val yesEnabled = read != null
     val focusOn = TvApprovalReading.focus(view, drawn, measured, opened)
 
     val yes = remember { FocusRequester() }
@@ -387,8 +390,8 @@ internal fun ApprovalRow(view: io.github.ronganam.dana.data.chat.ApprovalView, o
         if (!opened && hides) TvButton("Read all before answering", icon = Icons.Rounded.KeyboardArrowDown, focusRequester = readAll) { opened = true }
         else if (opened && !seenEnd) Text("Scroll to the end to answer", style = TvType.small, color = c.inkSoft)
         ChipRow {
-            TvButton(view.yes, primary = true, focusRequester = yes, enabled = yesEnabled) { if (yesEnabled) onAnswer(true) }
-            TvButton(view.no) { onAnswer(false) }
+            TvButton(view.yes, primary = true, focusRequester = yes, enabled = yesEnabled) { read?.let(onApprove) }
+            TvButton(view.no) { onDeny() }
         }
     }
 }

@@ -68,7 +68,7 @@ class TvApprovalPreviewActivity : ComponentActivity() {
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(last, style = TvType.small, color = MaterialTheme.colorScheme.outline)
-                        key(view) { ApprovalRow(view, onAnswer = { yes -> last = if (yes) "Approved" else "Denied" }) }
+                        key(view) { ApprovalRow(view, onApprove = { last = "Approved (read)" }, onDeny = { last = "Denied" }) }
                     }
                 }
             }

@@ -150,11 +150,11 @@ private fun ToolStep.State.toStep(): StepState = when (this) {
  * no ("Don't send", "Keep it").
  */
 @Composable
-fun ApprovalCard(entry: ToolCallEntry, onAnswer: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+fun ApprovalCard(entry: ToolCallEntry, onApprove: (ApprovalReading.Read) -> Unit, onDeny: () -> Unit, modifier: Modifier = Modifier) {
     val view = remember(entry.toolName, entry.toolArgs, entry.approvalCard, entry.approvalReason) {
         approvalView(entry.toolName, entry.toolArgs.ifEmpty { entry.parameters }, entry.approvalCard, entry.approvalReason)
     }
-    ApprovalCardView(view, onAnswer, modifier)
+    ApprovalCardView(view, onApprove, onDeny, modifier)
 }
 
 /**
@@ -164,16 +164,20 @@ fun ApprovalCard(entry: ToolCallEntry, onAnswer: (Boolean) -> Unit, modifier: Mo
  * on its way). Closed, it draws the body in [ApprovalReading.BODY_LINES] lines and the first
  * [ApprovalReading.FACTS] facts; when that leaves any text out, "Read all before answering"
  * opens the whole card in place and the yes waits until then ([ApprovalReading]). The no always
- * works.
+ * works. The yes hands [onApprove] the proof the card was read ([ApprovalReading.Read]), which
+ * every route that approves takes; this card is the one place on the phone that makes it.
  */
 @Composable
 fun ApprovalCardView(
     view: io.github.ronganam.dana.data.chat.ApprovalView,
-    onAnswer: (Boolean) -> Unit,
+    onApprove: (ApprovalReading.Read) -> Unit,
+    onDeny: () -> Unit,
     modifier: Modifier = Modifier,
     open: Boolean = false,
     enabled: Boolean = true,
     maxWidth: androidx.compose.ui.unit.Dp = CARD_MAX,
+    /** Why it can't be approved now (every connected app paused, the server's sentence): shown, and no yes. */
+    blocked: String? = null,
 ) {
     val c = circuitColors
     var opened by rememberSaveable(view) { mutableStateOf(open) }
@@ -182,7 +186,9 @@ fun ApprovalCardView(
     val drawn = ApprovalReading.Drawn(bodyCut = cuts[-1] == true, factCut = cuts.any { (k, v) -> k >= 0 && v })
     val measured = cuts.size >= ApprovalReading.textsDrawn(view)
     val hides = ApprovalReading.hidesText(view, drawn)
-    val yesEnabled = ApprovalReading.canApprove(view, drawn, measured, opened, enabled)
+    // The proof the card was read, while the rule lets yes be pressed (null otherwise: the yes is off).
+    val read = ApprovalReading.Read.of(view, drawn, measured, opened)?.takeIf { enabled }
+    val yesEnabled = read != null
     Column(
         modifier
             .widthIn(max = maxWidth)
@@ -271,22 +277,29 @@ fun ApprovalCardView(
                 modifier = Modifier.padding(start = 10.dp)
             )
         }
+        if (blocked != null) Text(
+            blocked,
+            style = MaterialTheme.typography.bodyMedium,
+            color = c.ink,
+            modifier = Modifier.padding(top = 12.dp)
+        )
         Row(Modifier.padding(top = 16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(
+            // Blocked, the card offers no yes at all: only its no, which always works.
+            if (blocked == null) Box(
                 Modifier
                     .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(24.dp))
                     .background(io.github.ronganam.dana.ui.components.accentFill(yesEnabled))
-                    .clickable(enabled = yesEnabled, role = Role.Button) { onAnswer(true) }
+                    .clickable(enabled = yesEnabled, role = Role.Button) { read?.let(onApprove) }
                     .padding(horizontal = 24.dp, vertical = 12.dp),
                 contentAlignment = Alignment.Center
             ) { Text(view.yes, style = MaterialTheme.typography.labelLarge, color = c.onAccentFilled, maxLines = 1) }
-            Spacer(Modifier.width(8.dp))
+            if (blocked == null) Spacer(Modifier.width(8.dp))
             Box(
                 Modifier
                     .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(24.dp))
-                    .clickable(enabled = enabled, role = Role.Button) { onAnswer(false) }
+                    .clickable(enabled = enabled, role = Role.Button) { onDeny() }
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 contentAlignment = Alignment.Center
             ) { Text(view.no, style = MaterialTheme.typography.labelLarge, color = c.accent, maxLines = 1) }

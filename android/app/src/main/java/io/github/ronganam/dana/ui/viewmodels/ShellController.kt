@@ -32,7 +32,7 @@ enum class Place(val label: String) {
 /** Settings' sub-pages (Settings' first screen links to each; [APP_RULE] is one app of [APP_RULES]). */
 enum class SettingsPage(val title: String) {
     SERVER("Server & pairing"), NOTIFICATIONS("Notifications & Inbox"), APP_RULES("Apps in the Inbox"), APP_RULE("App"),
-    ASSISTANT("Assistant & voice"), CALLS("Calls"), DISPLAY("Display & theme"), UPDATE("App update")
+    ASSISTANT("Assistant & voice"), CALLS("Calls"), DISPLAY("Display & theme"), UPDATE("App update"), CONNECTED_APPS("Connected apps")
 }
 
 enum class MoreItem(val label: String) {

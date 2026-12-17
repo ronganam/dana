@@ -160,6 +160,17 @@ object NowModel {
         val approve = item.secondary.firstOrNull { it.action == "approve" }
         if (item.kind == "approval" && approve != null) {
             val deny = item.secondary.firstOrNull { it.action == "deny" }
+            // A connected app's request is approved only on its card, read whole (server docs/connector.md,
+            // "Approve only on the card"): the page offers "Read and answer", which opens the card in its
+            // chat, and the no; never its yes.
+            if (item.asker.isNotBlank()) {
+                val others = item.secondary.filter { it !== approve && it !== deny } + listOfNotNull(item.primary?.takeIf { it.action != "open" })
+                return RowActions(
+                    NowAction("open", READ_AND_ANSWER, client = true),
+                    listOfNotNull(deny?.let { d -> d.copy(label = d.label.takeIf { it.isNotBlank() && it != "Deny" } ?: "Don't") }) + others,
+                    dismissAction(item), snoozeAction(item)
+                )
+            }
             val open = item.primary?.takeIf { it.action == "open" }?.copy(label = "Open the chat")
             val others = item.secondary.filter { it !== approve && it !== deny } + listOfNotNull(item.primary?.takeIf { it.action != "open" })
             return RowActions(
@@ -171,6 +182,9 @@ object NowModel {
         }
         return RowActions(item.primary, item.secondary, dismissAction(item), snoozeAction(item))
     }
+
+    /** An app's request's primary on its page: it opens the card in the chat. */
+    const val READ_AND_ANSWER = "Read and answer"
 
     /**
      * The verb an approval's filled button says, from the server's sentence
