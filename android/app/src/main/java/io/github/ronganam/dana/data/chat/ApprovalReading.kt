@@ -1,5 +1,8 @@
 package io.github.ronganam.dana.data.chat
 
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.put
+
 /**
  * When the approval card may be answered yes (docs/design.md §3 "Approval card"; server
  * docs/connector.md, "Held calls"): the card says yes only to what the user could read. Closed,
@@ -9,6 +12,10 @@ package io.github.ronganam.dana.data.chat
  * opened the whole card ("Read all before answering"). Deny always works. The same rule for
  * Dana's own approvals and a connected app's held calls, on every surface that draws the card.
  * A surface that draws fewer facts closed (the TV: `TvApprovalReading`) passes its own [facts].
+ *
+ * An approve that goes to the server carries the proof the card was read ([Read]): the routes
+ * that approve take one (`HeldApi.approve`, `ChatApi.act`), and only the card makes one, so a
+ * screen that is not the card (the car, the watch bridge, a notification) has no way to approve.
  */
 object ApprovalReading {
     const val BODY_LINES = 8
@@ -32,4 +39,27 @@ object ApprovalReading {
 
     /** How many texts the closed card measures: the body, then a label and a value per fact it draws. */
     fun textsDrawn(view: ApprovalView, facts: Int = FACTS): Int = (if (view.body != null) 1 else 0) + 2 * minOf(view.details.size, facts)
+
+    /**
+     * The proof that the card [view] was shown whole when yes was pressed: an approve sends it as
+     * `"read": true` (server docs/connector.md, "Approve only on the card": without it the server
+     * answers 409 `read_first`). Made only by [of], which holds the card's rule, and called only
+     * where the card is drawn (`ApprovalCardView`, the TV's `TvApprovalReading.read`; the test
+     * `ReadProofTest` fails a call anywhere else).
+     */
+    class Read private constructor(val view: ApprovalView) {
+        /** Puts the proof into an approve's body. */
+        fun into(body: JsonObjectBuilder) {
+            body.put(FIELD, true)
+        }
+
+        companion object {
+            /** The body's field (server `core/connector/api.py`). */
+            const val FIELD = "read"
+
+            /** The proof, when the card's rule lets yes be pressed ([canApprove]); null otherwise. */
+            fun of(view: ApprovalView, drawn: Drawn, measured: Boolean, opened: Boolean, facts: Int = FACTS): Read? =
+                if (canApprove(view, drawn, measured, opened, enabled = true, facts = facts)) Read(view) else null
+        }
+    }
 }

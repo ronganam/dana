@@ -1,5 +1,6 @@
 package io.github.ronganam.dana.ui.viewmodels
 
+import io.github.ronganam.dana.data.chat.ApprovalReading
 import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
@@ -893,14 +894,26 @@ class ChatController(
 
     // --- Answers to what the run asks ---
 
-    fun approveAction(approved: Boolean) {
+    /**
+     * Yes on the approval card: [read] is the card's proof it was shown whole (only the card makes
+     * one: [ApprovalReading.Read]); it goes with the approve as `"read": true`, which the server
+     * needs for a connected app's request (server docs/connector.md, "Approve only on the card").
+     */
+    fun approveAction(read: ApprovalReading.Read) = answerApproval(read)
+
+    /** No on the approval card (or said aloud): it always works. */
+    fun denyAction() = answerApproval(null)
+
+    private fun answerApproval(read: ApprovalReading.Read?) {
+        val approved = read != null
         val pending = prompts.currentApproval() ?: return
         if (!ensureCanReachServer(if (approved) R.string.chat_couldnt_approve else R.string.chat_couldnt_deny)) return
         prompts.answerApproval(approved)
         streamAction(
             texts.get(if (approved) R.string.chat_executing else R.string.chat_cancelling),
             if (approved) "approve" else "deny",
-            toolCallId = pending.toolCallId.ifEmpty { null }
+            toolCallId = pending.toolCallId.ifEmpty { null },
+            read = read
         )
     }
 
@@ -929,9 +942,9 @@ class ChatController(
         streamAction(texts.get(R.string.chat_wrapping_up), "decline_iterations")
     }
 
-    private fun streamAction(statusText: String, action: String, toolCallId: String? = null, selection: List<Int>? = null) {
+    private fun streamAction(statusText: String, action: String, toolCallId: String? = null, selection: List<Int>? = null, read: ApprovalReading.Read? = null) {
         val payload = RunAction(sessionId, action, deviceParam(), toolCallId, selection)
-        runAssistantStream(statusText) { onEvent -> ctx.api.chat.act(payload, onEvent) }
+        runAssistantStream(statusText) { onEvent -> ctx.api.chat.act(payload, read, onEvent) }
     }
 
     // --- Voice (push-to-talk, [ChatVoice]) ---

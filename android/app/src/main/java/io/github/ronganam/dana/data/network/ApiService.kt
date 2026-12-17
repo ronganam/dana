@@ -16,6 +16,8 @@ class ApiService(serverUrl: String, apiToken: String) {
     val now = NowApi(http)
     /** A connected app's held calls (approve / deny). */
     val held = io.github.ronganam.dana.data.connector.HeldApi(http)
+    /** The connected apps and the switch that pauses them all (Settings → Connected apps). */
+    val connector = io.github.ronganam.dana.data.connector.ConnectorApi(http)
     val people = PeopleApi(http)
     val about = AboutApi(http)
     val devices = DevicesApi(http)

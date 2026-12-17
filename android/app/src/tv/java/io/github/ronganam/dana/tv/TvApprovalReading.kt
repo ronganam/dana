@@ -35,6 +35,13 @@ object TvApprovalReading {
     fun canApprove(view: ApprovalView, drawn: ApprovalReading.Drawn, measured: Boolean, opened: Boolean, seenEnd: Boolean): Boolean =
         ApprovalReading.canApprove(view, drawn, measured, opened = opened && seenEnd, facts = FACTS)
 
+    /**
+     * The proof the card was read ([ApprovalReading.Read]), which the TV's yes hands on: drawn whole
+     * closed, or opened and scrolled to its end; null otherwise.
+     */
+    fun read(view: ApprovalView, drawn: ApprovalReading.Drawn, measured: Boolean, opened: Boolean, seenEnd: Boolean): ApprovalReading.Read? =
+        ApprovalReading.Read.of(view, drawn, measured, opened = opened && seenEnd, facts = FACTS)
+
     fun focus(view: ApprovalView, drawn: ApprovalReading.Drawn, measured: Boolean, opened: Boolean): Focus = when {
         opened -> Focus.Text
         !measured -> Focus.None

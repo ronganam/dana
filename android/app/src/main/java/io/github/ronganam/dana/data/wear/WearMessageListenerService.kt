@@ -518,7 +518,7 @@ class WearMessageListenerService : WearableListenerService() {
                             selection = asked.selection
                         )
                         val responseJson = runAssistantStream(action.sessionId, WearLiveForwarder(nodeId, WearPaths.response(WearPaths.APPROVE_ACTION))) { onEvent ->
-                            getApiService().chat.act(action, onEvent)
+                            getApiService().chat.act(action, onEvent = onEvent)
                         }
                         sendReply(nodeId, WearPaths.response(WearPaths.APPROVE_ACTION), responseJson.encode().toByteArray())
                     }
