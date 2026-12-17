@@ -115,7 +115,7 @@ async def test_mcp_addon(client: TestClient, base: str) -> None:
     check("Gal removing Robin's server: 404", r.status == 404)
 
     # Reconnect refreshes the tool list: a tool gone from the server is gone here too.
-    core_live = connector_tools.CORE["live_activities"]
+    core_live = connector_tools.CORE["list_live_activities"]
     connector_tools.CORE["extra_lookup"] = connector_tools.CoreTool("extra_lookup", "Extra", "Extra.", core_live.schema,
                                                                     core_live.cls, core_live.run)
     r = await client.post(f"/api/mcp/servers/{server_id}/reconnect", headers=h(ROBIN_TOKEN))

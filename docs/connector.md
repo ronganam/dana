@@ -26,10 +26,10 @@ Code: `server/core/connector/` (`apps.py` the connected apps, `policy.py` what a
 | Approval | the turn's own rule | always the rule of a turn that carries others' text |
 | Where the user approves | the chat's card, Now, push, Telegram, the watch | the same card, same places |
 | Proactive | watches, wake, briefing, jobs | none (the other assistant pulls on its own schedule) |
-| Cost in Dana's model budget | every turn | none, except `ask` |
+| Cost in Dana's model budget | every turn | none, except `ask_dana` |
 | Changes in this design | none | everything below |
 
-The one behaviour change to something that exists: `ask` over `/mcp` stops being "as if typed in the app" (see "`ask`").
+The one behaviour change to something that exists: `ask` (now `ask_dana`) over `/mcp` stops being "as if typed in the app" (see "`ask_dana`").
 
 ## Connected apps
 
@@ -59,9 +59,9 @@ An add-on marks a tool for the connector in its declaration:
 def read_chat_messages(conn, chat: str, limit: int = 30) -> str: ...
 ```
 
-`Connector` (`core/addons`) is the tool's face over MCP: its `name` (64 characters at most), the `title` a person reads in the other assistant's own prompts, an optional `description` for when the docstring speaks of things only Dana's agent has, and an optional `ask` rule (below). The input schema comes from the docstring as it does for Dana's agent; an installed add-on gets its tools on the connector the same way, with no change in core. A tool without `connector=` does not exist for any connected app.
+`Connector` (`core/addons`) is the tool's face over MCP: its `name` (64 characters at most), the `title` a person reads in the other assistant's own prompts, an optional `description` and `params` (a parameter's words) for when the docstring speaks of things only Dana's agent has (other marked tools it names are shown by their connector names), and an optional `ask` rule (below). The input schema comes from the docstring as it does for Dana's agent; an installed add-on gets its tools on the connector the same way, with no change in core. A tool without `connector=` does not exist for any connected app.
 
-`tools/list` for a connected app: the marked tools of its add-ons that the user has (`registry.tools_for`), minus write tools at level `read`, plus core's own (`search`, `now`, `context`, `live_activities`, `ask`, `action_status`).
+`tools/list` for a connected app: the marked tools of its add-ons that the user has (`registry.tools_for`), minus write tools at level `read`, plus core's own (`get_user_context`, `search`, `get_today_overview`, `list_live_activities`, `get_action_status`, `ask_dana`; built: `server/docs/connector.md`).
 
 ### Classes, from the flags the tools already have
 
@@ -90,13 +90,13 @@ Chosen for what no other connector gives. Names are the tools' own; their connec
 | shopping | `get_shopping_list` | `add_shopping_items`, `update_shopping_items` | |
 | knowledge | `list_projects`, `list_project_entries`, `search_knowledge`, `get_knowledge_item` | `save_knowledge_item`, `update_knowledge_item` | |
 | watches | `list_watches` | `pause_watch`, `resume_watch` | `create_watch` |
-| essentials | `whats_up`, `where_was_i`, `get_weather` | | |
+| essentials | `where_was_i`, `get_weather` (what `whats_up` gives is core's `get_today_overview`) | | |
 
 **Never marked**, whatever the connected app: `run_python`, `run_kubectl`, `run_code`, `browse` and its tools (a browser with the user's sign-ins), `control_android_tv` (ADB shell), `remember_info` and `forget_info` (a fact every later prompt of Dana carries), `share_item`, `sync_money` (starts bank sign-ins), `set_dashboard`, `use_tools`, `request_user_selection`, and the tools that call Dana's own model to summarise (the other assistant reads and summarises itself).
 
 **Not marked at first**: gmail, calendar and contacts (the other assistant has its own connectors for them; a user who wants Dana's can mark them later), jobs, ops.
 
-### `context`
+### `get_user_context`
 
 A read tool the other assistant calls once: who the user is (name, other names, their own addresses and numbers, time zone, the names of their places and household members), which add-ons this connected app has, and which kinds of calls wait for approval. It is the generic identity Dana's own prompt carries; nothing here is special-cased per recipient.
 
@@ -106,7 +106,7 @@ A call that must ask becomes a **held call** (`core/connector/held.py`, table `h
 
 1. The call is stored and shown wherever an approval card shows today: the phone's push with its action token, Now, Telegram, the watch. The card says which connected app asks ("Claude asks to send").
 2. The MCP call waits up to `CONNECTOR_HOLD_SECONDS` (25) for the answer. Approved in that time: the tool runs and the call returns its result, so an attended chat feels direct.
-3. Otherwise it returns at once, not as an error: `{"status": "waiting_for_approval", "action_id", "expires_at"}` and a sentence saying the user was asked in the Dana app and that the call must not be repeated. `action_status(action_id)` answers `waiting`, `approved` with the result, `denied`, `expired` or `failed`.
+3. Otherwise it returns at once, not as an error: `{"status": "waiting_for_approval", "action_id", "expires_at"}` and a sentence saying the user was asked in the Dana app and that the call must not be repeated. `get_action_status(action_id)` answers `waiting`, `approved` with the result, `denied`, `expired` or `failed`.
 4. An unanswered held call expires after `CONNECTOR_HOLD_MINUTES` (10): an approval given hours later would act in a conversation that moved on.
 5. The same call again from the same connected app (same tool and arguments) within the hold returns the same held call; within 60 seconds of a finished one, its result. A retry after a timeout never sends twice.
 6. At most 5 open held calls per connected app; the next is refused.
@@ -120,13 +120,13 @@ For an `acts_outside` tool only, the user may let one connected app run it witho
 - `confirm` tools can never be allowed: sending to another person and deleting always ask, as in Dana's own chat.
 - A tool may name calls that can never be allowed (`Connector(ask=)`, a rule on the arguments). Home Assistant's covers the domains `lock` and `alarm_control_panel` and the covers of a door, gate or garage (a setting of the add-on): those are held whatever the app's list says. Dana's own agent is not changed by it.
 
-## `ask`
+## `ask_dana`
 
 Kept: it is where the doors meet (the other assistant hands Dana's agent a whole request). Three changes:
 
 - **The run carries the untrusted flag** (`UNTRUSTED_CONTEXT`, as a forwarded message does), and its message is prefaced with which connected app sent it. Today the message counts as typed by the user, so text a web page planted in the other assistant's conversation could reach `call_ha_service` with no approval. The message is not fenced: Dana should still do what it asks, with every outside action asking first.
 - **Its own session per connected app** ("Claude", listed with the chats), not the shared thread: it no longer collides with a message the user is typing, and the thread is not written by another model.
-- **It returns early**: it waits `CONNECTOR_HOLD_SECONDS`, then answers `{"status": "working", "action_id"}`; `action_status` gives the reply, or the approval Dana waits for.
+- **It returns early**: it waits `CONNECTOR_HOLD_SECONDS`, then answers `{"status": "working", "action_id"}`; `get_action_status` gives the reply, or the approval Dana waits for.
 
 ## The network
 
@@ -138,7 +138,7 @@ Claude calls a connector from Anthropic's cloud, not from the user's device, so 
 4. **The token.** Only a `cloud` app's token is accepted on the connector listener, and a `cloud` token nowhere else. Wrong tokens count against `ratelimit.FailureLimit` (per address and overall), and every refusal is the same 401 without detail.
 5. **Request shape.** POST only, JSON only, a body of at most 256 KB, no batches, no CORS headers. A request with a browser's `Origin` is logged at first and refused once it is clear Claude sends none (not documented).
 6. **Limits per connected app.** Calls per minute (60), result characters per day, sends per day (20). Past one: an error result that says so, and a notification to the user.
-7. **Time.** Every call ends within 30 seconds (holds and `ask` return early), under any proxy's cap (Cloudflare ends a proxied request at 100 seconds; Claude at 240).
+7. **Time.** Every call ends within 30 seconds (holds and `ask_dana` return early), under any proxy's cap (Cloudflare ends a proxied request at 100 seconds; Claude at 240).
 8. **A switch.** "Pause all connected apps" on the page, in the phone app and `bin/dana connector pause --all`; server setting `connector_enabled`. Paused: 404.
 
 **TLS and who sees the data.** A CDN or tunnel that terminates TLS (Cloudflare, proxied) reads every tool result in the clear: bank transactions, messages. It hides the home address and absorbs floods in exchange. The alternative is the server's own TLS on a forwarded port 443 with the source ranges enforced at the firewall: no third party in the path, the home address in DNS. Both are supported; `server/docs/operations.md` will describe each. A deployment's own choice and addresses live in its site.
@@ -187,13 +187,13 @@ Claude calls a connector from Anthropic's cloud, not from the user's device, so 
 - `confirm` tools are refused in `allowed`. The never-marked tools fail a test if someone marks them.
 - Held calls: approve, deny, expire, the same call twice, the restart of the server in between.
 - The connector listener answers nothing but `POST /mcp`; a `local` token is refused on it and a `cloud` token on the main listener; a source outside the ranges gets 404; the failure limit.
-- `ask`: an outside tool in its run asks; the shared thread is untouched.
+- `ask_dana`: an outside tool in its run asks; the shared thread is untouched.
 
 ## Order of work
 
 | Step | What | Reaches the internet |
 |---|---|---|
-| 1 | Connections, `connector=` on the first set, classes and annotations, held calls with their card, `context`, the new `ask`, the record. Used from Claude Code on the LAN | no |
+| 1 | Connections, `connector=` on the first set, classes and annotations, held calls with their card, `get_user_context`, the new `ask_dana`, the record. Used from Claude Code on the LAN | no |
 | 2 | The connector listener, source ranges, limits, the switch; operations doc for both TLS paths. One `cloud` connected app at level `read` (money, phone) for a week, then `act` | yes |
 | 3 | OAuth; key connected apps stay for local clients | yes |
 | Later | A `notify` tool (the other assistant reaches the user's Dana devices, marked as from it), a queue of things for its next check-in, results with UI (MCP Apps) for the money Flow and cameras, a skill served with the connector | |

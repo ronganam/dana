@@ -104,7 +104,7 @@ async def read_telegram_chat(conn: Connection, chat: str, limit: int = 20, unrea
     """Read messages from one of the user's own Telegram chats, groups or channels, newest last.
 
     Args:
-        chat: The chat's name (or part of it), @username, or id from the list of unread chats.
+        chat: The chat's name (or part of it), @username, or id from list_telegram_unread.
         limit: How many of the latest messages (default 20, at most 100).
         unread_only: Only messages after the user's read mark (default False).
         search: Only messages containing these words (searches the chat's whole history).
@@ -150,7 +150,7 @@ async def send_telegram_message(conn: Connection, chat: str, text: str) -> str:
     first.
 
     Args:
-        chat: The chat's name (or part of it), @username, phone number, or id (as the list of unread chats shows).
+        chat: The chat's name (or part of it), @username, phone number, or id (as list_telegram_unread shows).
         text: The message text, as the user wants it sent (a long text is sent as several messages).
     """
     text = (text or "").strip()

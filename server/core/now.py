@@ -26,8 +26,8 @@ import os
 import time
 from typing import Any, Dict, List, Optional
 
-from core import (approval_text, briefing, budget, cards, checks, clock, followup, now_hidden, undo, users, wake,
-                  weekly_review, zones)
+from core import (approval_text, briefing, budget, cards, checks, clock, followup, live, now_hidden, undo, users,
+                  wake, weekly_review, zones)
 from core.runs import SessionBusyError
 from core.addons import DayItem, NowContext, registry
 from core.addons.helpers import ago, fmt_date, parse_time, when_phrase
@@ -626,6 +626,51 @@ async def _build(user: User) -> Dict[str, Any]:
             }
 
         return await asyncio.to_thread(compose)
+
+
+def _overview_item(item: Dict[str, Any]) -> Dict[str, Any]:
+    """A Now card in a few fields for a model."""
+    return {k: item[k] for k in ("kind", "title", "source", "why") if item.get(k)}
+
+
+def _overview_live(activity: live.Current) -> Dict[str, Any]:
+    """A running live activity in a few fields for a model."""
+    shown = live.to_json(activity)
+    return {k: shown[k] for k in ("source", "title", "text", "context", "chip") if shown.get(k)}
+
+
+async def overview(user: User, screen: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """What is going on for ``user`` now, for a model to answer from (the essentials tool
+    ``whats_up`` and the connector's ``get_today_overview``): the Now screen (``screen``, else
+    built) as what needs them, what waits for their approval, the rest of today by part of the
+    day, today's briefing, what is live, the notifications needing them, Dana's setup cards and
+    the jobs Dana takes care of. Others' text can be in it (notifications, messages)."""
+    if screen is None:
+        screen = await build(user)
+    items = screen.get("items") or []
+    slots = [slot for slot in (screen.get("day") or {}).get("slots") or [] if slot.get("items")]
+    day = [{"when": slot["label"], "items": [" ".join(str(x) for x in (i.get("time"), i.get("title")) if x)
+                                             for i in slot["items"]]} for slot in slots]
+    all_day = [str(i.get("title")) for i in (screen.get("day") or {}).get("today") or [] if i.get("title")]
+    if all_day:
+        day.insert(0, {"when": "Today (no set time)", "items": all_day})
+    today = briefing.get_today(user)
+    out: Dict[str, Any] = {
+        "now": screen.get("now"),
+        "headline": screen.get("lede") or "",
+        "needs_you": [_overview_item(i) for i in items if i.get("kind") != "approval"],
+        "waiting_for_approval": [_overview_item(i) for i in items if i.get("kind") == "approval"],
+        "today": day,
+        "briefing": {"headline": today.get("headline") or "", "points": today.get("points") or []} if today else None,
+        "live": [_overview_live(a) for a in live.active(user)],
+        "notifications_needing_you": (screen.get("notifications") or {}).get("needs_you", 0),
+        "dana_setup": [i.get("title") for i in screen.get("setup") or [] if i.get("title")],
+    }
+    # What Dana takes care of over days (the jobs addon, docs/jobs.md), when the user has it.
+    _, jobs = await registry.answer("jobs_summary", user)
+    if jobs:
+        out["jobs"] = [{k: j.get(k) for k in ("title", "chip", "state", "ask", "due")} for j in jobs[:10]]
+    return out
 
 
 # ---------------------------------------------------------------------------

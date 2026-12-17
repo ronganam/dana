@@ -8,10 +8,12 @@ change anything at level ``read``. Each has a **class**, from the flags it alrea
 Nothing here knows connected apps: callers pass the user, the add-ons and the level.
 """
 
+import copy
+import re
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from core.addons import registry
-from core.addons.addon import Tool, get_addon
+from core.addons.addon import Addon, Tool, all_tools, get_addon
 from core.users import User
 
 READ, CHANGE, OUTSIDE, SEND = "read", "change", "outside", "send_or_destroy"
@@ -95,23 +97,77 @@ def find(user: User, addons: Sequence[str], level: str, name: str) -> Optional[T
     return next((t for t in visible(user, addons, level) if t.connector is not None and t.connector.name == name), None)
 
 
+def renames() -> Dict[str, str]:
+    """Dana's name → connector name of every marked tool whose two names differ (a Dana name
+    that is some tool's connector name already is left as it is)."""
+    tools = [t for t in all_tools() if t.connector is not None]
+    faces = {t.connector.name for t in tools if t.connector is not None}
+    return {t.name: t.connector.name for t in tools
+            if t.connector is not None and t.name != t.connector.name and t.name not in faces}
+
+
+def translate(text: str, names: Dict[str, str]) -> str:
+    """``text`` with every whole identifier in ``names`` replaced by its connector name."""
+    if not names or not text:
+        return text
+    pattern = re.compile(r"(?<![A-Za-z0-9_])(" + "|".join(map(re.escape, sorted(names, key=len, reverse=True)))
+                         + r")(?![A-Za-z0-9_])")
+    return pattern.sub(lambda m: names[m.group(1)], text)
+
+
 def describe(tool: Tool) -> Dict[str, Any]:
-    """The tool as ``tools/list`` gives it: name, title, description, input schema, annotations."""
+    """The tool as ``tools/list`` gives it: name, title, description, input schema, annotations.
+    Words come from its ``Connector`` (``description``, ``params``), else its docstring, and
+    name other marked tools by their connector names."""
     assert tool.connector is not None
+    names = renames()
     function = tool.schema.get("function") or {}
+    schema = copy.deepcopy(function.get("parameters") or {"type": "object", "properties": {}})
+    own = tool.connector.params or {}
+    for key, prop in (schema.get("properties") or {}).items():
+        if not isinstance(prop, dict):
+            continue
+        words = own.get(key, prop.get("description"))
+        if isinstance(words, str):
+            prop["description"] = translate(words, names)
+    description = tool.connector.description or function.get("description") or tool.connector.title
     return {"name": tool.connector.name, "title": tool.connector.title,
-            "description": tool.connector.description or function.get("description") or tool.connector.title,
-            "inputSchema": function.get("parameters") or {"type": "object", "properties": {}},
+            "description": translate(description, names), "inputSchema": schema,
             "annotations": annotations(tool)}
 
 
+def _host(host: str) -> str:
+    """A declared host inside a sentence ("The web search …" → "the web search …")."""
+    first, _, rest = host.partition(" ")
+    return f"{first.lower()} {rest}" if first in ("The", "A", "An") and rest else host
+
+
+def about(addon: Addon) -> str:
+    """What an add-on's tools touch, in one line, from its own manifest: its description, then
+    what it declares it reaches outside Dana (``Touches.hosts``, ``acts_outside``)."""
+    line = addon.description.strip()
+    if line and line[-1] not in ".!?":
+        line += "."
+    hosts = ", ".join(_host(h) for h in addon.touches.hosts)
+    if hosts and addon.touches.acts_outside:
+        line += f" Reaches {hosts}, and acts there for you."
+    elif hosts:
+        line += f" Reaches {hosts}."
+    elif addon.touches.acts_outside:
+        line += " Acts for you outside Dana."
+    return line.strip()
+
+
 def choices(user: User) -> List[Dict[str, Any]]:
-    """What ``user`` may pick for a connected app: each add-on of theirs with marked tools, and
-    its tools with their class and whether they may be allowed without asking."""
+    """What ``user`` may pick for a connected app: each add-on of theirs with marked tools, what
+    they touch (:func:`about`), and its tools with their class and whether they may be allowed
+    without asking."""
     out: Dict[str, Dict[str, Any]] = {}
     for tool in marked(user):
         assert tool.connector is not None
-        entry = out.setdefault(tool.addon, {"addon": tool.addon, "title": get_addon(tool.addon).title, "tools": []})
+        addon = get_addon(tool.addon)
+        entry = out.setdefault(tool.addon, {"addon": tool.addon, "title": addon.title, "about": about(addon),
+                                            "tools": []})
         entry["tools"].append({"name": tool.connector.name, "tool": tool.name, "title": tool.connector.title,
                                "class": tool_class(tool), "allowable": allowable(tool)})
     return list(out.values())

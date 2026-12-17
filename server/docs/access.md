@@ -788,8 +788,11 @@ device class is in `connector_ask_cover_classes` (default `door, gate,
 garage`; read from the state tracker above, so a cover not read yet asks), a
 call whose `service_data` names more targets (`area_id`, `device_id`,
 `floor_id`, `label_id`) and an entity id that is not one. An empty setting is
-its default. Dana's own agent is not changed by them. `control_android_tv`
-is never marked (an ADB shell).
+its default. Dana's own agent is not changed by them. What the rule does not
+catch: a script, scene or automation is judged as itself, not by what it runs
+(`script.open_garage` runs without asking unless `script` is in
+`connector_ask_domains`), and a cover with no device class is not recognised
+as a door (it runs). `control_android_tv` is never marked (an ADB shell).
 
 **TVs and media players** (`addons/homeassistant/players.py`). Each
 `media_player` is read with what it can do: `supported_features` (play

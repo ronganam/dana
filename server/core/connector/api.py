@@ -3,13 +3,15 @@
     POST   /mcp                         MCP from a connected app (its token; core/connector/protocol.py)
     GET    /mcp, DELETE /mcp            405: no server stream, no session
 
-    GET    /api/connector/apps          → {apps: [app], choices: [{addon, title, tools: [{name, tool, title,
-                                           class, allowable}]}], levels, path}
+    GET    /api/connector/apps          → {apps: [app], choices: [{addon, title, about, tools: [{name, tool,
+                                           title, class, allowable}]}], levels, path}; the first choice is
+                                           core's own tools (``core: true``, ``addon: ""``), every app has them
     POST   /api/connector/apps {name, addons, level?, allowed?, expires_at?}
                                         → 201 {app, token, path} (the token is shown once)
     PATCH  /api/connector/apps/{id} {name?, addons?, level?, allowed?, state?, expires_at?} → {app}
     DELETE /api/connector/apps/{id}     → {ok}: its token stops working at once
-    GET    /api/connector/apps/{id}/calls?before=&limit= → {calls: [call], next}
+    GET    /api/connector/apps/{id}/calls?before=&limit= → {calls: [call], next}: each call with the tool's
+                                           ``title`` ("" for a tool no longer offered)
     GET    /api/connector/held          → {held: [held call]}: the caller's waiting ones, with their cards
     POST   /api/connector/held/{id} {action: approve | deny} → {held}; 409 {error: "decided", held} when it
                                            was decided or expired already
@@ -30,7 +32,7 @@ from aiohttp import web
 
 from core import notify, ratelimit
 from core.auth import MCP_PATH, request_device, request_token_id, request_user
-from core.connector import apps, catalog, held as held_calls, protocol, record
+from core.connector import apps, catalog, held as held_calls, protocol, record, tools
 from core.connector.catalog import Invalid
 from core.users import User
 
@@ -122,7 +124,8 @@ async def list_apps_api(request: web.Request) -> web.Response:
     user = request_user(request)
     found = apps.list_for(user)
     counts = record.counts(user, [a.id for a in found])
-    return web.json_response({"apps": [app_payload(a, counts) for a in found], "choices": catalog.choices(user),
+    return web.json_response({"apps": [app_payload(a, counts) for a in found],
+                              "choices": [tools.choice(), *catalog.choices(user)],
                               "levels": list(catalog.LEVELS), "path": MCP_PATH})
 
 
@@ -179,7 +182,7 @@ async def app_calls_api(request: web.Request) -> web.Response:
         found, cursor = record.calls(user, app.id, before=request.query.get("before", ""), limit=limit)
     except ValueError as e:
         return web.json_response({"error": "invalid", "field": "before", "detail": str(e)}, status=400)
-    return web.json_response({"calls": found, "next": cursor})
+    return web.json_response({"calls": [{**c, "title": tools.title_of(c["tool"])} for c in found], "next": cursor})
 
 
 # --- Held calls --------------------------------------------------------------------------------

@@ -12,10 +12,10 @@ old ``mcp`` token, ``tools/list`` per app and level, the parity of the policy wi
 ``needs_confirmation(untrusted=True)`` minus ``allowed``, results (frame, cap, failure),
 held calls (approve in time, approve late, deny, expire, the same call twice, approve
 twice, a restart in between, at most 5, availability checked again), the record, the
-events, and the payload fixture for the web page and the apps. At the end: ``ask`` (its own
-session per app, the untrusted flag holding an outside tool, the shared thread untouched,
-returning early and ``action_status`` giving the reply) and ``context`` (nothing of another
-user beyond a name).
+events, and the payload fixture for the web page and the apps. At the end: ``ask_dana`` (its
+own session per app, the untrusted flag holding an outside tool, the shared thread untouched,
+returning early and ``get_action_status`` giving the reply; each action id keeps answering for
+its own ask after later ones) and ``get_user_context`` (nothing of another user beyond a name).
 """
 
 import asyncio
@@ -50,7 +50,7 @@ from core.auth import setup_auth  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
 from core.text import UNTRUSTED_FENCE, carries_untrusted, untrusted  # noqa: E402
 from core.addons import Addon, Connector, registry, store  # noqa: E402
-from core.addons.addon import all_tools, find_tool  # noqa: E402
+from core.addons.addon import CONNECTOR_CORE_TOOLS, all_tools, find_tool  # noqa: E402
 from core.connector import api as connector_api, apps, catalog, held, policy, record, tools as connector_tools  # noqa: E402
 from addons.tasks.groups import ensure_default_groups_for_everyone  # noqa: E402
 import addons.tasks.titles as task_titles  # noqa: E402
@@ -240,7 +240,7 @@ def test_connector_rules() -> None:
             bad.append(True)
     check("Connector: a bad name, a name over 64, no title, a title of two lines, a bad ask are refused", all(bad), bad)
     clash = []
-    for name in ("search", "ask", "context", "list_tasks"):
+    for name in ("search", "ask_dana", "get_user_context", "list_tasks"):
         try:
             lab.tool(name=f"lab_clash_{name}", connector=Connector(name, "Clash"))(lambda conn: "")
             clash.append(False)
@@ -270,7 +270,8 @@ def test_migration() -> None:
     maya_old, maya_tok = users.issue_token(MAYA.id, "mcp")
     migration = importlib.import_module("core.db.migrations.m0018_connector")
     conn = get_db_connection()
-    for statement in ("DROP TRIGGER connected_apps_addon_off", "DROP TABLE connector_calls", "DROP TABLE held_calls",
+    for statement in ("DROP TRIGGER connected_apps_addon_off", "DROP TABLE connector_asks", "DROP TABLE connector_calls",
+                      "DROP TABLE held_calls",
                       "DROP TABLE connected_apps"):
         conn.execute(statement)
     migration.up(conn)
@@ -333,15 +334,24 @@ async def test_apps_api(c: TestClient) -> Dict[str, Any]:
     classes = {t["name"]: (t["class"], t["allowable"]) for t in lab_choice.get("tools", [])}
     check("GET apps: Robin's three apps, newest first, never Gal's", [a["name"] for a in body["apps"]] ==
           ["Tasks only", "Reader", "Claude"], body["apps"])
+    core_choice = body["choices"][0]
+    check("GET apps: the choices start with core's own tools, a group of their own (name, title, class)",
+          core_choice.get("core") is True and core_choice["addon"] == ""
+          and [t["name"] for t in core_choice["tools"]] == list(CONNECTOR_CORE_TOOLS)
+          and all(t["title"] and t["class"] for t in core_choice["tools"]), core_choice)
+    tasks_choice = next((x for x in body["choices"] if x["addon"] == "tasks"), {})
+    check("GET apps: each add-on's line on what its tools touch is its manifest's (description, then touches)",
+          tasks_choice.get("about", "").startswith("Task lists, reminders and their triggers")
+          and "Reaches" in next(x for x in body["choices"] if x["addon"] == "essentials")["about"], body["choices"])
     check("GET apps: the choices: essentials, tasks and lab, each tool's class and whether it may be allowed",
-          [x["addon"] for x in body["choices"]] == ["essentials", "tasks", "lab"]
+          [x["addon"] for x in body["choices"][1:]] == ["essentials", "tasks", "lab"]
           and classes == {"lab_read": ("read", False), "lab_framed": ("read", False), "lab_fail": ("read", False),
                           "lab_switch": ("outside", True), "lab_door": ("outside", True),
                           "lab_send": ("send_or_destroy", False), "lab_plan": ("send_or_destroy", False)}, classes)
     r = await c.get("/api/connector/apps", headers=h(APP_TOKENS[MAYA.id]))
     maya = await r.json()
     check("GET apps: Maya has no apps and only essentials to pick",
-          maya["apps"] == [] and [x["addon"] for x in maya["choices"]] == ["essentials"], maya)
+          maya["apps"] == [] and [x["addon"] for x in maya["choices"]] == ["", "essentials"], maya)
     r = await c.patch(f"/api/connector/apps/{out['gal_id']}", headers=h(APP_TOKENS[ROBIN.id]), json={"name": "Mine"})
     r2 = await c.delete(f"/api/connector/apps/{out['gal_id']}", headers=h(APP_TOKENS[ROBIN.id]))
     r3 = await c.get(f"/api/connector/apps/{out['gal_id']}/calls", headers=h(APP_TOKENS[ROBIN.id]))
@@ -362,7 +372,7 @@ async def test_auth(c: TestClient, t: Dict[str, Any]) -> None:
     instructions = body["result"]["instructions"]
     check("initialize: the asked version, the server's name, instructions on approval and the fences",
           body["result"]["protocolVersion"] == "2025-06-18" and body["result"]["serverInfo"]["name"] == "dana"
-          and UNTRUSTED_FENCE in instructions and "action_status" in instructions, body)
+          and UNTRUSTED_FENCE in instructions and "get_action_status" in instructions, body)
     app = apps.get(ROBIN, t["robin_id"])
     apps.update(ROBIN, app, state="paused")
     paused, _ = await rpc(c, t["robin"], "ping")
@@ -388,8 +398,8 @@ async def test_tool_lists(c: TestClient, t: Dict[str, Any]) -> None:
     _, body = await rpc(c, t["robin"], "tools/list")
     listed = {x["name"]: x for x in body["result"]["tools"]}
     check("tools/list (act): core's six, then tasks' six, then lab's seven",
-          list(listed) == ["context", "search", "now", "live_activities", "action_status", "ask", "add_task", "update_task",
-                           "delete_task", "list_places", "list_tasks", "list_task_groups", "lab_read", "lab_framed",
+          list(listed) == ["get_user_context", "search", "get_today_overview", "list_live_activities",
+                           "get_action_status", "ask_dana", "add_task", "update_task", "delete_task", "list_places", "list_tasks", "list_task_groups", "lab_read", "lab_framed",
                            "lab_fail", "lab_switch", "lab_door", "lab_send", "lab_plan"], list(listed))
     add = listed["add_task"]
     check("a tool: its connector name, title, the Connector's description, the tool's own input schema",
@@ -405,9 +415,9 @@ async def test_tool_lists(c: TestClient, t: Dict[str, Any]) -> None:
                     "lab_send": {"readOnlyHint": False, "destructiveHint": True}}, notes)
     _, body = await rpc(c, t["reader"], "tools/list")
     names = [x["name"] for x in body["result"]["tools"]]
-    check("tools/list (read): no ask, no tool that changes anything",
-          names == ["context", "search", "now", "live_activities", "action_status", "list_places", "list_tasks", "list_task_groups",
-                    "lab_read", "lab_framed", "lab_fail"], names)
+    check("tools/list (read): no ask_dana, no tool that changes anything",
+          names == ["get_user_context", "search", "get_today_overview", "list_live_activities", "get_action_status",
+                    "list_places", "list_tasks", "list_task_groups", "lab_read", "lab_framed", "lab_fail"], names)
     _, body = await rpc(c, t["tasks_only"], "tools/list")
     check("an app sees no tool of an add-on outside its list", not any(x["name"].startswith("lab_")
                                                                        for x in body["result"]["tools"]))
@@ -481,8 +491,9 @@ async def test_runs(c: TestClient, t: Dict[str, Any]) -> None:
     body = await call(c, t["robin"], "lab_switch", {"on": True})
     check("an allowed acts_outside tool runs without asking", text_of(body) == "Light on." and RAN["lab_switch"] == 1,
           body)
-    body = await call(c, t["robin"], "now")
-    check("core's own tool runs (now)", not body["result"]["isError"] and "items" in json.loads(text_of(body)), body)
+    body = await call(c, t["robin"], "get_today_overview")
+    check("core's own tool runs (get_today_overview: the Now screen for a model, framed as others' text)",
+          not body["result"]["isError"] and '"needs_you"' in text_of(body) and UNTRUSTED_FENCE in text_of(body), body)
 
 
 async def _approve_soon(c: TestClient, token: str) -> Tuple[int, Dict[str, Any]]:
@@ -532,8 +543,8 @@ async def test_held(c: TestClient, t: Dict[str, Any]) -> Dict[str, Any]:
           (await r.json())["held"] == [] and r2.status == 404 and RAN.get("lab_send", 0) == 0)
     body = await call(c, t["robin"], "lab_send", {"to": "Gal", "text": "Dinner at 8?", "api_token": "s3cret"})
     check("the same call again: the same held call", body["result"]["structuredContent"]["action_id"] == action)
-    body = await call(c, t["robin"], "action_status", {"action_id": action})
-    check("action_status while waiting: waiting", body["result"]["structuredContent"]["status"] == "waiting")
+    body = await call(c, t["robin"], "get_action_status", {"action_id": action})
+    check("get_action_status while waiting: waiting", body["result"]["structuredContent"]["status"] == "waiting")
     held._waiters.clear()  # a restart: nothing in memory, the state is in the database
     first, second = await asyncio.gather(
         c.post(f"/api/connector/held/{action}", headers=h(robin), json={"action": "approve"}),
@@ -546,8 +557,8 @@ async def test_held(c: TestClient, t: Dict[str, Any]) -> Dict[str, Any]:
     check("approve twice (two devices, after a restart): one runs it, the other gets 409 decided; it ran once",
           statuses == [200, 409] and RAN["lab_send"] == 1 and out["answered"]["held"]["status"] == "approved"
           and late.status == 409 and out["decided"]["held"]["status"] == "approved", payloads)
-    body = await call(c, t["robin"], "action_status", {"action_id": action})
-    check("action_status after a late approve: approved with the result",
+    body = await call(c, t["robin"], "get_action_status", {"action_id": action})
+    check("get_action_status after a late approve: approved with the result",
           body["result"]["structuredContent"]["status"] == "approved" and "Sent to Gal." in text_of(body), body)
     body = await call(c, t["robin"], "lab_send", {"to": "Gal", "text": "Dinner at 8?", "api_token": "s3cret"})
     check("the same call within a minute of the approved one: its result, not a second send",
@@ -556,7 +567,7 @@ async def test_held(c: TestClient, t: Dict[str, Any]) -> Dict[str, Any]:
     body = await call(c, t["robin"], "lab_send", {"to": "Maya", "text": "Hi"})
     denied_id = body["result"]["structuredContent"]["action_id"]
     r = await c.post(f"/api/connector/held/{denied_id}", headers=h(robin), json={"action": "deny"})
-    body = await call(c, t["robin"], "action_status", {"action_id": denied_id})
+    body = await call(c, t["robin"], "get_action_status", {"action_id": denied_id})
     check("deny: denied, nothing ran", (await r.json())["held"]["status"] == "denied"
           and body["result"]["structuredContent"]["status"] == "denied" and RAN["lab_send"] == 1, body)
     r = await c.post(f"/api/connector/held/{denied_id}", headers=h(robin), json={"action": "maybe"})
@@ -568,7 +579,7 @@ async def test_held(c: TestClient, t: Dict[str, Any]) -> Dict[str, Any]:
         conn.execute("UPDATE held_calls SET expires_at = ? WHERE id = ?", ("2001-01-01T00:00:00.000000+00:00", expired_id))
         conn.commit()
     ended = held.expire_due()
-    body = await call(c, t["robin"], "action_status", {"action_id": expired_id})
+    body = await call(c, t["robin"], "get_action_status", {"action_id": expired_id})
     r = await c.post(f"/api/connector/held/{expired_id}", headers=h(robin), json={"action": "approve"})
     check("expire: expired, approving it later is refused (409), nothing ran",
           ended == 1 and body["result"]["structuredContent"]["status"] == "expired" and r.status == 409
@@ -628,6 +639,9 @@ async def test_record(c: TestClient, t: Dict[str, Any]) -> Dict[str, Any]:
     check("GET calls: newest first, paged by cursor", len(page["calls"]) == 5 and page["next"]
           and page2["calls"][0]["at"] <= page["calls"][-1]["at"]
           and not {x["id"] for x in page["calls"]} & {x["id"] for x in page2["calls"]})
+    titles = {x["tool"]: x["title"] for x in page["calls"] + page2["calls"]}
+    check("GET calls: each row carries its tool's title", titles and all(titles.values())
+          and titles.get("lab_send", "Send a lab message") == "Send a lab message", titles)
     r = await c.get(f"/api/connector/apps/{t['robin_id']}/calls?before=nonsense", headers=h(APP_TOKENS[ROBIN.id]))
     check("GET calls: a made-up cursor is 400", r.status == 400)
     counts = record.counts(ROBIN, [t["robin_id"], t["gal_id"]])
@@ -731,7 +745,7 @@ async def main() -> None:
 asyncio.run(main())
 
 
-# --- ask and context (docs/connector.md, "ask" and "context") ------------------------------------
+# --- ask_dana and get_user_context (docs/connector.md) ------------------------------------
 # A scripted LLM (as in test_followup) drives Dana's own agent for ask; context is read as data.
 
 import litellm  # noqa: E402
@@ -771,6 +785,17 @@ def _ask_tool(call_id: str, name: str, args: Dict[str, Any]) -> ModelResponseStr
         finish_reason="tool_calls")])
 
 
+async def _status_of(c: TestClient, token: str, action_id: str) -> Dict[str, Any]:
+    """get_action_status of ``action_id`` once it no longer says working."""
+    body: Dict[str, Any] = {}
+    for _ in range(100):
+        body = await call(c, token, "get_action_status", {"action_id": action_id})
+        if body["result"]["structuredContent"]["status"] != "working":
+            break
+        await asyncio.sleep(0.05)
+    return body
+
+
 async def test_ask(c: TestClient, token: str, app_id: str) -> None:
     llm = AskLLM()
     litellm.acompletion = llm.acompletion
@@ -780,22 +805,23 @@ async def test_ask(c: TestClient, token: str, app_id: str) -> None:
     switched = RAN.get("lab_switch", 0)
     os.environ["CONNECTOR_HOLD_SECONDS"] = "5"
     llm.scripts = [[_ask_tool("sw1", "lab_switch", {"on": False})]]
-    body = await call(c, token, "ask", {"message": "Turn the lab light off"})
+    body = await call(c, token, "ask_dana", {"message": "Turn the lab light off"})
     structured = body["result"].get("structuredContent") or {}
+    first = structured.get("action_id")
     pending = get_pending(ROBIN.id, sid) or {}
-    check("ask: an outside tool of its run waits for the user's OK (lab_switch is allowed for the app, yet "
+    check("ask_dana: an outside tool of its run waits for the user's OK (lab_switch is allowed for the app, yet "
           "the ask's turn carries others' text), nothing ran",
           structured.get("status") == "waiting_for_user" and pending.get("tool_name") == "lab_switch"
           and RAN.get("lab_switch", 0) == switched and "approval" in text_of(body), (body, pending))
     said = [m for m in get_history(ROBIN.id, sid) if m.get("role") == "user"]
-    check("ask: its own session, the message prefaced with the app; the shared thread untouched",
+    check("ask_dana: its own session, the message prefaced with the app; the shared thread untouched",
           said and said[0]["content"].startswith("[Sent by Claude") and "Turn the lab light off" in said[0]["content"]
           and get_history(ROBIN.id, "main") == thread_before, said)
     listed = {x.get("id") or x.get("session_id"): x for x in conversations.list_conversations(ROBIN)["conversations"]}
-    check("ask: the session is titled with the app's name and listed with the user's chats",
+    check("ask_dana: the session is titled with the app's name and listed with the user's chats",
           listed.get(sid, {}).get("title") == "Claude", list(listed.values())[:3])
-    status = await call(c, token, "action_status", {"action_id": structured.get("action_id")})
-    check("action_status of an ask waiting for the user: the approval it waits for",
+    status = await call(c, token, "get_action_status", {"action_id": first})
+    check("get_action_status of an ask waiting for the user: the approval it waits for",
           status["result"]["structuredContent"]["status"] == "waiting_for_user"
           and "approve" in text_of(status), status)
     llm.scripts = [[_ask_text("Left it on.")]]
@@ -804,30 +830,47 @@ async def test_ask(c: TestClient, token: str, app_id: str) -> None:
         if not runs_active(sid):
             break
         await asyncio.sleep(0.02)
-    # Returns early, then action_status gives the reply.
+    status = await call(c, token, "get_action_status", {"action_id": first})
+    check("get_action_status of an ask the user answered: the reply of the turn that resumed it",
+          status["result"]["structuredContent"]["status"] == "answered" and "Left it on." in text_of(status), status)
+    # Returns early, then get_action_status gives the reply.
     os.environ["CONNECTOR_HOLD_SECONDS"] = "0.2"
     llm.delay = 0.8
     llm.scripts = [[_ask_text("Robin has two tasks today.")]]
-    body = await call(c, token, "ask", {"message": "What's on today?"})
+    body = await call(c, token, "ask_dana", {"message": "What's on today?"})
     early = body["result"].get("structuredContent") or {}
-    busy = await call(c, token, "ask", {"message": "And tomorrow?"})
-    check("ask: past CONNECTOR_HOLD_SECONDS it answers {status: working, action_id}; another ask meanwhile is refused",
-          early.get("status") == "working" and early.get("action_id", "").startswith("ask_")
+    busy = await call(c, token, "ask_dana", {"message": "And tomorrow?"})
+    check("ask_dana: past CONNECTOR_HOLD_SECONDS it answers {status: working, action_id}; another ask meanwhile is "
+          "refused", early.get("status") == "working" and early.get("action_id", "").startswith("ask_")
           and busy["result"]["isError"], (body, busy))
-    answer = None
-    for _ in range(100):
-        answer = await call(c, token, "action_status", {"action_id": early["action_id"]})
-        if answer["result"]["structuredContent"]["status"] != "working":
-            break
-        await asyncio.sleep(0.05)
-    check("action_status of an ask: its reply once Dana answered",
-          answer and answer["result"]["structuredContent"]["status"] == "answered"
+    answer = await _status_of(c, token, early["action_id"])
+    check("get_action_status of an ask: its reply once Dana answered",
+          answer["result"]["structuredContent"]["status"] == "answered"
           and "Robin has two tasks today." in text_of(answer), answer)
+    # A third ask waits for the user; a fourth comes before they answer: the third is superseded (its prompt
+    # declined, as a new message does in the thread) and every id keeps its own outcome.
     llm.delay = 0.0
+    os.environ["CONNECTOR_HOLD_SECONDS"] = "5"
+    llm.scripts = [[_ask_tool("sw2", "lab_switch", {"on": True})]]
+    third = (await call(c, token, "ask_dana", {"message": "Turn it on"}))["result"]["structuredContent"]
+    llm.scripts = [[_ask_text("Nothing else today.")]]
+    fourth = await call(c, token, "ask_dana", {"message": "Anything else?"})
+    outcomes = {}
+    for name, action_id in (("first", first), ("second", early["action_id"]), ("third", third.get("action_id")),
+                            ("fourth", fourth["result"]["structuredContent"]["action_id"])):
+        got = await _status_of(c, token, action_id)
+        outcomes[name] = (got["result"]["structuredContent"]["status"], got["result"]["content"][-1]["text"])
+    check("get_action_status: each ask_dana's id answers for its own call after later ones",
+          third.get("status") == "waiting_for_user" and text_of(fourth) == "Nothing else today."
+          and outcomes == {"first": ("answered", "Left it on."), "second": ("answered", "Robin has two tasks today."),
+                           "third": ("superseded", outcomes["third"][1]), "fourth": ("answered", "Nothing else today.")}
+          and get_pending(ROBIN.id, sid) is None and RAN.get("lab_switch", 0) == switched, outcomes)
     os.environ["CONNECTOR_HOLD_SECONDS"] = "0.3"
     with get_db_connection() as conn:
-        asks = conn.execute("SELECT outcome FROM connector_calls WHERE app_id = ? AND tool = 'ask'", (app_id,)).fetchall()
-    check("ask: recorded like any call", len(asks) == 3 and [r[0] for r in asks].count("failed") == 1, [r[0] for r in asks])
+        asks = conn.execute("SELECT outcome FROM connector_calls WHERE app_id = ? AND tool = 'ask_dana'",
+                            (app_id,)).fetchall()
+    check("ask_dana: recorded like any call", len(asks) == 5 and [r[0] for r in asks].count("failed") == 1,
+          [r[0] for r in asks])
 
 
 def runs_active(sid: str) -> bool:
@@ -840,22 +883,22 @@ async def test_context(c: TestClient, token: str, reader: str) -> None:
     zones.create(GAL, "Gal's secret office", 31.77, 35.21)
     users.update(GAL.id, other_names="Galush")
     users.update(ROBIN.id, other_names="Rob")
-    body = await call(c, token, "context")
+    body = await call(c, token, "get_user_context")
     data = json.loads(text_of(body))
     raw = json.dumps(data, ensure_ascii=False)
-    check("context: who the user is, their places, time zone and the app's add-ons",
+    check("get_user_context: who the user is, their places, time zone and the app's add-ons",
           data["user"]["name"] == ROBIN.name and data["user"]["other_names"] == "Rob"
           and data["user"]["time_zone"] == "Asia/Jerusalem" and {"name": "Studio", "home": False} in data["places"]
           and [a["name"] for a in data["app"]["addons"]] == ["tasks", "lab"], data)
-    check("context: which calls wait for approval, and what runs without asking",
+    check("get_user_context: which calls wait for approval, and what runs without asking",
           {t["name"] for t in data["approval"]["always_asks"]} >= {"lab_send", "delete_task"}
           and {t["name"] for t in data["approval"]["asks_for_some_arguments"]} == {"lab_plan", "lab_door"}
           and data["approval"]["runs_without_asking"] == ["lab_switch", "lab_door"], data["approval"])
-    check("context: other users only by name (nothing else of Gal's: not her place, not her other names)",
+    check("get_user_context: other users only by name (nothing else of Gal's: not her place, not her other names)",
           set(data["household"]) == {GAL.name, MAYA.name} and "secret office" not in raw and "Galush" not in raw,
           data["household"])
-    body = await call(c, reader, "context")
-    check("context: offered at level read too", not body["result"]["isError"] and json.loads(text_of(body))["app"]["level"] == "read")
+    body = await call(c, reader, "get_user_context")
+    check("get_user_context: offered at level read too", not body["result"]["isError"] and json.loads(text_of(body))["app"]["level"] == "read")
     card = approval_text.describe("lab_send", {"to": "Gal", "text": "hi", "api_token": "s3cret"}, ROBIN)
     check("the approval card hides a secret-looking argument (both doors)",
           "s3cret" not in json.dumps(card) and ["Api token", "…"] in [list(f) for f in card["facts"]], card["facts"])

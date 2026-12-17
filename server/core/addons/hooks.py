@@ -28,7 +28,7 @@ import hmac
 import json
 import re
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
 
 # --- Manifest values ----------------------------------------------------------------
 
@@ -770,14 +770,18 @@ class Connector:
     64 characters; unique across every marked tool and core's own connector tools),
     ``title`` the words a person reads in that assistant's own prompts ("Add a task"),
     ``description`` replaces the docstring's first part when that speaks of things only
-    Dana's agent has (another tool's name, Dana's prompt), and ``ask`` names calls that
+    Dana's agent has (a tool that is not marked, Dana's prompt; a marked tool's name is
+    shown by its connector name without it), and ``ask`` names calls that
     always wait for the user's OK, even when the user let the connected app run the tool
     without asking: True for every call, or ``ask(user, args) -> bool`` (a lock, a garage
-    door). The input schema is the tool's own; what a call may do follows its flags."""
+    door). ``params`` maps a parameter's name to its words over the connector, for a
+    parameter whose docstring text speaks of what only Dana's agent has. The input schema
+    is otherwise the tool's own; what a call may do follows its flags."""
     name: str
     title: str
     description: Optional[str] = None
     ask: Optional[ConnectorAsk] = None
+    params: Optional[Mapping[str, str]] = field(default=None, hash=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not CONNECTOR_NAME.match(self.name) \
@@ -791,6 +795,11 @@ class Connector:
                              f"{MAX_CONNECTOR_DESCRIPTION} characters")
         if self.ask is not None and not isinstance(self.ask, bool) and not callable(self.ask):
             raise ValueError(f"Connector({self.name!r}): ask must be True or a function of (user, args)")
+        if self.params is not None and (not isinstance(self.params, Mapping) or any(
+                not isinstance(k, str) or not isinstance(v, str) or not v.strip()
+                or len(v) > MAX_CONNECTOR_DESCRIPTION for k, v in self.params.items())):
+            raise ValueError(f"Connector({self.name!r}): params maps parameter names to their words, at most "
+                             f"{MAX_CONNECTOR_DESCRIPTION} characters each")
 
 
 # --- Webhooks (core/addons/webhooks.py) ---------------------------------------------

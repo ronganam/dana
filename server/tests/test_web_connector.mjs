@@ -2,8 +2,10 @@
  * The web Connected apps page's pure part (static/connector.js, DanaConnectorCore) on the captured payloads
  * (tests/fixtures/connector_web.json): the list renders the apps (what each sees, its level and state, use), the
  * add form's body (reads only unless chosen), the token shown once with the steps for Claude and Claude Code, the
- * "without asking" switch only on allowable tools with the PATCH it sends, a held call's card (the shared
- * DanaCards renderer) and its answers (approved, and 409 `decided`), the record's rows, errors at their field.
+ * "without asking" switch only on allowable tools with the PATCH it sends, core's own tools and each add-on's line
+ * on what it touches as the server gives them, a held call's card (the shared DanaCards renderer, the same view
+ * Now draws for it) and its answers (approved, and 409 `decided`), the record's rows with the server's titles,
+ * errors at their field.
  *
  * Run: bin/test test_web_connector
  */
@@ -28,7 +30,7 @@ const F = JSON.parse(fs.readFileSync(path.join(here, "fixtures/connector_web.jso
 const sb = { console, Number, String, JSON, Map, Set, Array, Math, Date, Object };
 sb.globalThis = sb;
 vm.createContext(sb);
-for (const f of ["static/app-cards-core.js", "static/devices.js", "static/connector.js"]) {
+for (const f of ["static/app-cards-core.js", "static/app-now-core.js", "static/devices.js", "static/connector.js"]) {
     vm.runInContext(fs.readFileSync(path.join(SERVER, f), "utf8"), sb);
 }
 const C = sb.DanaConnectorCore;
@@ -58,9 +60,13 @@ check("add: reads and acts when chosen, with an end date",
       eq(C.createBody({ name: "Claude", addons: ["tasks", "lab"], level: "act", expires: "2027-01-31" }),
          { name: "Claude", addons: ["tasks", "lab"], level: "act", expires_at: "2027-01-31" }));
 const picks = C.addonPicks(choices, new sb.Set(["lab"]), "");
-check("add: only the offered add-ons, each with its tools in a line",
-      (picks.match(/name="addons"/g) || []).length === choices.length && picks.includes("6 tools: 3 read, 2 change with Undo, 1 always asks you first")
-      && picks.includes("7 tools: 3 read, 2 ask you first, 2 always ask you first") && /value="lab" checked/.test(picks) && !/value="tasks" checked/.test(picks));
+const addonChoices = choices.filter(c => !c.core);
+check("add: only the offered add-ons (never core's own), each with the server's line on what it touches",
+      (picks.match(/name="addons"/g) || []).length === addonChoices.length && addonChoices.length === choices.length - 1
+      && addonChoices.every(c => c.about && picks.includes(c.about.replace(/'/g, "&#39;"))) && !picks.includes('value=""')
+      && /value="lab" checked/.test(picks) && !/value="tasks" checked/.test(picks));
+check("add: no add-on to pick says what the app still has, from core's own tools",
+      C.addonPicks(choices.filter(c => c.core), new sb.Set(), "").includes("Get context on the user"));
 check("add: the level picker starts on reads only", /data-level="read" aria-checked="true"/.test(C.levelPick("read")));
 
 const origin = "https://dana.example";
@@ -78,10 +84,13 @@ check("token: never in the list drawn after it", !C.listHtml([...apps, F.created
 const claude = apps.find(a => a.name === "Claude");
 const view = C.toolsView(claude, choices);
 const switches = view.flatMap(g => g.tools.filter(t => t.switch).map(t => t.name));
-check("tools: grouped by its add-ons", eq(view.map(g => g.title), ["Tasks", "Lab"]));
+check("tools: core's own first, then grouped by its add-ons", eq(view.map(g => g.title), ["Dana", "Tasks", "Lab"])
+      && view[0].core && view.every(g => g.about));
 check("tools: the switch only on the allowable tools", eq(switches, ["lab_switch", "lab_door"]));
 check("tools: each class in words", eq(Object.fromEntries(view.flatMap(g => g.tools).map(t => [t.name, t.words])), {
-    add_task: "Changes, with Undo", update_task: "Changes, with Undo", delete_task: "Always asks you first", get_zones: "Reads",
+    get_user_context: "Reads", search: "Reads", get_today_overview: "Reads", list_live_activities: "Reads",
+    get_action_status: "Reads", ask_dana: "Anything outside Dana asks you first",
+    add_task: "Changes, with Undo", update_task: "Changes, with Undo", delete_task: "Always asks you first", list_places: "Reads",
     list_tasks: "Reads", list_task_groups: "Reads", lab_read: "Reads", lab_framed: "Reads", lab_fail: "Reads",
     lab_switch: "Asks you first", lab_door: "Asks you first", lab_send: "Always asks you first", lab_plan: "Always asks you first" }));
 const toolsHtml = C.toolsHtml(claude, choices);
@@ -92,7 +101,10 @@ check("allow: turning one off sends the rest", eq(C.allowBody(claude, "lab_door"
 const tasksOnly = apps.find(a => a.name === "Tasks only");
 check("allow: turning one on adds it", eq(C.allowBody({ ...claude, allowed: [] }, "lab_door", true), { allowed: ["lab_door"] }));
 check("tools: at reads only, only the reading tools and no switch",
-      C.toolsView({ ...claude, level: "read" }, choices).flatMap(g => g.tools).every(t => t.words === "Reads" && !t.switch));
+      C.toolsView({ ...claude, level: "read" }, choices).flatMap(g => g.tools).every(t => t.words === "Reads" && !t.switch)
+      && !C.toolsView({ ...claude, level: "read" }, choices)[0].tools.some(t => t.name === "ask_dana"));
+check("tools: core's own tools and each add-on's line drawn from the payload",
+      toolsHtml.includes("Get today&#39;s overview") && toolsHtml.includes(view[1].about));
 check("tools: an app without lab has no switch", !C.toolsHtml(tasksOnly, choices).includes("data-allow"));
 
 check("settings: only what changed is sent", eq(C.changesBody(claude, { name: "Claude ", addons: new sb.Set(["lab", "tasks"]), level: "read", expires: "" }), { level: "read" })
@@ -102,9 +114,15 @@ check("settings: only what changed is sent", eq(C.changesBody(claude, { name: "C
 // --- Waiting for you ---------------------------------------------------------------------------------
 const held = F.held.held;
 const heldHtml = C.heldHtml(held, {});
-check("held: the shared approval card, its question and buttons, and who asked",
-      heldHtml.includes("dn-approval") && heldHtml.includes(`data-held="${held[0].id}"`) && heldHtml.includes("Go ahead?")
-      && heldHtml.includes('data-approve="yes"') && heldHtml.includes('data-approve="no"') && heldHtml.includes("Claude asked for this."));
+check("held: the shared approval card, its question (which names the app that asks) and buttons",
+      heldHtml.includes("dn-approval") && heldHtml.includes(`data-held="${held[0].id}"`)
+      && heldHtml.includes(`Let \u2068${held[0].card.asker}\u2069 lab send?`)
+      && heldHtml.includes('data-approve="yes"') && heldHtml.includes('data-approve="no"') && !heldHtml.includes("asked for this"));
+const nowItem = { id: `held:${held[0].id}`, kind: "approval", card: held[0].card,
+                  secondary: [{ action: "approve", label: held[0].card.yes }, { action: "deny", label: held[0].card.no }] };
+check("held: the same view and words as Now's card for the same call",
+      eq(C.heldView(held[0]), sb.DanaNow.approvalOf(nowItem).view)
+      && C.heldHtml(held, {}).includes(sb.DanaCards.approvalHtml(sb.DanaNow.approvalOf(nowItem).view, { id: `cn-held-${held[0].id}` })));
 check("held: Waiting for you with the count", heldHtml.includes("Waiting for you") && heldHtml.includes('dn-section-meta warm">1<'));
 check("held: none waiting draws nothing", C.heldHtml([], {}) === "");
 const ok = C.answerText(200, F.answered);
@@ -119,10 +137,10 @@ const closed = C.heldHtml(held, { [held[0].id]: decided });
 check("held: an answered card is replaced by its line", !closed.includes("dn-approval") && closed.includes("Already approved elsewhere"));
 
 // --- The record --------------------------------------------------------------------------------------
-const rows = F.calls.calls.map(c => C.callRow(c, choices, now));
+const rows = F.calls.calls.map(c => C.callRow(c, now));
 check("record: the tool's title and the outcome in words", rows[0].title === "Send a lab message" && rows[0].outcome === "Refused" && rows[1].outcome === "Waiting for you");
 check("record: every outcome has its words", ["ran", "held", "approved", "denied", "expired", "refused", "failed"].every(o => C.outcomeWords(o) !== o));
-check("record: core's own tools by name", C.callRow({ id: "x", tool: "search", outcome: "ran", arguments: {} }, choices, now).title === "Search Dana");
+check("record: a tool no longer offered (no title) by its name", C.callRow({ id: "x", tool: "old_tool", title: "", outcome: "ran", arguments: {} }, now).title === "Old tool");
 const callsHtml = C.callsHtml(rows, new sb.Set([rows[1].id]));
 check("record: the arguments as recorded, on the opened row only", callsHtml.includes("Friend 4") && !callsHtml.includes("One more")
       && (callsHtml.match(/cn-args/g) || []).length === 1);

@@ -62,7 +62,7 @@ async def update_watch(conn: Connection, watch_id: str, change: str) -> str:
     """Change a watch in plain words ('until Friday instead', 'also when I leave work', 'send it to Gal too').
 
     Args:
-        watch_id: The watch's ID (from the list of watches).
+        watch_id: The watch's ID (from list_watches).
         change: What to change, in the user's words.
     """
     user = conn.user
@@ -97,7 +97,7 @@ async def pause_watch(conn: Connection, watch_id: str) -> str:
     """Pause a watch: nothing fires until it is resumed.
 
     Args:
-        watch_id: The watch's ID (from the list of watches).
+        watch_id: The watch's ID (from list_watches).
     """
     return await _status(conn, watch_id, store.PAUSED, "Paused")
 
@@ -107,7 +107,7 @@ async def resume_watch(conn: Connection, watch_id: str) -> str:
     """Resume a paused (or finished) watch.
 
     Args:
-        watch_id: The watch's ID (from the list of watches).
+        watch_id: The watch's ID (from list_watches).
     """
     return await _status(conn, watch_id, store.ACTIVE, "Resumed")
 
@@ -117,7 +117,7 @@ async def delete_watch(conn: Connection, watch_id: str) -> str:
     """Delete a watch (with Undo).
 
     Args:
-        watch_id: The watch's ID (from the list of watches).
+        watch_id: The watch's ID (from list_watches).
     """
     row = store.get(conn.user, watch_id)
     if row is None or service.delete(conn.user, watch_id) is None:

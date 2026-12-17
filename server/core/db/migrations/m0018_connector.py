@@ -16,6 +16,9 @@
 - ``connector_calls``: every call of every app: when, the tool, its class, the
   arguments (clipped), the outcome, the result's size, the client's address,
   the held call it made.
+- ``connector_asks``: what each ``ask_dana`` call came to, by its action id:
+  ``status`` (``working``, ``waiting_for_user``, ``answered``, ``failed``,
+  ``superseded``) and the reply or what it waits for.
 
 Every existing ``mcp`` token becomes a connected app named "MCP token", level
 ``act``, with the add-on ``tasks`` when its user has it. Times are UTC ISO
@@ -86,6 +89,16 @@ def up(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX idx_connector_calls_app ON connector_calls(app_id, at DESC, id DESC)")
     conn.execute("CREATE INDEX idx_connector_calls_held ON connector_calls(held_id) WHERE held_id IS NOT NULL")
     conn.execute("CREATE INDEX idx_connector_calls_at ON connector_calls(at)")
+    conn.execute("""CREATE TABLE connector_asks (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        app_id TEXT NOT NULL REFERENCES connected_apps(id) ON DELETE CASCADE,
+        status TEXT NOT NULL,
+        reply TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )""")
+    conn.execute("CREATE INDEX idx_connector_asks_app ON connector_asks(app_id, created_at)")
 
     now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="microseconds")
     # scoped: the migration moves every user's mcp tokens

@@ -279,8 +279,8 @@ def test_convert_9_0():
         expected[table] = []
     expected["now_hidden"] = [r + ("None", "None", "None") for r in expected.get("now_hidden", [])]
     expected["action_log"] = []  # core m0015: nothing logged yet
-    # core m0018: the 9.0 database has no mcp token, so no connected app, held call or recorded call.
-    for table in ("connected_apps", "held_calls", "connector_calls"):
+    # core m0018: the 9.0 database has no mcp token, so no connected app, held call, recorded call or ask.
+    for table in ("connected_apps", "held_calls", "connector_calls", "connector_asks"):
         expected[table] = []
     # core m0016: no transitions kept, no review item snoozed, no evening edition set; each briefing the morning's;
     # watches m0003: no offer made yet.
