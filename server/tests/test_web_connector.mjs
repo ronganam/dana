@@ -43,9 +43,10 @@ check("core: loads without a page (no DOM)", C && typeof C.listHtml === "functio
 const list = C.listHtml(apps, choices, now);
 check("list: one row per app, each opening it", apps.every(a => list.includes(`data-open="${a.id}"`)) && (list.match(/data-open=/g) || []).length === apps.length);
 check("list: names, what each sees by title, its level in words",
-      list.includes("Claude") && list.includes("Tasks, Lab · Reads and acts") && list.includes("Tasks · Reads only"));
-check("list: last used and the calls", list.includes("Last used 4 min ago from 127.0.0.1") && list.includes("25 calls today · 25 in 7 days")
-      && list.includes("1 call today · 1 in 7 days"));
+      list.includes("Claude") && list.includes("Reads and acts · Tasks, Lab") && list.includes("Reads only · Tasks"));
+check("list: last used and today's calls, no address (the app's own view has it)", list.includes("Used 4 min ago · 25 calls today")
+      && list.includes("1 call today") && !list.includes("127.0.0.1") && !list.includes("in 7 days"));
+check("used: the app's own view says where from", C.usedLine(apps[0], now) === "Last used 4 min ago from 127.0.0.1");
 check("list: the state as a word", C.stateOf(apps[0]).label === "On" && C.stateOf({ ...apps[0], state: "paused" }).label === "Paused"
       && C.stateOf({ ...apps[0], state: "paused", expired: true }).label === "Expired");
 check("list: never the word MCP or connection", !/MCP|connection/.test(list), list);
@@ -143,7 +144,18 @@ check("record: every outcome has its words", ["ran", "held", "approved", "denied
 check("record: a tool no longer offered (no title) by its name", C.callRow({ id: "x", tool: "old_tool", title: "", outcome: "ran", arguments: {} }, now).title === "Old tool");
 const callsHtml = C.callsHtml(rows, new sb.Set([rows[1].id]));
 check("record: the arguments as recorded, on the opened row only", callsHtml.includes("Friend 4") && !callsHtml.includes("One more")
-      && (callsHtml.match(/cn-args/g) || []).length === 1);
+      && (callsHtml.match(/class="cn-args/g) || []).length === 1);
+check("record: the arguments as label and value, not JSON", eq(C.argFacts({ chat_id: "1@c.us", text: "Hi", items: ["a", "b"], n: 2, data: { a: 1 } }),
+      [["Chat id", "1@c.us"], ["Text", "Hi"], ["Items", "a, b"], ["N", "2"], ["Data", '{"a":1}']]) && !callsHtml.includes("<pre"));
+check("record: what a call was about, from its arguments (the message, title, item…; its first line, not an id, at most 80)",
+      C.argHint({ chat_id: "1@c.us", text: "Hi Noa\n\n1. Milk" }) === "Hi Noa" && C.argHint({ domain: "light", entity_id: "light.x" }) === ""
+      && C.argHint({ item: "c2c12fae-9a13-47f6-8799-c236ebeddcb4" }) === "" && C.argHint({ item: "Book the dentist" }) === "Book the dentist"
+      && C.argHint({ n: 2 }) === "" && C.argHint(null) === "" && C.argHint({ text: "word ".repeat(40) }).length === 80);
+check("record: a row says when, then what about on its own line (its own direction); one with nothing to open keeps its outcome in line",
+      C.callsHtml([C.callRow({ id: "h1", at: "2026-12-17T09:30:00", tool: "add_task", title: "Add a task", outcome: "ran", arguments: { title: "Milk" } }, now),
+                   C.callRow({ id: "h2", at: "2026-12-17T09:31:00", tool: "list_tasks", title: "List tasks", outcome: "ran", arguments: {} }, now)], new sb.Set())
+        .includes('<span class="dn-item-sub" dir="auto">Milk</span>') && C.callsHtml([C.callRow({ id: "h2", tool: "list_tasks", title: "List tasks", outcome: "ran", arguments: {} }, now)], new sb.Set())
+        .includes('<span class="cn-chev" aria-hidden="true"></span>'));
 check("record: empty in one sentence", C.callsHtml([], new sb.Set()).includes("dn-empty"));
 
 // --- Errors ------------------------------------------------------------------------------------------
