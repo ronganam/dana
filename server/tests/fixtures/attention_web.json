@@ -133,16 +133,16 @@
       },
       {
        "can_change": true,
-       "default": "light, switch, fan, climate, media_player, cover",
+       "default": "light, fan, climate, media_player, cover",
        "description": "Domains whose devices a connected app allowed to control the home may switch, set and play without asking (comma-separated; empty: the default); everything else asks",
-       "help": "Home Assistant domains, e.g. light, switch, climate. Scripts, scenes, locks and alarms always ask.",
+       "help": "Home Assistant domains, e.g. light, fan, climate. A switch may drive a gate or a door, so switch is not in the default: add it if yours are safe. Scripts, scenes, locks and alarms always ask.",
        "label": "Other apps may control without asking",
        "name": "connector_domains",
        "placeholder": "",
        "rule": null,
        "type": "text",
        "url": null,
-       "value": "light, switch, fan, climate, media_player, cover",
+       "value": "light, fan, climate, media_player, cover",
        "why_not": null
       },
       {

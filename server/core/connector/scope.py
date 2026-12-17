@@ -1,12 +1,22 @@
-"""A connected app's own session (``connector-<app id>``, where ``ask_dana`` runs; docs/connector.md,
-"ask_dana"): what every run in it may use and how its prompts end.
+"""Work done for a connected app (docs/connector.md, "One rule for every path").
 
-Whoever starts a run there (the app's ask, the user typing in that chat, an answer to its
-approval), the run carries others' text (the app wrote the history it reads) and is offered
-exactly the tools the app itself sees (:func:`tool_names`: the marked tools of its add-ons at
-its level, plus ``use_tools`` to load them), through ``registry.only``. An app that is gone
-leaves its session with no tools at all. An approval or a pick Dana's agent asks for there
-expires like a held call (``CONNECTOR_HOLD_MINUTES``: ``asks.prompt_expired``).
+Whatever is done for a connected app, by any path, is decided by the same policy and sees the
+same add-ons. The app is carried in the context (``registry.for_app``: :func:`acting_for`) for
+the whole of the work:
+
+- a direct call over ``/mcp`` (core/connector/protocol.py) and a held call the user approved
+  (core/connector/held.py);
+- every run in the app's own session (``connector-<app id>``, where ``ask_dana`` runs): the app's
+  ask, the user typing in that chat, an answer to its approval (:func:`runs_in`);
+- every run of a watch the app made (addons/watches/actions.py), and the run that resumes it once
+  the user answered its approval (the pending payload keeps ``for_app``: :func:`runs_in`).
+
+Inside, the work uses at most the tools the app sees (:func:`tool_names`: the marked tools of its
+add-ons at its level, plus ``use_tools`` to load them), add-ons ask ``core.addons.may_see`` before
+showing another add-on's data, and Dana's agent decides each call with the connector's own policy
+for that app (core/connector/policy.py ``judge_in_run``). An app that is gone, paused or expired
+leaves such work with no tools at all. An approval or a pick Dana's agent asks for in the app's
+session expires like a held call (``CONNECTOR_HOLD_MINUTES``: ``asks.prompt_expired``).
 """
 
 import contextlib
@@ -14,6 +24,7 @@ from typing import FrozenSet, Iterator, Optional
 
 from core.addons import registry
 from core.connector import apps, asks
+from core.session import get_pending
 from core.users import User
 
 
@@ -28,22 +39,56 @@ def owned(session_id: Optional[str]) -> bool:
     return app_id_of(session_id) is not None
 
 
-def tool_names(user: User, session_id: str) -> FrozenSet[str]:
-    """Dana's names of the tools a run in the app's session may use: the tools the app sees and
-    ``use_tools`` (none when the app is gone or no longer usable)."""
-    app = apps.get(user, app_id_of(session_id) or "")
-    if app is None or not app.usable:
+def usable_app(user: User, app_id: Optional[str]) -> Optional[apps.App]:
+    """``user``'s app ``app_id`` when it is on, not expired and its user still there (else None)."""
+    app = apps.get(user, app_id) if app_id else None
+    return app if app is not None and app.usable else None
+
+
+def tool_names(user: User, app_id: Optional[str]) -> FrozenSet[str]:
+    """Dana's names of the tools work for the app may use: the tools the app sees and ``use_tools``
+    (none when the app is gone or no longer usable)."""
+    app = usable_app(user, app_id)
+    if app is None:
         return frozenset()
     return frozenset({t.name for t in apps.tools(app, user)} | {registry.LOAD_TOOL})
 
 
 @contextlib.contextmanager
-def runs_in(user: User, session_id: str) -> Iterator[None]:
-    """Start a run inside this: in a connected app's session its tools are the app's
-    (:func:`tool_names`); anywhere else nothing changes."""
-    if not owned(session_id):
+def acting_for(user: User, app_id: Optional[str]) -> Iterator[None]:
+    """Do the work inside for ``user``'s connected app ``app_id`` (nothing changes for None): its
+    tools, its add-ons (``core.addons.may_see``), its policy. An unusable app gets nothing."""
+    if not app_id:
         yield
         return
-    with registry.only(tool_names(user, session_id)):
+    app = usable_app(user, app_id)
+    with registry.for_app(app_id, app.addons if app is not None else (), tool_names(user, app_id)):
         yield
 
+
+def current_app(user: User) -> Optional[apps.App]:
+    """The usable app the current work is done for (None: Dana's own work, or the app is gone)."""
+    found = registry.acting_for()
+    return usable_app(user, found.app_id) if found is not None else None
+
+
+def app_of_run(user: User, session_id: str) -> Optional[str]:
+    """The app a run starting in ``session_id`` is for: the app whose session it is, else the app the
+    work that starts it is for (a watch the app made), else the app the session's open prompt was
+    asked for (a resume)."""
+    own = app_id_of(session_id)
+    if own:
+        return own
+    found = registry.acting_for()
+    if found is not None:
+        return found.app_id
+    pending = get_pending(user.id, session_id) or {}
+    return str(pending.get("for_app") or "") or None
+
+
+@contextlib.contextmanager
+def runs_in(user: User, session_id: str) -> Iterator[None]:
+    """Start a run inside this: when it is done for a connected app (:func:`app_of_run`), as that
+    app's work (:func:`acting_for`); anything else is unchanged."""
+    with acting_for(user, app_of_run(user, session_id)):
+        yield

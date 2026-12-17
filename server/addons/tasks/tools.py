@@ -294,7 +294,7 @@ async def add_task(
 
 
 @addon.tool(is_write=True, describe=approvals.update_task, connector=Connector(
-    "update_task", "Update a task",
+    "update_task", "Update a task", others_text=True,
     description=("Change one of the user's tasks in Dana: complete or reopen it, rename it, or change its details, "
                  "group or reminders. Only what you pass changes; '' removes a field.")))
 async def update_task(
@@ -406,8 +406,17 @@ async def update_task(
     return f"Updated task '{title}' (ID: {task_id}): {changed}."
 
 
+def _pin_task(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
+    """``delete_task``'s arguments with the task pinned to its id (``Connector(pin=)``): the card and the run
+    name the same task, even when tasks are renamed in between (several or none: an error, never a guess)."""
+    task, error = _task_or_error(user, str(args.get("item") or ""))
+    if task is None:
+        raise ValueError(error.removeprefix("Error: "))
+    return {**args, "item": task["id"]}
+
+
 @addon.tool(is_write=True, confirm=True, describe=approvals.delete_task, connector=Connector(
-    "delete_task", "Delete a task",
+    "delete_task", "Delete a task", pin=_pin_task, others_text=True,
     description=("Delete one of the user's tasks for good; the user approves it in the Dana app first. A finished "
                  "task is completed with update_task instead.")))
 async def delete_task(conn: Connection, item: str) -> str:

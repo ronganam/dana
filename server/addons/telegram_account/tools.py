@@ -74,9 +74,17 @@ async def list_telegram_unread(conn: Connection, chat_type: str = "all", include
             f"{'included' if include_archived else 'skipped'}):\n" + "\n".join(lines) + more)
 
 
+# A chat named exactly by its id (what a connected app's send is pinned to: ``_pin_send``): only that id.
+EXACT_ID = "id:"
+
+
 def _resolve(chats: List[tg.Chat], query: str) -> Tuple[Optional[tg.Chat], List[tg.Chat]]:
-    """The chat ``query`` names (its id, @username, phone number or name), or the candidates."""
+    """The chat ``query`` names (its id, @username, phone number or name), or the candidates. ``id:<id>``
+    names that id only: when no chat has it, none (never a number or a name that looks like it)."""
     q = (query or "").strip().strip("`")
+    if q.startswith(EXACT_ID):
+        wanted = q[len(EXACT_ID):].strip()
+        return next((c for c in chats if str(c.id) == wanted), None), []
     if q.lstrip("-").isdigit():
         found = [c for c in chats if str(c.id) == q]
         if found or not q.isdigit():
@@ -138,13 +146,18 @@ async def read_telegram_chat(conn: Connection, chat: str, limit: int = 20, unrea
 
 def _where(user: Optional[User], chat: Any) -> str:
     """Exactly where a message goes, for the card's sentence: a chat id as the chat's name (when Dana
-    has read the chats) with its kind and id; anything else as it was given (the card's fact says
-    Telegram picks that chat when it sends)."""
+    has read the chats) with its kind and id, except a person who is not one of the user's contacts:
+    the id, then the name they chose marked as theirs; anything else as it was given (the card's fact
+    says Telegram picks that chat when it sends)."""
     given = one_line(chat).strip("`")
+    given = given[len(EXACT_ID):].strip() if given.startswith(EXACT_ID) else given
     if not given:
         return "a chat"
     conn = store.get(user, "telegram_account") if user is not None and given.lstrip("-").isdigit() else None
     found = tg.cached_chat(conn, given) if conn is not None else None
+    if found is not None and found.type == "private" and not getattr(found.entity, "contact", False):
+        # Not one of the user's contacts: the name is the one the other side chose, shown as theirs.
+        return f"the chat with id {found.id} (who calls themselves {isolate(found.name, 120)} on Telegram)"
     if found is not None:
         return f"{isolate(found.name, 120)} ({found.type}, id {found.id})"
     if given.lstrip("-").isdigit():
@@ -155,7 +168,8 @@ def _where(user: Optional[User], chat: Any) -> str:
 def _by_name(chat: Any) -> Optional[str]:
     """The card's fact for a chat given by name or @username: Telegram picks it when it sends."""
     given = one_line(chat).strip("`")
-    return "picked by this name when it is sent" if given and not given.lstrip("-").isdigit() else None
+    exact = given.startswith(EXACT_ID) or given.lstrip("-").isdigit()
+    return "picked by this name when it is sent" if given and not exact else None
 
 
 def _describe_send(user: Optional[User], a: Dict[str, Any]) -> Approval:
@@ -166,7 +180,8 @@ def _describe_send(user: Optional[User], a: Dict[str, Any]) -> Approval:
 
 async def _pin_send(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
     """``send_telegram_message``'s arguments with the chat pinned to its id (``Connector(pin=)``): the one
-    chat the name, @username, number or id names (several or none: an error, never a guess)."""
+    chat the name, @username, number or id names (several or none: an error, never a guess), as
+    ``id:<id>``, which the send matches by id only (a chat gone by then is an error)."""
     conn = store.require(user, "telegram_account")
     try:
         chats = await tg.dialogs(conn)
@@ -178,7 +193,7 @@ async def _pin_send(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
             raise ValueError(f"Several Telegram chats match '{args.get('chat')}': "
                              + "; ".join(f"{c.name} (id {c.id})" for c in candidates) + ". Pass the id of the one meant.")
         raise ValueError(f"No Telegram chat matches '{args.get('chat')}'.")
-    return {**args, "chat": str(found.id)}
+    return {**args, "chat": f"{EXACT_ID}{found.id}"}
 
 
 @addon.tool(is_write=True, confirm=True, describe=_describe_send,
@@ -205,6 +220,8 @@ async def send_telegram_message(conn: Connection, chat: str, text: str) -> str:
         if candidates:
             return (f"Several Telegram chats match '{chat}'; ask which one:\n"
                     + "\n".join(f"- {tg.describe_chat(c)}" for c in candidates))
+        if str(chat).strip().startswith(EXACT_ID):
+            return f"Error: the Telegram chat {chat} is no longer among the user's chats; nothing was sent."
         return f"Error: no Telegram chat matches '{chat}'."
     try:
         ids = await tg.send(conn, found, text)

@@ -343,7 +343,7 @@ async def test_put(client: TestClient) -> None:
     check("connect: 201, connected, credentials set, settings merged with defaults",
           status == 201 and body["connected"] is True and all(c["set"] for c in body["credentials"])
           and settings == {"phone_battery_sensor": None, "tv_entity": "media_player.den_tv",
-                           "tv_channel_command": None, "connector_domains": "light, switch, fan, climate, media_player, cover",
+                           "tv_channel_command": None, "connector_domains": "light, fan, climate, media_player, cover",
                            "connector_cover_classes": "awning, blind, curtain, shade, shutter, window"}, body)
     check("connect: takes effect at once (tools, the agent's instructions)",
           registry.has_tool(BOB, "call_ha_service") and "HomeAssistant control" in agent.instructions(BOB))

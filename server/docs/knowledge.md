@@ -298,4 +298,4 @@ output adds "[shared by …, read-only]" / "Shared by …".
 
 ## Connected apps
 
-**Connected apps** (`connector.md`): reads `list_knowledge_projects` (`list_projects`), `list_knowledge_entries` (`list_project_entries`), `search_knowledge`, `get_knowledge_item`; changes `add_knowledge_item` (`save_knowledge_item`), `update_knowledge_item`. Projects, sections, files and deletes are not on the connector.
+**Connected apps** (`connector.md`): reads `list_knowledge_projects` (`list_projects`), `list_knowledge_entries` (`list_project_entries`), `search_knowledge`, `get_knowledge_item`; changes `add_knowledge_item` (`save_knowledge_item`), `update_knowledge_item`. Projects, sections, files and deletes are not on the connector. For an app without the tasks add-on, `list_knowledge_projects` leaves out each project's task count.

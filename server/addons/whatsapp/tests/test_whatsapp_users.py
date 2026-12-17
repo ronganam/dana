@@ -447,6 +447,21 @@ async def test_pin_send() -> None:
           "group" in group["title"] and "120363000001@g.us" in group["title"]
           and "+972509876543" in person["title"]
           and any(k == "In reply to" and "3EB0" in v for k, v in person["facts"]), (group, person))
+    conn = store.require(ADMIN, "whatsapp")
+    saved_map = wa_client._name_maps.get(wa_client.signature(conn))
+    wa_client._name_maps[wa_client.signature(conn)] = (0.0, {"972509876543@c.us": "Mom", "972500000077@c.us": "Bank"})
+    with users.acting_as(ADMIN):
+        stranger = approval_text.describe("send_whatsapp_message", {"chat_id": "972509876543@c.us", "text": "hi"})
+        saved = approval_text.describe("send_whatsapp_message", {"chat_id": "972500000077@c.us", "text": "hi"})
+    if saved_map is None:
+        wa_client._name_maps.pop(wa_client.signature(conn), None)
+    else:
+        wa_client._name_maps[wa_client.signature(conn)] = saved_map
+    check("attack: the card names a person by the user's own saved name only; a name the other side chose follows "
+          "the number, marked as theirs",
+          stranger["title"].startswith("Send a WhatsApp message to +972509876543 (who calls themselves")
+          and "\u2068mom\u2069 (+972500000077)" in saved["title"] and "Bank" not in saved["title"],
+          (stranger["title"], saved["title"]))
 
 
 async def test_own_chat() -> None:

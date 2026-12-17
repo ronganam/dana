@@ -20,7 +20,8 @@ TV_CHANNEL = "tv_channel_command"        # ADB command with {channel}: control_a
 # classes (comma-separated). Everything else asks (addons/homeassistant/tools.py ``runs_without_asking``).
 APP_DOMAINS = "connector_domains"
 APP_COVERS = "connector_cover_classes"
-DEFAULT_APP_DOMAINS = "light, switch, fan, climate, media_player, cover"
+# Not ``switch``: a switch can be wired to a gate, a boiler or a door strike (a user who knows theirs adds it).
+DEFAULT_APP_DOMAINS = "light, fan, climate, media_player, cover"
 DEFAULT_APP_COVERS = "awning, blind, curtain, shade, shutter, window"
 
 

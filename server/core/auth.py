@@ -263,6 +263,8 @@ async def auth_middleware(request: web.Request, handler: Handler) -> web.StreamR
         return web.json_response({"error": "forbidden", "detail": "an mcp token opens only /mcp"}, status=403)
     if identity:
         return await _as(identity, request, handler)
+    if request.path == MCP_PATH:  # every method, never a redirect to /login (docs/connector.md)
+        return web.json_response(UNAUTHORIZED, status=401)
     if users.insecure_dev():
         admin = users.first_admin()
         if admin:

@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Literal, Optional
 from core import undo as undo_registry, undoable
 from core.db import get_db_connection
 from core.undoable import safe_record
-from core.addons import Connection, Connector
+from core.addons import Connection, Connector, may_see
 from addons.phone import suggestions as phone_suggestions
 from addons.phone.calls import actions as suggestion_actions
 from addons.phone.calls.chat import suggestion_line
@@ -191,7 +191,7 @@ def _call_extras(user: User, call_id: str, analysis_raw) -> str:
     if pending:
         out += "#### Pending suggestions (use accept_call_suggestion / dismiss_call_suggestion):\n"
         out += "\n".join(f"- {s['id']}: {suggestion_line(s)}" for s in pending) + "\n\n"
-    tasks = tasks_service.tasks_for_call(user, call_id)
+    tasks = tasks_service.tasks_for_call(user, call_id) if may_see("tasks") else []
     if tasks:
         out += "#### Tasks from this call:\n" + "\n".join(f"- {t['title']} ({t['status']}, ID: {t['id']})" for t in tasks) + "\n\n"
     return out
@@ -226,11 +226,12 @@ async def list_call_suggestions(conn: Connection,
 
 
 def _not_a_task(user: User, args: Dict[str, Any]) -> bool:
-    """A connected app's accept of anything but a plain task suggestion (a calendar event, another
-    add-on's kind) waits for the user's OK (``Connector(ask=)``): it writes beyond the app's add-ons."""
+    """A connected app's accept waits for the user's OK (``Connector(ask=)``) when it writes beyond the app's
+    add-ons: anything but a plain task suggestion (a calendar event, another add-on's kind), and a task when
+    the app may not see the tasks add-on (``core.addons.may_see``)."""
     sid = suggestion_actions.resolve_suggestion_id(user, str(args.get("suggestion_id") or ""))
     found = phone_suggestions.get_suggestion(user, sid) if sid else None
-    return found is not None and found.get("kind") != "task"
+    return found is not None and (found.get("kind") != "task" or not may_see("tasks"))
 
 
 @addon.tool(is_write=True, needs=("tasks",), connector=Connector(
@@ -320,7 +321,7 @@ async def accept_call_suggestion(
     return f"Suggestion {result.get('status')}."
 
 
-@addon.tool(is_write=True, connector=Connector("dismiss_call_suggestion", "Dismiss a suggestion"))
+@addon.tool(is_write=True, connector=Connector("dismiss_call_suggestion", "Dismiss a suggestion", others_text=True))
 async def dismiss_call_suggestion(conn: Connection, suggestion_id: str) -> str:
     """Dismiss a call or notification suggestion the user doesn't want.
 

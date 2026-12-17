@@ -1,8 +1,9 @@
 """A connector call's arguments checked against the tool's input schema before anything decides
 about the call (docs/connector.md, "What a call may do"): the arguments it takes, the required
 ones, each value's JSON type, an ``enum``'s values, ``anyOf`` (an optional value), an array's
-items. A call that does not fit is refused with one sentence naming the argument; the tool's
-code never sees it. The schemas are the tools' own (Pydantic's JSON Schema of their type hints,
+items, an object's own properties; a local ``$ref`` (``#/$defs/…``) is resolved wherever it stands.
+A call that does not fit is refused with one sentence naming the argument; the tool's code never
+sees it. The schemas are the tools' own (Pydantic's JSON Schema of their type hints,
 or core's written by hand): this reads the subset they use and lets anything else through.
 """
 
@@ -31,25 +32,49 @@ def _is(kind: str, value: Any) -> bool:
     return True
 
 
-def _expected(schema: Mapping[str, Any]) -> str:
+# How deep schemas are followed (a ``$ref`` that refers to itself stops here and fits).
+_DEPTH = 32
+
+
+def _resolve(schema: Any, root: Mapping[str, Any], depth: int = 0) -> Any:
+    """``schema`` with a local ``$ref`` (``#/…`` inside ``root``) replaced by what it names (an unknown or
+    remote one: an empty schema, which anything fits)."""
+    while isinstance(schema, Mapping) and isinstance(schema.get("$ref"), str) and depth < _DEPTH:
+        ref = schema["$ref"]
+        if not ref.startswith("#"):
+            return {}
+        found: Any = root
+        for part in [p for p in ref[1:].split("/") if p]:
+            part = part.replace("~1", "/").replace("~0", "~")
+            found = found.get(part) if isinstance(found, Mapping) else None
+        schema = found if isinstance(found, Mapping) else {}
+        depth += 1
+    return schema
+
+
+def _expected(schema: Mapping[str, Any], root: Mapping[str, Any] = {}) -> str:
     """What ``schema`` wants, in words."""
+    schema = _resolve(schema, root)
+    if not isinstance(schema, Mapping):
+        return "something else"
     if "enum" in schema:
         return "one of " + ", ".join(str(v) for v in schema["enum"])
     options = schema.get("anyOf") or schema.get("oneOf")
     if isinstance(options, list):
-        return " or ".join(_expected(o) for o in options if isinstance(o, Mapping))
+        return " or ".join(_expected(o, root) for o in options if isinstance(o, Mapping))
     kinds = schema.get("type")
     kinds = kinds if isinstance(kinds, list) else [kinds] if isinstance(kinds, str) else []
     return " or ".join(_WORDS.get(k, k) for k in kinds) or "something else"
 
 
-def _fits(schema: Any, value: Any) -> bool:
+def _fits(schema: Any, value: Any, root: Mapping[str, Any] = {}, depth: int = 0) -> bool:
     """``value`` fits ``schema`` (the subset above; anything it does not read fits)."""
-    if not isinstance(schema, Mapping):
+    schema = _resolve(schema, root)
+    if not isinstance(schema, Mapping) or depth > _DEPTH:
         return True
     options = schema.get("anyOf") or schema.get("oneOf")
     if isinstance(options, list) and options:
-        return any(_fits(o, value) for o in options)
+        return any(_fits(o, value, root, depth + 1) for o in options)
     if "enum" in schema and value not in schema["enum"]:
         return False
     if "const" in schema and value != schema["const"]:
@@ -60,13 +85,22 @@ def _fits(schema: Any, value: Any) -> bool:
     if isinstance(kinds, list) and kinds and not any(_is(k, value) for k in kinds):
         return False
     if isinstance(value, list) and isinstance(schema.get("items"), Mapping):
-        return all(_fits(schema["items"], v) for v in value)
+        return all(_fits(schema["items"], v, root, depth + 1) for v in value)
+    if isinstance(value, dict) and isinstance(schema.get("properties"), Mapping):
+        properties = schema["properties"]
+        if any(k not in value for k in schema.get("required") or ()):
+            return False
+        if schema.get("additionalProperties") is False and any(k not in properties for k in value):
+            return False
+        return all(_fits(properties[k], v, root, depth + 1) for k, v in value.items() if k in properties)
     return True
 
 
 def problem(name: str, schema: Mapping[str, Any], args: Mapping[str, Any]) -> Optional[str]:
     """Why ``args`` cannot be passed to the tool ``name`` (its connector name) whose input schema is
     ``schema``, in one sentence, or None when they fit."""
+    root = schema
+    schema = _resolve(schema, root)
     properties: Dict[str, Any] = dict(schema.get("properties") or {})
     unknown = [k for k in args if k not in properties]
     if unknown:
@@ -75,6 +109,6 @@ def problem(name: str, schema: Mapping[str, Any], args: Mapping[str, Any]) -> Op
     if missing:
         return f"{name} needs {', '.join(missing)}."
     for key, value in args.items():
-        if not _fits(properties[key], value):
-            return f"{name}: {key} must be {_expected(properties[key])}."
+        if not _fits(properties[key], value, root):
+            return f"{name}: {key} must be {_expected(properties[key], root)}."
     return None

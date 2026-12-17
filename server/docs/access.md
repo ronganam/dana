@@ -781,14 +781,17 @@ after 20 s (`client.REGISTRY_TIMEOUT`); every REST call has its own timeout.
 their results framed as others' text (device names are set in Home Assistant);
 `control_home_device` (`call_ha_service`), `open_on_tv` (`tv_open`) and
 `set_tv_volume` (`tv_volume`) act outside Dana: held for the user's approval
-unless they let that app run them without asking. Even then
+unless they let that app run them without asking; `open_on_tv` always asks
+when `what` or `app` is a link or an app's deep link, or the player is not
+one of the user's media players as Dana last read them. Even then
 `control_home_device` runs without asking only on an allow list
 (`Connector(ask=tools.always_asks)`, the opposite of `tools.runs_without_asking`):
 one entity Dana knows, `service_data` naming no other target (`entity_id`,
 `area_id`, `device_id`, `floor_id`, `label_id`), the service of the entity's
 own domain (or `homeassistant.turn_on` / `turn_off` / `toggle`, judged by the
 entity's domain), that domain in the setting `connector_domains` (default
-`light, switch, fan, climate, media_player, cover`), the service an ordinary
+`light, fan, climate, media_player, cover`: not `switch`, which may drive a
+gate, a boiler or a door strike; a user whose switches are safe adds it), the service an ordinary
 state service of the domain (`tools.APP_SERVICES`: on, off, toggle; a fan's
 speed and direction; a climate's temperature and modes; a media player's
 volume, source and playback but not `play_media`; a cover's open, close,
@@ -798,8 +801,8 @@ window`; read from the state tracker above, so a cover not read yet, or one
 with no class, asks). Everything else asks: scripts, scenes, automations,
 buttons, locks, alarms, other domains and services, a service with no entity.
 An empty setting is its default. Dana's own agent is not changed by them.
-What it does not catch: what a device is wired to (a `switch` that opens a
-gate is a switch; `connector.md`, "What this does not protect against").
+What it does not catch: what a device is wired to (a smart plug that powers a
+gate is a light or a switch to Home Assistant; `connector.md`, "What this does not protect against").
 `control_android_tv` is never marked (an ADB shell).
 
 **TVs and media players** (`addons/homeassistant/players.py`). Each

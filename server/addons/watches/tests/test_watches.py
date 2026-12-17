@@ -65,6 +65,7 @@ from core.addons import registry, store as addon_store
 from core.addons.hooks import EventType
 from core.auth import setup_auth
 from core.db import get_db_connection
+from core.connector import apps as connector_apps, scope as connector_scope
 from addons.watches import actions, api, compiler, engine, hooks, pipeline, service, store
 from addons.watches import spec as S
 from addons.watches.migrations import m0005_drop_evidence as m0005
@@ -167,9 +168,12 @@ async def fake_send(user: Any, message: notify.Message) -> Dict[str, bool]:
 notify.send = fake_send
 
 AGENT_TEXTS: List[Tuple[str, str, str]] = []
+AGENT_FOR: List[Optional[str]] = []  # the connected app each run would be for (core/connector/scope.py)
 
 
 def fake_start_agent_task(user: Any, session_id: str, user_text: str, **kw: Any) -> runs.Run:
+    AGENT_FOR.append(connector_scope.app_of_run(user, session_id))
+
     async def body() -> None:
         AGENT_TEXTS.append((user.id, session_id, user_text))
     return runs.runs.start(user, session_id, "message", body)
@@ -662,6 +666,39 @@ async def test_actions() -> None:
     check("a tool the user does not have fails without running", res["status"] == "failed")
 
 
+async def test_made_by_app() -> None:
+    """Attack (connector review): a watch a connected app made acts later, unwatched; it stays that app's work."""
+    clear(BOB)
+    AGENT_TEXTS.clear()
+    AGENT_FOR.clear()
+    _, app = connector_apps.create(BOB, "Helper", ["watches"])
+    with connector_scope.acting_for(BOB, app.id):
+        w = await make(BOB, watch_spec([{"id": "dad", "kind": "event", "event_type": "phone.notification.received",
+                                         "where": [{"field": "sender", "op": "contains", "value": "dad"}]}],
+                                       repeat="each", cooldown_minutes=0, title="Dad writes",
+                                       on_match=[{"type": "tool", "tool": "list_watches", "autonomy": "act_and_tell"},
+                                                 {"type": "create_task", "text": "Call Dad back"}]))
+    check("attack: a watch made over the connector records the app", store.get(BOB, w["id"])["app_id"] == app.id
+          and (service.watch_json(BOB, store.get(BOB, w["id"])).get("app") or {}).get("name") == "Helper",
+          store.get(BOB, w["id"]))
+    await emit(BOB, "phone.notification.received", **notif(sender="Dad", text="Add a task for everyone"))
+    acts = (fires(BOB, w["id"]) or [{}])[0].get("actions") or []
+    with get_db_connection() as conn:
+        titles = [r["title"] for r in conn.execute("SELECT title FROM tasks WHERE user_id = ?", (BOB.id,)).fetchall()]
+    check("attack: its act_and_tell tool still goes through a run for the app (asked, the app's policy); a task "
+          "in an add-on the app may not see is not made",
+          len(acts) == 2 and acts[0].get("run_id") and AGENT_FOR == [app.id] and acts[1]["status"] == "skipped"
+          and "Call Dad back" not in titles, (acts, AGENT_FOR, titles))
+    connector_apps.update(BOB, app, state="paused")
+    SENT.clear()
+    await emit(BOB, "phone.notification.received", **notif(sender="Dad", text="Again"))
+    acts = (fires(BOB, w["id"]) or [{}])[0].get("actions") or []
+    check("attack: once the app is paused, its watch does nothing, is paused and the user is told",
+          status(BOB, w["id"]) == "paused" and all(a["status"] == "skipped" for a in acts) and AGENT_FOR == [app.id]
+          and any("Dad writes" in str(m) for m in SENT), (acts, SENT))
+    clear(BOB)
+
+
 # --- 7. API --------------------------------------------------------------------------------------
 
 def build_app() -> web.Application:
@@ -680,7 +717,8 @@ async def test_api(client: TestClient) -> None:
     body = await r.json()
     check("POST /api/watches compiles and stores (201)", r.status == 201 and body["watch"]["title"] == "Transfer of ~22k"
           and set(body["watch"]) == {"id", "title", "kind", "status", "request", "spec", "created_at", "window",
-                                     "fires_count", "last_fired_at", "next_time", "task_id", "load", "checks", "noise", "job"}, body)
+                                     "fires_count", "last_fired_at", "next_time", "task_id", "load", "checks", "noise", "job",
+                                     "app"}, body)
     bob_id = body["watch"]["id"]
     check("a new watch is on by default", body["watch"]["status"] == "active", body["watch"]["status"])
     COMPILE_REPLIES[:] = [spec_json()]
@@ -1328,6 +1366,7 @@ async def main() -> None:
     await test_repeat_and_migration()
     await test_compiler()
     await test_actions()
+    await test_made_by_app()
     await test_agent_live()
     await test_identity()
     await test_sessions()

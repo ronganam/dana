@@ -13,6 +13,7 @@ import statistics
 from typing import Any, Dict, List, Optional
 
 from core import clock
+from core.addons import may_see
 from core.db import get_db_connection
 from core.users import User
 from addons.people import activity, linking, person_tasks, store
@@ -47,6 +48,31 @@ def stats_from(act: Dict[str, Any], days: List[datetime.date]) -> Dict[str, Any]
             "last_contact_ago": ago(last), **cadence(days)}
 
 
+# The add-ons whose data a person's page joins: calls, messages (the phone's notifications), suggestions and
+# the brief written from them are the phone's; open tasks are the tasks add-on's.
+CALLS_AND_MESSAGES, TASKS = "phone", "tasks"
+
+
+def in_scope(p: Dict[str, Any]) -> Dict[str, Any]:
+    """Person ``p`` (as :func:`list_people` or ``detail.get_person`` build it) without the parts that come from
+    an add-on the current work may not see (``core.addons.may_see``: a connected app's add-ons): without
+    the phone, no calls, messages, suggestions, brief or contact stats; without tasks, no tasks."""
+    if not may_see(CALLS_AND_MESSAGES):
+        p.update({"stats": stats_from({}, []), "brief": None, "brief_stale": False})
+        if "timeline" in p:
+            p["timeline"] = []
+        if "suggestions" in p:
+            p["suggestions"] = []
+        if "proposals" in p:
+            p["proposals"] = []
+    if not may_see(TASKS):
+        if "tasks" in p:
+            p["tasks"] = []
+        if "open_tasks" in p:
+            p["open_tasks"] = 0
+    return p
+
+
 def person_stats(conn: sqlite3.Connection, user: User, person_id: str) -> Dict[str, Any]:
     """The ``stats`` block of one of ``user``'s people."""
     act = activity.last_activity(conn, user, person_id).get(person_id, {})
@@ -78,7 +104,7 @@ def list_people(user: User, *, q: str = "", sort: str = "recent", include_hidden
         p["stats"] = stats_from(acts.get(r["id"], {}), days.get(r["id"], []))
         p["open_tasks"] = open_tasks.get(r["id"], 0)
         p["birthday_in_days"] = upcoming_birthday(r["birthday"])
-        out.append(p)
+        out.append(in_scope(p))
 
     def last(p):
         return p["stats"]["last_contact_at"] or ""

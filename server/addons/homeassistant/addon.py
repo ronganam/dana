@@ -34,7 +34,8 @@ addon = Addon(
         Field(APP_DOMAINS, "Domains whose devices a connected app allowed to control the home may switch, set "
               "and play without asking (comma-separated; empty: the default); everything else asks",
               default=DEFAULT_APP_DOMAINS, label="Other apps may control without asking",
-              help="Home Assistant domains, e.g. light, switch, climate. Scripts, scenes, locks and alarms "
+              help="Home Assistant domains, e.g. light, fan, climate. A switch may drive a gate or a door, so "
+                   "switch is not in the default: add it if yours are safe. Scripts, scenes, locks and alarms "
                    "always ask."),
         Field(APP_COVERS, "Cover device classes a connected app allowed to control the home may move without "
               "asking (comma-separated; empty: the default); other covers, and covers with no class, ask",

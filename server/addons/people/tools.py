@@ -5,7 +5,8 @@ import json
 from typing import Any, Dict, Literal, Optional
 
 from core import answer_ui
-from core.addons import Connection, Connector
+from core.addons import Approval, Connection, Connector
+from core.addons.hooks import quoted
 from core.db import get_db_connection
 from addons.people.addon import addon
 from core.undoable import UndoConflict, safe_record
@@ -155,7 +156,30 @@ def _changes_who(user: User, args: Dict[str, Any]) -> bool:
     return any(args.get(k) not in (None, "") for k in ("add_phone", "add_alias", "rename_to"))
 
 
-@addon.tool(is_write=True, connector=Connector("update_person", "Update a person", ask=_changes_who))
+def _pin_person(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
+    """``update_person``'s arguments with the person pinned to their id (``Connector(pin=)``), so the card
+    and the run name the same person; nobody matching stays a name (the person is created)."""
+    pid = store.resolve(user, str(args.get("person") or ""))
+    return {**args, "person": pid} if pid else args
+
+
+_CARD_FIELDS = (("rename_to", "New name"), ("add_phone", "Add phone"), ("add_alias", "Add alias"),
+                ("relation", "Relation"), ("birthday", "Birthday"), ("notes", "Notes"), ("append_note", "Add note"))
+
+
+def _person_card(user: Optional[User], args: Dict[str, Any]) -> Approval:
+    """The Approve card of ``update_person``: the person by the name the user saved, then each change."""
+    raw = str(args.get("person") or "")
+    with get_db_connection() as c:
+        p = store.row(c, user, raw) if user is not None and raw else None
+    name = quoted(p["name"] if p else raw, 80)
+    title = f"Update {name}" if p else f"Add {name} to people"
+    return Approval(title, "Update person", "👤", title + "?", facts=[(label, args.get(k)) for k, label in _CARD_FIELDS],
+                    yes="Update", no="Don't change")
+
+
+@addon.tool(is_write=True, describe=_person_card, connector=Connector(
+    "update_person", "Update a person", ask=_changes_who, pin=_pin_person, others_text=True))
 async def update_person(conn: Connection, person: str, relation: Optional[str] = None, notes: Optional[str] = None,
                         append_note: Optional[str] = None, birthday: Optional[str] = None,
                         add_alias: Optional[str] = None, add_phone: Optional[str] = None,

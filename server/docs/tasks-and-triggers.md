@@ -43,7 +43,7 @@ The `tasks` addon (`addons/tasks/`) owns lists, tasks, links and the trigger eng
 - `list_tasks` shows open tasks (newest first) or completed ones (latest first), optionally one list, at most `limit` (default 50, a line says when there are more); a description is cut at 200 characters with a visible mark.
 - Errors start with `Error:` and name the valid values (priorities, the user's lists, their zones).
 
-**Connected apps** (`connector.md`): reads `list_tasks` (its result framed as others' text: shared lists), `list_task_groups`, `list_places` (`get_zones`); changes `add_task`, `update_task`; `delete_task` (`confirm`) is always held for the user's approval in Dana.
+**Connected apps** (`connector.md`): reads `list_tasks` (its result framed as others' text: shared lists), `list_task_groups`, `list_places` (`get_zones`); changes `add_task`, `update_task` (framed as others' text: shared lists); `delete_task` (`confirm`) is always held for the user's approval in Dana, its item pinned to one task id first (a title matching several tasks or none is refused, never guessed).
 
 ## Already on the list (`matching.py`, `tools.add_task`)
 

@@ -121,7 +121,8 @@ def _resolve(lst: ShoppingList, refs: List[str], prefer_checked: Optional[bool])
     return found, problems
 
 
-@addon.tool(is_write=True, connector=Connector("update_shopping_items", "Update shopping list items"))
+@addon.tool(is_write=True, connector=Connector("update_shopping_items", "Update shopping list items",
+                                                    others_text=True))
 async def update_shopping_items(conn: Connection, action: Literal["bought", "to_buy", "remove", "clear_bought"],
                                 items: Optional[List[str]] = None) -> str:
     """Mark shopping-list items bought or back to buy, remove them, or clear every bought item. Name the items as the user did, or by id; no need to read the list first.
