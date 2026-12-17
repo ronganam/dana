@@ -18,7 +18,7 @@ from typing import Any, Dict, NamedTuple, Optional, Tuple
 import httpx
 
 from core import clock, llm
-from core.addons import Approval, Connection, isolate, registry
+from core.addons import Approval, Connection, Connector, isolate, registry
 from core.addons.hooks import clean
 from core.users import User
 from addons.whatsapp import client as waha, contacts as saved_contacts, messages as messages_fmt, resolve
@@ -176,7 +176,7 @@ def _describe_delete(user: Optional[User], a: Dict[str, Any]) -> Approval:
     return Approval(title, "Delete WhatsApp message", "💬", title + "?", yes="Delete", no="Keep it")
 
 
-@addon.tool(untrusted_result=True)
+@addon.tool(untrusted_result=True, connector=Connector("list_whatsapp_chats", "List recent WhatsApp chats"))
 async def find_last_chats(conn: Connection, limit: int = 10) -> str:
     """Find the most recent WhatsApp chats (conversation history overview).
 
@@ -285,7 +285,7 @@ async def find_last_chats(conn: Connection, limit: int = 10) -> str:
             return f"Error connecting to WAHA API: {err_msg}"
 
 
-@addon.tool(untrusted_result=True)
+@addon.tool(untrusted_result=True, connector=Connector("search_whatsapp_chats", "Search WhatsApp chats"))
 async def search_whatsapp_contact_or_chat(conn: Connection, query: str) -> str:
     """Search for a WhatsApp contact or group chat by name to find their chat ID.
 
@@ -375,7 +375,13 @@ async def search_whatsapp_contact_or_chat(conn: Connection, query: str) -> str:
 MAX_READ = 200  # messages one read_chat_messages call returns at most
 
 
-@addon.tool(untrusted_result=True)
+@addon.tool(untrusted_result=True, connector=Connector(
+    "read_whatsapp_chat", "Read a WhatsApp chat",
+    description=("Read messages from one WhatsApp chat, by contact or group name (Hebrew and English spellings of a "
+                 "name match each other) or chat ID: the latest ones, those of a day or range (after / before), or "
+                 "those containing a word (query); a name that matches several chats returns the candidates. Voice "
+                 "messages are transcribed, photos and other files are listed by name and type (read_whatsapp_file "
+                 "reads one), and each message ends with its id (`id: ...`).")))
 async def read_chat_messages(conn: Connection, chat_id: str, limit: int = 20, after: Optional[str] = None,
                              before: Optional[str] = None, query: Optional[str] = None) -> str:
     """Read messages from one WhatsApp chat by contact/group name or chat ID: the latest ones, those of a day or range (after / before), or those containing a word (query). Older messages: call again with `before` set to the oldest time shown.
@@ -433,7 +439,11 @@ async def read_chat_messages(conn: Connection, chat_id: str, limit: int = 20, af
     return "\n".join(lines) + "\n"
 
 
-@addon.tool(is_write=True, confirm=True, describe=_describe_send)
+@addon.tool(is_write=True, confirm=True, describe=_describe_send, connector=Connector(
+    "send_whatsapp_message", "Send a WhatsApp message",
+    description=("Send a WhatsApp text message from the user's account to a chat, by contact or group name or chat ID "
+                 "(a chat ID ends in @c.us for a person, @g.us for a group; a bare phone number is not one). The text "
+                 "is sent exactly as given. The user approves every message in the Dana app before it is sent.")))
 async def send_whatsapp_message(conn: Connection, chat_id: str, text: str, reply_to: Optional[str] = None) -> str:
     """Send a WhatsApp text message to a chat by contact/group name or chat ID.
 
@@ -462,7 +472,7 @@ async def send_whatsapp_message(conn: Connection, chat_id: str, text: str, reply
     Args:
         chat_id: The WhatsApp chat ID (with @c.us/@g.us suffix), contact name, or group name.
         text: The text message content to send.
-        reply_to: Optional id of the message to reply to, as shown (`id: ...`) by read_chat_messages / get_latest_messages (e.g. 'false_11111111111@c.us_AAAAAAAAAAAAAAAAAAAA').
+        reply_to: Optional id of the message to reply to, as shown (`id: ...`) after each message read from a chat (e.g. 'false_11111111111@c.us_AAAAAAAAAAAAAAAAAAAA').
     """
     url, headers, session = waha.config(conn)
     try:
@@ -777,7 +787,11 @@ _read_texts: "OrderedDict[tuple, str]" = OrderedDict()
 FILE_TEXT_CHARS = 10_000
 
 
-@addon.tool(untrusted_result=True)
+@addon.tool(untrusted_result=True, connector=Connector(
+    "read_whatsapp_file", "Read a WhatsApp file",
+    description=("Read a file someone sent on WhatsApp: a PDF's or document's text (a quote, a contract), what a photo "
+                 "shows and its text, or a voice note's transcript. The message id is the one read_whatsapp_chat or "
+                 "read_latest_whatsapp_messages shows (`id: ...`).")))
 async def read_whatsapp_file(conn: Connection, chat_id: str, message_id: str) -> str:
     """Read a file someone sent on WhatsApp: a PDF's or document's text (a quote, a contract), what
     a photo shows and its text, or a voice note's transcript. Use it whenever the details are in the

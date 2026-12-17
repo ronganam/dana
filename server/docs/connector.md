@@ -46,7 +46,7 @@ async def add_task(conn, title: str, …) -> str: ...
 
 Core's own tools (`core/connector/tools.py`): `search` (Dana's search), `now` (the Now screen), `live_activities`, `action_status` (a held call's answer, by its `action_id`), and `ask` (a turn of Dana's agent in the user's main thread, as if typed in the app, device `mcp`; waits up to 4 minutes; not offered at level `read`). The name `context` is reserved for core.
 
-Marked so far: the tasks add-on (`list_tasks`, `list_task_groups`, `get_zones`, `add_task`, `update_task`, `delete_task`). Never marked (a test fails if one is): `run_python`, `run_kubectl`, `run_code`, the browser's tools, `control_android_tv`, `remember_info`, `forget_info`, `share_item`, `sync_money`, `set_dashboard`, `use_tools`, `request_user_selection`, `summarize_telegram_unread`.
+Marked: the design's first set (money, phone, whatsapp, telegram_account, homeassistant, people, tasks, shopping, knowledge, watches, essentials), each add-on's tools and connector names in its own doc and in one table in `tests/test_connector_tools.py` (`bin/test test_connector_tools`). Names are `verb_object` from one vocabulary (`list_`, `search_`, `get_`, `read_`, `add_`, `update_`, `delete_`, `send_`, and a few actions: `dismiss_`, `snooze_`, `accept_`, `pause_`, `resume_`, `control_`, `open_`, `set_`); titles two to five words, verb first. Never marked (a test fails if one is): `run_python`, `run_kubectl`, `run_code`, the browser's tools, `control_android_tv`, `remember_info`, `forget_info`, `share_item`, `sync_money`, `set_dashboard`, `use_tools`, `request_user_selection`, `summarize_telegram_unread`.
 
 ## What a call may do
 

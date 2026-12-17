@@ -5,7 +5,7 @@ import json
 from typing import Any, Dict, Literal, Optional
 
 from core import answer_ui
-from core.addons import Connection
+from core.addons import Connection, Connector
 from core.db import get_db_connection
 from addons.people.addon import addon
 from core.undoable import UndoConflict, safe_record
@@ -61,14 +61,14 @@ def _person_line(p: dict) -> str:
 
 
 # Names come from contacts and from senders' own display names (chosen by others).
-@addon.tool(untrusted_result=True)
+@addon.tool(untrusted_result=True, connector=Connector("list_people", "List people"))
 async def list_people(conn: Connection, query: Optional[str] = None,
                       sort: Literal["recent", "drifting", "pinned", "name"] = "recent", limit: int = 15) -> str:
-    """List the people the user talks to (built from calls and messages), e.g. who he talked to lately or who he hasn't talked to in a while.
+    """List the people the user talks to (built from calls and messages), e.g. who they talked to lately or who they haven't talked to in a while.
 
     Args:
         query: Optional name, relation or phone number to filter by (in any language or script).
-        sort: 'recent' (last contact first), 'drifting' (only people he talks to regularly but not lately), 'pinned' or 'name'.
+        sort: 'recent' (last contact first), 'drifting' (only people they talk to regularly but not lately), 'pinned' or 'name'.
         limit: Max people to return (default 15, at most 50).
     """
     items = cadence.list_people(conn.user, q=query or "", sort=sort if sort in ("recent", "drifting", "pinned", "name") else "recent")
@@ -101,7 +101,7 @@ def _offer_person(p: Dict[str, Any]) -> None:
         answer_ui.Field("messages", "Messages", "number")])
 
 
-@addon.tool(untrusted_result=True)
+@addon.tool(untrusted_result=True, connector=Connector("get_person", "Get a person's details"))
 async def get_person(conn: Connection, person: str) -> str:
     """Everything Dana knows about one person: relation, notes, birthday, how often they talk, the AI brief (what's going on, open loops), recent calls with summaries, recent messages from them and open tasks involving them.
 
@@ -149,7 +149,7 @@ async def get_person(conn: Connection, person: str) -> str:
     return "\n".join(out)
 
 
-@addon.tool(is_write=True)
+@addon.tool(is_write=True, connector=Connector("update_person", "Update a person"))
 async def update_person(conn: Connection, person: str, relation: Optional[str] = None, notes: Optional[str] = None,
                         append_note: Optional[str] = None, birthday: Optional[str] = None,
                         add_alias: Optional[str] = None, add_phone: Optional[str] = None,

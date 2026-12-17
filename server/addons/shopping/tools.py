@@ -14,7 +14,7 @@ from pydantic import WithJsonSchema
 
 from core import users
 from core.users import User
-from core.addons import Connection
+from core.addons import Connection, Connector
 from addons.shopping import aisles, items as store_items, lists
 from addons.shopping.addon import addon
 from addons.shopping.lists import ShoppingList
@@ -46,7 +46,7 @@ def _line(item: Dict[str, Any]) -> str:
     return f"- {item['name']}{extra}{note} [id: {item['id']}]"
 
 
-@addon.tool()
+@addon.tool(connector=Connector("get_shopping_list", "Get the shopping list"))
 async def get_shopping_list(conn: Connection) -> str:
     """Show the shopping list (groceries and supermarket products) by aisle: each item with its id, quantity and note, and what was bought.
 
@@ -71,7 +71,7 @@ async def get_shopping_list(conn: Connection) -> str:
     return "\n".join(lines)
 
 
-@addon.tool(is_write=True)
+@addon.tool(is_write=True, connector=Connector("add_shopping_items", "Add to the shopping list"))
 async def add_shopping_items(conn: Connection, items: ItemList) -> str:
     """Add groceries and supermarket products to the shopping list, each with its own quantity and note when the user gave them. A product already on the list is not added twice (a quantity or note given now replaces the old one); one bought before comes back to buy.
 
@@ -120,7 +120,7 @@ def _resolve(lst: ShoppingList, refs: List[str], prefer_checked: Optional[bool])
     return found, problems
 
 
-@addon.tool(is_write=True)
+@addon.tool(is_write=True, connector=Connector("update_shopping_items", "Update shopping list items"))
 async def update_shopping_items(conn: Connection, action: Literal["bought", "to_buy", "remove", "clear_bought"],
                                 items: Optional[List[str]] = None) -> str:
     """Mark shopping-list items bought or back to buy, remove them, or clear every bought item. Name the items as the user did, or by id; no need to read the list first.

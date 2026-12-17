@@ -221,7 +221,7 @@ async def add_task(
         due_date: YYYY-MM-DD (compute it with get_current_time).
         priority: 'low', 'medium' or 'high'.
         group: The task group by name, e.g. 'Work'; picked automatically when left out.
-        location: One of the user's zones, e.g. 'home' (get_zones maps 'work' or 'my parents' to one).
+        location: One of the user's zones (saved places), e.g. 'home'; the list of places maps 'work' or 'my parents' to one.
         location_event: 'arrive' at or 'leave' the location.
         time_trigger: When to remind, 'YYYY-MM-DD HH:MM' (compute it with get_current_time); a time already past moves to the next day.
         car_trigger: 'enter' or 'leave' the car.
@@ -294,7 +294,7 @@ async def add_task(
 
 
 @addon.tool(is_write=True, describe=approvals.update_task, connector=Connector(
-    "update_task", "Change a task",
+    "update_task", "Update a task",
     description=("Change one of the user's tasks in Dana: complete or reopen it, rename it, or change its details, "
                  "group or reminders. Only what you pass changes; '' removes a field.")))
 async def update_task(
@@ -317,7 +317,7 @@ async def update_task(
     Args:
         item: The task's ID (from list_tasks) or its title.
         summary: The new title.
-        location: A zone to remind at (see get_zones); '' removes the location trigger.
+        location: A zone (saved place) to remind at; '' removes the location trigger.
         location_event: 'arrive' or 'leave'.
         time_trigger: 'YYYY-MM-DD HH:MM' (compute it with get_current_time); '' removes it.
         car_trigger: 'enter' or 'leave'; '' removes it.
@@ -430,7 +430,7 @@ async def delete_task(conn: Connection, item: str) -> str:
 
 
 @addon.tool(connector=Connector(
-    "get_zones", "List the user's places",
+    "list_places", "List saved places",
     description=("The user's places in Dana (Home and the others they added): the names a location reminder of "
                  "add_task or update_task can use. Map what the user said ('work', 'my parents') to one of them; "
                  "new places are added in Dana's settings.")))

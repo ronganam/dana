@@ -164,6 +164,11 @@ for _u in (ROBIN, GAL):
 if store.is_connected(MAYA, "tasks"):
     store.disconnect(MAYA, "tasks")
 store.connect(ROBIN, "lab")
+# The other add-ons a new user gets that mark tools (each one's: tests/test_connector_tools.py) are off here, so
+# an app's choices are essentials (every user has it), tasks and lab.
+for _u in (ROBIN, GAL, MAYA):
+    for _name in {t.addon for t in all_tools() if t.connector is not None} - {"essentials", "tasks", "lab"}:
+        store.disconnect(_u, _name)
 ensure_default_groups_for_everyone()
 APP_TOKENS = {u.id: users.issue_token(u.id, "app")[0] for u in (ROBIN, GAL, MAYA)}
 CALLS: Dict[str, int] = {}  # tools/call per app token
@@ -251,8 +256,10 @@ def test_connector_rules() -> None:
     check("tasks marks its first slice", tasks_marked == sorted(["list_tasks", "list_task_groups", "get_zones",
                                                                   "add_task", "update_task", "delete_task"]),
           tasks_marked)
-    check("no add-on but tasks (and the test's lab) marks a tool yet",
-          {t.addon for t in all_tools() if t.connector is not None} == {"tasks", "lab"})
+    check("only the first set's add-ons (and the test's lab) mark tools (each tool: tests/test_connector_tools.py)",
+          {t.addon for t in all_tools() if t.connector is not None} <= {
+              "money", "phone", "whatsapp", "telegram_account", "homeassistant", "people", "tasks", "shopping",
+              "knowledge", "watches", "essentials", "lab"})
 
 
 def test_migration() -> None:
@@ -323,14 +330,15 @@ async def test_apps_api(c: TestClient) -> Dict[str, Any]:
     classes = {t["name"]: (t["class"], t["allowable"]) for t in lab_choice.get("tools", [])}
     check("GET apps: Robin's three apps, newest first, never Gal's", [a["name"] for a in body["apps"]] ==
           ["Tasks only", "Reader", "Claude"], body["apps"])
-    check("GET apps: the choices: tasks and lab, each tool's class and whether it may be allowed",
-          [x["addon"] for x in body["choices"]] == ["tasks", "lab"]
+    check("GET apps: the choices: essentials, tasks and lab, each tool's class and whether it may be allowed",
+          [x["addon"] for x in body["choices"]] == ["essentials", "tasks", "lab"]
           and classes == {"lab_read": ("read", False), "lab_framed": ("read", False), "lab_fail": ("read", False),
                           "lab_switch": ("outside", True), "lab_door": ("outside", True),
                           "lab_send": ("send_or_destroy", False), "lab_plan": ("send_or_destroy", False)}, classes)
     r = await c.get("/api/connector/apps", headers=h(APP_TOKENS[MAYA.id]))
-    check("GET apps: Maya has no apps and nothing to pick", await r.json() == {"apps": [], "choices": [],
-                                                                               "levels": ["read", "act"], "path": "/mcp"})
+    maya = await r.json()
+    check("GET apps: Maya has no apps and only essentials to pick",
+          maya["apps"] == [] and [x["addon"] for x in maya["choices"]] == ["essentials"], maya)
     r = await c.patch(f"/api/connector/apps/{out['gal_id']}", headers=h(APP_TOKENS[ROBIN.id]), json={"name": "Mine"})
     r2 = await c.delete(f"/api/connector/apps/{out['gal_id']}", headers=h(APP_TOKENS[ROBIN.id]))
     r3 = await c.get(f"/api/connector/apps/{out['gal_id']}/calls", headers=h(APP_TOKENS[ROBIN.id]))
@@ -378,7 +386,7 @@ async def test_tool_lists(c: TestClient, t: Dict[str, Any]) -> None:
     listed = {x["name"]: x for x in body["result"]["tools"]}
     check("tools/list (act): core's five, then tasks' six, then lab's seven",
           list(listed) == ["search", "now", "live_activities", "action_status", "ask", "add_task", "update_task",
-                           "delete_task", "get_zones", "list_tasks", "list_task_groups", "lab_read", "lab_framed",
+                           "delete_task", "list_places", "list_tasks", "list_task_groups", "lab_read", "lab_framed",
                            "lab_fail", "lab_switch", "lab_door", "lab_send", "lab_plan"], list(listed))
     add = listed["add_task"]
     check("a tool: its connector name, title, the Connector's description, the tool's own input schema",
@@ -395,7 +403,7 @@ async def test_tool_lists(c: TestClient, t: Dict[str, Any]) -> None:
     _, body = await rpc(c, t["reader"], "tools/list")
     names = [x["name"] for x in body["result"]["tools"]]
     check("tools/list (read): no ask, no tool that changes anything",
-          names == ["search", "now", "live_activities", "action_status", "get_zones", "list_tasks", "list_task_groups",
+          names == ["search", "now", "live_activities", "action_status", "list_places", "list_tasks", "list_task_groups",
                     "lab_read", "lab_framed", "lab_fail"], names)
     _, body = await rpc(c, t["tasks_only"], "tools/list")
     check("an app sees no tool of an add-on outside its list", not any(x["name"].startswith("lab_")

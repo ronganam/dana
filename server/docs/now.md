@@ -4,6 +4,8 @@ Server side of the **Now** screen (one queue of things that need a decision: the
 
 Chat and voice answer "what's going on?" from the same source: the essentials tool `whats_up` (`addons/essentials/tools.py`) reads `now.build(user)` (the items in their order, approvals apart, the day's non-empty slots, the lede), today's briefing (`briefing.get_today`) and the running live activities (`live.active`), in a few fields each; its result is read as text others wrote (notification cards can be on it). Essentials' `guides` part tells the model to call it once for such questions. Test: `addons/essentials/tests/test_whats_up.py`.
 
+**Connected apps** (`connector.md`): the essentials add-on marks four reads for other assistants: `get_today_overview` (`whats_up`), `list_place_visits` (`where_was_i`, `signals.md`), `get_weather` and `get_current_time`. The connector's own `now` gives the Now screen itself.
+
 The web Now screen also shows the user's live activities on top (its Live strip, from `GET /api/live`, not from this payload: `docs/live.md`, "Clients").
 
 All endpoints need the API token like every other `/api/*` route. Clients must ignore fields they don't know; optional fields may be missing.
