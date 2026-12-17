@@ -71,7 +71,11 @@ class NowListState(
     /** A connected app's calls waiting for the user's OK (Now's `held`), first in Needs you. */
     val held: List<io.github.ronganam.dana.data.connector.HeldCall> = emptyList(),
     /** The held calls answered here, by id, while their outcome shows. */
-    val heldAnswers: Map<String, io.github.ronganam.dana.ui.viewmodels.HeldController.Answer> = emptyMap()
+    val heldAnswers: Map<String, io.github.ronganam.dana.ui.viewmodels.HeldController.Answer> = emptyMap(),
+    /** Every connected app is paused: the held cards say so and offer only their no. */
+    val heldPaused: io.github.ronganam.dana.data.connector.HeldRefusal? = null,
+    /** A held card whose yes the server refused (`read_first`), by id: its sentence shows on it. */
+    val heldRefusals: Map<String, io.github.ronganam.dana.data.connector.HeldRefusal> = emptyMap()
 ) {
     /** Dana's own setup checks, shown as one row at the end. */
     val setup: List<NowItem> get() = payload?.setup.orEmpty()
@@ -104,8 +108,10 @@ class NowListActions(
     val openJob: (String) -> Unit = {},
     /** "All jobs · N": the Jobs list. */
     val allJobs: () -> Unit = {},
-    /** A held call's yes ([approve]) or no. */
-    val answerHeld: (io.github.ronganam.dana.data.connector.HeldCall, approve: Boolean) -> Unit = { _, _ -> }
+    /** A held call's yes, with its card's proof it was read. */
+    val approveHeld: (io.github.ronganam.dana.data.connector.HeldCall, io.github.ronganam.dana.data.chat.ApprovalReading.Read) -> Unit = { _, _ -> },
+    /** A held call's no. */
+    val denyHeld: (io.github.ronganam.dana.data.connector.HeldCall) -> Unit = {}
 )
 
 /** Two columns from this pane width up (the inner screen in landscape beside the rail, ≈ 790dp). */
@@ -167,7 +173,7 @@ fun NowListPane(
                 }
                 if (two) Row(capped.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                     Column(Modifier.weight(1f)) {
-                        NeedsSection(state, handlers, live, markOpen, actions.answerHeld)
+                        NeedsSection(state, handlers, live, markOpen, actions)
                         JobsBlock(state, actions)
                         TodayBlock(state, actions)
                         QuietBlocks(state, actions)
@@ -178,7 +184,7 @@ fun NowListPane(
                         EarlierBlock(state, actions)
                     }
                 } else Column(capped.padding(top = 8.dp)) {
-                    NeedsSection(state, handlers, live, markOpen, actions.answerHeld)
+                    NeedsSection(state, handlers, live, markOpen, actions)
                     JobsBlock(state, actions)
                     HomeBlock(state, actions, columnsWidth = minOf(paneWidth, COLUMN_MAX + gutter * 2) - gutter * 2)
                     TodayBlock(state, actions)
@@ -232,7 +238,7 @@ private fun NeedsSection(
     handlers: NowHandlers,
     live: LiveHandlers,
     markOpen: Boolean,
-    answerHeld: (io.github.ronganam.dana.data.connector.HeldCall, Boolean) -> Unit
+    actions: NowListActions
 ) {
     val c = circuitColors
     val newCards = remember { NewCards() }
@@ -251,9 +257,11 @@ private fun NeedsSection(
                 key("h_" + call.id) {
                     io.github.ronganam.dana.ui.components.HeldCallCard(
                         call, state.heldAnswers[call.id],
-                        onAnswer = { approve -> answerHeld(call, approve) },
+                        onApprove = { read -> actions.approveHeld(call, read) },
+                        onDeny = { actions.denyHeld(call) },
                         modifier = Modifier.riseIn("held:" + call.id in fresh),
-                        maxWidth = COLUMN_MAX
+                        maxWidth = COLUMN_MAX,
+                        refusal = state.heldPaused ?: state.heldRefusals[call.id]
                     )
                 }
             }

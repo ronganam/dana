@@ -129,6 +129,8 @@ fun rememberNowDestination(viewModel: MainViewModel): Destination {
     val jobs = remember(jobsList) { io.github.ronganam.dana.data.jobs.nowJobs(jobsList) }
     val held by viewModel.heldController.calls.collectAsState()
     val heldAnswers by viewModel.heldController.answers.collectAsState()
+    val heldPaused by viewModel.heldController.paused.collectAsState()
+    val heldRefusals by viewModel.heldController.refusals.collectAsState()
 
     val items = remember(payload, hidden) { payload?.items.orEmpty().filter { it.id !in hidden } }
     val quiet = remember(payload, hidden) { payload?.quiet.orEmpty().filter { it.id !in hidden } }
@@ -228,7 +230,9 @@ fun rememberNowDestination(viewModel: MainViewModel): Destination {
         briefing = briefing,
         jobs = jobs,
         held = held,
-        heldAnswers = heldAnswers
+        heldAnswers = heldAnswers,
+        heldPaused = heldPaused,
+        heldRefusals = heldRefusals
     )
     val listActions = remember(viewModel, talk) {
         NowListActions(
@@ -246,7 +250,8 @@ fun rememberNowDestination(viewModel: MainViewModel): Destination {
             talk = talk,
             openJob = { id -> shell.openJob(id) },
             allJobs = { shell.openJob(null) },
-            answerHeld = { call, approve -> viewModel.heldController.answer(call, approve) }
+            approveHeld = { call, read -> viewModel.heldController.approve(call, read) },
+            denyHeld = { call -> viewModel.heldController.deny(call) }
         )
     }
 

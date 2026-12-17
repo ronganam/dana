@@ -184,6 +184,26 @@ class NowModelTest {
     }
 
     @Test
+    fun aConnectedAppsRequestOffersReadAndAnswerNeverItsYes() {
+        val approve = io.github.ronganam.dana.data.models.NowAction("approve", "Send")
+        val deny = io.github.ronganam.dana.data.models.NowAction("deny", "Don't send")
+        val open = io.github.ronganam.dana.data.models.NowAction("open", "Review", client = true)
+        fun item(asker: String) = io.github.ronganam.dana.data.models.NowItem(
+            id = "approval:connector-1", kind = "approval", source = "Claude · just now", title = "Send a note to Maya", why = "",
+            primary = open, secondary = listOf(approve, deny), schedulable = false, ref = null, notification = null, blocks = emptyList(),
+            asker = asker
+        )
+        // Dana's own: the outcome verb, filled.
+        assertEquals("approve", NowModel.rowActions(item("")).primary?.action)
+        // An app's: its card in the chat (read whole there), and the no; no yes anywhere on Now.
+        val app = NowModel.rowActions(item("Claude"))
+        assertEquals("open", app.primary?.action)
+        assertEquals(NowModel.READ_AND_ANSWER, app.primary?.label)
+        assertTrue(app.primary!!.client)
+        assertEquals(listOf("deny"), app.overflow.map { it.action })
+    }
+
+    @Test
     fun slotKeysAndNextSelection() {
         assertEquals("21", NowModel.slotKey(DaySlot.Hour(21)))
         assertEquals("home", NowModel.slotKey(DaySlot.AtHome))

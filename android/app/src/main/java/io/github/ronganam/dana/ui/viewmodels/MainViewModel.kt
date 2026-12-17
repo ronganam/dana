@@ -158,6 +158,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** A connected app's calls waiting for the user's OK (Now's `held`; the assistant sheet loads its own). */
     val heldController = HeldController(ctx, nowController.payload) { nowController.refresh() }
+    /** Settings → Connected apps: the apps and the switch that pauses them all; the held cards follow it. */
+    val connectorController = ConnectorController(ctx) { paused -> heldController.pausedChanged(paused) }
 
     /** Search from the ask bar. */
     val searchController = SearchController(ctx)

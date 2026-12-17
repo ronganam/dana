@@ -110,7 +110,8 @@ class CarNowDetailScreen(carContext: CarContext, private val item: NowRow) : Scr
                     // answered elsewhere first, or expired, says so.
                     require(act.action == "deny") { carContext.getString(R.string.car_card_only) }
                     val id = item.id.removePrefix(CarNow.HELD_PREFIX)
-                    val outcome = cfg.api().held.answer(HeldCalls.answerPath(id), approve = act.action == "approve")
+                    // Deny only: approving takes the card's proof it was read, which only the card in the app makes.
+                    val outcome = cfg.api().held.deny(HeldCalls.answerPath(id))
                     carContext.getString(if (outcome.already) R.string.conversation_held_gone else R.string.car_done)
                 } else {
                     // Said from the car: the server never approves a connected app's request from here.

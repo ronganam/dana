@@ -226,6 +226,11 @@ class NowController(
      * [onFailed]: the row came back (so the screen can re-select it).
      */
     fun act(item: NowItem, action: NowAction, isPrimary: Boolean, onFailed: () -> Unit = {}) {
+        // A connected app's request is approved only on its card in the chat, never from Now's page.
+        if (action.action == "approve" && item.asker.isNotBlank()) {
+            ctx.messages.post("Open it and read it all to approve it.")
+            return
+        }
         val args = NowModel.argsFor(item, action, _drafts.value[item.id], isPrimary)
         send(item.id, action.action, args, item, onFailed)
     }

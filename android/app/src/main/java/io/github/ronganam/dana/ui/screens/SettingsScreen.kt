@@ -10,6 +10,7 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Sensors
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -25,6 +26,8 @@ import io.github.ronganam.dana.ui.screens.settings.AppRulePage
 import io.github.ronganam.dana.ui.screens.settings.AppRulesPage
 import io.github.ronganam.dana.ui.screens.settings.AssistantPage
 import io.github.ronganam.dana.ui.screens.settings.CallsPage
+import io.github.ronganam.dana.ui.screens.settings.ConnectedAppsPage
+import io.github.ronganam.dana.ui.screens.settings.ConnectedAppsRow
 import io.github.ronganam.dana.ui.screens.settings.DisplayPage
 import io.github.ronganam.dana.ui.screens.settings.LinkRow
 import io.github.ronganam.dana.ui.screens.settings.NotificationsPage
@@ -59,6 +62,7 @@ fun SettingsScreen(viewModel: MainViewModel, onBack: (() -> Unit)? = null, onOpe
         SettingsPage.CALLS -> CallsPage(toHub)
         SettingsPage.DISPLAY -> DisplayPage(toHub)
         SettingsPage.UPDATE -> UpdatePage(viewModel, toHub)
+        SettingsPage.CONNECTED_APPS -> ConnectedAppsPage(viewModel, toHub)
     }
 }
 
@@ -76,6 +80,11 @@ private fun SettingsHub(viewModel: MainViewModel, onBack: (() -> Unit)?, onOpenS
     val recordings = remember(page) { CallUploadSettings.enabled(context) }
     val captured = remember(page) { NotificationSettings.enabled(context) }
     val phone = !BuildConfig.KIOSK && !BuildConfig.TV
+    // Connected apps: listed when the user has one, or may pause them all (an admin).
+    val connector = viewModel.connectorController
+    val connectedApps by connector.apps.collectAsState()
+    val connectorState by connector.state.collectAsState()
+    LaunchedEffect(page) { if (page == null) connector.load() }
     SettingsPageFrame("Settings", onBack) {
         SettingsGroup("This phone") {
             item {
@@ -129,9 +138,13 @@ private fun SettingsHub(viewModel: MainViewModel, onBack: (() -> Unit)?, onOpenS
                 ) { shell.openSettingsPage(SettingsPage.UPDATE) }
             }
         }
-        if (onOpenActions != null) SettingsGroup("Dana") {
-            item {
+        val showConnector = connector.shown(connectedApps, connectorState)
+        if (onOpenActions != null || showConnector) SettingsGroup("Dana") {
+            if (onOpenActions != null) item {
                 LinkRow("What Dana did", "What it did on its own and every approval", Icons.AutoMirrored.Outlined.ReceiptLong, onClick = onOpenActions)
+            }
+            if (showConnector) item {
+                ConnectedAppsRow(connectedApps, connectorState) { shell.openSettingsPage(SettingsPage.CONNECTED_APPS) }
             }
         }
     }

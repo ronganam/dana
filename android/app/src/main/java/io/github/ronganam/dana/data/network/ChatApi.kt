@@ -340,9 +340,14 @@ class ChatApi(private val http: ApiClient) {
             onEvent
         )
 
-    /** Answer what the run is waiting for ([RunAction]) and follow the run on. */
-    suspend fun act(action: RunAction, onEvent: (RunEvent) -> Unit) =
-        follow(http.request("/api/assistant/approve") { post(jsonBody(RunAction.serializer(), action)) }, onEvent)
+    /**
+     * Answer what the run is waiting for ([RunAction]) and follow the run on. An approve made on
+     * the approval card carries [read], the card's proof it was read whole (`"read": true`; the
+     * server needs it for a connected app's request: docs/connector.md, "Approve only on the
+     * card"); the watch and the car have none to give.
+     */
+    suspend fun act(action: RunAction, read: io.github.ronganam.dana.data.chat.ApprovalReading.Read? = null, onEvent: (RunEvent) -> Unit) =
+        follow(http.request("/api/assistant/approve") { post(jsonBody(actBody(action, read))) }, onEvent)
 
     /** Stop the session's run; false when the server didn't take it. */
     suspend fun cancel(sessionId: String): Boolean = try {
@@ -413,6 +418,15 @@ class ChatApi(private val http: ApiClient) {
 
     companion object {
         private const val TAG = "ChatApi"
+
+        /** `POST /api/assistant/approve`'s body: [action], and `"read": true` only with the card's proof ([read]). */
+        fun actBody(action: RunAction, read: io.github.ronganam.dana.data.chat.ApprovalReading.Read?): JsonObject {
+            val base = ApiJson.encodeToJsonElement(RunAction.serializer(), action).jsonObject
+            return if (read == null || action.action != "approve") base else buildJsonObject {
+                base.forEach { (k, v) -> put(k, v) }
+                read.into(this)
+            }
+        }
 
         /**
          * The JSON body of `POST /api/assistant/message`. A tap is neither
