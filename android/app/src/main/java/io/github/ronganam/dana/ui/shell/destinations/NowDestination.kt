@@ -88,7 +88,8 @@ internal fun rememberHomeState(viewModel: MainViewModel): HomeState {
 
 /**
  * Now: the greeting, the ask field, what needs a decision (`NowController`,
- * from `GET /api/now`, with the live activities waiting for an OK first),
+ * from `GET /api/now`, with a connected app's held calls (`HeldController`)
+ * and the live activities waiting for an OK first),
  * Home, the rest of today, what is going on (the live activities) and the
  * quieter sections. A row opens its item's page: beside the list unfolded
  * (the stage appears only while something is open, so the list has the
@@ -126,6 +127,8 @@ fun rememberNowDestination(viewModel: MainViewModel): Destination {
     LaunchedEffect(Unit) { viewModel.reviewController.fetchBriefing() }
     val jobsList by viewModel.jobsController.list.collectAsState()
     val jobs = remember(jobsList) { io.github.ronganam.dana.data.jobs.nowJobs(jobsList) }
+    val held by viewModel.heldController.calls.collectAsState()
+    val heldAnswers by viewModel.heldController.answers.collectAsState()
 
     val items = remember(payload, hidden) { payload?.items.orEmpty().filter { it.id !in hidden } }
     val quiet = remember(payload, hidden) { payload?.quiet.orEmpty().filter { it.id !in hidden } }
@@ -223,7 +226,9 @@ fun rememberNowDestination(viewModel: MainViewModel): Destination {
         hidden = hiddenCards,
         home = home,
         briefing = briefing,
-        jobs = jobs
+        jobs = jobs,
+        held = held,
+        heldAnswers = heldAnswers
     )
     val listActions = remember(viewModel, talk) {
         NowListActions(
@@ -240,7 +245,8 @@ fun rememberNowDestination(viewModel: MainViewModel): Destination {
             ask = { shell.openThread(); shell.askFocus++ },
             talk = talk,
             openJob = { id -> shell.openJob(id) },
-            allJobs = { shell.openJob(null) }
+            allJobs = { shell.openJob(null) },
+            answerHeld = { call, approve -> viewModel.heldController.answer(call, approve) }
         )
     }
 

@@ -204,11 +204,13 @@ object LiveActivities {
 
     /**
      * Where [open] leads: https as is, a conversation ("/chat/<id>",
-     * "/chat?session=<id>", "/sessions/<id>") to it in the app, a "/path" to
-     * that screen (or the web app at [serverUrl]), "" to Dana.
+     * "/chat?session=<id>", "/sessions/<id>") to it in the app, "/" to Now, a
+     * "/path" to that screen (or the web app at [serverUrl]), "" to Dana.
      */
     fun openTarget(open: String, serverUrl: String): Open = when {
         open.startsWith("https://") -> Open.Web(open)
+        // The web app's root is Now (a held call's push opens it).
+        open == "/" -> Open.Screen("now")
         open.startsWith("/") && sessionOf(open) != null -> sessionOf(open)!!.let { if (it == "main") Open.Screen("chat") else Open.Session(it) }
         open.startsWith("/") -> {
             val parts = open.removePrefix("/").substringBefore('?').substringBefore('#').split('/')

@@ -12,13 +12,14 @@ import androidx.car.app.model.Template
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import io.github.ronganam.dana.R
+import io.github.ronganam.dana.data.connector.HeldCalls
 import io.github.ronganam.dana.data.models.NowAction
 import io.github.ronganam.dana.data.network.NowApi
 import io.github.ronganam.dana.data.network.ServerConfig
 import kotlinx.coroutines.launch
 
 /**
- * Now in the car (`GET /api/now`): approvals first, then what needs the user, capped to the host's
+ * Now in the car (`GET /api/now`): a connected app's held calls and approvals first, then what needs the user, capped to the host's
  * driving list limit. Tapping an item opens [CarNowDetailScreen] to confirm or act.
  */
 class CarNowScreen(carContext: CarContext) : Screen(carContext) {
@@ -101,9 +102,18 @@ class CarNowDetailScreen(carContext: CarContext, private val item: NowRow) : Scr
         acting = true
         invalidate()
         scope.launch {
-            runCatching { cfg.api().now.act(item.id, act.action, act.args) }
-                .onSuccess { res ->
-                    CarUi.toast(carContext, res.message?.takeIf { it.isNotBlank() } ?: carContext.getString(R.string.car_done))
+            runCatching {
+                if (item.id.startsWith(CarNow.HELD_PREFIX)) {
+                    // A connected app's held call: its own route; answered elsewhere first, or expired, says so.
+                    val id = item.id.removePrefix(CarNow.HELD_PREFIX)
+                    val outcome = cfg.api().held.answer(HeldCalls.answerPath(id), approve = act.action == "approve")
+                    carContext.getString(if (outcome.already) R.string.conversation_held_gone else R.string.car_done)
+                } else {
+                    cfg.api().now.act(item.id, act.action, act.args).message
+                }
+            }
+                .onSuccess { message ->
+                    CarUi.toast(carContext, message.takeIf { it.isNotBlank() } ?: carContext.getString(R.string.car_done))
                     screenManager.pop()
                 }
                 .onFailure { e ->

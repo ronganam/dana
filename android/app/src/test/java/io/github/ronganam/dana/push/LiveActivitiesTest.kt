@@ -131,6 +131,8 @@ class LiveActivitiesTest {
         assertEquals(Open.Screen("jobs/12"), LiveActivities.openTarget("/jobs/12?from=push", server))
         assertEquals(Open.Web("https://dana.example.org/israel_rail"), LiveActivities.openTarget("/israel_rail", server))
         assertEquals(Open.Home, LiveActivities.openTarget("", server))
+        // The web app's root is Now (a held call's push opens it).
+        assertEquals(Open.Screen("now"), LiveActivities.openTarget("/", server))
         assertEquals(Open.Home, LiveActivities.openTarget("http://plain.example.org", server))
         assertEquals(Open.Home, LiveActivities.openTarget("/israel_rail", ""))
     }

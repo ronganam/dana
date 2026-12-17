@@ -13,6 +13,7 @@
     <string name="conversation_denied">Denied</string>
     <string name="conversation_busy">I\'m still working on the last one. Try again in a moment.</string>
     <string name="conversation_gone">That was already answered.</string>
+    <string name="conversation_held_gone">That was already answered, or it expired.</string>
     <string name="conversation_failed">Couldn\'t send that: %1$s</string>
     <string name="conversation_offline">the server can\'t be reached</string>
     <string name="conversation_shortcut">Dana</string>

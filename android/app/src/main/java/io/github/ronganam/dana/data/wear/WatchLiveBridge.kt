@@ -3,6 +3,8 @@ package io.github.ronganam.dana.data.wear
 import android.content.Context
 import android.util.Log
 import androidx.core.content.edit
+import io.github.ronganam.dana.data.connector.HeldCall
+import io.github.ronganam.dana.data.connector.HeldCalls
 import io.github.ronganam.dana.data.models.LiveActivity
 import io.github.ronganam.dana.data.models.NowBlock
 import io.github.ronganam.dana.data.models.NowItem
@@ -28,7 +30,7 @@ import java.io.IOException
  * What is live and what waits for the owner, for the watch (docs/wear.md,
  * "Live and waiting"): the running live activities (from the `live` push and
  * every answer the phone redraws its Live Updates from: [onLive]) and Now's
- * approvals ([refresh]), kept as one [WatchLivePart] (pref `watch_live`) and
+ * approvals, a connected app's held calls first ([refresh]), kept as one [WatchLivePart] (pref `watch_live`) and
  * merged into every snapshot the watch gets ([withLive], `WearCards.sendSnapshot`).
  * A change of the part alone sends the snapshot again only when its rev
  * differs from the last one sent (battery). The watch's answers ([answer]) go
@@ -106,13 +108,46 @@ object WatchLiveBridge {
         )
     }
 
+    /**
+     * A connected app's held call as the watch's approval (server docs/connector.md, "Held
+     * calls"): the same card words as on the phone; [WatchApproval.id] `held:<id>` tells the
+     * phone to answer it on its own route, and its session `held-<id>` makes "Open on phone"
+     * open Now (it has no conversation).
+     */
+    fun approvalOf(call: HeldCall): WatchApproval {
+        val v = call.view
+        val detail = (listOfNotNull(v.body?.trim()?.takeIf { it.isNotEmpty() }) +
+            v.details.map { (k, value) -> if (k.isBlank()) value.trim() else "${k.trim()}: ${value.trim()}" }).joinToString("\n")
+        val cut = detail.length > MAX_DETAIL || v.body?.trimEnd()?.endsWith("…") == true
+        return WatchApproval(
+            id = HELD_PREFIX + call.id,
+            sessionId = HeldCalls.SESSION_PREFIX + call.id,
+            callId = call.id,
+            title = v.title,
+            detail = if (cut) detail.take(MAX_DETAIL - 1).trimEnd() + "…" else detail,
+            cut = cut,
+            yes = v.yes,
+            no = v.no,
+        )
+    }
+
+    /** What waits on the watch from one Now answer: the held calls (someone waits on them) first, then Now's approvals. */
+    fun approvalsOf(p: io.github.ronganam.dana.data.models.NowPayload, nowMs: Long): List<WatchApproval> =
+        (HeldCalls.waiting(p.held, nowMs).map(::approvalOf) + p.items.mapNotNull(::approvalOf)).take(WatchLivePart.MAX_APPROVALS)
+
     /** The sentence the watch shows when the server refused an answer. */
     fun refusal(e: Exception): String = when {
+        e is HeldGone -> if (e.status == "expired") "It expired before you answered." else "It was already answered."
         e is IOException -> "Dana isn't reachable."
         e is ApiException && e.code == 409 -> "Already answered, or Dana is still working."
         e is ApiException && (e.code == 404 || e.code == 400) -> "That isn't waiting any more."
         else -> "That didn't work."
     }
+
+    /** A held call answered elsewhere first, or expired ([status] how it ended; "" unknown). */
+    class HeldGone(val status: String) : Exception("Held call already $status")
+
+    private const val HELD_PREFIX = "held:"
 
     // ---------- the phone ----------
 
@@ -147,7 +182,7 @@ object WatchLiveBridge {
         val live = runCatching { liveFor(api.live.list(), now) }
             .onFailure { if (it is CancellationException) throw it; Log.d(TAG, "Live not read: ${it.message}") }
             .getOrElse { old.live }
-        val approvals = runCatching { NowApi.parse(api.now.nowText()).items.mapNotNull(::approvalOf).take(WatchLivePart.MAX_APPROVALS) }
+        val approvals = runCatching { approvalsOf(NowApi.parse(api.now.nowText()), now) }
             .onFailure { if (it is CancellationException) throw it; Log.d(TAG, "Approvals not read: ${it.message}") }
             .getOrElse { old.approvals }
         val next = WatchLivePart(live, approvals)
@@ -174,8 +209,15 @@ object WatchLiveBridge {
                 }
                 WatchAnswer.APPROVAL -> {
                     require(request.action == "approve" || request.action == "deny") { "Unknown answer ${request.action}" }
-                    val args: JsonObject = buildJsonObject { put("call_id", request.callId); put("device", "watch") }
-                    api.now.act(request.id, request.action, args)
+                    if (request.id.startsWith(HELD_PREFIX)) {
+                        val id = request.callId.ifBlank { request.id.removePrefix(HELD_PREFIX) }
+                        val outcome = api.held.answer(HeldCalls.answerPath(id), approve = request.action == "approve")
+                        // Answered elsewhere first, or it expired: say so (the next snapshot takes it away).
+                        if (outcome.already) throw HeldGone(outcome.status)
+                    } else {
+                        val args: JsonObject = buildJsonObject { put("call_id", request.callId); put("device", "watch") }
+                        api.now.act(request.id, request.action, args)
+                    }
                 }
                 else -> throw IllegalArgumentException("Unknown kind ${request.kind}")
             }
