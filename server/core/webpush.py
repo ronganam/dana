@@ -367,8 +367,10 @@ def render(kind: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         title, body = d.get("title") or "Dana", d.get("text") or ""
         sid = str(d.get("session_id") or "main")
         opens = str(d.get("open") or "")
-        # A job's push opens the job (an addon's session says where: core/followup.py); a chat's opens the chat.
-        tag, url = f"dana-{sid}", (opens if opens.startswith("/jobs/") and "//" not in opens else "/#chat")
+        # A job's push opens the job (an addon's session says where: core/followup.py), a connected app's
+        # held call Now ("/", where it waits); a chat's opens the chat.
+        tag, url = f"dana-{sid}", (opens if opens == "/" or (opens.startswith("/jobs/") and "//" not in opens)
+                                   else "/#chat")
     else:
         return None
     if not str(title).strip() and not str(body).strip():

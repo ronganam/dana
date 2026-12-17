@@ -18,6 +18,7 @@ Plain DB reads plus cached values; no model call. Calendar events are the caller
   "lede": "Noa at 19:30, rain after nine.",
   "briefing": {"edition": "morning", "date": "2026-11-14", "for_date": "2026-11-14", "headline": "A busy day"},
   "items": [Item],
+  "held": [Item],
   "setup": [Item],
   "quiet": [QuietEntry],
   "quiet_total": 7,
@@ -33,6 +34,7 @@ Plain DB reads plus cached values; no model call. Calendar events are the caller
 - `notifications`: same numbers as `GET /api/notifications/overview` `counts` (`total` = active, not snoozed; `noise` = `dismiss` bucket + anything from a quiet app; `needs_you`).
 - `day.calendar`: false when the calendar couldn't be read (events are then missing from the slots).
 - `setup`: Dana's own failing self-checks (`kind` "check", `source` "Dana check": no wake signal yet, no briefing today, no phone registered for push…), every one not hidden, in the same Item shape and with the same actions as before; they are **not** in `items` (the queue is what needs the user: approvals, notifications, loops, suggestions, late reminders, money, reconnects, the review). Clients show them after the queue as one row ("Dana needs setup · 3") that opens the list. Connections to reconnect (`kind` "reconnect") stay in `items`. Before this change the checks were the last cards of `items` (at most 3).
+- `held`: the user's held calls, a connected app's calls waiting for their OK (docs/connector.md, "Held calls"), oldest first, as approval items (below, "Held calls"). Their own key, not in `items`: older clients answer every approval in `items` by its session (`/api/now/act`), and these have none; a client that does not know `held` simply does not show them. Clients show them first among what needs the user.
 - `home` (only for a user with the `homeassistant` add-on): their pinned home controls, as `GET /api/ha/pinned` gives them (docs/access.md, "Pinned home controls"); Now waits at most 1.5 s for Home Assistant, then shows the last states read (`reachable` false). No `home` key without the add-on.
 
 ### Item
@@ -123,6 +125,19 @@ A **due reminder** is an open task whose reminder fired (the caller's `last_trig
 `day.today`: what is on today without a time — all-day events from the selected calendars (`{title, kind: "event", all_day: true, event_id}`), then open reminders due today with no time trigger (`{title, kind: "reminder", task_id}`, by title; an add-on's `DayItem(slot="today")`). Clients list them as "Today" (no time) in Next, so a reminder due today is never filed under "No moment" (its `moment` on `GET /api/tasks` is `today`: docs/tasks-and-triggers.md, "Moment groups"). One with a wake or place trigger stays in its slot instead.
 
 Hour slots: timed events from the selected calendars (all-day ones left out) and open reminders with a time trigger in that hour; anything between now and the first slot (the rest of this hour, or the night before 06:00) is listed in the first slot with its own `time`. `home`: open reminders triggered by arriving at the home zone. `wake`: open reminders with a wake trigger.
+
+### Held calls
+
+An item of `held` (`now.held_items`; fixture `tests/fixtures/now_web.json`):
+
+```json
+{"id": "held:<id>", "kind": "approval", "source": "Claude · 2 min ago",
+ "title": "⁨Claude⁩ asks to delete the reminder ‘⁨…⁩’", "card": {… "question": "Let ⁨Claude⁩ delete the reminder ‘⁨…⁩’?", "yes": "Delete", "no": "Keep it", "action": "…", "asker": "Claude"},
+ "secondary": [{"action": "approve", "label": "Delete"}, {"action": "deny", "label": "Keep it"}], "schedulable": false,
+ "ref": {"type": "held", "id": "<id>"}, "app": {"id", "name"}, "answer": "/api/connector/held/<id>", "expires_at", "blocks": […]}
+```
+
+The card is the chat approval's (docs/agent-actions.md, "The approval card"), saying which app asks; `blocks` are drawn from it as for a chat approval. Approve / Deny: `POST <answer> {action: "approve" | "deny"}` → `{held}` (its `status`: `approved`, `failed`, `denied`); 409 when it was answered elsewhere or expired, 404 when it is not the caller's. `/api/now/act` does not take `held:` ids (400). No `primary`, no snooze or hiding: a held call waits at most `CONNECTOR_HOLD_MINUTES`, then expires (the user is told). It leaves `held` once answered anywhere.
 
 ## `POST /api/now/act`
 

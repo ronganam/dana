@@ -206,6 +206,12 @@ async def test_send_and_routing() -> None:
             check("a dana_reply approval: Approve / Deny, the token and the call for the worker, opens the chat",
                   [a["action"] for a in shown["actions"]] == ["approve", "deny"] and shown["data"]["action_token"] == "tok"
                   and shown["data"]["call_id"] == "c1" and shown["url"] == "/#chat", shown)
+            await notify.send(GAL, notify.Message(kind="dana_reply", data={**data, "session_id": "held-h1", "call_id": "h1",
+                                                                            "held_id": "h1", "run_id": "", "open": "/"}))
+            shown = gal_browser.read(service.got[-1][2])
+            check("a connected app's held call: Approve / Deny with its token, opens Now where it waits",
+                  [a["action"] for a in shown["actions"]] == ["approve", "deny"] and shown["url"] == "/"
+                  and shown["data"]["session_id"] == "held-h1" and shown["data"]["call_id"] == "h1", shown)
 
             service.status["/gal"] = 410
             ok = await webpush.send(GAL, "notify", {"title": "x", "text": "y"})

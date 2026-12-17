@@ -141,3 +141,14 @@ On the phone it is the event `dana_reply` (`addons/phone/push.py`, TTL 12 h); in
 | `POST /api/followup/answer {token? \| session_id + call_id?, action: approve \| deny \| select, selection?}` | `{ok, session_id, run_id}`: resumes the waiting call; an approve / deny uses the token up |
 
 Errors: 400 `invalid` (no text, an unknown action, one that doesn't fit what waits), 401 (no credentials and no valid token), 404 `not_found` (no session), 409 `gone` (that call was answered elsewhere, or a used token), `session_busy` or `session_gone` (an add-on's session whose item was deleted: a job's; `SessionOwner.gone`, the chat routes answer it too). The Now approval card's Approve / Deny run the same answer (docs/now.md). Tests: `test_followup.py`.
+
+**A connected app's held call** (docs/connector.md, "Held calls"; `core/followup.py` taps `core.held_call.asked` / `decided`). Asked: one `dana_reply` approval in its own session `held-<id>` (`session_title` the app's name), with no run and no message:
+
+```
+{"kind": "approval", "run_id": "", "session_id": "held-<id>", "session_title": "Claude", "message_id": null,
+ "title": "Let ⁨Claude⁩ send a note to Maya?", "text", "asked": "", "call_id": "<id>", "held_id": "<id>",
+ "app": {"id", "name"}, "card" (asked_by: says which app asks), "actions": ["approve", "deny"], "expires_at",
+ "open": "/", "created_at", "action_token", "token_expires_at"}
+```
+
+It is answered like a chat approval: `POST /api/followup/answer` with its token, or with credentials and `session_id` `held-<id>` + `call_id`; that approves or denies the held call itself (`{ok, session_id, run_id: "", held}`), uses the token up, and answers 409 `gone` once the call was decided anywhere or expired, 404 for another user's. It takes no reply (400). When the call ends (answered anywhere, expired), the outcome replaces it in the same session: `{"kind": "answer", "run_id": "", "session_id": "held-<id>", "title": "Dana", "text": "⁨Claude⁩ asked to …: done.", "held_id", "status", "actions": [], "open": "/"}`; an expired one's push carries the text as the message's own (a notice: Telegram says it too). The web push opens Now (`/`). An app that does not know `held_id` shows and answers it as any approval (its Approve / Deny post the session and call id it was given) and treats the outcome as an answer; opening it opens the session, which has no messages.

@@ -7,6 +7,10 @@
 - ``POST /api/followup/answer {token? | session_id + call_id, action, selection?}`` → ``{ok, session_id, run_id}``:
   ``approve`` / ``deny`` the waiting call, or ``select`` options (indices)
 
+A held call's push (session ``held-<held id>``, core/followup.py) is answered by ``/api/followup/answer`` too:
+``approve`` / ``deny`` decide the held call (core/connector/held.py ``answer``; approving runs it) →
+``{ok, session_id, run_id: "", held}``; ``/api/followup/reply`` refuses it (400 ``invalid``: no reply).
+
 Both take the device's own credentials (Bearer token or session cookie: then ``session_id`` names the session,
 ``main`` by default, and ``call_id`` the call an answer is for) or, without any, the push's ``token`` (its session,
 run and call; it expires after ``followup.TOKEN_HOURS``, an approve / deny uses it up). Neither streams: the
@@ -21,6 +25,7 @@ from typing import Any, Dict, Optional, Tuple, Union
 from aiohttp import web
 
 from core import followup, users
+from core.connector import held as held_calls
 from core.runs import SessionBusyError
 from core.session_runner import SessionGone
 from core.session import owned_by_someone_else
@@ -101,6 +106,10 @@ async def answer_api(request: web.Request) -> web.Response:
     user, session_id, call_id, token, row = who
     action = str(body.get("action") or "")
     selection = body.get("selection")
+    held_id = followup.held_of(session_id)
+    if held_id is not None or (row is not None and row.get("kind") == followup.HELD_KIND):
+        return await _answer_held(user, session_id, held_id or "", call_id, action, token, row,
+                                  str(body.get("device") or ""))
     if row is not None:
         kind = row.get("kind")
         if not call_id or not ((kind == "approval" and action in ("approve", "deny"))
@@ -124,6 +133,24 @@ async def answer_api(request: web.Request) -> web.Response:
                 followup.unconsume(token)
             return _error("session_busy", "Dana is still working on the previous request.", 409)
     return _started(session_id, run)
+
+
+async def _answer_held(user: User, session_id: str, held_id: str, call_id: str, action: str, token: Optional[str],
+                       row: Optional[Dict[str, Any]], device: str) -> web.Response:
+    """Approve / Deny on a held call's push: decides the held call (once; approving runs it)."""
+    if action not in held_calls.ACTIONS:
+        return _error("invalid", "This notification cannot answer that.", 400)
+    if not held_id or (call_id and call_id != held_id):
+        return _error("gone", "That was already answered.", 409)
+    if row is not None and (row.get("used_at") or not followup.consume(token or "")):
+        return _error("gone", "That was already answered.", 409)
+    found, decided = await held_calls.answer(user, held_id, action, surface=device or "push")
+    if found is None:
+        return _error("not_found", "No such request.", 404)
+    if not decided:
+        return _error("gone", "That was already answered, or it expired.", 409)
+    return web.json_response({"ok": True, "session_id": session_id, "run_id": "",
+                              "held": held_calls.to_wire(user, found)})
 
 
 def setup(app: web.Application) -> None:

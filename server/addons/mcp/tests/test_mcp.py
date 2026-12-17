@@ -85,8 +85,8 @@ async def test_mcp_addon(client: TestClient, base: str) -> None:
     r = await client.post("/api/mcp/servers", headers=h(ROBIN_TOKEN),
                           json={"name": "Dana", "url": base + "/mcp", "token": token})
     body = await r.json()
-    check("Robin adds Dana's own /mcp: 201, status ok, its tools read (core's 5, the tasks add-on's 6)",
-          r.status == 201 and body["status"] == "ok" and len(body["tools"]) == 11, body)
+    check("Robin adds Dana's own /mcp: 201, status ok, its tools read (core's 6, the tasks add-on's 6)",
+          r.status == 201 and body["status"] == "ok" and len(body["tools"]) == 12, body)
     check("the payload never carries the token (header names only)", body["headers"] == ["Authorization"]
           and token not in str(body))
     server_id = body["id"]

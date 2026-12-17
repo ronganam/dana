@@ -67,7 +67,7 @@
   function ledeLine(payload) {
     const lede = payload && typeof payload.lede === "string" ? payload.lede.trim() : "";
     if (lede) return lede;
-    const items = (payload && payload.items) || [];
+    const items = needsItems(payload);
     if (!items.length) return "Nothing needs you right now.";
     const p = parts(payload && payload.now);
     const h = p ? p.h : 12;
@@ -143,6 +143,32 @@
   function calmLine(payload, shownItems) {
     const items = shownItems || (payload && payload.items) || [];
     return items.length ? "" : "Nothing needs you right now.";
+  }
+
+  /** The cards of Now's queue: a connected app's calls waiting for the user (`held`: approval cards of their
+   *  own key, server/docs/now.md "Held calls") first, then `items`. */
+  function needsItems(payload) {
+    const held = payload && Array.isArray(payload.held) ? payload.held : [];
+    const items = payload && Array.isArray(payload.items) ? payload.items : [];
+    return [...held, ...items];
+  }
+
+  /** Approve / Deny of a held call: {path, body} of `POST /api/connector/held/{id}` (its `answer`), or null for
+   *  any other card or action (those go to /api/now/act). */
+  function heldRequest(item, action) {
+    if (!item || !item.ref || item.ref.type !== "held" || !action || !["approve", "deny"].includes(action.action)) return null;
+    return { path: item.answer || `/api/connector/held/${encodeURIComponent(item.ref.id)}`, body: { action: action.action } };
+  }
+
+  /** What answering a held call came to: {ok, message} (ok: the card stays gone). */
+  function heldOutcome(status, body) {
+    const held = body && body.held;
+    if (status === 200 && held) {
+      return { ok: true, message: { approved: "Done", failed: "That didn't work", denied: "Denied" }[held.status] || "Done" };
+    }
+    if (status === 409) return { ok: false, message: "Already answered, or it expired" };
+    if (status === 404) return { ok: false, message: "That isn't waiting any more" };
+    return { ok: false, message: status ? `Couldn't do that (${status})` : "No connection: nothing changed" };
   }
 
   /** An approval answered in place: {view, yes, no} (the indexes of its approve / deny actions in `secondary`),
@@ -504,7 +530,7 @@
 
   globalThis.DanaNow = {
     KIND_HUES, hueOf, dayHue, parts, dateLine, minutesNow, clock, ledeLine, dayRef, dayCells, greeting, header, calmLine,
-    approvalOf, jobApprovalOf, jobsView, nextRows, tileState, homeView, toggled, toggleReceipt, pinChoices, DOMAIN_ICONS,
+    needsItems, heldRequest, heldOutcome, approvalOf, jobApprovalOf, jobsView, nextRows, tileState, homeView, toggled, toggleReceipt, pinChoices, DOMAIN_ICONS,
     chosen, isChecked, primaryLabel, chosenMessage, actBody, clientTarget, canDo,
     removeItem, restoreItem, reconcile, notificationsLine, updatedAgo, step, isRtl, appIcon, briefingRow, ledeBesides,
   };

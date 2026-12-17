@@ -204,7 +204,7 @@
         "tool": "lab_send",
         "class": "send_or_destroy",
         "card": {
-          "title": "Lab send",
+          "title": "⁨Claude⁩ asks to lab send",
           "heading": "Action",
           "emoji": "⚠️",
           "body_label": "",
@@ -220,12 +220,14 @@
             ],
             [
               "Api token",
-              "s3cret"
+              "…"
             ]
           ],
-          "question": "Go ahead?",
+          "question": "Let ⁨Claude⁩ lab send?",
           "yes": "Approve",
-          "no": "Deny"
+          "no": "Deny",
+          "action": "Lab send",
+          "asker": "Claude"
         },
         "status": "waiting",
         "asked_at": "2026-12-17T09:30:00+02:00",
@@ -243,7 +245,7 @@
       "tool": "lab_send",
       "class": "send_or_destroy",
       "card": {
-        "title": "Lab send",
+        "title": "⁨Claude⁩ asks to lab send",
         "heading": "Action",
         "emoji": "⚠️",
         "body_label": "",
@@ -259,12 +261,14 @@
           ],
           [
             "Api token",
-            "s3cret"
+            "…"
           ]
         ],
-        "question": "Go ahead?",
+        "question": "Let ⁨Claude⁩ lab send?",
         "yes": "Approve",
-        "no": "Deny"
+        "no": "Deny",
+        "action": "Lab send",
+        "asker": "Claude"
       },
       "status": "approved",
       "asked_at": "2026-12-17T09:30:00+02:00",
@@ -285,7 +289,7 @@
       "tool": "lab_send",
       "class": "send_or_destroy",
       "card": {
-        "title": "Lab send",
+        "title": "⁨Claude⁩ asks to lab send",
         "heading": "Action",
         "emoji": "⚠️",
         "body_label": "",
@@ -301,12 +305,14 @@
           ],
           [
             "Api token",
-            "s3cret"
+            "…"
           ]
         ],
-        "question": "Go ahead?",
+        "question": "Let ⁨Claude⁩ lab send?",
         "yes": "Approve",
-        "no": "Deny"
+        "no": "Deny",
+        "action": "Lab send",
+        "asker": "Claude"
       },
       "status": "approved",
       "asked_at": "2026-12-17T09:30:00+02:00",

@@ -21,19 +21,37 @@ calls (another user's answers 404 like an unknown one). A field that is not vali
 app's (paused, expired, unknown) with 401, as a wrong token.
 """
 
+import asyncio
 import json
 import logging
-from typing import Any, Dict, Optional, Union
+from typing import Any, Dict, Optional, Set, Union
 
 from aiohttp import web
 
-from core import ratelimit
+from core import notify, ratelimit
 from core.auth import MCP_PATH, request_device, request_token_id, request_user
 from core.connector import apps, catalog, held as held_calls, protocol, record
 from core.connector.catalog import Invalid
 from core.users import User
 
 logger = logging.getLogger(__name__)
+
+_notices: Set["asyncio.Task[Any]"] = set()
+
+
+def first_use_notice(app: apps.App) -> str:
+    """What Dana tells the user when ``app`` calls for the first time."""
+    return (f"{app.name} just used Dana for the first time. Every call it makes is listed under Connected apps, "
+            "where you can pause or remove it.")
+
+
+def _notice_first_use(user: User, app: apps.App) -> None:
+    text = first_use_notice(app)
+    message = notify.Message(text=text, kind="notify", data={"title": "Dana", "text": text,
+                                                             "tag": f"connector-{app.id}", "channel": "messages"})
+    task = asyncio.get_running_loop().create_task(notify.send(user, message))
+    _notices.add(task)
+    task.add_done_callback(_notices.discard)
 
 
 def _invalid(error: Invalid) -> web.Response:
@@ -77,7 +95,8 @@ async def mcp_api(request: web.Request) -> web.StreamResponse:
     if app is None:
         return web.json_response({"error": "Unauthorized"}, status=401)
     client = ratelimit.client_key(request)
-    apps.touch(app, client)
+    if apps.touch(app, client):
+        _notice_first_use(user, app)
     try:
         message = json.loads(await request.read())
     except ValueError:
