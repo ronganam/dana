@@ -88,8 +88,10 @@ def _known_chat(user: Optional[User], value: str) -> Optional[str]:
 
 def _who(user: Optional[User], chat_id: Any) -> str:
     """Exactly where a message goes, for the card's sentence (names isolated, FSI…PDI): a person by
-    their name with their number (or chat id) beside it, a group by its name with its id, and a
-    name not yet resolved as it was given (``_by_name`` adds the fact that says so)."""
+    the user's own name for them (their person in People, or a saved contact) with their number (or
+    chat id) beside it, else the number alone, followed by the name they chose on WhatsApp marked
+    as theirs; a group by its name with its id; a name not yet resolved as it was given
+    (``_by_name`` adds the fact that says so)."""
     raw = one_line(chat_id)[:200].strip().strip("`")
     if not raw:
         return "someone"
@@ -102,8 +104,12 @@ def _who(user: Optional[User], chat_id: Any) -> str:
         return f"the group {isolate(named, 120)} ({target})" if named and named != target else f"the group {target}"
     digits = target.split("@")[0]
     number = f"+{digits}" if target.endswith(("@c.us", "@s.whatsapp.net")) else target
-    name = _person_name(user, digits) or (named if named and named != target and named != digits else None)
-    return f"{isolate(name, 120)} ({number})" if name else number
+    own = _person_name(user, digits) or (saved_contacts.saved_name(user, target) if user is not None else None)
+    if own:
+        return f"{isolate(own, 120)} ({number})"
+    if named and named not in (target, digits, number):  # a name the other side chose (a push name)
+        return f"{number} (who calls themselves {isolate(named, 120)} on WhatsApp)"
+    return number
 
 
 def _by_name(user: Optional[User], chat_id: Any) -> Tuple[str, Optional[str]]:

@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from core import clock, undo
 from core.addons import registry
+from core.connector import apps as connector_apps
 from core.users import User
 from addons.watches import actions, compiler, engine, noise, store, suggest
 from addons.watches import spec as S
@@ -32,7 +33,18 @@ def watch_json(user: User, row: Mapping[str, Any], with_load: bool = True) -> Di
             # model checks asked for it, and whether it is noisy (addons/watches/noise.py)
             "checks": int(row.get("checks") or 0), "noise": noise.describe(row),
             # the job this watch waits for (a job's wait, docs/jobs.md "Waits"), else None
-            "job": job_of(user, sp)}
+            "job": job_of(user, sp),
+            # the connected app it was made for ({id, name}; name "" once the app is removed), else None
+            "app": made_by(user, row)}
+
+
+def made_by(user: User, row: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """``{id, name}`` of the connected app watch ``row`` was made for (name "" once the app is gone), else None."""
+    app_id = row.get("app_id")
+    if not app_id:
+        return None
+    app = connector_apps.get(user, app_id)
+    return {"id": app_id, "name": app.name if app is not None else ""}
 
 
 def job_of(user: User, sp: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
@@ -83,8 +95,9 @@ async def save_new(user: User, sp: Dict[str, Any], request: str) -> Dict[str, An
     """Store a validated spec as a new active watch (a reminder gets its task now); returns the row."""
     task_id = await _with_task(user, sp, sp.get("task_id"))
     sp["task_id"] = task_id
+    doing_for = registry.acting_for()  # made in work for a connected app: the watch is that app's (actions.run_all)
     return store.create(user, title=sp["title"], kind=sp["kind"], request=request, spec=sp, task_id=task_id,
-                        next_time=_next(sp))
+                        next_time=_next(sp), app_id=doing_for.app_id if doing_for is not None else None)
 
 
 async def create_from_text(user: User, text: str) -> Tuple[Dict[str, Any], compiler.Compiled]:
@@ -190,6 +203,8 @@ def describe(row: Mapping[str, Any]) -> str:
     lines = [f"“{row['title']}” (ID: {row['id']}, {row['kind']}, {row['status']}, "
              f"{sp.get('window_start')} → {sp.get('window_end')}, {sp.get('repeat')}"
              + (f", fired {row['fires_count']}×" if row["fires_count"] else "") + ")"]
+    if row.get("app_id"):
+        lines.append("  made by a connected app: it acts only with that app's tools and asks first")
     lines += [f"  - {d}" for d in S.describe(sp)]
     acts = [a.get("type") for a in sp.get("on_match") or []]
     lines.append(f"  then: {', '.join(acts)}" + (f"; if nothing by the end: "

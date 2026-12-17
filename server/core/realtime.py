@@ -26,6 +26,7 @@ from core.agent import limit_tool_output, system_prompt
 from core.auth import request_user
 from core.users import User
 from core.addons import registry
+from core.connector import scope as connector_scope
 
 logger = logging.getLogger(__name__)
 
@@ -110,6 +111,10 @@ async def assistant_realtime_ws_api(request: web.Request) -> web.WebSocketRespon
     voice = request.query.get("voice", "alloy")
     if owned_by_someone_else(user.id, session_id):
         return web.json_response({"error": "Session not found"}, status=404)
+    if connector_scope.app_of_run(user, session_id) is not None:
+        # Work done for a connected app runs under that app's policy; realtime voice calls tools on its own
+        # and would add transcripts the app's next ask reads (docs/connector.md).
+        return web.json_response({"error": "Voice is not available in a connected app's chat."}, status=409)
 
     client_ws = web.WebSocketResponse()
     await client_ws.prepare(request)

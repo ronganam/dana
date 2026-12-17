@@ -18,6 +18,7 @@ Over the connector ``update_person`` is held when it changes how a person is rea
 ``accept_call_suggestion`` unless the suggestion is a plain task.
 """
 
+import asyncio
 import os
 import re
 import sys
@@ -38,7 +39,11 @@ addons_bootstrap.bootstrap()
 from core import access  # noqa: E402
 from core.addons import store  # noqa: E402
 from core.addons.addon import CONNECTOR_CORE_TOOLS, all_tools, find_tool  # noqa: E402
-from core.connector import apps, catalog, policy, tools as core_tools  # noqa: E402
+from core import approval_text  # noqa: E402
+from core.addons import registry  # noqa: E402
+from core.connector import apps, catalog, policy, scope, tools as core_tools  # noqa: E402
+from addons.people import cadence, store as people_store  # noqa: E402
+from addons.tasks import service as tasks_service  # noqa: E402
 from addons.homeassistant import client as ha_client, states as ha_states  # noqa: E402
 
 results: List[Tuple[str, bool]] = []
@@ -238,13 +243,24 @@ def test_home_assistant_asks() -> None:
         ("a light and a floor", {"domain": "light", "service": "turn_off", "entity_id": "light.kitchen",
                                  "service_data": {"floor_id": "up"}}, "hold"),
         ("a light and more entities", {"domain": "light", "service": "turn_off", "entity_id": "light.kitchen",
-                                       "service_data": {"entity_id": "lock.front_door"}}, "hold"),
+                                       "service_data": {"entity_id": "lock.front_door"}}, "hold"),        ("a switch (not a default domain: it may power anything)", {"domain": "switch", "service": "turn_on",
+                                                                    "entity_id": "switch.kettle"}, "hold"),
     ]
     got = {what: (policy.decide(trusted, robin, tool, args).action, policy.decide(plain, robin, tool, args).action)
            for what, args, _ in cases}
     want = {what: (action, "hold") for what, _, action in cases}
     check("control_home_device allowed: only an ordinary state service of an allowed domain on that one entity runs; "
           "everything else is held; not allowed: all held", got == want, {k: v for k, v in got.items() if v != want[k]})
+    tv = find_tool("tv_open")
+    _, viewer = apps.create(robin, "Claude on the sofa", ["homeassistant"], allowed=["open_on_tv"])
+    opens = {what: policy.decide(viewer, robin, tv, args).action for what, args in (
+        ("an app", {"what": "Netflix"}), ("a known player", {"what": "Netflix", "target_player": "media_player.tv"}),
+        ("a link", {"what": "https://example.com/watch"}), ("a deep link", {"what": "Netflix", "app": "netflix://x"}),
+        ("a bare address", {"what": "www.example.com"}),
+        ("a player Dana does not know", {"what": "Netflix", "target_player": "media_player.neighbours"}))}
+    check("attack: open_on_tv allowed runs an app on the user's own TV, but a link, a deep link or an unknown "
+          "player is held", opens == {"an app": "run", "a known player": "run", "a link": "hold", "a deep link": "hold",
+                                      "a bare address": "hold", "a player Dana does not know": "hold"}, opens)
     store.update(robin, "homeassistant", settings={"connector_cover_classes": "garage", "connector_domains": "cover, switch"})
 
     def action(domain: str, service: str, entity: str) -> str:
@@ -260,14 +276,13 @@ def test_home_assistant_asks() -> None:
 # out unframed. A new marked tool is framed, or reviewed and added here.
 NOT_OTHERS_TEXT = {
     "get_current_time", "get_weather", "where_was_i",
-    "add_task", "update_task", "delete_task", "get_zones", "list_task_groups",
-    "add_shopping_items", "update_shopping_items",
+    "add_task", "get_zones", "list_task_groups",
+    "add_shopping_items",
     "list_projects", "save_knowledge_item", "update_knowledge_item",
-    "update_person",
-    "dismiss_call_suggestion", "dismiss_notifications", "snooze_notifications",
-    "call_ha_service", "tv_volume",
+    "dismiss_notifications", "snooze_notifications",
+    "tv_volume",
     "money_over_time",
-    "create_watch", "list_watches", "pause_watch", "resume_watch",
+    "pause_watch", "resume_watch",
 }
 
 
@@ -276,6 +291,41 @@ def test_others_text() -> None:
     stale = sorted(NOT_OTHERS_TEXT - {t.name for t in marked if not catalog.frames_result(t)})
     check("every marked tool's result is framed as others' text, or reviewed as the user's own or Dana's",
           not unframed and not stale, {"unframed": unframed, "stale": stale})
+
+
+# Marked tools that can be held but have no Connector(pin=), each with why the approval card and the run
+# cannot name different things.
+NO_PIN = {
+    "accept_call_suggestion": "an exact suggestion id; the card reads that stored suggestion",
+    "call_ha_service": "an exact Home Assistant entity id, never looked up by name",
+    "tv_open": "the player among the user's own players (names the user set in Home Assistant); an unknown one asks",
+    "tv_volume": "the player among the user's own players (names the user set in Home Assistant)",
+    "create_watch": "no target: the request is the whole card",
+    "resume_watch": "an exact watch id",
+}
+
+
+def test_watches_ask() -> None:
+    robin = users.first_admin()
+    refused = []
+    for name in ("add_watch_rule", "resume_watch_rule"):
+        try:
+            apps.create(robin, "Watcher", ["watches"], allowed=[name])
+        except catalog.Invalid:
+            refused.append(name)
+    _, app = apps.create(robin, "Watcher", ["watches"])
+    got = {name: policy.decide(app, robin, find_tool(name), args).action
+           for name, args in (("create_watch", {"request": "Tell me when Gal writes"}), ("resume_watch", {"watch_id": "w1"}))}
+    check("attack: making or resuming a watch is always held (a watch acts later, unwatched) and cannot be allowed",
+          got == {"create_watch": "hold", "resume_watch": "hold"} and len(refused) == 2, (got, refused))
+
+
+def test_pins() -> None:
+    held = {t.name for t in marked if t.confirm or t.acts_outside or t.connector.ask not in (None, False)}
+    loose = sorted(n for n in held if find_tool(n).connector.pin is None and n not in NO_PIN)
+    stale = sorted(n for n in NO_PIN if n not in held or find_tool(n).connector.pin is not None)
+    check("every marked tool that can be held pins its target (Connector(pin=)) or is reviewed as exact",
+          not loose and not stale, {"loose": loose, "stale": stale})
 
 
 def test_people_and_suggestions() -> None:
@@ -306,6 +356,38 @@ def test_people_and_suggestions() -> None:
     got = {kind: policy.decide(app, robin, accept, {"suggestion_id": sid}).action for kind, sid in ids.items()}
     check("attack: over the connector accepting a task suggestion runs; anything else (a calendar event) is held",
           got == {"task": "run", "event": "hold"}, got)
+    with scope.acting_for(robin, app.id):
+        got = policy.decide(app, robin, accept, {"suggestion_id": ids["task"]}).action
+    check("attack: accepting a task suggestion is held for an app that may not see tasks (it writes to them)",
+          got == "hold", got)
+    with scope.acting_for(robin, app.id):
+        p = cadence.in_scope({"brief": "Gal owes money", "tasks": [{"title": "Pay Gal"}], "open_tasks": 1,
+                              "timeline": [{"text": "a call"}]})
+    check("attack: a person read for an app without tasks shows none of their tasks, with the phone their calls",
+          p["tasks"] == [] and p["open_tasks"] == 0 and p["brief"] == "Gal owes money" and p["timeline"], p)
+    with registry.for_app("other", ["people"], []):
+        p = cadence.in_scope({"brief": "Gal owes money", "timeline": [{"text": "a call"}]})
+    check("attack: without the phone a person shows no calls, messages or brief", not p["brief"] and not p["timeline"], p)
+
+
+async def _pins() -> None:
+    robin = users.first_admin()
+    gal = people_store.create_person(robin, "Gal Levi")
+    people_store.create_person(robin, "Galia")
+    pinned = await catalog.pin(find_tool("update_person"), robin, {"person": "Gal Levi", "add_phone": "+15550100"})
+    card = approval_text.describe("update_person", pinned, robin)
+    check("attack: update_person is pinned to the person the card names (a later rename does not move it)",
+          pinned["person"] == gal["id"] and "Gal Levi" in card["title"], {"pinned": pinned, "card": card})
+    for title in ("Pay Gal", "Pay Gal back"):
+        tasks_service.create_task(robin, title=title)
+    one = await catalog.pin(find_tool("delete_task"), robin, {"item": "Pay Gal back"})
+    try:
+        await catalog.pin(find_tool("delete_task"), robin, {"item": "Pay"})
+        loose = "pinned"
+    except ValueError as e:
+        loose = str(e)
+    check("attack: delete_task is pinned to one task id; a title that names several is refused, never a guess",
+          tasks_service.TASK_ID.fullmatch(one["item"]) is not None and loose != "pinned", {"one": one, "loose": loose})
 
 test_first_set()
 test_names_and_titles()
@@ -313,6 +395,9 @@ test_words()
 test_home_assistant_asks()
 test_others_text()
 test_people_and_suggestions()
+test_watches_ask()
+test_pins()
+asyncio.run(_pins())
 failed = [n for n, ok in results if not ok]
 print(f"\n{len(results) - len(failed)}/{len(results)} passed")
 sys.exit(1 if failed else 0)

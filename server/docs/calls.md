@@ -55,4 +55,4 @@ The web page `calls` (title "Calls"; `web/calls.js`, pure part `web/calls-core.j
 
 ## Connected apps
 
-**Connected apps** (`connector.md`): reads `list_recent_calls`, `search_calls`, `get_call_transcript`, `list_call_suggestions`; changes (run at once, with their undo) `accept_call_suggestion` (only a plain task suggestion: any other kind, a calendar event, is held for the user's OK; its result framed as others' text), `dismiss_call_suggestion`. The notification tools: `notifications.md`.
+**Connected apps** (`connector.md`): reads `list_recent_calls`, `search_calls`, `get_call_transcript`, `list_call_suggestions`; changes (run at once, with their undo) `accept_call_suggestion` (only a plain task suggestion for an app that sees tasks: any other kind, a calendar event, or a task for an app without the tasks add-on, is held for the user's OK; its result framed as others' text), `dismiss_call_suggestion` (framed as others' text). For an app without the tasks add-on, `get_call_transcript` leaves out the call's linked tasks. The notification tools: `notifications.md`.

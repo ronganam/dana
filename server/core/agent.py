@@ -662,6 +662,27 @@ class AgentOrchestrator:
             tool_name, tool_args or {}, untrusted=untrusted)
 
     @staticmethod
+    async def _judge_for_app(tc: Dict[str, Any], iteration: int
+                             ) -> Union[Dict[str, Any], Tuple[bool, Tuple[str, str, Dict[str, Any]]]]:
+        """In work done for a connected app (``registry.acting_for``): judge the call ``tc`` with the
+        connector's policy for that app (core/connector/policy.py ``judge_in_run``). Returns the tool
+        message of a refused call (its tool_start and tool_end emitted), else ``(held, (id, name,
+        pinned args))``: held, it becomes this run's approval, made from the pinned arguments."""
+        from core.connector import policy as connector_policy
+        tc_id, tool_name, tool_args = AgentOrchestrator._parse_tool_call(tc)
+        found = registry.acting_for()
+        verdict = await connector_policy.judge_in_run(users.current(), found.app_id if found else None, tool_name,
+                                                      tool_args)
+        if verdict.action == connector_policy.REFUSE:
+            logger.info(f"Refused {tool_name} in work done for a connected app: {verdict.sentence}")
+            text = f"Error: {verdict.sentence}"
+            emit({"type": "tool_start", "id": tc_id, "name": tool_name, "args": tool_args, "iteration": iteration})
+            emit({"type": "tool_end", "id": tc_id, "name": tool_name, "ok": False, "error": verdict.sentence,
+                  "result": text, "duration_ms": 0})
+            return {"role": "tool", "tool_call_id": tc_id, "name": tool_name, "content": text}
+        return verdict.action == connector_policy.HOLD, (tc_id, tool_name, verdict.args)
+
+    @staticmethod
     def _read_untrusted(messages: List[Dict[str, Any]]) -> bool:
         """A tool of this turn (the messages after the last user message)
         returned text written by other people: an ``untrusted_result`` tool
@@ -848,20 +869,35 @@ class AgentOrchestrator:
                 # an email a tool of this turn has read.
                 tainted = bool(untrusted_content) or self._read_untrusted(messages)
                 batch = []
-                for tc in tool_calls_to_process:
-                    parsed = self._parse_tool_call(tc)
-                    if self._needs_user(parsed[1], parsed[2], tainted):
-                        break
-                    # A call after an untrusted read of the same batch waits for that result:
-                    # it is decided again once the read's text is in the turn.
-                    if (not tainted and any(registry.returns_untrusted(b[1]) for b in batch)
-                            and self._needs_user(parsed[1], parsed[2], True)):
-                        break
-                    if self._changes_something(parsed[1]):
-                        if not batch:
-                            batch.append(parsed)
-                        break
-                    batch.append(parsed)
+                held_call = None
+                if registry.acting_for() is not None:
+                    # Work done for a connected app: each call, one at a time, is judged by the
+                    # connector's own policy for that app (pinned, then run, held or refused).
+                    judged = await self._judge_for_app(tool_calls_to_process[0], iteration)
+                    if isinstance(judged, dict):
+                        messages.append(judged)
+                        new_entries.append(judged)
+                        tool_calls_to_process.pop(0)
+                        continue
+                    if judged[0]:
+                        held_call = judged[1]
+                    else:
+                        batch.append(judged[1])
+                else:
+                    for tc in tool_calls_to_process:
+                        parsed = self._parse_tool_call(tc)
+                        if self._needs_user(parsed[1], parsed[2], tainted):
+                            break
+                        # A call after an untrusted read of the same batch waits for that result:
+                        # it is decided again once the read's text is in the turn.
+                        if (not tainted and any(registry.returns_untrusted(b[1]) for b in batch)
+                                and self._needs_user(parsed[1], parsed[2], True)):
+                            break
+                        if self._changes_something(parsed[1]):
+                            if not batch:
+                                batch.append(parsed)
+                            break
+                        batch.append(parsed)
 
                 if batch:
                     for tc_id, tool_name, tool_args in batch:
@@ -880,7 +916,7 @@ class AgentOrchestrator:
                     del tool_calls_to_process[:len(batch)]
                     continue
 
-                tc_id, tool_name, tool_args = self._parse_tool_call(tool_calls_to_process[0])
+                tc_id, tool_name, tool_args = held_call or self._parse_tool_call(tool_calls_to_process[0])
                 emit({"type": "tool_start", "id": tc_id, "name": tool_name,
                       "args": tool_args, "iteration": iteration})
 

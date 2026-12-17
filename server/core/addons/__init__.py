@@ -8,7 +8,8 @@
 - :mod:`.loader` — finding and importing every addon (official, site, image, installed).
 - :mod:`.scheduler` — running jobs and services.
 - :mod:`.store` — connect / update / disconnect / get a user's addon; :class:`Connection`.
-- :mod:`.registry` — a user's tool schemas, execute a tool for a user, approval flags.
+- :mod:`.registry` — a user's tool schemas, execute a tool for a user, approval flags; :func:`may_see`
+  (may the current work see an add-on's data: no for one outside a connected app's add-ons).
 - :mod:`.webhooks` — inbound webhooks (``@addon.webhook``): verification, per-connection URL tokens, dispatch.
 - :mod:`.oauth` — sign-in at a service for a connection (authorization code + PKCE, refresh, encrypted tokens).
 - :mod:`.crypto` — Fernet encryption with ``CREDENTIALS_KEY``.
@@ -25,9 +26,10 @@ from core.addons.hooks import (Approval, BriefingContext, Card, Check, Connector
                                credential, hmac_signature, hours, isolate, minutes, quoted, server_setting, shared_secret,
                                url_token)
 from core.addons.store import Connection, Forbidden, NotConnected
+from core.addons.registry import may_see
 
 __all__ = ["ADDRESS", "Approval", "BriefingContext", "Card", "Check", "Connection", "Connector", "ContextRequest", "DayItem", "DemoContext",
            "EventType", "Field", "Fix", "Forbidden", "Addon", "Hit", "InvalidValue", "LearnItem", "LlmJob", "NAME", "Nav", "Need", "NotConnected",
            "NowContext", "Page", "PromptPart", "Section", "SessionOwner", "TELEGRAM_CHAT", "TEXT", "Tool", "Touches", "UserTable",
-           "WidgetContext", "Worker", "credential", "hmac_signature", "hours", "isolate", "minutes", "quoted", "server_setting",
+           "WidgetContext", "Worker", "credential", "hmac_signature", "hours", "isolate", "may_see", "minutes", "quoted", "server_setting",
            "shared_secret", "url_token"]

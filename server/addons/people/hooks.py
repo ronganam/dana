@@ -15,7 +15,7 @@ import re
 from typing import Any, Dict, List, Optional, Sequence
 
 from core import cards
-from core.addons import BriefingContext, Card, ContextRequest, Hit, NowContext, Section, helpers, store
+from core.addons import BriefingContext, Card, ContextRequest, Hit, NowContext, Section, helpers, may_see, store
 from core.db import get_db_connection
 from core.users import User
 from addons.people import briefs, cadence, detail, proposals, store as people_store
@@ -38,7 +38,7 @@ async def refresh_proposals(user: User) -> int:
 @addon.now_cards(order=70)
 def proposal_card(user: User, ctx: NowContext) -> List[Card]:
     key, today = proposals.today_key()
-    if key in ctx.hidden:
+    if key in ctx.hidden or not may_see(cadence.CALLS_AND_MESSAGES):  # made from calls: not for an app without them
         return []
     p = proposals.card_proposal(user, today)
     if not p:
