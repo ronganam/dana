@@ -583,7 +583,9 @@ async function nowClient(item, action) {
     }
 }
 
-async function nowAct(id, which) {
+/** Carry out action `which` ("p" or a secondary's index) of card `id`. `read`: it is the approval card's yes, which acts
+ *  only once its whole text shows (DanaCards.approvalHtml), so the request says so (server/docs/connector.md). */
+async function nowAct(id, which, read) {
     const C = window.DanaNow;
     const inQuiet = !nowState.items.some(i => i.id === id);
     const inSetup = inQuiet && nowState.setup.some(i => i.id === id);
@@ -593,14 +595,14 @@ async function nowAct(id, which) {
     const action = which === "p" ? item.primary : (item.secondary || [])[Number(which)];
     if (!action) return;
     if (action.client) { nowClient(item, action); return; }
-    const body = C.actBody(item, action, nowState.forms[id], which === "p");
+    const body = C.actBody(item, action, nowState.forms[id], which === "p", read);
     nowState.pending.add(id);
     delete nowState.errors[id];
     const el = inQuiet ? document.querySelector(`.now-qrow[data-id="${CSS.escape(id)}"]`) : nowEl(cardDomId(id));
     // Keep the keyboard on the list: the next card (or the one before) takes focus once this one is gone.
     const hadFocus = el && el.contains(document.activeElement);
     const neighbour = el && (el.nextElementSibling || el.previousElementSibling);
-    const held = C.heldRequest(item, action);   // a connected app's call: answered on its own route
+    const held = C.heldRequest(item, action, read);   // a connected app's call: answered on its own route
     const request = held ? nowRequest("POST", held.path, held.body) : nowRequest("POST", "/api/now/act", body);
     await window.Dana.motion.complete(el);
     const out = C.removeItem(inQuiet ? folded() : nowState.items, id);
@@ -921,7 +923,7 @@ function openRowMenu(holder, anchor) {
         if (undo) { nowUndo(undo.dataset.undo); return; }
         const act = t.closest("[data-act]");
         const holder = t.closest("[data-id]");
-        if (act && holder && !act.disabled) { nowAct(holder.dataset.id, act.dataset.act); return; }
+        if (act && holder && !act.disabled) { nowAct(holder.dataset.id, act.dataset.act, act.matches('.dn-approval [data-approve="yes"]')); return; }
         const menuBtn = t.closest("[data-menu]");
         if (menuBtn && holder) { openRowMenu(holder, menuBtn); return; }
         const day = t.closest("[data-day-page]");

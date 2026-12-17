@@ -25,7 +25,7 @@ from litellm.types.utils import (ChatCompletionDeltaToolCall, Delta, Function,  
 from core import db, users  # noqa: E402
 db.migrate()
 users.bootstrap()
-from core import assistant_api, events, followup, followup_api, notify, now, session_runner, sessions_api, thread  # noqa: E402
+from core import assistant_api, events, followup, followup_api, notify, now, now_api, session_runner, sessions_api, thread  # noqa: E402
 from core.addons import Approval, Connector, store  # noqa: E402
 from core.addons.addon import find_tool  # noqa: E402
 from core.connector import apps as connector_apps, held as held_calls  # noqa: E402
@@ -120,6 +120,7 @@ def build_app() -> web.Application:
     setup_auth(app)
     app.router.add_post("/api/assistant/message", assistant_api.assistant_message_api)
     app.router.add_post("/api/assistant/approve", assistant_api.assistant_approve_api)
+    app.router.add_post("/api/now/act", now_api.now_act_api)
     app.router.add_get("/api/sessions/{session_id}/stream", sessions_api.session_stream_api)
     followup_api.setup(app)
     return app
@@ -476,11 +477,32 @@ async def test_app_prompt_card_only(c: TestClient) -> None:
                 refused = True
             check(f"app prompt ({sid.split('-')[0]}): followup.answer refuses an approve not on the card", refused
                   and not resumed)
+            # A card that did not say it showed the whole text (an app built before `read`: its car or watch screen
+            # signed in as the phone) is refused too: 409 read_first, it still waits.
+            r = await c.post("/api/now/act", headers=AUTH[GAL.id],
+                             json={"id": f"approval:{sid}", "action": "approve", "args": {"call_id": "call_app"}})
+            said = await r.json()
+            check(f"attack ({sid.split('-')[0]}): Now's approve without read → 409 read_first with the sentence, "
+                  "nothing resumed", r.status == 409 and said.get("code") == "read_first"
+                  and "read all of it" in said["error"] and get_pending(GAL.id, sid) is not None and not resumed, said)
+            r = await c.post("/api/assistant/approve", headers=AUTH[GAL.id],
+                             json={"session_id": sid, "action": "approve", "device": "phone"})
+            said = await r.json()
+            check(f"attack ({sid.split('-')[0]}): the chat's approve without read → 409 read_first, it still waits",
+                  r.status == 409 and said["error"] == "read_first" and "update the app" in said["detail"]
+                  and get_pending(GAL.id, sid) is not None and not resumed, said)
             try:
-                await now.act(GAL, f"approval:{sid}", "approve", {"call_id": "call_app"})
+                followup.answer(GAL, sid, "approve", "call_app", on_card=True)
+                refused = False
+            except followup.ReadFirst:
+                refused = True
+            check(f"app prompt ({sid.split('-')[0]}): followup.answer on the card without read refuses", refused
+                  and not resumed)
+            try:
+                await now.act(GAL, f"approval:{sid}", "approve", {"call_id": "call_app", "read": True})
             except Exception:
                 pass
-            check(f"app prompt ({sid.split('-')[0]}): Now's card itself may approve it (it resumes)",
+            check(f"app prompt ({sid.split('-')[0]}): Now's card itself, read, may approve it (it resumes)",
                   resumed == [(sid, "approve")], resumed)
             resumed.clear()
             pop_pending(GAL.id, sid)
@@ -492,6 +514,13 @@ async def test_app_prompt_card_only(c: TestClient) -> None:
         except followup.Gone:
             pass
         check("Dana's own prompt: still approved from outside the card (unchanged)", resumed == [("main", "approve")])
+        resumed.clear()
+        try:
+            await now.act(GAL, "approval:main", "approve", {"call_id": "call_own"})
+        except Exception:
+            pass
+        check("Dana's own prompt: Now's card approves it without read (its rule unchanged)",
+              resumed == [("main", "approve")], resumed)
     finally:
         followup.start_resume_task = real_resume
         pop_pending(GAL.id, "main")

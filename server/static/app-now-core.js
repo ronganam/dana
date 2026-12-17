@@ -154,10 +154,14 @@
   }
 
   /** Approve / Deny of a held call: {path, body} of `POST /api/connector/held/{id}` (its `answer`), or null for
-   *  any other card or action (those go to /api/now/act). */
-  function heldRequest(item, action) {
+   *  any other card or action (those go to /api/now/act). `read`: the approve comes from the approval card's yes,
+   *  which acts only once the whole text shows (opened, when long): only then does the body say `read: true`, without
+   *  which the server refuses an approve (409 read_first; server/docs/connector.md, "Approve only on the card"). */
+  function heldRequest(item, action, read) {
     if (!item || !item.ref || item.ref.type !== "held" || !action || !["approve", "deny"].includes(action.action)) return null;
-    return { path: item.answer || `/api/connector/held/${encodeURIComponent(item.ref.id)}`, body: { action: action.action } };
+    const body = { action: action.action };
+    if (read && action.action === "approve") body.read = true;
+    return { path: item.answer || `/api/connector/held/${encodeURIComponent(item.ref.id)}`, body };
   }
 
   /** What answering a held call came to: {ok, message} (ok: the card stays gone). */
@@ -166,6 +170,7 @@
     if (status === 200 && held) {
       return { ok: true, message: { approved: "Done", failed: "That didn't work", denied: "Denied" }[held.status] || "Done" };
     }
+    if (status === 409 && body && (body.error === "read_first" || body.error === "paused") && body.detail) return { ok: false, message: body.detail };
     if (status === 409) return { ok: false, message: "Already answered, or it expired" };
     if (status === 404) return { ok: false, message: "That isn't waiting any more" };
     return { ok: false, message: status ? `Couldn't do that (${status})` : "No connection: nothing changed" };
@@ -377,7 +382,7 @@
 
   /** The body of POST /api/now/act for `action` of `item`: {id, action, args?}. The primary action carries
    *  what the blocks contribute (the chosen `choices` value, the checked `checks` values) over its own args. */
-  function actBody(item, action, form, isPrimary) {
+  function actBody(item, action, form, isPrimary, read) {
     const args = { ...((action && action.args) || {}) };
     if (isPrimary) {
       for (const b of blocksOf(item)) {
@@ -386,6 +391,8 @@
         if (b.type === "checks") args[b.key] = b.options.filter((_, i) => isChecked(b, i, form)).map(o => o.value);
       }
     }
+    // The approval card's yes, once its whole text showed: a connected app's request needs it (heldRequest).
+    if (read && action.action === "approve") args.read = true;
     const body = { id: item.id, action: action.action };
     if (Object.keys(args).length) body.args = args;
     return body;

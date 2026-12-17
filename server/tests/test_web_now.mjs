@@ -132,6 +132,15 @@ check("its Approve / Deny go to the connector's answer, not /api/now/act",
       eq(N.heldRequest(HELD, HELD.secondary[0]), { path: HELD.answer, body: { action: "approve" } })
       && eq(N.heldRequest(HELD, HELD.secondary[1]), { path: HELD.answer, body: { action: "deny" } })
       && N.heldRequest(APPROVAL, APPROVAL.secondary[0]) === null && N.heldRequest(HELD, { action: "open" }) === null);
+check("only the card's yes (its whole text shown) says read: the server refuses an approve without it",
+      eq(N.heldRequest(HELD, HELD.secondary[0], true), { path: HELD.answer, body: { action: "approve", read: true } })
+      && eq(N.heldRequest(HELD, HELD.secondary[1], true), { path: HELD.answer, body: { action: "deny" } })
+      && eq(N.actBody(APPROVAL, APPROVAL.secondary[0], null, false, true).args, { ...(APPROVAL.secondary[0].args || {}), read: true })
+      && !("read" in (N.actBody(APPROVAL, APPROVAL.secondary[0], null, false).args || {}))
+      && !("read" in (N.actBody(APPROVAL, APPROVAL.secondary[1], null, false, true).args || {})));
+check("a refusal with the server's sentence (read first, paused) shows that sentence",
+      N.heldOutcome(409, { error: "read_first", detail: "Open this request in Dana." }).message === "Open this request in Dana."
+      && N.heldOutcome(409, { error: "paused", detail: "Every connected app is paused." }).message === "Every connected app is paused.");
 check("answering it: done / denied keep the card gone; already answered or expired brings no retry",
       N.heldOutcome(200, { held: { status: "approved" } }).ok && N.heldOutcome(200, { held: { status: "denied" } }).message === "Denied"
       && !N.heldOutcome(409, {}).ok && !N.heldOutcome(404, {}).ok && !N.heldOutcome(0, null).ok);

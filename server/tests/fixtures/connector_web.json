@@ -289,6 +289,7 @@
     "cloud": {
       "available": false,
       "why": "This Dana has no public address for connected apps: CONNECTOR_PORT and CONNECTOR_PUBLIC_URL are not set (server/docs/operations.md, \"Putting the connector on the internet\").",
+      "set_up": false,
       "url": null,
       "default_days": 90,
       "max_days": 180,

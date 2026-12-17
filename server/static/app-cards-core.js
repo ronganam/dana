@@ -107,7 +107,8 @@
 
   /** The card's HTML (classes `.dn-approval*`, styles.css §3d). `opts`: {id (the element's id), busy (the
    *  buttons wait), error (a failed answer, shown in the error colour), extra (HTML after the buttons: a quiet
-   *  link)}. The yes button carries data-approve="yes", the no data-approve="no". A long card (approvalLong)
+   *  link), noYes (it cannot be approved now: no yes button at all, never a dead one)}. The yes button carries
+   *  data-approve="yes", the no data-approve="no". A long card (approvalLong)
    *  shows its words collapsed with a "Read all" button, and its yes button stays disabled until they are open. */
   function approvalHtml(view, opts) {
     const v = view || approvalView({});
@@ -130,7 +131,7 @@
       + (v.asked ? `<p class="dn-approval-asked">You asked: <bdi>${esc(v.asked)}</bdi></p>` : "")
       + (o.error ? `<p class="dn-approval-err" role="alert">${esc(o.error)}</p>` : "")
       + `<div class="dn-approval-acts">`
-      + `<button type="button" class="btn-primary" data-approve="yes"${o.busy || unread ? " disabled" : ""}${unread ? " data-unread" : ""}>${esc(v.yes)}</button>`
+      + (o.noYes ? "" : `<button type="button" class="btn-primary" data-approve="yes"${o.busy || unread ? " disabled" : ""}${unread ? " data-unread" : ""}>${esc(v.yes)}</button>`)
       + `<button type="button" class="btn-text" data-approve="no"${o.busy ? " disabled" : ""}>${esc(v.no)}</button>`
       + (o.extra || "")
       + `</div></article>`;
