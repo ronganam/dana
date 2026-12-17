@@ -1,12 +1,12 @@
 # Dana as a connector: two front doors
 
-**Status (2026-12-17): step 1 is built; steps 2 and 3 are design.** What is built is described in `server/docs/connector.md`; where the two differ, that doc is right. This one keeps the reasons and the steps still ahead.
+**Status (2026-12-18): steps 1 and 2 are built; step 3 (OAuth) is design.** What is built is described in `server/docs/connector.md`; where the two differ, that doc is right. This one keeps the reasons and the steps still ahead.
 
 Dana gets a second front door. The first stays as it is: Dana's own agent, reached from the apps, the web, voice, Telegram, watches, jobs and the briefing. The second is the **connector**: another assistant (Claude and its apps, Claude Code, any MCP client) is the agent, and Dana gives it what it lacks: the bank, call transcripts, phone notifications, WhatsApp, the home.
 
 Nothing is retired. Both doors run on one Dana, over the same data and the same rules, and either can be turned off without touching the other.
 
-Code: `server/core/connector/` (`apps.py` the connected apps, `policy.py` what a call may do, `held.py` held calls, `record.py` the record, `protocol.py` MCP itself, `tools.py` core's own tools, `api.py` the routes).
+Code: `server/core/connector/` (`apps.py` the connected apps, `policy.py` what a call may do, `held.py` held calls, `record.py` the record, `protocol.py` MCP itself, `tools.py` core's own tools, `api.py` the routes; step 2: `door.py` the connector listener, `network.py` its settings and source addresses, `limits.py`, `slow.py` the deadline, `state.py` the switch and the refusal counts, `notices.py`).
 
 ## Principles
 
@@ -42,11 +42,11 @@ A **connected app** replaces the bare `mcp` token. It is one other app's access 
 | `addons` | which of the user's add-ons it may see; nothing else exists for it |
 | `level` | `read`: read tools only. `act`: also changes, under the rules below |
 | `allowed` | `acts_outside` tools the user let this connected app run without asking (see "Acting without asking") |
-| `network` | step 2: `local` (the main listener only) or `cloud` (the connector listener, from the allowed ranges only) |
-| `expires_at` | optional |
+| `kind` | step 2: `local` (the main listener only) or `cloud` (the connector listener, from the allowed ranges only); set when made, never changed. Built as the column `kind` (migration `m0019_connector_cloud`), a `cloud` app's token labelled `mcp-cloud` |
+| `expires_at` | optional for `local`; a `cloud` app always has one (90 days by default, at most 180) |
 | state | `on`, `paused`; `last_used_at`, last client address, calls today |
 
-Table `connected_apps`; managed on a **Connected apps** page (the "Use Dana from other apps" section of the MCP servers page moves there) and with `bin/dana connector …`. A token made before this is a connected app named "MCP token" with today's seven tools, level `act`, network `local`.
+Table `connected_apps`; managed on a **Connected apps** page (the "Use Dana from other apps" section of the MCP servers page moves there) and with `bin/dana connector …`. A token made before this is a connected app named "MCP token" with today's seven tools, level `act`, kind `local`.
 
 Turning an add-on off for a user removes it from their connected apps. Deleting a connected app revokes its token at once.
 
@@ -132,22 +132,22 @@ Kept: it is where the doors meet (the other assistant hands Dana's agent a whole
 
 ## The network
 
-Claude calls a connector from Anthropic's cloud, not from the user's device, so a `cloud` connected app needs Dana's MCP endpoint on public HTTPS, port 443. Everything else of Dana stays where it is (LAN or VPN). The layers, outermost first:
+Claude calls a connector from Anthropic's cloud, not from the user's device, so a `cloud` connected app needs Dana's MCP endpoint on public HTTPS, port 443. Everything else of Dana stays where it is (LAN or VPN). Built as below; `server/docs/connector.md` ("The public door") is the exact order of the checks and what each refusal looks like. The layers, outermost first:
 
-1. **Its own listener.** `CONNECTOR_PORT` starts a second listener that has one route, `POST /mcp` (later the OAuth routes). No page, no `/api`, no `/login`, no webhook exists on it. The public proxy points only at this port, so no proxy mistake can expose the rest of Dana. Unset: no public surface at all; `/mcp` on the main listener serves `local` connected apps as today.
+1. **Its own listener.** `CONNECTOR_PORT` starts a second listener that has one route, `POST /mcp` (later the OAuth routes); every other path is 404 with an empty body, and `GET` or `DELETE` on `/mcp` is 405 (`Allow: POST`), as the MCP transport asks of a server that keeps no stream and no session. No page, no `/api`, no `/login`, no webhook exists on it. The public proxy points only at this port, so no proxy mistake can expose the rest of Dana. Unset: no public surface at all; `/mcp` on the main listener serves `local` connected apps as today.
 2. **Its own hostname** (`connect.example.com`), separate from the one the apps use, with only `/mcp` routed. The app hostname stays private.
-3. **Source ranges at the edge and again in Dana.** The proxy or firewall admits only Anthropic's connector ranges; Dana checks the same list itself (`CONNECTOR_ALLOWED_CIDRS`, default `160.79.104.0/21,153.61.216.0/21` from <https://platform.claude.com/docs/en/api/ip-addresses>; IPv4 only) against the address the trusted proxy reports (`CONNECTOR_CLIENT_IP_HEADER`). A request from elsewhere gets 404 before any token is read. These ranges are shared by every Anthropic customer: they cut the internet's noise, they authenticate nobody.
-4. **The token.** Only a `cloud` app's token is accepted on the connector listener, and a `cloud` token nowhere else. Wrong tokens count against `ratelimit.FailureLimit` (per address and overall), and every refusal is the same 401 without detail.
-5. **Request shape.** POST only, JSON only, a body of at most 256 KB, no batches, no CORS headers. A request with a browser's `Origin` is logged at first and refused once it is clear Claude sends none (not documented).
-6. **Limits per connected app.** Calls per minute (60), result characters per day, sends per day (20). Past one: an error result that says so, and a notification to the user.
-7. **Time.** Every call ends within 30 seconds (holds and `ask_dana` return early), under any proxy's cap (Cloudflare ends a proxied request at 100 seconds; Claude at 240).
-8. **A switch.** "Pause all connected apps" on the page, in the phone app and `bin/dana connector pause --all`; server setting `connector_enabled`. Paused: 404.
+3. **Source ranges at the edge and again in Dana.** The proxy or firewall admits only Anthropic's connector ranges; Dana checks the same list itself (`CONNECTOR_ALLOWED_CIDRS`, default `160.79.104.0/21,153.61.216.0/21` from <https://platform.claude.com/docs/en/api/ip-addresses>; Anthropic publishes IPv4 ranges only, the setting takes IPv6 too) against the socket's peer, or the address a trusted proxy reports (`CONNECTOR_CLIENT_IP_HEADER`, believed only from `CONNECTOR_TRUSTED_PROXIES`). A request from elsewhere gets 404 before any token is read. These ranges are shared by every Anthropic customer: they cut the internet's noise, they authenticate nobody.
+4. **The token.** Only a `cloud` app's token is accepted on the connector listener, and a `cloud` token nowhere else. Claude's docs name the header a static key may go in (`Authorization`, `X-Api-Key`, `X-Auth-Token`) but not whether `Bearer` comes first, so the listener takes `Authorization: Bearer <key>`, the key alone in `Authorization`, or either of the other two. Wrong tokens count against `ratelimit.FailureLimit` (per address and overall), and every refusal is the same 401 without detail and without `WWW-Authenticate` (which would start Claude's OAuth). Past the limit a right key is still served: every Anthropic customer shares those addresses, so a lockout would let any of them lock the owner out, and a 256-bit key is not guessed at any rate.
+5. **Request shape.** POST only, JSON only, a body of at most 256 KB, no batches, no CORS headers, no cookies. A request with a browser's `Origin` is refused (403) and logged: Claude's docs do not mention one, and the MCP transport asks servers to refuse an Origin they do not expect.
+6. **Limits per connected app**, both kinds, at both doors: calls per minute (60), result characters per day (2,000,000), held calls per day (40), sends per day (20). Past one: an error result that names the limit and when it resets, and one notification per limit per day.
+7. **Time.** Every call on the connector listener ends within 30 seconds (holds and `ask_dana` return early; anything slower answers `working` with an action id and finishes on its own, never cut halfway), under any proxy's cap (Cloudflare ends a proxied request at 100 seconds; Claude at 240).
+8. **A switch.** "Pause all connected apps": `bin/dana connector pause --all`, `PUT /api/connector/state` (the page and the phone app use it); stored in the database (`server_settings` `connector_paused`). Paused: the connector listener answers 404 to everything, the main `/mcp` 401, and held calls cannot be approved (they expire as usual).
 
-**TLS and who sees the data.** A CDN or tunnel that terminates TLS (Cloudflare, proxied) reads every tool result in the clear: bank transactions, messages. It hides the home address and absorbs floods in exchange. The alternative is the server's own TLS on a forwarded port 443 with the source ranges enforced at the firewall: no third party in the path, the home address in DNS. Both are supported; `server/docs/operations.md` will describe each. A deployment's own choice and addresses live in its site.
+**TLS and who sees the data.** A CDN or tunnel that terminates TLS (Cloudflare, proxied) reads every tool result in the clear: bank transactions, messages. It hides the home address and absorbs floods in exchange. The alternative is the server's own TLS on a forwarded port 443 with the source ranges enforced at the firewall: no third party in the path, the home address in DNS. Both are supported; `server/docs/operations.md` ("Putting the connector on the internet") describes each. A deployment's own choice and addresses live in its site.
 
 ### Sign-in: a key first, OAuth after
 
-**Phase 1: a static key.** Claude's custom connector form sends `Authorization: Bearer <token>`. Its weaknesses: the key sits in Claude's settings for as long as the connector exists, and Claude cannot change it in place (remove the connector, add it again). So: one key per connected app, an expiry the user is reminded of, and the page shows where it was last used from.
+**Phase 1: a static key** (built). Claude's custom connector form sends the key in a header. Its weaknesses: the key sits in Claude's settings for as long as the connector exists, and Claude cannot change it in place (remove the connector, add it again). So: one key per connected app, an expiry the user is reminded of, and the page shows where it was last used from.
 
 **Phase 3: OAuth 2.1**, with Dana as its own authorization server:
 
@@ -174,7 +174,8 @@ Claude calls a connector from Anthropic's cloud, not from the user's device, so 
 
 - `connector_calls`: every call of every connected app: when, connected app, tool, class, the arguments (clipped), outcome, result size, client address. Kept `CONNECTOR_LOG_DAYS` (90). The app's page shows them with its calls today and this week, so "which door do I use" is answered from data.
 - Writes and approvals also go to "What Dana did", why `connector`.
-- A notification to the user on a app's first use, a new client range, a limit reached, and a held call that expired unseen.
+- A notification to the user on an app's first use, a new client range (/24) for a `cloud` app, a limit reached, a held call that expired unseen, an end date a week away; and to admins on a burst of wrong keys (at most hourly). Each opens the Connected apps page.
+- Requests refused before they reach an app are counted per hour and reason (`connector_refusals`), never stored one by one; `GET /api/connector/state` shows the counts.
 
 ## Clients
 
@@ -188,7 +189,7 @@ Claude calls a connector from Anthropic's cloud, not from the user's device, so 
 - A `read` connected app lists and runs no write tool. A connected app never sees a tool of an add-on outside its list, or of another user.
 - `confirm` tools are refused in `allowed`. The never-marked tools fail a test if someone marks them.
 - Held calls: approve, deny, expire, the same call twice, the restart of the server in between.
-- The connector listener answers nothing but `POST /mcp`; a `local` token is refused on it and a `cloud` token on the main listener; a source outside the ranges gets 404; the failure limit.
+- The connector listener answers nothing but `POST /mcp`; a `local` token is refused on it and a `cloud` token on the main listener; a source outside the ranges gets 404; the failure limit. (`server/tests/test_connector_door.py`)
 - `ask_dana`: an outside tool in its run asks; the shared thread is untouched.
 
 ## Order of work
@@ -196,7 +197,7 @@ Claude calls a connector from Anthropic's cloud, not from the user's device, so 
 | Step | What | Reaches the internet |
 |---|---|---|
 | 1 (built) | Connected apps, `Connector(...)` on the first set, classes and annotations, held calls with their card on every surface, `get_user_context`, the new `ask_dana`, the record, the Connected apps page. Used from Claude Code on the LAN | no |
-| 2 | The connector listener, source ranges, limits, the switch; operations doc for both TLS paths. One `cloud` connected app at level `read` (money, phone) for a week, then `act` | yes |
+| 2 (built, server) | The connector listener, source ranges, limits, the switch; operations doc for both TLS paths. Next: the page and the phone app show `kind`, limits and the switch; one `cloud` connected app at level `read` (money, phone) for a week, then `act` | yes |
 | 3 | OAuth; key connected apps stay for local clients | yes |
 | Later | A `notify` tool (the other assistant reaches the user's Dana devices, marked as from it), a queue of things for its next check-in, results with UI (MCP Apps) for the money Flow and cameras, a skill served with the connector | |
 

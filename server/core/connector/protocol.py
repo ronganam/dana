@@ -20,7 +20,10 @@ from typing import Any, Dict, List, Optional
 from core import action_log, tool_failure, users
 from core.addons import registry
 from core.addons.addon import Tool
-from core.connector import apps, arguments, catalog, held as held_calls, policy, record, scope, tools
+import json
+
+from core.connector import (apps, arguments, catalog, held as held_calls, limits, notices, policy, record, scope, state,
+                            tools)
 from core.connector.tools import Reply
 from core.users import User
 
@@ -91,11 +94,24 @@ async def _run(app: apps.App, user: User, tool: Tool, args: Dict[str, Any]) -> R
     return tools.result_reply(tool.name, value)
 
 
+def over_limit(app: apps.App, user: User, reached: limits.Reached) -> Reply:
+    """The answer to a call past one of ``app``'s limits (core/connector/limits.py): an ``isError`` result
+    that says which limit and when it resets; the user is told once per limit per day."""
+    state.count(state.LIMIT)
+    notices.limit_reached(user, app, reached)
+    logger.info(f"Connected app {app.id} of user {user.id} reached its limit {reached.limit}")
+    return Reply([json.dumps(reached.structured), reached.sentence], reached.structured, error=True)
+
+
 async def call(app: apps.App, user: User, name: str, args: Dict[str, Any], *, client: str = "") -> Optional[Reply]:
     """Run ``app``'s call of tool ``name`` for ``user``; None when the app sees no such tool
     (recorded as refused). The whole call is work done for the app (``scope.acting_for``); the
     policy judges it (``policy.judge``: the arguments checked, loose targets pinned, then decided);
-    a held call stores and later runs the pinned arguments."""
+    a held call stores and later runs the pinned arguments. A call past one of the app's limits
+    (calls a minute, result characters, held calls or sends a day) is refused first."""
+    reached = limits.take_call(user.id, app.id)
+    if reached is not None:
+        return over_limit(app, user, reached)
     found = next((t for t in tools.core_tools(app.level) if t.name == name), None)
     if found is not None:
         return await _core_call(app, user, found, args, client)
@@ -119,6 +135,10 @@ async def call(app: apps.App, user: User, name: str, args: Dict[str, Any], *, cl
             record.add(user, app.id, name, cls, args, "failed" if reply.error else "ran", result_chars=reply.size,
                        client=client)
             return reply
+        if held_calls.same(app, user, tool, args) is None:
+            reached = limits.before_hold(user.id, app.id, cls)
+            if reached is not None:
+                return over_limit(app, user, reached)
         try:
             held, _ = held_calls.hold(app, user, tool, args)
         except held_calls.TooMany:

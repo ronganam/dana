@@ -36,7 +36,8 @@ from core import (actions_api, addons_api, app_updates, assistant_api, backups, 
                   llm_api, now_api, notify_api, pages_api, profile_api, screens_api,
                   sessions_api, setup_api, sharing_api, signals_api, usage, usage_api, wake, weekly_review, wizard_api,
                   zones_api)
-from core.connector import api as connector_api, held as connector_held
+from core.connector import api as connector_api, held as connector_held, notices as connector_notices, \
+    state as connector_state
 from core.addons import loader, oauth, scheduler, state, webhooks
 from core.auth import Handler, setup_auth
 
@@ -194,6 +195,7 @@ async def start_webhook_listener(port: int = 8080, host: str = "0.0.0.0") -> web
     # Before runner.setup(), which freezes the app's signal lists.
     app.on_cleanup.append(scheduler.stop)
     app.on_cleanup.append(events.stop)
+    app.on_cleanup.append(_flush_connector)
 
     runner = web.AppRunner(app)
     await runner.setup()
@@ -212,6 +214,10 @@ async def start_webhook_listener(port: int = 8080, host: str = "0.0.0.0") -> web
     return runner
 
 
+async def _flush_connector(app: web.Application) -> None:
+    connector_state.flush()
+
+
 def _start_core_background(app: web.Application) -> None:
     """Core's own loops, each for every user it applies to: meeting cards
     (calendar + phone), the 10:00 briefing fallback (users who get a
@@ -219,8 +225,9 @@ def _start_core_background(app: web.Application) -> None:
     history, in case no unlock signal arrives); and, server-wide, the Android
     app updates read from GitHub Releases (core/app_updates.py), the backup
     schedule (core/backups.py), the live activities' expiry, refreshes and
-    trailing pushes (core/live.py) and the expiry of connected apps' held
-    calls (core/connector/held.py)."""
+    trailing pushes (core/live.py), the expiry of connected apps' held
+    calls (core/connector/held.py) and the connector's notices and refused-request
+    counts (core/connector/notices.py)."""
     app["meeting_cards_task"] = asyncio.create_task(briefing.meeting_cards_loop())
     app["briefing_fallback_task"] = asyncio.create_task(briefing.fallback_loop())
     app["weekly_review_task"] = asyncio.create_task(weekly_review.schedule_loop())
@@ -229,3 +236,4 @@ def _start_core_background(app: web.Application) -> None:
     app["backups_task"] = asyncio.create_task(backups.schedule_loop())
     app["live_task"] = asyncio.create_task(live.run_loop())
     app["held_calls_task"] = asyncio.create_task(connector_held.run_loop())
+    app["connector_notices_task"] = asyncio.create_task(connector_notices.run_loop())

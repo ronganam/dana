@@ -117,7 +117,7 @@ No linter/formatter/typecheck — only `pyrightconfig.json` (points to `.venv`).
 | `docs/backups.md` | Backups: the archive (database copy, key file, data folders, manifest), schedule / destination / keep, the API, the backups self-check, `bin/dana backups create / list / restore` |
 | `docs/usage.md` | Usage and cost tracking: what is captured, attribution, storage and roll-up, `/api/usage`, the Usage screen, the monthly budget |
 | `docs/configuration.md` | Environment variables: the minimal first run (nothing; the wizard asks for an LLM key), the providers chosen in the app, security values (`API_TOKEN` for headless installs, `CREDENTIALS_KEY` and its key file, `WAHA_WEBHOOK_SECRET`, `APP_PUBLISH_TOKEN`), models, services, tuning |
-| `docs/operations.md` | Releasing and deploying (`bin/deploy <version>`, the pre-push hook), workers, k8s, logs, DB debugging, database schema and migrations, API endpoint list, backups |
+| `docs/operations.md` | Releasing and deploying (`bin/deploy <version>`, the pre-push hook), workers, k8s, logs, DB debugging, database schema and migrations, API endpoint list, backups, putting the connector on the internet (a tunnel or own TLS, the checklist) |
 | `docs/shopping.md` | The shopping list: lists, invitations, items and the add rules, aisles, history, undo, the live stream and push, the API, Dana's tools |
 | `docs/knowledge.md` | Projects and entries: per user, sharing, FTS search, link media processing and the `/media/` files |
 | `docs/local-testing.md` | The local test environment (`bin/local-env.sh`: the real image + stubs, upgrade from 8.1.0, end-to-end rehearsal `tests/local_env/e2e.py`) |
@@ -126,7 +126,7 @@ No linter/formatter/typecheck — only `pyrightconfig.json` (points to `.venv`).
 | `docs/telegram-account.md` | The user's own Telegram account: the server's app, the QR sign-in, reading without marking read, the tools and the summary |
 | `docs/money.md` | The money addon: providers extension point (companies, statements and push words, rates, price checks, savings rules), statement import, sources, sync and SMS codes, investment accounts, meal cards, schedule, ingest, categories, API, check, insights, dashboards and balance forecast, plan (pay cycles, Flow, payday, afford, bills), alerts, savings, Dana's money tools, the web Money tab |
 | `docs/mcp.md` | The mcp add-on: connecting external MCP servers (streamable HTTP / admin stdio) as per-user Dana tools |
-| `docs/connector.md` | Dana for other assistants over MCP (`/mcp`): connected apps, the marked tools and their classes, the policy, held calls, results, the record, the Connected apps page, the routes and the CLI |
+| `docs/connector.md` | Dana for other assistants over MCP (`/mcp`): connected apps, the marked tools and their classes, the policy, held calls, results, the record, the Connected apps page, the routes (`tests/fixtures/connector_web.json`, `connector_cloud_web.json`) and the CLI; the public door for Claude's apps (the connector listener, its checks and settings, cloud apps, limits, the deadline, the switch) |
 | `docs/devices.md` | Devices and their tokens, pairing (`/api/pair`, the Devices page, tablets and TVs), finding the server on the LAN, setup mode, the setup page and the first-run wizard |
 | `docs/household.md` | Settings → Household (members, levels, invites) and the sample household (`/api/demo`, each addon's `demo.py`) |
 | `docs/zones.md` | Zones: each user's places, Home, the Zones card, place search, the Home Assistant import, how location reminders use them |

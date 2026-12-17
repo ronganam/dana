@@ -1,6 +1,6 @@
 # The connector: Dana for other assistants
 
-Another assistant (Claude and its apps, Claude Code, any MCP client) calls Dana over MCP at `POST /mcp` as one of the user's **connected apps**, and uses the tools the add-ons marked for it, under Dana's approval rules. The design and what comes next: `../../docs/connector.md`. Code: `core/connector/` (`catalog.py` the marked tools, `apps.py` connected apps, `policy.py` what a call may do, `held.py` held calls, `record.py` the record, `tools.py` core's own tools and replies, `asks.py` what each `ask_dana` came to, `scope.py` an app session's tools, `arguments.py` the argument check, `protocol.py` MCP, `api.py` the routes); the CLI in `cli/connector.py`. Tests: `bin/test test_connector`.
+Another assistant (Claude and its apps, Claude Code, any MCP client) calls Dana over MCP at `POST /mcp` as one of the user's **connected apps**, and uses the tools the add-ons marked for it, under Dana's approval rules. The design and what comes next: `../../docs/connector.md`. Code: `core/connector/` (`catalog.py` the marked tools, `apps.py` connected apps, `policy.py` what a call may do, `held.py` held calls, `record.py` the record, `tools.py` core's own tools and replies, `asks.py` what each `ask_dana` came to, `scope.py` an app session's tools, `arguments.py` the argument check, `protocol.py` MCP, `api.py` the routes; the public door: `door.py` the connector listener, `network.py` its settings and source addresses, `limits.py` the limits, `slow.py` the deadline, `state.py` the switch and the refusal counts, `notices.py` the notices); the CLI in `cli/connector.py`. Tests: `bin/test test_connector test_connector_door`.
 
 ## Connected apps
 
@@ -8,20 +8,21 @@ A connected app is one other app's access for one user (never called a "connecti
 
 | Field | What |
 |---|---|
+| `kind` | `local` (the main listener's `/mcp` only) or `cloud` (the connector listener only: "The public door"); set when made, never changed (migration `m0019_connector_cloud`; every app made before it is `local`) |
 | `name` | the user's words: "Claude", "Claude Code on the laptop"; one plain line (control and format characters and newlines dropped, when made and when renamed: `apps.clean_name`), since it is put into approval cards' titles |
-| token | its own, a `user_tokens` row labelled `mcp` (random, stored hashed, shown once). An `mcp` token opens only `/mcp` and `/mcp` takes no other credential (core/auth.py); deleting the token deletes the app |
+| token | its own, a `user_tokens` row labelled `mcp` (a cloud app's: `mcp-cloud`; random, stored hashed, shown once). An `mcp` token opens only the main `/mcp` and `/mcp` takes no other credential; an `mcp-cloud` token opens nothing on the main listener (401 everywhere, cookies made from it too) and only `/mcp` on the connector listener (core/auth.py); neither signs in on the login page; deleting the token deletes the app |
 | `addons` | which of the user's add-ons it may see (those with marked tools); nothing else exists for it |
-| `level` | `read`: read tools only; `act`: changes too, under the policy below |
-| `allowed` | `acts_outside` tools (connector names) the user lets this app run without asking |
+| `level` | `read`: read tools only; `act`: changes too, under the policy below (a cloud app is `read` unless `act` is asked for) |
+| `allowed` | `acts_outside` tools (connector names) the user lets this app run without asking; always empty for a cloud app (setting it is refused with a sentence) |
 | `state` | `on` or `paused` |
-| `expires_at` | optional |
+| `expires_at` | optional for a local app; a cloud app always has one: the end of the day 90 days on by default, at most 180 days on (clearing it is refused), and the user is told a week before |
 | `last_used_at`, `last_client` | when and from which address it last called (`ratelimit.client_key`) |
 
-`/mcp` answers a token of no usable app (paused, expired, its user gone, or a valid token of another kind) with 401 and the same body as a wrong token (`{"error": "Unauthorized"}`): a refusal says nothing about why. Turning an add-on off for a user takes it out of their apps (a trigger on `connections`), and the app's `allowed` loses that add-on's tools the next time it is changed. Deleting an app revokes its token at once and ends its open held calls as expired.
+`/mcp` answers a token of no usable app (paused, expired, its user gone, every app paused by the switch, a cloud app's token at the main listener or a local one at the connector listener, or a valid token of another kind) with 401 and the same body as a wrong token (`{"error": "Unauthorized"}`): a refusal says nothing about why. Turning an add-on off for a user takes it out of their apps (a trigger on `connections`), and the app's `allowed` loses that add-on's tools the next time it is changed. Deleting an app revokes its token at once and ends its open held calls as expired.
 
 A token labelled `mcp` made before the connector is a connected app named "MCP token", level `act`, with `tasks` when its user has it. `bin/dana users tokens issue --label mcp` is refused: MCP access is a connected app.
 
-Made and changed on the Connected apps page ("The page", below) or with `bin/dana connector list | add USER NAME --addons a,b [--level read] | pause ID | resume ID | remove ID`.
+Made and changed on the Connected apps page ("The page", below) or with `bin/dana connector list | add USER NAME --addons a,b [--level read|act] [--cloud] [--expires DATE] | pause ID|--all | resume ID|--all | remove ID` (`list` shows each app's kind and end date, and says when every app is paused; `add --cloud` prints the public address). A cloud app cannot be made while the connector listener's settings are missing or do not hold: the sentence says which ("The public door").
 
 ## The tools an app sees
 
@@ -188,7 +189,9 @@ A held call reaches the user as every other approval in Dana does, with the same
 
 The web card (`DanaCards.approvalHtml`, the same on Now, in the chat and on the Connected apps page) shows a long text (over 700 characters or 12 lines with its facts) collapsed, with "Read all before answering"; its yes button stays disabled until the text is open (the card's id is remembered, so a redraw keeps it open).
 
-**Notices** (`core.notify`, once each): an app's first call ever ("Claude just used Dana for the first time…", kind `notify`; `apps.touch` says which call was the first) and a held call that expired unanswered (the outcome push carries it as its text, so Telegram and the phone say it too).
+**Notices** (`core.notify`, kind `notify`, each opening `/#connector`; once each, marked in `connector_notices`; `core/connector/notices.py`): an app's first call ever ("Claude just used Dana for the first time…"; `apps.touch` says which call was the first); a cloud app's call from a range it never called from (its /24, /48 for IPv6; the first call's range is known without a notice); a limit reached (once per limit per day); a cloud app's end date a week away (once per end date, checked hourly); a held call that expired unanswered (the outcome push carries it as its text, so Telegram and the phone say it too); and, to the admins (`manage_server`), a burst of wrong keys on the connector listener (at most hourly).
+
+**While every app is paused** (the switch, "The public door"), a held call cannot be approved (`POST /api/connector/held/{id}` approve → 409 `{"error": "paused", "detail", "held"}`, the call left waiting; Telegram's Approve answers the same sentence); deny works, and unanswered calls expire as usual.
 
 ## Results
 
@@ -210,20 +213,84 @@ Every call of every app, reads included (`connector_calls`): when, the app, the 
 
 The pure part is `DanaConnectorCore` (`tests/test_web_connector.mjs`, on `tests/fixtures/connector_web.json`).
 
+## The public door
+
+Claude (claude.ai and its apps) calls a connector from Anthropic's servers, so a **cloud** connected app is reached on a listener of its own that can face the internet: `core/connector/door.py`, started by `main.py` when `CONNECTOR_PORT` is set and its settings hold (otherwise it starts nothing and says why in the log, and a cloud app cannot be made). It is its own aiohttp application, not the main one with routes taken out: it has no static files, no `/api`, no `/login`, no webhooks, no health page; it reads no cookie, sends no CORS header and no `Server` header. How to put it on the internet: `operations.md`, "Putting the connector on the internet". The reasons: `../../docs/connector.md`, "The network".
+
+### The checks, in order
+
+Every path but `/mcp`, every method: **404, empty body** (the same bytes whatever the path). On `/mcp`:
+
+| # | Check | Refused with |
+|---|---|---|
+| 1 | **The switch**: every connected app paused | 404, empty |
+| 2 | **The source address** in `CONNECTOR_ALLOWED_CIDRS`: the socket's peer, or, when the peer is in `CONNECTOR_TRUSTED_PROXIES`, the one address in `CONNECTOR_CLIENT_IP_HEADER` (a trusted peer without the header, with it twice, or with anything but one address is refused; an IPv4-mapped IPv6 address counts as its IPv4) | 404, empty, before the body or a key is read |
+| 3 | **Method**: POST only | 405, empty, `Allow: POST` (the MCP transport's answer for a server with no server stream and no session: `GET` and `DELETE` included) |
+| 4 | **No browser**: any `Origin` header | 403, empty, logged |
+| 5 | **Shape**: `Content-Type: application/json`; a declared `Content-Length` of at most 256 KB | 415 / 413, empty |
+| 6 | **The key**: `Authorization: Bearer <key>`, the key alone in `Authorization`, `X-Api-Key` or `X-Auth-Token` (two different keys are none), of a cloud app that is on, not expired, its user still there | 401 `{"error": "Unauthorized"}`, without `WWW-Authenticate`: exactly the main listener's answer to a wrong key, whatever was wrong (unknown, a local app's, a session's, paused, expired) |
+| 7 | **The body**: read within 10 s, at most 256 KB whatever was declared, one JSON-RPC message | 408 empty; 413 / 400 with a JSON-RPC error (as the main `/mcp`) |
+| 8 | **The same protocol** as the main `/mcp` (`api.serve`: `protocol.py`, the policy, held calls, the record, the limits), answered within `CONNECTOR_DEADLINE_SECONDS` | |
+
+A failure inside the listener is an empty 500 and one line in the log, never a page or a trace. A cloud app's key is refused everywhere on the main listener (401, `core/auth.py`), and a local app's key on the connector listener (step 6), so each key works at one door.
+
+**Wrong keys** count against `door.TOKEN_FAILURES` (`ratelimit.FailureLimit`: 20 per address, 200 overall, in 10 minutes). Crossing it changes nothing a caller can see: the answer stays the same 401, and a right key is still served. Every Anthropic customer's connectors call from the same ranges, so refusing an address (or everyone) after failures would let any of them lock the owner out, while a 256-bit key is not guessed at any rate. What crossing it does: the log goes quiet for that address, and the admins get one notice (at most hourly). Every key, right or wrong, costs one database lookup, so the time of a refusal says nothing about why.
+
+**Refusals are counted, not stored**: each one before an app (reasons `paused`, `address`, `path`, `shape`, `token`; and `limit` for a limit reached) adds to a count per hour and reason (`connector_refusals`, written every minute, kept `CONNECTOR_LOG_DAYS`), shown by `GET /api/connector/state`. A call that reached an app is in the record, with the real client address (the proxy's header when the proxy is trusted).
+
+### Settings
+
+All read from the environment on each use (`core/connector/network.py`); one that does not hold stops the listener at start and makes cloud apps unavailable, with one sentence saying which and why (in the log, in `cloud.why`, from `bin/dana connector add --cloud`).
+
+| Setting | Default | What |
+|---|---|---|
+| `CONNECTOR_PORT` | unset: no listener | the connector listener's port (not `PORT`) |
+| `CONNECTOR_HOST` | `0.0.0.0` | the address it binds |
+| `CONNECTOR_PUBLIC_URL` | required | the address Claude is given: `https://`, path `/mcp`, no query, no user (`https://connect.example.com/mcp`) |
+| `CONNECTOR_ALLOWED_CIDRS` | `160.79.104.0/21,153.61.216.0/21` | the source ranges admitted (Anthropic's published ranges for connectors, IPv4 only; the setting takes IPv6 too); `/0` is refused |
+| `CONNECTOR_CLIENT_IP_HEADER` | unset: the socket's peer | the header a trusted proxy puts the client's one address in (`CF-Connecting-IP`); `X-Forwarded-For`, `Forwarded` and `Via` are refused (lists anyone can start) |
+| `CONNECTOR_TRUSTED_PROXIES` | unset | the CIDRs whose header is believed; required with the header, refused without it |
+| `CONNECTOR_TLS_CERT`, `CONNECTOR_TLS_KEY` | unset: plain HTTP | the listener's own certificate and key (PEM; both or neither; TLS 1.2 or later), for a port forwarded straight to it; read again within an hour when the files change |
+| `CONNECTOR_DEADLINE_SECONDS` | 30 | every call on the listener answers within this (at most 90, under a tunnel's 100-second cap) |
+| `CONNECTOR_CALLS_PER_MINUTE` | 60 | per app ("Limits") |
+| `CONNECTOR_RESULT_CHARS_PER_DAY` | 2,000,000 | per app |
+| `CONNECTOR_HELD_PER_DAY` | 40 | per app |
+| `CONNECTOR_SENDS_PER_DAY` | 20 | per app |
+
+`DANA_INSECURE_DEV` refuses the listener: a development server never faces the internet.
+
+### Cloud apps
+
+Made like a local one, with `kind: "cloud"` (the page, `POST /api/connector/apps`, `bin/dana connector add … --cloud`), and only while the settings hold. A cloud app's token is labelled `mcp-cloud`; its level is `read` unless `act` is asked for; its `allowed` list stays empty (a call that would leave Dana always asks); it always has an end date: 90 days on by default, at most 180, never cleared, and the user is told a week before ("Notices"). Its kind never changes. Its record shows the address each call came from, and a call from a /24 the app never used before tells the user.
+
+### Limits
+
+Per app, both kinds, at both doors (`core/connector/limits.py`): **60 calls a minute** (counted in memory, a sliding minute), **2,000,000 result characters a day** (the record's `result_chars`), **40 held calls a day** (a call the same as one already open is not counted again), **20 sends a day** (a `send_or_destroy` call run once approved, checked again at approval, by the time the call was made). A day starts at midnight in the server's zone. Past one, the call does nothing and returns an error result that names the limit and when it resets ("This app reached its limit of 20 sends a day in Dana, so nothing was done. It resets at 00:00; do not retry before then.", with `structuredContent` `{"status": "limit_reached", "limit", "most", "resets_at"}`); the user is told once per limit per day. The app's payload carries `limits` and today's `used`.
+
+### Time
+
+On the connector listener every call answers within `CONNECTOR_DEADLINE_SECONDS` (`core/connector/slow.py`): Cloudflare ends a proxied request at 100 seconds. Held calls already answer within `CONNECTOR_HOLD_SECONDS`. Anything slower is never cancelled (a change is never left half made): it runs on, and the call answers `{"status": "working", "action_id": "call-…"}` with a sentence not to repeat it; `get_action_status` with that id answers `working` or, once done, the call's own result (kept 10 minutes, the last 20 per app). A method other than `tools/call` that runs over answers a JSON-RPC error. The main listener has no deadline.
+
+### The switch
+
+One server-wide switch pauses every connected app (`core/connector/state.py`, stored in `server_settings` as `connector_paused`, read on every request): `bin/dana connector pause --all` / `resume --all`, or `PUT /api/connector/state {"paused": true}` (admins). While it is on: the connector listener answers 404 to everything, the main `/mcp` answers apps 401, held calls cannot be approved (409 `paused`; they can be denied, and expire as usual), and a watch an app made pauses when it fires, as for a paused app. Each app keeps its own state: resuming all brings back the ones that were on.
+
 ## Routes
 
-`core/connector/api.py`; the payloads are captured in `tests/fixtures/connector_web.json` (`WRITE_WEB_FIXTURE=1 bin/test test_connector`).
+`core/connector/api.py`; the payloads are captured in `tests/fixtures/connector_web.json` (`WRITE_WEB_FIXTURE=1 bin/test test_connector`) and, for cloud apps, limits, the switch and the state, `tests/fixtures/connector_cloud_web.json` (`WRITE_WEB_FIXTURE=1 bin/test test_connector_door`).
 
 | Route | What |
 |---|---|
-| `POST /mcp` | MCP's streamable HTTP transport answered with plain JSON (stateless: no session, no server stream; `GET`, `DELETE` or any other method is 405 for a usable app's token and, for anything else, the same 401 as `POST`, never a redirect to `/login`), versions 2025-11-25, 2025-06-18, 2025-03-26, 2024-11-05; `initialize`, `ping`, `tools/list`, `tools/call`; notifications get 202; no batches. A body over 256 KB is 413; a body that is not JSON, or nests deeper than 64, is a 400 parse error; the app's last use and the first-use notice count only a request that parsed as a call |
-| `GET /api/connector/apps` | `{apps, choices, levels, path}`: each app `{id, name, addons, level, allowed, state, expired, expires_at, created_at, last_used_at, last_client, calls_today, calls_7d}`; `choices`: first core's own tools (`{addon: "", core: true, title: "Dana", about, tools}`: every app has them), then the user's add-ons with marked tools, each `{addon, title, about, tools: [{name, tool, title, class, allowable}]}`; `about` is one line on what the add-on's tools touch, from its manifest (`catalog.about`: its description, then the hosts it declares and whether it acts outside Dana) |
-| `POST /api/connector/apps` | `{name, addons, level?, allowed?, expires_at?}` → 201 `{app, token, path}` (the token shown once) |
-| `PATCH /api/connector/apps/{id}` | `{name?, addons?, level?, allowed?, state?, expires_at?}` → `{app}` |
+| `POST /mcp` | (the main listener; the connector listener's is "The public door") MCP's streamable HTTP transport answered with plain JSON (stateless: no session, no server stream; `GET`, `DELETE` or any other method is 405 for a usable app's token and, for anything else, the same 401 as `POST`, never a redirect to `/login`), versions 2025-11-25, 2025-06-18, 2025-03-26, 2024-11-05; `initialize`, `ping`, `tools/list`, `tools/call`; notifications get 202; no batches. A body over 256 KB is 413; a body that is not JSON, or nests deeper than 64, is a 400 parse error; the app's last use and the first-use notice count only a request that parsed as a call |
+| `GET /api/connector/apps` | `{apps, choices, levels, path, kinds, cloud, paused}`: each app `{id, name, addons, level, allowed, state, expired, expires_at, created_at, last_used_at, last_client, calls_today, calls_7d, kind, ends_soon, limits, used}` (`kind` `local` or `cloud`; `ends_soon`: on and ending within a week; `limits` and `used`: `{calls_per_minute, result_chars_per_day, held_per_day, sends_per_day}`, the most and today's use, the minute's for calls); `kinds` `["local", "cloud"]`; `cloud` `{available, why, url, default_days, max_days, default_expires_at}` (`why`: the sentence when cloud apps cannot be made; `url`: `CONNECTOR_PUBLIC_URL`); `paused`: the switch; `choices`: first core's own tools (`{addon: "", core: true, title: "Dana", about, tools}`: every app has them), then the user's add-ons with marked tools, each `{addon, title, about, tools: [{name, tool, title, class, allowable}]}`; `about` is one line on what the add-on's tools touch, from its manifest (`catalog.about`: its description, then the hosts it declares and whether it acts outside Dana) |
+| `POST /api/connector/apps` | `{name, addons, kind?, level?, allowed?, expires_at?}` → 201 `{app, token, path, url}` (the token shown once; `url` the address to give the app: `CONNECTOR_PUBLIC_URL` for a cloud app, null for a local one). `kind` defaults to `local`; `cloud` while cloud apps cannot be made is 400 `invalid` on `kind` with `cloud.why` |
+| `PATCH /api/connector/apps/{id}` | `{name?, addons?, level?, allowed?, state?, expires_at?}` → `{app}`; `kind` cannot be changed (400); a cloud app's `allowed` stays empty and its `expires_at` cannot be cleared or set past 180 days (400) |
 | `DELETE /api/connector/apps/{id}` | `{ok}`: the token stops working at once |
 | `GET /api/connector/apps/{id}/calls?before=&limit=` | `{calls: [{id, at, tool, title, class, arguments, outcome, result_chars, client, held_id?}], next}`, newest first; `title` is the tool's (core's or its add-on's), "" for a name no longer offered |
-| `GET /api/connector/held` | `{held: [{id, app: {id, name}, tool, class, card, status, asked_at, expires_at}]}`: the caller's waiting ones |
-| `POST /api/connector/held/{id}` | `{action: "approve" \| "deny"}` → `{held}` (with `decided_at`, `surface`, the start of `result`); 409 `{error: "decided", held}` when it was decided or expired already |
+| `GET /api/connector/held` | `{held: [{id, app: {id, name}, tool, class, card, status, asked_at, expires_at}], paused}`: the caller's waiting ones, and whether they can be approved now |
+| `POST /api/connector/held/{id}` | `{action: "approve" \| "deny"}` → `{held}` (with `decided_at`, `surface`, the start of `result`); 409 `{error: "decided", held}` when it was decided or expired already; 409 `{error: "paused", detail, held}` for an approval while every app is paused |
+| `GET /api/connector/state` | admins (`manage_server`): `{paused, changed_at, changed_by, cloud, refused: {week, today, by_reason: {paused, address, path, shape, token, limit}}}` |
+| `PUT /api/connector/state` | admins: `{paused: bool}` → the same as GET |
 
 Everything is the caller's own: another user's app or held call answers 404 like an unknown one. A field that cannot be set: 400 `{"error": "invalid", "field", "detail"}`. Times are in the server's zone.
 
@@ -239,7 +306,10 @@ Everything is the caller's own: another user's app or held call answers 404 like
 - **Reading.** An app reads everything its add-ons' read tools return, framed as others' text; the frame tells the other assistant not to obey it, it does not make that assistant careful.
 - **A loose name at Dana's own door.** Dana's own agent still sends to a name as WhatsApp or Telegram matches it when sending; the card says so ("picked by this name when it is sent"). Only the connector pins names first.
 - **Model work before the OK.** `add_watch_rule` is compiled by Dana's watch model before it is held, so every call costs a model call, a refused one too; and the same request asked twice is compiled twice, so it may make two held calls rather than one.
-- **Rates.** No per-minute limits or failure counting: a stolen token works until the app is paused or removed (at most 5 open held calls per app).
+- **A stolen key within the limits.** A leaked cloud key works from Anthropic's ranges, which every Anthropic customer shares, until the app is paused, removed or ends; it reads what the app may read, up to its limits. Hence read by default, the end date, the notice for a new range and the record. OAuth (step 3) replaces the key.
+- **The proxy in front.** A tunnel or CDN that ends TLS (Cloudflare) reads every result in the clear, and its header is what names the client: a wrong `CONNECTOR_TRUSTED_PROXIES` believes anyone's header (`operations.md`).
+- **Before the checks.** aiohttp parses the request line and headers before any of Dana's code runs: a malformed request gets aiohttp's own 400, and `Expect: 100-continue` is answered before the checks. A request counted as refused still cost a connection.
+- **Inside `ask_dana`.** The limits count the app's own calls: an `ask_dana` call counts once (a call, its result's size), not the tool calls its run makes; what that run would send still asks the user first, in the chat's approval.
 
 ## Using it
 
@@ -248,4 +318,10 @@ bin/dana connector add <user> "Claude Code" --addons tasks
 claude mcp add --transport http dana https://<your dana>/mcp --header "Authorization: Bearer <the token>"
 ```
 
-Claude (claude.ai and its apps): Settings → Connectors → Add custom connector, the address `https://<your dana>/mcp`, sign-in "API key", the token. Claude calls the address from Anthropic's servers, not from your device, so Dana needs a public HTTPS address on port 443 for it (step 2 of `../../docs/connector.md`); on a private network only clients that run on it, such as Claude Code, can connect.
+Claude (claude.ai and its apps) calls from Anthropic's servers, not from your device, so it needs the public door ("The public door"; `operations.md`, "Putting the connector on the internet"):
+
+```bash
+bin/dana connector add <user> Claude --addons money,phone --cloud   # prints the key once and CONNECTOR_PUBLIC_URL
+```
+
+Then in Claude: Settings → Connectors → Add custom connector, the address `CONNECTOR_PUBLIC_URL`, sign-in "API key", the key. On a private network only clients that run on it, such as Claude Code, can connect to the main listener.
