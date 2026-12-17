@@ -161,40 +161,64 @@ def describe(tool: Tool) -> Dict[str, Any]:
             "annotations": annotations(tool)}
 
 
-def _host(host: str) -> str:
-    """A declared host inside a sentence ("The web search …" → "the web search …")."""
-    first, _, rest = host.partition(" ")
-    return f"{first.lower()} {rest}" if first in ("The", "A", "An") and rest else host
+def _titles(tools: Sequence[Tool]) -> str:
+    """Tools by their titles in a sentence: "add a task, update a task and delete a task"."""
+    words = [t.connector.title[:1].lower() + t.connector.title[1:] for t in tools if t.connector is not None]
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
 
 
-def about(addon: Addon) -> str:
-    """What an add-on's tools touch, in one line, from its own manifest: its description, then
-    what it declares it reaches outside Dana (``Touches.hosts``, ``acts_outside``)."""
+def how(tools: Sequence[Tool]) -> str:
+    """What a connected app may do with ``tools`` (one add-on's marked tools), in words a person reads before
+    giving them: "Read only.", else "Reads; add a task and update a task run at once, with Undo; delete a task
+    always asks you first." From the tools' classes and ``Connector(ask=)``: a change runs at once with Undo
+    (some calls of it may ask), an outside tool asks first unless the user lets the app run it, a send or a
+    delete and a tool whose connector asks every time always ask."""
+    def always(t: Tool) -> bool:
+        return tool_class(t) == SEND or (t.connector is not None and t.connector.ask is True)
+
+    reads = [t for t in tools if tool_class(t) == READ]
+    runs = [t for t in tools if tool_class(t) == CHANGE and not always(t)]
+    asks_first = [t for t in tools if tool_class(t) == OUTSIDE and not always(t)]
+    always_ask = [t for t in tools if always(t)]
+    if reads and not (runs or asks_first or always_ask):
+        return "Read only."
+    parts = ["Reads"] if reads else []
+    if runs:
+        some = any(t.connector is not None and t.connector.ask not in (None, False) for t in runs)
+        parts.append(f"{_titles(runs)} {'runs' if len(runs) == 1 else 'run'} at once, with Undo"
+                     + (" (some calls ask you first)" if some else ""))
+    if asks_first:
+        parts.append(f"{_titles(asks_first)} {'asks' if len(asks_first) == 1 else 'ask'} you first")
+    if always_ask:
+        parts.append(f"{_titles(always_ask)} always {'asks' if len(always_ask) == 1 else 'ask'} you first")
+    line = "; ".join(parts)
+    return line[:1].upper() + line[1:] + "."
+
+
+def about(addon: Addon, tools: Sequence[Tool]) -> str:
+    """What a connected app would get of an add-on, in one line a person reads when choosing: what the
+    add-on is (its manifest's description), then what its marked ``tools`` may do (:func:`how`)."""
     line = addon.description.strip()
     if line and line[-1] not in ".!?":
         line += "."
-    hosts = ", ".join(_host(h) for h in addon.touches.hosts)
-    if hosts and addon.touches.acts_outside:
-        line += f" Reaches {hosts}, and acts there for you."
-    elif hosts:
-        line += f" Reaches {hosts}."
-    elif addon.touches.acts_outside:
-        line += " Acts for you outside Dana."
-    return line.strip()
+    return f"{line} {how(tools)}".strip()
 
 
 def choices(user: User) -> List[Dict[str, Any]]:
     """What ``user`` may pick for a connected app: each add-on of theirs with marked tools, what
-    they touch (:func:`about`), and its tools with their class and whether they may be allowed
+    an app would get of it (:func:`about`), and its tools with their class and whether they may be allowed
     without asking."""
     out: Dict[str, Dict[str, Any]] = {}
+    by_addon: Dict[str, List[Tool]] = {}
     for tool in marked(user):
         assert tool.connector is not None
         addon = get_addon(tool.addon)
-        entry = out.setdefault(tool.addon, {"addon": tool.addon, "title": addon.title, "about": about(addon),
-                                            "tools": []})
+        by_addon.setdefault(tool.addon, []).append(tool)
+        entry = out.setdefault(tool.addon, {"addon": tool.addon, "title": addon.title, "about": "", "tools": []})
         entry["tools"].append({"name": tool.connector.name, "tool": tool.name, "title": tool.connector.title,
                                "class": tool_class(tool), "allowable": allowable(tool)})
+    for name, entry in out.items():
+        entry["about"] = about(get_addon(name), by_addon[name])
     return list(out.values())
 
 

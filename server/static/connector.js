@@ -323,7 +323,7 @@
     }).join("")}</div>`, { meta: waiting ? String(waiting) : "", warm: true });
   }
 
-  /** The add-ons to pick (the payload's choices but core's own), as switch rows with what each touches; `picked`:
+  /** The add-ons to pick (the payload's choices but core's own), as switch rows with what an app would get of each; `picked`:
    *  a Set of add-on names. */
   function addonPicks(choices, picked, errorField) {
     const offered = addonChoices(choices);

@@ -468,7 +468,7 @@ def _day_or_none(value: Optional[str]) -> Optional[datetime.date]:
 @addon.tool(connector=Connector(
     "list_tasks", "List tasks", others_text=True,
     description=("List the user's open tasks in Dana (or completed ones, latest first) with their ids, groups, due "
-                 "dates and reminders.")))
+                 "dates and reminders. The first line says how many there are in all, also when the list is cut.")))
 async def list_tasks(conn: Connection, completed: bool = False, group: Optional[str] = None, limit: int = 50) -> str:
     """List open tasks (or completed ones, latest first) with their IDs, groups, due dates and triggers. Not needed before update_task / delete_task when you know the title.
 
@@ -486,6 +486,7 @@ async def list_tasks(conn: Connection, completed: bool = False, group: Optional[
         where, args = f"{where} AND t.group_id = ?", [*args, g["id"]]
     limit = max(1, min(int(limit or 50), 200))
     state = "completed" if completed else "open"
+    status = "completed" if completed else "needs_action"
     try:
         with get_db_connection() as db:
             rows = db.execute(
@@ -494,8 +495,10 @@ async def list_tasks(conn: Connection, completed: bool = False, group: Optional[
                        tg.name AS group_name
                 FROM tasks t LEFT JOIN task_groups tg ON t.group_id = tg.id
                 WHERE t.status = ? AND {where}
-                ORDER BY {'t.updated_at' if completed else 't.created_at'} DESC LIMIT ?
-                """, ("completed" if completed else "needs_action", *args, limit + 1)).fetchall()
+                ORDER BY {'t.updated_at' if completed else 't.created_at'} DESC, t.rowid DESC LIMIT ?
+                """, (status, *args, limit)).fetchall()
+            total = db.execute(f"SELECT COUNT(*) FROM tasks t WHERE t.status = ? AND {where}",
+                               (status, *args)).fetchone()[0]
     except Exception as e:
         logger.error(f"Error listing tasks: {e}", exc_info=True)
         return f"Error: Failed to read the tasks: {e}"
@@ -504,13 +507,15 @@ async def list_tasks(conn: Connection, completed: bool = False, group: Optional[
 
     answer_ui.offer(f"{state.capitalize()} tasks" + (f" in {group}" if group else ""),
                     [{"title": r["title"], "group": r["group_name"] or "General", "due": _day_or_none(r["due_date"]),
-                      "priority": r["priority"] or ""} for r in rows[:limit]],
+                      "priority": r["priority"] or ""} for r in rows],
                     fields=[answer_ui.Field("title", "Task"), answer_ui.Field("group", "List"),
                             answer_ui.Field("due", "Due", "date"), answer_ui.Field("priority", "Priority")])
     levels = groups.shared_lists(user)
     owners: Dict[str, str] = {}
-    lines = [f"Your {state} tasks:"]
-    for r in rows[:limit]:
+    where_shown = f" in {group}" if group else ""
+    lines = [f"You have {total} {state} task{'' if total == 1 else 's'}{where_shown}"
+             + (":" if total <= limit else f"; the {'latest' if completed else 'newest'} {len(rows)} of them:")]
+    for r in rows:
         place = r["group_name"] or "General"
         level = levels.get(r["group_id"] or "") if r["user_id"] != user.id else None
         if level:
@@ -525,8 +530,9 @@ async def list_tasks(conn: Connection, completed: bool = False, group: Optional[
             desc = desc[:DESCRIPTION_SHOWN] + "… (cut)"
         lines.append(f"- {r['title']} [{place}]" + (f" ({' · '.join(bits)})" if bits else "")
                      + (f" — {desc}" if desc else "") + f" (ID: {r['id']})")
-    if len(rows) > limit:
-        lines.append(f"(The first {limit} only; there are more: pass a group or a higher limit.)")
+    if total > len(rows):
+        lines.append(f"(Cut: {len(rows)} of {total} shown; there are {total - len(rows)} more: pass a group"
+                     + (" or a higher limit, up to 200.)" if limit < 200 else ".)"))
     return "\n".join(lines)
 
 
@@ -537,14 +543,19 @@ async def list_task_groups(conn: Connection) -> str:
         found = groups.list_groups(conn.user)
         if not found:
             return "No task groups defined."
-
-        result = "Available task groups:\n"
+        where, args = service.visible_sql(conn.user)
+        with get_db_connection() as db:
+            open_by_group = {r[0]: r[1] for r in db.execute(
+                f"SELECT t.group_id, COUNT(*) FROM tasks t WHERE t.status = 'needs_action' AND {where} "
+                "GROUP BY t.group_id", args).fetchall()}
+        total = sum(open_by_group.values())
+        result = f"Available task groups ({total} open task{'' if total == 1 else 's'} in all):\n"
         for g in found:
             desc = g.get("description", "")
             shared_str = ""
             if g.get("shared_by") is not None:
                 shared_str = f" [shared by {g['shared_by']}{', read-only' if g['access'] == sharing.READ else ''}]"
-            result += (f"- {g.get('emoji', '📁')} **{g['name']}** (Tasks: {g.get('task_count', 0)}){shared_str}"
+            result += (f"- {g.get('emoji', '📁')} **{g['name']}** ({open_by_group.get(g['id'], 0)} open){shared_str}"
                        f"{f' — {desc}' if desc else ''}\n")
         return result
     except Exception as e:
