@@ -114,6 +114,25 @@ class CarModelsTest {
         assertEquals("To: Noa · Text: on my way", rows[0].detail)
         assertEquals(listOf("approve", "deny"), rows[0].actions.map { it.action })
         assertEquals(listOf("accept", "dismiss"), rows[1].actions.map { it.action })
+
+        // A connected app's held call comes first, in the card's words, answered on its own route; expired, it goes.
+        val held = io.github.ronganam.dana.data.connector.HeldCall(
+            id = "h1", source = "Claude · just now", app = "Claude", answer = "/api/connector/held/h1",
+            expiresAt = "2026-12-05T10:10:00Z",
+            card = io.github.ronganam.dana.data.models.ApprovalWords(
+                title = "Claude asks to send a note to Maya", question = "Let Claude send a note to Maya?", body = "hello",
+                yes = "Send", no = "Don't send", asker = "Claude", action = "Send a note to Maya"
+            )
+        )
+        val before = Instant.parse("2026-12-05T10:00:00Z").toEpochMilli()
+        val withHeld = payload.copy(held = listOf(held))
+        assertEquals(3, CarNow.count(withHeld, before))
+        val first = CarNow.rows(withHeld, nowMs = before).first()
+        assertEquals("held:h1", first.id)
+        assertEquals("Let Claude send a note to Maya?", first.title)
+        assertEquals("hello", first.fullDetail)
+        assertEquals(listOf("Send", "Don't send"), first.actions.map { it.label })
+        assertEquals(2, CarNow.count(withHeld, Instant.parse("2026-12-05T10:10:00Z").toEpochMilli()))
     }
 
     @Test

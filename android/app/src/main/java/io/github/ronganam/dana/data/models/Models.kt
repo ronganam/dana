@@ -113,7 +113,13 @@ data class ApprovalWords(
     val facts: LenientList<List<String>> = emptyList(),
     /** The buttons' words ("Send" / "Don't send"); empty from older servers. */
     val yes: String = "",
-    val no: String = ""
+    val no: String = "",
+    /**
+     * A connected app's held call (server docs/connector.md, "Held calls"): the app that asks
+     * ("Claude"; empty for Dana's own calls) and the card's own action ("Delete the reminder ‘Milk’").
+     */
+    val asker: String = "",
+    val action: String = ""
 ) {
     /** [facts] as label → value, malformed and empty ones left out. */
     val details: List<Pair<String, String>> get() = facts.mapNotNull { f -> if (f.size >= 2 && f[1].isNotBlank()) f[0] to f[1] else null }

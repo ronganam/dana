@@ -14,6 +14,8 @@ class ApiService(serverUrl: String, apiToken: String) {
     val calls = CallsApi(http)
     val notifications = NotificationsApi(http)
     val now = NowApi(http)
+    /** A connected app's held calls (approve / deny). */
+    val held = io.github.ronganam.dana.data.connector.HeldApi(http)
     val people = PeopleApi(http)
     val about = AboutApi(http)
     val devices = DevicesApi(http)

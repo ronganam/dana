@@ -1,6 +1,8 @@
 package io.github.ronganam.dana.car
 
 import io.github.ronganam.dana.data.chat.approvalView
+import io.github.ronganam.dana.data.connector.HeldCall
+import io.github.ronganam.dana.data.connector.HeldCalls
 import io.github.ronganam.dana.data.models.ApprovalWords
 import io.github.ronganam.dana.data.models.CalendarEvent
 import io.github.ronganam.dana.data.models.HomeControls
@@ -52,12 +54,25 @@ data class NowRow(
 )
 
 object CarNow {
-    /** How many things need the user (the Home tile's count; 0 shows none). */
-    fun count(p: NowPayload): Int = p.items.size
+    /** How many things need the user (the Home tile's count; 0 shows none): a connected app's held calls too. */
+    fun count(p: NowPayload, nowMs: Long = System.currentTimeMillis()): Int = HeldCalls.waiting(p.held, nowMs).size + p.items.size
 
-    /** The rows: approvals first, then Now's order; [max] at most. */
-    fun rows(p: NowPayload, max: Int = MAX_ROWS): List<NowRow> =
-        p.items.sortedBy { if (it.kind == "approval") 0 else 1 }.take(max).map { row(it) }
+    /** The rows: a connected app's held calls (someone waits on them), then approvals, then Now's order; [max] at most. */
+    fun rows(p: NowPayload, max: Int = MAX_ROWS, nowMs: Long = System.currentTimeMillis()): List<NowRow> =
+        (HeldCalls.waiting(p.held, nowMs).map { heldRow(it) } + p.items.sortedBy { if (it.kind == "approval") 0 else 1 }.map { row(it) }).take(max)
+
+    /**
+     * A held call as a car row: the approval in every surface's words ([CarApprovals]); its id
+     * `held:<id>` answers it on its own route. Deny only when the words are too long to read here.
+     */
+    fun heldRow(call: HeldCall): NowRow {
+        val a = CarApprovals.from("", "", call.card)
+        val actions = listOfNotNull(NowAction("approve", a.yes).takeIf { a.checkable }, NowAction("deny", a.no))
+        return NowRow(HELD_PREFIX + call.id, "approval", short(a.title), short(a.message), actions, a.message)
+    }
+
+    /** A held call's row id prefix ([heldRow]). */
+    const val HELD_PREFIX = "held:"
 
     fun row(item: NowItem): NowRow {
         val full = detail(item)
@@ -286,7 +301,7 @@ object CarBriefRules {
     fun facts(now: NowPayload?, tasks: List<Task>, events: List<CalendarEvent>, loops: List<OpenLoop>, nowMs: Long, zone: ZoneId): BriefFacts {
         val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
         return BriefFacts(
-            approvals = now?.items?.count { it.kind == "approval" } ?: 0,
+            approvals = (now?.items?.count { it.kind == "approval" } ?: 0) + HeldCalls.waiting(now?.held.orEmpty(), nowMs).size,
             carReminders = CarWay.carReminders(tasks).map { short(it.title, 60) }.take(3),
             event = CarWay.nextEvent(events, nowMs, zone, withinMs = 2 * CarWay.HOUR)?.let { (e, at) -> short(e.title, 60) to at },
             waiting = CarWay.waitingOnMe(loops).filter { CarWay.isDue(it, today, zone) }.map { it.who }.distinct().take(3),

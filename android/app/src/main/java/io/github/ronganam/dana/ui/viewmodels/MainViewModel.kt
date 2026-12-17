@@ -156,6 +156,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         nowController.alsoLoad = { jobsController.loadList() }
     }
 
+    /** A connected app's calls waiting for the user's OK (Now's `held`; the assistant sheet loads its own). */
+    val heldController = HeldController(ctx, nowController.payload) { nowController.refresh() }
+
     /** Search from the ask bar. */
     val searchController = SearchController(ctx)
 

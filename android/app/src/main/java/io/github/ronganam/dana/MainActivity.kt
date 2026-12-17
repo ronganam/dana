@@ -120,8 +120,12 @@ class MainActivity : ComponentActivity() {
             // From the watch ("Open on phone"): dana://thread[/<session id>], the shared thread by default.
             val raw = intent.data?.pathSegments?.firstOrNull()
             val safeId = raw?.takeIf { SAFE_SESSION_ID.matches(it) } ?: "main"
-            vm.showConversation(safeId)
-            vm.navigateTo("chat")
+            // A connected app's held call has no conversation: it waits on Now.
+            if (io.github.ronganam.dana.data.connector.HeldCalls.isSession(safeId)) vm.navigateTo("now")
+            else {
+                vm.showConversation(safeId)
+                vm.navigateTo("chat")
+            }
             intent.data = null
             return
         }
@@ -140,6 +144,8 @@ class MainActivity : ComponentActivity() {
         val openScreen = intent.getStringExtra(EXTRA_OPEN_SCREEN)
         val openSession = intent.getStringExtra(EXTRA_OPEN_SESSION)
         when {
+            // A connected app's held call ("held-<id>") has no conversation: it waits on Now.
+            openSession != null && io.github.ronganam.dana.data.connector.HeldCalls.isSession(openSession) -> vm.navigateTo("now")
             openSession != null -> {
                 vm.showConversation(openSession)
                 vm.navigateTo("chat")

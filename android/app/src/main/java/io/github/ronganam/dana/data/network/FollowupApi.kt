@@ -26,10 +26,15 @@ private data class DanaReplyWire(
     val tokenExpiresAt: String = "",
     val open: String = "",
     val createdAt: String = "",
+    val heldId: String = "",
+    val status: String = "",
 ) {
     fun toModel() = DanaReply(
-        kind, runId, sessionId.ifBlank { "main" }, sessionTitle, messageId, title.ifBlank { "Dana" }, text, asked, callId, card,
-        options.filter(String::isNotBlank), actions, actionToken, tokenExpiresAt, open, createdAt
+        kind, runId, sessionId.ifBlank { "main" }, sessionTitle,
+        // A held call's pushes have no thread message: its id and the kind tell a redelivered one apart.
+        messageId.ifBlank { if (heldId.isNotBlank()) "held_${heldId}_$kind" else "" },
+        title.ifBlank { "Dana" }, text, asked, callId, card,
+        options.filter(String::isNotBlank), actions, actionToken, tokenExpiresAt, open, createdAt, heldId, status
     )
 }
 
