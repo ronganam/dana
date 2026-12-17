@@ -22,7 +22,12 @@ data class NowPayload(
     /** What is on today without a time (`day.today`: all-day events, reminders due today): "Today" at the top of Next. */
     val dayToday: List<DaySlotItem> = emptyList(),
     /** The owner's pinned home controls (`home`, only with the `homeassistant` addon; null without it). */
-    val home: HomeControls? = null
+    val home: HomeControls? = null,
+    /**
+     * A connected app's calls waiting for the user's OK (`held`, docs/now.md "Held calls"):
+     * approval cards first among what needs the user, answered through their own route.
+     */
+    val held: List<io.github.ronganam.dana.data.connector.HeldCall> = emptyList()
 )
 
 @kotlinx.serialization.Serializable

@@ -50,7 +50,7 @@ object DanaConversation {
         val conv = ConversationStore.update(context, reply.sessionId) { old ->
             ConversationModel.onReply(old, reply, now)?.also { changed = true } ?: old
         } ?: return
-        if (changed) post(context, conv, alert = true)
+        if (changed) post(context, conv, alert = ConversationModel.alerts(reply))
     }
 
     /** A line from Dana made on the phone ([alert]: the car brief alerts, a failed send doesn't). */
@@ -162,7 +162,8 @@ object DanaConversation {
 
     /**
      * Tapping it opens where the push said ([ConversationModel.openPath]: a job's page for
-     * `/jobs/12`), else the conversation in the app (the shared thread for `main`).
+     * `/jobs/12`, Now for a held call's `/`), else the conversation in the app (the shared
+     * thread for `main`).
      */
     private fun open(context: Context, conv: Conversation): PendingIntent {
         val sessionId = conv.sessionId

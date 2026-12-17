@@ -11,6 +11,7 @@ import android.util.Log
 import androidx.core.app.RemoteInput
 import io.github.ronganam.dana.R
 import io.github.ronganam.dana.car.CarPresence
+import io.github.ronganam.dana.data.connector.HeldCalls
 import io.github.ronganam.dana.data.network.ApiException
 import io.github.ronganam.dana.data.network.ServerConfig
 import kotlinx.coroutines.CoroutineScope
@@ -92,7 +93,7 @@ class ConversationReceiver : BroadcastReceiver() {
         } catch (e: ApiException) {
             when (e.message) {
                 "session_busy" -> context.getString(R.string.conversation_busy)
-                "gone" -> context.getString(R.string.conversation_gone)
+                "gone" -> context.getString(if (HeldCalls.isSession(sessionId)) R.string.conversation_held_gone else R.string.conversation_gone)
                 else -> context.getString(R.string.conversation_failed, e.message.orEmpty())
             }
         } catch (e: IOException) {

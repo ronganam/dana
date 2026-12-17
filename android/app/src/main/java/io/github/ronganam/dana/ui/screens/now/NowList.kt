@@ -67,7 +67,11 @@ class NowListState(
     /** Today's briefing (its headline), for the row that opens the Morning page. */
     val briefing: io.github.ronganam.dana.data.models.Briefing? = null,
     /** "Dana is on it": the active jobs (at most five), from `GET /api/jobs` loaded with Now. */
-    val jobs: io.github.ronganam.dana.data.jobs.NowJobs? = null
+    val jobs: io.github.ronganam.dana.data.jobs.NowJobs? = null,
+    /** A connected app's calls waiting for the user's OK (Now's `held`), first in Needs you. */
+    val held: List<io.github.ronganam.dana.data.connector.HeldCall> = emptyList(),
+    /** The held calls answered here, by id, while their outcome shows. */
+    val heldAnswers: Map<String, io.github.ronganam.dana.ui.viewmodels.HeldController.Answer> = emptyMap()
 ) {
     /** Dana's own setup checks, shown as one row at the end. */
     val setup: List<NowItem> get() = payload?.setup.orEmpty()
@@ -99,7 +103,9 @@ class NowListActions(
     /** A job of "Dana is on it" tapped: its page. */
     val openJob: (String) -> Unit = {},
     /** "All jobs · N": the Jobs list. */
-    val allJobs: () -> Unit = {}
+    val allJobs: () -> Unit = {},
+    /** A held call's yes ([approve]) or no. */
+    val answerHeld: (io.github.ronganam.dana.data.connector.HeldCall, approve: Boolean) -> Unit = { _, _ -> }
 )
 
 /** Two columns from this pane width up (the inner screen in landscape beside the rail, ≈ 790dp). */
@@ -161,7 +167,7 @@ fun NowListPane(
                 }
                 if (two) Row(capped.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                     Column(Modifier.weight(1f)) {
-                        NeedsSection(state, handlers, live, markOpen)
+                        NeedsSection(state, handlers, live, markOpen, actions.answerHeld)
                         JobsBlock(state, actions)
                         TodayBlock(state, actions)
                         QuietBlocks(state, actions)
@@ -172,7 +178,7 @@ fun NowListPane(
                         EarlierBlock(state, actions)
                     }
                 } else Column(capped.padding(top = 8.dp)) {
-                    NeedsSection(state, handlers, live, markOpen)
+                    NeedsSection(state, handlers, live, markOpen, actions.answerHeld)
                     JobsBlock(state, actions)
                     HomeBlock(state, actions, columnsWidth = minOf(paneWidth, COLUMN_MAX + gutter * 2) - gutter * 2)
                     TodayBlock(state, actions)
@@ -215,19 +221,45 @@ private fun BriefingRow(state: NowListState, onOpen: () -> Unit, modifier: Modif
     }
 }
 
-/** "Needs you": a waiting run first, then the queue; one sentence when nothing does (or while loading / unreachable). */
+/**
+ * "Needs you": a connected app's held calls first (the chat's approval card: someone waits on
+ * the answer), then a waiting run, then the queue; one sentence when nothing does (or while
+ * loading / unreachable).
+ */
 @Composable
-private fun NeedsSection(state: NowListState, handlers: NowHandlers, live: LiveHandlers, markOpen: Boolean) {
+private fun NeedsSection(
+    state: NowListState,
+    handlers: NowHandlers,
+    live: LiveHandlers,
+    markOpen: Boolean,
+    answerHeld: (io.github.ronganam.dana.data.connector.HeldCall, Boolean) -> Unit
+) {
     val c = circuitColors
     val newCards = remember { NewCards() }
-    val ids = state.items.map { it.id }
+    val ids = state.held.map { "held:" + it.id } + state.items.map { it.id }
     val fresh = remember(ids) { newCards.fresh(ids) }
     val waiting = state.live.filter { it.waiting }
-    val count = waiting.size + state.items.size
+    val heldWaiting = state.held.count { state.heldAnswers[it.id] !is io.github.ronganam.dana.ui.viewmodels.HeldController.Answer.Ended }
+    val count = heldWaiting + waiting.size + state.items.size
     Column(Modifier.fillMaxWidth().padding(top = 16.dp)) {
         SectionHeader("Needs you", meta = count.takeIf { it > 0 }?.toString(), metaColor = c.warm)
+        if (state.held.isNotEmpty()) Column(
+            Modifier.fillMaxWidth().animateContentSize().padding(bottom = if (count > heldWaiting) 8.dp else 0.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            state.held.forEach { call ->
+                key("h_" + call.id) {
+                    io.github.ronganam.dana.ui.components.HeldCallCard(
+                        call, state.heldAnswers[call.id],
+                        onAnswer = { approve -> answerHeld(call, approve) },
+                        modifier = Modifier.riseIn("held:" + call.id in fresh),
+                        maxWidth = COLUMN_MAX
+                    )
+                }
+            }
+        }
         Column(Modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            if (count == 0) {
+            if (count == 0 && state.held.isEmpty()) {
                 val sentence = when {
                     state.payload != null -> "Nothing needs you."
                     state.failed -> "Can't reach Dana. Pull to try again."
@@ -237,9 +269,10 @@ private fun NeedsSection(state: NowListState, handlers: NowHandlers, live: LiveH
                     GroupSentence(sentence)
                 }
             }
+            val rows = waiting.size + state.items.size
             waiting.forEachIndexed { i, r ->
                 key("w_" + r.id) {
-                    LiveWaitingRow(r, markOpen && state.openId == "live:" + r.id, groupItemShape(i, count), live)
+                    LiveWaitingRow(r, markOpen && state.openId == "live:" + r.id, groupItemShape(i, rows), live)
                 }
             }
             state.items.forEachIndexed { j, item ->
@@ -249,7 +282,7 @@ private fun NeedsSection(state: NowListState, handlers: NowHandlers, live: LiveH
                         item = item,
                         draft = state.drafts[item.id],
                         selected = markOpen && state.openId == item.id,
-                        shape = groupItemShape(index, count),
+                        shape = groupItemShape(index, rows),
                         handlers = handlers,
                         modifier = Modifier.arrive("now", index).riseIn(item.id in fresh)
                     )

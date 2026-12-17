@@ -146,7 +146,9 @@ object ActionLogText {
 
     private val SURFACES = mapOf(
         "web" to "on the web", "app" to "in the app", "phone" to "on the phone", "watch" to "on the watch", "telegram" to "on Telegram",
-        "live" to "from a live activity", "tablet" to "on the tablet", "tv" to "on the TV", "mac" to "on the Mac"
+        "live" to "from a live activity", "tablet" to "on the tablet", "tv" to "on the TV", "mac" to "on the Mac",
+        // A held call answered from its notification's token without a device (server core/followup_api.py).
+        "push" to "from a notification"
     )
 
     /** The why filter's words. */
@@ -173,14 +175,15 @@ object ActionLogText {
             "event" -> "When something happened"
             "live" -> if (label.isNotBlank()) "From “$label”" else "From a live activity"
             "shortcut" -> if (label.isNotBlank()) "Your phrase “$label”" else "A learned phrase"
-            "connector" -> if (label.isNotBlank()) "Connected app “$label”" else "A connected app"
+            "connector" -> if (label.isNotBlank()) "Connected app “${io.github.ronganam.dana.ui.components.isolate(label)}”" else "A connected app"
             "agent" -> label.ifBlank { "A coding agent" }
             else -> "In the background"
         }
     }
 
     fun outcomeText(e: ActionLogEntry): String {
-        val where = e.surface?.let { SURFACES[it] ?: "on $it" }
+        // "api": answered through the API with no device to name (a held call from a script): nothing to say.
+        val where = e.surface?.takeIf { it != "api" }?.let { SURFACES[it] ?: "on $it" }
         return when (e.outcome) {
             "done" -> "Done"
             "failed" -> "Didn't work"
