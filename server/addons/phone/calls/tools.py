@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Literal, Optional
 from core import undo as undo_registry, undoable
 from core.db import get_db_connection
 from core.undoable import safe_record
-from core.addons import Connection
+from core.addons import Connection, Connector
 from addons.phone import suggestions as phone_suggestions
 from addons.phone.calls import actions as suggestion_actions
 from addons.phone.calls.chat import suggestion_line
@@ -75,7 +75,7 @@ def _labels_line(user: User, row) -> str:
 # Registered tools
 # ---------------------------------------------------------------------------
 
-@addon.tool(untrusted_result=True)
+@addon.tool(untrusted_result=True, connector=Connector("list_recent_calls", "List recent calls"))
 async def list_recent_calls(conn: Connection, limit: int = 5, label: Optional[str] = None) -> str:
     """The user's most recent call recordings and voice memos, newest first: id, time, who, length, title, labels and summary.
 
@@ -101,7 +101,7 @@ async def list_recent_calls(conn: Connection, limit: int = 5, label: Optional[st
     return f"{len(rows)} most recent calls/voice memos:\n" + "\n".join(_format_call_row(conn.user, r) for r in rows)
 
 
-@addon.tool(untrusted_result=True)
+@addon.tool(untrusted_result=True, connector=Connector("search_calls", "Search call recordings"))
 async def search_calls(conn: Connection, query: str) -> str:
     """Search the user's call recordings and voice memos by person, topic or both (names, transcripts, summaries, titles); best matches first, at most 30.
 
@@ -141,7 +141,7 @@ async def search_calls(conn: Connection, query: str) -> str:
     return f"{len(rows)} calls/voice memos match '{query_raw}':\n" + "\n".join(_format_call_row(conn.user, r) for r in rows)
 
 
-@addon.tool(untrusted_result=True)
+@addon.tool(untrusted_result=True, connector=Connector("get_call_transcript", "Get a call transcript"))
 async def get_call_transcript(conn: Connection, call_id: str, offset: int = 0) -> str:
     """One call or voice memo in full: details, summary, key facts, pending suggestions, tasks from it and the transcript (a long one comes in pages).
 
@@ -198,7 +198,7 @@ def _call_extras(user: User, call_id: str, analysis_raw) -> str:
 
 
 # Suggestions are written by the model from calls and notifications (others' words).
-@addon.tool(untrusted_result=True)
+@addon.tool(untrusted_result=True, connector=Connector("list_call_suggestions", "List call suggestions"))
 async def list_call_suggestions(conn: Connection,
                                 status: Literal["pending", "accepted", "dismissed", "all"] = "pending") -> str:
     """Tasks, calendar events and security alerts suggested from the user's calls and phone notifications (newest 50), each with its id and source; nothing is created until one is accepted.
@@ -225,7 +225,11 @@ async def list_call_suggestions(conn: Connection,
     return f"{len(items)} suggestion(s):\n" + "\n".join(lines)
 
 
-@addon.tool(is_write=True, needs=("tasks",))
+@addon.tool(is_write=True, needs=("tasks",), connector=Connector(
+    "accept_call_suggestion", "Accept a suggestion",
+    description=("Create the task or calendar event that a suggestion from a call or a phone notification describes "
+                 "(list_call_suggestions), optionally with changes; it is linked to its source and can be undone in "
+                 "Dana. Pass only the fields that change: everything else comes from the suggestion.")))
 async def accept_call_suggestion(
     conn: Connection,
     suggestion_id: str,
@@ -249,13 +253,13 @@ async def accept_call_suggestion(
     Pass only the fields that change; everything else comes from the suggestion.
 
     Args:
-        suggestion_id: The suggestion ID (from list_call_suggestions or the chat context).
+        suggestion_id: The suggestion ID (from list_call_suggestions, or one already shown).
         title: New task/event title.
         due_date: New due date YYYY-MM-DD (tasks).
         priority: 'low', 'medium' or 'high' (tasks).
         group: Task group name (e.g. 'Home', 'Work', 'Health').
         time_trigger: Reminder time 'YYYY-MM-DD HH:MM' (tasks). Compute absolute times with get_current_time.
-        location: One of the user's zones for a location trigger (call get_zones first if unsure).
+        location: One of the user's zones (their places, e.g. 'home') for a location trigger.
         location_event: 'arrive' or 'leave' for the location trigger.
         car_trigger: 'enter' or 'leave' car trigger.
         wake_trigger: True to remind when the user wakes up.
@@ -307,7 +311,7 @@ async def accept_call_suggestion(
     return f"Suggestion {result.get('status')}."
 
 
-@addon.tool(is_write=True)
+@addon.tool(is_write=True, connector=Connector("dismiss_call_suggestion", "Dismiss a suggestion"))
 async def dismiss_call_suggestion(conn: Connection, suggestion_id: str) -> str:
     """Dismiss a call or notification suggestion the user doesn't want.
 

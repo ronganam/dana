@@ -97,4 +97,6 @@ result framed as others' text (`core.text.untrusted`). Chat only (`realtime=Fals
 | `summarize_telegram_unread(chat_type, include_muted, include_archived, max_chats, focus)` | reads the newest 40 unread messages of each unread chat (up to 30 chats, three at a time), at most 60,000 characters, framed by `core.text.untrusted` (data from Telegram chats), and has the `telegram` job (`TELEGRAM_SUMMARY_MODEL` → `BACKGROUND_MODEL`, purpose `telegram_summary`) write 1–4 bullets per chat; then what it covered and what it could not read |
 | `send_telegram_message(chat, text)` | a write (`is_write`, `confirm=True`): asks first like every send, the card naming the chat as given; the chat is resolved like `read_telegram_chat` resolves one (id, `@username`, phone number, name; several: the candidates, nothing sent). Saved Messages is one of the account's chats like any other; the watches' identity tells the model the user's own Telegram |
 
+**Connected apps** (`connector.md`): reads `list_unread_telegram_chats` (`list_telegram_unread`), `read_telegram_chat`; `send_telegram_message` sends (`confirm`): always held for the user's approval in Dana. `summarize_telegram_unread` is never marked (it calls Dana's own model; the other assistant reads and summarises itself).
+
 Tests: `bin/test test_telegram_account` (a fake Telethon client per session).

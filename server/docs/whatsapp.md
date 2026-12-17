@@ -258,3 +258,7 @@ top-level `me.id` for the engine in use, and that `GET /api/sessions` lists
 the session with `me.id` in the same form (`account_key` tolerates a
 `:device` suffix and `@s.whatsapp.net`). Until an account is learned, events
 fall back to the session name.
+
+## Connected apps
+
+**Connected apps** (`connector.md`): reads `list_whatsapp_chats` (`find_last_chats`), `read_latest_whatsapp_messages` (`get_latest_messages`), `read_whatsapp_chat` (`read_chat_messages`), `search_whatsapp_chats` (`search_whatsapp_contact_or_chat`), `read_whatsapp_file`, each result framed as others' text; `send_whatsapp_message` sends (`confirm`): always held for the user's approval in Dana. The other tools (forward, edit, delete, react, number check, files to projects) are not on the connector.

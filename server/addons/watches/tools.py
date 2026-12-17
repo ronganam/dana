@@ -6,7 +6,7 @@ import logging
 from typing import Any, Dict
 
 from core import undo
-from core.addons import Connection
+from core.addons import Connection, Connector
 from addons.watches import compiler, service, store
 from addons.watches.addon import addon
 
@@ -17,7 +17,13 @@ def _understood(row: Dict[str, Any]) -> str:
     return service.describe(row)
 
 
-@addon.tool(is_write=True, acts_outside=True)
+@addon.tool(is_write=True, acts_outside=True, connector=Connector(
+    "add_watch_rule", "Add a watch rule",
+    description=("Set up a watch from the user's own words: a standing instruction Dana follows when something happens "
+                 "or by a deadline ('make sure the transfer from Maya arrives by tomorrow', 'when the dishwasher "
+                 "finishes ask Gal to empty it', 'remind me at 20:30 or when I get in the car'). A reminder also "
+                 "becomes a task. The user approves it in the Dana app unless they let this app add watches without "
+                 "asking.")))
 async def create_watch(conn: Connection, request: str) -> str:
     """Set up a watch from the user's own words: Dana acts when something happens or by a deadline ('make sure the transfer from Maya arrives by tomorrow', 'when the dishwasher finishes ask Gal to empty it', 'remind me at 20:30, 30 min before, or when I get in the car'). A reminder also becomes a task.
 
@@ -33,7 +39,11 @@ async def create_watch(conn: Connection, request: str) -> str:
     return "Watching: " + _understood(row)
 
 
-@addon.tool()
+@addon.tool(connector=Connector(
+    "list_watch_rules", "List watch rules",
+    description=("List the user's watches in Dana, the standing instructions it follows when something happens or by "
+                 "a deadline (active and paused; with include_closed also done and expired), each with its ID and its "
+                 "triggers in words.")))
 async def list_watches(conn: Connection, include_closed: bool = False) -> str:
     """List the user's watches (active and paused; with include_closed also done and expired) with their triggers in words.
 
@@ -52,7 +62,7 @@ async def update_watch(conn: Connection, watch_id: str, change: str) -> str:
     """Change a watch in plain words ('until Friday instead', 'also when I leave work', 'send it to Gal too').
 
     Args:
-        watch_id: The watch's ID (from list_watches).
+        watch_id: The watch's ID (from the list of watches).
         change: What to change, in the user's words.
     """
     user = conn.user
@@ -82,22 +92,22 @@ async def _status(conn: Connection, watch_id: str, status: str, verb: str) -> st
     return f"{verb} “{after['title']}” (ID: {watch_id})."
 
 
-@addon.tool(is_write=True)
+@addon.tool(is_write=True, connector=Connector("pause_watch_rule", "Pause a watch rule"))
 async def pause_watch(conn: Connection, watch_id: str) -> str:
     """Pause a watch: nothing fires until it is resumed.
 
     Args:
-        watch_id: The watch's ID (from list_watches).
+        watch_id: The watch's ID (from the list of watches).
     """
     return await _status(conn, watch_id, store.PAUSED, "Paused")
 
 
-@addon.tool(is_write=True)
+@addon.tool(is_write=True, connector=Connector("resume_watch_rule", "Resume a watch rule"))
 async def resume_watch(conn: Connection, watch_id: str) -> str:
     """Resume a paused (or finished) watch.
 
     Args:
-        watch_id: The watch's ID (from list_watches).
+        watch_id: The watch's ID (from the list of watches).
     """
     return await _status(conn, watch_id, store.ACTIVE, "Resumed")
 
@@ -107,7 +117,7 @@ async def delete_watch(conn: Connection, watch_id: str) -> str:
     """Delete a watch (with Undo).
 
     Args:
-        watch_id: The watch's ID (from list_watches).
+        watch_id: The watch's ID (from the list of watches).
     """
     row = store.get(conn.user, watch_id)
     if row is None or service.delete(conn.user, watch_id) is None:

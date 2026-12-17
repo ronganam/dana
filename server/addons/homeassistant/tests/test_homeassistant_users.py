@@ -133,7 +133,8 @@ def test_import() -> None:
           dict(ha.credentials) == {"host": "http://admin-ha.invalid", "token": "admin-token"}, dict(ha.credentials))
     check("connection: the battery sensor as connected; only the settings of what it controls and shows",
           dict(ha.settings) == {"phone_battery_sensor": "sensor.pixel_8_battery_level", "tv_entity": None,
-                                "tv_channel_command": None}, dict(ha.settings))
+                                "tv_channel_command": None, "connector_ask_domains": "lock, alarm_control_panel",
+                                "connector_ask_cover_classes": "door, gate, garage"}, dict(ha.settings))
     old_names = ("HOMEASSISTANT_HOST", "HOMEASSISTANT_TOKEN", "HOMEASSISTANT_TODO_ENTITY_ID", "PRIMARY_PERSON",
                  "PHONE_INTERACTIVE_SENSOR", "PHONE_BATTERY_SENSOR", "PHONE_NOTIFY_SERVICE", "BRIEFING_WEATHER_ENTITY")
     root = testenv.SERVER
@@ -143,7 +144,8 @@ def test_import() -> None:
         readers += [f"{path.relative_to(root)}: {n}" for n in old_names if re.search(rf'["\']{n}["\']', text)]
     check("old env names: read by nothing", not readers, readers)
     check("no owner-specific defaults in the addon (entity settings default to nothing)",
-          all(f.default is None for f in store.get_addon("homeassistant").settings))
+          all(f.default is None for f in store.get_addon("homeassistant").settings
+              if f.name in ("phone_battery_sensor", "tv_entity", "tv_channel_command")))
     routes = "".join(p.read_text(encoding="utf-8") for p in
                      list((root / "core").glob("*.py")) + list((root / "addons").rglob("api.py")))
     check("/webhook route is gone (inbound webhooks are the addons', under /webhook/<addon>/)",

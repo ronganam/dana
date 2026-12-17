@@ -87,6 +87,8 @@ The compiler prompt also says: a `semantic` question is judged from the event's 
 
 Another add-on makes a watch from a spec it built through the provider key `watch_create` (`hooks.provide_watch_create(user, spec, request, status="active" | "paused")` → the watch id, or None when the spec is refused): validated and saved like a compiled one, so the user sees, pauses, edits and deletes it on the Watches page. The money add-on's default watches are made this way (`docs/money.md`, "Money events").
 
+**Connected apps** (`connector.md`): `list_watch_rules` (`list_watches`, a read), `pause_watch_rule` / `resume_watch_rule` (`pause_watch` / `resume_watch`, changes) and `add_watch_rule` (`create_watch`): it acts outside Dana, so it is held for the user's approval unless they let that app run it without asking. `update_watch` and `delete_watch` are not marked.
+
 ## API
 
 All need the addon (403 `not_connected`); another user's watch id answers 404 like a missing one. Payloads: `tests/fixtures/watches_web.json` (`WRITE_WEB_FIXTURE=1 bin/test test_watches`).
