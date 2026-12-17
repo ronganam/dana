@@ -1,0 +1,107 @@
+# The connector: Dana for other assistants
+
+Another assistant (Claude and its apps, Claude Code, any MCP client) calls Dana over MCP at `POST /mcp` as one of the user's **connected apps**, and uses the tools the add-ons marked for it, under Dana's approval rules. The design and what comes next: `../../docs/connector.md`. Code: `core/connector/` (`catalog.py` the marked tools, `apps.py` connected apps, `policy.py` what a call may do, `held.py` held calls, `record.py` the record, `tools.py` core's own tools and replies, `protocol.py` MCP, `api.py` the routes); the CLI in `cli/connector.py`. Tests: `bin/test test_connector`.
+
+## Connected apps
+
+A connected app is one other app's access for one user (never called a "connection": that is a user's connection to an add-on). Table `connected_apps` (core migration `m0018_connector`):
+
+| Field | What |
+|---|---|
+| `name` | the user's words: "Claude", "Claude Code on the laptop" |
+| token | its own, a `user_tokens` row labelled `mcp` (random, stored hashed, shown once). An `mcp` token opens only `/mcp` and `/mcp` takes no other credential (core/auth.py); deleting the token deletes the app |
+| `addons` | which of the user's add-ons it may see (those with marked tools); nothing else exists for it |
+| `level` | `read`: read tools only; `act`: changes too, under the policy below |
+| `allowed` | `acts_outside` tools (connector names) the user lets this app run without asking |
+| `state` | `on` or `paused` |
+| `expires_at` | optional |
+| `last_used_at`, `last_client` | when and from which address it last called (`ratelimit.client_key`) |
+
+`/mcp` answers a token of no usable app (paused, expired, its user gone, or not an app's at all) with 401, the same as a wrong token. Turning an add-on off for a user takes it out of their apps (a trigger on `connections`), and the app's `allowed` loses that add-on's tools the next time it is changed. Deleting an app revokes its token at once and ends its open held calls as expired.
+
+A token labelled `mcp` made before the connector is a connected app named "MCP token", level `act`, with `tasks` when its user has it. `bin/dana users tokens issue --label mcp` is refused: MCP access is a connected app.
+
+Made and changed on the Connected apps page (`/api/connector/apps`, below) or with `bin/dana connector list | add USER NAME --addons a,b [--level read] | pause ID | resume ID | remove ID`.
+
+## The tools an app sees
+
+An add-on marks a tool in its declaration (`server/docs/writing-an-addon.md`, "On the connector"):
+
+```python
+@addon.tool(is_write=True, describe=approvals.add_task, connector=Connector(
+    "add_task", "Add a task", description="Add a task to the user's task list in Dana; …"))
+async def add_task(conn, title: str, …) -> str: ...
+```
+
+`Connector(name, title, description=None, ask=None)` (`core/addons/hooks.py`): `name` is lower case letters, digits and `_`, at most 64 characters, unique across the marked tools and core's own (`core.addons.addon.CONNECTOR_CORE_TOOLS`), checked when the tool registers; `title` is required; `description` replaces the docstring's words (for a docstring that names Dana-only tools such as `get_current_time`); `ask` (True, or `ask(user, args) -> bool`) names calls that always wait for the user's OK. The input schema is the tool's own. A tool without `connector=` does not exist for any app.
+
+`tools/list` for an app: core's own tools, then the marked tools of its add-ons that its user has (`registry.tools_for`), without any that may change something at level `read`. Each: `name`, `title`, `description` (the Connector's, else the docstring's), `inputSchema`, `annotations` by class:
+
+| Class | From the flags | MCP annotations |
+|---|---|---|
+| `read` | no `is_write`, `confirm`, `acts_outside` | `readOnlyHint: true` |
+| `change` | `is_write`, no `confirm` | `readOnlyHint: false, destructiveHint: false` |
+| `outside` | `acts_outside` | `readOnlyHint: false, destructiveHint: true, openWorldHint: true` |
+| `send_or_destroy` | a `confirm` rule (for these arguments; listed: when it can ask) | `readOnlyHint: false, destructiveHint: true`, and `openWorldHint: true` when the tool or its add-on (`Touches.acts_outside`) acts outside |
+
+Core's own tools (`core/connector/tools.py`): `search` (Dana's search), `now` (the Now screen), `live_activities`, `action_status` (a held call's answer, by its `action_id`), and `ask` (a turn of Dana's agent in the user's main thread, as if typed in the app, device `mcp`; waits up to 4 minutes; not offered at level `read`). The name `context` is reserved for core.
+
+Marked so far: the tasks add-on (`list_tasks`, `list_task_groups`, `get_zones`, `add_task`, `update_task`, `delete_task`). Never marked (a test fails if one is): `run_python`, `run_kubectl`, `run_code`, the browser's tools, `control_android_tv`, `remember_info`, `forget_info`, `share_item`, `sync_money`, `set_dashboard`, `use_tools`, `request_user_selection`, `summarize_telegram_unread`.
+
+## What a call may do
+
+Every call of an add-on's tool goes through `policy.decide(app, user, tool, args)`: **run**, **hold** or **refuse**. The rule is `registry.needs_confirmation(name, args, untrusted=True)`, Dana's own rule for a turn that carries others' text (the other assistant may have read a web page a minute ago): reads and changes run (a change keeps its undo and goes to "What Dana did" with why `connector`, the app's id and name), `confirm` calls and `acts_outside` calls are held. The one exception is the app's `allowed` list: an `acts_outside` tool listed there runs, unless its `Connector(ask=)` rule matches these arguments. Only an `acts_outside` tool with no `confirm` rule and no `ask=True` can be put in `allowed`; anything else is refused there (400). A tool the app does not see answers like an unknown one (JSON-RPC -32602); an argument the tool does not take, or a missing one, is an `isError` sentence.
+
+## Held calls
+
+A call that must ask becomes a held call (`held_calls`): the app, the tool, its arguments, the approval card (`core/approval_text.describe`), a status and, once run, the result.
+
+1. It is written to "What Dana did" as an approval (why `connector`, the app's name) and emits `core.held_call.asked` (core's event catalog) for the surfaces that show the card.
+2. The MCP call waits up to `CONNECTOR_HOLD_SECONDS` (25) for the answer. Approved in that time, the tool runs and the call returns its result.
+3. Otherwise it returns, not as an error, `structuredContent` `{"status": "waiting_for_approval", "action_id", "expires_at"}` and a sentence saying the user was asked in the Dana app and the call must not be repeated. `action_status(action_id)` answers `waiting`, `approved` (with the result), `denied`, `expired` or `failed`.
+4. Unanswered, it expires after `CONNECTOR_HOLD_MINUTES` (10): the expiry loop runs every 15 s, and before every lookup.
+5. The same call again from the same app (same tool and arguments) while it is open is the same held call; within 60 s of an approved, denied or failed one, its outcome (an approved one's result, never a second run). After an expiry a new held call is made.
+6. At most 5 open per app; the next is refused (`isError`).
+
+Approving (`POST /api/connector/held/{id}`) claims the call in the database first, so it runs once even when approve arrives twice or from two devices (the second gets 409); the app and the tool are checked again (the app still on and seeing the tool, the user still having it), else the call ends `failed`. The tool runs through `registry.execute` as the user, its undo ids kept on the approval row. Each end emits `core.held_call.decided` with `status` (`approved`, `denied`, `expired`, `failed`) and where it was answered. State lives in the database: a restart loses only the waiting MCP call itself.
+
+Events (core/events.py `CORE_EVENTS`):
+
+| Event | Data |
+|---|---|
+| `core.held_call.asked` | `held_id, app_id, app` (its name), `tool` (Dana's name), `name` (its connector name), `title` (the card's), `expires_at` |
+| `core.held_call.decided` | `held_id, app_id, app, tool, name, title, status, surface` |
+
+## Results
+
+A result is text. An `untrusted_result` tool's result goes out inside `core.text.untrusted`'s frame (a result the tool framed itself is not framed again); every result is capped as Dana's agent caps a tool's (`MAX_TOOL_RESULT_CHARS`). A tool that failed (it raised, or its text starts with "Error") is `isError: true` with one sentence a person can read (`core/tool_failure.py`). The server's `instructions` say what Dana is, that some calls wait for approval (and `action_status`), and what the fences mean.
+
+## The record
+
+Every call of every app, reads included (`connector_calls`): when, the app, the tool, its class, the arguments (JSON, each text cut to 200 characters, the whole to 1,000; values of keys that look secret, such as `token`, `password`, `api_key`, left out), the outcome (`ran`, `held`, `approved`, `denied`, `expired`, `refused`, `failed`; a held call's row is settled when it ends), the result's size and the client's address. Kept `CONNECTOR_LOG_DAYS` (90), pruned at most hourly as rows are written. Removing an app removes its record.
+
+## Routes
+
+`core/connector/api.py`; the payloads are captured in `tests/fixtures/connector_web.json` (`WRITE_WEB_FIXTURE=1 bin/test test_connector`).
+
+| Route | What |
+|---|---|
+| `POST /mcp` | MCP's streamable HTTP transport answered with plain JSON (stateless: no session, no server stream; `GET` / `DELETE /mcp` are 405), versions 2025-11-25, 2025-06-18, 2025-03-26, 2024-11-05; `initialize`, `ping`, `tools/list`, `tools/call`; notifications get 202; no batches |
+| `GET /api/connector/apps` | `{apps, choices, levels, path}`: each app `{id, name, addons, level, allowed, state, expired, expires_at, created_at, last_used_at, last_client, calls_today, calls_7d}`; `choices`: the user's add-ons with marked tools, each `{addon, title, tools: [{name, tool, title, class, allowable}]}` |
+| `POST /api/connector/apps` | `{name, addons, level?, allowed?, expires_at?}` → 201 `{app, token, path}` (the token shown once) |
+| `PATCH /api/connector/apps/{id}` | `{name?, addons?, level?, allowed?, state?, expires_at?}` → `{app}` |
+| `DELETE /api/connector/apps/{id}` | `{ok}`: the token stops working at once |
+| `GET /api/connector/apps/{id}/calls?before=&limit=` | `{calls: [{id, at, tool, class, arguments, outcome, result_chars, client, held_id?}], next}`, newest first |
+| `GET /api/connector/held` | `{held: [{id, app: {id, name}, tool, class, card, status, asked_at, expires_at}]}`: the caller's waiting ones |
+| `POST /api/connector/held/{id}` | `{action: "approve" \| "deny"}` → `{held}` (with `decided_at`, `surface`, the start of `result`); 409 `{error: "decided", held}` when it was decided or expired already |
+
+Everything is the caller's own: another user's app or held call answers 404 like an unknown one. A field that cannot be set: 400 `{"error": "invalid", "field", "detail"}`. Times are in the server's zone.
+
+## Using it
+
+```bash
+bin/dana connector add <user> "Claude Code" --addons tasks
+claude mcp add --transport http dana https://<your dana>/mcp --header "Authorization: Bearer <the token>"
+```
+
+Claude Desktop: Settings → Connectors → Add custom connector (`https://<your dana>/mcp`), or the `mcp-remote` bridge with the same header. Dana must be reachable from the app over HTTPS (`docs/access.md`).

@@ -33,7 +33,8 @@ db.migrate()
 users.bootstrap()
 from addons import bootstrap as addons_bootstrap
 addons_bootstrap.bootstrap()
-from core import answer_ui, assistant_api, history, llm_api, mcp_server, runs, session, sessions_api, session_runner
+from core import answer_ui, assistant_api, history, llm_api, runs, session, sessions_api, session_runner
+from core.connector import tools as connector_tools
 from core import shortcuts, thread
 from core import agent as agent_module
 from core.agent import AgentOrchestrator
@@ -445,7 +446,7 @@ async def test_valid_show(client):
           not any("ui" in m for m in window) and any(m.get("content") == "Shown." for m in window))
     learned = shortcuts.learn(ROBIN, "groceries", [reply], reply["content"])
     check("learned phrases: a turn that showed UI is never counted", learned is None)
-    check("mcp: the reply of a turn with ui is its text", mcp_server._reply_of([final]) == final["content"])
+    check("mcp: the reply of a turn with ui is its text", connector_tools.reply_of([final]) == final["content"])
 
 
 def test_state_message_shape():

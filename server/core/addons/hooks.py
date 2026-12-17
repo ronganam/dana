@@ -750,6 +750,49 @@ class Approval:
                 "question": self.question, "yes": self.yes or "Approve", "no": self.no or "Deny"}
 
 
+# --- The connector (core/connector/, server/docs/connector.md) ----------------------
+
+CONNECTOR_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
+MAX_CONNECTOR_NAME = 64
+MAX_CONNECTOR_TITLE = 80
+MAX_CONNECTOR_DESCRIPTION = 1000
+# ask(user, args) -> whether this call must always wait for the user's OK.
+ConnectorAsk = Union[bool, Callable[[Any, Dict[str, Any]], bool]]
+
+
+@dataclass(frozen=True)
+class Connector:
+    """A tool's face on Dana's connector (``@addon.tool(connector=Connector(...))``;
+    server/docs/connector.md), for other assistants that call Dana over MCP. A tool
+    without one does not exist for any connected app.
+
+    ``name`` is what the other assistant calls it (lower case, digits, ``_``; at most
+    64 characters; unique across every marked tool and core's own connector tools),
+    ``title`` the words a person reads in that assistant's own prompts ("Add a task"),
+    ``description`` replaces the docstring's first part when that speaks of things only
+    Dana's agent has (another tool's name, Dana's prompt), and ``ask`` names calls that
+    always wait for the user's OK, even when the user let the connected app run the tool
+    without asking: True for every call, or ``ask(user, args) -> bool`` (a lock, a garage
+    door). The input schema is the tool's own; what a call may do follows its flags."""
+    name: str
+    title: str
+    description: Optional[str] = None
+    ask: Optional[ConnectorAsk] = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.name, str) or not CONNECTOR_NAME.match(self.name) \
+                or len(self.name) > MAX_CONNECTOR_NAME:
+            raise ValueError(f"Connector: name {self.name!r} must be lower case letters, digits and _, "
+                             f"starting with a letter, at most {MAX_CONNECTOR_NAME} characters")
+        _line(f"Connector({self.name!r})", "title", self.title, MAX_CONNECTOR_TITLE)
+        if self.description is not None and (not isinstance(self.description, str) or not self.description.strip()
+                                             or len(self.description) > MAX_CONNECTOR_DESCRIPTION):
+            raise ValueError(f"Connector({self.name!r}): description must be words, at most "
+                             f"{MAX_CONNECTOR_DESCRIPTION} characters")
+        if self.ask is not None and not isinstance(self.ask, bool) and not callable(self.ask):
+            raise ValueError(f"Connector({self.name!r}): ask must be True or a function of (user, args)")
+
+
 # --- Webhooks (core/addons/webhooks.py) ---------------------------------------------
 
 ALGORITHMS = ("sha1", "sha256", "sha512")

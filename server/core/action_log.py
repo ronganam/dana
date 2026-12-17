@@ -8,12 +8,14 @@ Two kinds of rows (table ``action_log``, core migration ``m0015_action_log``):
   tool action, an agent run a watch started, a trigger, a job or event
   handler, a live activity's button, a learned phrase, any run in a session an
   addon owns (why ``jobs``: a job's run, its resumed approvals and the messages
-  typed in its chat; ``core.session_runner``). Outcome ``done`` or
+  typed in its chat; ``core.session_runner``), a connected app's call (why
+  ``connector``, the app's id and name; core/connector/). Outcome ``done`` or
   ``failed``; the undo ids it registered (core/undo.py) ride along and are
   offered while still valid.
 - ``approval``: a call that waited for the user's OK, from any surface (the
   chat's card on the web, the phone or Telegram; a coding agent's permission
-  request answered from the phone). :func:`approval_asked` writes it with
+  request answered from the phone; a connected app's held call:
+  core/connector/held.py). :func:`approval_asked` writes it with
   outcome ``asked``; :func:`approval_answered` sets ``approved`` / ``denied``
   / ``no_answer``, when and where.
 
@@ -48,7 +50,7 @@ from core.users import User
 logger = logging.getLogger(__name__)
 
 KINDS = ("action", "approval")
-WHY_KINDS = ("chat", "watch", "job", "jobs", "event", "live", "shortcut", "agent", "background")
+WHY_KINDS = ("chat", "watch", "job", "jobs", "event", "live", "shortcut", "agent", "connector", "background")
 OUTCOMES = ("done", "failed", "asked", "approved", "denied", "no_answer")
 ANSWERS = ("approved", "denied", "no_answer")
 DEFAULT_DAYS = 180

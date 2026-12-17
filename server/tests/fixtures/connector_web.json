@@ -1,0 +1,393 @@
+{
+  "apps": {
+    "apps": [
+      {
+        "id": "id-1",
+        "name": "Tasks only",
+        "addons": [
+          "tasks"
+        ],
+        "level": "act",
+        "allowed": [],
+        "state": "on",
+        "expired": false,
+        "expires_at": null,
+        "created_at": "2026-12-17T09:30:00+02:00",
+        "last_used_at": "2026-12-17T09:30:00+02:00",
+        "last_client": "127.0.0.1",
+        "calls_today": 1,
+        "calls_7d": 1
+      },
+      {
+        "id": "id-2",
+        "name": "Reader",
+        "addons": [
+          "tasks"
+        ],
+        "level": "read",
+        "allowed": [],
+        "state": "on",
+        "expired": false,
+        "expires_at": null,
+        "created_at": "2026-12-17T09:30:00+02:00",
+        "last_used_at": "2026-12-17T09:30:00+02:00",
+        "last_client": "127.0.0.1",
+        "calls_today": 1,
+        "calls_7d": 1
+      },
+      {
+        "id": "id-3",
+        "name": "Claude",
+        "addons": [
+          "tasks",
+          "lab"
+        ],
+        "level": "act",
+        "allowed": [
+          "lab_switch",
+          "lab_door"
+        ],
+        "state": "on",
+        "expired": false,
+        "expires_at": null,
+        "created_at": "2026-12-17T09:30:00+02:00",
+        "last_used_at": "2026-12-17T09:30:00+02:00",
+        "last_client": "127.0.0.1",
+        "calls_today": 25,
+        "calls_7d": 25
+      }
+    ],
+    "choices": [
+      {
+        "addon": "tasks",
+        "title": "Tasks",
+        "tools": [
+          {
+            "name": "add_task",
+            "tool": "add_task",
+            "title": "Add a task",
+            "class": "change",
+            "allowable": false
+          },
+          {
+            "name": "update_task",
+            "tool": "update_task",
+            "title": "Change a task",
+            "class": "change",
+            "allowable": false
+          },
+          {
+            "name": "delete_task",
+            "tool": "delete_task",
+            "title": "Delete a task",
+            "class": "send_or_destroy",
+            "allowable": false
+          },
+          {
+            "name": "get_zones",
+            "tool": "get_zones",
+            "title": "List the user's places",
+            "class": "read",
+            "allowable": false
+          },
+          {
+            "name": "list_tasks",
+            "tool": "list_tasks",
+            "title": "List tasks",
+            "class": "read",
+            "allowable": false
+          },
+          {
+            "name": "list_task_groups",
+            "tool": "list_task_groups",
+            "title": "List task groups",
+            "class": "read",
+            "allowable": false
+          }
+        ]
+      },
+      {
+        "addon": "lab",
+        "title": "Lab",
+        "tools": [
+          {
+            "name": "lab_read",
+            "tool": "lab_read",
+            "title": "Read the lab notes",
+            "class": "read",
+            "allowable": false
+          },
+          {
+            "name": "lab_framed",
+            "tool": "lab_framed",
+            "title": "Read a framed note",
+            "class": "read",
+            "allowable": false
+          },
+          {
+            "name": "lab_fail",
+            "tool": "lab_fail",
+            "title": "Fail",
+            "class": "read",
+            "allowable": false
+          },
+          {
+            "name": "lab_switch",
+            "tool": "lab_switch",
+            "title": "Switch the lab light",
+            "class": "outside",
+            "allowable": true
+          },
+          {
+            "name": "lab_door",
+            "tool": "lab_door",
+            "title": "Open a lab door",
+            "class": "outside",
+            "allowable": true
+          },
+          {
+            "name": "lab_send",
+            "tool": "lab_send",
+            "title": "Send a lab message",
+            "class": "send_or_destroy",
+            "allowable": false
+          },
+          {
+            "name": "lab_plan",
+            "tool": "lab_plan",
+            "title": "Plan a lab session",
+            "class": "send_or_destroy",
+            "allowable": false
+          }
+        ]
+      }
+    ],
+    "levels": [
+      "read",
+      "act"
+    ],
+    "path": "/mcp"
+  },
+  "created": {
+    "app": {
+      "id": "id-3",
+      "name": "Claude",
+      "addons": [
+        "tasks",
+        "lab"
+      ],
+      "level": "act",
+      "allowed": [
+        "lab_switch",
+        "lab_door"
+      ],
+      "state": "on",
+      "expired": false,
+      "expires_at": null,
+      "created_at": "2026-12-17T09:30:00+02:00",
+      "last_used_at": null,
+      "last_client": "",
+      "calls_today": 0,
+      "calls_7d": 0
+    },
+    "token": "token-4",
+    "path": "/mcp"
+  },
+  "held": {
+    "held": [
+      {
+        "id": "id-5",
+        "app": {
+          "id": "id-3",
+          "name": "Claude"
+        },
+        "tool": "lab_send",
+        "class": "send_or_destroy",
+        "card": {
+          "title": "Lab send",
+          "heading": "Action",
+          "emoji": "⚠️",
+          "body_label": "",
+          "body": "",
+          "facts": [
+            [
+              "To",
+              "Gal"
+            ],
+            [
+              "Text",
+              "Dinner at 8?"
+            ],
+            [
+              "Api token",
+              "s3cret"
+            ]
+          ],
+          "question": "Go ahead?",
+          "yes": "Approve",
+          "no": "Deny"
+        },
+        "status": "waiting",
+        "asked_at": "2026-12-17T09:30:00+02:00",
+        "expires_at": "2026-12-17T09:30:00+02:00"
+      }
+    ]
+  },
+  "answered": {
+    "held": {
+      "id": "id-5",
+      "app": {
+        "id": "id-3",
+        "name": "Claude"
+      },
+      "tool": "lab_send",
+      "class": "send_or_destroy",
+      "card": {
+        "title": "Lab send",
+        "heading": "Action",
+        "emoji": "⚠️",
+        "body_label": "",
+        "body": "",
+        "facts": [
+          [
+            "To",
+            "Gal"
+          ],
+          [
+            "Text",
+            "Dinner at 8?"
+          ],
+          [
+            "Api token",
+            "s3cret"
+          ]
+        ],
+        "question": "Go ahead?",
+        "yes": "Approve",
+        "no": "Deny"
+      },
+      "status": "approved",
+      "asked_at": "2026-12-17T09:30:00+02:00",
+      "expires_at": "2026-12-17T09:30:00+02:00",
+      "decided_at": "2026-12-17T09:30:00+02:00",
+      "surface": "api",
+      "result": "Sent to Gal."
+    }
+  },
+  "decided": {
+    "error": "decided",
+    "held": {
+      "id": "id-5",
+      "app": {
+        "id": "id-3",
+        "name": "Claude"
+      },
+      "tool": "lab_send",
+      "class": "send_or_destroy",
+      "card": {
+        "title": "Lab send",
+        "heading": "Action",
+        "emoji": "⚠️",
+        "body_label": "",
+        "body": "",
+        "facts": [
+          [
+            "To",
+            "Gal"
+          ],
+          [
+            "Text",
+            "Dinner at 8?"
+          ],
+          [
+            "Api token",
+            "s3cret"
+          ]
+        ],
+        "question": "Go ahead?",
+        "yes": "Approve",
+        "no": "Deny"
+      },
+      "status": "approved",
+      "asked_at": "2026-12-17T09:30:00+02:00",
+      "expires_at": "2026-12-17T09:30:00+02:00",
+      "decided_at": "2026-12-17T09:30:00+02:00",
+      "surface": "api",
+      "result": "Sent to Gal."
+    }
+  },
+  "calls": {
+    "calls": [
+      {
+        "id": "id-6",
+        "at": "2026-12-17T09:30:00+02:00",
+        "tool": "lab_send",
+        "class": "send_or_destroy",
+        "arguments": {
+          "to": "One more",
+          "text": "Hi"
+        },
+        "outcome": "refused",
+        "result_chars": 0,
+        "client": "127.0.0.1"
+      },
+      {
+        "id": "id-7",
+        "at": "2026-12-17T09:30:00+02:00",
+        "tool": "lab_send",
+        "class": "send_or_destroy",
+        "arguments": {
+          "to": "Friend 4",
+          "text": "Hi"
+        },
+        "outcome": "held",
+        "result_chars": 0,
+        "client": "127.0.0.1",
+        "held_id": "held_id-8"
+      },
+      {
+        "id": "id-9",
+        "at": "2026-12-17T09:30:00+02:00",
+        "tool": "lab_send",
+        "class": "send_or_destroy",
+        "arguments": {
+          "to": "Friend 3",
+          "text": "Hi"
+        },
+        "outcome": "held",
+        "result_chars": 0,
+        "client": "127.0.0.1",
+        "held_id": "held_id-10"
+      },
+      {
+        "id": "id-11",
+        "at": "2026-12-17T09:30:00+02:00",
+        "tool": "lab_send",
+        "class": "send_or_destroy",
+        "arguments": {
+          "to": "Friend 2",
+          "text": "Hi"
+        },
+        "outcome": "held",
+        "result_chars": 0,
+        "client": "127.0.0.1",
+        "held_id": "held_id-12"
+      },
+      {
+        "id": "id-13",
+        "at": "2026-12-17T09:30:00+02:00",
+        "tool": "lab_send",
+        "class": "send_or_destroy",
+        "arguments": {
+          "to": "Friend 1",
+          "text": "Hi"
+        },
+        "outcome": "held",
+        "result_chars": 0,
+        "client": "127.0.0.1",
+        "held_id": "held_id-14"
+      }
+    ],
+    "next": "cursor"
+  }
+}

@@ -36,7 +36,8 @@
                      telegram: "on Telegram", live: "from a live activity", tablet: "on the tablet", tv: "on the TV",
                      mac: "on the Mac" };
   const WHY_WORDS = { chat: "Chats", watch: "Watches", job: "Scheduled work", event: "Events", live: "Live activities",
-                      shortcut: "Learned phrases", agent: "Coding agents", jobs: "Jobs", background: "Background work" };
+                      shortcut: "Learned phrases", agent: "Coding agents", connector: "Connected apps", jobs: "Jobs",
+                      background: "Background work" };
 
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -71,6 +72,7 @@
     live: (label) => (label ? `From “${label}”` : "From a live activity"),
     shortcut: (label) => (label ? `Your phrase “${label}”` : "A learned phrase"),
     agent: (label) => label || "A coding agent",
+    connector: (label) => (label ? `Connected app “${label}”` : "A connected app"),
     jobs: (label) => (label ? `Job · ${label}` : "A job"),
   };
 

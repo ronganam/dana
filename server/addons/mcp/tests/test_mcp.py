@@ -1,10 +1,10 @@
-"""MCP both ways (docs/mcp.md): the mcp addon (a user's MCP servers' tools as
-theirs, namespaced, offered to them only, untrusted results, asking first for
-every tool not annotated read-only, the tool list refreshed on reconnect;
-streamable HTTP and, for admins, stdio) and Dana's own /mcp (a token
-labelled mcp opens only /mcp, the curated tools run as the token's user).
-Robin (admin) and Gal (member) have the addon, Maya has not. The HTTP server
-is Dana's own /mcp in this process; the stdio one is tests/stdio_server.py.
+"""The mcp addon (docs/mcp.md): a user's MCP servers' tools as theirs,
+namespaced, offered to them only, untrusted results, asking first for every
+tool not annotated read-only, the tool list refreshed on reconnect; streamable
+HTTP and, for admins, stdio. Robin (admin) and Gal (member) have the addon,
+Maya has not. The HTTP server is Dana's own /mcp in this process, reached as a
+connected app of each user (Dana's side: tests/test_connector.py); the stdio
+one is tests/stdio_server.py.
 Run: bin/test test_mcp
 """
 
@@ -29,7 +29,7 @@ users.bootstrap()
 from addons import bootstrap as addons_bootstrap  # noqa: E402
 addons_bootstrap.bootstrap()
 
-from core import mcp_server  # noqa: E402
+from core.connector import api as connector_api, apps as connected_apps, tools as connector_tools  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
 from core.addons import registry, store  # noqa: E402
 from addons.mcp import api as mcp_api, client as mcp_client, servers, tools as mcp_tools  # noqa: E402
@@ -62,62 +62,15 @@ def h(token: str) -> Dict[str, str]:
 def make_app() -> web.Application:
     app = web.Application()
     setup_auth(app)
-    mcp_server.setup(app)
+    connector_api.setup(app)
     mcp_api.setup(app)
     app.router.add_get("/api/whoami", lambda r: web.json_response({"user": r["user"].id}))
     return app
 
 
-async def rpc(client: TestClient, token: str, method: str, params: Dict[str, Any] = None, id_: int = 1) -> Any:
-    r = await client.post("/mcp", headers=h(token), json={"jsonrpc": "2.0", "id": id_, "method": method,
-                                                          "params": params or {}})
-    return r.status, (await r.json() if r.status == 200 else None)
-
-
-async def test_dana_server(client: TestClient) -> str:
-    r = await client.post("/api/mcp/tokens", headers=h(ROBIN_TOKEN))
-    body = await r.json()
-    token = body["token"]
-    check("POST /api/mcp/tokens: 201, the token once, path /mcp", r.status == 201 and token and body["path"] == "/mcp")
-    r = await client.get("/api/mcp/tokens", headers=h(GAL_TOKEN))
-    check("GET /api/mcp/tokens: another user's token is not listed", r.status == 200 and (await r.json())["tokens"] == [])
-    r = await client.get("/api/whoami", headers=h(token))
-    check("an mcp token is refused outside /mcp (403)", r.status == 403)
-    status, _ = await rpc(client, ROBIN_TOKEN, "tools/list")
-    check("/mcp refuses a token not labelled mcp (401)", status == 401)
-    r = await client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"})
-    check("/mcp without a token: 401", r.status == 401)
-    status, body = await rpc(client, token, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
-                                                          "clientInfo": {"name": "t", "version": "1"}})
-    check("initialize: the asked version, tools capability, server name",
-          status == 200 and body["result"]["protocolVersion"] == "2025-06-18"
-          and "tools" in body["result"]["capabilities"] and body["result"]["serverInfo"]["name"] == "dana", body)
-    r = await client.post("/mcp", headers=h(token), json={"jsonrpc": "2.0", "method": "notifications/initialized"})
-    check("a notification: 202", r.status == 202)
-    status, body = await rpc(client, token, "tools/list")
-    names = [t["name"] for t in body["result"]["tools"]]
-    check("tools/list: the curated set", names == ["search", "now", "list_tasks", "add_task", "complete_task", "ask",
-                                                   "live_activities"], names)
-    status, body = await rpc(client, token, "tools/call", {"name": "add_task", "arguments": {"title": "Repot the fern"}})
-    check("tools/call add_task: the task is Robin's", status == 200 and not body["result"]["isError"], body)
-    status, body = await rpc(client, token, "tools/call", {"name": "list_tasks", "arguments": {}})
-    text = body["result"]["content"][0]["text"]
-    check("tools/call list_tasks: Robin's task listed", "Repot the fern" in text, text)
-    gal_token, _ = users.issue_token(GAL.id, "mcp")
-    status, body = await rpc(client, gal_token, "tools/call", {"name": "list_tasks", "arguments": {}})
-    check("Gal's mcp token sees only Gal's tasks", "Repot the fern" not in body["result"]["content"][0]["text"])
-    maya_token, _ = users.issue_token(MAYA.id, "mcp")
-    store.disconnect(MAYA, "tasks") if store.is_connected(MAYA, "tasks") else None
-    status, body = await rpc(client, maya_token, "tools/call", {"name": "add_task", "arguments": {"title": "x"}})
-    check("Maya without Tasks: an isError result, nothing added", body["result"]["isError"], body)
-    status, body = await rpc(client, token, "nope/nothing")
-    check("an unknown method: -32601", body["error"]["code"] == -32601)
-    r = await client.get("/mcp", headers=h(token))
-    check("GET /mcp: 405 (no server stream)", r.status == 405)
-    return token
-
-
-async def test_mcp_addon(client: TestClient, base: str, token: str) -> None:
+async def test_mcp_addon(client: TestClient, base: str) -> None:
+    token, _ = connected_apps.create(ROBIN, "Dana itself", ["tasks"])
+    await registry.execute(ROBIN, "add_task", {"title": "Repot the fern", "remind": False})
     r = await client.get("/api/mcp/servers", headers=h(MAYA_TOKEN))
     check("Maya without the addon: 403 not_connected", r.status == 403 and (await r.json())["addon"] == "mcp")
     r = await client.post("/api/mcp/servers", headers=h(GAL_TOKEN), json={"name": "Local", "url": base + "/mcp"})
@@ -132,8 +85,8 @@ async def test_mcp_addon(client: TestClient, base: str, token: str) -> None:
     r = await client.post("/api/mcp/servers", headers=h(ROBIN_TOKEN),
                           json={"name": "Dana", "url": base + "/mcp", "token": token})
     body = await r.json()
-    check("Robin adds Dana's own /mcp: 201, status ok, its tools read", r.status == 201 and body["status"] == "ok"
-          and len(body["tools"]) == 7, body)
+    check("Robin adds Dana's own /mcp: 201, status ok, its tools read (core's 5, the tasks add-on's 6)",
+          r.status == 201 and body["status"] == "ok" and len(body["tools"]) == 11, body)
     check("the payload never carries the token (header names only)", body["headers"] == ["Authorization"]
           and token not in str(body))
     server_id = body["id"]
@@ -162,16 +115,18 @@ async def test_mcp_addon(client: TestClient, base: str, token: str) -> None:
     check("Gal removing Robin's server: 404", r.status == 404)
 
     # Reconnect refreshes the tool list: a tool gone from the server is gone here too.
-    mcp_server.TOOLS["extra_lookup"] = ("Extra.", mcp_server._schema({}), mcp_server.READ_ONLY, mcp_server._live)
+    core_live = connector_tools.CORE["live_activities"]
+    connector_tools.CORE["extra_lookup"] = connector_tools.CoreTool("extra_lookup", "Extra", "Extra.", core_live.schema,
+                                                                    core_live.cls, core_live.run)
     r = await client.post(f"/api/mcp/servers/{server_id}/reconnect", headers=h(ROBIN_TOKEN))
     check("reconnect reads the new tool", r.status == 200 and registry.has_tool(ROBIN, "mcp_dana_extra_lookup"))
-    del mcp_server.TOOLS["extra_lookup"]
+    del connector_tools.CORE["extra_lookup"]
     await client.post(f"/api/mcp/servers/{server_id}/reconnect", headers=h(ROBIN_TOKEN))
     check("…and drops it once the server does", not registry.has_tool(ROBIN, "mcp_dana_extra_lookup"))
 
     # Another user's server named the same gets its own namespace.
     os.environ["MEMBER_ALLOWED_ORIGINS"] = f"mcp={base}"
-    gal_token, _ = users.issue_token(GAL.id, "mcp")
+    gal_token, _ = connected_apps.create(GAL, "Dana itself", ["tasks"])
     r = await client.post("/api/mcp/servers", headers=h(GAL_TOKEN),
                           json={"name": "Dana", "url": base + "/mcp", "headers": {"Authorization": f"Bearer {gal_token}"}})
     body = await r.json()
@@ -211,8 +166,7 @@ async def main() -> None:
     await client.start_server()
     try:
         base = str(server.make_url("")).rstrip("/")
-        token = await test_dana_server(client)
-        await test_mcp_addon(client, base, token)
+        await test_mcp_addon(client, base)
     finally:
         for sid in list(mcp_client._links):
             await mcp_client.close(sid)

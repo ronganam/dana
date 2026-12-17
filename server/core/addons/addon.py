@@ -30,7 +30,7 @@ from core.access import CAPABILITIES
 from core.users import User
 from core.addons import addresses, crypto
 from core.addons.hooks import (ADDON as ADDON_NEED, CONNECT, DEFAULT_WIDGET_SIZES, EVENT_NAME, WIDGET_SIZES, Channel,
-                               EventType, Fix, Handler, Hook, Job, LlmJob, Need, Page, SESSION_PREFIX, Service, SessionOwner,
+                               Connector, EventType, Fix, Handler, Hook, Job, LlmJob, Need, Page, SESSION_PREFIX, Service, SessionOwner,
                                Touches, WebhookCheck, Worker, checks_of)
 from core.addons.schema import generate_schema
 
@@ -227,12 +227,17 @@ class Tool:
     shortcut_describe: Optional[Callable[[Optional[User], Dict[str, Any]], str]] = None
     # Offered in realtime voice too when its addon is (False: chat only).
     realtime: bool = True
+    # Its face on the connector (core/connector/); None: no connected app sees it.
+    connector: Optional[Connector] = None
 
     @property
     def addons(self) -> Tuple[str, ...]:
         """Every addon a user needs connected to have this tool."""
         return (self.addon, *self.needs)
 
+
+# The names of core's own connector tools (core/connector/tools.py): no addon's tool may take one.
+CONNECTOR_CORE_TOOLS = ("search", "now", "context", "live_activities", "ask", "action_status")
 
 _addons: Dict[str, "Addon"] = {}
 _tools: Dict[str, Tool] = {}
@@ -593,8 +598,8 @@ class Addon:
              acts_outside: bool = False, needs: Sequence[str] = (), available: Optional[AvailabilityRule] = None,
              untrusted_result: bool = False, describe: Optional[DescribeRule] = None,
              shortcut: ConfirmRule = False, shortcut_prep: bool = False,
-             shortcut_describe: Optional[Callable[[Optional[User], Dict[str, Any]], str]] = None
-             ) -> Callable[[F], F]:
+             shortcut_describe: Optional[Callable[[Optional[User], Dict[str, Any]], str]] = None,
+             connector: Optional[Connector] = None) -> Callable[[F], F]:
         """Register a function as a tool of this addon. The function's first
         parameter is ``conn`` (the user's connection), never in the schema.
 
@@ -642,23 +647,32 @@ class Addon:
                 in a turn that teaches a phrase.
             shortcut_describe: ``f(user, args) -> str``: what a learned phrase
                 for this call does, in words (default: the name and arguments).
+            connector: Offer the tool to other assistants over Dana's connector
+                (:class:`~core.addons.hooks.Connector`: its name, title, words
+                and the calls that always ask; server/docs/connector.md). What a
+                call may do follows the flags above, decided as in a turn that
+                carries others' text. Without it no connected app sees the tool.
 
         Re-registering a name in the same addon replaces that tool in place
         (tests swap a tool for a fake this way); a name owned by another addon
         is refused.
         """
         needs_t = tuple(needs)
+        if connector is not None and not isinstance(connector, Connector):
+            raise ValueError(f"{self.name}: connector= takes a Connector(name, title, ...)")
 
         def decorator(func: F) -> F:
             tool_name = name or func.__name__
             existing = _tools.get(tool_name)
             if existing is not None and existing.addon != self.name:
                 raise ValueError(f"Tool {tool_name!r} already belongs to the {existing.addon!r} addon")
+            if connector is not None:
+                _check_connector(tool_name, connector)
             registered = Tool(name=tool_name, addon=self.name, func=func, schema=generate_schema(tool_name, func),
                               is_write=bool(is_write or confirm), confirm=confirm, acts_outside=bool(acts_outside),
                               needs=needs_t, available=available, untrusted_result=bool(untrusted_result),
                               describe=describe, shortcut=shortcut, shortcut_prep=bool(shortcut_prep),
-                              shortcut_describe=shortcut_describe)
+                              shortcut_describe=shortcut_describe, connector=connector)
             if existing is not None:
                 self.tools[self.tools.index(existing)] = registered
                 logger.info(f"Replaced tool: {tool_name} ({self.name})")
@@ -1163,6 +1177,25 @@ def find_tool(name: str) -> Optional[Tool]:
 def all_tools() -> List[Tool]:
     """Every tool of every addon, in the fixed order."""
     return [t for k in all_addons() for t in k.tools]
+
+
+def _check_connector(tool_name: str, connector: Connector) -> None:
+    """Refuse a connector name core's own connector tools or another tool's connector already has.
+
+    Raises:
+        ValueError: the name is taken.
+    """
+    if connector.name in CONNECTOR_CORE_TOOLS:
+        raise ValueError(f"Tool {tool_name!r}: connector name {connector.name!r} is one of core's own connector tools")
+    for other in _tools.values():
+        if other.name != tool_name and other.connector is not None and other.connector.name == connector.name:
+            raise ValueError(f"Tool {tool_name!r}: connector name {connector.name!r} is already {other.name!r}'s "
+                             f"({other.addon})")
+
+
+def connector_tool(name: str) -> Optional[Tool]:
+    """The tool marked for the connector under ``name`` (its :class:`Connector` name), or None."""
+    return next((t for t in _tools.values() if t.connector is not None and t.connector.name == name), None)
 
 
 def needs_problem(addon: Addon, known: Collection[str]) -> Optional[str]:

@@ -35,7 +35,8 @@ from core import (actions_api, addons_api, app_updates, assistant_api, backups, 
                   dashboard_api, debug_api, demo_api, devices_api, events, followup_api, household_api, live, live_api,
                   llm_api, now_api, notify_api, pages_api, profile_api, screens_api,
                   sessions_api, setup_api, sharing_api, signals_api, usage, usage_api, wake, weekly_review, wizard_api,
-                  mcp_server, zones_api)
+                  zones_api)
+from core.connector import api as connector_api, held as connector_held
 from core.addons import loader, oauth, scheduler, state, webhooks
 from core.auth import Handler, setup_auth
 
@@ -48,7 +49,7 @@ ROUTE_MODULES = (
     pages_api, assistant_api, app_updates, debug_api, sessions_api, briefing_api, actions_api, now_api,
     usage_api, sharing_api, addons_api, profile_api, devices_api, setup_api, household_api, demo_api, zones_api, wizard_api, llm_api,
     dashboard_api,
-    signals_api, backups_api, live_api, screens_api, followup_api, notify_api, webhooks, oauth, mcp_server,
+    signals_api, backups_api, live_api, screens_api, followup_api, notify_api, webhooks, oauth, connector_api,
 )
 
 
@@ -217,8 +218,9 @@ def _start_core_background(app: web.Application) -> None:
     briefing), the weekly review, and the wake fallback (the phone's screen
     history, in case no unlock signal arrives); and, server-wide, the Android
     app updates read from GitHub Releases (core/app_updates.py), the backup
-    schedule (core/backups.py) and the live activities' expiry, refreshes and
-    trailing pushes (core/live.py)."""
+    schedule (core/backups.py), the live activities' expiry, refreshes and
+    trailing pushes (core/live.py) and the expiry of connected apps' held
+    calls (core/connector/held.py)."""
     app["meeting_cards_task"] = asyncio.create_task(briefing.meeting_cards_loop())
     app["briefing_fallback_task"] = asyncio.create_task(briefing.fallback_loop())
     app["weekly_review_task"] = asyncio.create_task(weekly_review.schedule_loop())
@@ -226,3 +228,4 @@ def _start_core_background(app: web.Application) -> None:
     app["app_releases_task"] = asyncio.create_task(app_updates.releases_loop())
     app["backups_task"] = asyncio.create_task(backups.schedule_loop())
     app["live_task"] = asyncio.create_task(live.run_loop())
+    app["held_calls_task"] = asyncio.create_task(connector_held.run_loop())

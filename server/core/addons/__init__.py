@@ -4,7 +4,7 @@
 - :mod:`.addon` — :class:`Addon` (declare an addon, ``@addon.tool``, ``@addon.job``…), :class:`Field`, :class:`PromptPart`.
 - :mod:`.hooks` — what the manifest and the hooks use: :class:`Page`, :class:`Nav`, :class:`Worker`,
   :class:`LlmJob`, :class:`Need`, :class:`Touches`, :func:`minutes`, :class:`Card`, :class:`DayItem`, :class:`Section`, :class:`Hit`, :class:`LearnItem`,
-  :class:`Check`, :class:`Fix`, :class:`Approval`, :class:`WidgetContext`, :class:`EventType`…
+  :class:`Check`, :class:`Fix`, :class:`Approval`, :class:`Connector`, :class:`WidgetContext`, :class:`EventType`…
 - :mod:`.loader` — finding and importing every addon (official, site, image, installed).
 - :mod:`.scheduler` — running jobs and services.
 - :mod:`.store` — connect / update / disconnect / get a user's addon; :class:`Connection`.
@@ -20,13 +20,13 @@
 from core.addons.addon import (ADDRESS, NAME, TELEGRAM_CHAT, TEXT, Field, Addon, InvalidValue,
                                PromptPart, Tool)
 from core.addons.data import UserTable
-from core.addons.hooks import (Approval, BriefingContext, Card, Check, ContextRequest, DayItem, DemoContext, EventType,
+from core.addons.hooks import (Approval, BriefingContext, Card, Check, Connector, ContextRequest, DayItem, DemoContext, EventType,
                                Fix, Hit, LearnItem, LlmJob, Nav, Need, NowContext, Page, Section, SessionOwner, Touches, WidgetContext, Worker,
                                credential, hmac_signature, hours, isolate, minutes, quoted, server_setting, shared_secret,
                                url_token)
 from core.addons.store import Connection, Forbidden, NotConnected
 
-__all__ = ["ADDRESS", "Approval", "BriefingContext", "Card", "Check", "Connection", "ContextRequest", "DayItem", "DemoContext",
+__all__ = ["ADDRESS", "Approval", "BriefingContext", "Card", "Check", "Connection", "Connector", "ContextRequest", "DayItem", "DemoContext",
            "EventType", "Field", "Fix", "Forbidden", "Addon", "Hit", "InvalidValue", "LearnItem", "LlmJob", "NAME", "Nav", "Need", "NotConnected",
            "NowContext", "Page", "PromptPart", "Section", "SessionOwner", "TELEGRAM_CHAT", "TEXT", "Tool", "Touches", "UserTable",
            "WidgetContext", "Worker", "credential", "hmac_signature", "hours", "isolate", "minutes", "quoted", "server_setting",

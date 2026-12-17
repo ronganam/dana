@@ -152,7 +152,7 @@ object ActionLogText {
     /** The why filter's words. */
     val WHY_WORDS = linkedMapOf(
         "chat" to "Chats", "watch" to "Watches", "jobs" to "Jobs", "job" to "Scheduled work", "event" to "Events", "live" to "Live activities",
-        "shortcut" to "Learned phrases", "agent" to "Coding agents", "background" to "Background work"
+        "shortcut" to "Learned phrases", "agent" to "Coding agents", "connector" to "Connected apps", "background" to "Background work"
     )
 
     /** "30 days", "6 months", "a year", "2 years". */
@@ -173,6 +173,7 @@ object ActionLogText {
             "event" -> "When something happened"
             "live" -> if (label.isNotBlank()) "From “$label”" else "From a live activity"
             "shortcut" -> if (label.isNotBlank()) "Your phrase “$label”" else "A learned phrase"
+            "connector" -> if (label.isNotBlank()) "Connected app “$label”" else "A connected app"
             "agent" -> label.ifBlank { "A coding agent" }
             else -> "In the background"
         }

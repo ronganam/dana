@@ -17,9 +17,10 @@ Trust model
   credentials and without a user; the webhook route verifies the sender
   (an HMAC signature, a shared secret or a per-connection URL token) before
   the addon's handler runs. Every other path needs credentials.
-* **MCP tokens** (label ``mcp``, core/mcp_server.py) are given to other
-  apps: they open ``/mcp`` and nothing else (403 elsewhere), and ``/mcp``
-  takes no other credential.
+* **Connected apps' tokens** (label ``mcp``, core/connector/apps.py) are
+  given to other apps: they open ``/mcp`` and nothing else (403 elsewhere),
+  and ``/mcp`` takes no other credential; ``/mcp`` itself answers a token of
+  no usable connected app (paused, expired) with 401.
 * **Setup mode** (core/setup.py): no users and no ``API_TOKEN``: only the
   setup page, its API, ``/api/health`` and static files answer; everything
   else is 503 ``setup_required``.
@@ -94,7 +95,7 @@ _PUBLIC_PREFIXES = ("/static/", "/api/app/download/")
 # What answers while the server waits for its first admin (core/setup.py).
 _SETUP_PATHS = frozenset({"/setup", "/api/setup", "/api/setup/admin", "/api/health", "/sw.js", "/manifest.json"})
 
-# The path of Dana's own MCP server and the token label it takes (core/mcp_server.py).
+# The path of Dana's MCP endpoint and the label of the connected apps' tokens (core/connector/).
 MCP_PATH = "/mcp"
 MCP_LABEL = "mcp"
 
