@@ -44,6 +44,16 @@ def search_rows(user: User, query_lower: str, query_normalized: str) -> List[dic
     return [dict(r) for r in rows]
 
 
+def saved_name(user: User, chat_id: str) -> Optional[str]:
+    """The name the user saved for chat ``chat_id`` (a nickname or a preferred contact), or None."""
+    if not chat_id:
+        return None
+    with get_db_connection() as conn:
+        row = conn.execute("SELECT key FROM whatsapp_contacts WHERE user_id = ? AND value = ? "
+                           "ORDER BY category = ? DESC, id LIMIT 1", (user.id, chat_id, PREFERRED)).fetchone()
+    return str(row["key"]).replace("_", " ") if row and row["key"] else None
+
+
 def preferred(user: User, name: str) -> Optional[str]:
     """The chat id of the user's preferred contact named exactly ``name`` (lower case), if any."""
     with get_db_connection() as conn:

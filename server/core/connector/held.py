@@ -36,7 +36,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 from core import action_log, approval_text, events, tool_failure, undo, users
 from core.addons import registry
 from core.addons.addon import Tool, find_tool
-from core.connector import apps, catalog, record
+from core.connector import apps, catalog, record, scope
 from core.db import get_db_connection
 from core.users import User
 
@@ -242,7 +242,9 @@ def _available(user: User, held: Held) -> Optional[Tool]:
 
 
 async def _run(user: User, held: Held, tool: Tool, surface: str) -> Held:
-    with users.acting_as(user), action_log.answering(), undo.collect() as undos:
+    # Approved, it is still the app's work: its tools, its add-ons (core/connector/scope.py).
+    with users.acting_as(user), scope.acting_for(user, held.app_id), action_log.answering(), \
+            undo.collect() as undos:
         try:
             value = await registry.execute(user, tool.name, held.args)
             text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)

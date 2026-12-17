@@ -209,8 +209,9 @@ def create(user: User, name: Any, addons: Iterable[Any], *, level: Any = "act", 
 
 def update(user: User, app: App, *, name: Any = _UNSET, addons: Any = _UNSET, level: Any = _UNSET,
            allowed: Any = _UNSET, state: Any = _UNSET, expires_at: Any = _UNSET) -> App:
-    """Change ``user``'s ``app`` (fields left out stay). Add-ons it no longer may see and tools it
-    no longer sees leave ``allowed`` on their own.
+    """Change ``user``'s ``app`` (fields left out stay). Add-ons it no longer may see, and tools it
+    no longer sees or that may no longer be allowed (one that now always asks), leave ``allowed`` on
+    their own.
 
     Raises:
         Invalid: a field that cannot be set.
@@ -224,7 +225,7 @@ def update(user: User, app: App, *, name: Any = _UNSET, addons: Any = _UNSET, le
         wanted = _list(addons, "addons")
     if allowed is _UNSET:
         seen = {t.connector.name for t in catalog.visible(user, tuple(a for a in wanted if isinstance(a, str)),
-                                                           new_level) if t.connector is not None}
+                                                           new_level) if t.connector is not None and catalog.allowable(t)}
         wanted_allowed: List[Any] = [n for n in app.allowed if n in seen]
     else:
         wanted_allowed = _list(allowed, "allowed")

@@ -248,7 +248,7 @@ def _context(app: apps.App, user: User, args: Dict[str, Any]) -> Dict[str, Any]:
     profile = user_profile.for_user(user)
     accounts = []
     for info in store.list_connections(user):
-        if info.account and not info.account_conflict:
+        if info.addon in app.addons and info.account and not info.account_conflict:  # only the app's add-ons
             try:
                 title = get_addon(info.addon).title
             except KeyError:

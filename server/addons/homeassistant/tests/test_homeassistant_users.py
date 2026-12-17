@@ -133,7 +133,7 @@ def test_import() -> None:
           dict(ha.credentials) == {"host": "http://admin-ha.invalid", "token": "admin-token"}, dict(ha.credentials))
     check("connection: the battery sensor as connected; only the settings of what it controls and shows",
           dict(ha.settings) == {"phone_battery_sensor": "sensor.pixel_8_battery_level", "tv_entity": None,
-                                "tv_channel_command": None, "connector_domains": "light, switch, fan, climate, media_player, cover",
+                                "tv_channel_command": None, "connector_domains": "light, fan, climate, media_player, cover",
                                 "connector_cover_classes": "awning, blind, curtain, shade, shutter, window"}, dict(ha.settings))
     old_names = ("HOMEASSISTANT_HOST", "HOMEASSISTANT_TOKEN", "HOMEASSISTANT_TODO_ENTITY_ID", "PRIMARY_PERSON",
                  "PHONE_INTERACTIVE_SENSOR", "PHONE_BATTERY_SENSOR", "PHONE_NOTIFY_SERVICE", "BRIEFING_WEATHER_ENTITY")

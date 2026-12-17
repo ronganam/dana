@@ -272,7 +272,7 @@ def always_asks(user: User, args: Dict[str, Any]) -> bool:
 
 @addon.tool(acts_outside=True, describe=_describe_ha_service, shortcut=True, shortcut_describe=_shortcut_ha_service,
             connector=Connector(
-                "control_home_device", "Control a home device", ask=always_asks,
+                "control_home_device", "Control a home device", ask=always_asks, others_text=True,
                 description=("Call a Home Assistant service on one device: turn a light or switch on or off, set the "
                              "AC's temperature or mode, open or close a cover, play or pause media, run a script or "
                              "scene (e.g. light / turn_on with brightness 0-255, climate / set_temperature, cover / "
@@ -459,8 +459,29 @@ def _describe_open(user: Optional[User], a: Dict[str, Any]) -> Approval:
     return Approval(title, "TV", "📺", title + "?", yes="Open", no="Don't", facts=[("Player", a.get("target_player"))])
 
 
+# A link or an app's deep link: a scheme ("https://…", "netflix://…", "intent:…") or a bare "www." address.
+_LINK_RE = re.compile(r"^\s*([a-z][a-z0-9+.\-]*:\S|www\.)", re.IGNORECASE)
+
+
+def _known_player(user: User, target: Optional[str]) -> bool:
+    """``target`` (an entity id or a name; none: the user's own TV) is one of the user's media players as
+    Dana last read them from Home Assistant."""
+    if not (target or "").strip():
+        return True
+    wanted = str(target).strip().lower()
+    return any(entity_id.split(".", 1)[0] == "media_player" and wanted in (entity_id.lower(), e.name.strip().lower())
+               for entity_id, e in ha_states.known_entities(user).items())
+
+
+def opens_unknown(user: User, args: Dict[str, Any]) -> bool:
+    """``Connector(ask=)`` of open_on_tv: a link or a deep link plays whatever it points at (``play_media``, which
+    control_home_device never allows without asking), and a player Dana does not know is not the user's TV."""
+    return any(bool(_LINK_RE.match(str(args.get(k) or ""))) for k in ("what", "app")) \
+        or not _known_player(user, args.get("target_player"))
+
+
 @addon.tool(acts_outside=True, describe=_describe_open, shortcut=True, shortcut_describe=_shortcut_open,
-            connector=Connector("open_on_tv", "Open something on the TV", others_text=True, params={
+            connector=Connector("open_on_tv", "Open something on the TV", others_text=True, ask=opens_unknown, params={
                 "what": ("The app, source, link or title, as the user said it (names as list_media_players "
                          "gives them).")}))
 async def tv_open(conn: Connection, what: str, target_player: Optional[str] = None, app: Optional[str] = None) -> str:

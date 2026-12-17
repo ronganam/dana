@@ -24,7 +24,8 @@ from addons.people.values import initials, loads, parse_time, upcoming_birthday
 
 def get_person(user: User, person_id: str, *, schedule_brief: bool = True) -> Optional[Dict[str, Any]]:
     """``user``'s person with stats, timeline (calls + message groups), tasks,
-    suggestions and whether the brief is stale (which schedules a rewrite)."""
+    suggestions and whether the brief is stale (which schedules a rewrite); only the parts of the
+    add-ons the current work may see (``cadence.in_scope``)."""
     linking.link_pending(user)
     with get_db_connection() as conn:
         r = store.row(conn, user, person_id)
@@ -40,6 +41,7 @@ def get_person(user: User, person_id: str, *, schedule_brief: bool = True) -> Op
         p["suggestions"] = activity.suggestions_for(conn, user, person_id)
         p["brief_stale"] = briefs.is_stale(conn, user, r)
         p["proposals"] = proposals.list_proposals(user, person_id=person_id, status=None)
+    p = cadence.in_scope(p)
     if schedule_brief and p["brief_stale"]:
         briefs.schedule_briefs(user, [person_id])
     return p

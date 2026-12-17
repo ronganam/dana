@@ -1,7 +1,8 @@
 """The connector's routes (docs/connector.md; server/docs/connector.md).
 
     POST   /mcp                         MCP from a connected app (its token; core/connector/protocol.py)
-    GET    /mcp, DELETE /mcp            405: no server stream, no session
+    any other method on /mcp             405 for a usable app's token (no server stream, no session), else
+                                           the same 401 as POST
 
     GET    /api/connector/apps          → {apps: [app], choices: [{addon, title, about, tools: [{name, tool,
                                            title, class, allowable}]}], levels, path}; the first choice is
@@ -39,8 +40,9 @@ from core.users import User
 logger = logging.getLogger(__name__)
 
 _notices: Set["asyncio.Task[Any]"] = set()
-# The most a POST /mcp body may hold.
+# The most a POST /mcp body may hold, and how deeply its JSON may nest.
 MAX_BODY = 256 * 1024
+MAX_DEPTH = 64
 
 
 def first_use_notice(app: apps.App) -> str:
@@ -92,6 +94,18 @@ def _one(user: User, app: apps.App) -> Dict[str, Any]:
 
 # --- MCP -----------------------------------------------------------------------------------
 
+def _too_deep(value: Any, limit: int = MAX_DEPTH) -> bool:
+    """``value`` (parsed JSON) nests lists and objects more than ``limit`` deep (walked without recursion)."""
+    stack = [(value, 1)]
+    while stack:
+        item, depth = stack.pop()
+        if isinstance(item, (dict, list)):
+            if depth > limit:
+                return True
+            stack.extend((v, depth + 1) for v in (item.values() if isinstance(item, dict) else item))
+    return False
+
+
 async def _read_at_most(request: web.Request, limit: int) -> Optional[bytes]:
     """The request's body, or None when it is longer than ``limit`` bytes (read no further)."""
     if request.content_length is not None and request.content_length > limit:
@@ -119,7 +133,11 @@ async def mcp_api(request: web.Request) -> web.StreamResponse:
                                  status=413)
     try:
         message = json.loads(raw)
-    except ValueError:
+        deep = _too_deep(message)
+    except (ValueError, RecursionError):  # RecursionError: JSON nested deeper than Python parses
+        message, deep = None, True
+    if deep:
+        logger.info(f"POST /mcp from connected app {app.id}: a body that does not parse as JSON (or nests too deep)")
         return web.json_response(protocol.error(None, protocol.PARSE_ERROR, "Parse error"), status=400)
     if isinstance(message, list):
         return web.json_response(protocol.error(None, protocol.INVALID_REQUEST, "Batches are not supported"),
@@ -133,8 +151,11 @@ async def mcp_api(request: web.Request) -> web.StreamResponse:
     return web.json_response(reply)
 
 
-async def mcp_get(request: web.Request) -> web.StreamResponse:
-    """GET / DELETE /mcp: no server stream and no session here."""
+async def mcp_other(request: web.Request) -> web.StreamResponse:
+    """GET, DELETE or any other method on /mcp: no server stream and no session here (405), told only
+    to a usable app's token; any other credential gets POST's 401, so the methods tell nothing apart."""
+    if apps.for_token(request_user(request), request_token_id(request)) is None:
+        return web.json_response(UNAUTHORIZED, status=401)
     return web.Response(status=405, headers={"Allow": "POST"})
 
 
@@ -238,8 +259,7 @@ async def answer_held_api(request: web.Request) -> web.Response:
 def setup(app: web.Application) -> None:
     """Register ``/mcp`` and the connector's routes."""
     app.router.add_post(MCP_PATH, mcp_api)
-    app.router.add_get(MCP_PATH, mcp_get)
-    app.router.add_delete(MCP_PATH, mcp_get)
+    app.router.add_route("*", MCP_PATH, mcp_other)
     app.router.add_get("/api/connector/apps", list_apps_api)
     app.router.add_post("/api/connector/apps", create_app_api)
     app.router.add_patch("/api/connector/apps/{id}", update_app_api)
