@@ -101,9 +101,10 @@ jobs:
           done < <(find . -path '*/build' -prune -o \( -name '*_web.json' -o -name 'golden.sse' \) -type f -print)
           exit $status
       # Unit tests, the phone and watch debug APKs, lint (app: new issues only, over
-      # app/lint-baseline.xml), and the kiosk / TV flavors compiled.
+      # app/lint-baseline.xml), and the kiosk / TV flavors compiled. Two workers: three
+      # :app variants compiled at once exhaust the Kotlin daemon's heap (as in release.yml).
       - run: >-
-          ./gradlew --no-configuration-cache --continue
+          ./gradlew --no-configuration-cache --continue --max-workers=2
           :app:testPhoneDebugUnitTest :wear:testDebugUnitTest :protocol:testDebugUnitTest
           :app:assemblePhoneDebug :wear:assembleDebug
           :app:lintPhoneDebug :wear:lintDebug
