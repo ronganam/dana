@@ -175,6 +175,15 @@ The Google OAuth client stays in env (`GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET
 | `CONNECTOR_HOLD_SECONDS` | how long a connected app's call that waits for the user's approval holds the MCP call open before it answers `waiting_for_approval` (25; `docs/connector.md`, "Held calls") |
 | `CONNECTOR_HOLD_MINUTES` | how long such a held call waits for the user before it expires unanswered (10) |
 | `CONNECTOR_LOG_DAYS` | how many days the record of connected apps' calls is kept (1–3650, default 90) |
+| `CONNECTOR_PORT` | the connector listener's port: the public door for cloud connected apps, which knows only `/mcp` (unset: no listener, and cloud apps cannot be made; never the same as `PORT`; `docs/connector.md`, "The public door"; `docs/operations.md`, "Putting the connector on the internet") |
+| `CONNECTOR_HOST` | the address the connector listener binds (`0.0.0.0`; `127.0.0.1` behind a tunnel on the same host) |
+| `CONNECTOR_PUBLIC_URL` | the connector listener's public address, given to Claude (required with `CONNECTOR_PORT`: `https://`, path `/mcp`, no query; `https://connect.example.com/mcp`) |
+| `CONNECTOR_ALLOWED_CIDRS` | the source ranges the connector listener admits, comma-separated CIDRs (default `160.79.104.0/21,153.61.216.0/21`, Anthropic's published ranges for connectors); anything else gets 404 before a key is read |
+| `CONNECTOR_CLIENT_IP_HEADER` | the header a trusted proxy puts the client's one address in (`CF-Connecting-IP`; unset: the socket's peer is the client; `X-Forwarded-For`, `Forwarded`, `Via` refused) |
+| `CONNECTOR_TRUSTED_PROXIES` | the CIDRs whose `CONNECTOR_CLIENT_IP_HEADER` is believed; required with the header, refused without it |
+| `CONNECTOR_TLS_CERT` / `CONNECTOR_TLS_KEY` | the connector listener's own certificate and key (PEM files; both or neither; read again within an hour when they change). Unset: plain HTTP, for a tunnel in front |
+| `CONNECTOR_DEADLINE_SECONDS` | every call on the connector listener answers within this; a slower one answers `working` and finishes on its own (30; at most 90) |
+| `CONNECTOR_CALLS_PER_MINUTE` / `CONNECTOR_RESULT_CHARS_PER_DAY` / `CONNECTOR_HELD_PER_DAY` / `CONNECTOR_SENDS_PER_DAY` | each connected app's limits, both kinds (60 / 2,000,000 / 40 / 20; `docs/connector.md`, "Limits") |
 | `CALL_SUGGESTIONS_MAX_AGE_DAYS` | A call recording older than this (days, default 3) makes only suggestions still ahead (`docs/calls.md`, "Old recordings") |
 | `WHATSAPP_SUGGEST_QUIET_SECONDS` / `WHATSAPP_SUGGEST_MAX_HOLD_SECONDS` / `WHATSAPP_SUGGEST_HISTORY` | WhatsApp suggestions through WAHA (`docs/notifications.md`, "WhatsApp through WAHA"): how long a chat stays quiet before its new messages are read as one (60 s), the longest a burst waits in a chat that keeps going (300 s), how many earlier messages of the chat are read as context (12; 0 = none) |
 | `SUGGESTION_POPUP_NOTIFICATIONS` | `1` = suggestions that come from notifications also open the phone's suggestions pop-up (default 0: they wait quietly in Now) |

@@ -14,6 +14,7 @@ import sys  # noqa: E402
 import addons  # noqa: E402,F401
 from core.telegram_bot import TelegramBot  # noqa: E402
 from core.server import start_webhook_listener  # noqa: E402
+from core.connector import door as connector_door  # noqa: E402
 from core import auth, clock, db, lifecycle, llm, llm_provider, public_url, session_runner, setup, users  # noqa: E402
 from core.paths import DATA_DIR, ensure_data_dirs  # noqa: E402
 from addons import bootstrap as addons_bootstrap  # noqa: E402
@@ -104,9 +105,12 @@ async def main():
         # The one line that carries the one-time setup code: whoever opens it creates the first admin.
         logger.warning(f"Dana is not set up yet. Open {setup_url} to create the first admin.")
     
-    runner = None
+    runner = connector_runner = None
     try:
         runner = await start_webhook_listener(port=webhook_port, host=auth.bind_host())
+        # The connector listener, Dana's public door for cloud connected apps: only when CONNECTOR_PORT is
+        # set and its settings hold (core/connector/door.py; server/docs/operations.md).
+        connector_runner = await connector_door.start()
         # Serve until stopped, or until an admin asks for a restart (POST /api/server/restart:
         # exit cleanly, the supervisor starts Dana again; core/lifecycle.py).
         serving = asyncio.create_task(bot.start() if bot is not None else asyncio.Event().wait())
@@ -122,6 +126,8 @@ async def main():
         logger.error(f"Critical error running assistant services: {e}", exc_info=True)
         sys.exit(1)
     finally:
+        if connector_runner:
+            await connector_runner.cleanup()
         if runner:
             logger.info("Stopping webhook listener...")
             await runner.cleanup()

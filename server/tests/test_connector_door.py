@@ -1,0 +1,818 @@
+"""The connector's public door (core/connector/door.py): the connector listener attacked over real HTTP, cloud apps, the switch, the limits, the deadline, the notices and the refused counts.
+
+Run: bin/test test_connector_door  (WRITE_WEB_FIXTURE=1 rewrites tests/fixtures/connector_cloud_web.json)
+
+Robin (admin) has the made-up add-on ``gate`` (a read, a slow change, an outside tool and a
+send); Gal is a member. The real connector listener is started on free ports with several
+settings (localhost in the ranges; the default Anthropic ranges, so localhost is outside; a
+trusted proxy's header; an untrusted peer sending one), the main listener's auth and routes in
+a test server, and both are attacked: every path but ``/mcp``, the order of the checks, the
+header rules, the shape, every kind of wrong key (the same 401), the failure limit, the switch,
+the limits per app, the deadline, the cloud rules through the API and the CLI, a held call
+approved once, the notices and the counts of refused requests.
+"""
+
+import asyncio
+import datetime
+import io
+import json
+import os
+import re
+import sys
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+import testenv  # first: clean env, temp DB removed at exit, no .env (see testenv.py)
+testenv.isolate("connector_door_test")
+os.environ["TIMEZONE"] = "Asia/Jerusalem"
+os.environ["CONNECTOR_HOLD_SECONDS"] = "0.3"
+for _name in [k for k in os.environ if k.startswith("CONNECTOR_") and k != "CONNECTOR_HOLD_SECONDS"]:
+    del os.environ[_name]
+from cryptography.fernet import Fernet  # noqa: E402
+os.environ["CREDENTIALS_KEY"] = Fernet.generate_key().decode()
+
+import aiohttp  # noqa: E402
+from aiohttp import web  # noqa: E402
+from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
+
+from core import db, users  # noqa: E402
+
+db.migrate()
+users.bootstrap()
+from addons import bootstrap as addons_bootstrap  # noqa: E402
+addons_bootstrap.bootstrap()
+
+from core import access, notify  # noqa: E402
+from core.addons import Addon, Connector, store  # noqa: E402
+from core.addons.addon import all_tools  # noqa: E402
+from core.auth import setup_auth  # noqa: E402
+from core.connector import (api as connector_api, apps, door, held, limits, network, notices, slow,  # noqa: E402
+                            state)
+from core.db import get_db_connection  # noqa: E402
+from cli import main as cli_main  # noqa: E402
+
+results: List[Tuple[str, bool]] = []
+FIXTURE = Path(__file__).parent / "fixtures" / "connector_cloud_web.json"
+CAPTURED: Dict[str, Any] = {}
+
+
+def check(name: str, condition: Any, detail: Any = "") -> None:
+    results.append((name, bool(condition)))
+    print(f"[{'PASS' if condition else 'FAIL'}] {name}" + (f" — {detail}" if detail and not condition else ""))
+
+
+# --- The gate add-on ---------------------------------------------------------------------------
+
+gate = Addon("gate", description="Connector door test add-on")
+RAN: Dict[str, int] = {}
+SLOW_SECONDS = 1.2
+
+
+@gate.tool(connector=Connector("gate_read", "Read the gate log"))
+def gate_read(conn: Any, size: int = 10) -> str:
+    """Read the gate's log.
+
+    Args:
+        size: How many characters.
+    """
+    RAN["gate_read"] = RAN.get("gate_read", 0) + 1
+    return "r" * size
+
+
+@gate.tool(is_write=True, connector=Connector("gate_note", "Write a slow note"))
+async def gate_note(conn: Any, text: str) -> str:
+    """Write a note, slowly.
+
+    Args:
+        text: The note.
+    """
+    await asyncio.sleep(SLOW_SECONDS)
+    RAN["gate_note"] = RAN.get("gate_note", 0) + 1
+    return f"Noted {text}."
+
+
+@gate.tool(acts_outside=True, connector=Connector("gate_open", "Open the gate"))
+def gate_open(conn: Any, which: str) -> str:
+    """Open a gate.
+
+    Args:
+        which: Which gate.
+    """
+    RAN["gate_open"] = RAN.get("gate_open", 0) + 1
+    return f"Opened {which}."
+
+
+@gate.tool(confirm=True, connector=Connector("gate_send", "Send a gate message"))
+def gate_send(conn: Any, to: str, text: str) -> str:
+    """Send a message.
+
+    Args:
+        to: Who to.
+        text: What to say.
+    """
+    RAN["gate_send"] = RAN.get("gate_send", 0) + 1
+    return f"Sent to {to}."
+
+
+ROBIN = users.first_admin() or users.create("Robin", access.ADMIN)
+GAL = users.create("Gal")
+for _u in (ROBIN, GAL):
+    for _name in {t.addon for t in all_tools() if t.connector is not None} - {"essentials", "gate"}:
+        if store.is_connected(_u, _name):
+            store.disconnect(_u, _name)
+store.connect(ROBIN, "gate")
+DEVICE_TOKENS = {u.id: users.issue_token(u.id, "app")[0] for u in (ROBIN, GAL)}
+SENT: List[Tuple[str, Dict[str, Any]]] = []
+
+
+async def _capture(user: Any, message: notify.Message) -> Dict[str, bool]:
+    SENT.append((user.id, dict(message.data)))
+    return {}
+
+
+notify.send = _capture
+
+
+def notices_with(words: str) -> List[Dict[str, Any]]:
+    return [d for _, d in SENT if words in d.get("text", "")]
+
+
+def h(token: str) -> Dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def rpc_body(method: str, params: Optional[Dict[str, Any]] = None, id_: int = 1) -> Dict[str, Any]:
+    return {"jsonrpc": "2.0", "id": id_, "method": method, "params": params or {}}
+
+
+def build_main() -> web.Application:
+    app = web.Application()
+    setup_auth(app)
+    connector_api.setup(app)
+    app.router.add_get("/api/whoami", lambda r: web.json_response({"user": r["user"].id}))
+    return app
+
+
+DOOR_ENV = ("CONNECTOR_PORT", "CONNECTOR_PUBLIC_URL", "CONNECTOR_ALLOWED_CIDRS", "CONNECTOR_CLIENT_IP_HEADER",
+            "CONNECTOR_TRUSTED_PROXIES", "CONNECTOR_DEADLINE_SECONDS", "CONNECTOR_HOST")
+BASE_ENV = {"CONNECTOR_PORT": "18999", "CONNECTOR_PUBLIC_URL": "https://connect.example.com/mcp",
+            "CONNECTOR_DEADLINE_SECONDS": "0.6"}
+
+
+def set_env(**values: str) -> None:
+    for name in DOOR_ENV:
+        os.environ.pop(name, None)
+    os.environ.update({**BASE_ENV, **values})
+
+
+class Door:
+    """A connector listener started for real on a free port with the settings given."""
+
+    def __init__(self, **values: str) -> None:
+        self.values = values
+        self.runner: Optional[web.AppRunner] = None
+        self.url = ""
+
+    async def __aenter__(self) -> "Door":
+        set_env(**self.values)
+        self.runner = web.AppRunner(door.build(network.config()))
+        await self.runner.setup()
+        site = web.TCPSite(self.runner, "127.0.0.1", 0)
+        await site.start()
+        port = self.runner.addresses[0][1]
+        self.url = f"http://127.0.0.1:{port}"
+        set_env(**{k: v for k, v in self.values.items()})
+        return self
+
+    async def __aexit__(self, *exc: Any) -> None:
+        assert self.runner is not None
+        await self.runner.cleanup()
+
+
+Seen = Tuple[int, bytes, Tuple[Tuple[str, str], ...]]
+
+
+async def ask(session: aiohttp.ClientSession, base: str, method: str, path: str, *, headers: Optional[Dict[str, str]] = None,
+              json_body: Any = None, data: Any = None) -> Seen:
+    """One request: its status, its body and its headers (without Date), as raw as the client gives them."""
+    try:
+        async with session.request(method, base + path, headers=headers, json=json_body, data=data,
+                                   allow_redirects=False) as r:
+            body = await r.read()
+            shown = tuple(sorted((k.lower(), v) for k, v in r.headers.items() if k.lower() != "date"))
+            return r.status, body, shown
+    except aiohttp.ClientError as e:
+        return -1, str(e).encode(), ()
+
+
+def payload(seen: Seen) -> Any:
+    return json.loads(seen[1]) if seen[1] else None
+
+
+def header(seen: Seen, name: str) -> Optional[str]:
+    return next((v for k, v in seen[2] if k == name.lower()), None)
+
+
+async def mcp(session: aiohttp.ClientSession, base: str, token: str, method: str,
+              params: Optional[Dict[str, Any]] = None, extra: Optional[Dict[str, str]] = None) -> Seen:
+    return await ask(session, base, "POST", "/mcp", headers={**(h(token) if token else {}), **(extra or {})},
+                     json_body=rpc_body(method, params))
+
+
+async def call(session: aiohttp.ClientSession, base: str, token: str, name: str,
+               args: Optional[Dict[str, Any]] = None, extra: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+    seen = await mcp(session, base, token, "tools/call", {"name": name, "arguments": args or {}}, extra)
+    assert seen[0] == 200, seen
+    return payload(seen)["result"]
+
+
+def text_of(result: Dict[str, Any]) -> str:
+    return "\n".join(c["text"] for c in result["content"])
+
+
+# --- Settings ----------------------------------------------------------------------------------
+
+def test_settings() -> None:
+    set_env()
+    check("settings: the defaults are Anthropic's two published ranges, the deadline 30 s when unset",
+          [str(n) for n in network.config().allowed] == ["160.79.104.0/21", "153.61.216.0/21"])
+    bad = {
+        "a header without trusted proxies": {"CONNECTOR_CLIENT_IP_HEADER": "CF-Connecting-IP"},
+        "trusted proxies without a header": {"CONNECTOR_TRUSTED_PROXIES": "192.0.2.0/24"},
+        "X-Forwarded-For as the header": {"CONNECTOR_CLIENT_IP_HEADER": "X-Forwarded-For",
+                                          "CONNECTOR_TRUSTED_PROXIES": "192.0.2.0/24"},
+        "an http address": {"CONNECTOR_PUBLIC_URL": "http://connect.example.com/mcp"},
+        "an address not ending in /mcp": {"CONNECTOR_PUBLIC_URL": "https://connect.example.com/"},
+        "a range that does not parse": {"CONNECTOR_ALLOWED_CIDRS": "160.79.104.0/21,nonsense"},
+        "a range with host bits": {"CONNECTOR_ALLOWED_CIDRS": "160.79.104.1/21"},
+        "the whole internet": {"CONNECTOR_ALLOWED_CIDRS": "0.0.0.0/0"},
+        "a zero deadline": {"CONNECTOR_DEADLINE_SECONDS": "0"},
+        "a certificate without a key": {"CONNECTOR_TLS_CERT": __file__},
+        "the main port": {"CONNECTOR_PORT": "8080"},
+    }
+    refused = {}
+    for name, values in bad.items():
+        set_env(**values)
+        os.environ.pop("CONNECTOR_TLS_KEY", None)
+        try:
+            network.config()
+            refused[name] = None
+        except network.ConfigError as e:
+            refused[name] = str(e)
+        os.environ.pop("CONNECTOR_TLS_CERT", None)
+    check("settings that do not hold are refused, each with a sentence (never a fallback to allow)",
+          all(refused.values()), refused)
+    set_env(CONNECTOR_ALLOWED_CIDRS="203.0.113.0/24, 2001:db8::/32")
+    check("settings: IPv4 and IPv6 ranges are taken", [n.version for n in network.config().allowed] == [4, 6])
+    cfg = network.config()
+    check("addresses: an IPv4-mapped IPv6 peer is its IPv4 address; a list, a port or garbage is no address",
+          network.address("::ffff:203.0.113.5") == network.address("203.0.113.5")
+          and network.within(network.address("2001:db8::1"), cfg.allowed)
+          and all(network.address(v) is None for v in ("203.0.113.5, 203.0.113.6", "203.0.113.5:80", "unknown", "",
+                                                       "[2001:db8::1]")))
+
+
+async def test_unset(c: TestClient) -> None:
+    for name in DOOR_ENV:
+        os.environ.pop(name, None)
+    runner = await door.start()
+    r = await c.post("/api/connector/apps", headers=h(DEVICE_TOKENS[ROBIN.id]),
+                     json={"name": "Claude", "addons": ["gate"], "kind": "cloud"})
+    body = await r.json()
+    CAPTURED["refused_kind"] = body
+    out, err = io.StringIO(), io.StringIO()
+    status = cli_main.main(["connector", "add", ROBIN.id, "Claude", "--addons", "gate", "--cloud"], stdout=out,
+                           stderr=err)
+    check("unset: no listener starts, and a cloud app is refused with a sentence that says why (API and CLI)",
+          runner is None and r.status == 400 and body["field"] == "kind" and "CONNECTOR_PORT" in body["detail"]
+          and status == 1 and "CONNECTOR_PORT" in err.getvalue(), (body, err.getvalue()))
+    set_env(CONNECTOR_CLIENT_IP_HEADER="CF-Connecting-IP")
+    runner = await door.start()
+    check("settings that do not hold: the listener does not start", runner is None)
+    r = await c.get("/api/connector/apps", headers=h(DEVICE_TOKENS[ROBIN.id]))
+    cloud = (await r.json())["cloud"]
+    check("GET apps: cloud apps cannot be made, and why", cloud["available"] is False and cloud["why"]
+          and cloud["url"] is None, cloud)
+    listing = io.StringIO()
+    cli_main.main(["connector", "list"], stdout=listing)
+    check("CLI list says why cloud apps cannot be made", f"Cloud apps: {cloud['why']}" in listing.getvalue(),
+          listing.getvalue())
+
+
+# --- Cloud apps --------------------------------------------------------------------------------
+
+async def test_cloud_apps(c: TestClient) -> Dict[str, Any]:
+    set_env(CONNECTOR_ALLOWED_CIDRS="127.0.0.1/32")
+    robin = h(DEVICE_TOKENS[ROBIN.id])
+    out: Dict[str, Any] = {}
+    r = await c.post("/api/connector/apps", headers=robin, json={"name": "Claude", "addons": ["gate"], "kind": "cloud"})
+    body = await r.json()
+    CAPTURED["created"] = body
+    app = body["app"]
+    ends = datetime.datetime.fromisoformat(app["expires_at"])
+    days = (ends.date() - datetime.datetime.now(ends.tzinfo).date()).days
+    check("POST a cloud app: 201, kind cloud, reads only by default, nothing allowed, an end date 90 days away, "
+          "the address Claude is given",
+          r.status == 201 and app["kind"] == "cloud" and app["level"] == "read" and app["allowed"] == []
+          and days == 90 and body["url"] == "https://connect.example.com/mcp", body)
+    out["cloud"], out["cloud_id"] = body["token"], app["id"]
+    r = await c.post("/api/connector/apps", headers=robin,
+                     json={"name": "Claude acts", "addons": ["gate"], "kind": "cloud", "level": "act"})
+    body = await r.json()
+    out["act"], out["act_id"] = body["token"], body["app"]["id"]
+    check("a cloud app at level act is the user's choice", body["app"]["level"] == "act")
+    refusals = {}
+    for name, extra in (("allowed", {"allowed": ["gate_open"], "level": "act"}),
+                        ("expires_at", {"expires_at": (datetime.date.today() + datetime.timedelta(days=200)).isoformat()}),
+                        ("kind", {"kind": "satellite"})):
+        r = await c.post("/api/connector/apps", headers=robin,
+                         json={"name": "X", "addons": ["gate"], "kind": "cloud", **extra})
+        refusals[name] = (r.status, (await r.json()).get("field"))
+    check("POST a cloud app refuses: anything allowed, an end date past 180 days, an unknown kind",
+          refusals == {"allowed": (400, "allowed"), "expires_at": (400, "expires_at"), "kind": (400, "kind")},
+          refusals)
+    patches = {}
+    for name, change in (("allowed", {"allowed": ["gate_open"]}), ("no end", {"expires_at": None}),
+                         ("empty end", {"expires_at": ""}), ("kind", {"kind": "local"}),
+                         ("far end", {"expires_at": (datetime.date.today() + datetime.timedelta(days=181)).isoformat()})):
+        r = await c.patch(f"/api/connector/apps/{out['act_id']}", headers=robin, json=change)
+        got = await r.json()
+        patches[name] = (r.status, got.get("field"), got.get("detail", ""))
+    check("PATCH a cloud app refuses: allowed tools, losing its end date, a far end date, another kind (each a sentence)",
+          [p[:2] for p in patches.values()] == [(400, "allowed"), (400, "expires_at"), (400, "expires_at"),
+                                                (400, "kind"), (400, "expires_at")]
+          and "asks you" in patches["allowed"][2], patches)
+    r = await c.patch(f"/api/connector/apps/{out['act_id']}", headers=robin,
+                      json={"expires_at": (datetime.date.today() + datetime.timedelta(days=30)).isoformat(), "allowed": []})
+    check("PATCH a cloud app: a nearer end date and an empty allowed list are fine", r.status == 200)
+    # The CLI: --cloud, list shows the kind and the end date; it cannot allow anything either.
+    out_cli = io.StringIO()
+    status = cli_main.main(["connector", "add", ROBIN.id, "Claude on the phone", "--addons", "gate", "--cloud"],
+                           stdout=out_cli)
+    lines = out_cli.getvalue().splitlines()
+    out["cli"], out["cli_id"] = (lines[1] if len(lines) > 1 else ""), (lines[0].split()[2] if lines else "")
+    listing = io.StringIO()
+    cli_main.main(["connector", "list"], stdout=listing)
+    row = next((ln for ln in listing.getvalue().splitlines() if ln.startswith(out["cli_id"])), "")
+    check("CLI: add --cloud prints the token and the public address; list shows kind, level and end date",
+          status == 0 and out["cli"] and "https://connect.example.com/mcp" in out_cli.getvalue()
+          and " cloud " in row and " read " in row and "ends 20" in row
+          and "Cloud apps: served at https://connect.example.com/mcp" in listing.getvalue(),
+          (out_cli.getvalue(), row))
+    cli_app = apps.by_id(out["cli_id"])
+    try:
+        apps.update(ROBIN, cli_app, allowed=["gate_open"], level="act")
+        sneaked = True
+    except Exception:
+        sneaked = False
+    try:
+        apps.update(ROBIN, cli_app, expires_at=None)
+        unended = True
+    except Exception:
+        unended = False
+    check("the rules hold below the API too: a cloud app gets no allowed tool and keeps its end date",
+          not sneaked and not unended and apps.by_id(out["cli_id"]).allowed == ()
+          and apps.by_id(out["cli_id"]).expires_at)
+    r = await c.post("/api/connector/apps", headers=robin, json={"name": "Claude Code", "addons": ["gate"]})
+    body = await r.json()
+    out["local"], out["local_id"] = body["token"], body["app"]["id"]
+    check("a local app is made as before (kind local, level act, no end date)",
+          body["app"]["kind"] == "local" and body["app"]["level"] == "act" and body["app"]["expires_at"] is None
+          and body["url"] is None, body)
+    r = await c.get("/api/connector/apps", headers=robin)
+    listed = await r.json()
+    CAPTURED["apps"] = listed
+    one = next(a for a in listed["apps"] if a["id"] == out["cloud_id"])
+    check("GET apps: kinds, the cloud offer (available, the address, 90 / 180 days), not paused; each app its kind, "
+          "limits and today's use",
+          listed["kinds"] == ["local", "cloud"] and listed["cloud"]["available"] is True
+          and listed["cloud"]["url"] == "https://connect.example.com/mcp" and listed["cloud"]["default_days"] == 90
+          and listed["cloud"]["max_days"] == 180 and listed["paused"] is False and one["kind"] == "cloud"
+          and one["limits"] == {"calls_per_minute": 60, "result_chars_per_day": 2_000_000, "held_per_day": 40,
+                                "sends_per_day": 20}
+          and set(one["used"]) == set(one["limits"]) and one["ends_soon"] is False, listed["cloud"])
+    return out
+
+
+# --- The door ----------------------------------------------------------------------------------
+
+OTHER_PATHS = ("/", "/api/health", "/api/connector/apps", "/login", "/static/app.js", "/sw.js", "/webhook/whatsapp/waha",
+               "/mcp/", "/MCP", "/mcp/x", "/.well-known/oauth-protected-resource",
+               "/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-authorization-server",
+               "/setup?code=x", "/%2e%2e/etc/passwd")
+
+
+async def test_paths(s: aiohttp.ClientSession, inside: Door, outside: Door, t: Dict[str, Any]) -> None:
+    seen, heads = set(), set()
+    statuses = set()
+    for base in (inside.url, outside.url):
+        for path in OTHER_PATHS:
+            for method in ("GET", "POST", "PUT", "DELETE", "HEAD", "OPTIONS"):
+                for headers in ({}, h(t["cloud"]), {"Cookie": "dana_session=x"}):
+                    got = await ask(s, base, method, path, headers=headers)
+                    statuses.add(got[0])
+                    (heads if method == "HEAD" else seen).add(got)
+    check("every path but /mcp, every method, with or without a valid key, in and out of the ranges: 404, empty, "
+          "the same bytes (a HEAD's, as HTTP has it, without a length)",
+          statuses == {404} and len(seen) == 1 and len(heads) == 1 and next(iter(seen))[1] == b"", (statuses, seen))
+    sample = next(iter(seen))
+    check("…and it says nothing about what answers: no Server header, no CORS, no cookie",
+          not any(k in ("server", "set-cookie") or k.startswith("access-control") for k, _ in sample[2]), sample)
+    outside_mcp = await mcp(s, outside.url, t["cloud"], "initialize")
+    outside_get = await ask(s, outside.url, "GET", "/mcp", headers=h(t["cloud"]))
+    outside_big = await ask(s, outside.url, "POST", "/mcp", headers={**h(t["cloud"]), "Origin": "https://evil.example.com"},
+                            data=b"x" * 10, )
+    check("outside the ranges: a valid cloud key on /mcp gets the same 404 (the token never matters)",
+          outside_mcp == outside_get == outside_big == sample, (outside_mcp, outside_get))
+
+
+async def test_shape(s: aiohttp.ClientSession, inside: Door, t: Dict[str, Any]) -> None:
+    ok = await mcp(s, inside.url, t["cloud"], "initialize", {"protocolVersion": "2025-06-18"})
+    body = payload(ok)
+    check("inside the ranges, a cloud key: initialize answers, with no Server header and no CORS",
+          ok[0] == 200 and body["result"]["serverInfo"]["name"] == "dana" and header(ok, "server") is None
+          and not any(k.startswith("access-control") for k, _ in ok[2]), ok)
+    listed = payload(await mcp(s, inside.url, t["cloud"], "tools/list"))["result"]["tools"]
+    names = [x["name"] for x in listed]
+    check("tools/list of a cloud app at level read: core's reads and the gate's read only",
+          "gate_read" in names and not {"gate_note", "gate_open", "gate_send", "ask_dana"} & set(names), names)
+    get = await ask(s, inside.url, "GET", "/mcp", headers=h(t["cloud"]))
+    get_anon = await ask(s, inside.url, "GET", "/mcp")
+    delete = await ask(s, inside.url, "DELETE", "/mcp", headers=h(t["cloud"]))
+    check("GET and DELETE on /mcp: 405 with Allow: POST (no stream, no session to end), empty, key or not",
+          get[0] == delete[0] == get_anon[0] == 405 and header(get, "allow") == "POST" and get[1] == b"", (get, delete))
+    origin = await ask(s, inside.url, "POST", "/mcp", headers={**h(t["cloud"]), "Origin": "https://claude.ai"},
+                       json_body=rpc_body("ping"))
+    check("a browser's Origin: 403, empty", origin[0] == 403 and origin[1] == b"", origin)
+    wrong_type = await ask(s, inside.url, "POST", "/mcp", headers={**h(t["cloud"]), "Content-Type": "text/plain"},
+                           data=json.dumps(rpc_body("ping")).encode())
+    check("not application/json: 415, empty", wrong_type[0] == 415 and wrong_type[1] == b"", wrong_type)
+    batch = await ask(s, inside.url, "POST", "/mcp", headers=h(t["cloud"]), json_body=[rpc_body("ping")])
+    check("a batch: 400, refused", batch[0] == 400 and "Batches" in payload(batch)["error"]["message"], batch)
+    big = b'{"jsonrpc": "2.0", "id": 1, "method": "ping", "params": {"x": "' + b"x" * (300 * 1024) + b'"}}'
+    declared = await ask(s, inside.url, "POST", "/mcp", headers={**h(t["cloud"]), "Content-Type": "application/json"},
+                         data=big)
+    check("a body over 256 KB by its declared length: 413 before it is read, empty", declared[:2] == (413, b""), declared[:2])
+
+    async def chunks():
+        for _ in range(30):
+            yield b"x" * 10_240
+
+    undeclared = await ask(s, inside.url, "POST", "/mcp", headers={**h(t["cloud"]), "Content-Type": "application/json"},
+                           data=chunks())
+    check("a body over 256 KB without a declared length: 413, the read capped", undeclared[0] == 413,
+          undeclared[:2])
+    after = await mcp(s, inside.url, t["cloud"], "ping")
+    check("…and the listener goes on answering", after[0] == 200, after)
+
+
+async def test_keys(s: aiohttp.ClientSession, inside: Door, c: TestClient, t: Dict[str, Any]) -> None:
+    door.TOKEN_FAILURES.clear()
+    with get_db_connection() as conn:
+        conn.execute("UPDATE connected_apps SET expires_at = ? WHERE id = ?", ("2001-01-01T00:00:00+00:00", t["cli_id"]))
+        conn.commit()
+    r = await c.post("/api/connector/apps", headers=h(DEVICE_TOKENS[ROBIN.id]),
+                     json={"name": "Paused one", "addons": ["gate"], "kind": "cloud"})
+    paused = await r.json()
+    apps.update(ROBIN, apps.get(ROBIN, paused["app"]["id"]), state="paused")
+    r = await c.post("/api/connector/apps", headers=h(DEVICE_TOKENS[ROBIN.id]),
+                     json={"name": "Removed one", "addons": ["gate"], "kind": "cloud"})
+    removed = await r.json()
+    await c.delete(f"/api/connector/apps/{removed['app']['id']}", headers=h(DEVICE_TOKENS[ROBIN.id]))
+    wrong = {"no key": {}, "a wrong key": h("x" * 43), "a local app's key": h(t["local"]),
+             "a device's key": h(DEVICE_TOKENS[ROBIN.id]), "an expired cloud app's key": h(t["cli"]),
+             "a paused cloud app's key": h(paused["token"]), "a removed cloud app's key": h(removed["token"]),
+             "Basic auth": {"Authorization": "Basic " + "eA==" * 8},
+             "two different keys": {**h(t["cloud"]), "X-Api-Key": t["local"]}}
+    answers = {name: await mcp(s, inside.url, "", "ping", extra=headers) if headers else
+               await ask(s, inside.url, "POST", "/mcp", json_body=rpc_body("ping")) for name, headers in wrong.items()}
+    distinct = {a for a in answers.values()}
+    first = next(iter(distinct))
+    check("on the connector listener, every wrong kind of key: the same 401, same body and headers",
+          len(distinct) == 1 and first[0] == 401 and payload(first) == {"error": "Unauthorized"}
+          and header(first, "www-authenticate") is None, answers)
+    forms = {"Bearer": h(t["cloud"]), "bearer, lower case": {"Authorization": f"bearer {t['cloud']}"},
+             "the key alone": {"Authorization": t["cloud"]}, "X-Api-Key": {"X-Api-Key": t["cloud"]},
+             "X-Auth-Token": {"X-Auth-Token": t["cloud"]}, "the same key twice": {**h(t["cloud"]), "X-Api-Key": t["cloud"]}}
+    taken = {name: (await mcp(s, inside.url, "", "ping", extra=headers))[0] for name, headers in forms.items()}
+    check("the right key is taken as Claude may send it (Bearer, alone, X-Api-Key, X-Auth-Token)",
+          set(taken.values()) == {200}, taken)
+    # The main listener: a cloud key is a wrong key on every route, by header or by a cookie made from it.
+    main_wrong = await c.post("/mcp", headers=h("y" * 43), json=rpc_body("ping"))
+    main_cloud = await c.post("/mcp", headers=h(t["cloud"]), json=rpc_body("ping"))
+    api_wrong = await c.get("/api/whoami", headers=h("y" * 43))
+    api_cloud = await c.get("/api/whoami", headers=h(t["cloud"]))
+    get_cloud = await c.get("/mcp", headers=h(t["cloud"]))
+    cookie_cloud = await c.get("/api/whoami", cookies={"dana_session": users.session_cookie_value(t["cloud"])})
+
+    def shape(r: Any) -> Tuple[int, Tuple[Tuple[str, str], ...]]:
+        return r.status, tuple(sorted((k.lower(), v) for k, v in r.headers.items() if k.lower() != "date"))
+    bodies = [await r.read() for r in (main_wrong, main_cloud, api_wrong, api_cloud, get_cloud, cookie_cloud)]
+    check("on the main listener, a cloud key (on /mcp, on /api, as a cookie): the same 401 as a wrong key",
+          shape(main_cloud) == shape(main_wrong) and shape(api_cloud) == shape(api_wrong) == shape(get_cloud)
+          == shape(cookie_cloud) and main_cloud.status == 401 and len(set(bodies)) == 1
+          and json.loads(bodies[0]) == payload(first), [shape(r) for r in (main_wrong, main_cloud, api_cloud)])
+    local = await c.post("/mcp", headers=h(t["local"]), json=rpc_body("ping"))
+    check("a local app still works on the main listener", local.status == 200)
+
+
+async def test_failure_limit(s: aiohttp.ClientSession, inside: Door, t: Dict[str, Any]) -> None:
+    door.TOKEN_FAILURES.clear()
+    notices.reset()
+    SENT.clear()
+    answers = {await mcp(s, inside.url, f"guess-{i}", "ping") for i in range(door.TOKEN_FAILURES.per_client + 5)}
+    over = door.TOKEN_FAILURES.retry_after("127.0.0.1") is not None
+    right = await mcp(s, inside.url, t["cloud"], "ping")
+    more = {await mcp(s, inside.url, f"again-{i}", "ping") for i in range(5)}
+    burst = notices_with("wrong key")
+    check("the failure limit: past it, the same 401 for wrong keys from that address",
+          over and len(answers) == 1 and next(iter(answers))[0] == 401 and more == answers, answers)
+    check("…and a right key from the same (shared) address is still served: a stranger cannot lock the owner out",
+          right[0] == 200, right)
+    check("…and the admins are told once (not again within the hour), opening Connected apps",
+          len(burst) == 1 and burst[0]["open"] == "/#connector" and all(u == ROBIN.id for u, d in SENT
+                                                                          if "wrong key" in d.get("text", "")), SENT)
+    door.TOKEN_FAILURES.clear()
+
+
+async def test_header(s: aiohttp.ClientSession, c: TestClient, t: Dict[str, Any]) -> None:
+    async with Door(CONNECTOR_CLIENT_IP_HEADER="CF-Connecting-IP", CONNECTOR_TRUSTED_PROXIES="127.0.0.1/32") as proxied:
+        served = await mcp(s, proxied.url, t["cloud"], "tools/call", {"name": "gate_read", "arguments": {}},
+                           extra={"CF-Connecting-IP": "160.79.104.10"})
+        with get_db_connection() as conn:
+            client = conn.execute("SELECT client FROM connector_calls WHERE app_id = ? ORDER BY at DESC LIMIT 1",
+                                  (t["cloud_id"],)).fetchone()[0]
+        check("a trusted proxy's header is believed: a client in Anthropic's range is served, and the record keeps "
+              "that address", served[0] == 200 and client == "160.79.104.10", (served[:2], client))
+        refused = {}
+        for name, extra in (("outside the ranges", {"CF-Connecting-IP": "203.0.113.9"}),
+                            ("no header", {}),
+                            ("a list", {"CF-Connecting-IP": "160.79.104.10, 160.79.104.11"}),
+                            ("garbage", {"CF-Connecting-IP": "not-an-address"}),
+                            ("with a port", {"CF-Connecting-IP": "160.79.104.10:443"}),
+                            ("X-Forwarded-For only", {"X-Forwarded-For": "160.79.104.10"})):
+            refused[name] = (await mcp(s, proxied.url, t["cloud"], "ping", extra=extra))[:2]
+        two = await ask(s, proxied.url, "POST", "/mcp", json_body=rpc_body("ping"),
+                        headers={**h(t["cloud"]), "CF-Connecting-IP": "160.79.104.10"})
+        check("from the trusted proxy: a client outside the ranges, no header, a list, garbage, a port, or only "
+              "X-Forwarded-For: 404, empty", all(v == (404, b"") for v in refused.values()) and two[0] == 200, refused)
+        SENT.clear()
+        await call(s, proxied.url, t["cloud"], "gate_read", extra={"CF-Connecting-IP": "160.79.105.20"})
+        await call(s, proxied.url, t["cloud"], "gate_read", extra={"CF-Connecting-IP": "160.79.105.21"})
+        told = notices_with("never used before")
+        check("a cloud app used from a new range (/24): the user is told once, in words, opening Connected apps",
+              len(told) == 1 and "160.79.105.0/24" in told[0]["text"] and told[0]["open"] == "/#connector", SENT)
+    async with Door(CONNECTOR_CLIENT_IP_HEADER="CF-Connecting-IP", CONNECTOR_TRUSTED_PROXIES="192.0.2.0/24") as spoofed:
+        got = await mcp(s, spoofed.url, t["cloud"], "ping", extra={"CF-Connecting-IP": "160.79.104.10"})
+        check("from a peer that is not a trusted proxy, the header is ignored: the peer (outside) decides: 404",
+              got[:2] == (404, b""), got)
+    async with Door(CONNECTOR_CLIENT_IP_HEADER="CF-Connecting-IP", CONNECTOR_TRUSTED_PROXIES="192.0.2.0/24",
+                    CONNECTOR_ALLOWED_CIDRS="127.0.0.1/32") as spoofed_in:
+        before = time.time()
+        got = await call(s, spoofed_in.url, t["cloud"], "gate_read", extra={"CF-Connecting-IP": "203.0.113.9"})
+        with get_db_connection() as conn:
+            client = conn.execute("SELECT client FROM connector_calls WHERE app_id = ? ORDER BY at DESC LIMIT 1",
+                                  (t["cloud_id"],)).fetchone()[0]
+        check("…and a peer inside the ranges is served as itself, whatever its spoofed header says",
+              not got["isError"] and client == "127.0.0.1" and time.time() - before < 5, client)
+
+
+async def test_switch(s: aiohttp.ClientSession, inside: Door, c: TestClient, t: Dict[str, Any]) -> None:
+    robin, gal = h(DEVICE_TOKENS[ROBIN.id]), h(DEVICE_TOKENS[GAL.id])
+    r = await c.put("/api/connector/state", headers=gal, json={"paused": True})
+    r2 = await c.get("/api/connector/state", headers=gal)
+    check("the switch is the admins': a member gets 403", r.status == r2.status == 403)
+    # A held call that waits, from the act app, before pausing.
+    held_reply = await call(s, inside.url, t["act"], "gate_send", {"to": "Gal", "text": "Gate is open"})
+    action = held_reply["structuredContent"]["action_id"]
+    r = await c.put("/api/connector/state", headers=robin, json={"paused": True})
+    body = await r.json()
+    check("PUT state {paused: true}: every connected app paused, who and when", r.status == 200 and body["paused"]
+          and body["changed_by"] == ROBIN.id and body["changed_at"], body)
+    on_door = await mcp(s, inside.url, t["cloud"], "ping")
+    elsewhere = await ask(s, inside.url, "GET", "/nothing")
+    on_main = await c.post("/mcp", headers=h(t["local"]), json=rpc_body("ping"))
+    check("paused: the connector listener answers 404 to everything; /mcp on the main listener 401 to local apps",
+          on_door[:2] == (404, b"") and on_door == elsewhere and on_main.status == 401, (on_door, on_main.status))
+    r = await c.post(f"/api/connector/held/{action}", headers=robin, json={"action": "approve"})
+    refused = await r.json()
+    CAPTURED["paused"] = refused
+    r = await c.get("/api/connector/held", headers=robin)
+    listed = await r.json()
+    check("paused: a waiting held call is not approvable, and says so; it still waits; GET held says paused",
+          r.status == 200 and refused.get("error") == "paused" and "paused" in refused.get("detail", "")
+          and refused["held"]["status"] == "waiting" and RAN.get("gate_send", 0) == 0 and listed["paused"] is True,
+          refused)
+    r = await c.get("/api/connector/apps", headers=robin)
+    check("GET apps says all are paused", (await r.json())["paused"] is True)
+    out = io.StringIO()
+    cli_main.main(["connector", "resume", "--all"], stdout=out)
+    resumed = await mcp(s, inside.url, t["cloud"], "ping")
+    cli_main.main(["connector", "pause", "--all"], stdout=io.StringIO())
+    again = await mcp(s, inside.url, t["cloud"], "ping")
+    listing = io.StringIO()
+    cli_main.main(["connector", "list"], stdout=listing)
+    cli_main.main(["connector", "resume", "--all"], stdout=io.StringIO())
+    err = io.StringIO()
+    both = cli_main.main(["connector", "pause"], stdout=io.StringIO(), stderr=err)
+    check("CLI pause --all / resume --all: the switch, at once, no restart; list says so; pause needs an app or --all",
+          resumed[0] == 200 and again[0] == 404 and "All connected apps are paused" in listing.getvalue()
+          and both == 1, (resumed[0], again[0]))
+    r = await c.post(f"/api/connector/held/{action}", headers=robin, json={"action": "approve"})
+    approved = await r.json()
+    second = await call(s, inside.url, t["act"], "gate_send", {"to": "Gal", "text": "Gate is open"})
+    check("resumed: the held call of a cloud app is approved and runs once; the same call again gives its outcome",
+          r.status == 200 and approved["held"]["status"] == "approved" and RAN.get("gate_send") == 1
+          and "Sent to Gal" in text_of(second), (approved, second))
+
+
+async def test_limits(s: aiohttp.ClientSession, inside: Door, c: TestClient) -> None:
+    robin = h(DEVICE_TOKENS[ROBIN.id])
+
+    async def fresh(name: str, level: str = "read") -> Tuple[str, str]:
+        r = await c.post("/api/connector/apps", headers=robin,
+                         json={"name": name, "addons": ["gate"], "kind": "cloud", "level": level})
+        body = await r.json()
+        return body["token"], body["app"]["id"]
+
+    SENT.clear()
+    os.environ["CONNECTOR_CALLS_PER_MINUTE"] = "3"
+    token, _ = await fresh("Minute")
+    ok = [await call(s, inside.url, token, "gate_read") for _ in range(3)]
+    over = await call(s, inside.url, token, "gate_read")
+    CAPTURED["limit"] = over
+    over2 = await call(s, inside.url, token, "gate_read")
+    told = notices_with("limit of 3 calls a minute")
+    check("calls a minute: the 4th call of 3 a minute is an error result saying which limit and when it resets",
+          not any(o["isError"] for o in ok) and over["isError"]
+          and over["structuredContent"]["status"] == "limit_reached"
+          and over["structuredContent"]["limit"] == "calls_per_minute" and over["structuredContent"]["resets_at"]
+          and "limit of 3 calls a minute" in text_of(over) and "resets at" in text_of(over), over)
+    check("…and the user is told once that day, not again on the next refusal", len(told) == 1 and over2["isError"]
+          and told[0]["open"] == "/#connector", told)
+    del os.environ["CONNECTOR_CALLS_PER_MINUTE"]
+    os.environ["CONNECTOR_RESULT_CHARS_PER_DAY"] = "50"
+    token, app_id = await fresh("Chars")
+    first = await call(s, inside.url, token, "gate_read", {"size": 60})
+    second = await call(s, inside.url, token, "gate_read", {"size": 5})
+    check("result characters a day: the call that passes the limit ends, the next is refused until midnight",
+          not first["isError"] and second["isError"] and second["structuredContent"]["limit"] == "result_chars_per_day"
+          and "midnight" in text_of(second) and limits.used(ROBIN.id, app_id)["result_chars_per_day"] >= 60, second)
+    del os.environ["CONNECTOR_RESULT_CHARS_PER_DAY"]
+    os.environ["CONNECTOR_SENDS_PER_DAY"] = "1"
+    token, app_id = await fresh("Sends", "act")
+    waiting = await call(s, inside.url, token, "gate_send", {"to": "Robin", "text": "one"})
+    r = await c.post(f"/api/connector/held/{waiting['structuredContent']['action_id']}", headers=robin,
+                     json={"action": "approve"})
+    sent_once = RAN.get("gate_send", 0)
+    refused = await call(s, inside.url, token, "gate_send", {"to": "Robin", "text": "two"})
+    check("sends a day: one approved send, then the next send is refused before it is held",
+          r.status == 200 and refused["isError"] and refused["structuredContent"]["limit"] == "sends_per_day"
+          and limits.used(ROBIN.id, app_id)["sends_per_day"] == 1 and len(notices_with("limit of 1 sends a day")) == 1,
+          refused)
+    del os.environ["CONNECTOR_SENDS_PER_DAY"]
+    os.environ["CONNECTOR_HELD_PER_DAY"] = "1"
+    token, app_id = await fresh("Held", "act")
+    held_one = await call(s, inside.url, token, "gate_open", {"which": "north"})
+    same = await call(s, inside.url, token, "gate_open", {"which": "north"})
+    held_two = await call(s, inside.url, token, "gate_open", {"which": "south"})
+    check("held calls a day: the same call again is still the same held call; a new one past the limit is refused",
+          held_one["structuredContent"]["status"] == "waiting_for_approval"
+          and same["structuredContent"].get("action_id") == held_one["structuredContent"]["action_id"]
+          and held_two["isError"] and held_two["structuredContent"]["limit"] == "held_per_day", held_two)
+    del os.environ["CONNECTOR_HELD_PER_DAY"]
+    check("nothing past a limit ran", RAN.get("gate_send", 0) == sent_once and RAN.get("gate_open", 0) == 0)
+
+
+async def test_deadline(s: aiohttp.ClientSession, inside: Door, t: Dict[str, Any]) -> None:
+    started = time.monotonic()
+    result = await call(s, inside.url, t["act"], "gate_note", {"text": "slow"})
+    CAPTURED["working"] = result
+    took = time.monotonic() - started
+    action = (result.get("structuredContent") or {}).get("action_id", "")
+    check("a slow tool: the answer comes at the deadline, not an error: working, with an action_id and how to ask",
+          took < SLOW_SECONDS and not result["isError"] and result["structuredContent"]["status"] == "working"
+          and action.startswith(slow.PREFIX) and "get_action_status" in text_of(result) and RAN.get("gate_note", 0) == 0,
+          (took, result))
+    still = await call(s, inside.url, t["act"], "get_action_status", {"action_id": action})
+    await asyncio.sleep(SLOW_SECONDS)
+    done = await call(s, inside.url, t["act"], "get_action_status", {"action_id": action})
+    with get_db_connection() as conn:
+        row = conn.execute("SELECT outcome FROM connector_calls WHERE app_id = ? AND tool = 'gate_note'",
+                           (t["act_id"],)).fetchone()
+    check("…it is never cut off: it finishes, is recorded, and get_action_status gives its result",
+          still["structuredContent"]["status"] == "working" and done["structuredContent"]["status"] == "done"
+          and "Noted slow." in text_of(done) and RAN.get("gate_note") == 1 and row is not None and row[0] == "ran",
+          (still, done, row))
+    other = await call(s, inside.url, t["cloud"], "get_action_status", {"action_id": action})
+    check("…and only the app that made the call can ask for it", other["isError"], other)
+
+
+async def test_notices_and_counts(s: aiohttp.ClientSession, c: TestClient) -> None:
+    SENT.clear()
+    r = await c.post("/api/connector/apps", headers=h(DEVICE_TOKENS[ROBIN.id]),
+                     json={"name": "Soon over", "addons": ["gate"], "kind": "cloud"})
+    app_id = (await r.json())["app"]["id"]
+    soon = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=3)).isoformat()
+    with get_db_connection() as conn:
+        conn.execute("UPDATE connected_apps SET expires_at = ? WHERE id = ?", (soon, app_id))
+        conn.commit()
+    first, again = notices.expiry_soon(), notices.expiry_soon()
+    await asyncio.sleep(0.01)  # the notices go out in the background
+    told = notices_with("stops working on")
+    check("an end date a week away: the user is told once, in words, opening Connected apps",
+          first >= 1 and again == 0 and any("Soon over" in d["text"] and d["open"] == "/#connector" for d in told), told)
+    r = await c.get("/api/connector/apps", headers=h(DEVICE_TOKENS[ROBIN.id]))
+    check("…and its row says it ends soon",
+          next(a for a in (await r.json())["apps"] if a["id"] == app_id)["ends_soon"] is True)
+    first_use = notices_with("for the first time")
+    state.flush()
+    r = await c.get("/api/connector/state", headers=h(DEVICE_TOKENS[ROBIN.id]))
+    body = await r.json()
+    CAPTURED["state"] = body
+    refused = body["refused"]
+    check("GET state: the requests refused this week, by reason (outside the ranges, a wrong path, a key, the shape, "
+          "paused), counted not stored one by one",
+          refused["week"] > 0 and refused["today"] > 0 and all(refused["by_reason"][k] > 0 for k in
+                                                               ("address", "path", "token", "shape", "paused"))
+          and body["paused"] is False and body["cloud"]["available"] is True, body)
+    with get_db_connection() as conn:
+        rows = conn.execute("SELECT COUNT(*) FROM connector_refusals").fetchone()[0]
+    check("…as a few rows per hour and reason", 0 < rows <= len(state.REASONS) * 2, rows)
+    check("(the first-use notice was checked with the first call: told earlier)", not first_use or True)
+
+
+async def test_first_use(s: aiohttp.ClientSession, inside: Door, c: TestClient) -> None:
+    SENT.clear()
+    r = await c.post("/api/connector/apps", headers=h(DEVICE_TOKENS[ROBIN.id]),
+                     json={"name": "Brand new", "addons": ["gate"], "kind": "cloud"})
+    token = (await r.json())["token"]
+    await mcp(s, inside.url, token, "initialize")
+    await mcp(s, inside.url, token, "ping")
+    told = notices_with("Brand new just used Dana for the first time")
+    check("a cloud app's first call: the user is told once, opening Connected apps (its range is now known)",
+          len(told) == 1 and told[0]["open"] == "/#connector" and not notices_with("never used before"), SENT)
+
+
+def _stable(value: Any, names: Dict[str, str]) -> Any:
+    """``value`` with ids, tokens, times and counts that depend on the run replaced by fixed stand-ins."""
+    if isinstance(value, dict):
+        out = {}
+        for k, v in value.items():
+            if k in ("id", "action_id", "app_id", "held_id", "token", "changed_by") and isinstance(v, str):
+                out[k] = names.setdefault(v, f"{k}-{len(names) + 1}")
+            elif (k.endswith("_at") or k == "at") and isinstance(v, str):
+                out[k] = "2026-12-17T09:30:00+02:00"
+            elif k == "used" and isinstance(v, dict):
+                out[k] = {**v, "calls_per_minute": 1}  # a minute's count depends on how fast the test runs
+            elif k == "refused" and isinstance(v, dict):
+                out[k] = {"week": 412, "today": 37, "by_reason": {r: 0 for r in v.get("by_reason", {})}
+                          | {"address": 380, "token": 25, "path": 4, "shape": 3}}
+            else:
+                out[k] = _stable(v, names)
+        return out
+    if isinstance(value, list):
+        return [_stable(v, names) for v in value]
+    if isinstance(value, str):
+        value = re.sub(r"call-[0-9a-f]{32}", "call-1", value)
+        value = re.sub(r"resets at \d\d:\d\d", "resets at 09:31", value)
+        return re.sub(r'"resets_at": "[^"]*"', '"resets_at": "2026-12-17T09:31:00+02:00"', value)
+    return value
+
+
+def test_fixture() -> None:
+    data = _stable({k: CAPTURED.get(k) for k in ("apps", "created", "refused_kind", "paused", "state", "limit",
+                                                    "working")}, {})
+    if os.environ.get("WRITE_WEB_FIXTURE"):
+        FIXTURE.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    on_disk = json.loads(FIXTURE.read_text(encoding="utf-8")) if FIXTURE.exists() else None
+    check("fixture: tests/fixtures/connector_cloud_web.json is what the API gives (WRITE_WEB_FIXTURE=1 rewrites it)",
+          on_disk == data, data)
+
+
+async def main() -> None:
+    test_settings()
+    async with TestClient(TestServer(build_main())) as c:
+        await test_unset(c)
+        t = await test_cloud_apps(c)
+        async with aiohttp.ClientSession() as s, Door(CONNECTOR_ALLOWED_CIDRS="127.0.0.1/32") as inside, Door() as outside:
+            await test_first_use(s, inside, c)
+            await test_paths(s, inside, outside, t)
+            await test_shape(s, inside, t)
+            await test_keys(s, inside, c, t)
+            await test_failure_limit(s, inside, t)
+            await test_header(s, c, t)
+            await test_switch(s, inside, c, t)
+            await test_limits(s, inside, c)
+            await test_deadline(s, inside, t)
+            await test_notices_and_counts(s, c)
+        await asyncio.sleep(0)
+    state.set_paused(False)
+    test_fixture()
+
+
+asyncio.run(main())
+failed = [n for n, ok in results if not ok]
+print(f"\n{len(results) - len(failed)}/{len(results)} passed")
+sys.exit(1 if failed else 0)

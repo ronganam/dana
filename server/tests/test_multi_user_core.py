@@ -487,6 +487,15 @@ async def test_approvals_telegram():
         check("telegram: another user's press on a held call gets an alert, nothing runs",
               cb.answer.await_args.kwargs.get("show_alert") is True and len(SENT) == n_sent and not edit.await_count
               and held_calls.get(ADMIN, held.id).status == "waiting", str(cb.answer.await_args))
+        from core.connector import state as connector_state
+        connector_state.set_paused(True)
+        cb = SimpleNamespace(from_user=SimpleNamespace(id=111), data=buttons[0], answer=AsyncMock(), message=message)
+        await AuthMiddleware()(lambda event, d: bot.handle_held_callback(event, d["user"]), cb, {})
+        connector_state.set_paused(False)
+        check("telegram: Approve while every connected app is paused: an alert saying so, the message and the call wait",
+              cb.answer.await_args.args[0] == held_calls.PAUSED and cb.answer.await_args.kwargs.get("show_alert") is True
+              and not edit.await_count and held_calls.get(ADMIN, held.id).status == "waiting",
+              str(cb.answer.await_args))
         cb = SimpleNamespace(from_user=SimpleNamespace(id=111), data=buttons[0], answer=AsyncMock(), message=message)
         await AuthMiddleware()(lambda event, d: bot.handle_held_callback(event, d["user"]), cb, {})
         check("telegram: the owner's press runs the held call as them and edits the message to the outcome",
