@@ -27,6 +27,7 @@
     <link rel="stylesheet" href="/static/actions.css">
     <link rel="stylesheet" href="/static/addons.css">
     <link rel="stylesheet" href="/static/devices.css">
+    <link rel="stylesheet" href="/static/connector.css">
     <link rel="stylesheet" href="/static/household.css">
     <link rel="stylesheet" href="/static/zones.css">
     <link rel="stylesheet" href="/static/llm.css">
@@ -66,6 +67,7 @@
     <script src="/static/addons.js" defer></script>
     <script src="/static/profile.js" defer></script>
     <script src="/static/devices.js" defer></script>
+    <script src="/static/connector.js" defer></script>
     <script src="/static/dashboard-editor.js" defer></script>
     <script src="/static/household.js" defer></script>
     <script src="/static/demo.js" defer></script>
@@ -260,6 +262,7 @@
                             <div class="dn-group">
                                 <button type="button" class="dn-item" data-screen="addons"><span class="dn-item-lead"><i data-lucide="puzzle"></i></span><span class="dn-item-text"><span class="dn-item-title">Add-ons</span><span class="dn-item-sub">What Dana can reach and do</span></span><span class="dn-item-trail"><i data-lucide="chevron-right"></i></span></button>
                                 <button type="button" class="dn-item" data-screen="devices"><span class="dn-item-lead"><i data-lucide="smartphone"></i></span><span class="dn-item-text"><span class="dn-item-title">Devices</span><span class="dn-item-sub">Phones, watches, tablets and browsers signed in as you</span></span><span class="dn-item-trail"><i data-lucide="chevron-right"></i></span></button>
+                                <button type="button" class="dn-item" data-screen="connector"><span class="dn-item-lead"><i data-lucide="plug"></i></span><span class="dn-item-text"><span class="dn-item-title">Connected apps</span><span class="dn-item-sub">Other assistants, such as Claude, that use your Dana</span></span><span class="dn-item-trail"><i data-lucide="chevron-right"></i></span></button>
                                 <button type="button" class="dn-item hidden" data-screen="household" id="settings-row-household"><span class="dn-item-lead"><i data-lucide="users"></i></span><span class="dn-item-text"><span class="dn-item-title">Household</span><span class="dn-item-sub">Everyone who uses this Dana</span></span><span class="dn-item-trail"><i data-lucide="chevron-right"></i></span></button>
                                 <button type="button" class="dn-item" data-screen="usage"><span class="dn-item-lead"><i data-lucide="receipt"></i></span><span class="dn-item-text"><span class="dn-item-title">Usage</span><span class="dn-item-sub">What the models cost, by day and by job</span></span><span class="dn-item-trail"><i data-lucide="chevron-right"></i></span></button>
                                 <button type="button" class="dn-item hidden" data-settings-go="backups" id="settings-row-backups"><span class="dn-item-lead"><i data-lucide="archive"></i></span><span class="dn-item-text"><span class="dn-item-title">Backups</span><span class="dn-item-sub">Copies of the whole server, and where they go</span></span><span class="dn-item-trail"><i data-lucide="chevron-right"></i></span></button>
@@ -383,6 +386,25 @@
                     </div>
                 </div>
                 <div class="ibx-modal hidden" id="dev-modal"></div>
+            </section>
+
+            <!-- ════ CONNECTED APPS (static/connector.js) — opened from Settings or /#connector ════ -->
+            <section class="screen-panel" id="panel-connector">
+                <header class="top-bar page-header">
+                    <button class="icon-btn dn-back" id="cn-back" title="Back to Settings" aria-label="Back to Settings"><i data-lucide="arrow-left"></i></button>
+                    <h1 class="top-bar-title" id="cn-title" tabindex="-1">Connected apps</h1>
+                    <div class="top-bar-actions">
+                        <button class="icon-btn" id="cn-refresh" title="Refresh" aria-label="Refresh"><i data-lucide="refresh-cw"></i></button>
+                        <button class="btn-primary" id="cn-add"><i data-lucide="plus"></i> Add a connected app</button>
+                    </div>
+                </header>
+                <div class="dev-scroll">
+                    <div class="dev-inner">
+                        <p class="dev-intro" id="cn-intro">Other assistants, such as Claude, that use your Dana, each with its own key. Each sees only the add-ons you pick, and anything that reaches outside Dana waits for your OK here. Remove one and its key stops working at once.</p>
+                        <div id="cn-list"></div>
+                    </div>
+                </div>
+                <div class="ibx-modal hidden" id="cn-modal"></div>
             </section>
 
             <!-- ════ HOUSEHOLD (static/household.js) — opened from Settings or /#household ════ -->

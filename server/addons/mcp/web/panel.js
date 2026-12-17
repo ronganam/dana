@@ -1,7 +1,8 @@
 /* The MCP servers page (Dana.panel, static/dana.js; docs/mcp.md): the user's servers, one row each with
  * its tools and one visible action (Reconnect; Remove in the row's menu), and the form that adds one
  * (an address and a token; admins can also give a command). From /api/mcp/servers. Other apps using Dana
- * over MCP are connected apps, on their own page (server/docs/connector.md).
+ * are connected apps, on their own page (the core screen `connector`; server/docs/connector.md): one line at
+ * the foot links there.
  * Sections of joined rows (docs/design.md); Add is the page's one filled action. */
 (() => {
   "use strict";
@@ -39,7 +40,8 @@
           ${command}
           ${state.error ? `<p class="mcp-error" role="status">${api.esc(state.error)}</p>` : ""}
           <div class="mcp-actions"><button class="btn-primary" type="submit"${state.busy ? " disabled" : ""}>${state.busy === "add" ? "Connecting…" : "Add"}</button></div>
-        </form>`, { support: "Tools the server doesn't mark read-only ask you first. What they return is treated as text written by others." })}</div></div>`;
+        </form>`, { support: "Tools the server doesn't mark read-only ask you first. What they return is treated as text written by others." })}
+        <p class="dn-support mcp-support">Use Dana from other apps: <a class="mcp-link" href="#connector" data-connector>Connected apps</a></p></div></div>`;
     api.icons();
   }
 
@@ -68,6 +70,7 @@
           await load(el, api);
         });
         el.addEventListener("click", async (ev) => {
+          if (ev.target.closest("[data-connector]")) { ev.preventDefault(); api.open("connector"); return; }
           const re = ev.target.closest("[data-reconnect]");
           const more = ev.target.closest("[data-more]");
           if (re) {

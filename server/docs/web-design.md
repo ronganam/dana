@@ -121,7 +121,7 @@ Calls, Calendar…).
   shows its owner as current (`placeOf`): an admin screen → Settings, a page without a `Nav` → its addon's first
   page with one (the Board → Inbox). More's badge adds up the badges under it; Settings shows Needs attention's.
 - **Settings is a hub** (`#panel-settings`, `static/app-settings.js`): grouped rows — You (Profile & zones,
-  Notifications, Theme & display, Model), This Dana (Add-ons, Devices, Household, Usage, Backups, Needs attention,
+  Notifications, Theme & display, Model), This Dana (Add-ons, Devices, Connected apps, Household, Usage, Backups, Needs attention,
   What Dana did, Debug, each shown to those who may), Screens and setup (the dashboard, the TV calendar, the setup
   wizard). A row opens its own page (`#settings/profile`, `#settings/notifications`, …) or screen (`#addons`,
   `#devices`, …), each with a page header back to Settings. The admin screens are out of the rail and More.
@@ -357,6 +357,13 @@ drawn from `GET /api/checks` (`docs/now.md`, "Self-check"): the failing checks i
 rose dot (grey when ignored), a supporting meta line, the title, `why`, the fix as the pill and "Not today" /
 "Ignore for a week" / "Show on Now again" as a text button. Nothing failing: one sentence. The badge (on Settings)
 is the count of failing checks not ignored. The pure part is `DanaAttentionCore` (`tests/test_web_attention.mjs`).
+
+## Connected apps (`static/connector.js`, `static/connector.css`)
+
+A core screen (`connector`) under Settings, Devices' sibling: other assistants that use the user's Dana, drawn from
+`/api/connector/*` (`docs/connector.md`, "The page"). The Devices page's column and dialogs, the Add-ons page's view
+of one item; the held calls on top as the shared approval card. The pure part is `DanaConnectorCore`
+(`tests/test_web_connector.mjs`).
 
 ## What Dana did (`static/actions.js`, `static/actions.css`)
 

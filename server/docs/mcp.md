@@ -1,6 +1,6 @@
 # MCP
 
-The official `mcp` addon makes any [Model Context Protocol](https://modelcontextprotocol.io) server's tools Dana's tools for the user who connected it. The other way, Dana as an MCP server that other assistants (Claude, Claude Code) use as a connected app, is the connector: `docs/connector.md`.
+The official `mcp` addon makes any [Model Context Protocol](https://modelcontextprotocol.io) server's tools Dana's tools for the user who connected it. The other way, Dana as an MCP server that other assistants (Claude, Claude Code) use as a connected app, is the connector: `docs/connector.md`; the MCP servers page links to its Connected apps page.
 
 ## MCP servers as Dana's tools (the `mcp` addon)
 

@@ -9,6 +9,7 @@
 .mcp-field { display: flex; flex-direction: column; gap: 8px; color: var(--ink); font-size: var(--fs-support); font-weight: 500; }
 .mcp-field em { color: var(--mute); font-style: normal; font-weight: 400; }
 .mcp-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.mcp-link { color: var(--accent); }
 .mcp-error { margin: 0; color: var(--error); font-size: var(--fs-support); white-space: normal; }
 @media (max-width: 599px) {
   .mcp-add { padding: 16px; }

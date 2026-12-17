@@ -19,10 +19,10 @@
 
 // The shell's own screens (core/addons/hooks.py, CORE_SCREENS: no addon page may take one of these ids);
 // every other screen is an addon's page (app-panels.js).
-const CORE_SCREENS = ["now", "chat", "settings", "attention", "actions", "addons", "devices", "household", "usage", "debug", "review", "briefing", "more"];
+const CORE_SCREENS = ["now", "chat", "settings", "attention", "actions", "addons", "devices", "connector", "household", "usage", "debug", "review", "briefing", "more"];
 
 // Screens that are no place, and the place each shows as current: the admin screens live in Settings.
-const SETTINGS_SCREENS = ["attention", "actions", "addons", "devices", "household", "usage", "debug"];
+const SETTINGS_SCREENS = ["attention", "actions", "addons", "devices", "connector", "household", "usage", "debug"];
 const SCREEN_OWNERS = Object.fromEntries([...SETTINGS_SCREENS.map(id => [id, "settings"]), ["review", "now"], ["briefing", "now"]]);
 
 // Core pieces an addon page can host in an element of its own (api.piece(name, el), static/dana.js).
@@ -445,6 +445,7 @@ function switchTab(tabId, arg = null) {
     if (tabId === "actions") window.DanaActions?.show(); else window.DanaActions?.hide();
     if (tabId === "addons") window.DanaAddons?.show(); else window.DanaAddons?.hide();
     if (tabId === "devices") window.DanaDevices?.show(); else window.DanaDevices?.hide();
+    if (tabId === "connector") window.DanaConnector?.show(); else window.DanaConnector?.hide();
     if (tabId === "household") window.DanaHousehold?.show(); else window.DanaHousehold?.hide();
     if (tabId === "settings") showSettings(arg);
     if (tabId === "more") { nav.editing = false; renderMoreScreen(); afterNavDrawn(); }
