@@ -36,6 +36,9 @@ class FakeHA:
         self.down = False
         # entity id -> its registry entry's extra fields (platform, device_id) for config/entity_registry/get
         self.registry: Dict[str, Dict[str, Any]] = {}
+        # area id -> its name (config/area_registry/list); device id -> its area id (config/device_registry/list)
+        self.areas: Dict[str, str] = {}
+        self.device_areas: Dict[str, str] = {}
         # entity id -> the media_player/browse_media answer at its root; (entity id, content id) -> a deeper level
         self.browse: Dict[Any, Dict[str, Any]] = {}
         # "domain.service" -> f(body) -> the service response (return_response) or None; it may change self.states
@@ -116,6 +119,12 @@ class FakeHA:
                 await ws.send_json({"id": mid, "type": "result", "success": True, "result": {
                     "name": self.exposed.get(data["entity_id"]), "aliases": [],
                     **self.registry.get(data["entity_id"], {})}})
+            elif kind == "config/area_registry/list":
+                await ws.send_json({"id": mid, "type": "result", "success": True, "result": [
+                    {"area_id": a, "name": n} for a, n in self.areas.items()]})
+            elif kind == "config/device_registry/list":
+                await ws.send_json({"id": mid, "type": "result", "success": True, "result": [
+                    {"id": d, "area_id": a} for d, a in self.device_areas.items()]})
             elif kind == "media_player/browse_media":
                 key = (data["entity_id"], data["media_content_id"]) if data.get("media_content_id") else data["entity_id"]
                 found = self.browse.get(key)

@@ -8,7 +8,7 @@ import logging
 import os
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from core import users
@@ -41,6 +41,7 @@ class HomeMapCache:
     """One connection's cached map."""
     text: str = ""
     players: str = ""  # players.summary of the media players
+    devices: Dict[str, Tuple[str, str]] = field(default_factory=dict)  # entity id -> (name, area); not in the prompt
     next_refresh: float = 0.0  # time.monotonic(); 0 = refresh on first read
     task: Optional["asyncio.Task[str]"] = None
 
@@ -59,6 +60,27 @@ def cache_for(conn: Connection) -> HomeMapCache:
     return cache
 
 
+def _name(eid: str, registry_map: Dict[str, Dict[str, Any]], states_map: Dict[str, Dict[str, Any]]) -> str:
+    """An entity's name as the map shows it: the registry's, else its friendly name, else its id."""
+    name = (registry_map.get(eid) or {}).get("name") or eid
+    if name == eid:
+        name = (states_map.get(eid) or {}).get("attributes", {}).get("friendly_name") or eid
+    return str(name)
+
+
+def device_names(exposed_ids: Set[str], registry_map: Dict[str, Dict[str, Any]],
+                 states_map: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str, Tuple[str, str]]:
+    """Each exposed entity's (name, area) as the map knows them; the name is "" when it has none but its
+    id, the area "" when Home Assistant gave none. For words a person reads (an approval card), never
+    for the prompt."""
+    states_map = states_map or {}
+    out: Dict[str, Tuple[str, str]] = {}
+    for eid in exposed_ids:
+        name = _name(eid, registry_map, states_map)
+        out[eid] = ("" if name == eid else name.strip(), str((registry_map.get(eid) or {}).get("area") or "").strip())
+    return out
+
+
 def format_home_map(exposed_ids: Set[str], registry_map: Dict[str, Dict[str, Any]],
                     states_map: Optional[Dict[str, Dict[str, Any]]] = None) -> str:
     """Render exposed entities as `entity_id | name  aliases: ...` lines grouped
@@ -67,9 +89,7 @@ def format_home_map(exposed_ids: Set[str], registry_map: Dict[str, Dict[str, Any
     by_domain: Dict[str, List[str]] = {}
     for eid in sorted(exposed_ids):
         reg = registry_map.get(eid, {"name": eid, "aliases": []})
-        name = reg["name"]
-        if name == eid:
-            name = (states_map.get(eid) or {}).get("attributes", {}).get("friendly_name") or eid
+        name = _name(eid, registry_map, states_map)
         line = f"{eid} | {name}"
         if reg["aliases"]:
             line += f"  aliases: {', '.join(reg['aliases'])}"
@@ -98,6 +118,7 @@ async def refresh_home_map(conn: Connection) -> str:
         # States only supply friendly-name fallbacks; the map works without them.
         states_map = states_result if isinstance(states_result, dict) else None
         new_map = format_home_map(exposed_ids, registry_map, states_map)
+        devices = device_names(exposed_ids, registry_map, states_map)
         if states_map is not None:
             cache.players = ha_players.summary(await ha_players.load(conn, list(states_map.values())))
     except asyncio.CancelledError:
@@ -112,6 +133,7 @@ async def refresh_home_map(conn: Connection) -> str:
         logger.info(f"[HA] Home map of user {conn.user.id} updated: {len(exposed_ids)} entities, "
                     f"{len(new_map)} chars ({time.monotonic() - started:.1f}s).")
     cache.text = new_map
+    cache.devices = devices
     cache.next_refresh = time.monotonic() + HOME_MAP_TTL_SECONDS
     return cache.text
 
@@ -151,6 +173,25 @@ def cached_text(user: Optional[User]) -> str:
     """``user``'s cached home map ("" without the addon)."""
     conn = store.get(user, ADDON) if user is not None else None
     return get_home_map(conn) if conn is not None else ""
+
+
+def known_devices(user: Optional[User]) -> Dict[str, Tuple[str, str]]:
+    """``user``'s exposed entities as (name, area) from the cached map ({} without the addon or before the
+    first read; never fetches). A map cached without areas (an older read) gives its names with no area."""
+    conn = store.get(user, ADDON) if user is not None else None
+    if conn is None:
+        return {}
+    get_home_map(conn)  # refreshes in the background when stale
+    cache = cache_for(conn)
+    if cache.devices:
+        return dict(cache.devices)
+    out: Dict[str, Tuple[str, str]] = {}
+    for line in cache.text.splitlines():
+        eid, _, rest = line.strip().partition(" | ")
+        if rest:
+            name = rest.split("  aliases:")[0].strip()
+            out[eid] = ("" if name == eid else name, "")
+    return out
 
 
 def prompt_section(user: User) -> str:

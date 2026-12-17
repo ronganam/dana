@@ -55,7 +55,7 @@ Turning an add-on off for a user removes it from their connected apps. Deleting 
 An add-on marks a tool for the connector in its declaration:
 
 ```python
-@whatsapp.tool(untrusted_result=True, connector=Connector("whatsapp_read_chat", title="Read a WhatsApp chat"))
+@whatsapp.tool(untrusted_result=True, connector=Connector("read_whatsapp_chat", title="Read a WhatsApp chat"))
 def read_chat_messages(conn, chat: str, limit: int = 30) -> str: ...
 ```
 
@@ -76,21 +76,23 @@ A result of an `untrusted_result` tool is returned inside Dana's frame (`core.te
 
 ### First set
 
-Chosen for what no other connector gives. Names are the tools' own; their connector names are set when built.
+Chosen for what no other connector gives. Each tool by its connector name and (title), as an app lists them; Dana's own names beside them are in `server/docs/connector.md`. `test_connector_tools` fails when a marked tool is missing here or sits in the wrong column, and when this table names one that is not marked.
 
 | Add-on | Read | Change | Outside / send |
 |---|---|---|---|
-| money | `money_overview`, `money_summary`, `search_transactions`, `recurring_charges`, `money_flow`, `money_forecast`, `money_over_time`, `investment_portfolio`, `saving_opportunities`, `meal_card` | | |
-| phone | `list_recent_calls`, `search_calls`, `get_call_transcript`, `list_notifications`, `search_notifications`, `list_call_suggestions` | `dismiss_notifications`, `snooze_notifications`, `accept_call_suggestion`, `dismiss_call_suggestion` | |
-| whatsapp | `find_last_chats`, `get_latest_messages`, `read_chat_messages`, `search_whatsapp_contact_or_chat`, `read_whatsapp_file` | | `send_whatsapp_message` |
-| telegram_account | `list_telegram_unread`, `read_telegram_chat` | | `send_telegram_message` |
-| homeassistant | `get_ha_exposed_entities`, `get_media_players` | | `call_ha_service`, `tv_open`, `tv_volume` |
-| people | `list_people`, `get_person` | `update_person` | |
-| tasks | `list_tasks`, `list_task_groups`, `get_zones` | `add_task`, `update_task` | `delete_task` |
-| shopping | `get_shopping_list` | `add_shopping_items`, `update_shopping_items` | |
-| knowledge | `list_projects`, `list_project_entries`, `search_knowledge`, `get_knowledge_item` | `save_knowledge_item`, `update_knowledge_item` | |
-| watches | `list_watches` | `pause_watch`, `resume_watch` | `create_watch` |
-| essentials | `where_was_i`, `get_weather` (what `whats_up` gives is core's `get_today_overview`) | | |
+| money | `get_spending_summary` (Summarize spending or income), `search_transactions` (Search bank transactions), `get_money_overview` (Get a money overview), `list_recurring_charges` (List recurring charges), `get_money_flow` (See where money went), `get_balance_forecast` (Forecast the bank balance), `get_money_over_time` (Track money over time), `get_meal_card` (Check the meal card), `get_investment_portfolio` (Get the investment portfolio), `list_saving_opportunities` (List ways to save) |  |  |
+| phone | `list_recent_calls` (List recent calls), `search_calls` (Search call recordings), `get_call_transcript` (Get a call transcript), `list_call_suggestions` (List call suggestions), `search_phone_notifications` (Search phone notifications), `list_phone_notifications` (List phone notifications) | `accept_call_suggestion` (Accept a suggestion), `dismiss_call_suggestion` (Dismiss a suggestion), `dismiss_phone_notifications` (Dismiss phone notifications), `snooze_phone_notifications` (Snooze phone notifications) |  |
+| whatsapp | `list_whatsapp_chats` (List recent WhatsApp chats), `search_whatsapp_chats` (Search WhatsApp chats), `read_whatsapp_chat` (Read a WhatsApp chat), `read_whatsapp_file` (Read a WhatsApp file), `read_latest_whatsapp_messages` (Read latest WhatsApp messages) |  | `send_whatsapp_message` (Send a WhatsApp message) |
+| telegram_account | `list_unread_telegram_chats` (List unread Telegram chats), `read_telegram_chat` (Read a Telegram chat) |  | `send_telegram_message` (Send a Telegram message) |
+| homeassistant | `list_home_devices` (List home devices), `list_media_players` (List TVs and media players) |  | `control_home_device` (Control a home device), `open_on_tv` (Open something on the TV), `set_tv_volume` (Set the TV volume) |
+| people | `list_people` (List people), `get_person` (Get a person's details) | `update_person` (Update a person) |  |
+| tasks | `list_places` (List saved places), `list_tasks` (List tasks), `list_task_groups` (List task groups) | `add_task` (Add a task), `update_task` (Update a task) | `delete_task` (Delete a task) |
+| shopping | `get_shopping_list` (Get the shopping list) | `add_shopping_items` (Add to the shopping list), `update_shopping_items` (Update shopping list items) |  |
+| knowledge | `list_knowledge_projects` (List knowledge projects), `list_knowledge_entries` (List a project's entries), `get_knowledge_item` (Get a saved entry), `search_knowledge` (Search saved knowledge) | `add_knowledge_item` (Add a knowledge entry), `update_knowledge_item` (Update a knowledge entry) |  |
+| watches | `list_watch_rules` (List watch rules) | `pause_watch_rule` (Pause a watch rule), `resume_watch_rule` (Resume a watch rule) | `add_watch_rule` (Add a watch rule) |
+| essentials | `get_current_time` (Get the current time), `get_weather` (Get the weather), `list_place_visits` (List visits to places) |  |  |
+
+What the essentials tool `whats_up` gives is core's `get_today_overview`. Core's own tools (`get_user_context`, `search`, `get_today_overview`, `list_live_activities`, `get_action_status`, `ask_dana`) come first for every app.
 
 **Never marked**, whatever the connected app: `run_python`, `run_kubectl`, `run_code`, `browse` and its tools (a browser with the user's sign-ins), `control_android_tv` (ADB shell), `remember_info` and `forget_info` (a fact every later prompt of Dana carries), `share_item`, `sync_money` (starts bank sign-ins), `set_dashboard`, `use_tools`, `request_user_selection`, and the tools that call Dana's own model to summarise (the other assistant reads and summarises itself).
 

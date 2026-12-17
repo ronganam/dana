@@ -63,6 +63,8 @@ from core.db import get_db_connection  # noqa: E402
 from core.addons import registry, scheduler, store, webhooks  # noqa: E402
 from core.addons.hooks import signature  # noqa: E402
 from addons.homeassistant import home_map  # noqa: E402
+from core import approval_text  # noqa: E402
+from core.addons import isolate  # noqa: E402
 from testfakes import FakeHA  # noqa: E402
 
 results: List[Tuple[str, bool]] = []
@@ -103,6 +105,8 @@ HA_B = FakeHA("B", "tok-b", {
     "weather.b": ("rainy", {"temperature": 31, "temperature_unit": "°C"}),
     "media_player.den_tv_adb": ("on", {"friendly_name": "Den TV (ADB)"}),
 }, {"light.b_den": "B Den"}, "Europe/London")
+HA_B.registry["light.b_den"] = {"device_id": "dev-den"}  # its room comes from its device
+HA_B.device_areas, HA_B.areas = {"dev-den": "study"}, {"study": "Study"}
 
 ADMIN = users.first_admin()
 BOB = users.create("Bob Builder")
@@ -202,6 +206,12 @@ async def test_reads() -> None:
           and "light.b_den | B Den" in sec_b and "light.a_kitchen" not in sec_b, (sec_a, sec_b))
     check("home map: none for the user without the addon",
           registry.prompt_section(CARL, "homeassistant") == "" and home_map.cached_text(CARL) == "")
+    card = approval_text.describe("call_ha_service", {"domain": "light", "service": "turn_on",
+                                                      "entity_id": "light.b_den"}, BOB)
+    check("home map: a device's room is read with the map (from its device's area), kept out of the prompt, "
+          "and the approval card names the device by name and room, with no id",
+          home_map.known_devices(BOB).get("light.b_den") == ("B Den", "Study") and "Study" not in sec_b
+          and card["title"] == f"Turn on {isolate('B Den in Study')}" and not card["facts"], card)
 
 
 

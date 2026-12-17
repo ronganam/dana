@@ -217,12 +217,17 @@ REGISTRY_TIMEOUT = 20.0
 async def fetch_registry(conn: Connection) -> Tuple[Set[str], Dict[str, Dict[str, Any]]]:
     """Return (exposed_ids, registry_map) via WebSocket.
 
-    registry_map: { entity_id -> { "name": str, "aliases": list[str] } }
+    registry_map: { entity_id -> { "name": str, "aliases": list[str], "area": str } }
+
+    ``area`` is the name of the entity's area (room): its own, else its device's
+    ("" when it has none, or Home Assistant would not list areas or devices).
 
     Note: config/entity_registry/list omits the aliases field. We use
     pipelined config/entity_registry/get calls (one per exposed entity)
-    to get the full entry. All requests are sent before reading any
-    responses, so this is a single batch round-trip regardless of count.
+    to get the full entry, with config/area_registry/list and
+    config/device_registry/list in the same batch for the areas. All
+    requests are sent before reading any responses, so this is a single
+    batch round-trip regardless of count.
 
     Raises:
         TimeoutError: Home Assistant did not answer within :data:`REGISTRY_TIMEOUT`.
@@ -252,17 +257,34 @@ async def fetch_registry(conn: Connection) -> Tuple[Set[str], Dict[str, Dict[str
                 "entity_id": eid,
             }))
 
-        registry_map: Dict[str, Dict[str, Any]] = {}
-        for _ in id_to_eid:
+        areas_id, devices_id = len(id_to_eid) + 2, len(id_to_eid) + 3
+        await ws.send(json.dumps({"id": areas_id, "type": "config/area_registry/list"}))
+        await ws.send(json.dumps({"id": devices_id, "type": "config/device_registry/list"}))
+
+        items: Dict[str, Dict[str, Any]] = {}
+        area_names: Dict[str, str] = {}
+        device_areas: Dict[str, str] = {}
+        for _ in range(len(id_to_eid) + 2):
             resp = json.loads(await ws.recv())
-            eid = id_to_eid.get(resp.get("id"), "")
-            if not eid or not resp.get("success"):
+            if not resp.get("success"):
                 continue
-            item = resp["result"]
+            if resp.get("id") == areas_id:
+                area_names = {str(a.get("area_id")): str(a.get("name") or "").strip()
+                              for a in resp.get("result") or [] if isinstance(a, dict) and a.get("area_id")}
+            elif resp.get("id") == devices_id:
+                device_areas = {str(d.get("id")): str(d.get("area_id"))
+                                for d in resp.get("result") or [] if isinstance(d, dict) and d.get("area_id")}
+            elif eid := id_to_eid.get(resp.get("id"), ""):
+                items[eid] = resp["result"]
+
+        registry_map: Dict[str, Dict[str, Any]] = {}
+        for eid, item in items.items():
+            area_id = item.get("area_id") or device_areas.get(str(item.get("device_id") or ""), "")
             registry_map[eid] = {
                 "name": item.get("name") or item.get("original_name") or eid,
                 # aliases may contain null entries — filter them out
                 "aliases": [a for a in (item.get("aliases") or []) if a],
+                "area": area_names.get(str(area_id), "") if area_id else "",
             }
 
     return exposed_ids, registry_map

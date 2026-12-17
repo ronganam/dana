@@ -204,13 +204,49 @@ def _shortcut_ha_service(user: Optional[User], args: Dict[str, Any]) -> str:
     return text
 
 
+def _devices(user: Optional[User]) -> Dict[str, Tuple[str, str]]:
+    """What Dana knows of ``user``'s devices, entity id -> (name, area): the home map's exposed entities
+    with their rooms, then any other entity the states tracker has read (a name, no room). Never calls
+    Home Assistant."""
+    known = home_map.known_devices(user)
+    for eid, ent in (ha_states.known_entities(user) if user is not None else {}).items():
+        if eid not in known and ent.name and ent.name != eid:
+            known[eid] = (ent.name.strip(), "")
+    return known
+
+
+def _in_words(name: str, area: str) -> str:
+    """The device as a person names it: its name, and its room unless the name says it already."""
+    return f"{name} in {area}" if area and area.casefold() not in name.casefold() else name
+
+
+def device_label(user: Optional[User], entity: str) -> Tuple[str, bool]:
+    """``entity`` in words for an approval card, and whether the words alone name exactly one device.
+    Its name and room as Dana knows them ("Ceiling light in Living room"); with no name, the words of its
+    id ("garage door"), which never name it alone; when another device reads the same, not unique."""
+    devices = _devices(user)
+    name, area = devices.get(entity, ("", ""))
+    if not name:
+        words = entity.split(".", 1)[1].replace("_", " ").strip() if ha_api.valid_entity_id(entity) else ""
+        return words, False
+    shown = _in_words(name, area).casefold()
+    twins = sum(1 for n, r in devices.values() if n and _in_words(n, r).casefold() == shown)
+    return _in_words(name, area), twins == 1
+
+
 def _describe_ha_service(user: Optional[User], a: Dict[str, Any]) -> Approval:
-    service = str(a.get("service") or "use").replace("_", " ")
+    """The card names the device in words (its name and room); its id is a fact only when those words could
+    be another device or Dana has no name for it. The call runs on the exact entity id either way."""
     entity = str(a.get("entity_id") or "")
-    name = _entity_name(user, entity) if entity else ""
-    title = f"{service[:1].upper()}{service[1:]} {isolate(name) if name else 'a device'}"
+    words = str(a.get("service") or "use").lower().split("_")
+    domain = entity.split(".", 1)[0].lower() if "." in entity else str(a.get("domain") or "").lower()
+    if len(words) > 1 and domain in words:  # "open cover" of a cover reads "open"
+        words.remove(domain)
+    service = " ".join(w for w in words if w) or "use"
+    label, unique = device_label(user, entity) if entity else ("", False)
+    title = f"{service[:1].upper()}{service[1:]} {isolate(label) if label else 'a device'}"
     return Approval(title, "Home", "🏠", title + "?", yes=service[:1].upper() + service[1:], no="Don't",
-                    facts=[("Device", entity if name and name != entity else ""), *_setting_facts(a.get("service_data"))])
+                    facts=[("Device", "" if unique else entity), *_setting_facts(a.get("service_data"))])
 
 
 def _setting_facts(data: Any) -> List[Tuple[str, Any]]:

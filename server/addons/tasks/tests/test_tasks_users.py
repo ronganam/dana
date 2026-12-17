@@ -413,8 +413,21 @@ def test_task_tools() -> None:
     out = tool(BOB, "update_task", item="no such thing")
     check("update_task on an unknown title: Error naming list_tasks", out.startswith("Error: ") and "list_tasks" in out)
     out = tool(BOB, "list_tasks", group="Errands", limit=1)
-    check("list_tasks: one group, limited, says there are more",
-          out.count("(ID: ") == 1 and "there are more" in out, out)
+    errands = [t for t in service.list_tasks(BOB) if t.get("group_id") == groups.find_group(BOB, "Errands")["id"]
+               and t["status"] == "needs_action"]
+    check("list_tasks: one group, limited, says how many in all and that it was cut",
+          out.count("(ID: ") == 1 and len(errands) > 1
+          and out.startswith(f"You have {len(errands)} open tasks in Errands; the newest 1 of them:")
+          and f"(Cut: 1 of {len(errands)} shown; there are {len(errands) - 1} more" in out, out)
+    everything = tool(BOB, "list_tasks", limit=200)
+    open_ids = everything.count("(ID: ")
+    groups_out = tool(BOB, "list_task_groups")
+    done = service.create_task(BOB, title="Done and gone", group_id=groups.find_group(BOB, "Errands")["id"])
+    service.complete_task(BOB, done)
+    check("list_tasks and list_task_groups state the same total of open tasks; a completed task counts in neither",
+          everything.startswith(f"You have {open_ids} open task") and "Cut:" not in everything
+          and f"({open_ids} open task" in groups_out and f"({open_ids} open task" in tool(BOB, "list_task_groups")
+          and f"**Errands** ({len(errands)} open)" in tool(BOB, "list_task_groups"), (everything, groups_out))
     out = tool(BOB, "list_tasks", group="Errands")
     check("list_tasks: a long description is cut visibly", "x" * 200 + "… (cut)" in out and "x" * 201 not in out)
     check("list_tasks: an unknown group lists the groups",
