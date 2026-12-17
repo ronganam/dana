@@ -1,7 +1,11 @@
 /**
  * The web Connected apps page's pure part (static/connector.js, DanaConnectorCore) on the captured payloads
- * (tests/fixtures/connector_web.json): the list renders the apps (what each sees, its level and state, use), the
- * add form's body (reads only unless chosen), the token shown once with the steps for Claude and Claude Code, the
+ * (tests/fixtures/connector_web.json, and connector_cloud_web.json for apps used over the internet, limits and the
+ * switch): the list renders the apps (where each runs, what it sees, its level and state, use, when it ends), the
+ * add form's body (on your network and reads only unless chosen), the key shown once with the steps for that kind,
+ * an app used over the internet (offered off with a plain sentence when it cannot be made; always ending; never
+ * "without asking"), ending soon and renewing, limits only when near or reached, the switch that pauses every app
+ * (its banner, the refused requests in words, waiting cards without a yes), the
  * "without asking" switch only on allowable tools with the PATCH it sends, core's own tools and each add-on's line
  * on what it touches as the server gives them, a held call's card (the shared DanaCards renderer, the same view
  * Now draws for it) and its answers (approved, and 409 `decided`), the record's rows with the server's titles,
@@ -27,6 +31,7 @@ function check(name, cond, detail = "") {
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 const F = JSON.parse(fs.readFileSync(path.join(here, "fixtures/connector_web.json"), "utf8"));
+const FC = JSON.parse(fs.readFileSync(path.join(here, "fixtures/connector_cloud_web.json"), "utf8"));
 const sb = { console, Number, String, JSON, Map, Set, Array, Math, Date, Object };
 sb.globalThis = sb;
 vm.createContext(sb);
@@ -42,24 +47,26 @@ check("core: loads without a page (no DOM)", C && typeof C.listHtml === "functio
 // --- The list ---------------------------------------------------------------------------------------
 const list = C.listHtml(apps, choices, now);
 check("list: one row per app, each opening it", apps.every(a => list.includes(`data-open="${a.id}"`)) && (list.match(/data-open=/g) || []).length === apps.length);
-check("list: names, what each sees by title, its level in words",
-      list.includes("Claude") && list.includes("Reads and acts · Tasks, Lab") && list.includes("Reads only · Tasks"));
+check("list: names, where each runs, what it sees by title, its level in words",
+      list.includes("Claude") && list.includes("On your network · Reads and acts · Tasks, Lab") && list.includes("On your network · Reads only · Tasks")
+      && list.includes('data-lucide="laptop"'));
 check("list: last used and today's calls, no address (the app's own view has it)", list.includes("Used 4 min ago · 25 calls today")
       && list.includes("1 call today") && !list.includes("127.0.0.1") && !list.includes("in 7 days"));
 check("used: the app's own view says where from", C.usedLine(apps[0], now) === "Last used 4 min ago from 127.0.0.1");
 check("list: the state as a word", C.stateOf(apps[0]).label === "On" && C.stateOf({ ...apps[0], state: "paused" }).label === "Paused"
-      && C.stateOf({ ...apps[0], state: "paused", expired: true }).label === "Expired");
+      && C.stateOf({ ...apps[0], state: "paused", expired: true }).label === "Ended"
+      && C.stateOf(apps[0], true).label === "Paused");
 check("list: never the word MCP or connection", !/MCP|connection/.test(list), list);
 const empty = C.listHtml([], choices, now);
 check("list: empty is one sentence and the Add action", empty.includes("dn-empty") && empty.includes("data-add-empty") && empty.includes("connected app"));
 check("used: an app never used says so", C.usedLine(F.created.app, now) === "Not used yet");
 
 // --- Adding ------------------------------------------------------------------------------------------
-check("add: the body (reads only by default; name trimmed)",
-      eq(C.createBody({ name: " Claude Code ", addons: ["tasks"] }), { name: "Claude Code", addons: ["tasks"], level: "read" }));
-check("add: reads and acts when chosen, with an end date",
-      eq(C.createBody({ name: "Claude", addons: ["tasks", "lab"], level: "act", expires: "2027-01-31" }),
-         { name: "Claude", addons: ["tasks", "lab"], level: "act", expires_at: "2027-01-31" }));
+check("add: the body (on your network and reads only by default; name trimmed)",
+      eq(C.createBody({ name: " Claude Code ", addons: ["tasks"] }), { name: "Claude Code", addons: ["tasks"], kind: "local", level: "read" }));
+check("add: over the internet, reads and acts when chosen, with an end date",
+      eq(C.createBody({ name: "Claude", kind: "cloud", addons: ["tasks", "lab"], level: "act", expires: "2027-01-31" }),
+         { name: "Claude", addons: ["tasks", "lab"], kind: "cloud", level: "act", expires_at: "2027-01-31" }));
 const picks = C.addonPicks(choices, new sb.Set(["lab"]), "");
 const addonChoices = choices.filter(c => !c.core);
 check("add: only the offered add-ons (never core's own), each with the server's line on what it touches",
@@ -72,14 +79,25 @@ check("add: the level picker starts on reads only", /data-level="read" aria-chec
 
 const origin = "https://dana.example";
 const token = C.tokenHtml(F.created, origin);
-check("token: shown, with copy, and said to be shown once", token.includes(F.created.token) && token.includes('data-copy="token"') && /only this once/.test(token));
-const steps = C.clientSteps(origin + "/", F.created.path, F.created.token);
-check("token: Claude's steps (Settings → Connectors → Add custom connector, the address)",
-      steps.address === "https://dana.example/mcp" && steps.claude.join(" ").includes("Connectors") && steps.claude.join(" ").includes("Add custom connector") && steps.claude.join(" ").includes('"API key"') && steps.claudeNote.includes("public HTTPS")
-      && token.includes("https://dana.example/mcp"));
-check("token: the Claude Code command", steps.claudeCode === `claude mcp add --transport http dana https://dana.example/mcp --header "Authorization: Bearer ${F.created.token}"`
-      && token.includes("claude mcp add --transport http dana"));
-check("token: never in the list drawn after it", !C.listHtml([...apps, F.created.app], choices, now).includes(F.created.token));
+check("key: shown, with copy, and said to be shown once", token.includes(F.created.token) && token.includes('data-copy="token"') && /only this once/.test(token)
+      && /Copy its key now/.test(token));
+const steps = C.clientSteps(origin + "/", F.created);
+check("key (on your network): the Claude Code command first, at this page's address",
+      steps.kind === "local" && steps.address === "https://dana.example/mcp"
+      && steps.claudeCode === `claude mcp add --transport http dana https://dana.example/mcp --header "Authorization: Bearer ${F.created.token}"`
+      && token.indexOf("claude mcp add --transport http dana") < token.indexOf("data-address")
+      && token.indexOf("In Claude Code") < token.indexOf("Another assistant"));
+check("key (on your network): no Claude steps, and the note that Claude's own apps need one used over the internet",
+      !token.includes("Add custom connector") && /Claude&#39;s own apps/.test(token) && /used over the internet/.test(token));
+const cloudToken = C.tokenHtml(FC.created, origin);
+const cloudSteps = C.clientSteps(origin, FC.created);
+check("key (over the internet): the server's address and Claude's steps (Connectors → Add custom connector, \"API key\")",
+      cloudSteps.kind === "cloud" && cloudSteps.address === FC.created.url && cloudToken.includes(FC.created.url)
+      && cloudToken.includes("Add custom connector") && cloudToken.includes("&quot;API key&quot;") && cloudToken.includes("Connectors")
+      && cloudToken.includes(FC.created.token));
+check("key (over the internet): no Claude Code command, no note about public addresses, not this page's address",
+      !cloudToken.includes("claude mcp add") && !/public/i.test(cloudToken) && !cloudToken.includes(origin));
+check("key: never in the list drawn after it", !C.listHtml([...apps, F.created.app], choices, now).includes(F.created.token));
 
 // --- What it may do ----------------------------------------------------------------------------------
 const claude = apps.find(a => a.name === "Claude");
@@ -157,6 +175,104 @@ check("record: a row says when, then what about on its own line (its own directi
         .includes('<span class="dn-item-sub" dir="auto">Milk</span>') && C.callsHtml([C.callRow({ id: "h2", tool: "list_tasks", title: "List tasks", outcome: "ran", arguments: {} }, now)], new sb.Set())
         .includes('<span class="cn-chev" aria-hidden="true"></span>'));
 check("record: empty in one sentence", C.callsHtml([], new sb.Set()).includes("dn-empty"));
+
+// --- Two kinds: on your network, over the internet (connector_cloud_web.json) ---------------------------------
+const cloudApps = FC.apps.apps.map(a => a.kind === "cloud" ? { ...a, expires_at: "2027-03-10T23:59:59+02:00" } : a);
+const cloudChoices = FC.apps.choices;
+const words = (html) => html.replace(/<code[^>]*>[\s\S]*?<\/code>/g, "").replace(/<[^>]+>/g, " ");
+const SAYS_NOT = /\b(MCP|cloud|local|CIDR|token)\b/i;
+const both = C.listHtml(cloudApps, cloudChoices, now);
+check("kinds: each row says where it runs, in words and by its icon",
+      both.includes("Over the internet · Reads only · Gate") && both.includes("On your network · Reads and acts · Gate")
+      && both.includes('data-lucide="globe"') && both.includes('data-lucide="laptop"'));
+check("kinds: when one used over the internet ends, in days", C.endWords(cloudApps[1], now) === "Ends in 83 days" && both.includes("Ends in 83 days")
+      && C.endWords({ expires_at: "2026-12-17T23:59:59+02:00" }, now) === "Ends today" && C.endWords({ expires_at: "2026-12-18T23:59:59+02:00" }, now) === "Ends tomorrow"
+      && C.endWords({ expires_at: "2026-12-01T23:59:59+02:00", expired: true }, now) === `Ended ${C.dateWords("2026-12-01T23:59:59+02:00")}`
+      && C.endWords({ expires_at: null }, now) === "");
+check("kinds: the list says nothing a person does not know (MCP, cloud, local, CIDR, token)", !SAYS_NOT.test(words(both)), words(both).match(SAYS_NOT));
+const off = C.kindPick("", { ...FC.apps.cloud, available: false, set_up: false, why: F.apps.cloud.why }, false);
+check("add: where it runs comes first; over the internet stays offered, off, with one plain sentence on why and what the admin would do",
+      /data-kind="cloud"[^>]*aria-disabled="true" disabled/.test(off) && /data-kind="local"/.test(off) && !/data-kind="local"[^>]*disabled/.test(off)
+      && off.includes("Claude&#39;s own apps can&#39;t connect yet") && off.includes("server&#39;s admin can give it one")
+      && !/CONNECTOR_|operations\.md|http/.test(off) && !SAYS_NOT.test(words(off)));
+check("add: set up but a setting is wrong, in words (the log has the setting); an admin is told where to look",
+      C.unavailableWords({ available: false, set_up: true, why: "CONNECTOR_ALLOWED_CIDRS names no range." }, false).includes("one of its settings is wrong")
+      && C.unavailableWords({ available: false, set_up: true }, true).includes("Dana's log says which")
+      && C.unavailableWords(FC.apps.cloud, true) === "");
+check("add: when it can be made, the tile is on and no sentence", !C.kindPick("cloud", FC.apps.cloud, false).includes("disabled")
+      && /data-kind="cloud" aria-checked="true"|aria-checked="true" data-kind="cloud"/.test(C.kindPick("cloud", FC.apps.cloud, false)));
+const cloudFields = C.addFieldsHtml("cloud", cloudChoices, FC.apps.cloud, { level: "read" }, now);
+check("add (over the internet): reads only to start, an end date (the default shown, at most the maximum, required), what it means said once",
+      /data-level="read" aria-checked="true"/.test(cloudFields) && /name="expires" type="date" value="2026-12-17" min="2026-12-18" max="2027-03-17" required/.test(cloudFields)
+      && cloudFields.split("travels through Anthropic").length === 2 && cloudFields.includes("asks you first, every time")
+      && cloudFields.includes("Claude&#39;s servers will be able to read the add-ons you pick"));
+const localFields = C.addFieldsHtml("local", cloudChoices, FC.apps.cloud, {}, now);
+check("add (on your network): no end date asked, nothing about Anthropic", !localFields.includes('name="expires"') && !localFields.includes("Anthropic"));
+check("end date: never cleared for one used over the internet", eq(C.changesBody(cloudApps[1], { name: cloudApps[1].name, addons: cloudApps[1].addons, level: "read", expires: "" }), {})
+      && eq(C.changesBody(cloudApps[1], { name: cloudApps[1].name, addons: cloudApps[1].addons, level: "read", expires: "2027-04-01" }), { expires_at: "2027-04-01" }));
+const acts = cloudApps.find(a => a.name === "Claude acts");
+const actsTools = C.toolsHtml(acts, cloudChoices);
+check("tools (over the internet): no \"without asking\" switch; the row says it asks every time, and why, once at the top",
+      !actsTools.includes("data-allow") && C.toolsView(acts, cloudChoices).flatMap(g => g.tools).find(t => t.name === "gate_open").words === "Asks you first, every time"
+      && actsTools.includes("It reaches Dana over the internet, so anything that acts outside Dana asks you first, every time.")
+      && C.toolsHtml(cloudApps[0], cloudChoices).includes('data-allow="gate_open"'));
+
+// Ending soon, renewing.
+const soon = { ...cloudApps[1], expires_at: "2026-12-22T23:59:59+02:00", ends_soon: true };
+const soonRow = C.appRow(soon, cloudChoices, now);
+check("ending soon: a clear line on the list with the way to renew", soonRow.alert === "Ends in 5 days: renew it to keep it"
+      && C.listHtml([soon], cloudChoices, now).includes('class="dn-item-sub cn-alert">Ends in 5 days: renew it to keep it'));
+const cloudNext = { ...FC.apps.cloud, default_expires_at: "2027-03-17T23:59:59+02:00" };
+check("renewing: a new end date, the server's default from today (the same key)", eq(C.renewal(soon, cloudNext), { body: { expires_at: "2027-03-17" }, until: C.dateWords("2027-03-17T23:59:59+02:00") })
+      && eq(C.renewal({ ...soon, expired: true }, cloudNext).body, { expires_at: "2027-03-17" })
+      && C.renewal({ ...soon, expires_at: "2027-05-01T23:59:59+02:00" }, cloudNext) === null);
+
+// Limits: only near or reached.
+const limited = (used) => ({ ...acts, used: { calls_per_minute: 1, result_chars_per_day: 0, held_per_day: 0, sends_per_day: 0, ...used } });
+check("limits: plain totals only, nothing about limits, when far from them", C.limitNotes(FC.apps.apps[0]).length === 0 && C.appRow(FC.apps.apps[0], cloudChoices, now).alert === "");
+const reached = C.limitNotes(limited({ sends_per_day: 20 }));
+check("limits: a reached one says so and when it resets; the list says it in a few words",
+      reached.length === 1 && reached[0].reached && reached[0].text.startsWith("It reached its limit of 20 sends today") && reached[0].text.includes("midnight")
+      && C.appRow(limited({ sends_per_day: 20 }), cloudChoices, now).alert === "Reached its limit of sends today");
+const near = C.limitNotes(limited({ held_per_day: 35, result_chars_per_day: 1_700_000 }));
+check("limits: a nearly reached one of the day's (not on the list)", near.length === 2 && near.every(n => !n.reached)
+      && near[0].text === "It has asked you 35 times today, of the 40 it may." && near[1].text === "It has read 85% of what it may read today."
+      && C.appRow(limited({ held_per_day: 35 }), cloudChoices, now).alert === "");
+check("limits: the minute's count only when at its limit", C.limitNotes(limited({ calls_per_minute: 50 })).length === 0
+      && C.limitNotes(limited({ calls_per_minute: 60 }))[0].text.includes("60 calls a minute"));
+
+// The switch that pauses every app.
+const stOff = FC.state;
+const swOff = C.switchHtml(stOff, now, false);
+check("switch: one control with what it does in a sentence; off: no banner", swOff.includes("Pause every connected app")
+      && swOff.includes("No connected app can use Dana until you turn this back on. Nothing is removed.") && /data-pause-all aria-label/.test(swOff)
+      && !swOff.includes("itg-note"));
+const stOn = { ...stOff, paused: true, changed_at: "2026-12-17T09:30:00+02:00", changed_by_name: "Robin" };
+const swOn = C.switchHtml(stOn, now, false);
+check("switch: on, the banner says who paused it and when, and the switch is on", /data-pause-all checked/.test(swOn)
+      && swOn.includes("Every connected app was paused by Robin at ") && /at [^.]*30/.test(C.switchView(true, stOn, now).banner)
+      && swOn.includes("Nothing was removed.") && swOn.includes("itg-note warm"));
+check("switch: the requests refused this week, quietly; opened, the reasons in words, the most first",
+      swOff.includes("412 requests refused this week") && !swOff.includes("Claude&#39;s</li>") && !swOff.includes("cn-refused-list")
+      && /came from an address that isn&#39;t Claude&#39;s[\s\S]*had a wrong or old key[\s\S]*asked for something other/.test(C.switchHtml(stOff, now, true))
+      && !C.switchHtml(stOff, now, true).includes("came while every app was paused")
+      && C.switchHtml({ ...stOff, refused: { week: 0, today: 0, by_reason: {} } }, now, false).indexOf("refused") === -1);
+check("switch: everyone else sees the banner only", C.pausedHtml().includes("Every connected app is paused") && !C.pausedHtml().includes("data-pause-all"));
+check("switch: the list says paused for an app that is on", C.listHtml(cloudApps, cloudChoices, now, true).includes('cn-state paused">Paused'));
+const pausedHeld = FC.paused.held;
+const heldWhilePaused = C.heldHtml([pausedHeld], {}, true);
+check("switch: a waiting card while paused has no yes (no dead button), only the no, and a line saying why",
+      !heldWhilePaused.includes('data-approve="yes"') && heldWhilePaused.includes('data-approve="no"')
+      && heldWhilePaused.includes("be approved until that is turned back on") && C.heldHtml([pausedHeld], {}, false).includes('data-approve="yes"'));
+const refusedPaused = C.answerText(409, FC.paused);
+check("held: 409 paused keeps the card with the server's sentence", !refusedPaused.done && refusedPaused.text === FC.paused.detail);
+const readFirst = C.answerText(409, { error: "read_first", detail: "Open this request in Dana and read all of it before you approve it.", held: pausedHeld });
+check("held: 409 read_first keeps the card with the server's sentence", !readFirst.done && readFirst.text.startsWith("Open this request"));
+check("errors: a refused kind in a person's words, never the server's settings", C.errorOf(400, FC.refused_kind).field === "kind"
+      && !/CONNECTOR_/.test(C.errorOf(400, FC.refused_kind).text));
+check("words: none of the page's parts says MCP, cloud, local, CIDR or token",
+      [both, off, cloudFields, actsTools, swOn, C.switchHtml(stOff, now, true), heldWhilePaused, C.tokenHtml(FC.created, origin), token]
+        .every(h => !SAYS_NOT.test(words(h))), [both, off, cloudFields, actsTools, swOn, C.tokenHtml(FC.created, origin), token].map(h => words(h).match(SAYS_NOT)));
 
 // --- Errors ------------------------------------------------------------------------------------------
 const bad = C.errorOf(400, { error: "invalid", field: "expires_at", detail: "expires_at is already past" });

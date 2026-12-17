@@ -595,7 +595,7 @@ async def test_switch(s: aiohttp.ClientSession, inside: Door, c: TestClient, t: 
     on_main = await c.post("/mcp", headers=h(t["local"]), json=rpc_body("ping"))
     check("paused: the connector listener answers 404 to everything; /mcp on the main listener 401 to local apps",
           on_door[:2] == (404, b"") and on_door == elsewhere and on_main.status == 401, (on_door, on_main.status))
-    r = await c.post(f"/api/connector/held/{action}", headers=robin, json={"action": "approve"})
+    r = await c.post(f"/api/connector/held/{action}", headers=robin, json={"action": "approve", "read": True})
     refused = await r.json()
     CAPTURED["paused"] = refused
     r = await c.get("/api/connector/held", headers=robin)
@@ -619,7 +619,7 @@ async def test_switch(s: aiohttp.ClientSession, inside: Door, c: TestClient, t: 
     check("CLI pause --all / resume --all: the switch, at once, no restart; list says so; pause needs an app or --all",
           resumed[0] == 200 and again[0] == 404 and "All connected apps are paused" in listing.getvalue()
           and both == 1, (resumed[0], again[0]))
-    r = await c.post(f"/api/connector/held/{action}", headers=robin, json={"action": "approve"})
+    r = await c.post(f"/api/connector/held/{action}", headers=robin, json={"action": "approve", "read": True})
     approved = await r.json()
     second = await call(s, inside.url, t["act"], "gate_send", {"to": "Gal", "text": "Gate is open"})
     check("resumed: the held call of a cloud app is approved and runs once; the same call again gives its outcome",
@@ -664,7 +664,7 @@ async def test_limits(s: aiohttp.ClientSession, inside: Door, c: TestClient) -> 
     token, app_id = await fresh("Sends", "act")
     waiting = await call(s, inside.url, token, "gate_send", {"to": "Robin", "text": "one"})
     r = await c.post(f"/api/connector/held/{waiting['structuredContent']['action_id']}", headers=robin,
-                     json={"action": "approve"})
+                     json={"action": "approve", "read": True})
     sent_once = RAN.get("gate_send", 0)
     refused = await call(s, inside.url, token, "gate_send", {"to": "Robin", "text": "two"})
     check("sends a day: one approved send, then the next send is refused before it is held",

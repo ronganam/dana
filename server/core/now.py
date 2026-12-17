@@ -770,17 +770,20 @@ async def _act_approval(user, ref, action, args, now):
     """Approve / Deny on the approval card (a room screen's Now widget, the phone's card): resumes the waiting
     call ``args.call_id`` names; the outcome reaches the user like any answer (core/followup.py). The card is
     where a connected app's request is approved, but not when the watch or the car sends it (``args.device``:
-    they show only the start of a card): then its approve is refused (403)."""
+    they show only the start of a card): then its approve is refused (403); and only when the card says it showed
+    the whole text (``args.read``), else 409 ``read_first`` and it still waits."""
     if action not in ("approve", "deny"):
         raise cards.ActError("Pick in the conversation; open the thread.")
     device = str(args.get("device") or "")
     try:
         run = followup.answer(user, ref, action, str(args.get("call_id") or ""), device=device,
-                              on_card=device not in followup.NOT_THE_CARD)
+                              on_card=device not in followup.NOT_THE_CARD, read=args.get("read") is True)
     except followup.Gone as e:
         raise cards.ActError(str(e), 409)
     except followup.CardOnly as e:
         raise cards.ActError(str(e), 403)
+    except followup.ReadFirst as e:
+        raise cards.ActError(str(e), 409, code="read_first")
     except ValueError as e:
         raise cards.ActError(str(e))
     except SessionBusyError:

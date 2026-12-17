@@ -1,5 +1,6 @@
-/* Connected apps (static/connector.js): the Devices page's column and dialogs (devices.css) and the Add-ons page's
-   view of one item (addons.css: .itg-hero, .itg-form, .itg-field, .itg-status), on the shell's sections and groups
+/* Connected apps (static/connector.js): the Devices page's column, dialogs and kind tiles (devices.css) and the Add-ons
+   page's view of one item and its notes (addons.css: .itg-hero, .itg-form, .itg-field, .itg-status, .itg-note), on the
+   shell's sections and groups
    (styles.css §3d). Only what those lack is here. */
 #cn-list { display: flex; flex-direction: column; gap: 28px; }
 .cn-sec { gap: 12px; }
@@ -13,8 +14,19 @@
 .cn-state { font-size: var(--fs-support); font-weight: 500; color: var(--ink-soft); white-space: nowrap; }
 .cn-state.paused, .cn-state.expired { color: var(--mute); }
 .cn-state.expired { color: var(--error); }
+.cn-alert { color: var(--warm); font-weight: 500; }
 .cn-chev { width: 18px; height: 18px; color: var(--mute); flex-shrink: 0; }
 span.cn-chev { display: inline-block; }  /* a record row with nothing to open keeps its outcome in line */
+
+/* The switch that pauses every app (admins), its banner, and the refused requests under it, quiet until opened. */
+.cn-switch { display: flex; flex-direction: column; gap: 8px; }
+.cn-switch-row { cursor: pointer; }
+.cn-switch-row .dn-item-sub { white-space: normal; }
+.cn-refused { display: flex; flex-direction: column; gap: 6px; padding-inline: 4px; }
+.cn-refused-btn { align-self: flex-start; gap: 6px; color: var(--ink-soft); font-weight: 400; }
+.cn-refused-btn[aria-expanded="true"] .cn-chev { transform: rotate(180deg); }
+.cn-refused-list { margin: 0; padding: 0 0 0 12px; list-style: none; font-size: var(--fs-support); color: var(--ink-soft); line-height: 1.6; }
+.cn-refused-list .tabular { display: inline-block; min-width: 3.5ch; color: var(--ink); font-weight: 500; }
 
 /* Waiting for you: the shared approval cards, one under the other. */
 .cn-held { display: flex; flex-direction: column; gap: 12px; }
@@ -48,13 +60,27 @@ span.cn-chev { display: inline-block; }  /* a record row with nothing to open ke
 .cn-args dd { margin: 0; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; text-align: start; }
 .cn-more { align-self: flex-start; margin-top: 8px; }
 
-/* The new app's token and the steps for Claude and Claude Code. */
+/* Add: where it runs first (the Devices page's kind tiles, two here, each with its examples), then the fields. */
 .cn-dialog { max-width: 560px; }
+.cn-kinds { grid-template-columns: repeat(2, 1fr); }
+.cn-kind { min-height: 112px; padding: 14px 12px; text-align: center; }
+.cn-kind-label { font-weight: 500; color: var(--ink); }
+.cn-kind.active .cn-kind-label { color: inherit; }
+.cn-kind-sub { font-size: 13px; line-height: 1.35; color: var(--ink-soft); }
+.cn-kind.active .cn-kind-sub { color: inherit; opacity: .85; }
+.cn-kind:disabled { opacity: .5; cursor: not-allowed; }
+.cn-off { font-size: var(--fs-support); }
+.cn-add-fields { display: flex; flex-direction: column; gap: 12px; }
+.cn-add-fields:empty { display: none; }
+.cn-means { padding: 12px 16px; border-radius: var(--r-16); background: var(--surface); font-size: var(--fs-support); color: var(--ink); }
+
+/* The new app's key and what to do with it. */
 .cn-code { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; border-radius: var(--r-16); background: var(--code-well); }
 .cn-code code { flex: 1; min-width: 0; font-family: var(--font-code); font-size: 13px; color: var(--ink); overflow-wrap: anywhere; user-select: all; }
 .cn-code .btn-tonal { flex-shrink: 0; }
 .cn-step-title { margin: 4px 0 0; font-size: var(--fs-row); font-weight: 500; }
 .cn-steps { margin: 0; padding-inline-start: 20px; color: var(--ink-soft); font-size: 15px; line-height: 1.6; overflow-wrap: anywhere; }
+.cn-steps .cn-code { margin: 6px 0 4px; }
 
 @media (max-width: 600px) {
   .cn-allow > span { display: none; }

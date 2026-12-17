@@ -17,10 +17,14 @@
     GET    /api/connector/apps/{id}/calls?before=&limit= → {calls: [call], next}: each call with the tool's
                                            ``title`` ("" for a tool no longer offered)
     GET    /api/connector/held          → {held: [held call], paused}: the caller's waiting ones, with their cards
-    POST   /api/connector/held/{id} {action: approve | deny} → {held}; 409 {error: "decided", held} when it
-                                           was decided or expired already; 409 {error: "paused", detail, held}
-                                           when approving while every connected app is paused
-    GET    /api/connector/state         (admins) → {paused, changed_at, changed_by, cloud, refused}
+    POST   /api/connector/held/{id} {action: approve | deny, read?} → {held}; 409 {error: "decided", held}
+                                           when it was decided or expired already; 409 {error: "read_first",
+                                           detail, held} for an approve without ``read: true`` (only a card
+                                           that showed the whole text sends it; the call still waits); 409
+                                           {error: "paused", detail, held} when approving while every
+                                           connected app is paused
+    GET    /api/connector/state         (admins) → {paused, changed_at, changed_by, changed_by_name, cloud,
+                                           refused}
     PUT    /api/connector/state {paused} (admins) → the same
 
 An app is ``{id, name, kind, addons, level, allowed, state, expired, expires_at, ends_soon, created_at,
@@ -37,7 +41,7 @@ from typing import Any, Dict, Optional, Tuple, Union
 
 from aiohttp import web
 
-from core import ratelimit
+from core import followup, ratelimit, users
 from core.auth import MCP_PATH, UNAUTHORIZED, request_device, request_token_id, request_user, requires
 from core.connector import (apps, catalog, held as held_calls, limits, network, notices, protocol, record, slow, state,
                             tools)
@@ -86,9 +90,11 @@ def app_payload(app: apps.App, counts: Optional[Dict[str, Any]] = None) -> Dict[
 
 def cloud_payload() -> Dict[str, Any]:
     """What the Add dialog needs to offer a cloud app: whether one can be made (``available``; else
-    ``why``, one sentence), the address Claude is given (``url``) and the end-date rules (days)."""
+    ``why``, one sentence; ``set_up``: whether the listener is wanted at all, so a page can tell "not set up" from
+    "a setting is wrong"), the address Claude is given (``url``) and the end-date rules (days)."""
     why = network.unavailable()
-    return {"available": why is None, "why": why, "url": network.public_url(),
+    # set_up: the listener is wanted (CONNECTOR_PORT): unavailable then means a setting is wrong, not "not set up".
+    return {"available": why is None, "why": why, "set_up": network.configured(), "url": network.public_url(),
             "default_days": apps.CLOUD_DAYS, "max_days": apps.CLOUD_MAX_DAYS,
             "default_expires_at": record.wire_time(apps.default_cloud_expiry())}
 
@@ -278,6 +284,16 @@ async def answer_held_api(request: web.Request) -> web.Response:
     if action not in held_calls.ACTIONS:
         return web.json_response({"error": "invalid", "field": "action",
                                   "detail": f"action must be one of {', '.join(held_calls.ACTIONS)}"}, status=400)
+    if action == "approve" and body.get("read") is not True:
+        # Approved only from a card that showed the whole text and says so: the server cannot tell the card from
+        # another screen of the same signed-in app (an older phone build's car or watch screen), so the card tells it.
+        waiting = held_calls.get(user, request.match_info["id"])
+        if waiting is None:
+            return _not_found()
+        if waiting.status == "waiting":
+            logger.warning(f"Held call {waiting.id}: approve without read refused (an older client, or not the card)")
+            return web.json_response({"error": "read_first", "detail": followup.READ_FIRST,
+                                      "held": held_calls.to_wire(user, waiting)}, status=409)
     device = request_device(request)
     found, decided = await held_calls.answer(user, request.match_info["id"], action,
                                              surface=device.kind if device is not None else "api")
@@ -295,7 +311,10 @@ async def answer_held_api(request: web.Request) -> web.Response:
 
 def state_payload() -> Dict[str, Any]:
     """The connector's server-wide state: the switch, the public door, the requests it refused."""
-    return {**state.switch(), "cloud": cloud_payload(), "refused": state.refused()}
+    switch = state.switch()
+    by = users.get(switch["changed_by"]) if switch.get("changed_by") else None
+    # changed_by_name: who turned it on or off, as the page says it ("" when unknown or gone).
+    return {**switch, "changed_by_name": by.name if by else "", "cloud": cloud_payload(), "refused": state.refused()}
 
 
 @requires("manage_server")

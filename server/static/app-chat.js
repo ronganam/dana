@@ -886,10 +886,13 @@ async function handleToolApproval(toolId, approved) {
     await runAssistantStream("/api/assistant/approve", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        // Only the card's yes calls this with approved, and it acts once the whole text shows (approvalHtml): `read`
+        // says so (a connected app's request is refused without it: server/docs/connector.md).
         body: JSON.stringify({
             session_id: currentSessionId,
             device: "web",
-            action: approved ? "approve" : "deny"
+            action: approved ? "approve" : "deny",
+            ...(approved ? { read: true } : {})
         })
     }, ctx);
 }

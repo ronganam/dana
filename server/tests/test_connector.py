@@ -592,7 +592,7 @@ async def _approve_soon(c: TestClient, token: str) -> Tuple[int, Dict[str, Any]]
         r = await c.get("/api/connector/held", headers=h(token))
         found = (await r.json())["held"]
         if found:
-            r = await c.post(f"/api/connector/held/{found[0]['id']}", headers=h(token), json={"action": "approve"})
+            r = await c.post(f"/api/connector/held/{found[0]['id']}", headers=h(token), json={"action": "approve", "read": True})
             return r.status, await r.json()
         await asyncio.sleep(0.02)
     return 0, {}
@@ -629,7 +629,7 @@ async def test_held(c: TestClient, t: Dict[str, Any]) -> Dict[str, Any]:
           and listed[0]["tool"] == "lab_send" and listed[0]["class"] == "send_or_destroy"
           and listed[0]["card"]["title"], listed)
     r = await c.get("/api/connector/held", headers=h(APP_TOKENS[GAL.id]))
-    r2 = await c.post(f"/api/connector/held/{action}", headers=h(APP_TOKENS[GAL.id]), json={"action": "approve"})
+    r2 = await c.post(f"/api/connector/held/{action}", headers=h(APP_TOKENS[GAL.id]), json={"action": "approve", "read": True})
     check("Gal sees and answers none of Robin's held calls (404)",
           (await r.json())["held"] == [] and r2.status == 404 and RAN.get("lab_send", 0) == 0)
     body = await call(c, t["robin"], "lab_send", {"to": "Gal", "text": "Dinner at 8?", "api_token": "s3cret"})
@@ -638,8 +638,8 @@ async def test_held(c: TestClient, t: Dict[str, Any]) -> Dict[str, Any]:
     check("get_action_status while waiting: waiting", body["result"]["structuredContent"]["status"] == "waiting")
     held._waiters.clear()  # a restart: nothing in memory, the state is in the database
     first, second = await asyncio.gather(
-        c.post(f"/api/connector/held/{action}", headers=h(robin), json={"action": "approve"}),
-        c.post(f"/api/connector/held/{action}", headers=h(robin), json={"action": "approve"}))
+        c.post(f"/api/connector/held/{action}", headers=h(robin), json={"action": "approve", "read": True}),
+        c.post(f"/api/connector/held/{action}", headers=h(robin), json={"action": "approve", "read": True}))
     statuses = sorted([first.status, second.status])
     payloads = [await first.json(), await second.json()]
     out["answered"] = next(p for p in payloads if "error" not in p)
@@ -671,7 +671,7 @@ async def test_held(c: TestClient, t: Dict[str, Any]) -> Dict[str, Any]:
         conn.commit()
     ended = held.expire_due()
     body = await call(c, t["robin"], "get_action_status", {"action_id": expired_id})
-    r = await c.post(f"/api/connector/held/{expired_id}", headers=h(robin), json={"action": "approve"})
+    r = await c.post(f"/api/connector/held/{expired_id}", headers=h(robin), json={"action": "approve", "read": True})
     check("expire: expired, approving it later is refused (409), nothing ran",
           ended == 1 and body["result"]["structuredContent"]["status"] == "expired" and r.status == 409
           and RAN["lab_send"] == 1, body)
@@ -686,7 +686,7 @@ async def test_held(c: TestClient, t: Dict[str, Any]) -> Dict[str, Any]:
     store.disconnect(ROBIN, "lab")
     check("turning an add-on off takes it out of the user's apps",
           "lab" not in apps.get(ROBIN, t["robin_id"]).addons and "lab" not in apps.get(ROBIN, t["reader_id"]).addons)
-    r = await c.post(f"/api/connector/held/{garage}", headers=h(robin), json={"action": "approve"})
+    r = await c.post(f"/api/connector/held/{garage}", headers=h(robin), json={"action": "approve", "read": True})
     check("approving a call whose tool is gone: failed, nothing ran",
           (await r.json())["held"]["status"] == "failed" and RAN.get("lab_door", 0) == 0)
     store.connect(ROBIN, "lab")
@@ -1072,8 +1072,24 @@ async def test_attacks(c: TestClient) -> None:
     body = await call(c, token, "attic_send", {"to": "Ga", "text": "hi"})
     check("attack: a name matching two chats is refused with a sentence, nothing held",
           body["result"]["isError"] and "2 chats" in text_of(body) and len(held_calls_open()) == before, body)
-    r = await c.post(f"/api/connector/held/{held_id}", headers=h(APP_TOKENS[ROBIN.id]), json={"action": "approve"})
+    # 11. An approve comes from a card that showed everything: the card says so (`read`). An app built before that
+    # (its car or watch screen, signed in as the same app) sends none: refused, nothing runs, it still waits.
+    for sent in ({"action": "approve"}, {"action": "approve", "read": False}, {"action": "approve", "read": "yes"}):
+        r = await c.post(f"/api/connector/held/{held_id}", headers=h(APP_TOKENS[ROBIN.id]), json=sent)
+        said = await r.json()
+        check(f"attack: approve without read ({sent}) → 409 read_first with a sentence, nothing ran, still waiting",
+              r.status == 409 and said["error"] == "read_first" and "read all of it" in said["detail"]
+              and "update the app" in said["detail"] and said["held"]["status"] == "waiting"
+              and held_row(held_id)["status"] == "waiting" and ATTIC_SENT == [], said)
+    r = await c.post("/api/connector/held/held-nobody", headers=h(APP_TOKENS[ROBIN.id]), json={"action": "approve"})
+    check("attack: approve without read of an unknown call is 404, as with it", r.status == 404)
+    r = await c.post(f"/api/connector/held/{held_id}", headers=h(APP_TOKENS[ROBIN.id]), json={"action": "approve", "read": True})
     check("attack: approving runs the pinned arguments", r.status == 200 and ATTIC_SENT == ["gal@chat"], ATTIC_SENT)
+    r = await c.post(f"/api/connector/held/{held_id}", headers=h(APP_TOKENS[ROBIN.id]), json={"action": "approve", "read": True})
+    r2 = await c.post(f"/api/connector/held/{held_id}", headers=h(APP_TOKENS[ROBIN.id]), json={"action": "approve"})
+    check("attack: …once: approved again (with or without read) is 409 decided, nothing runs twice",
+          r.status == 409 and (await r.json())["error"] == "decided" and r2.status == 409
+          and (await r2.json())["error"] == "decided" and ATTIC_SENT == ["gal@chat"], ATTIC_SENT)
 
     # 10. A card too long to read is refused, never held; one that fits is shown whole on Now and Telegram says
     # when a card does not fit, with no buttons.
