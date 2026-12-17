@@ -32,7 +32,7 @@ import os
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
-from core import budget, llm, thread, user_profile, users
+from core import budget, llm, session, thread, user_profile, users
 from core.addons import LearnItem, registry
 from core.db import get_db_connection
 from core.text import carries_untrusted, untrusted
@@ -230,22 +230,18 @@ async def collect_items(user: User, now: Optional[datetime.datetime] = None) -> 
     with get_db_connection() as conn:
         state = _get_state(conn, user.id, "learner", {}) or {}
         sessions_bm: Dict[str, Dict[str, str]] = dict(state.get("sessions") or {})
-        srows = [dict(r) for r in conn.execute(
-            "SELECT session_id, history, status, updated_at FROM sessions "
-            "WHERE user_id = ? AND session_id != ? AND updated_at > ? AND updated_at <= ? "
-            "AND COALESCE(status, 'idle') NOT IN ('running', 'waiting_approval') "
-            "ORDER BY updated_at ASC", (user.id, thread.THREAD_ID, floor, quiet)).fetchall()]
         candidates: List[Tuple[str, str, Dict[str, Any]]] = _thread_candidates(conn, user, state, now, floor_dt)
 
+    # Only sessions of the user's and Dana's own words: never a connected app's (docs/connector.md, "Whose words").
+    srows = session.owner_histories(
+        user.id, "session_id != ? AND updated_at > ? AND updated_at <= ? "
+                 "AND COALESCE(status, 'idle') NOT IN ('running', 'waiting_approval')",
+        (thread.THREAD_ID, floor, quiet))
     for s in srows:
         bm = sessions_bm.get(s["session_id"]) or {}
         if bm.get("at") == s["updated_at"]:
             continue
-        try:
-            history = json.loads(s["history"] or "[]")
-        except Exception:
-            history = []
-        candidates.append((s["updated_at"], "chat", {"row": s, "history": history, "bm": bm}))
+        candidates.append((s["updated_at"], "chat", {"row": s, "history": s["history"], "bm": bm}))
 
     sources_bm: Dict[str, Dict[str, Any]] = dict(state.get("sources") or {})
     source_state: Dict[str, Dict[str, Any]] = {}

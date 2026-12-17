@@ -26,7 +26,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
-from core import clock
+from core import clock, session
 from core.db import get_db_connection
 from core.users import User
 from addons.watches import service, store
@@ -155,9 +155,6 @@ def recent_asks(user: User, now: dt.datetime) -> List[Ask]:
     with get_db_connection() as conn:
         rows = conn.execute("SELECT ts, message FROM thread_messages WHERE user_id = ? AND ts >= ?",
                             (user.id, since.timestamp())).fetchall()
-        sessions = conn.execute("SELECT history, updated_at FROM sessions WHERE user_id = ? AND session_id != 'main' "
-                                "AND session_id NOT LIKE 'watch-%' AND updated_at >= ?",
-                                (user.id, since.astimezone(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S"))).fetchall()
     for ts, raw in rows:
         try:
             m = json.loads(raw)
@@ -165,9 +162,12 @@ def recent_asks(user: User, now: dt.datetime) -> List[Ask]:
             continue
         if isinstance(m, dict) and m.get("role") == "user" and _text(m):
             out.append(Ask(dt.datetime.fromtimestamp(ts, tz), _text(m)))
-    for history, updated in sessions:
+    # Only sessions of the user's and Dana's own words: never a connected app's (docs/connector.md, "Whose words").
+    sessions = session.owner_histories(user.id, "session_id != 'main' AND session_id NOT LIKE 'watch-%' AND updated_at >= ?",
+                                       (since.astimezone(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),))
+    for row in sessions:
+        msgs, updated = row["history"], row["updated_at"]
         try:
-            msgs = json.loads(history or "[]")
             when = dt.datetime.fromisoformat(str(updated)).replace(tzinfo=dt.timezone.utc).astimezone(tz)
         except ValueError:
             continue

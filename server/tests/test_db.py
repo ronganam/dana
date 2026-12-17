@@ -351,6 +351,12 @@ def test_convert_9_0():
           and all(list(r[-2:]) == ["''", "''"] for r in task_rows) and not after.get("task_evidence"),
           str(task_rows[:1]))
     expected["tasks"], expected["task_evidence"] = task_rows, after.get("task_evidence", [])
+    # core m0020: no session holds a connected app's words (the fixture has no app sessions).
+    session_rows = after.get("sessions", [])
+    check("9.0: every session kept, none marked as a connected app's",
+          sorted(r[:-1] for r in session_rows) == sorted(expected.get("sessions", []))
+          and all(r[-1] == "None" for r in session_rows), str(session_rows[:1]))
+    expected["sessions"] = session_rows
     changed = sorted(t for t in set(expected) | set(after) if expected.get(t) != after.get(t))
     check("9.0: every row kept with every value (FTS and sqlite_sequence included)", not changed, str(changed))
     check("9.0: the fixture's rows are there", after["users"] and after["tasks"] and after["phone_calls"])

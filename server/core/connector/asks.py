@@ -20,10 +20,10 @@ from core import approval_text
 from core.connector import held, record
 from core.db import get_db_connection
 from core.runs import Run, runs
-from core.session import get_pending
+from core.session import APP_SESSION_PREFIX, get_pending
 from core.users import User
 
-SESSION_PREFIX = "connector-"
+SESSION_PREFIX = APP_SESSION_PREFIX  # an app's own session: connector-<app id>
 ACTION_PREFIX = "ask_"
 WORKING, WAITING, ANSWERED, FAILED, SUPERSEDED, EXPIRED = ("working", "waiting_for_user", "answered", "failed",
                                                             "superseded", "expired")
