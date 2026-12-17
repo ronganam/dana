@@ -28,13 +28,15 @@ from addons.tasks import groups as task_groups, service as tasks_service, titles
 
 
 def resolve_suggestion_id(user: Optional[User], ref: str) -> Optional[str]:
-    """``user``'s suggestion by full id or a unique prefix (the agent sometimes shortens ids)."""
+    """``user``'s suggestion by full id or a unique prefix (the agent sometimes shortens ids); ``%`` and ``_``
+    in ``ref`` are themselves, never wildcards."""
     ref = (ref or "").strip()
     if not ref or user is None:
         return None
+    prefix = ref.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
     with get_db_connection() as conn:
-        rows = conn.execute("SELECT id FROM call_suggestions WHERE user_id = ? AND (id = ? OR id LIKE ?) LIMIT 2",
-                            (user.id, ref, ref + "%")).fetchall()
+        rows = conn.execute("SELECT id FROM call_suggestions WHERE user_id = ? AND (id = ? OR id LIKE ? ESCAPE '\\') "
+                            "LIMIT 2", (user.id, ref, prefix)).fetchall()
     return rows[0]["id"] if len(rows) == 1 or (rows and rows[0]["id"] == ref) else None
 
 

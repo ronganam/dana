@@ -13,7 +13,8 @@ from pydantic import TypeAdapter
 
 logger = logging.getLogger(__name__)
 
-# Parameters that never appear in a schema (besides the leading ``conn``).
+# Parameters that never appear in a schema (besides the leading ``conn``), and any whose name starts with
+# ``_``: a keyword-only value only the server passes (a ``Connector(pin=)``'s result), never the model.
 _SKIPPED = ("self", "args", "kwargs")
 
 
@@ -95,7 +96,7 @@ def generate_schema(name: str, func: Callable[..., Any]) -> Dict[str, Any]:
 
     for param in tool_parameters(func):
         param_name = param.name
-        if param_name in _SKIPPED:
+        if param_name in _SKIPPED or param_name.startswith("_"):
             continue
 
         annotation = param.annotation

@@ -66,7 +66,9 @@ class ToolNotAvailable(ValueError):
 # Dana's agent there can never do more than the app could by calling them itself.
 @dataclass(frozen=True)
 class ForApp:
-    """Work done for a connected app: its id, the add-ons it may see and the tools it may use."""
+    """Work done for a connected app of user ``user_id``: the app's id, the add-ons it may see and the
+    tools it may use."""
+    user_id: str
     app_id: str
     addons: FrozenSet[str]
     tools: FrozenSet[str]
@@ -76,13 +78,13 @@ _for: "contextvars.ContextVar[Optional[ForApp]]" = contextvars.ContextVar("regis
 
 
 @contextlib.contextmanager
-def for_app(app_id: str, addons: Iterable[str], tools: Iterable[str]) -> Iterator[None]:
-    """Inside, the work is done for connected app ``app_id``: the user's tools are at most ``tools``
+def for_app(user_id: str, app_id: str, addons: Iterable[str], tools: Iterable[str]) -> Iterator[None]:
+    """Inside, the work is done for user ``user_id``'s connected app ``app_id``: the user's tools are at most ``tools``
     (listing: :func:`tools_for` and everything built on it: a turn's tools, :data:`LOAD_TOOL`, the
     prompt's add-on list; :func:`has_tool`, :func:`execute`, the prompt's sections and parts) and
     :func:`may_see` answers only for ``addons``. Tasks started inside keep it (a run's task copies
     the context)."""
-    token = _for.set(ForApp(str(app_id), frozenset(addons), frozenset(tools)))
+    token = _for.set(ForApp(str(user_id), str(app_id), frozenset(addons), frozenset(tools)))
     try:
         yield
     finally:
@@ -499,9 +501,29 @@ def handlers(event: str, user: User) -> List[Handler]:
 
 def event_types(user: User) -> List[EventType]:
     """The event catalog for ``user``: core's events (``core.events.CORE_EVENTS``)
-    and those declared (``Addon(events=)``) by the addons active for them."""
+    and those declared (``Addon(events=)``) by the addons active for them; in work
+    done for a connected app (:func:`for_app`), only those it may see (:func:`may_see_event`)."""
     active = set(active_addons(user))
-    return [*events.CORE_EVENTS, *(e for a in all_addons() if a.name in active for e in a.events)]
+    found = [*events.CORE_EVENTS, *(e for a in all_addons() if a.name in active for e in a.events)]
+    return [e for e in found if may_see_event(e.name)]
+
+
+# Core's events work for a connected app may see, and the add-on whose data each carries ("": none):
+# a place's arrival names the tasks add-on's zones; the held-call events, other apps' calls, never.
+_APP_CORE_EVENTS = {"core.signal.car": "", "core.user.woke": "", "core.signal.location": "tasks"}
+
+
+def may_see_event(name: str) -> bool:
+    """May the current work see events of type ``name``? Always for Dana's own work; for work done for a
+    connected app (:func:`for_app`), an add-on's event (``<addon>.…``) when it may see that add-on
+    (:func:`may_see`), and of core's only the car, the wake-up and (with tasks) the places."""
+    if _for.get() is None:
+        return True
+    owner = str(name or "").split(".", 1)[0]
+    if owner == "core":
+        needs = _APP_CORE_EVENTS.get(str(name))
+        return needs is not None and (not needs or may_see(needs))
+    return bool(owner) and may_see(owner)
 
 
 def channels(user: User) -> List[Channel]:

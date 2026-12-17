@@ -15,13 +15,17 @@ Inside, the work uses at most the tools the app sees (:func:`tool_names`: the ma
 add-ons at its level, plus ``use_tools`` to load them), add-ons ask ``core.addons.may_see`` before
 showing another add-on's data, and Dana's agent decides each call with the connector's own policy
 for that app (core/connector/policy.py ``judge_in_run``). An app that is gone, paused or expired
-leaves such work with no tools at all. An approval or a pick Dana's agent asks for in the app's
-session expires like a held call (``CONNECTOR_HOLD_MINUTES``: ``asks.prompt_expired``).
+leaves such work with no tools at all. An approval or a pick Dana's agent asks for in work done
+for an app (its session, or a watch it made: the prompt's ``for_app``) expires like a held call
+(``CONNECTOR_HOLD_MINUTES``: ``asks.prompt_expired``), and its card says which app asks
+(:func:`pending_card`). The carried value names the user it is for: a run for another user started
+inside it is that user's own work (:func:`app_of_run`, :func:`runs_in`).
 """
 
 import contextlib
-from typing import FrozenSet, Iterator, Optional
+from typing import Any, Dict, FrozenSet, Iterator, Optional
 
+from core import approval_text
 from core.addons import registry
 from core.connector import apps, asks
 from core.session import get_pending
@@ -62,33 +66,45 @@ def acting_for(user: User, app_id: Optional[str]) -> Iterator[None]:
         yield
         return
     app = usable_app(user, app_id)
-    with registry.for_app(app_id, app.addons if app is not None else (), tool_names(user, app_id)):
+    with registry.for_app(user.id, app_id, app.addons if app is not None else (), tool_names(user, app_id)):
         yield
 
 
 def current_app(user: User) -> Optional[apps.App]:
     """The usable app the current work is done for (None: Dana's own work, or the app is gone)."""
     found = registry.acting_for()
-    return usable_app(user, found.app_id) if found is not None else None
+    return usable_app(user, found.app_id) if found is not None and found.user_id == user.id else None
 
 
 def app_of_run(user: User, session_id: str) -> Optional[str]:
     """The app a run starting in ``session_id`` is for: the app whose session it is, else the app the
-    work that starts it is for (a watch the app made), else the app the session's open prompt was
-    asked for (a resume)."""
+    work that starts it is for (a watch the app made; only when that work is ``user``'s: another
+    user's run is their own work), else the app the session's open prompt was asked for (a resume)."""
     own = app_id_of(session_id)
     if own:
         return own
     found = registry.acting_for()
-    if found is not None:
+    if found is not None and found.user_id == user.id:
         return found.app_id
     pending = get_pending(user.id, session_id) or {}
     return str(pending.get("for_app") or "") or None
 
 
+def pending_card(user: User, session_id: str, pending: Dict[str, Any]) -> Dict[str, Any]:
+    """The approval card of a session's open prompt (``core.approval_text.describe``), saying which connected
+    app asks (``approval_text.asked_by``) when it was asked in work done for one (its session, or ``for_app``:
+    a watch the app made)."""
+    card = approval_text.describe(str(pending.get("tool_name") or ""), pending.get("tool_args"), user)
+    app_id = app_id_of(session_id) or str(pending.get("for_app") or "")
+    app = apps.get(user, app_id) if app_id else None
+    return approval_text.asked_by(card, app.name) if app is not None else card
+
+
 @contextlib.contextmanager
 def runs_in(user: User, session_id: str) -> Iterator[None]:
     """Start a run inside this: when it is done for a connected app (:func:`app_of_run`), as that
-    app's work (:func:`acting_for`); anything else is unchanged."""
-    with acting_for(user, app_of_run(user, session_id)):
+    app's work (:func:`acting_for`); anything else as Dana's own work for ``user``
+    (``registry.own_work``), whatever work started it."""
+    app_id = app_of_run(user, session_id)
+    with acting_for(user, app_id) if app_id else registry.own_work():
         yield

@@ -278,11 +278,10 @@ NOT_OTHERS_TEXT = {
     "get_current_time", "get_weather", "where_was_i",
     "add_task", "get_zones", "list_task_groups",
     "add_shopping_items",
-    "list_projects", "save_knowledge_item", "update_knowledge_item",
+    "save_knowledge_item", "update_knowledge_item",
     "dismiss_notifications", "snooze_notifications",
     "tv_volume",
     "money_over_time",
-    "pause_watch", "resume_watch",
 }
 
 
@@ -296,11 +295,10 @@ def test_others_text() -> None:
 # Marked tools that can be held but have no Connector(pin=), each with why the approval card and the run
 # cannot name different things.
 NO_PIN = {
-    "accept_call_suggestion": "an exact suggestion id; the card reads that stored suggestion",
     "call_ha_service": "an exact Home Assistant entity id, never looked up by name",
     "tv_open": "the player among the user's own players (names the user set in Home Assistant); an unknown one asks",
     "tv_volume": "the player among the user's own players (names the user set in Home Assistant)",
-    "create_watch": "no target: the request is the whole card",
+    "pause_watch": "an exact watch id",
     "resume_watch": "an exact watch id",
 }
 
@@ -365,7 +363,7 @@ def test_people_and_suggestions() -> None:
                               "timeline": [{"text": "a call"}]})
     check("attack: a person read for an app without tasks shows none of their tasks, with the phone their calls",
           p["tasks"] == [] and p["open_tasks"] == 0 and p["brief"] == "Gal owes money" and p["timeline"], p)
-    with registry.for_app("other", ["people"], []):
+    with registry.for_app(robin.id, "other", ["people"], []):
         p = cadence.in_scope({"brief": "Gal owes money", "timeline": [{"text": "a call"}]})
     check("attack: without the phone a person shows no calls, messages or brief", not p["brief"] and not p["timeline"], p)
 
@@ -388,6 +386,26 @@ async def _pins() -> None:
         loose = str(e)
     check("attack: delete_task is pinned to one task id; a title that names several is refused, never a guess",
           tasks_service.TASK_ID.fullmatch(one["item"]) is not None and loose != "pinned", {"one": one, "loose": loose})
+
+    import uuid
+    from core.db import get_db_connection
+    from addons.phone.calls import actions as suggestion_actions
+    sid = str(uuid.uuid4())
+    with get_db_connection() as conn:
+        conn.execute("INSERT INTO call_suggestions (id, user_id, call_id, source_type, kind, payload, status) "
+                     "VALUES (?, ?, 'call_x', 'call', 'task', '{\"title\": \"Call Maya\"}', 'pending')", (sid, robin.id))
+        conn.commit()
+    accept = find_tool("accept_call_suggestion")
+    pinned = await catalog.pin(accept, robin, {"suggestion_id": sid[:8]})
+    wild = []
+    for ref in ("%", "_" * 8, sid[:4] + "%"):
+        try:
+            wild.append(await catalog.pin(accept, robin, {"suggestion_id": ref}))
+        except ValueError:
+            pass
+    check("attack: accept_call_suggestion is pinned to the exact suggestion id; % and _ are no wildcards",
+          pinned["suggestion_id"] == sid and not wild and suggestion_actions.resolve_suggestion_id(robin, "%") is None,
+          {"pinned": pinned, "wild": wild})
 
 test_first_set()
 test_names_and_titles()
