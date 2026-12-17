@@ -88,6 +88,36 @@ def too_long(desc: Dict[str, Any]) -> bool:
                                                                for _, v in desc.get("facts") or [])
 
 
+# What a notification or a live activity shows of a card whole, so its Approve may be offered there: the same
+# bounds as the phone's approval notification (android/app/src/phone/java/io/github/ronganam/dana/push/
+# ConversationModel.kt: NOTIFY_MAX_CHARS, NOTIFY_MAX_LINES, NOTIFY_LINE_CHARS, NOTIFY_MAX_FACTS; keep them in step).
+SHOWN_MAX_CHARS, SHOWN_MAX_LINES, SHOWN_LINE_CHARS, SHOWN_MAX_FACTS = 160, 4, 40, 2
+
+
+def shown_text(desc: Dict[str, Any]) -> str:
+    """The card in one text as a notification shows it (the phone's ``danaText``): the question when an app
+    asks (its title is about the asking), else the title, ending in "?"; then the body and each fact."""
+    base = str((desc.get("question") if desc.get("asker") else "") or desc.get("title") or desc.get("question") or "")
+    base = base.strip()
+    head = base if base[-1:] in (".", "?", "!") else f"{base}?"
+    words = [str(desc.get("body") or "").strip()] + [
+        f"{str(k).strip()}: {str(v).strip()}" if str(k).strip() else str(v).strip() for k, v in desc.get("facts") or []]
+    return " ".join([head] + [w for w in words if w])
+
+
+def fits(desc: Optional[Dict[str, Any]]) -> bool:
+    """The whole card fits what a notification or a live activity shows (:func:`shown_text` at most
+    :data:`SHOWN_MAX_CHARS` characters in at most :data:`SHOWN_MAX_LINES` lines of about
+    :data:`SHOWN_LINE_CHARS`, at most :data:`SHOWN_MAX_FACTS` facts), so Approve may be offered there; anything
+    longer is answered where the card opens whole (Deny and Open). No card never fits."""
+    if not isinstance(desc, dict) or not (desc.get("title") or desc.get("question")):
+        return False
+    text = shown_text(desc)
+    lines = sum(max(1, -(-len(line) // SHOWN_LINE_CHARS)) for line in text.split("\n"))
+    return (len(text) <= SHOWN_MAX_CHARS and lines <= SHOWN_MAX_LINES
+            and len(desc.get("facts") or []) <= SHOWN_MAX_FACTS)
+
+
 def _no_secrets(desc: Dict[str, Any]) -> Dict[str, Any]:
     """A tool's own card with the value of any fact (or body) whose label looks like a secret hidden."""
     facts = [(k, HIDDEN if secret_key(k) else v) for k, v in desc.get("facts") or []]

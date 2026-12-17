@@ -280,7 +280,9 @@ def _context(app: apps.App, user: User, args: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "user": {"name": profile.name, "other_names": user.other_names, "pronoun": profile.pronoun,
                  "time_zone": str(clock.get_timezone()), "own_accounts": accounts},
-        "places": [{"name": z.name, "home": z.is_home} for z in zones.list_zones(user)],
+        # Places are the tasks add-on's zones: only an app that sees tasks learns them.
+        "places": ([{"name": z.name, "home": z.is_home} for z in zones.list_zones(user)]
+                   if "tasks" in app.addons else []),
         "household": household,
         "app": {"name": app.name, "level": app.level, "addons": addons},
         "approval": {"always_asks": always, "asks_for_some_arguments": depends,

@@ -173,7 +173,7 @@ async def create_project(conn: Connection, title: str, description: str = "", ic
 
 
 @addon.tool(connector=Connector(
-    "list_knowledge_projects", "List knowledge projects",
+    "list_knowledge_projects", "List knowledge projects", others_text=True,
     description=("List the projects (topics) of the user's knowledge base in Dana, with their IDs and entry and task "
                  "counts, optionally by status ('active' or 'archived'). Every saved entry belongs to one.")))
 async def list_projects(conn: Connection, status: Optional[str] = None) -> str:
