@@ -217,7 +217,7 @@ private fun JobBody(job: Job, ui: JobPageUi, handlers: JobHandlers) {
         SectionHeader("Needs you", Modifier.padding(top = 28.dp), titleColor = c.warm)
         when (need) {
             is JobNeed.Approval -> ApprovalCardView(
-                need.view, onAnswer = { yes -> handlers.answer(need.callId, yes) },
+                need.view, onApprove = { handlers.answer(need.callId, true) }, onDeny = { handlers.answer(need.callId, false) },
                 open = true, enabled = !ui.busy, maxWidth = PAGE_MAX
             )
             is JobNeed.Choice -> ChoiceGroup(need, ui.busy, handlers)

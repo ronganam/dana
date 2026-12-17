@@ -19,7 +19,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.github.ronganam.dana.data.connector.ConnectedApp
+import io.github.ronganam.dana.data.connector.ConnectedApps
+import io.github.ronganam.dana.data.connector.ConnectorState
 import io.github.ronganam.dana.data.connector.HeldCall
+import io.github.ronganam.dana.data.connector.HeldRefusal
 import io.github.ronganam.dana.data.models.ApprovalWords
 import io.github.ronganam.dana.ui.components.HeldCallCard
 import io.github.ronganam.dana.ui.theme.DanaTheme
@@ -28,7 +32,9 @@ import io.github.ronganam.dana.ui.theme.DanaTheme
  * Debug builds only: a connected app's held calls as Now draws them (`HeldCallCard`), to see the
  * approval card's "Read all before answering" without a server: a short card (yes at once), one
  * whose sixth fact the closed card leaves out, one whose body runs past its lines. The last
- * answer shows on top. Extras: `theme` `light`.
+ * answer shows on top. Extras: `theme` `light`; `--ez paused true` draws them as while every
+ * connected app is paused (the sentence, no yes); `--es screen connected` shows Settings → Connected
+ * apps instead, as an admin sees it (with `paused`, the switch on).
  *
  * `adb shell am start -n io.github.ronganam.dana/.debug.ApprovalPreviewActivity`
  */
@@ -36,6 +42,7 @@ class ApprovalPreviewActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val light = intent.getStringExtra("theme") == "light"
+        val paused = intent.getBooleanExtra("paused", false)
         val calls = listOf(
             held("1", ApprovalWords(
                 title = "Claude asks to send a WhatsApp to Gal", question = "Let Claude send a WhatsApp to Gal?",
@@ -56,6 +63,10 @@ class ApprovalPreviewActivity : ComponentActivity() {
             )),
         )
         enableEdgeToEdge()
+        if (intent.getStringExtra("screen") == "connected") {
+            setContent { DanaTheme(darkTheme = !light) { ConnectedAppsPreview(paused) } }
+            return
+        }
         setContent {
             DanaTheme(darkTheme = !light) {
                 var last by remember { mutableStateOf("No answer yet") }
@@ -66,7 +77,12 @@ class ApprovalPreviewActivity : ComponentActivity() {
                 ) {
                     item { Text(last, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     items(calls, key = { it.id }) { call ->
-                        HeldCallCard(call, answer = null, onAnswer = { yes -> last = "${if (yes) "Approved" else "Denied"}: ${call.card.action}" })
+                        HeldCallCard(
+                            call, answer = null,
+                            onApprove = { last = "Approved (read): ${call.card.action}" },
+                            onDeny = { last = "Denied: ${call.card.action}" },
+                            refusal = if (paused) HeldRefusal(HeldRefusal.PAUSED, HeldRefusal.PAUSED_WORDS) else null
+                        )
                     }
                 }
             }
@@ -75,4 +91,29 @@ class ApprovalPreviewActivity : ComponentActivity() {
 
     private fun held(id: String, card: ApprovalWords) =
         HeldCall(id = id, source = "Claude · just now", card = card, app = "Claude", answer = "/api/connector/held/$id", expiresAt = null)
+
+    /** Settings → Connected apps as an admin sees it: the switch (on with `paused`), two apps of each kind. */
+    @androidx.compose.runtime.Composable
+    private fun ConnectedAppsPreview(startPaused: Boolean) {
+        val now = java.time.ZonedDateTime.now()
+        val iso = { minutesAgo: Long -> now.minusMinutes(minutesAgo).toOffsetDateTime().toString() }
+        var paused by remember { mutableStateOf(startPaused) }
+        val apps = ConnectedApps(
+            listOf(
+                ConnectedApp("a1", "Claude", "cloud", "act", "on", false, now.plusDays(3).toOffsetDateTime().toString(), iso(12), 4, endsSoon = true),
+                ConnectedApp("a2", "Claude Code on the laptop", "local", "act", "on", false, null, iso(60 * 26), 0, endsSoon = false),
+                ConnectedApp("a3", "Claude on the phone", "cloud", "read", "paused", false, now.plusDays(80).toOffsetDateTime().toString(), null, 0, endsSoon = false),
+            ),
+            paused
+        )
+        val state = ConnectorState(paused, iso(3), "me", 37, 412)
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
+            io.github.ronganam.dana.ui.screens.settings.SettingsPageFrame("Connected apps", onBack = {}) {
+                io.github.ronganam.dana.ui.screens.settings.ConnectedAppsContent(
+                    apps, state, failed = false, busy = false, myId = "me", now = now,
+                    onPause = { paused = it }, onRetry = {}, onOpenWeb = {}
+                )
+            }
+        }
+    }
 }
