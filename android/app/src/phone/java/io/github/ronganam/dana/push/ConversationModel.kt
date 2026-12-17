@@ -2,6 +2,7 @@ package io.github.ronganam.dana.push
 
 import androidx.core.app.NotificationCompat
 import io.github.ronganam.dana.data.chat.approvalView
+import io.github.ronganam.dana.data.connector.HeldCalls
 import io.github.ronganam.dana.data.models.DanaReply
 import io.github.ronganam.dana.data.network.FollowupAnswerBody
 import io.github.ronganam.dana.data.network.FollowupReplyBody
@@ -31,6 +32,11 @@ data class Conversation(
     val no: String = "",
     /** The last push's `open` (a Dana path): `/chat/<id>` opens the conversation, another path its screen (`/jobs/12`). */
     val open: String = "",
+    /**
+     * A connected app's held call (session `held-<id>`): only Approve / Deny answer it (the server
+     * takes no reply), and there is no conversation to open: it waits on Now.
+     */
+    val held: Boolean = false,
 )
 
 /** What a notification action does. */
@@ -95,9 +101,16 @@ object ConversationModel {
             messages = lines.takeLast(MAX_MESSAGES), token = r.actionToken, kind = r.kind,
             callId = r.callId, approvalOpen = r.isApproval && r.callId.isNotEmpty(),
             yes = r.card?.yes?.trim().orEmpty(), no = r.card?.no?.trim().orEmpty(),
-            open = r.open.trim(),
+            open = r.open.trim(), held = r.isHeld || HeldCalls.isSession(r.sessionId),
         )
     }
+
+    /**
+     * Whether [r] alerts. A held call's outcome only says how it ended once the user answered
+     * (here or anywhere else), so it updates the notification quietly; one that expired
+     * unanswered is news and alerts.
+     */
+    fun alerts(r: DanaReply): Boolean = !(r.isHeld && r.kind != "approval" && r.status != "expired")
 
     /**
      * Where tapping the notification goes when it is not the conversation: the
@@ -107,6 +120,8 @@ object ConversationModel {
      */
     fun openPath(conv: Conversation): String? {
         val open = conv.open.trim()
+        // "/" is Now (a held call's push: there is no conversation to open).
+        if (open == "/" || (conv.held && open.isEmpty())) return "/"
         if (!open.startsWith("/") || open.length < 2) return null
         if (io.github.ronganam.dana.push.LiveActivities.sessionOf(open) != null) return null
         return open
@@ -131,9 +146,12 @@ object ConversationModel {
     fun onAnswered(conv: Conversation, label: String, now: Long): Conversation =
         conv.copy(messages = (conv.messages + ConvMessage(label, true, now)).takeLast(MAX_MESSAGES), approvalOpen = false)
 
-    /** The actions to offer: Reply (voice / typed, Auto's REPLY), Mark as read (invisible), Approve / Deny while an approval is open. */
+    /**
+     * The actions to offer: Reply (voice / typed, Auto's REPLY; never on a held call, which takes
+     * no reply), Mark as read (invisible), Approve / Deny while an approval is open.
+     */
     fun actions(conv: Conversation): List<ConvAction> = buildList {
-        add(ConvAction(ConvActionKind.REPLY, NotificationCompat.Action.SEMANTIC_ACTION_REPLY, REPLY_KEY,
+        if (!conv.held) add(ConvAction(ConvActionKind.REPLY, NotificationCompat.Action.SEMANTIC_ACTION_REPLY, REPLY_KEY,
             showsUserInterface = false, visible = true, requiresAuth = false))
         if (conv.approvalOpen) {
             // No semantic action: nothing (Auto, an assistant, smart replies) may approve on its own.

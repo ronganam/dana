@@ -168,7 +168,12 @@ fun FloatingAssistantOverlay(
     /** A running step's "Watch" (the browser): opens that screen of the app. Null hides it (the kiosk). */
     onWatch: ((route: String) -> Unit)? = null,
     /** An answer's `open` button or list item: goes to that Dana path in the app. Null leaves them out (the kiosk). */
-    onOpenPath: ((path: String) -> Unit)? = null
+    onOpenPath: ((path: String) -> Unit)? = null,
+    /**
+     * Show a connected app's held calls waiting for the owner (the phone's sheet; [MainViewModel.heldController]).
+     * False on the kiosk: a shared screen in the room is no place to approve another app's send.
+     */
+    heldCalls: Boolean = false
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -262,6 +267,10 @@ fun FloatingAssistantOverlay(
             listState.animateScrollToItem(listState.layoutInfo.totalItemsCount - 1)
         }
     }
+    // A connected app's calls waiting for the owner: the chat's approval card, after the conversation.
+    val heldAll by viewModel.heldController.calls.collectAsState()
+    val heldAnswers by viewModel.heldController.answers.collectAsState()
+    val held = if (heldCalls) heldAll else emptyList()
     // Scroll to reveal a prompt: a selection, or a tool that asks first.
     val pendingApproval by chat.pendingApproval.collectAsState()
     val pendingExtension by chat.pendingExtension.collectAsState()
@@ -271,8 +280,9 @@ fun FloatingAssistantOverlay(
         AnswerUiActions(onAsk = { surface, button -> chat.tapAnswer(surface, button) }, onOpen = onOpenPath, askEnabled = askEnabled)
     }
     val answerStyle = AnswerUiStyle.phone(group = MaterialTheme.colorScheme.surfaceContainerHigh)
-    LaunchedEffect(selectionRequest, pendingApproval) {
-        if ((selectionRequest != null || pendingApproval != null) && listState.layoutInfo.totalItemsCount > 0) {
+    val heldIds = held.map { it.id }
+    LaunchedEffect(selectionRequest, pendingApproval, heldIds) {
+        if ((selectionRequest != null || pendingApproval != null || heldIds.isNotEmpty()) && listState.layoutInfo.totalItemsCount > 0) {
             kotlinx.coroutines.delay(150)
             listState.animateScrollToItem(listState.layoutInfo.totalItemsCount - 1)
         }
@@ -451,7 +461,7 @@ fun FloatingAssistantOverlay(
                                     contentPadding = PaddingValues(start = 20.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    if (!hasUserTurn && messages.none { it.toolCall != null } && pendingApproval == null) {
+                                    if (!hasUserTurn && messages.none { it.toolCall != null } && pendingApproval == null && held.isEmpty()) {
                                         item(key = "empty") {
                                             val addons by viewModel.addons.collectAsState()
                                             ConversationEmpty(
@@ -522,6 +532,14 @@ fun FloatingAssistantOverlay(
                                                 modifier = anim
                                             )
                                         }
+                                    }
+                                    // A connected app waits on these: answered here as on Now.
+                                    items(held, key = { "held_" + it.id }) { call ->
+                                        io.github.ronganam.dana.ui.components.HeldCallCard(
+                                            call, heldAnswers[call.id],
+                                            onAnswer = { approve -> viewModel.heldController.answer(call, approve) },
+                                            modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)
+                                        )
                                     }
                                     // Receipts under the reply, as in the thread.
                                     if (undos.isNotEmpty()) {

@@ -173,7 +173,8 @@ class DanaVoiceInteractionSession(context: Context) : VoiceInteractionSession(co
                             onOpenAssistSettings = { openAssistSettings() },
                             onPhoto = { camera -> openPhoto(camera) },
                             onWatch = { route -> moveToApp(route) },
-                            onOpenPath = { path -> openPath(path) }
+                            onOpenPath = { path -> openPath(path) },
+                            heldCalls = true
                         )
                     }
                 }
@@ -194,6 +195,8 @@ class DanaVoiceInteractionSession(context: Context) : VoiceInteractionSession(co
         mainViewModel.chatController.surface = restoredSurface
             ?: if (fromDana) io.github.ronganam.dana.data.network.Surface.WIDGET else io.github.ronganam.dana.data.network.Surface.OVERLAY
         if (photoUri != null) mainViewModel.chatController.setPendingImage(photoUri)
+        // A connected app's calls waiting for the owner: shown in the sheet to answer there.
+        mainViewModel.heldController.load()
         // Pick up a theme change made in Settings since the session process last ran.
         io.github.ronganam.dana.ui.theme.ThemeSettings.load(context)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)

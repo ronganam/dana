@@ -258,14 +258,20 @@ private val DRAFT_KEYS = listOf("text", "message", "body", "content", "reply")
 
 /** A waiting call's card: the server's words ([card]) when it sent them, else words from the tool's name and arguments. */
 fun approvalView(toolName: String, toolArgs: String, card: ApprovalWords?, reason: String): ApprovalView {
-    val first = toolName.substringBefore('_').lowercase()
+    // A held call names no tool: its card's own action says what kind it is ("Delete the reminder …").
+    val name = toolName.ifBlank { card?.action?.trim()?.substringBefore(' ').orEmpty() }
+    val first = name.substringBefore('_').lowercase()
     val kind = when {
-        first == "send" || first == "reply" || toolName.contains("message") -> ApprovalKind.Send
+        first == "send" || first == "reply" || name.contains("message") -> ApprovalKind.Send
         first == "delete" || first == "remove" || first == "forget" -> ApprovalKind.Delete
         else -> ApprovalKind.Other
     }
     // The server's sentence verbatim (it names the target: "Delete the reminder ‘Milk’"), else its question.
-    val base = card?.title?.trim()?.takeIf { it.isNotEmpty() }
+    // A connected app's call asks in its question ("Let Claude delete the reminder ‘Milk’?"): its title
+    // ("Claude asks to delete …") is a statement about the asking, not the question to answer.
+    val asked = card?.asker?.isNotBlank() == true
+    val base = card?.question?.trim()?.takeIf { asked && it.isNotEmpty() }
+        ?: card?.title?.trim()?.takeIf { it.isNotEmpty() }
         ?: card?.question?.trim()?.takeIf { it.isNotEmpty() }
         ?: toolName.replace('_', ' ').trim().replaceFirstChar { it.uppercase() }.ifEmpty { "Do this" }
     // Hebrew names inside it are isolated, so the quotes and the "?" land on the right sides.
@@ -284,7 +290,7 @@ fun approvalView(toolName: String, toolArgs: String, card: ApprovalWords?, reaso
         ApprovalKind.Send -> "Send" to "Don't send"
         ApprovalKind.Delete -> "Delete" to "Keep it"
         // The outcome verb when the sentence starts with one ("Turn on the light" → "Turn on").
-        ApprovalKind.Other -> (outcomeVerb(card?.title.orEmpty()) ?: "Go ahead") to "Don't"
+        ApprovalKind.Other -> (outcomeVerb(card?.action?.ifBlank { null } ?: card?.title.orEmpty()) ?: "Go ahead") to "Don't"
     }
     // The server's button words when it sends them (newer servers), else the kind's.
     return ApprovalView(kind, title, note, body, card?.details.orEmpty(), card?.yes?.trim()?.ifEmpty { null } ?: yes, card?.no?.trim()?.ifEmpty { null } ?: no)

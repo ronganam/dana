@@ -179,4 +179,52 @@ class ConversationModelTest {
         // A stored conversation from before `open` was kept reads as the conversation.
         assertNull(ConversationModel.openPath(Conversation("main")))
     }
+    // --- A connected app's held call (server docs/live.md, "Follow-up push") ---
+
+    private fun pushFixture(key: String): DanaReply {
+        val root = io.github.ronganam.dana.data.network.ApiJson.parseToJsonElement(
+            javaClass.classLoader!!.getResource("reply_push_web.json")!!.readText()
+        ) as kotlinx.serialization.json.JsonObject
+        return io.github.ronganam.dana.data.network.FollowupApi.parseReply(root.getValue(key))!!
+    }
+
+    @Test
+    fun aHeldCallIsAnsweredOnlyWithItsButtonsAndOpensNow() {
+        val ask = pushFixture("held")
+        val conv = ConversationModel.onReply(null, ask, now = 1000L)!!
+        assertTrue(conv.held)
+        assertTrue(conv.approvalOpen)
+        // The question names the app and the target, then the exact words and facts.
+        assertEquals("Let Claude send a note to Maya? hello Api key: …", conv.messages.single().text.replace("\u2068", "").replace("\u2069", ""))
+        // The server takes no reply to a held call: Approve / Deny and the invisible Mark as read only.
+        assertEquals(listOf(ConvActionKind.APPROVE, ConvActionKind.DENY, ConvActionKind.MARK_READ), ConversationModel.actions(conv).map { it.kind })
+        assertEquals("Send", ConversationModel.buttonWords(conv, true, "Approve"))
+        assertEquals("Don't send", ConversationModel.buttonWords(conv, false, "Deny"))
+        // The token answers it in the held call's own session.
+        val body = ConversationModel.answerBody(conv, approve = true)
+        assertEquals("held-held_1", body.sessionId)
+        assertEquals("held_1", body.callId)
+        assertEquals("tok_example", body.token)
+        assertEquals("approve", body.action)
+        // No conversation to open: Now ("/").
+        assertEquals("/", ConversationModel.openPath(conv))
+        assertTrue(ConversationModel.alerts(ask))
+        // Redelivered: shown once.
+        assertNull(ConversationModel.onReply(conv, ask, now = 1500L))
+    }
+
+    @Test
+    fun aHeldCallsOutcomeReplacesTheQuestionQuietly() {
+        val answered = ConversationModel.onAnswered(ConversationModel.onReply(null, pushFixture("held"), now = 1000L)!!, "Send", now = 2000L)
+        val outcome = pushFixture("held_outcome")
+        val conv = ConversationModel.onReply(answered, outcome, now = 3000L)!!
+        assertFalse(conv.approvalOpen)
+        assertEquals("Claude asked to send a note to Maya: done.", conv.messages.last().text.replace("\u2068", "").replace("\u2069", ""))
+        assertEquals(listOf(ConvActionKind.MARK_READ), ConversationModel.actions(conv).map { it.kind })
+        // The user answered (here or elsewhere): how it ended updates the notification without a sound.
+        assertFalse(ConversationModel.alerts(outcome))
+        // Nobody answered in time: that is news.
+        assertTrue(ConversationModel.alerts(outcome.copy(status = "expired")))
+        assertEquals("/", ConversationModel.openPath(conv))
+    }
 }

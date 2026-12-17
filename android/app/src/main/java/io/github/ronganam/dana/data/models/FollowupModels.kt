@@ -30,8 +30,16 @@ data class DanaReply(
     val tokenExpiresAt: String,
     val open: String,
     val createdAt: String,
+    /**
+     * A connected app's held call (docs/live.md, "Follow-up push"; session `held-<id>`): the
+     * approval asks for it ([callId] is the same id), the `answer` push after it says how it ended
+     * ([status] `approved` | `failed` | `denied` | `expired`). Empty for Dana's own runs.
+     */
+    val heldId: String = "",
+    val status: String = "",
 ) {
     val isApproval: Boolean get() = kind == "approval" && "approve" in actions
+    val isHeld: Boolean get() = heldId.isNotEmpty()
 }
 
 /** `POST /api/followup/reply` / `answer`: the run it started (the outcome comes as the next push). */

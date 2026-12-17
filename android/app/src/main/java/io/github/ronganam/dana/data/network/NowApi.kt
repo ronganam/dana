@@ -175,7 +175,8 @@ internal data class NowPayloadWire(
     val notifications: NowNotificationCounts = NowNotificationCounts(),
     val day: DayWire? = null,
     val setup: LenientList<NowItemWire> = emptyList(),
-    val home: HomeWire? = null
+    val home: HomeWire? = null,
+    val held: LenientList<io.github.ronganam.dana.data.connector.HeldItemWire> = emptyList()
 ) {
     fun toModel() = NowPayload(
         now = now, lede = lede, items = items.mapNotNull { it.toModel() }, quiet = quiet.mapNotNull { it.toModel() },
@@ -183,7 +184,8 @@ internal data class NowPayloadWire(
         daySlots = day?.slots.orEmpty().mapNotNull { it.toModel() }, calendarOk = day?.calendar ?: true,
         setup = setup.mapNotNull { it.toModel() },
         dayToday = day?.today.orEmpty().filter { it.title.isNotBlank() }.map { it.toModel() },
-        home = home?.toModel()
+        home = home?.toModel(),
+        held = held.mapNotNull { it.toModel() }
     )
 }
 
