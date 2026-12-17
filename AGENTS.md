@@ -4,7 +4,7 @@
 
 | Path | What | Guide |
 |---|---|---|
-| `server/` | aiohttp server: the ReAct agent over LiteLLM, addons (each owns its tools; `docs/addons.md`), REST/SSE/WebSocket APIs, the web UI (`static/` + addon `web/` panels), Telegram, background pipelines | `server/AGENTS.md`, `server/docs/` |
+| `server/` | aiohttp server: the ReAct agent over LiteLLM, addons (each owns its tools; `docs/addons.md`), REST/SSE/WebSocket APIs, the connector (other assistants using Dana over MCP: `docs/connector.md`), the web UI (`static/` + addon `web/` panels), Telegram, background pipelines | `server/AGENTS.md`, `server/docs/` |
 | `android/` | Gradle project: `:app` (flavors `phone`, `kiosk`, `tv`), `:wear` (watch), `:watchface` (the Dana watch face), `:protocol` (phone↔watch Data Layer contract) | `android/AGENTS.md`, `android/docs/` |
 | `extensions/raycast-assistant/` | Raycast extension (macOS) | its `README.md` |
 | `extensions/omarchy/` | Omarchy (Linux desktop) shell plugin: the quick-ask overlay, the Now panel in the bar | its `README.md` |
