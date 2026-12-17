@@ -157,6 +157,7 @@ fun FocusTile(
  * A button, fully rounded, 48dp tall: [primary] is the filled one (the static
  * violet gradient, dark text; one per region), otherwise tonal (the accent
  * container). [danger]: a destructive action's words in the error colour.
+ * Not [enabled]: dimmed, and the D-pad passes over it (it takes no focus).
  */
 @Composable
 fun TvButton(
@@ -166,6 +167,7 @@ fun TvButton(
     danger: Boolean = false,
     icon: ImageVector? = null,
     focusRequester: FocusRequester? = null,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -175,7 +177,8 @@ fun TvButton(
         shape = RoundedCornerShape(24.dp),
         focusRequester = focusRequester,
         background = cs.primaryContainer,
-        fill = if (primary) accentFill() else null,
+        fill = if (primary) accentFill(enabled) else null,
+        enabled = enabled,
         onClick = onClick,
     ) { _ ->
         Row(

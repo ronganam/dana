@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Debug TV builds only: the overlay's approval row (a short card, one with four facts, one with
+             a long body) to try "Read all before answering" with the remote, no server needed. -->
+        <activity
+            android:name="io.github.ronganam.dana.tv.debug.TvApprovalPreviewActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+    </application>
+</manifest>

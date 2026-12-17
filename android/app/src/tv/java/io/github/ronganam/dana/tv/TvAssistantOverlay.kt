@@ -32,6 +32,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -69,6 +73,9 @@ import io.github.ronganam.dana.wake.MicHub
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import io.github.ronganam.dana.data.chat.ApprovalReading
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 // Read from the couch: larger than the phone's 16sp body.
@@ -273,14 +280,52 @@ private fun StatusOrb(recording: Boolean, thinking: Boolean, offline: Boolean) {
  * "Approval card"), in the phone's words ([io.github.ronganam.dana.data.chat.approvalView]).
  * Warm surface, an icon square, the question naming the target, one line why it
  * asks, the exact words on a raised warm surface, label · value facts, then the
- * outcome verb (filled, focused) and the no.
+ * outcome verb (filled) and the no.
+ *
+ * Yes only for what could be read ([TvApprovalReading]): when the closed card leaves
+ * text out, focus starts on "Read all before answering" and the yes is dimmed and
+ * takes no focus. OK on it opens the card's text as a region the D-pad scrolls (focus
+ * on it; Up / Down scroll, Down at its end moves on to the buttons); the yes comes
+ * once its end was on screen. A card drawn whole puts focus on the yes as before.
+ * The no always works.
  */
 @Composable
-private fun ApprovalRow(view: io.github.ronganam.dana.data.chat.ApprovalView, onAnswer: (Boolean) -> Unit) {
-    val allow = remember { FocusRequester() }
-    LaunchedEffect(view.title) { runCatching { allow.requestFocus() } }
+internal fun ApprovalRow(view: io.github.ronganam.dana.data.chat.ApprovalView, onAnswer: (Boolean) -> Unit) {
     val c = circuitColors
     val content = TvType.body.copy(textDirection = TextDirection.Content)
+    var opened by remember(view) { mutableStateOf(false) }
+    var seenEnd by remember(view) { mutableStateOf(false) }
+    // What the closed card's layout cut, per text: -1 the body, 2i fact i's label, 2i + 1 its value.
+    val cuts = remember(view) { mutableStateMapOf<Int, Boolean>() }
+    val drawn = ApprovalReading.Drawn(bodyCut = cuts[-1] == true, factCut = cuts.any { (k, v) -> k >= 0 && v })
+    val measured = cuts.size >= TvApprovalReading.textsDrawn(view)
+    val hides = TvApprovalReading.hidesText(view, drawn)
+    val yesEnabled = TvApprovalReading.canApprove(view, drawn, measured, opened, seenEnd)
+    val focusOn = TvApprovalReading.focus(view, drawn, measured, opened)
+
+    val yes = remember { FocusRequester() }
+    val readAll = remember { FocusRequester() }
+    val text = remember { FocusRequester() }
+    LaunchedEffect(view, focusOn) {
+        runCatching {
+            when (focusOn) {
+                TvApprovalReading.Focus.Yes -> yes.requestFocus()
+                TvApprovalReading.Focus.ReadAll -> readAll.requestFocus()
+                TvApprovalReading.Focus.Text -> text.requestFocus()
+                TvApprovalReading.Focus.None -> Unit
+            }
+        }
+    }
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    // Opened, the yes waits until the text's end was on screen (maxValue is Int.MAX_VALUE until laid out).
+    LaunchedEffect(view, opened) {
+        if (opened) {
+            snapshotFlow { scroll.maxValue != Int.MAX_VALUE && scroll.value >= scroll.maxValue }.first { it }
+            seenEnd = true
+        }
+    }
+
     Column(
         Modifier.fillMaxWidth().background(c.warmSurface, RoundedCornerShape(20.dp)).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -301,19 +346,48 @@ private fun ApprovalRow(view: io.github.ronganam.dana.data.chat.ApprovalView, on
                 Text(view.note, style = TvType.small, color = c.inkSoft)
             }
         }
-        view.body?.let { body ->
-            Text(body, style = content, color = c.ink, maxLines = 4, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().background(c.warmSurfaceHigh, RoundedCornerShape(12.dp)).padding(horizontal = 16.dp, vertical = 12.dp))
-        }
-        view.details.take(3).forEach { (label, value) ->
-            Row {
-                Text(label, style = TvType.small, color = c.inkSoft, modifier = Modifier.width(120.dp), maxLines = 1)
-                Text(value, style = TvType.small.copy(textDirection = TextDirection.Content), color = c.ink, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis)
+        if (view.body != null || view.details.isNotEmpty()) Column(
+            Modifier.fillMaxWidth()
+                .then(
+                    if (opened) Modifier.heightIn(max = 220.dp)
+                        .focusRequester(text).focusable()
+                        .onPreviewKeyEvent { ev ->
+                            if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            when (ev.key) {
+                                // At its end Down moves on to the buttons.
+                                Key.DirectionDown -> if (scroll.value >= scroll.maxValue) false
+                                    else { scope.launch { scroll.animateScrollTo(scroll.value + 120) }; true }
+                                Key.DirectionUp -> { scope.launch { scroll.animateScrollTo(scroll.value - 120) }; true }
+                                else -> false
+                            }
+                        }
+                        .verticalScroll(scroll)
+                    else Modifier
+                ),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            view.body?.let { body ->
+                Text(body, style = content, color = c.ink,
+                    maxLines = if (opened) Int.MAX_VALUE else TvApprovalReading.BODY_LINES, overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { if (!opened) cuts[-1] = it.hasVisualOverflow },
+                    modifier = Modifier.fillMaxWidth().background(c.warmSurfaceHigh, RoundedCornerShape(12.dp)).padding(horizontal = 16.dp, vertical = 12.dp))
+            }
+            val facts = if (opened) view.details else view.details.take(TvApprovalReading.FACTS)
+            facts.forEachIndexed { i, (label, value) ->
+                Row {
+                    Text(label, style = TvType.small, color = c.inkSoft, modifier = Modifier.width(120.dp),
+                        maxLines = if (opened) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { if (!opened) cuts[2 * i] = it.hasVisualOverflow })
+                    Text(value, style = TvType.small.copy(textDirection = TextDirection.Content), color = c.ink,
+                        maxLines = if (opened) Int.MAX_VALUE else TvApprovalReading.FACT_LINES, overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { if (!opened) cuts[2 * i + 1] = it.hasVisualOverflow })
+                }
             }
         }
+        if (!opened && hides) TvButton("Read all before answering", icon = Icons.Rounded.KeyboardArrowDown, focusRequester = readAll) { opened = true }
+        else if (opened && !seenEnd) Text("Scroll to the end to answer", style = TvType.small, color = c.inkSoft)
         ChipRow {
-            TvButton(view.yes, primary = true, focusRequester = allow) { onAnswer(true) }
+            TvButton(view.yes, primary = true, focusRequester = yes, enabled = yesEnabled) { if (yesEnabled) onAnswer(true) }
             TvButton(view.no) { onAnswer(false) }
         }
     }
