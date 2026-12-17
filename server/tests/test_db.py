@@ -282,6 +282,9 @@ def test_convert_9_0():
     # core m0018: the 9.0 database has no mcp token, so no connected app, held call, recorded call or ask.
     for table in ("connected_apps", "held_calls", "connector_calls", "connector_asks"):
         expected[table] = []
+    # core m0019: no notice sent, no request refused yet.
+    for table in ("connector_notices", "connector_refusals"):
+        expected[table] = []
     # core m0016: no transitions kept, no review item snoozed, no evening edition set; each briefing the morning's;
     # watches m0003: no offer made yet.
     for table in ("signal_history", "review_snoozes", "briefing_settings", "watch_offers"):

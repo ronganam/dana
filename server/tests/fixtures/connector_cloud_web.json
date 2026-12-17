@@ -1,0 +1,396 @@
+{
+  "apps": {
+    "apps": [
+      {
+        "id": "id-1",
+        "name": "Claude Code",
+        "addons": [
+          "gate"
+        ],
+        "level": "act",
+        "allowed": [],
+        "state": "on",
+        "expired": false,
+        "expires_at": null,
+        "created_at": "2026-12-17T09:30:00+02:00",
+        "last_used_at": null,
+        "last_client": "",
+        "calls_today": 0,
+        "calls_7d": 0,
+        "kind": "local",
+        "ends_soon": false,
+        "limits": {
+          "calls_per_minute": 60,
+          "result_chars_per_day": 2000000,
+          "held_per_day": 40,
+          "sends_per_day": 20
+        },
+        "used": {
+          "calls_per_minute": 1,
+          "result_chars_per_day": 0,
+          "held_per_day": 0,
+          "sends_per_day": 0
+        }
+      },
+      {
+        "id": "id-2",
+        "name": "Claude on the phone",
+        "addons": [
+          "gate"
+        ],
+        "level": "read",
+        "allowed": [],
+        "state": "on",
+        "expired": false,
+        "expires_at": "2026-12-17T09:30:00+02:00",
+        "created_at": "2026-12-17T09:30:00+02:00",
+        "last_used_at": null,
+        "last_client": "",
+        "calls_today": 0,
+        "calls_7d": 0,
+        "kind": "cloud",
+        "ends_soon": false,
+        "limits": {
+          "calls_per_minute": 60,
+          "result_chars_per_day": 2000000,
+          "held_per_day": 40,
+          "sends_per_day": 20
+        },
+        "used": {
+          "calls_per_minute": 1,
+          "result_chars_per_day": 0,
+          "held_per_day": 0,
+          "sends_per_day": 0
+        }
+      },
+      {
+        "id": "id-3",
+        "name": "Claude acts",
+        "addons": [
+          "gate"
+        ],
+        "level": "act",
+        "allowed": [],
+        "state": "on",
+        "expired": false,
+        "expires_at": "2026-12-17T09:30:00+02:00",
+        "created_at": "2026-12-17T09:30:00+02:00",
+        "last_used_at": null,
+        "last_client": "",
+        "calls_today": 0,
+        "calls_7d": 0,
+        "kind": "cloud",
+        "ends_soon": false,
+        "limits": {
+          "calls_per_minute": 60,
+          "result_chars_per_day": 2000000,
+          "held_per_day": 40,
+          "sends_per_day": 20
+        },
+        "used": {
+          "calls_per_minute": 1,
+          "result_chars_per_day": 0,
+          "held_per_day": 0,
+          "sends_per_day": 0
+        }
+      },
+      {
+        "id": "id-4",
+        "name": "Claude",
+        "addons": [
+          "gate"
+        ],
+        "level": "read",
+        "allowed": [],
+        "state": "on",
+        "expired": false,
+        "expires_at": "2026-12-17T09:30:00+02:00",
+        "created_at": "2026-12-17T09:30:00+02:00",
+        "last_used_at": null,
+        "last_client": "",
+        "calls_today": 0,
+        "calls_7d": 0,
+        "kind": "cloud",
+        "ends_soon": false,
+        "limits": {
+          "calls_per_minute": 60,
+          "result_chars_per_day": 2000000,
+          "held_per_day": 40,
+          "sends_per_day": 20
+        },
+        "used": {
+          "calls_per_minute": 1,
+          "result_chars_per_day": 0,
+          "held_per_day": 0,
+          "sends_per_day": 0
+        }
+      }
+    ],
+    "choices": [
+      {
+        "addon": "",
+        "core": true,
+        "title": "Dana",
+        "about": "Every connected app has these. Search, today's overview and live activities reach only the add-ons it sees; asking Dana runs Dana with this app's own tools, nothing more.",
+        "tools": [
+          {
+            "name": "get_user_context",
+            "tool": "get_user_context",
+            "title": "Get context about you",
+            "class": "read",
+            "allowable": false
+          },
+          {
+            "name": "search",
+            "tool": "search",
+            "title": "Search Dana",
+            "class": "read",
+            "allowable": false
+          },
+          {
+            "name": "get_today_overview",
+            "tool": "get_today_overview",
+            "title": "Get today's overview",
+            "class": "read",
+            "allowable": false
+          },
+          {
+            "name": "list_live_activities",
+            "tool": "list_live_activities",
+            "title": "List live activities",
+            "class": "read",
+            "allowable": false
+          },
+          {
+            "name": "get_action_status",
+            "tool": "get_action_status",
+            "title": "Get an action's status",
+            "class": "read",
+            "allowable": false
+          },
+          {
+            "name": "ask_dana",
+            "tool": "ask_dana",
+            "title": "Ask Dana",
+            "class": "outside",
+            "allowable": false
+          }
+        ]
+      },
+      {
+        "addon": "essentials",
+        "title": "Essentials",
+        "about": "The time, what's going on, asking you to pick, web search, the weather at Home, Python in a sandbox, your dashboards. Reaches the web search chosen in Settings (Google, Claude, OpenAI or DuckDuckGo), api.open-meteo.com.",
+        "tools": [
+          {
+            "name": "get_current_time",
+            "tool": "get_current_time",
+            "title": "Get the current time",
+            "class": "read",
+            "allowable": false
+          },
+          {
+            "name": "get_weather",
+            "tool": "get_weather",
+            "title": "Get the weather",
+            "class": "read",
+            "allowable": false
+          }
+        ]
+      },
+      {
+        "addon": "gate",
+        "title": "Gate",
+        "about": "Connector door test add-on.",
+        "tools": [
+          {
+            "name": "gate_read",
+            "tool": "gate_read",
+            "title": "Read the gate log",
+            "class": "read",
+            "allowable": false
+          },
+          {
+            "name": "gate_note",
+            "tool": "gate_note",
+            "title": "Write a slow note",
+            "class": "change",
+            "allowable": false
+          },
+          {
+            "name": "gate_open",
+            "tool": "gate_open",
+            "title": "Open the gate",
+            "class": "outside",
+            "allowable": true
+          },
+          {
+            "name": "gate_send",
+            "tool": "gate_send",
+            "title": "Send a gate message",
+            "class": "send_or_destroy",
+            "allowable": false
+          }
+        ]
+      }
+    ],
+    "levels": [
+      "read",
+      "act"
+    ],
+    "path": "/mcp",
+    "kinds": [
+      "local",
+      "cloud"
+    ],
+    "cloud": {
+      "available": true,
+      "why": null,
+      "url": "https://connect.example.com/mcp",
+      "default_days": 90,
+      "max_days": 180,
+      "default_expires_at": "2026-12-17T09:30:00+02:00"
+    },
+    "paused": false
+  },
+  "created": {
+    "app": {
+      "id": "id-4",
+      "name": "Claude",
+      "addons": [
+        "gate"
+      ],
+      "level": "read",
+      "allowed": [],
+      "state": "on",
+      "expired": false,
+      "expires_at": "2026-12-17T09:30:00+02:00",
+      "created_at": "2026-12-17T09:30:00+02:00",
+      "last_used_at": null,
+      "last_client": "",
+      "calls_today": 0,
+      "calls_7d": 0,
+      "kind": "cloud",
+      "ends_soon": false,
+      "limits": {
+        "calls_per_minute": 60,
+        "result_chars_per_day": 2000000,
+        "held_per_day": 40,
+        "sends_per_day": 20
+      },
+      "used": {
+        "calls_per_minute": 1,
+        "result_chars_per_day": 0,
+        "held_per_day": 0,
+        "sends_per_day": 0
+      }
+    },
+    "token": "token-5",
+    "path": "/mcp",
+    "url": "https://connect.example.com/mcp"
+  },
+  "refused_kind": {
+    "error": "invalid",
+    "field": "kind",
+    "detail": "This Dana has no public address for connected apps: CONNECTOR_PORT and CONNECTOR_PUBLIC_URL are not set (server/docs/operations.md, \"Putting the connector on the internet\")."
+  },
+  "paused": {
+    "error": "paused",
+    "detail": "Every connected app is paused, so this can't be approved now. Resume them under Connected apps first; until then it waits, and expires as usual.",
+    "held": {
+      "id": "id-6",
+      "app": {
+        "id": "id-3",
+        "name": "Claude acts"
+      },
+      "tool": "gate_send",
+      "class": "send_or_destroy",
+      "card": {
+        "title": "⁨Claude acts⁩ asks to gate send",
+        "heading": "Action",
+        "emoji": "⚠️",
+        "body_label": "",
+        "body": "",
+        "facts": [
+          [
+            "To",
+            "Gal"
+          ],
+          [
+            "Text",
+            "Gate is open"
+          ]
+        ],
+        "question": "Let ⁨Claude acts⁩ gate send?",
+        "yes": "Approve",
+        "no": "Deny",
+        "action": "Gate send",
+        "asker": "Claude acts"
+      },
+      "status": "waiting",
+      "asked_at": "2026-12-17T09:30:00+02:00",
+      "expires_at": "2026-12-17T09:30:00+02:00"
+    }
+  },
+  "state": {
+    "paused": false,
+    "changed_at": "2026-12-17T09:30:00+02:00",
+    "changed_by": null,
+    "cloud": {
+      "available": true,
+      "why": null,
+      "url": "https://connect.example.com/mcp",
+      "default_days": 90,
+      "max_days": 180,
+      "default_expires_at": "2026-12-17T09:30:00+02:00"
+    },
+    "refused": {
+      "week": 412,
+      "today": 37,
+      "by_reason": {
+        "paused": 0,
+        "address": 380,
+        "path": 4,
+        "shape": 3,
+        "token": 25,
+        "limit": 0
+      }
+    }
+  },
+  "limit": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"status\": \"limit_reached\", \"limit\": \"calls_per_minute\", \"most\": 3, \"resets_at\": \"2026-12-17T09:31:00+02:00\"}"
+      },
+      {
+        "type": "text",
+        "text": "This app reached its limit of 3 calls a minute in Dana, so nothing was done. It resets at 09:31; do not retry before then."
+      }
+    ],
+    "isError": true,
+    "structuredContent": {
+      "status": "limit_reached",
+      "limit": "calls_per_minute",
+      "most": 3,
+      "resets_at": "2026-12-17T09:30:00+02:00"
+    }
+  },
+  "working": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"status\": \"working\", \"action_id\": \"call-1\"}"
+      },
+      {
+        "type": "text",
+        "text": "This is taking longer than 0.6 seconds, so Dana lets it finish on its own and keeps the result. Do not call it again: check it later with get_action_status and this action_id."
+      }
+    ],
+    "isError": false,
+    "structuredContent": {
+      "status": "working",
+      "action_id": "action_id-7"
+    }
+  }
+}

@@ -18,6 +18,11 @@ failed), its outcome: a retry never runs twice. At most :data:`MAX_OPEN` open pe
 State lives in the database, so a restart in between loses nothing but the waiting
 MCP call itself.
 
+While every connected app is paused (core/connector/state.py) a waiting held call cannot be
+approved (:func:`answer` leaves it waiting: :data:`PAUSED`); it may be denied, and expires as
+usual. A send whose app reached its sends for the day (core/connector/limits.py) ends ``failed``
+when approved.
+
 Statuses: ``waiting`` → ``running`` (approved, the tool runs) → ``approved`` (it ran) or
 ``failed`` (it reported an error, or was no longer available); ``waiting`` →
 ``denied`` / ``expired``.
@@ -36,7 +41,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 from core import action_log, approval_text, events, tool_failure, undo, users
 from core.addons import registry
 from core.addons.addon import Tool, find_tool
-from core.connector import apps, catalog, record, scope
+from core.connector import apps, catalog, limits, record, scope, state
 from core.db import get_db_connection
 from core.users import User
 
@@ -58,6 +63,8 @@ WIRE_RESULT_MAX = 300
 STUCK_MINUTES = 10
 LOOP_SECONDS = 15.0
 UNAVAILABLE = "That isn't available to this app any more."
+PAUSED = ("Every connected app is paused, so this can't be approved now. Resume them under Connected apps first; "
+          "until then it waits, and expires as usual.")
 
 _waiters: Dict[str, asyncio.Event] = {}
 
@@ -151,6 +158,19 @@ def open_for(user: User) -> List[Held]:
     return [_held(r) for r in rows]
 
 
+def same(app: apps.App, user: User, tool: Tool, args: Dict[str, Any]) -> Optional[Held]:
+    """The held call this call of ``tool`` from ``app`` would be (:func:`hold` gives it again instead of a new
+    one): the same call open, or finished within :data:`REPEAT_SECONDS`; None when it would be new."""
+    expire_due()
+    recent = _iso(_now() - datetime.timedelta(seconds=REPEAT_SECONDS))
+    with get_db_connection() as conn:
+        row = conn.execute("SELECT * FROM held_calls WHERE app_id = ? AND user_id = ? AND tool = ? AND args_key = ? "
+                           "AND (status IN ('waiting', 'running') OR (status IN ('approved', 'denied', 'failed') "
+                           "AND decided_at >= ?)) ORDER BY created_at DESC LIMIT 1",
+                           (app.id, user.id, tool.name, _key(args), recent)).fetchone()
+    return _held(row) if row else None
+
+
 def hold(app: apps.App, user: User, tool: Tool, args: Dict[str, Any]) -> Tuple[Held, bool]:
     """Hold this call of ``tool`` from ``app`` for ``user``'s OK. Returns the held call and
     whether it is new (False: the same call is open, or finished moments ago).
@@ -160,16 +180,11 @@ def hold(app: apps.App, user: User, tool: Tool, args: Dict[str, Any]) -> Tuple[H
         TooLong: its card would be cut.
     """
     assert tool.connector is not None
-    expire_due()
     key = _key(args)
-    recent = _iso(_now() - datetime.timedelta(seconds=REPEAT_SECONDS))
+    found = same(app, user, tool, args)
+    if found is not None:
+        return found, False
     with get_db_connection() as conn:
-        row = conn.execute("SELECT * FROM held_calls WHERE app_id = ? AND user_id = ? AND tool = ? AND args_key = ? "
-                           "AND (status IN ('waiting', 'running') OR (status IN ('approved', 'denied', 'failed') "
-                           "AND decided_at >= ?)) ORDER BY created_at DESC LIMIT 1",
-                           (app.id, user.id, tool.name, key, recent)).fetchone()
-        if row is not None:
-            return _held(row), False
         waiting = conn.execute("SELECT COUNT(*) FROM held_calls WHERE app_id = ? AND user_id = ? "
                                "AND status IN ('waiting', 'running')", (app.id, user.id)).fetchone()[0]
     if waiting >= MAX_OPEN:
@@ -272,6 +287,10 @@ async def answer(user: User, held_id: str, action: str, *, surface: str = "") ->
     held = get(user, held_id)
     if held is None or held.status != "waiting":
         return held, False
+    if action == "approve" and state.paused():
+        # Every connected app is paused: nothing of theirs runs; it waits (and expires) as it is.
+        logger.info(f"Held call {held.id}: approval refused while all connected apps are paused")
+        return held, False
     claim = "running" if action == "approve" else "denied"
     with get_db_connection() as conn:
         won = conn.execute("UPDATE held_calls SET status = ?, surface = ?, decided_at = ? "
@@ -286,6 +305,10 @@ async def answer(user: User, held_id: str, action: str, *, surface: str = "") ->
     tool = _available(user, held)
     if tool is None:
         return _finish(user, held, "failed", UNAVAILABLE, surface=surface), True
+    if catalog.tool_class(tool, held.args) == limits.SEND_CLASS:
+        reached = limits.before_send(user.id, held.app_id)
+        if reached is not None:
+            return _finish(user, held, "failed", f"Error: {reached.sentence}", surface=surface), True
     # Shielded: a client that goes away does not cut the tool off halfway.
     return await asyncio.shield(asyncio.ensure_future(_run(user, held, tool, surface))), True
 

@@ -16,7 +16,21 @@
         "last_used_at": "2026-12-17T09:30:00+02:00",
         "last_client": "127.0.0.1",
         "calls_today": 1,
-        "calls_7d": 1
+        "calls_7d": 1,
+        "kind": "local",
+        "ends_soon": false,
+        "limits": {
+          "calls_per_minute": 60,
+          "result_chars_per_day": 2000000,
+          "held_per_day": 40,
+          "sends_per_day": 20
+        },
+        "used": {
+          "calls_per_minute": 1,
+          "result_chars_per_day": 0,
+          "held_per_day": 0,
+          "sends_per_day": 0
+        }
       },
       {
         "id": "id-2",
@@ -33,7 +47,21 @@
         "last_used_at": "2026-12-17T09:30:00+02:00",
         "last_client": "127.0.0.1",
         "calls_today": 1,
-        "calls_7d": 1
+        "calls_7d": 1,
+        "kind": "local",
+        "ends_soon": false,
+        "limits": {
+          "calls_per_minute": 60,
+          "result_chars_per_day": 2000000,
+          "held_per_day": 40,
+          "sends_per_day": 20
+        },
+        "used": {
+          "calls_per_minute": 1,
+          "result_chars_per_day": 0,
+          "held_per_day": 0,
+          "sends_per_day": 0
+        }
       },
       {
         "id": "id-3",
@@ -54,7 +82,21 @@
         "last_used_at": "2026-12-17T09:30:00+02:00",
         "last_client": "127.0.0.1",
         "calls_today": 25,
-        "calls_7d": 25
+        "calls_7d": 25,
+        "kind": "local",
+        "ends_soon": false,
+        "limits": {
+          "calls_per_minute": 60,
+          "result_chars_per_day": 2000000,
+          "held_per_day": 40,
+          "sends_per_day": 20
+        },
+        "used": {
+          "calls_per_minute": 1,
+          "result_chars_per_day": 14062,
+          "held_per_day": 10,
+          "sends_per_day": 4
+        }
       }
     ],
     "choices": [
@@ -239,7 +281,20 @@
       "read",
       "act"
     ],
-    "path": "/mcp"
+    "path": "/mcp",
+    "kinds": [
+      "local",
+      "cloud"
+    ],
+    "cloud": {
+      "available": false,
+      "why": "This Dana has no public address for connected apps: CONNECTOR_PORT and CONNECTOR_PUBLIC_URL are not set (server/docs/operations.md, \"Putting the connector on the internet\").",
+      "url": null,
+      "default_days": 90,
+      "max_days": 180,
+      "default_expires_at": "2026-12-17T09:30:00+02:00"
+    },
+    "paused": false
   },
   "created": {
     "app": {
@@ -261,10 +316,25 @@
       "last_used_at": null,
       "last_client": "",
       "calls_today": 0,
-      "calls_7d": 0
+      "calls_7d": 0,
+      "kind": "local",
+      "ends_soon": false,
+      "limits": {
+        "calls_per_minute": 60,
+        "result_chars_per_day": 2000000,
+        "held_per_day": 40,
+        "sends_per_day": 20
+      },
+      "used": {
+        "calls_per_minute": 1,
+        "result_chars_per_day": 0,
+        "held_per_day": 0,
+        "sends_per_day": 0
+      }
     },
     "token": "token-4",
-    "path": "/mcp"
+    "path": "/mcp",
+    "url": null
   },
   "held": {
     "held": [
@@ -306,7 +376,8 @@
         "asked_at": "2026-12-17T09:30:00+02:00",
         "expires_at": "2026-12-17T09:30:00+02:00"
       }
-    ]
+    ],
+    "paused": false
   },
   "answered": {
     "held": {

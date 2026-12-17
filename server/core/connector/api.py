@@ -5,20 +5,26 @@
                                            the same 401 as POST
 
     GET    /api/connector/apps          → {apps: [app], choices: [{addon, title, about, tools: [{name, tool,
-                                           title, class, allowable}]}], levels, path}; the first choice is
-                                           core's own tools (``core: true``, ``addon: ""``), every app has them
-    POST   /api/connector/apps {name, addons, level?, allowed?, expires_at?}
-                                        → 201 {app, token, path} (the token is shown once)
+                                           title, class, allowable}]}], levels, path, kinds, cloud, paused};
+                                           the first choice is core's own tools (``core: true``, ``addon: ""``),
+                                           every app has them; ``cloud``: whether cloud apps can be made, the
+                                           address one is given with, its end-date rules
+    POST   /api/connector/apps {name, addons, kind?, level?, allowed?, expires_at?}
+                                        → 201 {app, token, path, url} (the token is shown once)
     PATCH  /api/connector/apps/{id} {name?, addons?, level?, allowed?, state?, expires_at?} → {app}
+                                           (``kind`` never changes: 400)
     DELETE /api/connector/apps/{id}     → {ok}: its token stops working at once
     GET    /api/connector/apps/{id}/calls?before=&limit= → {calls: [call], next}: each call with the tool's
                                            ``title`` ("" for a tool no longer offered)
-    GET    /api/connector/held          → {held: [held call]}: the caller's waiting ones, with their cards
+    GET    /api/connector/held          → {held: [held call], paused}: the caller's waiting ones, with their cards
     POST   /api/connector/held/{id} {action: approve | deny} → {held}; 409 {error: "decided", held} when it
-                                           was decided or expired already
+                                           was decided or expired already; 409 {error: "paused", detail, held}
+                                           when approving while every connected app is paused
+    GET    /api/connector/state         (admins) → {paused, changed_at, changed_by, cloud, refused}
+    PUT    /api/connector/state {paused} (admins) → the same
 
-An app is ``{id, name, addons, level, allowed, state, expired, expires_at, created_at, last_used_at,
-last_client, calls_today, calls_7d}``. A user sees and changes only their own apps and held
+An app is ``{id, name, kind, addons, level, allowed, state, expired, expires_at, ends_soon, created_at,
+last_used_at, last_client, calls_today, calls_7d, limits, used}``. A user sees and changes only their own apps and held
 calls (another user's answers 404 like an unknown one). A field that is not valid: 400
 ``{"error": "invalid", "field", "detail"}``. ``/mcp`` answers a token that is not a usable
 app's (paused, expired, unknown) with 401, as a wrong token.
@@ -27,37 +33,26 @@ app's (paused, expired, unknown) with 401, as a wrong token.
 import asyncio
 import json
 import logging
-from typing import Any, Dict, Optional, Set, Union
+from typing import Any, Dict, Optional, Tuple, Union
 
 from aiohttp import web
 
-from core import notify, ratelimit
-from core.auth import MCP_PATH, UNAUTHORIZED, request_device, request_token_id, request_user
-from core.connector import apps, catalog, held as held_calls, protocol, record, tools
+from core import ratelimit
+from core.auth import MCP_PATH, UNAUTHORIZED, request_device, request_token_id, request_user, requires
+from core.connector import (apps, catalog, held as held_calls, limits, network, notices, protocol, record, slow, state,
+                            tools)
 from core.connector.catalog import Invalid
 from core.users import User
 
 logger = logging.getLogger(__name__)
 
-_notices: Set["asyncio.Task[Any]"] = set()
 # The most a POST /mcp body may hold, and how deeply its JSON may nest.
 MAX_BODY = 256 * 1024
 MAX_DEPTH = 64
-
-
-def first_use_notice(app: apps.App) -> str:
-    """What Dana tells the user when ``app`` calls for the first time."""
-    return (f"{app.name} just used Dana for the first time. Every call it makes is listed under Connected apps, "
-            "where you can pause or remove it.")
-
-
-def _notice_first_use(user: User, app: apps.App) -> None:
-    text = first_use_notice(app)
-    message = notify.Message(text=text, kind="notify", data={"title": "Dana", "text": text,
-                                                             "tag": f"connector-{app.id}", "channel": "messages"})
-    task = asyncio.get_running_loop().create_task(notify.send(user, message))
-    _notices.add(task)
-    task.add_done_callback(_notices.discard)
+# How long reading a body may take on the connector listener.
+BODY_SECONDS = 10.0
+# What serve() answers: the HTTP status, the JSON body (None: none) and extra headers.
+Answer = Tuple[int, Optional[Dict[str, Any]], Dict[str, str]]
 
 
 def _invalid(error: Invalid) -> web.Response:
@@ -79,13 +74,23 @@ async def _body(request: web.Request) -> Union[Dict[str, Any], web.Response]:
 
 
 def app_payload(app: apps.App, counts: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """One connected app as the API gives it."""
+    """One connected app as the API gives it: with its kind, its limits and what it used of them."""
     today, week = (counts or {}).get(app.id, (0, 0))
     return {"id": app.id, "name": app.name, "addons": list(app.addons), "level": app.level,
             "allowed": list(app.allowed), "state": app.state, "expired": app.expired(),
             "expires_at": record.wire_time(app.expires_at), "created_at": record.wire_time(app.created_at),
             "last_used_at": record.wire_time(app.last_used_at), "last_client": app.last_client,
-            "calls_today": today, "calls_7d": week}
+            "calls_today": today, "calls_7d": week, "kind": app.kind, "ends_soon": app.ends_soon(),
+            "limits": limits.all_most(), "used": limits.used(app.user_id, app.id)}
+
+
+def cloud_payload() -> Dict[str, Any]:
+    """What the Add dialog needs to offer a cloud app: whether one can be made (``available``; else
+    ``why``, one sentence), the address Claude is given (``url``) and the end-date rules (days)."""
+    why = network.unavailable()
+    return {"available": why is None, "why": why, "url": network.public_url(),
+            "default_days": apps.CLOUD_DAYS, "max_days": apps.CLOUD_MAX_DAYS,
+            "default_expires_at": record.wire_time(apps.default_cloud_expiry())}
 
 
 def _one(user: User, app: apps.App) -> Dict[str, Any]:
@@ -120,17 +125,20 @@ async def _read_at_most(request: web.Request, limit: int) -> Optional[bytes]:
             return None
 
 
-async def mcp_api(request: web.Request) -> web.StreamResponse:
-    """POST /mcp: one JSON-RPC message of at most :data:`MAX_BODY` bytes. The app's last use (and its
-    first-use notice) is recorded only for a well-formed message."""
-    user = request_user(request)
-    app = apps.for_token(user, request_token_id(request))
-    if app is None:
-        return web.json_response(UNAUTHORIZED, status=401)
-    raw = await _read_at_most(request, MAX_BODY)
+async def serve(request: web.Request, app: apps.App, user: User, client: str, *,
+                deadline: Optional[float] = None) -> Answer:
+    """One ``POST /mcp`` of ``app`` of ``user`` from ``client``, at either door (this module's
+    :func:`mcp_api` for local apps, core/connector/door.py for cloud apps): the body, of at most
+    :data:`MAX_BODY` bytes, one JSON-RPC message (no batch), answered by core/connector/protocol.py. The
+    app's last use (with its first-use and new-range notices) is recorded only for a well-formed
+    message. With ``deadline``, the answer comes within it (core/connector/slow.py)."""
+    try:
+        raw = (await asyncio.wait_for(_read_at_most(request, MAX_BODY), BODY_SECONDS) if deadline is not None
+               else await _read_at_most(request, MAX_BODY))
+    except asyncio.TimeoutError:
+        return 408, None, {}
     if raw is None:
-        return web.json_response(protocol.error(None, protocol.INVALID_REQUEST, "The request is too large"),
-                                 status=413)
+        return 413, protocol.error(None, protocol.INVALID_REQUEST, "The request is too large"), {}
     try:
         message = json.loads(raw)
         deep = _too_deep(message)
@@ -138,17 +146,34 @@ async def mcp_api(request: web.Request) -> web.StreamResponse:
         message, deep = None, True
     if deep:
         logger.info(f"POST /mcp from connected app {app.id}: a body that does not parse as JSON (or nests too deep)")
-        return web.json_response(protocol.error(None, protocol.PARSE_ERROR, "Parse error"), status=400)
+        return 400, protocol.error(None, protocol.PARSE_ERROR, "Parse error"), {}
     if isinstance(message, list):
-        return web.json_response(protocol.error(None, protocol.INVALID_REQUEST, "Batches are not supported"),
-                                 status=400)
-    client = ratelimit.client_key(request)
-    if protocol.well_formed(message) and apps.touch(app, client):
-        _notice_first_use(user, app)
-    reply = await protocol.answer(app, user, message, client=client)
+        return 400, protocol.error(None, protocol.INVALID_REQUEST, "Batches are not supported"), {}
+    if protocol.well_formed(message):
+        if apps.touch(app, client):
+            notices.first_use(user, app, client)
+        else:
+            notices.new_range(user, app, client)
+    if deadline is None:
+        reply = await protocol.answer(app, user, message, client=client)
+    else:
+        reply = await slow.within(lambda: protocol.answer(app, user, message, client=client), message, app.id,
+                                  deadline)
     if reply is None:
-        return web.Response(status=202)
-    return web.json_response(reply)
+        return 202, None, {}
+    return 200, reply, {}
+
+
+async def mcp_api(request: web.Request) -> web.StreamResponse:
+    """POST /mcp on the main listener: a local app's call (:func:`serve`)."""
+    user = request_user(request)
+    app = apps.for_token(user, request_token_id(request))
+    if app is None:
+        return web.json_response(UNAUTHORIZED, status=401)
+    status, body, headers = await serve(request, app, user, ratelimit.client_key(request))
+    if body is None:
+        return web.Response(status=status, headers=headers)
+    return web.json_response(body, status=status, headers=headers)
 
 
 async def mcp_other(request: web.Request) -> web.StreamResponse:
@@ -168,7 +193,8 @@ async def list_apps_api(request: web.Request) -> web.Response:
     counts = record.counts(user, [a.id for a in found])
     return web.json_response({"apps": [app_payload(a, counts) for a in found],
                               "choices": [tools.choice(), *catalog.choices(user)],
-                              "levels": list(catalog.LEVELS), "path": MCP_PATH})
+                              "levels": list(catalog.LEVELS), "path": MCP_PATH, "kinds": list(apps.KINDS),
+                              "cloud": cloud_payload(), "paused": state.paused()})
 
 
 async def create_app_api(request: web.Request) -> web.Response:
@@ -178,11 +204,14 @@ async def create_app_api(request: web.Request) -> web.Response:
     if isinstance(body, web.Response):
         return body
     try:
-        token, app = apps.create(user, body.get("name"), body.get("addons", []), level=body.get("level", "act"),
-                                 allowed=body.get("allowed", []), expires_at=body.get("expires_at"))
+        token, app = apps.create(user, body.get("name"), body.get("addons", []), level=body.get("level"),
+                                 allowed=body.get("allowed", []), expires_at=body.get("expires_at"),
+                                 kind=body.get("kind", apps.LOCAL))
     except Invalid as e:
         return _invalid(e)
-    return web.json_response({"app": _one(user, app), "token": token, "path": MCP_PATH}, status=201)
+    # url: the whole address a cloud app is given to Claude with (a local app's is this server's own + path).
+    return web.json_response({"app": _one(user, app), "token": token, "path": MCP_PATH,
+                              "url": network.public_url() if app.kind == apps.CLOUD else None}, status=201)
 
 
 async def update_app_api(request: web.Request) -> web.Response:
@@ -194,6 +223,8 @@ async def update_app_api(request: web.Request) -> web.Response:
     body = await _body(request)
     if isinstance(body, web.Response):
         return body
+    if "kind" in body and body["kind"] != app.kind:
+        return _invalid(Invalid("kind", "An app's kind never changes: make a new one (and remove this one) instead."))
     fields = {k: body[k] for k in ("name", "addons", "level", "allowed", "state", "expires_at") if k in body}
     try:
         updated = apps.update(user, app, **fields)
@@ -210,6 +241,7 @@ async def delete_app_api(request: web.Request) -> web.Response:
         return _not_found()
     held_calls.close_app(user, app)
     apps.remove(user, app)
+    limits.forget(app.id)
     return web.json_response({"ok": True})
 
 
@@ -232,7 +264,8 @@ async def app_calls_api(request: web.Request) -> web.Response:
 async def list_held_api(request: web.Request) -> web.Response:
     """GET /api/connector/held"""
     user = request_user(request)
-    return web.json_response({"held": [held_calls.to_wire(user, h) for h in held_calls.open_for(user)]})
+    return web.json_response({"held": [held_calls.to_wire(user, h) for h in held_calls.open_for(user)],
+                              "paused": state.paused()})
 
 
 async def answer_held_api(request: web.Request) -> web.Response:
@@ -251,9 +284,36 @@ async def answer_held_api(request: web.Request) -> web.Response:
     if found is None:
         return _not_found()
     payload = held_calls.to_wire(user, found)
+    if not decided and found.status == "waiting" and action == "approve" and state.paused():
+        return web.json_response({"error": "paused", "detail": held_calls.PAUSED, "held": payload}, status=409)
     if not decided:
         return web.json_response({"error": "decided", "held": payload}, status=409)
     return web.json_response({"held": payload})
+
+
+# --- The switch ------------------------------------------------------------------------------
+
+def state_payload() -> Dict[str, Any]:
+    """The connector's server-wide state: the switch, the public door, the requests it refused."""
+    return {**state.switch(), "cloud": cloud_payload(), "refused": state.refused()}
+
+
+@requires("manage_server")
+async def state_api(request: web.Request) -> web.Response:
+    """GET /api/connector/state"""
+    return web.json_response(state_payload())
+
+
+@requires("manage_server")
+async def set_state_api(request: web.Request) -> web.Response:
+    """PUT /api/connector/state {paused}"""
+    body = await _body(request)
+    if isinstance(body, web.Response):
+        return body
+    if not isinstance(body.get("paused"), bool):
+        return _invalid(Invalid("paused", "paused must be true or false"))
+    state.set_paused(body["paused"], by=request_user(request).id)
+    return web.json_response(state_payload())
 
 
 def setup(app: web.Application) -> None:
@@ -267,3 +327,5 @@ def setup(app: web.Application) -> None:
     app.router.add_get("/api/connector/apps/{id}/calls", app_calls_api)
     app.router.add_get("/api/connector/held", list_held_api)
     app.router.add_post("/api/connector/held/{id}", answer_held_api)
+    app.router.add_get("/api/connector/state", state_api)
+    app.router.add_put("/api/connector/state", set_state_api)
