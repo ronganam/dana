@@ -88,7 +88,8 @@ def too_long(desc: Dict[str, Any]) -> bool:
                                                                for _, v in desc.get("facts") or [])
 
 
-# What a notification or a live activity shows of a card whole, so its Approve may be offered there: the same
+# What a notification or a live activity shows of a card whole, so its Approve may be offered there (Dana's own
+# calls only: :func:`approve_outside`): the same
 # bounds as the phone's approval notification (android/app/src/phone/java/io/github/ronganam/dana/push/
 # ConversationModel.kt: NOTIFY_MAX_CHARS, NOTIFY_MAX_LINES, NOTIFY_LINE_CHARS, NOTIFY_MAX_FACTS; keep them in step).
 SHOWN_MAX_CHARS, SHOWN_MAX_LINES, SHOWN_LINE_CHARS, SHOWN_MAX_FACTS = 160, 4, 40, 2
@@ -116,6 +117,15 @@ def fits(desc: Optional[Dict[str, Any]]) -> bool:
     lines = sum(max(1, -(-len(line) // SHOWN_LINE_CHARS)) for line in text.split("\n"))
     return (len(text) <= SHOWN_MAX_CHARS and lines <= SHOWN_MAX_LINES
             and len(desc.get("facts") or []) <= SHOWN_MAX_FACTS)
+
+
+def approve_outside(desc: Optional[Dict[str, Any]], by_app: bool = False) -> bool:
+    """Approve may be offered outside the card (a notification, its heads-up form, a live activity, a browser
+    push, the watch, the car): only for Dana's own call whose whole card :func:`fits`. A connected app's
+    request (``by_app``, or a card that says who asks: :func:`asked_by`) never: its words come from another
+    model's arguments, and a notification shows only their beginning, so it is answered on its card
+    (docs/connector.md, "Approve only on the card"). Deny is offered everywhere."""
+    return not by_app and not (isinstance(desc, dict) and desc.get("asker")) and fits(desc)
 
 
 def _no_secrets(desc: Dict[str, Any]) -> Dict[str, Any]:

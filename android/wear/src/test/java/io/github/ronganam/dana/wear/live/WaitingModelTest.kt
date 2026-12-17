@@ -140,6 +140,13 @@ class WaitingModelTest {
         assertFalse(cutButtons[0].positive)
         assertEquals(WatchAnswer(WatchAnswer.APPROVAL, "approval:long", "deny", "call_8"), cutButtons[0].answer)
 
+        // A connected app asks: only the no, however short (its yes is on its card on the phone).
+        val appAsks = approval.copy(id = "held:h1", asker = "Claude", yes = "Send", no = "Don't send")
+        assertEquals(listOf("Don't send"), WaitingModel.buttons(WaitingEntry.Approval(appAsks), "Approve", "Deny").map { it.label })
+        assertTrue(WaitingModel.phoneOnly(appAsks))
+        assertTrue(WaitingModel.phoneOnly(cutApproval))
+        assertFalse(WaitingModel.phoneOnly(approval))
+
         // Prompt: only server actions (stop excluded), deny marked non-positive.
         val promptButtons = WaitingModel.buttons(WaitingEntry.Prompt(prompt), "Approve", "Deny")
         assertEquals(listOf("Allow", "Deny"), promptButtons.map { it.label })

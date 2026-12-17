@@ -27,8 +27,10 @@ are rendered (``notify``, ``reminder``, ``briefing``, ``weekly_review``,
 ``context_card``, ``dana_reply``); the others (``live``, ``shopping``, …) are
 for the phone app alone. A ``dana_reply`` approval carries Approve / Deny
 (the worker posts them with the push's action token: core/followup_api.py)
-only when the notification shows its whole card (``approval_text.fits``, the
-phone's rule); otherwise Deny and Open (a click, which opens the card whole).
+only when the push offers it and the notification shows its whole card
+(``approval_text.approve_outside``, the phone's rule: never a connected app's
+request, which is approved on its card); otherwise Deny and Open (a click, which
+opens the card whole).
 """
 
 import asyncio
@@ -382,10 +384,12 @@ def render(kind: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if kind == "dana_reply":
         out["data"] = {k: d[k] for k in ("session_id", "run_id", "call_id", "action_token", "kind") if d.get(k)}
         if d.get("kind") == "approval" and d.get("action_token"):
-            # Approve only when the notification shows the whole card (approval_text.fits, the phone's rule);
+            # Approve only when the push offers it (never for a connected app's request: core/followup.py) and
+            # the notification shows the whole card (approval_text.approve_outside, the phone's rule);
             # otherwise Deny, and Open (a click) lands where the card opens whole.
             out["actions"] = ([{"action": "approve", "title": "Approve"}, {"action": "deny", "title": "Deny"}]
-                              if approval_text.fits(d.get("card")) else
+                              if "approve" in (d.get("actions") or []) and approval_text.approve_outside(d.get("card"))
+                              else
                               [{"action": "deny", "title": "Deny"}, {"action": "open", "title": "Open"}])
     return out
 

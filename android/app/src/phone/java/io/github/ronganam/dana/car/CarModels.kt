@@ -51,6 +51,8 @@ data class NowRow(
     val detail: String,
     val actions: List<NowAction>,
     val fullDetail: String = detail,
+    /** A connected app asks: only the no here, its yes on its card in the app (the detail says so). */
+    val cardOnly: Boolean = false,
 )
 
 object CarNow {
@@ -63,12 +65,13 @@ object CarNow {
 
     /**
      * A held call as a car row: the approval in every surface's words ([CarApprovals]); its id
-     * `held:<id>` answers it on its own route. Deny only when the words are too long to read here.
+     * `held:<id>` answers it on its own route. Deny only: a connected app's request is approved on
+     * its card in the app (server docs/connector.md, "Approve only on the card").
      */
     fun heldRow(call: HeldCall): NowRow {
         val a = CarApprovals.from("", "", call.card)
-        val actions = listOfNotNull(NowAction("approve", a.yes).takeIf { a.checkable }, NowAction("deny", a.no))
-        return NowRow(HELD_PREFIX + call.id, "approval", short(a.title), short(a.message), actions, a.message)
+        return NowRow(HELD_PREFIX + call.id, "approval", short(a.title), short(a.message), listOf(NowAction("deny", a.no)), a.message,
+            cardOnly = true)
     }
 
     /** A held call's row id prefix ([heldRow]). */
@@ -76,7 +79,8 @@ object CarNow {
 
     fun row(item: NowItem): NowRow {
         val full = detail(item)
-        return NowRow(item.id, item.kind, short(item.title), short(full), actions(item, full), full)
+        return NowRow(item.id, item.kind, short(item.title), short(full), actions(item, full), full,
+            cardOnly = item.kind == "approval" && item.asker.isNotBlank())
     }
 
     /** The line under the title: an approval's facts + text body, else Now's why. */
@@ -95,12 +99,15 @@ object CarNow {
         return item.why
     }
 
-    /** Approve / Deny for an approval (Deny-only when cut or too long to read verbatim); else up to 2 server actions. */
+    /**
+     * Approve / Deny for an approval (Deny-only when cut or too long to read verbatim, or when a
+     * connected app asks: approved on its card in the app); else up to 2 server actions.
+     */
     fun actions(item: NowItem, fullDetail: String = detail(item)): List<NowAction> {
         val all = listOfNotNull(item.primary) + item.secondary
         val server = all.filter { !it.client && it.action !in CAR_SKIPS }
         if (item.kind == "approval") {
-            val cut = fullDetail.length > CarLive.MAX_COMMAND ||
+            val cut = item.asker.isNotBlank() || fullDetail.length > CarLive.MAX_COMMAND ||
                 item.blocks.any { it is NowBlock.Text && it.text.trimEnd().endsWith("…") }
             val approve = if (cut) null else server.firstOrNull { it.action == "approve" }
             return listOfNotNull(approve, server.firstOrNull { it.action == "deny" })
