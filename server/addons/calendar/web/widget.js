@@ -6,9 +6,10 @@
  * The 1W / 2W switch shows this week or this week and the next on the spot: both are always in the data
  * (`weeks`, 14 days), so nothing waits. A busy day shrinks its last events to one line, then hides the rest behind
  * "+N more" (fit(), again whenever the box changes size).
- * Narrower, it lists today and tomorrow. A tap on a day (or anywhere on the list) opens the full-screen calendar
- * over the dashboard, two weeks by default, with the same switch; ×, Escape, Back-to-dashboard or a few idle
- * minutes close it. The switch is remembered per widget (localStorage) until its Weeks setting changes.
+ * Narrower, it lists today and tomorrow. A tap anywhere on the widget (but the switch) opens the full-screen
+ * calendar over the dashboard, two weeks at first, with the same switch; a tap anywhere on it (but the switch),
+ * Escape, Back or a few idle minutes close it. It is drawn ahead and kept, so it
+ * opens and closes on the next frame. The switch is remembered per widget (localStorage) until its Weeks setting changes.
  */
 (() => {
   "use strict";
@@ -127,13 +128,19 @@
 
   // Busy days: events shrink to one line until the day fits, then hide behind "+N more". What gives way first:
   // the ones already over (earliest first), then all-day ones (shrink only), then the latest. So today's column
-  // keeps what is still coming.
+  // keeps what is still coming. Measuring is what costs on a slow tablet, so every day is reset first (writes
+  // only), then every day is measured at once (one layout), and only the days that overflow are worked on.
+  function resetDay(list) {
+    const gone = !!list.closest(".cal-gone");
+    list.querySelectorAll(".cal-ev").forEach((c) => {
+      c.classList.toggle("cal-compact", gone);
+      c.hidden = false;
+    });
+    list.querySelector(".cal-more").hidden = true;
+  }
   function fitDay(list) {
     const cards = [...list.querySelectorAll(".cal-ev")];
     const more = list.querySelector(".cal-more");
-    cards.forEach((c) => { c.classList.remove("cal-compact"); c.hidden = false; });
-    more.hidden = true;
-    if (list.closest(".cal-gone")) cards.forEach((c) => c.classList.add("cal-compact"));
     const over = () => list.scrollHeight > list.clientHeight + 1;
     const done = cards.filter((c) => c.classList.contains("cal-done"));
     const allDay = cards.filter((c) => c.classList.contains("cal-allday") && !done.includes(c));
@@ -149,9 +156,12 @@
     }
   }
   function fit(host) {
+    const lists = [];
     host.querySelectorAll(".cal-cal .cal-week").forEach((row) => {
-      if (row.offsetParent !== null) row.querySelectorAll(".cal-evs").forEach(fitDay);
+      if (row.offsetParent !== null) row.querySelectorAll(".cal-evs").forEach((l) => { if (l.querySelector(".cal-ev")) lists.push(l); });
     });
+    lists.forEach(resetDay);
+    lists.filter((l) => l.scrollHeight > l.clientHeight + 1).forEach(fitDay);
   }
 
   // Switch weeks in place: the second week shows or hides, the range follows, the days fit again. No redraw.
@@ -189,39 +199,26 @@
   }
 
   // ── The full-screen calendar ──
-  let overlay = null;   // {el, data, weeks, api, timer, onKey, ro}
-  function closeOverlay() {
-    if (!overlay) return;
-    clearTimeout(overlay.timer);
-    document.removeEventListener("keydown", overlay.onKey, true);
-    if (overlay.ro) overlay.ro.disconnect();
-    overlay.el.remove();
-    overlay = null;
-  }
-  function touchOverlay() {
-    if (!overlay) return;
-    clearTimeout(overlay.timer);
-    overlay.timer = setTimeout(closeOverlay, OVERLAY_IDLE_MS);
-  }
-  function drawOverlay() {
-    const o = overlay;
-    drawGrid(o.body, o.data, o.weeks, o.api, {
-      title: "Calendar",
-      tail: `<button type="button" class="cal-close" data-close aria-label="Close"><i data-lucide="x"></i></button>`,
-    });
-    if (window.lucide) window.lucide.createIcons();
-    fit(o.body);
-  }
-  function openOverlay(data, api) {
-    if (!data || !data.weeks) return;
-    closeOverlay();
+  // Built once and kept, drawn ahead (when the data or the minute changes, in idle time) and shown by a class, so
+  // a tap opens it on the next frame. A tap anywhere on it closes it, except on the 1W / 2W switch.
+  const CLOSE_SVG = `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2"`
+    + ` stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>`;
+  let overlay = null;   // {el, body, data, weeks, api, timer, open, drawn, onKey, ro}
+  const idle = (fn) => (window.requestIdleCallback ? window.requestIdleCallback(fn, { timeout: 2000 }) : setTimeout(fn, 200));
+
+  function ensureOverlay(api) {
+    if (overlay) return overlay;
     const el = document.createElement("div");
     el.className = "cal-overlay";
+    el.setAttribute("role", "dialog");
+    el.setAttribute("aria-modal", "true");
+    el.setAttribute("aria-label", "Calendar");
+    el.setAttribute("aria-hidden", "true");
     el.innerHTML = `<div class="cal-sheet"></div>`;
     document.body.appendChild(el);
-    overlay = { el, body: el.firstChild, data, weeks: 2, api, timer: null, ro: null };
+    overlay = { el, body: el.firstChild, data: null, weeks: 2, api, timer: null, open: false, drawn: "", ro: null };
     overlay.onKey = (e) => {
-      if (!overlay) return;
+      if (!overlay || !overlay.open) return;
       touchOverlay();
       if (e.key === "Escape" || e.key === "Backspace" || e.key === "GoBack" || e.key === "BrowserBack") {
         e.preventDefault(); e.stopPropagation(); closeOverlay();
@@ -232,18 +229,82 @@
     document.addEventListener("keydown", overlay.onKey, true);
     el.addEventListener("pointerdown", touchOverlay);
     el.addEventListener("click", (e) => {
+      if (!overlay.open) return;
       const sw = e.target.closest(".cal-sw");
       if (sw) { overlay.weeks = Number(sw.dataset.weeks); setWeeks(overlay.body, overlay.data, overlay.weeks); return; }
-      if (e.target.closest("[data-close]") || e.target === el) closeOverlay();
+      if (e.target.closest(".cal-switch")) return;
+      closeOverlay();
     });
     if (window.ResizeObserver) { overlay.ro = new ResizeObserver(() => overlay && fit(overlay.body)); overlay.ro.observe(el); }
-    drawOverlay();
+    return overlay;
+  }
+  function removeOverlay() {
+    if (!overlay) return;
+    clearTimeout(overlay.timer);
+    document.removeEventListener("keydown", overlay.onKey, true);
+    if (overlay.ro) overlay.ro.disconnect();
+    overlay.el.remove();
+    overlay = null;
+  }
+  function touchOverlay() {
+    if (!overlay || !overlay.open) return;
+    clearTimeout(overlay.timer);
+    overlay.timer = setTimeout(closeOverlay, OVERLAY_IDLE_MS);
+  }
+  // What the drawn overlay shows: its data, the widget's last redraw (the minute tick, so the now line and what
+  // has ended match) and the weeks. The same stamp: nothing to draw.
+  let drawSeq = 0;
+  const stampOf = (o) => `${o.weeks}|${drawSeq}|${o.data && o.data._stamp}`;
+  function drawOverlay(force) {
+    const o = overlay;
+    if (!o || !o.data || !o.data.weeks) return;
+    const stamp = stampOf(o);
+    if (!force && o.drawn === stamp) return;
+    drawGrid(o.body, o.data, o.weeks, o.api, {
+      title: "Calendar",
+      tail: `<button type="button" class="cal-close" data-close aria-label="Close">${CLOSE_SVG}</button>`,
+    });
+    fit(o.body);
+    o.drawn = stamp;
+  }
+  /** Draw the overlay ahead, while nobody is looking (it is laid out but invisible). */
+  function prepareOverlay(data, api) {
+    if (!data || !data.weeks) return;
+    const o = ensureOverlay(api);
+    o.data = data;
+    o.api = api;
+    if (o.open) drawOverlay();
+    else idle(() => { if (overlay && !overlay.open) drawOverlay(); });
+  }
+  function openOverlay(data, api, byKey) {
+    if (!data || !data.weeks) return;
+    const o = ensureOverlay(api);
+    o.data = data;
+    o.api = api;
+    drawOverlay();   // drawn ahead already, unless the data or the minute changed since
+    o.open = true;
+    o.el.classList.add("cal-open-now");
+    o.el.setAttribute("aria-hidden", "false");
     touchOverlay();
-    const first = el.querySelector(".cal-sw.active");
+    o.opener = byKey ? document.activeElement : null;
+    const first = byKey && o.el.querySelector(".cal-sw.active");   // a remote's or keyboard's focus; no ring after a tap
     if (first) first.focus({ preventScroll: true });
+  }
+  function closeOverlay() {
+    if (!overlay || !overlay.open) return;
+    clearTimeout(overlay.timer);
+    overlay.open = false;
+    if (overlay.weeks !== 2) { overlay.weeks = 2; idle(() => { if (overlay && !overlay.open) drawOverlay(); }); }   // two at first, next time too
+    overlay.el.classList.remove("cal-open-now");
+    overlay.el.setAttribute("aria-hidden", "true");
+    if (document.activeElement && overlay.el.contains(document.activeElement)) document.activeElement.blur();
+    if (overlay.opener && overlay.opener.isConnected) overlay.opener.focus({ preventScroll: true });
+    overlay.opener = null;
   }
 
   // ── The widget ──
+  let mountedCount = 0;          // calendar widgets on the page (they share the one full-screen overlay)
+  let stampSeq = 0;               // each new read of the data, so the overlay knows to draw again
   const states = new WeakMap();   // el → {w, api, weeks, mode, ro, tick}
 
   function render(el) {
@@ -251,6 +312,7 @@
     const data = s.w.data || {};
     const grid = !!(data.weeks && data.weeks.days && data.weeks.days.length === 14) && el.clientWidth >= GRID_MIN;
     s.mode = grid ? "grid" : "list";
+    drawSeq += 1;
     if (grid) {
       drawGrid(el, data, s.weeks, s.api, { title: "Calendar" });
       fit(el);
@@ -258,13 +320,15 @@
       drawList(el, data, s.api);
     }
     if (window.lucide) window.lucide.createIcons();
-    if (overlay && overlay.api === s.api) { overlay.data = data; drawOverlay(); }
+    prepareOverlay(data, s.api);
   }
 
   Dana.widget("calendar", {
     style: "widget.css",
     bare: true,
     mount(el, w, api) {
+      mountedCount += 1;
+      if (w.data) w.data._stamp = (stampSeq += 1);
       const s = { w, api, weeks: savedWeeks(w), mode: "", ro: null, tick: null, width: 0 };
       states.set(el, s);
       el.classList.add("cal-body");
@@ -276,10 +340,11 @@
           setWeeks(el, s.w.data, s.weeks);
           return;
         }
-        if (s.mode === "list" || e.target.closest(".cal-col")) openOverlay(s.w.data, api);
+        if (e.target.closest(".cal-switch")) return;
+        openOverlay(s.w.data, api);   // a tap anywhere else on the calendar: full screen
       });
       el.addEventListener("keydown", (e) => {
-        if ((e.key === "Enter" || e.key === " ") && e.target.closest(".cal-col")) { e.preventDefault(); openOverlay(s.w.data, api); }
+        if ((e.key === "Enter" || e.key === " ") && !e.target.closest(".cal-switch")) { e.preventDefault(); openOverlay(s.w.data, api, true); }
       });
       if (window.ResizeObserver) {
         s.ro = new ResizeObserver(() => {
@@ -294,6 +359,7 @@
       render(el);
     },
     update(el, w) {
+      if (w.data) w.data._stamp = (stampSeq += 1);
       const s = states.get(el);
       if (setting(s.w) !== setting(w)) { s.w = w; s.weeks = savedWeeks(w); } else s.w = w;
       render(el);
@@ -303,8 +369,9 @@
       if (!s) return;
       clearInterval(s.tick);
       if (s.ro) s.ro.disconnect();
-      if (overlay && overlay.api === s.api) closeOverlay();
       states.delete(el);
+      mountedCount -= 1;
+      if (mountedCount <= 0) removeOverlay();   // the last calendar on the page; the others share the overlay
     },
   });
 })();

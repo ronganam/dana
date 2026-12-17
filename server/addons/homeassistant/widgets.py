@@ -1,5 +1,6 @@
 """The Home Assistant dashboard widgets (docs/dashboard.md): a climate
-device, lights, chosen entities and battery sensors, read from the user's
+device, a room (its climate device with its lights and fans), lights, chosen
+entities and battery sensors, read from the user's
 own Home Assistant (one shared ``/api/states`` read per connection). The
 widgets' controls call ``POST /api/ha/service`` (addons/homeassistant/api.py).
 Drawn by ``web/widget.js``."""
@@ -75,6 +76,26 @@ def _entities_field(label: str, help_text: str, placeholder: str) -> Field:
     return Field("entities", label, default="", required=False, label=label, help=help_text, placeholder=placeholder)
 
 
+def _climate(s: Optional[Dict[str, Any]], wanted: str) -> Dict[str, Any]:
+    """A climate entity's state as a widget shows it (see :func:`climate_widget`)."""
+    if s is None or not str(s.get("entity_id", "")).startswith("climate."):
+        return {"entity_id": None, "wanted": wanted or None}
+    a = s.get("attributes") or {}
+    return {"entity_id": s["entity_id"], "name": _name(s), "mode": s.get("state"),
+            "modes": list(a.get("hvac_modes") or []), "fan_mode": a.get("fan_mode"),
+            "fan_modes": list(a.get("fan_modes") or []), "current": _number(a.get("current_temperature")),
+            "target": _number(a.get("temperature")), "humidity": _number(a.get("current_humidity")),
+            "min": _number(a.get("min_temp")), "max": _number(a.get("max_temp")),
+            "step": _number(a.get("target_temp_step")) or 0.5, "unit": a.get("temperature_unit") or "°"}
+
+
+def _pick_climate(states: Dict[str, Dict[str, Any]], wanted: str) -> Dict[str, Any]:
+    """The chosen climate entity, or the first one when none is chosen."""
+    s = states.get(wanted) if wanted else next((v for k, v in sorted(states.items()) if k.startswith("climate.")),
+                                               None)
+    return _climate(s, wanted)
+
+
 @addon.widget("ha_climate", title="Climate", script="widget.js", icon="thermometer", refresh=30,
               sizes=("medium", "large"),
               settings=(Field("entity", "The climate device (an AC or a thermostat)", default="", required=False,
@@ -86,19 +107,7 @@ async def climate_widget(user: User, ctx: WidgetContext) -> Dict[str, Any]:
     """The climate device's state (``entity_id``, ``name``, ``mode``, ``modes``,
     ``fan_mode``, ``fan_modes``, ``current``, ``target``, ``humidity``, ``min``,
     ``max``, ``step``, ``unit``), or ``entity_id`` None when there is none."""
-    states = await _states(user)
-    wanted = (ctx.settings.get("entity") or "").strip()
-    s = states.get(wanted) if wanted else next((v for k, v in sorted(states.items()) if k.startswith("climate.")),
-                                               None)
-    if s is None or not str(s.get("entity_id", "")).startswith("climate."):
-        return {"entity_id": None, "wanted": wanted or None}
-    a = s.get("attributes") or {}
-    return {"entity_id": s["entity_id"], "name": _name(s), "mode": s.get("state"),
-            "modes": list(a.get("hvac_modes") or []), "fan_mode": a.get("fan_mode"),
-            "fan_modes": list(a.get("fan_modes") or []), "current": _number(a.get("current_temperature")),
-            "target": _number(a.get("temperature")), "humidity": _number(a.get("current_humidity")),
-            "min": _number(a.get("min_temp")), "max": _number(a.get("max_temp")),
-            "step": _number(a.get("target_temp_step")) or 0.5, "unit": a.get("temperature_unit") or "°"}
+    return _pick_climate(await _states(user), (ctx.settings.get("entity") or "").strip())
 
 
 @addon.widget("ha_lights", title="Lights", script="widget.js", icon="lightbulb", refresh=30,
@@ -163,3 +172,65 @@ async def batteries_widget(user: User, ctx: WidgetContext) -> Dict[str, Any]:
         out.append({"entity_id": eid, "name": _name(s) if s else eid,
                     "level": max(0, min(100, round(level))) if level is not None else None})
     return {"batteries": out}
+
+
+# Domains a Room widget switches (fans also get their speeds).
+ROOM_DOMAINS = ("light", "fan", "switch", "input_boolean")
+# The fan feature "set speed" (Home Assistant's FanEntityFeature.SET_SPEED).
+FAN_SET_SPEED = 1
+
+
+# The Room widget's climate setting for a room without one (empty means the first climate device).
+NO_CLIMATE = "none"
+
+
+async def room_climate_choices(user: User) -> List[Dict[str, str]]:
+    return [{"value": NO_CLIMATE, "label": "None (lights and fans only)"}] + await climate_choices(user)
+
+
+async def room_choices(user: User) -> List[Dict[str, str]]:
+    return _picks(await _states(user), lambda eid, s: eid.split(".", 1)[0] in ROOM_DOMAINS)
+
+
+def _control(s: Dict[str, Any]) -> Dict[str, Any]:
+    """One switchable entity of a Room widget: ``{entity_id, name, on}``, a light's
+    ``brightness`` (0-100 or None) and a fan's ``speed`` / ``speeds`` (its steps;
+    0 speeds: on and off only)."""
+    eid = s["entity_id"]
+    a = s.get("attributes") or {}
+    out: Dict[str, Any] = {"entity_id": eid, "name": _name(s), "on": s.get("state") == "on",
+                           "available": s.get("state") not in ("unavailable", "unknown")}
+    if eid.startswith("light."):
+        b = _number(a.get("brightness"))
+        out["brightness"] = round(b * 100 / 255) if b is not None and out["on"] else None
+    elif eid.startswith("fan."):
+        step = _number(a.get("percentage_step"))
+        features = int(_number(a.get("supported_features")) or 0)
+        speeds = round(100 / step) if step and step > 0 and features & FAN_SET_SPEED else 0
+        pct = _number(a.get("percentage"))
+        out["speeds"] = speeds if 2 <= speeds <= 10 else 0   # one speed is on / off; more than ten: no steps
+        out["speed"] = (min(out["speeds"], max(1, round(pct / (100 / out["speeds"]))))
+                        if out["speeds"] and out["on"] and pct else 0)
+    return out
+
+
+@addon.widget("ha_room", title="Room", script="widget.js", icon="sliders-horizontal", refresh=30,
+              sizes=("medium", "large", "wide"),
+              settings=(Field("climate", "The room's AC or thermostat", default="", required=False,
+                              label="Climate device",
+                              help="Its entity id; empty: the first climate device; none: no climate device.",
+                              placeholder="climate.bedroom"),
+                        _entities_field("Lights and fans", "Their entity ids, separated by commas.",
+                                        "light.bedroom, fan.bedroom")),
+              choices={"climate": room_climate_choices, "entities": room_choices}, multiple=("entities",),
+              description="One room's controls together: its AC (temperature, mode, fan) and its lights and fans")
+async def room_widget(user: User, ctx: WidgetContext) -> Dict[str, Any]:
+    """``climate`` (as :func:`climate_widget`; ``{"entity_id": None, "none":
+    True}`` when the setting is ``none``) and ``controls``: the chosen lights,
+    fans and switches (:func:`_control`), missing ones left out."""
+    states = await _states(user)
+    wanted = (ctx.settings.get("climate") or "").strip()
+    controls = [_control(states[eid]) for eid in _ids(ctx.settings.get("entities") or "")
+                if eid in states and eid.split(".", 1)[0] in ROOM_DOMAINS]
+    climate = {"entity_id": None, "none": True} if wanted == NO_CLIMATE else _pick_climate(states, wanted)
+    return {"climate": climate, "controls": controls}

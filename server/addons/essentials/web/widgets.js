@@ -24,15 +24,17 @@
     style: "widgets.css",
     bare: true,
     mount(el, w, api) {
-      el.innerHTML = `<div class="ew-clock"><span class="ew-date"></span><span class="ew-time"></span>`
+      el.innerHTML = `<div class="ew-clock"><span class="ew-date"></span><span class="ew-time"><span class="ew-hm"></span><span class="ew-sec"></span></span>`
         + `<span class="ew-weather dw-sub"></span></div>`;
-      const date = el.querySelector(".ew-date"), time = el.querySelector(".ew-time");
+      const date = el.querySelector(".ew-date"), hmEl = el.querySelector(".ew-hm"), secEl = el.querySelector(".ew-sec");
       const tick = () => {
         const now = new Date();
         date.textContent = w.size === "small" ? `${DAYS[now.getDay()].slice(0, 3)} ${now.getDate()} ${MONTHS[now.getMonth()].slice(0, 3)}`
           : `${DAYS[now.getDay()]} ${now.getDate()} ${MONTHS[now.getMonth()]}`;
         const hm = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
-        time.textContent = api.night() || w.size === "small" ? hm : `${hm}:${pad(now.getSeconds())}`;
+        // The seconds are a small suffix, so the hours and minutes get the width (read from the bed).
+        if (hmEl.textContent !== hm) hmEl.textContent = hm;
+        secEl.textContent = api.night() || w.size === "small" ? "" : `:${pad(now.getSeconds())}`;
       };
       tick();
       el._tick = setInterval(tick, 1000);

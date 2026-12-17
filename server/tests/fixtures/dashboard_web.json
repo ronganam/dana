@@ -48,84 +48,171 @@
      "widget": "cameras"
     },
     {
-     "addon": "tasks",
-     "data": {
-      "briefing": null,
-      "due": [
-       {
-        "due_date": "2026-12-02",
-        "id": "task-1",
-        "overdue": false,
-        "priority": "medium",
-        "title": "Pay the water bill"
-       }
-      ],
-      "high_priority": [],
-      "reminders_today": []
-     },
-     "id": "reminders-1",
-     "refresh": 60,
-     "script": "/addons/tasks/web/widget.js?v=RELEASE",
-     "settings": {},
-     "size": "medium",
-     "title": "Reminders",
-     "widget": "reminders"
-    },
-    {
      "addon": "homeassistant",
      "data": {
-      "current": 23.5,
-      "entity_id": "climate.bedroom",
-      "fan_mode": "auto",
-      "fan_modes": [
-       "auto",
-       "low",
-       "high"
-      ],
-      "humidity": 48.0,
-      "max": 30.0,
-      "min": 16.0,
-      "mode": "cool",
-      "modes": [
-       "off",
-       "cool",
-       "heat"
-      ],
-      "name": "Bedroom AC",
-      "step": 0.5,
-      "target": 22.0,
-      "unit": "°C"
+      "climate": {
+       "current": 23.5,
+       "entity_id": "climate.bedroom",
+       "fan_mode": "auto",
+       "fan_modes": [
+        "auto",
+        "low",
+        "high"
+       ],
+       "humidity": 48.0,
+       "max": 30.0,
+       "min": 16.0,
+       "mode": "cool",
+       "modes": [
+        "off",
+        "cool",
+        "heat"
+       ],
+       "name": "Bedroom AC",
+       "step": 0.5,
+       "target": 22.0,
+       "unit": "°C"
+      },
+      "controls": []
      },
-     "id": "ha_climate-1",
+     "id": "ha_room-1",
      "refresh": 30,
      "script": "/addons/homeassistant/web/widget.js?v=RELEASE",
      "settings": {
-      "entity": ""
+      "climate": "",
+      "entities": ""
      },
      "size": "medium",
-     "title": "Climate",
-     "widget": "ha_climate"
+     "title": "Room",
+     "widget": "ha_room"
     },
     {
-     "addon": "homeassistant",
+     "addon": "calendar",
      "data": {
-      "batteries": [
+      "days": [
        {
-        "entity_id": "sensor.robin_phone_battery",
-        "level": 81,
-        "name": "Robin's phone battery"
+        "date": "2026-12-17",
+        "events": [
+         {
+          "all_day": false,
+          "calendar_id": "primary",
+          "end": "2026-12-17T10:00:00+00:00",
+          "id": "e1",
+          "location": "",
+          "start": "2026-12-17T09:30:00+00:00",
+          "title": "Dentist"
+         }
+        ],
+        "label": "Today"
+       },
+       {
+        "date": "2026-12-18",
+        "events": [
+         {
+          "all_day": true,
+          "calendar_id": "family",
+          "end": "2026-12-19",
+          "id": "e2",
+          "location": "",
+          "start": "2026-12-18",
+          "title": "Gal's birthday"
+         }
+        ],
+        "label": "Tomorrow"
        }
-      ]
+      ],
+      "today": "2026-12-17",
+      "weeks": {
+       "days": [
+        {
+         "date": "2026-12-13",
+         "events": []
+        },
+        {
+         "date": "2026-12-14",
+         "events": []
+        },
+        {
+         "date": "2026-12-15",
+         "events": []
+        },
+        {
+         "date": "2026-12-16",
+         "events": []
+        },
+        {
+         "date": "2026-12-17",
+         "events": [
+          {
+           "all_day": false,
+           "calendar_id": "primary",
+           "end": "2026-12-17T10:00:00+00:00",
+           "id": "e1",
+           "location": "",
+           "start": "2026-12-17T09:30:00+00:00",
+           "title": "Dentist"
+          }
+         ]
+        },
+        {
+         "date": "2026-12-18",
+         "events": [
+          {
+           "all_day": true,
+           "calendar_id": "family",
+           "end": "2026-12-19",
+           "id": "e2",
+           "location": "",
+           "start": "2026-12-18",
+           "title": "Gal's birthday"
+          }
+         ]
+        },
+        {
+         "date": "2026-12-19",
+         "events": []
+        },
+        {
+         "date": "2026-12-20",
+         "events": []
+        },
+        {
+         "date": "2026-12-21",
+         "events": []
+        },
+        {
+         "date": "2026-12-22",
+         "events": []
+        },
+        {
+         "date": "2026-12-23",
+         "events": []
+        },
+        {
+         "date": "2026-12-24",
+         "events": []
+        },
+        {
+         "date": "2026-12-25",
+         "events": []
+        },
+        {
+         "date": "2026-12-26",
+         "events": []
+        }
+       ],
+       "start": "2026-12-13"
+      }
      },
-     "id": "ha_batteries-1",
-     "refresh": 60,
-     "script": "/addons/homeassistant/web/widget.js?v=RELEASE",
+     "id": "calendar-1",
+     "refresh": 300,
+     "script": "/addons/calendar/web/widget.js?v=RELEASE",
      "settings": {
-      "sensors": ""
+      "weeks": "1"
      },
-     "size": "small",
-     "title": "Batteries",
-     "widget": "ha_batteries"
+     "size": "wide",
+     "title": "Calendar",
+     "widget": "calendar"
     }
    ]
   },
@@ -188,23 +275,19 @@
        "widget": "cameras"
       },
       {
-       "settings": {},
+       "settings": {
+        "climate": "",
+        "entities": ""
+       },
        "size": "medium",
-       "widget": "reminders"
+       "widget": "ha_room"
       },
       {
        "settings": {
-        "entity": ""
+        "weeks": "1"
        },
-       "size": "medium",
-       "widget": "ha_climate"
-      },
-      {
-       "settings": {
-        "sensors": ""
-       },
-       "size": "small",
-       "widget": "ha_batteries"
+       "size": "wide",
+       "widget": "calendar"
       }
      ]
     },
@@ -437,6 +520,18 @@
          "value": "climate.bedroom"
         },
         {
+         "label": "Bedroom ceiling fan",
+         "value": "fan.bedroom_ceiling"
+        },
+        {
+         "label": "Bedroom heater",
+         "value": "switch.bedroom_heater"
+        },
+        {
+         "label": "Desk fan",
+         "value": "fan.desk"
+        },
+        {
          "label": "Hall",
          "value": "light.hall"
         },
@@ -494,6 +589,73 @@
       "medium"
      ],
      "title": "Batteries"
+    },
+    {
+     "addon": "homeassistant",
+     "description": "One room's controls together: its AC (temperature, mode, fan) and its lights and fans",
+     "icon": "sliders-horizontal",
+     "key": "ha_room",
+     "refresh": 30,
+     "settings": [
+      {
+       "choices": [
+        {
+         "label": "None (lights and fans only)",
+         "value": "none"
+        },
+        {
+         "label": "Bedroom AC",
+         "value": "climate.bedroom"
+        },
+        {
+         "label": "Office AC",
+         "value": "climate.office"
+        }
+       ],
+       "default": "",
+       "help": "Its entity id; empty: the first climate device; none: no climate device.",
+       "label": "Climate device",
+       "multiple": false,
+       "name": "climate",
+       "placeholder": "climate.bedroom"
+      },
+      {
+       "choices": [
+        {
+         "label": "Bedroom ceiling fan",
+         "value": "fan.bedroom_ceiling"
+        },
+        {
+         "label": "Bedroom heater",
+         "value": "switch.bedroom_heater"
+        },
+        {
+         "label": "Desk fan",
+         "value": "fan.desk"
+        },
+        {
+         "label": "Hall",
+         "value": "light.hall"
+        },
+        {
+         "label": "Kitchen",
+         "value": "light.kitchen"
+        }
+       ],
+       "default": "",
+       "help": "Their entity ids, separated by commas.",
+       "label": "Lights and fans",
+       "multiple": true,
+       "name": "entities",
+       "placeholder": "light.bedroom, fan.bedroom"
+      }
+     ],
+     "sizes": [
+      "medium",
+      "large",
+      "wide"
+     ],
+     "title": "Room"
     },
     {
      "addon": "calendar",

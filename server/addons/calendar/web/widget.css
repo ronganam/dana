@@ -1,10 +1,10 @@
 /* The calendar addon's dashboard widget (web/widget.js): the week grid with its 1W / 2W switch, the full-screen
    calendar, and the today / tomorrow list of a narrow widget. Calendars on the hues; today in the accent. Plain hex /
-   rgba (older WebViews); no motion but presses. Classes are cal-* (cw-* is the camera widget's, on the same page). */
-.cal-body { padding-top: 16px; }
+   rgba (older WebViews); no motion but presses and the full-screen view's 90 ms fade. Classes are cal-* (cw-* is the camera widget's, on the same page). */
+.cal-body { padding: 10px 12px 12px !important; cursor: pointer; }
 
 /* --- Header: title, the dates shown, the switch --- */
-.cal-top { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; min-height: 48px; margin-bottom: 10px; }
+.cal-top { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; min-height: 44px; margin-bottom: 6px; padding-left: 4px; }
 .cal-title { font-size: 18px; font-weight: 600; color: var(--ink-soft); }
 .cal-range { font-size: 16px; color: var(--mute); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .cal-switch {
@@ -12,7 +12,7 @@
     background: var(--canvas); border: 0; border-radius: var(--radius-full);
 }
 .cal-sw {
-    min-width: 64px; height: 48px; padding: 0 16px; border-radius: var(--radius-full);
+    min-width: 58px; height: 44px; padding: 0 14px; border-radius: var(--radius-full);
     font-size: 17px; font-weight: 600; color: var(--ink-soft); letter-spacing: 0;
     transition: transform var(--dur-fast) var(--ease-standard);
 }
@@ -23,13 +23,13 @@
 
 /* --- The grid: one row per week, one column per day --- */
 .cal-cal { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; --cal-fs: 16px; }
-.cal-weeks { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
-.cal-week { flex: 1 1 0; min-height: 0; display: grid; gap: 5px; }
+.cal-weeks { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.cal-week { flex: 1 1 0; min-height: 0; display: grid; gap: 4px; }
 .cal-cal[data-weeks="1"] .cal-next { display: none; }
 
 .cal-col {
     display: flex; flex-direction: column; min-width: 0; min-height: 0;
-    padding: 8px 8px 6px; border-radius: var(--radius-md);
+    padding: 6px 6px 5px; border-radius: var(--radius-md);
     background: var(--canvas); border: 0;
     cursor: pointer; outline: none;
 }
@@ -45,6 +45,9 @@
 .cal-is-today .cal-dn { color: var(--accent); }
 .cal-mo { font-size: 15px; font-weight: 600; color: var(--accent); letter-spacing: 0; }
 .cal-gone .cal-dh { margin-bottom: 3px; }
+/* A column too narrow for "Sun 13": the date alone (each column is its own container). */
+.cal-col { container-type: inline-size; }
+@container (max-width: 74px) { .cal-dn, .cal-mo { display: none; } }
 
 .cal-evs { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 3px; overflow: hidden; }
 .cal-ev {
@@ -80,10 +83,15 @@
 .cal-ev.cal-rose { --cal-hue: var(--rose); --cal-tint: rgba(245, 142, 176, 0.22); }
 
 /* --- The full-screen calendar, over the dashboard (below the night dimmer) --- */
-.cal-overlay { position: fixed; inset: 0; z-index: 80; background: rgba(8, 5, 14, 0.62); display: flex; padding: 10px 14px; }
+/* Always in the page once drawn, invisible until opened (.cal-open-now): opening is a class, not a redraw. */
+.cal-overlay {
+    position: fixed; inset: 0; z-index: 80; contain: layout paint style; background: rgba(8, 5, 14, 0.62); display: flex; padding: 8px 10px;
+    visibility: hidden; opacity: 0; pointer-events: none; transition: opacity 90ms linear, visibility 0s linear 90ms;
+}
+.cal-overlay.cal-open-now { visibility: visible; opacity: 1; pointer-events: auto; transition: opacity 90ms linear; cursor: pointer; }
 html[data-tv] .cal-overlay { padding: 22px 30px; }
 .cal-sheet {
-    flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; padding: 12px 14px 14px;
+    flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; padding: 10px 12px 12px;
     background: var(--surface); border: 0; border-radius: 28px;
 }
 .cal-sheet .cal-cal { --cal-fs: clamp(16px, 1.2vw, 22px); }
@@ -91,13 +99,14 @@ html[data-tv] .cal-overlay { padding: 22px 30px; }
 .cal-sheet .cal-top { min-height: 42px; margin-bottom: 10px; }
 .cal-sheet .cal-title { font-size: 22px; }
 .cal-sheet .cal-range { font-size: 18px; }
-.cal-sheet .cal-sw { min-width: 72px; height: 56px; font-size: 18px; }
+.cal-sheet .cal-sw { min-width: 72px; height: 52px; font-size: 18px; }
+.cal-switch { cursor: default; }
 .cal-sheet .cal-dd { font-size: 23px; }
 .cal-sheet .cal-is-today .cal-dd { min-width: 32px; height: 32px; font-size: 19px; }
 .cal-sheet .cal-dn { font-size: 16px; }
-.cal-sheet .cal-col { cursor: default; padding: 8px 8px 6px; }
+.cal-sheet .cal-col { padding: 8px 8px 6px; }
 .cal-close {
-    flex: 0 0 auto; width: 64px; height: 64px; border-radius: var(--radius-full);
+    flex: 0 0 auto; width: 56px; height: 56px; border-radius: var(--radius-full);
     display: inline-flex; align-items: center; justify-content: center; color: var(--body-strong);
     background: var(--canvas-raised); transition: transform var(--dur-fast) var(--ease-standard);
 }

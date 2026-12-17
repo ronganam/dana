@@ -398,9 +398,9 @@ dashboard carry the dark tokens as plain values (older WebViews).
 ## Dashboards (`static/dashboard.css`, `static/dashboard.js`, the addons' widget scripts)
 
 A low-power target: a wall tablet's or TV's WebView (`docs/dashboard.md`), readable from 2–3 m. The dark tokens
-written as plain hex and rgba (no `rgb(var() / a)`), Roboto Flex, no glow. Each widget is a surface with 24 px
-corners (`.dw`, a 16 px title line `.dw-head` unless the renderer is `bare`) on a four-column grid packed with no
-holes (`pack()`); a TV (the Dana TV user agent, or `?tv=1`) gets wider margins inside the overscan area. Shared
+written as plain hex and rgba (no `rgb(var() / a)`), Roboto Flex, no glow. Each widget is a surface with 20 px
+corners (`.dw`, a 17 px title line `.dw-head` unless the renderer is `bare`) on a four-column grid packed with no
+holes (`pack()`) and 10 px apart, so a tablet's screen goes to the widgets; a TV (the Dana TV user agent, or `?tv=1`) gets wider margins inside the overscan area. Shared
 pieces: `.dw-big` (a 44 px value, 600, tabular), `.dw-sub`, `.dw-list` / `.dw-item` (17 px rows), `.dw-dot`,
 `.dw-end`, `.dw-pill` / `.active` (48 px, accent container when active), `.dw-bar`, `.dw-empty`, `.dw-note`,
 `.dw-rtl`. Presses are at least 64 px where a person stands at the screen (the glance's OK, Ask Dana, the message

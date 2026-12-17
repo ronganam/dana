@@ -7,7 +7,8 @@
  *
  * The page itself: ?zoom= (20-300, the kiosk's scale), night mode (inside the kiosk app the tablet's light sensor
  * decides and dims the real backlight; elsewhere the 22-7 schedule and a black overlay; ?night=23-6 | off,
- * ?nightdim=0.55, ?nightlux=5, ?backlight=6), the Ask Dana button (kiosk only), burn-in drift.
+ * ?nightdim=0.55, ?nightlux=5, ?backlight=6; at night a tap only wakes the screen), the Ask Dana button (kiosk
+ * only), burn-in drift.
  *
  * Events: GET /api/dashboard/events (Server-Sent Events, reconnecting by itself) brings the owner's glances (a
  * reminder, a message: a card over the grid for GLANCE_MS, OK or a tap closes it) and live changes (the Live
@@ -156,12 +157,28 @@
     setInterval(applyNight, 5000);
     syncBacklight();
     if (USE_LIGHT_SENSOR) { refreshLight(); setInterval(refreshLight, 10000); }
-    // A tap at night restores full brightness for NIGHT_WAKE_MS.
-    document.addEventListener("pointerdown", () => {
+    // A tap at night restores full brightness for NIGHT_WAKE_MS, and does only that: a half-asleep touch on a
+    // bedside screen must not change the AC or open the calendar. The press it starts is swallowed.
+    let swallow = false;
+    document.addEventListener("pointerdown", (e) => {
         if (!nightActive) return;
+        swallow = true;
+        e.preventDefault();
+        e.stopPropagation();
         nightWakeUntil = Date.now() + NIGHT_WAKE_MS;
         applyNight();
     }, true);
+    for (const type of ["pointerup", "click"]) {
+        document.addEventListener(type, (e) => {
+            if (!swallow) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (type === "click") swallow = false;
+            else setTimeout(() => { swallow = false; }, 400);   // no click came (lifted elsewhere)
+        }, true);
+    }
+    // A tap that ends without a click (a drag) must not swallow the next one.
+    document.addEventListener("pointercancel", () => { swallow = false; }, true);
 
     // Burn-in protection: nudge the layout a few px every 3 minutes; the screensaver drifts further, slowly.
     const SCREENSAVER = params.get("screensaver") === "1";
