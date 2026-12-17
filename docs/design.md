@@ -108,7 +108,9 @@ Each surface has these, with these names, and screens use them instead of their 
 - **Approval card** — warm surface; an icon square; the question naming the target ("Send a WhatsApp to Gal?",
   "Delete the reminder ‘Pay arnona’?"); one line why it asks; the exact words it would send on a raised warm
   surface; label · value facts; then the filled outcome verb ("Send", "Delete") and the text no ("Don't send",
-  "Keep it"). Identical on every surface.
+  "Keep it"). Identical on every surface. When the card does not show all of its text, the yes waits behind "Read
+  all before answering" (on the phone, the web and the TV; the watch and the car, which cannot open it, offer only
+  the no); the no always works.
 - **Step line** — a turn's tool steps in present tense while running ("Checking the calendar…"), past tense when done
   ("Checked the calendar"), and "Couldn't …" in the error colour when failed, with Retry.
 - **Receipt** — after anything done without asking: a snackbar "Added ‘Buy flowers’ · Undo" (6–10 s) and the same
