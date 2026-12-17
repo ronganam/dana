@@ -11,21 +11,25 @@ starts with it > contains > matched only in the body).
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any, Dict, Iterable, List, Optional
 
 from core.addons import registry
 from core.users import User
 
 
-def search(user: User, q: str, limit: int = 5) -> List[Dict[str, Any]]:
-    """``user``'s items matching ``q`` across their addons."""
+def search(user: User, q: str, limit: int = 5, addons: Optional[Iterable[str]] = None) -> List[Dict[str, Any]]:
+    """``user``'s items matching ``q`` across their addons (only ``addons``' searches when given: a
+    connected app's)."""
     q = (q or "").strip()[:100]
     if not q:
         return []
     limit = max(1, min(int(limit or 5), 20))
     results: List[Dict[str, Any]] = []
     kinds: List[str] = []
+    only = None if addons is None else set(addons)
     for hook in registry.hooks("search", user):
+        if only is not None and hook.addon not in only:
+            continue
         try:
             hits = hook.func(user, q, limit) or []
         except Exception:

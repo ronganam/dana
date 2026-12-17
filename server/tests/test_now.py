@@ -477,7 +477,7 @@ async def main():
               appr["title"] == "Send a WhatsApp message to \u2068Gal\u2069"
               and appr["card"]["question"] == appr["title"] + "?"
               and [a["label"] for a in appr["secondary"]] == ["Send", "Don't send"]
-              and appr["blocks"] == [{"type": "text", "label": "Message", "text": "on my way"}]
+              and appr["blocks"][0] == {"type": "text", "label": "Message", "text": "on my way"}
               and "{" not in json.dumps(appr["blocks"], ensure_ascii=False).replace('{"type"', ""), appr)
         check("approval: the request is apart (asked), never the subtitle",
               appr["asked"] == "tell Gal I'm late" and "why" not in appr, appr)
@@ -779,11 +779,11 @@ async def main():
         D = approval_text.describe
         d = D("send_whatsapp_message", {"chat_id": "972501234567@c.us", "text": "בדרך, עשר דקות"})
         check("approval text: a number known in People → the person's name; message as the body",
-              d["title"] == "Send a WhatsApp message to \u2068Gal\u2069" and d["body_label"] == "Message"
+              d["title"] == "Send a WhatsApp message to \u2068Gal\u2069 (+972501234567)" and d["body_label"] == "Message"
               and d["body"] == "בדרך, עשר דקות", d)
         check("approval text: unknown number → +number",
               D("send_whatsapp_message", {"chat_id": "972509999999@c.us", "text": "hi"})["title"]
-              == "Send a WhatsApp message to \u2068+972509999999\u2069")
+              == "Send a WhatsApp message to +972509999999")
         check("approval text: delete_task names the reminder, not its id",
               D("delete_task", {"item": IDS["t_wake"]}, OWNER)["title"] == "Delete the reminder \u2018\u2068Take vitamins\u2069\u2019")
         check("approval text: delete_task by title names the reminder the tool would delete",

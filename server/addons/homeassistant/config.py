@@ -15,12 +15,13 @@ DEFAULT_HOST = "http://homeassistant.local:8123"
 BATTERY_SENSOR = "phone_battery_sensor"  # phone battery sensor: the Batteries widget's default
 TV = "tv_entity"                         # the TV's media_player: tv_open / tv_volume / control_android_tv's default
 TV_CHANNEL = "tv_channel_command"        # ADB command with {channel}: control_android_tv's watch_channel
-# What a connected app (core/connector/) never runs without asking, even when its user allowed it
-# call_ha_service: entities of these domains, and covers of these device classes (comma-separated).
-ASK_DOMAINS = "connector_ask_domains"
-ASK_COVERS = "connector_ask_cover_classes"
-DEFAULT_ASK_DOMAINS = "lock, alarm_control_panel"
-DEFAULT_ASK_COVERS = "door, gate, garage"
+# What a connected app (core/connector/) allowed to control the home may run without asking: the
+# ordinary state services of entities of these domains, and of covers only those of these device
+# classes (comma-separated). Everything else asks (addons/homeassistant/tools.py ``runs_without_asking``).
+APP_DOMAINS = "connector_domains"
+APP_COVERS = "connector_cover_classes"
+DEFAULT_APP_DOMAINS = "light, switch, fan, climate, media_player, cover"
+DEFAULT_APP_COVERS = "awning, blind, curtain, shade, shutter, window"
 
 
 def setting(conn: Connection, name: str) -> Optional[str]:

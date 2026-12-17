@@ -209,6 +209,62 @@ def _pick_best_alphabetical(candidates: list[dict]) -> Optional[dict]:
 
 
 
+async def _candidates(conn: Connection) -> list[dict]:
+    """The user's WAHA chats and contacts as ``{id, name}``."""
+    mapping = await get_chat_id_to_name_map(conn)
+    out: Dict[str, str] = {}
+    for cid, name in mapping.items():
+        if "@" in cid:
+            out.setdefault(cid, name)
+    return [{"id": cid, "name": name} for cid, name in out.items()]
+
+
+async def exact_chat(conn: Connection, chat_id_or_name: str) -> tuple[str, str]:
+    """The one chat ``chat_id_or_name`` names, as ``(chat id, name)``, with no guess (a connected app's
+    send is pinned to it before the user approves): a chat id (or a message id: its chat) as it is;
+    a name that is exactly one saved or preferred contact, or that matches exactly one chat or
+    contact (its whole name first, else a part of it, in either script). The chats' names are read
+    (and cached for the approval card).
+
+    Raises:
+        ValueError: no chat, or several, match (the sentence lists them).
+    """
+    value = (chat_id_or_name or "").strip().strip("`")
+    if not value:
+        raise ValueError("Say which chat: a contact or group name, or a chat id.")
+    as_chat = chat_of(value)
+    candidates = await _candidates(conn)
+    names = {c["id"]: c["name"] for c in candidates}
+    if as_chat:
+        return as_chat, names.get(as_chat, as_chat)
+    low = value.lower()
+    key = low.replace(" ", "_").replace("-", "_")
+    rows = saved_contacts.resolve_rows(conn.user, low, key)
+    exact_rows = [r for r in rows if r["key"] == key]
+    if len(exact_rows) == 1 or (len(rows) == 1 and not exact_rows):
+        found = str((exact_rows or rows)[0]["value"]).strip()
+        return found, names.get(found, found)
+    preferred_id = saved_contacts.preferred(conn.user, low)
+    if preferred_id:
+        return preferred_id, names.get(preferred_id, preferred_id)
+    whole = [c for c in candidates if c["name"].lower() == low]
+    whole = [c for c in whole if not c["id"].endswith("@lid")] or whole
+    if len(whole) == 1:
+        return whole[0]["id"], whole[0]["name"]
+    en, he = transliterate_he_to_en(value), _transliterate_en_to_he(value)
+    partial = whole or [c for c in candidates if low in c["name"].lower() or (en and en in c["name"].lower())
+                        or (he and he in c["name"].lower())]
+    # One person can be listed under their number and their linked id (@lid): the number is the chat.
+    partial = [c for c in partial if not c["id"].endswith("@lid")] or partial
+    if len(partial) == 1:
+        return partial[0]["id"], partial[0]["name"]
+    if partial:
+        listed = "; ".join(f"{c['name']} ({c['id']})" for c in partial[:10])
+        raise ValueError(f"Several WhatsApp chats match '{value}': {listed}. Pass the chat id of the one meant.")
+    raise ValueError(f"No WhatsApp chat matches '{value}'. Pass a chat id (from list_whatsapp_chats or "
+                     "search_whatsapp_chats).")
+
+
 async def resolve_chat_id_and_name(conn: Connection, chat_id_or_name: str) -> tuple[str, str]:
     """Helper to resolve a chat ID or contact/group name to a valid WhatsApp chat ID and name.
 
@@ -223,7 +279,20 @@ async def resolve_chat_id_and_name(conn: Connection, chat_id_or_name: str) -> tu
 
     url, headers, session = config(conn)
 
-    # 1. Resolve from the user's saved contacts first
+    # 1. A chat ID (or a message ID, whose chat it is) is sent to exactly as given: look up its name if possible
+    as_chat = chat_of(chat_id_or_name)
+    if as_chat and as_chat != chat_id_or_name:
+        logger.info(f"'{chat_id_or_name}' is a message id; using its chat '{as_chat}'")
+    if as_chat:
+        chat_name = as_chat
+        try:
+            mapping = await get_chat_id_to_name_map(conn)
+            chat_name = mapping.get(as_chat, as_chat)
+        except Exception:
+            pass
+        return as_chat, chat_name
+
+    # 2. Resolve from the user's saved contacts
     query_lower = chat_id_or_name.lower()
     try:
         query_normalized = query_lower.replace(" ", "_").replace("-", "_")
@@ -237,21 +306,6 @@ async def resolve_chat_id_and_name(conn: Connection, chat_id_or_name: str) -> tu
             return resolved_val, resolved_key_name
     except Exception as e:
         logger.error(f"Error querying saved contacts in resolve: {e}")
-
-    # 2. A chat ID (or a message ID, whose chat it is): look up its name if possible, or fall back to the ID
-    as_chat = chat_of(chat_id_or_name)
-    if as_chat and as_chat != chat_id_or_name:
-        logger.info(f"'{chat_id_or_name}' is a message id; using its chat '{as_chat}'")
-        chat_id_or_name = as_chat
-    if as_chat:
-        chat_name = chat_id_or_name
-        try:
-            mapping = await get_chat_id_to_name_map(conn)
-            if chat_id_or_name in mapping:
-                chat_name = mapping[chat_id_or_name]
-        except Exception:
-            pass
-        return chat_id_or_name, chat_name
 
     # 2b. Check preferred contacts mapping
     preferred_id = saved_contacts.preferred(conn.user, query_lower)

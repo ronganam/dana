@@ -31,7 +31,7 @@ from typing import Any, Dict, Optional, Set, Union
 from aiohttp import web
 
 from core import notify, ratelimit
-from core.auth import MCP_PATH, request_device, request_token_id, request_user
+from core.auth import MCP_PATH, UNAUTHORIZED, request_device, request_token_id, request_user
 from core.connector import apps, catalog, held as held_calls, protocol, record, tools
 from core.connector.catalog import Invalid
 from core.users import User
@@ -39,6 +39,8 @@ from core.users import User
 logger = logging.getLogger(__name__)
 
 _notices: Set["asyncio.Task[Any]"] = set()
+# The most a POST /mcp body may hold.
+MAX_BODY = 256 * 1024
 
 
 def first_use_notice(app: apps.App) -> str:
@@ -90,22 +92,41 @@ def _one(user: User, app: apps.App) -> Dict[str, Any]:
 
 # --- MCP -----------------------------------------------------------------------------------
 
+async def _read_at_most(request: web.Request, limit: int) -> Optional[bytes]:
+    """The request's body, or None when it is longer than ``limit`` bytes (read no further)."""
+    if request.content_length is not None and request.content_length > limit:
+        return None
+    body = bytearray()
+    while True:
+        chunk = await request.content.read(64 * 1024)
+        if not chunk:
+            return bytes(body)
+        body += chunk
+        if len(body) > limit:
+            return None
+
+
 async def mcp_api(request: web.Request) -> web.StreamResponse:
-    """POST /mcp"""
+    """POST /mcp: one JSON-RPC message of at most :data:`MAX_BODY` bytes. The app's last use (and its
+    first-use notice) is recorded only for a well-formed message."""
     user = request_user(request)
     app = apps.for_token(user, request_token_id(request))
     if app is None:
-        return web.json_response({"error": "Unauthorized"}, status=401)
-    client = ratelimit.client_key(request)
-    if apps.touch(app, client):
-        _notice_first_use(user, app)
+        return web.json_response(UNAUTHORIZED, status=401)
+    raw = await _read_at_most(request, MAX_BODY)
+    if raw is None:
+        return web.json_response(protocol.error(None, protocol.INVALID_REQUEST, "The request is too large"),
+                                 status=413)
     try:
-        message = json.loads(await request.read())
+        message = json.loads(raw)
     except ValueError:
         return web.json_response(protocol.error(None, protocol.PARSE_ERROR, "Parse error"), status=400)
     if isinstance(message, list):
         return web.json_response(protocol.error(None, protocol.INVALID_REQUEST, "Batches are not supported"),
                                  status=400)
+    client = ratelimit.client_key(request)
+    if protocol.well_formed(message) and apps.touch(app, client):
+        _notice_first_use(user, app)
     reply = await protocol.answer(app, user, message, client=client)
     if reply is None:
         return web.Response(status=202)

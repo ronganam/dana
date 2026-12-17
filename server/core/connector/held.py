@@ -66,6 +66,11 @@ class TooMany(Exception):
     """The app already has :data:`MAX_OPEN` calls waiting for the user."""
 
 
+class TooLong(Exception):
+    """The call's approval card would be cut (``approval_text.too_long``): the user could not read in
+    full what they would approve, so it is refused, never held."""
+
+
 @dataclass(frozen=True)
 class Held:
     """One held call."""
@@ -152,6 +157,7 @@ def hold(app: apps.App, user: User, tool: Tool, args: Dict[str, Any]) -> Tuple[H
 
     Raises:
         TooMany: the app has :data:`MAX_OPEN` calls waiting already.
+        TooLong: its card would be cut.
     """
     assert tool.connector is not None
     expire_due()
@@ -169,6 +175,8 @@ def hold(app: apps.App, user: User, tool: Tool, args: Dict[str, Any]) -> Tuple[H
     if waiting >= MAX_OPEN:
         raise TooMany(app.id)
     card = approval_text.asked_by(approval_text.describe(tool.name, args, user), app.name)
+    if approval_text.too_long(card):
+        raise TooLong(app.id)
     log_id = action_log.approval_asked(user, tool.name, args, action_log.Why("connector", app.id, app.name))
     now = _now()
     held_id = uuid.uuid4().hex
@@ -242,8 +250,9 @@ async def _run(user: User, held: Held, tool: Tool, surface: str) -> Held:
         except registry.ToolNotAvailable:
             text, status = UNAVAILABLE, "failed"
         except Exception as e:
-            logger.error(f"Held call {held.id} ({tool.name}) failed for user {user.id}: {e}", exc_info=True)
-            text, status = f"Error: {e}" if str(e) else f"Error: {type(e).__name__}", "failed"
+            # One line in the log; never the exception's text to the app (tool_failure reads only its type).
+            logger.warning(f"Held call {held.id} ({tool.name}) failed for user {user.id}: {type(e).__name__}: {e}")
+            text, status = f"Error: {tool_failure.sentence(tool.name, 'Error', e)}", "failed"
     return _finish(user, held, status, text, surface=surface, undos=tuple(u["id"] for u in undos))
 
 

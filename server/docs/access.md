@@ -645,7 +645,7 @@ Rules:
 | `about` | About-you facts and learner | none | none | built in, no sharing; facts, "do not re-add", the size cap, the prompt section and the learner per user (docs/about.md) |
 | `people` | people, briefs | none | none | built in, no sharing; people, their numbers (unique per user), briefs and the call card per user; calls / notifications linked only from the user's own (both by their `user_id`, `activity.calls_sql` / `notifications_sql`) (docs/people.md) |
 | `phone` | the Android phone: push, notifications Inbox, calls and suggestions, app icons (files per user under `app-icons/<user id>/`) | none (each device pairs and gets its own token; its push registration is keyed by that device) | none | built in. Devices, push events (one `seq` numbering for the server, each event fetched only by its user), notifications (FTS, rules, summaries, declines, action requests, digest state), calls (uploads, recordings, transcripts, labels, FTS search, processing / reanalysis / backfill as the owner), call and notification suggestions (only their owner's: listed, accepted, dismissed, edited, undone, popped up), context chats on them, the self-check marks `push` / `notification_sync` / `triage`, the calls check and the loops per user; `/api/phone/*`, `/api/notifications/*`, `/api/calls/*` and `/api/suggestions/*` for the caller, 403 `not_connected` without the addon (docs/notifications.md, docs/calls.md) |
-| `homeassistant` | Home Assistant | `host` (an address), `token` | `phone_battery_sensor` (the dashboards' Batteries widget default), `tv_entity` (the TV's media player `tv_open` / `tv_volume` / `control_android_tv` use when not given one; its device's other players are used too) + `tv_channel_command` (an ADB command with `{channel}` for `control_android_tv`'s `watch_channel`, e.g. a TV provider app's deep link; unset: no channel changes); `connector_ask_domains` (default `lock, alarm_control_panel`) and `connector_ask_cover_classes` (default `door, gate, garage`): what a connected app's `control_home_device` always asks for ("Home Assistant" below) | no limits on Dana's side: whatever the token can do. Everything per connection: REST / WebSocket clients, zones, states cache, home map, media players' details. Tools, `/api/ha/*` (zone import included), the HA camera proxies (which also need `cameras`): the caller's connection, 403 `not_connected` without it |
+| `homeassistant` | Home Assistant | `host` (an address), `token` | `phone_battery_sensor` (the dashboards' Batteries widget default), `tv_entity` (the TV's media player `tv_open` / `tv_volume` / `control_android_tv` use when not given one; its device's other players are used too) + `tv_channel_command` (an ADB command with `{channel}` for `control_android_tv`'s `watch_channel`, e.g. a TV provider app's deep link; unset: no channel changes); `connector_domains` (default `light, switch, fan, climate, media_player, cover`) and `connector_cover_classes` (default `awning, blind, curtain, shade, shutter, window`): what a connected app's `control_home_device` may run without asking ("Home Assistant" below) | no limits on Dana's side: whatever the token can do. Everything per connection: REST / WebSocket clients, zones, states cache, home map, media players' details. Tools, `/api/ha/*` (zone import included), the HA camera proxies (which also need `cameras`): the caller's connection, 403 `not_connected` without it |
 | `whatsapp` | WAHA | `url` (an address), `api_key` (optional), `session` (a name, not one another user's connection uses) | `voice_telegram_chat_id` (none): the user's voice-transcript chat (their own Telegram id unless an admin sets it) | account: the session's WhatsApp id, learned from WAHA (routes inbound events, see "Inbound"). Tools, name maps, "me", dedupe, saved contacts (`whatsapp_contacts`) and the images its tools save per connection / user (docs/whatsapp.md). No HTTP endpoint of its own besides the inbound webhook |
 | `calendar` | Google Calendar | `refresh_token` (from the Google sign-in, "Google account") | `calendar_id` (`primary`): where new events go, `selected_calendars` (none): ids of the calendars shown and searched (none chosen: `calendar_id`) | OAuth client id/secret are server-wide. The tools take a calendar by name or ID (default: `calendar_id` for writes, the selected ones for `search_calendar`), times as `YYYY-MM-DDTHH:MM` (the user's zone) or `YYYY-MM-DD` (all day; an end names the last day); `search_calendar` defaults to today + 30 days (with a query: a year back and ahead) and cuts descriptions; `update_event` with only a new start keeps the event's length. Tools, `/api/calendar/*`, undo of events, accepting an event suggestion and the composers' calendar reads (Now, briefing, meeting cards, weekly review, the `calendar` self-check) use the acting user's connection; credentials (access token) and today's events cached per connection; 403 `not_connected` without it. No sharing on Dana's side: calendars Google shares with a user show through their own account (docs/now.md). Watches: `calendar.event.starting` (`addons/calendar/event_types.py`, the `starting` job every minute) is emitted once per event start per user about 10 minutes before a timed event (not all-day, started or declined ones) with `{event_id, title, start, end (local ISO), location, attendees (comma-joined, without the user), minutes_before, description (short, plain)}`; the next hour is read per connection every 5 minutes; each emit is claimed in `calendar_starting` (user, event id, start: once across restarts, again for a moved event), whose rows are its history (pruned after 30 days) |
 | `contacts` | Google Contacts | `refresh_token` (from the Google sign-in) | none | a copy of the user's contacts, synced in the background (`CONTACTS_SYNC_MINUTES`) and deleted on disconnect; search / read tools, `add_contact` / `update_contact` ask first; fills the user's people and names unknown callers (docs/contacts.md) |
@@ -777,22 +777,30 @@ and waits for ADB only when it is off. The WebSocket registry read gives up
 after 20 s (`client.REGISTRY_TIMEOUT`); every REST call has its own timeout.
 
 **Connected apps** (`connector.md`). Reads `list_home_devices`
-(`get_ha_exposed_entities`) and `list_media_players` (`get_media_players`);
+(`get_ha_exposed_entities`) and `list_media_players` (`get_media_players`),
+their results framed as others' text (device names are set in Home Assistant);
 `control_home_device` (`call_ha_service`), `open_on_tv` (`tv_open`) and
 `set_tv_volume` (`tv_volume`) act outside Dana: held for the user's approval
 unless they let that app run them without asking. Even then
-`control_home_device` always asks (`Connector(ask=tools.always_asks)`) for an
-entity of a domain in the setting `connector_ask_domains` (default `lock,
-alarm_control_panel`, the service's domain or the entity's), a cover whose
-device class is in `connector_ask_cover_classes` (default `door, gate,
-garage`; read from the state tracker above, so a cover not read yet asks), a
-call whose `service_data` names more targets (`area_id`, `device_id`,
-`floor_id`, `label_id`) and an entity id that is not one. An empty setting is
-its default. Dana's own agent is not changed by them. What the rule does not
-catch: a script, scene or automation is judged as itself, not by what it runs
-(`script.open_garage` runs without asking unless `script` is in
-`connector_ask_domains`), and a cover with no device class is not recognised
-as a door (it runs). `control_android_tv` is never marked (an ADB shell).
+`control_home_device` runs without asking only on an allow list
+(`Connector(ask=tools.always_asks)`, the opposite of `tools.runs_without_asking`):
+one entity Dana knows, `service_data` naming no other target (`entity_id`,
+`area_id`, `device_id`, `floor_id`, `label_id`), the service of the entity's
+own domain (or `homeassistant.turn_on` / `turn_off` / `toggle`, judged by the
+entity's domain), that domain in the setting `connector_domains` (default
+`light, switch, fan, climate, media_player, cover`), the service an ordinary
+state service of the domain (`tools.APP_SERVICES`: on, off, toggle; a fan's
+speed and direction; a climate's temperature and modes; a media player's
+volume, source and playback but not `play_media`; a cover's open, close,
+stop, position and tilt), and for a cover a device class in
+`connector_cover_classes` (default `awning, blind, curtain, shade, shutter,
+window`; read from the state tracker above, so a cover not read yet, or one
+with no class, asks). Everything else asks: scripts, scenes, automations,
+buttons, locks, alarms, other domains and services, a service with no entity.
+An empty setting is its default. Dana's own agent is not changed by them.
+What it does not catch: what a device is wired to (a `switch` that opens a
+gate is a switch; `connector.md`, "What this does not protect against").
+`control_android_tv` is never marked (an ADB shell).
 
 **TVs and media players** (`addons/homeassistant/players.py`). Each
 `media_player` is read with what it can do: `supported_features` (play

@@ -381,8 +381,9 @@ async def test_read_and_forward() -> None:
                                           {"chat_id": "Gal", "message_id": "false_123@lid_3EB0"})
     check("forward: the approval card says to whom, what and from where",
           card["title"] == "Forward a WhatsApp message to \u2068Gal\u2069" and card["body"] == "the quote PDF"
-          and card["facts"] == [("From", "+972501234567")], card)
-    check("forward: a LID source is not shown as a number", lid_card["facts"] == [], lid_card)
+          and card["facts"] == [("Chat", "picked by this name when it is sent"), ("From", "+972501234567")], card)
+    check("forward: a LID source is not shown as a number", ("From", "+123") not in lid_card["facts"]
+          and len(lid_card["facts"]) == 1, lid_card)
 
 
 def test_contacts() -> None:
@@ -411,6 +412,41 @@ async def test_saved_contacts_in_tools() -> None:
     check("saved contacts: 'mom' resolves to the admin's saved chat id only for the admin",
           "/api/default/chats/972500000077@c.us/messages" in a_paths
           and not any("972500000077" in p for p in b_paths), (a_paths, b_paths))
+
+
+async def test_pin_send() -> None:
+    """A connected app's send is pinned to one exact chat before the card is made (Connector(pin=))."""
+    from addons.whatsapp import resolve, tools as wa_tools
+    from core import approval_text
+    chats = {"972501111111@c.us": "Gal Cohen", "972502222222@c.us": "Gal Levi", "120363000001@g.us": "Family",
+             "55501@lid": "Noa", "972503333333@c.us": "Noa"}
+    pinned: Dict[str, Any] = {}
+    refused: Dict[str, str] = {}
+    with patch.object(resolve, "get_chat_id_to_name_map", AsyncMock(return_value=chats)):
+        for given in ("Gal", "Gal Cohen", "Family", "Noa", "Nobody", "972502222222@c.us"):
+            try:
+                pinned[given] = (await wa_tools._pin_send(ADMIN, {"chat_id": given, "text": "hi"}))["chat_id"]
+            except ValueError as e:
+                refused[given] = str(e)
+        try:
+            await wa_tools._pin_send(ADMIN, {"chat_id": "Family", "text": "hi", "reply_to": "false_972501111111@c.us_3EB0"})
+            other_reply = True
+        except ValueError:
+            other_reply = False
+    check("attack: an app's loose name is pinned to the one chat it names; two matches or none are refused, "
+          "never guessed",
+          pinned == {"Gal Cohen": "972501111111@c.us", "Family": "120363000001@g.us", "Noa": "972503333333@c.us",
+                     "972502222222@c.us": "972502222222@c.us"}
+          and set(refused) == {"Gal", "Nobody"} and "Gal Levi" in refused["Gal"], (pinned, refused))
+    check("attack: a reply to a message of another chat is refused", not other_reply)
+    with users.acting_as(ADMIN):
+        group = approval_text.describe("send_whatsapp_message", {"chat_id": "120363000001@g.us", "text": "hi"})
+        person = approval_text.describe("send_whatsapp_message", {"chat_id": "972509876543@c.us", "text": "hi",
+                                                                  "reply_to": "false_972509876543@c.us_3EB0"})
+    check("the card names a group as a group with its id, a person by number, and what a message replies to",
+          "group" in group["title"] and "120363000001@g.us" in group["title"]
+          and "+972509876543" in person["title"]
+          and any(k == "In reply to" and "3EB0" in v for k, v in person["facts"]), (group, person))
 
 
 async def test_own_chat() -> None:
@@ -642,6 +678,7 @@ async def main() -> None:
     await test_read_and_forward()
     test_contacts()
     await test_saved_contacts_in_tools()
+    await test_pin_send()
     await test_own_chat()
     await test_inbound()
     test_startup_report()

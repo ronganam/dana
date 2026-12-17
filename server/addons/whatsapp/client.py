@@ -284,6 +284,13 @@ async def get_chat_id_to_name_map(conn: Connection) -> Dict[str, str]:
     return mapping
 
 
+def cached_name(conn: Connection, chat_id: str) -> Optional[str]:
+    """The chat's name from the last name map read for this connection (no network: an approval card
+    is made without it), or None."""
+    hit = _name_maps.get(signature(conn))
+    return hit[1].get(chat_id) if hit is not None else None
+
+
 def get_message_sender_name(msg: dict, chat_id_to_name: dict) -> str:
     """Helper to cleanly resolve message senders using pushName or contact map."""
     if msg.get("fromMe"):

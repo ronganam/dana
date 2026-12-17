@@ -1273,7 +1273,6 @@ Names and titles inside the sentences go through `quoted` /
 | `body_label` | str | `''` |
 | `body` | any | `''` |
 | `facts` | list of list of str | `()` |
-| `fact_limit` | int | `300` |
 | `yes` | str | `''` |
 | `no` | str | `''` |
 
@@ -1292,8 +1291,14 @@ shown by its connector name without it), and `ask` names calls that
 always wait for the user's OK, even when the user let the connected app run the tool
 without asking: True for every call, or `ask(user, args) -> bool` (a lock, a garage
 door). `params` maps a parameter's name to its words over the connector, for a
-parameter whose docstring text speaks of what only Dana's agent has. The input schema
-is otherwise the tool's own; what a call may do follows its flags.
+parameter whose docstring text speaks of what only Dana's agent has. `pin`
+(`pin(user, args)`, plain or async) replaces loose targets in a call's arguments
+with exact ids before its approval card is made and it is held, so what the user
+approves is what runs (a chat's name → its chat id); it raises `ValueError` with a
+sentence for arguments that name no one target. `others_text` frames the tool's
+result over the connector as text other people wrote (a device's or a list's names)
+when the tool is not `untrusted_result` for Dana's own agent. The input schema is
+otherwise the tool's own; what a call may do follows its flags.
 
 | Field | Type | Default |
 |---|---|---|
@@ -1302,6 +1307,8 @@ is otherwise the tool's own; what a call may do follows its flags.
 | `description` | str or None | `None` |
 | `ask` | function | `None` |
 | `params` | dict of str → str or None | `None` |
+| `pin` | function | `None` |
+| `others_text` | bool | `False` |
 
 ### WidgetContext
 

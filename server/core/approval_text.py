@@ -24,6 +24,9 @@ asks (:func:`asked_by`): ``title`` "⁨Claude⁩ asks to send a WhatsApp message
 it was, ``asker`` the app's name. :func:`outcome` says how
 such a call ended, in the same words.
 
+The body and each fact are whole up to ``CARD_MAX`` (8,000) characters; a longer one is cut
+one character past it, which :func:`too_long` tells.
+
 Secrets are never shown: an argument or a fact whose name looks like one
 (``core.text.secret_key``: a token, a password, a key) shows as "…".
 
@@ -42,7 +45,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from core import users
 from core.addons.addon import find_tool
-from core.addons.hooks import clean, isolate
+from core.addons.hooks import CARD_MAX, clean, isolate
 from core.text import HIDDEN, escape_markdown, secret_key
 
 logger = logging.getLogger(__name__)
@@ -57,7 +60,7 @@ def _label(key: str) -> str:
 
 def _generic(tool_name: str, args: Dict[str, Any]) -> Dict[str, Any]:
     action = clean(tool_name, 80).replace("_", " ").strip() or "an action"
-    facts = [(_label(k), HIDDEN if secret_key(k) else clean(v, 300))
+    facts = [(_label(k), HIDDEN if secret_key(k) else clean(v, CARD_MAX + 1))
              for k, v in args.items() if v not in (None, "", [], {})]
     return {"title": action[:1].upper() + action[1:], "heading": "Action", "emoji": "⚠️",
             "body_label": "", "body": "", "facts": facts, "question": "Go ahead?", "yes": "Approve", "no": "Deny"}
@@ -76,6 +79,13 @@ def describe(tool_name: str, tool_args: Optional[Dict[str, Any]],
         except Exception:
             logger.warning(f"describe= of {t} failed; showing the default card", exc_info=True)
     return _generic(t, a)
+
+
+def too_long(desc: Dict[str, Any]) -> bool:
+    """The card was cut: its body or a fact is longer than ``CARD_MAX`` characters, so a person
+    could not read in full what they would approve (a connected app's call is refused then)."""
+    return len(str(desc.get("body") or "")) > CARD_MAX or any(len(str(v)) > CARD_MAX
+                                                               for _, v in desc.get("facts") or [])
 
 
 def _no_secrets(desc: Dict[str, Any]) -> Dict[str, Any]:
