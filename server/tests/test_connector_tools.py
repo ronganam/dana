@@ -413,7 +413,64 @@ async def _pins() -> None:
           pinned["suggestion_id"] == sid and not wild and suggestion_actions.resolve_suggestion_id(robin, "%") is None,
           {"pinned": pinned, "wild": wild})
 
+DOCS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "docs", "connector.md")
+SERVER_DOCS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "docs", "connector.md")
+
+
+def _rows(path: str, heading: str) -> List[List[str]]:
+    """The cells of the first table after ``heading`` in a doc, header and rule left out."""
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    rest = text[text.index(heading):].split("\n")
+    start = next(i for i, line in enumerate(rest) if line.startswith("|"))
+    table = []
+    for line in rest[start:]:
+        if not line.startswith("|"):
+            break
+        table.append([c.strip() for c in line.strip().strip("|").split("|")])
+    return table[2:]
+
+
+def test_docs_tables() -> None:
+    """The design's first-set table and the built doc's list of every tool carry the marked tools as they are."""
+    column = {R: 1, C: 2, O: 3, S: 3}
+    want = {(t.addon, column[catalog.tool_class(t)], t.connector.name, t.connector.title) for t in marked}
+    got = set()
+    for row in _rows(DOCS, "### First set"):
+        for col in (1, 2, 3):
+            got |= {(row[0], col, name, title) for name, title in re.findall(r"`([a-z0-9_]+)` \(([^)]+)\)", row[col])}
+    check("docs/connector.md's first-set table: every marked tool by its connector name and title, in its add-on's "
+          "row and its class's column, and nothing that is not marked", got == want,
+          {"missing": sorted(want - got), "stale": sorted(got - want)})
+    built = {(r[0], r[1].strip("`"), r[2], r[3].strip("`"), r[4].strip("`")) for r in _rows(SERVER_DOCS, "| Add-on | Connector name")}
+    want = {(t.addon, t.connector.name, t.connector.title, catalog.tool_class(t),
+             t.name if t.name != t.connector.name else "") for t in marked}
+    want |= {("core", t.name, t.title, (catalog.OUTSIDE if name == "ask_dana" else R), "")
+             for name, t in core_tools.CORE.items()}
+    check("server/docs/connector.md's table of every connector tool: name, title, class and Dana's tool as they are",
+          built == want, {"missing": sorted(want - built), "stale": sorted(built - want)})
+
+
+def test_how() -> None:
+    def of(addon: str) -> str:
+        return catalog.how([t for t in marked if t.addon == addon])
+    got = {a: of(a) for a in ("money", "whatsapp", "homeassistant", "people", "watches")}
+    want = {
+        "money": "Read only.",
+        "whatsapp": "Reads; send a WhatsApp message always asks you first.",
+        "homeassistant": "Reads; control a home device, open something on the TV and set the TV volume ask you first.",
+        "people": "Reads; update a person runs at once, with Undo (some calls ask you first).",
+        "watches": "Reads; pause a watch rule runs at once, with Undo (some calls ask you first); add a watch rule and "
+                   "resume a watch rule always ask you first.",
+    }
+    check("the Add dialog's line says what an app may do with an add-on, by class, naming the tools that change or "
+          "ask (reads, changes with Undo, asks you first, always asks you first)", got == want,
+          {k: v for k, v in got.items() if v != want[k]})
+
+
 test_first_set()
+test_docs_tables()
+test_how()
 test_names_and_titles()
 test_words()
 test_home_assistant_asks()

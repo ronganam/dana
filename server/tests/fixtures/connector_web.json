@@ -111,7 +111,7 @@
       {
         "addon": "essentials",
         "title": "Essentials",
-        "about": "The time, what's going on, asking you to pick, web search, the weather at Home, Python in a sandbox, your dashboards. Reaches the web search chosen in Settings (Google, Claude, OpenAI or DuckDuckGo), api.open-meteo.com.",
+        "about": "The time, what's going on, asking you to pick, web search, the weather at Home, Python in a sandbox, your dashboards. Read only.",
         "tools": [
           {
             "name": "get_current_time",
@@ -132,7 +132,7 @@
       {
         "addon": "tasks",
         "title": "Tasks",
-        "about": "Task lists, reminders and their triggers.",
+        "about": "Task lists, reminders and their triggers. Reads; add a task and update a task run at once, with Undo; delete a task always asks you first.",
         "tools": [
           {
             "name": "add_task",
@@ -181,7 +181,7 @@
       {
         "addon": "lab",
         "title": "Lab",
-        "about": "Connector test add-on.",
+        "about": "Connector test add-on. Reads; switch the lab light and open a lab door ask you first; send a lab message and plan a lab session always ask you first.",
         "tools": [
           {
             "name": "lab_read",
