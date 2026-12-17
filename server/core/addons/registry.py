@@ -33,6 +33,7 @@ import contextlib
 import contextvars
 import inspect
 import logging
+from dataclasses import dataclass
 from typing import Any, Dict, FrozenSet, Iterable, Iterator, List, Mapping, Optional, Tuple
 
 from core import action_log, events, tool_usage
@@ -59,38 +60,72 @@ class ToolNotAvailable(ValueError):
         self.name = name
 
 
-# The tools the work in this context may use at most (None: all the user has): a connected app's
-# session runs with the tools that app sees (core/connector/scope.py), so Dana's agent there can
-# never do more than the app could by calling them itself.
-_only: "contextvars.ContextVar[Optional[FrozenSet[str]]]" = contextvars.ContextVar("registry_only", default=None)
+# The connected app the work in this context is done for (None: Dana's own work): a direct call of
+# the app, a run in its session (``ask_dana``), a watch it made (core/connector/scope.py). Such work
+# uses at most the tools the app sees and sees only the add-ons it may see (:func:`may_see`), so
+# Dana's agent there can never do more than the app could by calling them itself.
+@dataclass(frozen=True)
+class ForApp:
+    """Work done for a connected app: its id, the add-ons it may see and the tools it may use."""
+    app_id: str
+    addons: FrozenSet[str]
+    tools: FrozenSet[str]
+
+
+_for: "contextvars.ContextVar[Optional[ForApp]]" = contextvars.ContextVar("registry_for_app", default=None)
 
 
 @contextlib.contextmanager
-def only(names: Iterable[str]) -> Iterator[None]:
-    """Inside, the user's tools are at most ``names``: listing (:func:`tools_for` and everything
-    built on it: a turn's tools, :data:`LOAD_TOOL`, the prompt's add-on list), :func:`has_tool`,
-    :func:`execute` and the prompt's sections and parts (only add-ons with a tool left) honour it.
-    Tasks started inside keep it (a run's task copies the context)."""
-    token = _only.set(frozenset(names))
+def for_app(app_id: str, addons: Iterable[str], tools: Iterable[str]) -> Iterator[None]:
+    """Inside, the work is done for connected app ``app_id``: the user's tools are at most ``tools``
+    (listing: :func:`tools_for` and everything built on it: a turn's tools, :data:`LOAD_TOOL`, the
+    prompt's add-on list; :func:`has_tool`, :func:`execute`, the prompt's sections and parts) and
+    :func:`may_see` answers only for ``addons``. Tasks started inside keep it (a run's task copies
+    the context)."""
+    token = _for.set(ForApp(str(app_id), frozenset(addons), frozenset(tools)))
     try:
         yield
     finally:
-        _only.reset(token)
+        _for.reset(token)
 
 
-def scope() -> Optional[FrozenSet[str]]:
-    """The tool names the current work is limited to (:func:`only`), or None."""
-    return _only.get()
+@contextlib.contextmanager
+def own_work() -> Iterator[None]:
+    """Inside, the work is Dana's own again (no :func:`for_app`): an event's handlers, which serve
+    the user whoever emitted the event."""
+    token = _for.set(None)
+    try:
+        yield
+    finally:
+        _for.reset(token)
+
+
+def acting_for() -> Optional[ForApp]:
+    """The connected app the current work is done for (:func:`for_app`), or None."""
+    return _for.get()
+
+
+def may_see(addon: str) -> bool:
+    """May the current work see add-on ``addon``'s data? Always yes for Dana's own work; for work
+    done for a connected app (:func:`for_app`), only the add-ons that app may see. A tool that joins
+    another add-on's data asks this before showing or writing it."""
+    found = _for.get()
+    return found is None or addon in found.addons
+
+
+def _limit() -> Optional[FrozenSet[str]]:
+    found = _for.get()
+    return None if found is None else found.tools
 
 
 def _in_scope(tools: Tuple[Tool, ...]) -> Tuple[Tool, ...]:
-    limit = _only.get()
+    limit = _limit()
     return tools if limit is None else tuple(t for t in tools if t.name in limit)
 
 
 def _scoped_addons() -> Optional[FrozenSet[str]]:
-    """The add-ons with a tool in :func:`only`'s names (None: no limit)."""
-    limit = _only.get()
+    """The add-ons with a tool the current work may use (None: no limit)."""
+    limit = _limit()
     if limit is None:
         return None
     return frozenset(t.addon for t in all_tools() if t.name in limit)
@@ -142,13 +177,13 @@ def _available(user: User) -> Tuple[Tuple[Tool, ...], List[Dict[str, Any]], List
 
 
 def tools_for(user: User) -> Tuple[Tool, ...]:
-    """The tools ``user`` has, in order (within :func:`only`'s names)."""
+    """The tools ``user`` has, in order (within :func:`for_app`'s tools)."""
     return _in_scope(_available(user)[0])
 
 
 def tool_schemas(user: User) -> List[Dict[str, Any]]:
     """``user``'s tool list for chat models (do not modify the result)."""
-    if _only.get() is not None:
+    if _limit() is not None:
         return [t.schema for t in tools_for(user)]
     return _available(user)[1]
 
@@ -157,7 +192,7 @@ def realtime_tool_schemas(user: User) -> List[Dict[str, Any]]:
     """``user``'s tool list in the flat shape of the OpenAI Realtime API,
     without the tools of addons kept out of realtime voice
     (``Addon(realtime=False)``; do not modify the result)."""
-    limit = _only.get()
+    limit = _limit()
     found = _available(user)[2]
     return found if limit is None else [s for s in found if s.get("name") in limit]
 
@@ -260,7 +295,7 @@ def has_tool(user: Optional[User], name: str) -> bool:
     connected for them and its availability rule (if any) allows them
     (False without a user)."""
     tool = find_tool(name)
-    limit = _only.get()
+    limit = _limit()
     if user is None or tool is None or (limit is not None and name not in limit):
         return False
     connected = store.connected_addons(user)
@@ -542,8 +577,9 @@ def session_owner(user: Optional[User], session_id: Optional[str]) -> Optional[T
 def providers(key: str, user: Optional[User]) -> List[Hook]:
     """Every ``@addon.provide(key)`` hook of the addons active for ``user``
     (``user`` None: of every addon enabled on the server), ranked: lower
-    ``rank`` first, ties in the fixed addon order."""
-    found = [h for h in hooks("provide", user) if h.key == key]
+    ``rank`` first, ties in the fixed addon order. In work done for a connected app
+    (:func:`for_app`) only the providers of the add-ons it may see (:func:`may_see`)."""
+    found = [h for h in hooks("provide", user) if h.key == key and may_see(h.addon)]
     return sorted(found, key=lambda h: h.option("rank", 50))
 
 

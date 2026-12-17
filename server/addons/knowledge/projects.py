@@ -28,7 +28,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from core import events, user_locale, users
 from core.db import get_db_connection
 from core.users import User
-from core.addons import sharing, store
+from core.addons import may_see, sharing, store
 from addons.knowledge.values import as_number, clean_str, clean_tags, loads_json, serialize_project, with_share
 from addons.tasks import service as tasks_service
 
@@ -176,7 +176,8 @@ def list_projects(user: User, status: Optional[str] = None) -> List[Dict[str, An
             args,
         ).fetchall()
         stats = _stats(conn, [r["id"] for r in found])
-    counts = tasks_service.project_task_counts(user, [r["id"] for r in found])
+    # The tasks add-on's counts, for work that may see it (a connected app without tasks gets 0).
+    counts = tasks_service.project_task_counts(user, [r["id"] for r in found]) if may_see("tasks") else {}
     rows = [{**dict(r), "task_count": counts.get(r["id"], 0)} for r in found]
     return [with_share({**_payload(r), **stats.get(r["id"], _EMPTY_STATS)},
                        *share_note(user, r["user_id"], levels.get(r["id"]))) for r in rows]

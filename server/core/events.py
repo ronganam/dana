@@ -76,7 +76,8 @@ _interest_listeners: List[Callable[[str, str], None]] = []
 async def _run(call: _Call, user: User, name: str, data: Dict[str, Any]) -> None:
     who, fn = call
     try:
-        with users.acting_as(user), action_log.because("event", name, name):
+        # A handler serves the user whoever emitted the event (a connected app's call included).
+        with users.acting_as(user), action_log.because("event", name, name), registry.own_work():
             await fn(user, data)
     except Exception:
         logger.exception(f"Event {name}: {who} failed for user {user.id}")

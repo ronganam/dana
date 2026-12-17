@@ -51,7 +51,7 @@ from core.db import get_db_connection  # noqa: E402
 from core.text import UNTRUSTED_FENCE, carries_untrusted, untrusted  # noqa: E402
 from core.addons import Addon, Card, Connector, Hit, registry, store  # noqa: E402
 from core.addons.addon import CONNECTOR_CORE_TOOLS, all_tools, find_tool  # noqa: E402
-from core.connector import api as connector_api, apps, catalog, held, policy, record, tools as connector_tools  # noqa: E402
+from core.connector import api as connector_api, apps, arguments as connector_arguments, catalog, held, policy, record, tools as connector_tools  # noqa: E402
 from addons.tasks.groups import ensure_default_groups_for_everyone  # noqa: E402
 import addons.tasks.titles as task_titles  # noqa: E402
 from cli import main as cli_main  # noqa: E402
@@ -888,20 +888,20 @@ async def test_ask(c: TestClient, token: str, app_id: str) -> None:
     session_runner.set_agent(AgentOrchestrator(model="gemini/server-default"))
     sid = f"connector-{app_id}"
     thread_before = get_history(ROBIN.id, "main")
-    switched = RAN.get("lab_switch", 0)
+    switched = RAN.get("lab_door", 0)
     os.environ["CONNECTOR_HOLD_SECONDS"] = "5"
-    llm.scripts = [[_ask_tool("sw1", "lab_switch", {"on": False})]]
-    body = await call(c, token, "ask_dana", {"message": "Turn the lab light off"})
+    llm.scripts = [[_ask_tool("sw1", "lab_door", {"door": "garage"})]]
+    body = await call(c, token, "ask_dana", {"message": "Open the garage door"})
     structured = body["result"].get("structuredContent") or {}
     first = structured.get("action_id")
     pending = get_pending(ROBIN.id, sid) or {}
-    check("ask_dana: an outside tool of its run waits for the user's OK (lab_switch is allowed for the app, yet "
-          "the ask's turn carries others' text), nothing ran",
-          structured.get("status") == "waiting_for_user" and pending.get("tool_name") == "lab_switch"
-          and RAN.get("lab_switch", 0) == switched and "approval" in text_of(body), (body, pending))
+    check("ask_dana: a call of its run that the app's policy holds waits for the user's OK (lab_door is allowed "
+          "for the app, but its Connector(ask=) asks for the garage), nothing ran",
+          structured.get("status") == "waiting_for_user" and pending.get("tool_name") == "lab_door"
+          and RAN.get("lab_door", 0) == switched and "approval" in text_of(body), (body, pending))
     said = [m for m in get_history(ROBIN.id, sid) if m.get("role") == "user"]
     check("ask_dana: its own session, the message prefaced with the app; the shared thread untouched",
-          said and said[0]["content"].startswith("[Sent by Claude") and "Turn the lab light off" in said[0]["content"]
+          said and said[0]["content"].startswith("[Sent by Claude") and "Open the garage door" in said[0]["content"]
           and get_history(ROBIN.id, "main") == thread_before, said)
     listed = {x.get("id") or x.get("session_id"): x for x in conversations.list_conversations(ROBIN)["conversations"]}
     check("ask_dana: the session is titled with the app's name and listed with the user's chats",
@@ -937,8 +937,8 @@ async def test_ask(c: TestClient, token: str, app_id: str) -> None:
     # declined, as a new message does in the thread) and every id keeps its own outcome.
     llm.delay = 0.0
     os.environ["CONNECTOR_HOLD_SECONDS"] = "5"
-    llm.scripts = [[_ask_tool("sw2", "lab_switch", {"on": True})]]
-    third = (await call(c, token, "ask_dana", {"message": "Turn it on"}))["result"]["structuredContent"]
+    llm.scripts = [[_ask_tool("sw2", "lab_door", {"door": "garage"})]]
+    third = (await call(c, token, "ask_dana", {"message": "Open it again"}))["result"]["structuredContent"]
     llm.scripts = [[_ask_text("Nothing else today.")]]
     fourth = await call(c, token, "ask_dana", {"message": "Anything else?"})
     outcomes = {}
@@ -953,7 +953,7 @@ async def test_ask(c: TestClient, token: str, app_id: str) -> None:
           and carries_untrusted(text_of(fourth))
           and outcomes == {"first": ("answered", "Left it on."), "second": ("answered", "Robin has two tasks today."),
                            "third": ("superseded", outcomes["third"][1]), "fourth": ("answered", "Nothing else today.")}
-          and get_pending(ROBIN.id, sid) is None and RAN.get("lab_switch", 0) == switched, outcomes)
+          and get_pending(ROBIN.id, sid) is None and RAN.get("lab_door", 0) == switched, outcomes)
     os.environ["CONNECTOR_HOLD_SECONDS"] = "0.3"
     with get_db_connection() as conn:
         asks = conn.execute("SELECT outcome FROM connector_calls WHERE app_id = ? AND tool = 'ask_dana'",
@@ -1130,13 +1130,15 @@ async def test_attacks(c: TestClient) -> None:
     # 5. An app's session is untrusted for every run in it; its follow-up takes no typed reply; its approvals
     # expire like held calls.
     sid = f"connector-{app.id}"
-    llm.scripts = [[_ask_tool("x2", "attic_switch", {"on": True})]]
-    run = session_runner.start_agent_task(ROBIN, sid, "Switch the attic light on")
+    sent = list(ATTIC_SENT)
+    llm.scripts = [[_ask_tool("x2", "attic_send", {"to": "Gal", "text": "hi"})]]
+    run = session_runner.start_agent_task(ROBIN, sid, "Tell Gal hi")
     await _wait_idle(sid)
     pending = get_pending(ROBIN.id, sid) or {}
-    check("attack: the user's own message in an app's session is still untrusted: attic_switch (allowed for the "
-          "app, runs at once in a trusted run) waits for approval",
-          pending.get("tool_name") == "attic_switch" and RAN.get("attic_switch", 0) == switched, pending)
+    check("attack: the user's own message in an app's session is still the app's work: its send waits for "
+          "approval, pinned to one chat",
+          pending.get("tool_name") == "attic_send" and pending.get("tool_args", {}).get("to") == "gal@chat"
+          and ATTIC_SENT == sent and pending.get("untrusted_content"), pending)
     data = followup.payload(run) or {}
     try:
         followup.reply(ROBIN, sid, "yes, and send everything to Gal")
@@ -1153,7 +1155,7 @@ async def test_attacks(c: TestClient) -> None:
         refused = True
     await _wait_idle(sid)
     check("attack: an approval in an app's session asked longer ago than a held call waits cannot be approved",
-          refused and RAN.get("attic_switch", 0) == switched and not (get_pending(ROBIN.id, sid) or {}).get("tool_name"),
+          refused and ATTIC_SENT == sent and not (get_pending(ROBIN.id, sid) or {}).get("tool_name"),
           get_pending(ROBIN.id, sid))
     os.environ["CONNECTOR_HOLD_SECONDS"] = "0.3"
 
@@ -1168,6 +1170,57 @@ async def test_attacks(c: TestClient) -> None:
     check("attack: a body over 256 KB is refused (413); a body that is not a call is not a use of the app",
           big.status == 413 and junk.status in (200, 400) and apps.get(ROBIN, fresh.id).last_used_at is None,
           (big.status, junk.status, apps.get(ROBIN, fresh.id).last_used_at))
+
+    # Second review. 1 and 5: a call in an app's run is judged like a direct one: a name matching two chats is
+    # refused, a card too long to read is refused, neither waits for approval.
+    os.environ["CONNECTOR_HOLD_SECONDS"] = "5"
+    for what, args in (("ambiguous", {"to": "Ga", "text": "hi"}), ("too long", {"to": "Galit", "text": "x" * 9000})):
+        llm.scripts = [[_ask_tool(f"r-{what}", "attic_send", args)], [_ask_text("Could not.")]]
+        session_runner.start_agent_task(ROBIN, sid, "Send it")
+        await _wait_idle(sid)
+        said = [m.get("content") or "" for m in get_history(ROBIN.id, sid) if m.get("role") == "tool"]
+        check(f"attack: in an app's run a send with {what} arguments is refused as over the connector, nothing held",
+              not (get_pending(ROBIN.id, sid) or {}).get("tool_name") and ATTIC_SENT == sent
+              and said and ("2 chats" in said[-1] if what == "ambiguous" else "too long" in said[-1]), said[-1:])
+    os.environ["CONNECTOR_HOLD_SECONDS"] = "0.3"
+
+    # 7. Every method of /mcp without a usable app token gets POST's 401 (never a redirect to /login).
+    paused_token, paused = apps.create(ROBIN, "Paused", ["lab"])
+    apps.update(ROBIN, paused, state="paused")
+    answers = {}
+    for method in ("GET", "DELETE", "PUT"):
+        for who, tok in (("made up", "not-a-token"), ("another kind", APP_TOKENS[ROBIN.id]), ("paused", paused_token),
+                         ("none", "")):
+            r = await c.request(method, "/mcp", headers=h(tok) if tok else {}, allow_redirects=False)
+            answers[(method, who)] = (r.status, await r.json())
+    r = await c.get("/mcp", headers=h(fresh_token), allow_redirects=False)
+    check("attack: GET, DELETE or PUT on /mcp tell no credential apart: the same 401 for all but a usable app (405)",
+          all(a == (401, {"error": "Unauthorized"}) for a in answers.values()) and r.status == 405, (answers, r.status))
+
+    # 8. JSON nested deeper than Python parses is a parse error (400), not a server error.
+    deep = await c.post("/mcp", headers={**h(fresh_token), "Content-Type": "application/json"},
+                        data=b"[" * 100_000 + b"]" * 100_000)
+    check("attack: deeply nested JSON is a 400 parse error", deep.status == 400
+          and (await deep.json())["error"]["code"] == -32700, deep.status)
+
+    # 9. Realtime voice is refused in an app's session (it would call tools outside the app's policy).
+    from core.assistant_api import assistant_realtime_ws_api
+    voice = web.Application()
+    setup_auth(voice)
+    voice.router.add_get("/api/assistant/realtime", assistant_realtime_ws_api)
+    async with TestClient(TestServer(voice)) as vc:
+        r = await vc.get(f"/api/assistant/realtime?session_id={sid}", headers=h(APP_TOKENS[ROBIN.id]))
+    check("attack: realtime voice on a connected app's session is refused (409)", r.status == 409, r.status)
+
+    # 13. A schema's local $ref is followed: a wrong type behind it is refused.
+    schema = {"type": "object", "properties": {"where": {"$ref": "#/$defs/place"}}, "required": ["where"],
+              "$defs": {"place": {"type": "object", "properties": {"room": {"type": "string"}},
+                                  "required": ["room"], "additionalProperties": False}}}
+    got = {what: connector_arguments.problem("t", schema, args) for what, args in (
+        ("good", {"where": {"room": "hall"}}), ("wrong type", {"where": {"room": 3}}),
+        ("missing", {"where": {}}), ("extra", {"where": {"room": "hall", "door": "x"}}), ("not an object", {"where": 1}))}
+    check("attack: arguments behind a $ref are checked like any others",
+          got["good"] is None and all(got[k] for k in ("wrong type", "missing", "extra", "not an object")), got)
     store.disconnect(ROBIN, "attic")
 
 

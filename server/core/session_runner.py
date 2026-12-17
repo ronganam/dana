@@ -440,6 +440,9 @@ async def handle_agent_result(user: User, session_id: str, result, is_voice: boo
             # When it was asked (epoch seconds): a connected app's session's prompt expires like a held call.
             "asked_at": time.time(),
         }
+        doing_for = registry.acting_for()
+        if doing_for is not None:  # the run that resumes it is that app's work too (core/connector/scope.py)
+            payload["for_app"] = doing_for.app_id
         if result.get("approval_reason"):
             payload["approval_reason"] = result["approval_reason"]
         # What the turn's tools offered show(), for the run that resumes it (core/answer_ui.py).
@@ -612,8 +615,9 @@ def _owner(user: User, session_id: str):
 
 @contextlib.contextmanager
 def _run_context(user: User, session_id: str, owner: Any) -> Iterator[None]:
-    """Start a run inside this: the owner's why (:func:`_owned_why`) and, in a connected app's
-    session, only the tools that app sees (core/connector/scope.py ``runs_in``)."""
+    """Start a run inside this: the owner's why (:func:`_owned_why`) and, when the run is done for a
+    connected app (its session, a watch it made, a resume of either), as that app's work: its tools,
+    its add-ons, its policy (core/connector/scope.py ``runs_in``)."""
     with _owned_why(user, session_id, owner), connector_scope.runs_in(user, session_id):
         yield
 
@@ -855,9 +859,10 @@ def start_agent_task(
     _refuse_gone(user, session_id, owner)
     if owner is not None:
         follow_up = True
-    # A connected app's session holds what the app wrote: every turn there carries others' text,
-    # whoever typed it (core/connector/scope.py).
-    untrusted = untrusted or connector_scope.owned(session_id)
+    # A connected app's session holds what the app wrote, and a run done for an app (a watch it made)
+    # follows the app's words: every such turn carries others' text, whoever typed it
+    # (core/connector/scope.py).
+    untrusted = untrusted or connector_scope.app_of_run(user, session_id) is not None
     if user_started is None:
         user_started = not purposes.is_background(purpose)
 

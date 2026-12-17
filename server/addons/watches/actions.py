@@ -22,6 +22,12 @@ Each action returns ``{type, status, detail, run_id, session_id}`` with status
   acts outside Dana. ``ask_first`` without an event frames the watch's request
   the same way.
 
+A watch made for a connected app (``app_id``, docs/watches.md "Made by a connected app")
+runs every action as that app's work (core/connector/scope.py ``acting_for``): only the
+app's tools, decided by the connector's policy for that app, its runs untrusted, never
+``act_and_tell``. When the app is paused, expired or removed, the fire pauses the watch
+and tells the user instead (:func:`run_all`).
+
 One run at a time per watch: the agent runs of one user's watch go one after
 another (:func:`start_agent` queues, in memory), so each sees in its session
 and in its message what the earlier ones did ("What this watch already did in
@@ -41,7 +47,8 @@ import re
 from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
 
 from core import action_log, approval_text, budget, clock, live, notify, runs, session_runner
-from core.addons import registry
+from core.addons import may_see, registry
+from core.connector import apps as connector_apps, scope as connector_scope
 from core.session import create_new_session_db, get_pending, set_session_title
 from core.text import untrusted
 from core.users import User
@@ -435,6 +442,8 @@ async def run_one(user: User, watch: Dict[str, Any], action: Dict[str, Any], eve
     try:
         if kind == "notify":
             return await notify_action(user, watch, action, event, trigger_id)
+        if kind in ("create_task", "complete_task") and not may_see("tasks"):
+            return result(kind, SKIPPED, "the connected app that made this watch may not see tasks")
         if kind == "create_task":
             tid = await create_task(user, str(action.get("text") or watch["title"]))
             return result(kind, DONE, f"task {tid}") if tid else result(kind, SKIPPED, "no tasks addon")
@@ -449,11 +458,12 @@ async def run_one(user: User, watch: Dict[str, Any], action: Dict[str, Any], eve
             if not registry.has_tool(user, name):
                 return result(kind, FAILED, f"{name} is not one of your tools now")
             asks = (registry.needs_confirmation(name, args) or registry.acts_outside(name)
-                    or action.get("autonomy") != "act_and_tell")
+                    or action.get("autonomy") != "act_and_tell" or registry.acting_for() is not None)
             if asks:
                 await identity.learn(user)
+                autonomy = "ask_first" if registry.acting_for() is not None else str(action.get("autonomy"))
                 return start_agent(user, watch, f"Call the tool {name} with these arguments: "
-                                   f"{json.dumps(args, ensure_ascii=False)}", str(action.get("autonomy")),
+                                   f"{json.dumps(args, ensure_ascii=False)}", autonomy,
                                    event, trigger_id, fire_id, index, kind="tool")
             out = str(await registry.execute(user, name, args))
             return result(kind, FAILED if out.startswith("Error") else DONE, out)
@@ -467,20 +477,46 @@ async def run_one(user: User, watch: Dict[str, Any], action: Dict[str, Any], eve
             return result(kind, DONE, str(out))
         if kind == "agent":
             await identity.learn(user)
+            # A watch an app made never acts and tells: its request is the app's words, framed and asked about.
+            autonomy = "ask_first" if registry.acting_for() is not None else str(action.get("autonomy") or "ask_first")
             return start_agent(user, watch, str(action.get("instructions") or action.get("text")),
-                               str(action.get("autonomy") or "ask_first"), event, trigger_id, fire_id, index)
+                               autonomy, event, trigger_id, fire_id, index)
         return result(kind, SKIPPED, "unknown action")
     except Exception as e:
         logger.exception(f"Watch {watch['id']}: action {kind} failed for user {user.id}")
         return result(kind, FAILED, str(e) or type(e).__name__)
 
 
+async def _pause_orphan(user: User, watch: Dict[str, Any]) -> None:
+    """Pause a watch made for a connected app that is paused, expired or removed, and tell the user once."""
+    app = connector_apps.get(user, str(watch.get("app_id") or ""))
+    store.update(user, watch["id"], status=store.PAUSED)
+    who = app.name if app is not None else "a connected app that was removed"
+    text = (f"Paused the watch “{watch['title']}”: it was made by {who}, which can no longer act for you. "
+            "Resume it in Watches if you still want it.")
+    logger.info(f"Watch {watch['id']} of user {user.id} paused: its connected app is no longer usable")
+    await notify.send(user, notify.Message(f"👀 {text}", kind="notify",
+                                           data={"title": watch["title"][:200], "text": text,
+                                                 "tag": f"watch-{watch['id']}", "channel": "updates"}))
+
+
 async def run_all(user: User, watch: Dict[str, Any], actions: List[Dict[str, Any]], event: Optional[S.Event],
                   trigger_id: str, fire_id: str) -> List[Dict[str, Any]]:
-    """Run a fire's actions in order; stores and returns their outcomes."""
+    """Run a fire's actions in order; stores and returns their outcomes. A watch made for a connected app
+    (``app_id``) runs as that app's work (core/connector/scope.py: its tools, its add-ons, its policy, never
+    without asking); when the app is paused, expired or removed, the watch is paused instead and nothing runs."""
     out: List[Dict[str, Any]] = []
+    app_id = watch.get("app_id")
+    if app_id and connector_scope.usable_app(user, app_id) is None:
+        await _pause_orphan(user, watch)
+        out = [result(str(a.get("type") or ""), SKIPPED, "paused: the connected app that made it can no longer act")
+               for a in actions]
+        store.set_fire_actions(user, fire_id, out)
+        return out
     for i, action in enumerate(actions):
-        with action_log.because("watch", watch["id"], watch.get("title") or ""):  # "What Dana did" says which watch
+        # "What Dana did" says which watch; a watch an app made is that app's work.
+        with action_log.because("watch", watch["id"], watch.get("title") or ""), \
+                connector_scope.acting_for(user, app_id):
             out.append(await run_one(user, watch, action, event, trigger_id, fire_id, i))
         store.set_fire_actions(user, fire_id, out)
     return out

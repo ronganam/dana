@@ -21,6 +21,7 @@ Addons payload's ``connect_url`` / ``connect_label``.
 """
 
 import asyncio
+import json
 import datetime
 import os
 import sys
@@ -109,6 +110,7 @@ ACCOUNTS: Dict[str, List[SimpleNamespace]] = {
     "S-BOB": [chat(-2001, "Bob Club", "channel", 3, 0, [msg(1, "bob post 1"), msg(2, "bob post 2"), msg(3, "bob 3")])],
 }
 ACCOUNTS["S-ADMIN"][4].entity.phone = "15550100042"  # Noa's number (made up)
+ACCOUNTS["S-ADMIN"][4].entity.contact = True  # one of Robin's Telegram contacts
 MADE: List[str] = []
 REQUESTS: List[Tuple[str, str]] = []  # (session, call)
 SENT: List[Tuple[str, Any, str]] = []  # (session, chat title, text)
@@ -215,8 +217,19 @@ async def test_send() -> None:
     with users.acting_as(ADMIN):
         card = approval_text.describe(SEND, {"chat": pinned, "text": "hi"})
     check("attack: a connected app's chat name is pinned to its id (several or none refused) and the card names "
-          "the chat with its id", pinned == "42" and len(refused) == 2 and "Several" in refused[0]
-          and "Noa" in card["title"] and "42" in card["title"], (pinned, refused, card["title"]))
+          "the chat with its id", pinned == "id:42" and len(refused) == 2 and "Several" in refused[0]
+          and "Noa" in card["title"] and "42" in card["title"] and "picked" not in json.dumps(card),
+          (pinned, refused, card["title"]))
+    ACCOUNTS["S-ADMIN"][4].entity.contact = False
+    with users.acting_as(ADMIN):
+        stranger = approval_text.describe(SEND, {"chat": pinned, "text": "hi"})["title"]
+    ACCOUNTS["S-ADMIN"][4].entity.contact = True
+    check("attack: a person who is not one of the user's contacts is named on the card by id, their own name marked "
+          "as theirs", stranger.startswith("Send a Telegram message to the chat with id 42 (who calls themselves"),
+          stranger)
+    out = await registry.execute(ADMIN, SEND, {"chat": "id:15550100042", "text": "x"})
+    check("attack: a pinned id that is not among the chats is an error, never a number or a name that looks like it",
+          out.startswith("Error:") and not SENT, out)
     out = await registry.execute(ADMIN, SEND, {"chat": "Nobody", "text": "x"})
     check("send: no matching chat -> an error, nothing sent", out.startswith("Error:") and not SENT, out)
     out = await registry.execute(ADMIN, SEND, {"chat": "Noa", "text": "   "})
