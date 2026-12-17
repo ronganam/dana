@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Set
 
 from core import clock, llm, zones
-from core.addons import registry
+from core.addons import may_see, registry
 from core.addons.hooks import EventType
 from core.text import untrusted
 from core.users import User
@@ -218,7 +218,8 @@ def system_prompt(user: User, types: Mapping[str, EventType], hist: Mapping[str,
                                 json.dumps({"common_values": values, "people": names}, ensure_ascii=False))
     return SYSTEM.format(now=now.strftime(S.TIME_FORMAT), weekday=now.strftime("%A"), tz=str(clock.get_timezone()),
                          identity=identity.about_user(user, tools) + identity.remembered(user),
-                         zones=", ".join(z.name for z in zones.list_zones(user)) or "none yet",
+                         zones=(", ".join(z.name for z in zones.list_zones(user)) if may_see("tasks") else "")
+                         or "none yet",
                          people="see the frame below" if names else "none known",
                          catalog=json.dumps(cat, ensure_ascii=False) + seen,
                          tools=", ".join(tools) or "none",
@@ -244,7 +245,7 @@ async def compile_request(user: User, text: str, *, old: Optional[Mapping[str, A
         CompileError: no valid spec after the retries.
     """
     now = now or clock.now()
-    types = {e.name: e for e in registry.event_types(user)}
+    types = engine.catalog(user)  # for a connected app's watch, only the events it may see
     hist = engine.history(user)
     tools = [t.name for t in registry.tools_for(user)]
     known = S.known_values(types.values(), user)

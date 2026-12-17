@@ -32,7 +32,7 @@ from core.runs import SessionBusyError
 from core.addons import DayItem, NowContext, registry
 from core.addons.helpers import ago, fmt_date, parse_time, when_phrase
 from core.connector import (apps as connector_apps, asks as connector_asks, held as held_calls,
-                            record as connector_record)
+                            record as connector_record, scope as connector_scope)
 from core.db import get_db_connection
 from core.users import User
 
@@ -209,7 +209,7 @@ def _approval_items(now: datetime.datetime, user: User) -> List[Dict[str, Any]]:
             if opts:
                 blocks.append({"type": "facts", "label": "Options", "items": [cards.clip(o, 80) for o in opts if o]})
         else:
-            card = approval_text.describe(str(p.get("tool_name") or ""), p.get("tool_args"), user)
+            card = connector_scope.pending_card(user, sid, p)  # says which connected app asks, for one's work
             title = cards.clip(card["title"], 160)
             label = "Review"
             blocks = _card_blocks(card)

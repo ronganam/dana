@@ -26,7 +26,9 @@ replaces one not yet delivered). Everything is done with ``cryptography``.
 are rendered (``notify``, ``reminder``, ``briefing``, ``weekly_review``,
 ``context_card``, ``dana_reply``); the others (``live``, ``shopping``, …) are
 for the phone app alone. A ``dana_reply`` approval carries Approve / Deny
-(the worker posts them with the push's action token: core/followup_api.py).
+(the worker posts them with the push's action token: core/followup_api.py)
+only when the notification shows its whole card (``approval_text.fits``, the
+phone's rule); otherwise Deny and Open (a click, which opens the card whole).
 """
 
 import asyncio
@@ -53,7 +55,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from core import public_url, server_settings
+from core import approval_text, public_url, server_settings
 from core.addons import crypto
 from core.db import get_db_connection
 from core.users import INSECURE_DEV_ENV, User
@@ -380,7 +382,11 @@ def render(kind: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if kind == "dana_reply":
         out["data"] = {k: d[k] for k in ("session_id", "run_id", "call_id", "action_token", "kind") if d.get(k)}
         if d.get("kind") == "approval" and d.get("action_token"):
-            out["actions"] = [{"action": "approve", "title": "Approve"}, {"action": "deny", "title": "Deny"}]
+            # Approve only when the notification shows the whole card (approval_text.fits, the phone's rule);
+            # otherwise Deny, and Open (a click) lands where the card opens whole.
+            out["actions"] = ([{"action": "approve", "title": "Approve"}, {"action": "deny", "title": "Deny"}]
+                              if approval_text.fits(d.get("card")) else
+                              [{"action": "deny", "title": "Deny"}, {"action": "open", "title": "Open"}])
     return out
 
 

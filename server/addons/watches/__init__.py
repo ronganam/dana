@@ -10,5 +10,6 @@
 - :mod:`.compiler` — plain words to a spec;
 - :mod:`.actions` — what a fire does;
 - :mod:`.service` — create / change / describe, shared by the tools and the routes;
+- :mod:`.words` — a spec in words for its approval card (a connected app's watch);
 - :mod:`.tools`, :mod:`.api`, :mod:`.hooks` — the tools, the routes, the jobs and the Now card.
 """

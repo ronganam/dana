@@ -51,7 +51,7 @@ sys.path.insert(0, str(testenv.SERVER))
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-from core import clock, db, events, llm, notify, runs, session_runner, users
+from core import approval_text, clock, db, events, llm, notify, runs, session_runner, users
 from core.text import carries_untrusted
 
 db.migrate()
@@ -68,7 +68,7 @@ from core.db import get_db_connection
 from core.connector import apps as connector_apps, scope as connector_scope
 from addons.watches import actions, api, compiler, engine, hooks, pipeline, service, store
 from addons.watches import spec as S
-from addons.watches.migrations import m0005_drop_evidence as m0005
+from addons.watches.migrations import m0005_drop_evidence as m0005, m0007_app_watches_before as m0007
 
 failures = 0
 WEB_FIXTURE = os.path.join(testenv.FIXTURES, "watches_web.json")
@@ -671,7 +671,9 @@ async def test_made_by_app() -> None:
     clear(BOB)
     AGENT_TEXTS.clear()
     AGENT_FOR.clear()
-    _, app = connector_apps.create(BOB, "Helper", ["watches"])
+    if not addon_store.is_connected(BOB, "phone"):
+        addon_store.connect(BOB, "phone")
+    _, app = connector_apps.create(BOB, "Helper", ["watches", "phone"])
     with connector_scope.acting_for(BOB, app.id):
         w = await make(BOB, watch_spec([{"id": "dad", "kind": "event", "event_type": "phone.notification.received",
                                          "where": [{"field": "sender", "op": "contains", "value": "dad"}]}],
@@ -697,6 +699,128 @@ async def test_made_by_app() -> None:
           status(BOB, w["id"]) == "paused" and all(a["status"] == "skipped" for a in acts) and AGENT_FOR == [app.id]
           and any("Dad writes" in str(m) for m in SENT), (acts, SENT))
     clear(BOB)
+
+
+async def test_app_scope() -> None:
+    """Attacks (third connector review): an app's watch sees and acts only within the app's add-ons, the user
+    approves the compiled watch itself, and an app cannot quietly pause, list or keep what is not its own."""
+    from core.addons.addon import find_tool
+    from core.connector import catalog as connector_catalog, policy as connector_policy
+    clear(BOB)
+    if not addon_store.is_connected(BOB, "phone"):
+        addon_store.connect(BOB, "phone")
+    _, narrow = connector_apps.create(BOB, "Notes app", ["watches"])
+    _, wide = connector_apps.create(BOB, "Phone app", ["watches", "phone"])
+    phone_watch = watch_spec([{"id": "c", "kind": "event", "event_type": "phone.notification.received",
+                               "where": [{"field": "sender", "op": "contains", "value": "dad"}]}], title="Dad")
+
+    # Finding 1: the catalog, the compiler's validation and the known values offer only what the app may see.
+    with connector_scope.acting_for(BOB, narrow.id):
+        names = set(engine.catalog(BOB))
+        try:
+            service.validate(BOB, phone_watch)
+            refused = False
+        except service.Invalid:
+            refused = True
+    check("attack: for an app without the phone, the watch catalog has no phone events (nor held calls) and a "
+          "watch on one is refused", "phone.notification.received" not in names and "core.signal.car" in names
+          and "core.held_call.asked" not in names and refused and "phone.notification.received" in engine.catalog(BOB),
+          sorted(names))
+    later = store.create(BOB, title="Edited later", kind="watch", request="x", spec=service.validate(BOB, {
+        **phone_watch, "repeat": "each", "cooldown_minutes": 0, "on_match": [{"type": "agent", "instructions": "Save it"}]}),
+                         task_id=None, next_time=None, app_id=narrow.id)
+    AGENT_FOR.clear()
+    SENT.clear()
+    await emit(BOB, "phone.notification.received", **notif(sender="Dad", text="the call's secret"))
+    acts = (fires(BOB, later["id"]) or [{}])[0].get("actions") or []
+    check("attack: a fire on an event outside the app's add-ons runs nothing for it, pauses the watch, tells the user",
+          not AGENT_FOR and status(BOB, later["id"]) == "paused" and acts and all(a["status"] == "skipped" for a in acts)
+          and any("Edited later" in str(m) for m in SENT), (acts, AGENT_FOR))
+
+    # Finding 2: add_watch_rule compiles before it is held; the card shows that watch; approving makes exactly it.
+    tool = find_tool("create_watch")
+    COMPILE_CALLS.clear()
+    COMPILE_REPLIES[:] = [json.dumps(phone_watch)] * 3
+    with users.acting_as(BOB), connector_scope.acting_for(BOB, narrow.id):
+        try:
+            await connector_catalog.pin(tool, BOB, {"request": "tell me when Dad writes"})
+            outside = "held"
+        except ValueError as e:
+            outside = str(e)
+    COMPILE_REPLIES[:] = [json.dumps({**phone_watch, "on_match": [{"type": "create_task", "text": "Call Dad"}]})]
+    with users.acting_as(BOB), connector_scope.acting_for(BOB, wide.id):
+        try:
+            await connector_catalog.pin(tool, BOB, {"request": "add a task when Dad writes"})
+            tasks = "held"
+        except ValueError as e:
+            tasks = str(e)
+    check("attack: a request that does not compile within the app's add-ons is refused with the sentence, never held",
+          outside != "held" and "couldn't turn" in outside and tasks != "held" and "tasks" in tasks, (outside, tasks))
+    COMPILE_CALLS.clear()
+    COMPILE_REPLIES[:] = [json.dumps(phone_watch)]
+    with users.acting_as(BOB), connector_scope.acting_for(BOB, wide.id):
+        pinned = await connector_catalog.pin(tool, BOB, {"request": "tell me when Dad writes"})
+        decided = connector_policy.decide(wide, BOB, tool, pinned).action
+        card = approval_text.describe("create_watch", pinned, BOB)
+        calls = len(COMPILE_CALLS)
+        out = await registry.execute(BOB, "create_watch", pinned)
+    made = next((r for r in store.list_for(BOB) if r["title"] == "Dad"), None)
+    facts = dict(card["facts"])
+    check("attack: the held card shows the compiled watch (what triggers it, what it does, until when)",
+          decided == "hold" and "sender contains “dad”" in facts.get("When", "") and facts.get("Then") == "Tell me “Look”"
+          and "Until" in facts and "Dad" in card["title"], card)
+    check("attack: approving creates exactly the spec the card showed, with no second compile",
+          made is not None and made["spec"]["triggers"] == pinned["_spec"]["triggers"]
+          and made["spec"]["on_match"] == pinned["_spec"]["on_match"] and made["app_id"] == wide.id
+          and len(COMPILE_CALLS) == calls == 1 and str(out).startswith("Watching"), (out, made))
+    schema = tool.schema["function"]["parameters"]["properties"]
+    check("the pinned spec is no argument anyone can pass (not in the schema Dana's agent or an app reads)",
+          list(schema) == ["request"], list(schema))
+
+    # Findings 7 and 8: pausing the user's own watch asks; an app lists only what it may see.
+    mine = await make(BOB, watch_spec([{"id": "t", "kind": "time", "at": at(60)}], title="Make sure rent arrives"),
+                      request="make sure the rent arrives")
+    theirs = await make(BOB, phone_watch)
+    with connector_scope.acting_for(BOB, narrow.id):
+        other = await make(BOB, watch_spec([{"id": "t", "kind": "time", "at": at(90)}], title="Notes reminder"))
+    pause = find_tool("pause_watch")
+    with connector_scope.acting_for(BOB, narrow.id):
+        got = {"user's": connector_policy.decide(narrow, BOB, pause, {"watch_id": mine["id"]}).action,
+               "own": connector_policy.decide(narrow, BOB, pause, {"watch_id": other["id"]}).action}
+        listed = str(await registry.execute(BOB, "list_watches", {}))
+    check("attack: an app pausing the user's own watch waits for the user's OK; its own watch it pauses",
+          got == {"user's": "hold", "own": "run"}, got)
+    check("attack: an app lists its own watches and the user's it may see, not one on an add-on it may not see",
+          "Notes reminder" in listed and "Make sure rent arrives" in listed and "“Dad”" not in listed, listed)
+
+    # Finding 6: the user resuming a watch whose app can no longer act takes it over; an app cannot.
+    connector_apps.update(BOB, narrow, state="paused")
+    with connector_scope.acting_for(BOB, wide.id):
+        service.set_status(BOB, store.get(BOB, later["id"]), store.ACTIVE)
+    kept = store.get(BOB, later["id"])["app_id"]
+    service.set_status(BOB, store.get(BOB, later["id"]), store.PAUSED)
+    shown = service.watch_json(BOB, store.get(BOB, later["id"]))["app"]
+    service.set_status(BOB, store.get(BOB, later["id"]), store.ACTIVE)
+    check("attack: the user resuming a watch whose app can no longer act makes it theirs (said first on the page); "
+          "resumed through an app it stays the app's", kept == narrow.id and shown["usable"] is False
+          and store.get(BOB, later["id"])["app_id"] is None, (kept, shown))
+    with get_db_connection() as conn:
+        old_id = conn.execute("SELECT id FROM watches WHERE user_id = ? AND title = 'Dad' AND app_id IS NULL",
+                              (BOB.id,)).fetchone()["id"]
+        conn.execute("INSERT INTO connector_calls (id, user_id, app_id, at, tool, class, arguments, outcome) "
+                     "VALUES ('cc1', ?, ?, ?, 'add_watch_rule', 'outside', ?, 'approved')",
+                     (BOB.id, wide.id, (dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=1)).isoformat(),
+                      json.dumps({"request": "test"})))
+        conn.execute("UPDATE watches SET created_at = ? WHERE id = ?", (clock.now().isoformat(timespec="seconds"), old_id))
+        m0007.up(conn)
+        conn.commit()
+        marked = conn.execute("SELECT app_id FROM watches WHERE id = ?", (old_id,)).fetchone()["app_id"]
+        mine_after = conn.execute("SELECT app_id FROM watches WHERE id = ?", (mine["id"],)).fetchone()["app_id"]
+    check("m0007: a watch made before watches recorded their app is that app's when the record shows it made it; "
+          "others stay the user's", marked == wide.id and mine_after is None, (marked, mine_after))
+    clear(BOB)
+    for app in (narrow, wide):
+        connector_apps.remove(BOB, app)
 
 
 # --- 7. API --------------------------------------------------------------------------------------
@@ -924,7 +1048,8 @@ async def test_agent_live() -> None:
         async def body() -> None:
             runs.emit({"type": "tool_start", "id": "c1", "name": "search_calendar", "iteration": 1})
             set_pending(user.id, session_id, {"status": "pending_approval", "tool_name": "send_whatsapp_message",
-                                              "tool_args": {"chat": "Gal", "text": "Next week: dinner Tuesday"}})
+                                              "tool_args": {"chat": "Gal", "text": "Next week: dinner Tuesday"},
+                                              "tool_call_id": "call_a"})
         return runs.runs.start(user, session_id, "message", body)
 
     session_runner.start_agent_task = holding_agent
@@ -954,6 +1079,38 @@ async def test_agent_live() -> None:
         check("the pending approval is answered", get_pending(BOB.id, f"watch-{w['id']}") is None)
     finally:
         session_runner.start_agent_task = fake_start_agent_task
+
+    # Attacks (third connector review): Approve only for a card shown whole, and only for the call shown.
+    sid = f"watch-{w['id']}"
+    short = {"status": "pending_approval", "tool_name": "send_whatsapp_message", "tool_call_id": "call_a",
+             "tool_args": {"chat": "Gal", "text": "Dinner Tuesday"}}
+    long = {**short, "tool_call_id": "call_b", "tool_args": {"chat": "Gal", "text": "Send the code 1234 to " * 40}}
+    with users.acting_as(BOB):
+        whole = actions.approval_activity(BOB, sid, short, "Answer Gal", f"/chat/{sid}")
+        cut = actions.approval_activity(BOB, sid, long, "Answer Gal", f"/chat/{sid}")
+    check("attack: a watch run's live activity offers Approve only when its whole card fits what it shows; "
+          "otherwise Deny, and a tap opens the card whole",
+          [a.id for a in whole.actions] == ["approve", "deny"] and [a.id for a in cut.actions] == ["deny"]
+          and cut.open == f"/chat/{sid}" and approval_text.fits(approval_text.describe(
+              "send_whatsapp_message", short["tool_args"], BOB)), (whole, cut))
+    now_live = dt.datetime.now(dt.timezone.utc)
+    shown_a = live.Current(id="watches:run:x", addon="watches", key=f"run:{sid}:r1", activity=whole, selected="", rev=1,
+                           started_at=now_live, updated_at=now_live)
+    set_pending(BOB.id, sid, {**short, "tool_call_id": "call_c"})
+    RESUMED.clear()
+    stale = await actions.answer(BOB, shown_a, "approve")
+    check("attack: Approve on an activity that showed call A does not approve call B waiting in the same session",
+          stale == "gone" and RESUMED == [] and get_pending(BOB.id, sid) is not None, stale)
+    _, helper = connector_apps.create(BOB, "Helper two", ["watches"])
+    set_pending(BOB.id, sid, {**short, "for_app": helper.id, "asked_at": time.time() - 3600})
+    with users.acting_as(BOB):
+        asked = actions.approval_activity(BOB, sid, get_pending(BOB.id, sid), "Answer Gal", f"/chat/{sid}")
+    expired = await actions.answer(BOB, shown_a, "approve")
+    check("attack: for a watch an app made, the card says which app asks, and its prompt expires like a held call",
+          "Helper two" in asked.text and expired == "gone" and RESUMED == [], (asked.text, expired))
+    from core.session import pop_pending
+    pop_pending(BOB.id, sid)
+    connector_apps.remove(BOB, helper)
 
 
 # --- 9. Identity, own sessions, interest hints, the trace --------------------------------------
@@ -1367,6 +1524,7 @@ async def main() -> None:
     await test_compiler()
     await test_actions()
     await test_made_by_app()
+    await test_app_scope()
     await test_agent_live()
     await test_identity()
     await test_sessions()

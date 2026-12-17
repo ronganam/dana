@@ -84,12 +84,15 @@ def active(user: User) -> List[Dict[str, Any]]:
 
 
 def catalog(user: User) -> Dict[str, EventType]:
-    """The event types that can reach ``user``, by name (cached briefly)."""
-    hit = _catalogs.get(user.id)
+    """The event types that can reach ``user``, by name (cached briefly); in work done for a connected app
+    only those it may see (``registry.may_see_event``): what it may write a watch on."""
+    doing_for = registry.acting_for()
+    key = f"{user.id}:{doing_for.app_id}" if doing_for is not None else user.id
+    hit = _catalogs.get(key)
     if hit and time.monotonic() - hit[0] < CATALOG_TTL:
         return hit[1]
-    types = {e.name: e for e in registry.event_types(user)}
-    _catalogs[user.id] = (time.monotonic(), types)
+    types = {e.name: e for e in registry.event_types(user) if registry.may_see_event(e.name)}
+    _catalogs[key] = (time.monotonic(), types)
     return types
 
 
