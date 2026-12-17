@@ -55,6 +55,8 @@ check("the HTML: busy buttons wait, an error shows in the alert line",
       C.approvalHtml(v, { busy: true }).includes('data-approve="yes" disabled')
       && C.approvalHtml(v, { error: "Dana is still working." }).includes('role="alert">Dana is still working.'));
 const longView = C.approvalView({ card: { title: "Send a WhatsApp message to Gal", body: "x".repeat(900) } });
+check("a card that cannot be approved now (noYes) has no yes button at all, never a dead one; its no stays",
+      !C.approvalHtml(v, { noYes: true }).includes('data-approve="yes"') && C.approvalHtml(v, { noYes: true }).includes('data-approve="no"'));
 const longHtml = C.approvalHtml(longView, { id: "ap2" });
 check("a long card: its words collapsed behind \"Read all\", the yes button disabled until they are open",
       C.approvalLong(longView) && !C.approvalLong(v) && longHtml.includes("data-collapsed") && longHtml.includes("data-approval-more")

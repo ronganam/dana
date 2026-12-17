@@ -1,26 +1,35 @@
 /* Connected apps — other assistants (Claude, Claude Code) that use this user's Dana, what each may do and has done.
  *
- *   GET    /api/connector/apps                  {apps, choices, levels, path}: mine, and the add-ons I may give one
- *   POST   /api/connector/apps                  {name, addons, level, expires_at?} → 201 {app, token, path} (token once)
+ *   GET    /api/connector/apps                  {apps, choices, levels, path, kinds, cloud, paused}: mine, the add-ons
+ *                                               I may give one, whether apps used over the internet can be made
+ *   POST   /api/connector/apps                  {name, addons, kind, level, expires_at?} → 201 {app, token, path, url}
+ *                                               (the key once; url: the internet address of one used over the internet)
  *   PATCH  /api/connector/apps/{id}             {name?, addons?, level?, allowed?, state?, expires_at?} → {app}
- *   DELETE /api/connector/apps/{id}             its token stops working at once
+ *   DELETE /api/connector/apps/{id}             its key stops working at once
  *   GET    /api/connector/apps/{id}/calls       {calls, next}: its record, newest first (?before=next)
- *   GET    /api/connector/held                  {held}: the calls waiting for my OK, each with its approval card
- *   POST   /api/connector/held/{id}             {action: approve | deny} → {held}; 409 {error: "decided", held}
+ *   GET    /api/connector/held                  {held, paused}: the calls waiting for my OK, each with its card
+ *   POST   /api/connector/held/{id}             {action: approve | deny, read?} → {held}; 409 {error: "decided" |
+ *                                               "paused" | "read_first", detail?, held}
+ *   GET    /api/connector/state                 (admins; 403 for others) {paused, changed_at, changed_by_name, cloud,
+ *   PUT    /api/connector/state {paused}        refused: {week, today, by_reason}}: the switch that pauses every app
  *
  * The page is the Devices page's sibling (both say what can reach my Dana) and follows the Add-ons page for one
- * item: the list (Waiting for you on top when a call waits, then the apps), and opening an app shows its view in
- * place (the header names it, the back arrow returns to the list): its settings, what it may do (core's own tools,
- * then by add-on, each with the server's line on what it touches; the "without asking" switch on the tools whose
- * payload says `allowable`), Pause / Resume, Remove, then its record (the server's tool titles). Add is a dialog
- * that shows the new token once, with the steps for Claude and Claude Code; closing it drops the token. The waiting
+ * item: the list (for admins the switch that pauses every app on top, then Waiting for you when a call waits, then
+ * the apps), and opening an app shows its view in place (the header names it, the back arrow returns to the list):
+ * its notes (paused, ending, at a limit), its record, what it may do (core's own tools, then by add-on, each with
+ * the server's line on what it touches; the "without asking" switch on the tools whose payload says `allowable`,
+ * never on an app used over the internet), its settings, Pause / Resume, Renew, Remove. An app is one of two kinds,
+ * named by where the other assistant runs: "On your network" (Claude Code, a script: payload kind `local`) or "Over
+ * the internet" (Claude's own apps, which call from Anthropic's servers: kind `cloud`). Add is a dialog that asks
+ * that first, then shows the new key once with the steps for that kind; closing it drops the key. The waiting
  * calls are the shared approval card, the view Now draws for the same call (DanaCards.approvalView of the card,
- * approvalHtml; app-cards-core.js): the card's question names the app that asks.
+ * approvalHtml; app-cards-core.js): the card's question names the app that asks; its yes says `read` (it acts only
+ * once the whole text shows), and while every app is paused it has no yes at all.
  * Server side: core/connector/api.py, server/docs/connector.md ("The page").
  *
  * Two parts: DanaConnectorCore (pure: words, view models, request bodies, error and answer text, the HTML of the
- * parts tested by test_web_connector.mjs against tests/fixtures/connector_web.json) and the controller below it
- * (window.DanaConnector = {show, hide}; app-nav.js calls them on tab switches).
+ * parts tested by test_web_connector.mjs against tests/fixtures/connector_web.json and connector_cloud_web.json)
+ * and the controller below it (window.DanaConnector = {show, hide}; app-nav.js calls them on tab switches).
  */
 (() => {
   "use strict";
@@ -33,6 +42,17 @@
     { id: "act", label: "Reads and acts", help: "It can also make changes, each with Undo; anything that reaches outside Dana waits for your OK." },
   ];
   const levelLabel = (id) => (LEVELS.find((l) => l.id === id) || { label: id }).label;
+
+  // The two kinds of app, named by where the other assistant runs (payload `kind`: local, cloud). A person knows
+  // that, not how it reaches Dana.
+  const KINDS = [
+    { id: "cloud", label: "Over the internet", icon: "globe", examples: "Claude's own apps: claude.ai and the Claude app",
+      help: "Claude's own apps, which call Dana from Anthropic's servers." },
+    { id: "local", label: "On your network", icon: "laptop", examples: "Claude Code, or a script on your own computer",
+      help: "an assistant on a computer that reaches this Dana directly, such as Claude Code on your laptop." },
+  ];
+  const kindOf = (id) => KINDS.find((k) => k.id === id) || KINDS[1];
+  const isCloud = (app) => Boolean(app) && app.kind === "cloud";
 
   const OUTCOMES = {
     ran: "Ran", held: "Waiting for you", approved: "You approved", denied: "You denied",
@@ -69,12 +89,126 @@
       : `${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })}, ${hm}`;
   }
 
-  /** An app's state as a word and its tone: on, paused, expired. */
-  function stateOf(app) {
-    if (app.expired) return { key: "expired", label: "Expired" };
-    if (app.state === "paused") return { key: "paused", label: "Paused" };
+  /** An app's state as a word and its tone: on, paused, ended (its end date passed); `allPaused`: every app is
+   *  paused by the switch, which is the word then for one that is on. */
+  function stateOf(app, allPaused) {
+    if (app.expired) return { key: "expired", label: "Ended" };
+    if (app.state === "paused" || allPaused) return { key: "paused", label: "Paused" };
     return { key: "on", label: "On" };
   }
+
+  /** The calendar date ("2026-12-17") of an ISO time as written (the server's zone), or of `now` (ms) here. */
+  const dayOf = (iso) => String(iso || "").slice(0, 10);
+  function today(now) {
+    const d = new Date(now);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+  /** Whole days from `now`'s date to the date `iso` names (negative: past). */
+  function daysUntil(iso, now) {
+    const a = Date.parse(`${dayOf(iso)}T00:00:00Z`);
+    const b = Date.parse(`${today(now)}T00:00:00Z`);
+    return Number.isFinite(a) && Number.isFinite(b) ? Math.round((a - b) / 86400000) : NaN;
+  }
+  /** A date as "YYYY-MM-DD" `days` after the date `iso` names. */
+  function addDays(iso, days) {
+    const t = Date.parse(`${dayOf(iso)}T00:00:00Z`);
+    return Number.isFinite(t) ? new Date(t + days * 86400000).toISOString().slice(0, 10) : "";
+  }
+
+  /** When an app ends, in words: "Ends today", "Ends tomorrow", "Ends in 83 days", "Ended 3 Dec 2026"; "" with no end. */
+  function endWords(app, now) {
+    if (!app.expires_at) return "";
+    if (app.expired) return `Ended ${dateWords(app.expires_at)}`;
+    const n = daysUntil(app.expires_at, now);
+    if (!Number.isFinite(n)) return `Ends ${dateWords(app.expires_at)}`;
+    return n <= 0 ? "Ends today" : n === 1 ? "Ends tomorrow" : `Ends in ${n} days`;
+  }
+
+  /** Renewing an app: a new end date, `cloud.default_days` from today (the server's `default_expires_at`), the
+   *  same key. {body (the PATCH), until (in words)}, or null when that would not move its end later. */
+  function renewal(app, cloud) {
+    const to = cloud && cloud.default_expires_at;
+    if (!to || (app.expires_at && !app.expired && dayOf(app.expires_at) >= dayOf(to))) return null;
+    return { body: { expires_at: dayOf(to) }, until: dateWords(to) };
+  }
+
+  /** Today's use against an app's limits, only where it tells a person something: a limit reached, or one of the
+   *  day's limits nearly reached (80%); never the minute's count unless it is at its limit. Each {key, reached,
+   *  text}. The limits reset at midnight (the server's zone). */
+  function limitNotes(app) {
+    const most = app.limits || {};
+    const used = app.used || {};
+    const out = [];
+    const at = (k) => Number(most[k]) > 0 && Number(used[k] || 0) >= Number(most[k]);
+    const near = (k) => Number(most[k]) > 0 && Number(used[k] || 0) >= 0.8 * Number(most[k]);
+    const n = (k) => Number(used[k] || 0);
+    if (at("calls_per_minute")) out.push({ key: "calls_per_minute", reached: true,
+      text: `It reached its limit of ${most.calls_per_minute} calls a minute: more are refused until the minute passes.` });
+    if (at("sends_per_day")) out.push({ key: "sends_per_day", reached: true,
+      text: `It reached its limit of ${most.sends_per_day} sends today: anything more it sends is refused until midnight.` });
+    else if (near("sends_per_day")) out.push({ key: "sends_per_day", reached: false,
+      text: `It has sent ${n("sends_per_day")} of the ${most.sends_per_day} messages it may send today.` });
+    if (at("held_per_day")) out.push({ key: "held_per_day", reached: true,
+      text: `It reached its limit of ${most.held_per_day} requests to you today: it can't ask you for more until midnight.` });
+    else if (near("held_per_day")) out.push({ key: "held_per_day", reached: false,
+      text: `It has asked you ${n("held_per_day")} times today, of the ${most.held_per_day} it may.` });
+    if (at("result_chars_per_day")) out.push({ key: "result_chars_per_day", reached: true,
+      text: "It reached the most it may read in a day: it can read again after midnight." });
+    else if (near("result_chars_per_day")) out.push({ key: "result_chars_per_day", reached: false,
+      text: `It has read ${Math.floor((100 * n("result_chars_per_day")) / Number(most.result_chars_per_day))}% of what it may read today.` });
+    return out;
+  }
+
+  /** The short line for the list when a limit is reached ("Reached its limit of sends today"), else "". */
+  function limitShort(app) {
+    const r = limitNotes(app).find((l) => l.reached);
+    if (!r) return "";
+    return { calls_per_minute: "Calling too fast: slowed down", sends_per_day: "Reached its limit of sends today",
+             held_per_day: "Reached its limit of requests to you today", result_chars_per_day: "Reached its reading limit today" }[r.key] || "";
+  }
+
+  /** Why apps used over the internet cannot be added now, in a person's words: not set up at all, or set up with a
+   *  setting that does not hold (the server's own sentence, `cloud.why`, names settings: it stays in the log).
+   *  `admin`: the reader runs this server. "" when they can be added. */
+  function unavailableWords(cloud, admin) {
+    if (!cloud || cloud.available) return "";
+    if (!cloud.set_up) {
+      return "Claude's own apps can't connect yet: this Dana has no address on the internet for them. "
+        + (admin ? "You can give it one in the server's settings (Dana's operations guide, “Putting the connector on the internet”)."
+                 : "The server's admin can give it one.");
+    }
+    return "Claude's own apps can't connect now: this Dana's internet address for them is set up, but one of its settings is wrong. "
+      + (admin ? "Dana's log says which." : "The server's admin can see which in Dana's log.");
+  }
+
+  // Why the door refused a request before it reached an app (GET /api/connector/state `refused.by_reason`).
+  const REFUSED = {
+    address: "came from an address that isn't Claude's", token: "had a wrong or old key", paused: "came while every app was paused",
+    path: "asked for something other than Dana's connector", shape: "weren't a request Claude would send", limit: "were past an app's limits",
+  };
+  /** The requests refused this week: {count, line ("412 requests refused this week"), reasons: [[n, words]]}, the
+   *  biggest first; null with none. */
+  function refusedView(refused) {
+    const week = Number((refused && refused.week) || 0);
+    if (!week) return null;
+    const by = (refused && refused.by_reason) || {};
+    const reasons = Object.keys(REFUSED).map((k) => [Number(by[k] || 0), REFUSED[k]]).filter(([n]) => n > 0).sort((a, b) => b[0] - a[0]);
+    return { count: week, line: `${week} request${week === 1 ? "" : "s"} refused this week`, reasons };
+  }
+
+  /** The switch, in words: {on, title, help, banner ("Every connected app is paused, by Robin at 09:30.")}. */
+  function switchView(paused, st, now) {
+    const on = Boolean(paused);
+    const who = st && st.changed_by_name ? ` by ${st.changed_by_name}` : "";
+    const at = st && st.changed_at ? timeWords(st.changed_at, now) : "";
+    const when = at ? ` ${at.includes(",") ? "on" : "at"} ${at}` : "";
+    return {
+      on, title: "Pause every connected app",
+      help: "No connected app can use Dana until you turn this back on. Nothing is removed.",
+      banner: on ? `Every connected app was paused${who}${when}. None of them can use Dana until this is turned back on. Nothing was removed.` : "",
+    };
+  }
+
 
   /** The titles of the add-ons an app may see, in its order ("Tasks, Lab"). */
   function addonTitles(app, choices) {
@@ -94,30 +228,36 @@
     return `${n("calls_today")} call${n("calls_today") === 1 ? "" : "s"} today · ${n("calls_7d")} in 7 days`;
   }
 
-  /** A row of the list: {id, name, state, sees ("Tasks, Lab" or "No add-ons"), level, used ("Used 4 min ago"),
-   *  counts ("25 calls today", or "" with none)}. Where from and the week's count are on the app's own view. */
-  function appRow(app, choices, now) {
+  /** A row of the list: {id, name, kind (its words and icon), state, sees ("Tasks, Lab" or "No add-ons"), level,
+   *  used ("Used 4 min ago"), counts ("25 calls today", or "" with none), ends ("Ends in 83 days", or ""), alert (what
+   *  needs the person: ending within a week, a limit reached; "" otherwise)}. Where from and the week's count are on
+   *  the app's own view. `allPaused`: the switch is on. */
+  function appRow(app, choices, now, allPaused) {
     const titles = addonTitles(app, choices);
-    const today = Number(app.calls_today || 0);
-    return { id: app.id, name: app.name, state: stateOf(app), sees: titles.length ? titles.join(", ") : "No add-ons",
+    const n = Number(app.calls_today || 0);
+    const ends = endWords(app, now);
+    return { id: app.id, name: app.name, kind: kindOf(app.kind), state: stateOf(app, allPaused),
+             sees: titles.length ? titles.join(", ") : "No add-ons",
              level: levelLabel(app.level), used: usedLine(app, now, true),
-             counts: today ? `${today} call${today === 1 ? "" : "s"} today` : "" };
+             counts: n ? `${n} call${n === 1 ? "" : "s"} today` : "",
+             ends: app.ends_soon ? "" : ends,
+             alert: app.ends_soon ? `${ends}: renew it to keep it` : limitShort(app) };
   }
 
   /** What a tool does, in words: reads; changes, with Undo; asks you first (it may be allowed without asking);
    *  always asks you first (it sends, deletes, or must ask every time: never allowed). Core's one tool that acts
    *  (asking Dana) runs Dana with the app's own tools only, and what it would do outside Dana asks you first. */
-  function classWords(tool, core) {
+  function classWords(tool, core, cloud) {
     if (tool.class === "read") return "Reads";
     if (tool.class === "change") return "Changes, with Undo";
     if (tool.class === "outside" && core) return "Dana answers with this app's tools only; anything outside Dana asks you first";
-    if (tool.class === "outside" && tool.allowable) return "Asks you first";
+    if (tool.class === "outside" && tool.allowable) return cloud ? "Asks you first, every time" : "Asks you first";
     return "Always asks you first";
   }
 
   /** What the app may do: core's own tools, then its add-ons', each [{addon, core, title, about, tools: [{name,
    *  title, words, switch, allowed}]}]. At level `read` only the reading tools exist for it. The switch only on an
-   *  allowable tool at level `act`. */
+   *  allowable tool at level `act` of an app on your network: one used over the internet always asks. */
   function toolsView(app, choices) {
     const allowed = new Set(app.allowed || []);
     const groups = [...coreChoices(choices),
@@ -125,8 +265,9 @@
     return groups.map((c) => ({
       addon: c.addon, core: Boolean(c.core), title: c.title, about: c.about || "",
       tools: (c.tools || []).filter((t) => app.level === "act" || t.class === "read").map((t) => ({
-        name: t.name, title: t.title, words: classWords(t, c.core),
-        switch: !c.core && app.level === "act" && t.class === "outside" && Boolean(t.allowable), allowed: allowed.has(t.name),
+        name: t.name, title: t.title, words: classWords(t, c.core, isCloud(app)),
+        switch: !c.core && !isCloud(app) && app.level === "act" && t.class === "outside" && Boolean(t.allowable),
+        allowed: allowed.has(t.name),
       })),
     }));
   }
@@ -138,12 +279,29 @@
     return { allowed: list };
   }
 
-  /** The POST body for a new app from the form: {name, addons, level, expires_at?}; reads only unless chosen. */
+  /** The POST body for a new app from the form: {name, addons, kind, level, expires_at?}; on your network unless
+   *  chosen, reads only unless chosen; one used over the internet always ends (its date, or the server's default). */
   function createBody(form) {
     const f = form || {};
-    const body = { name: String(f.name || "").trim(), addons: [...(f.addons || [])], level: f.level === "act" ? "act" : "read" };
+    const body = { name: String(f.name || "").trim(), addons: [...(f.addons || [])], kind: f.kind === "cloud" ? "cloud" : "local",
+                   level: f.level === "act" ? "act" : "read" };
     if (f.expires) body.expires_at = String(f.expires);
     return body;
+  }
+
+  /** The end date's input for an app of `kind`: {value, min, max, required, help}. One used over the internet ends
+   *  on a date between tomorrow and `cloud.max_days` away (the server's `default_expires_at` moved on by the days
+   *  between the default and the most), never "no end". */
+  function endField(kind, cloud, value, now) {
+    const c = cloud || {};
+    const min = addDays(today(now), 1);
+    if (kind !== "cloud") {
+      return { value: value || "", min, max: "", required: false,
+               help: "After this day it stops working, as if paused. Leave it empty to keep it until you remove it." };
+    }
+    const max = c.default_expires_at ? addDays(c.default_expires_at, Number(c.max_days || 0) - Number(c.default_days || 0)) : "";
+    return { value: value || dayOf(c.default_expires_at), min, max, required: true,
+             help: `It stops working after this day: at most ${c.max_days || 180} days from today. Renew it before then to keep it, with the same key.` };
   }
 
   /** The PATCH body from the settings form: only what changed (allowed stays: the server prunes it). */
@@ -155,30 +313,43 @@
     if (JSON.stringify([...addons].sort()) !== JSON.stringify([...(app.addons || [])].sort())) out.addons = addons;
     if (form.level && form.level !== app.level) out.level = form.level;
     const was = app.expires_at ? String(app.expires_at).slice(0, 10) : "";
-    if ((form.expires || "") !== was) out.expires_at = form.expires || null;
+    if ((form.expires || "") !== was && (form.expires || !isCloud(app))) out.expires_at = form.expires || null;
     return out;
   }
 
-  /** The two clients people use, for a new app: the address and what to type. */
-  function clientSteps(origin, path, token) {
-    const address = `${String(origin || "").replace(/\/$/, "")}${path || "/mcp"}`;
+  /** What to do with a new app's key, by its kind: {kind, address, claude (Claude's steps: one used over the
+   *  internet, at the server's `url`), claudeCode (the command: one on your network, at this page's own address),
+   *  note}. */
+  function clientSteps(origin, created) {
+    const c = created || {};
+    if (isCloud(c.app)) {
+      const address = c.url || "";
+      return {
+        kind: "cloud", address,
+        claude: ["Open Claude's Settings, then Connectors.", "Choose Add custom connector.",
+                 "Give it a name, and this address:", 'For sign-in choose "API key", and paste the key.'],
+        note: "Once it is added, Claude can use Dana in claude.ai and in the Claude app on your phone and computer.",
+      };
+    }
+    const address = `${String(origin || "").replace(/\/$/, "")}${c.path || "/mcp"}`;
     return {
-      address,
-      claude: ["Open Claude's Settings, then Connectors.", "Choose Add custom connector.",
-               `Give it a name and the address ${address}.`,
-               'For sign-in choose "API key" and paste the token.'],
-      claudeNote: "Claude calls Dana from Anthropic's servers, so this works only where Dana has a public HTTPS address. Claude Code on your own network needs none.",
-      claudeCode: `claude mcp add --transport http dana ${address} --header "Authorization: Bearer ${token}"`,
+      kind: "local", address,
+      claudeCode: `claude mcp add --transport http dana ${address} --header "Authorization: Bearer ${c.token || ""}"`,
+      note: "Claude's own apps (claude.ai, the Claude app) can't use this one: they reach Dana over the internet. For them, add a connected app used over the internet.",
     };
   }
 
   const FIELD_WORDS = { name: "The name", addons: "The add-ons", level: "The level", allowed: "Without asking",
-                        expires_at: "The end date", state: "The state", action: "The answer" };
+                        expires_at: "The end date", state: "The state", action: "The answer", kind: "Where it runs" };
 
   /** A failed request in words, and the field it belongs to: {field, text}. 400 invalid: the server's sentence at
    *  its field; 404: the app is gone; anything else: one sentence. */
   function errorOf(status, body) {
     const b = body || {};
+    if (status === 400 && b.error === "invalid" && b.field === "kind") {
+      // Its sentence names the server's settings: in a person's words here (the log has it).
+      return { field: "kind", text: "Claude's own apps can't connect to this Dana now. Choose On your network, or ask the server's admin." };
+    }
     if (status === 400 && b.error === "invalid") {
       const field = b.field || "";
       let text = String(b.detail || "That can't be saved.");
@@ -219,6 +390,8 @@
       return { done: true, text: already[h.status] || "Already answered.", tone: h.status === "failed" ? "bad" : "" };
     }
     if (status === 404) return { done: true, text: "This request is gone.", tone: "" };
+    // Paused, or not read whole: the card stays, with the server's sentence.
+    if (status === 409 && body && body.detail) return { done: false, text: String(body.detail), tone: "bad" };
     return { done: false, text: errorOf(status, body).text, tone: "bad" };
   }
 
@@ -248,15 +421,18 @@
     return line.length > 80 ? `${line.slice(0, 79).trimEnd()}…` : line;
   }
 
-  /** A row of the record: {id, when, title (the server's; a tool no longer offered by its name), hint (what it was
+  /** A row of the record (`withClient`: an app used over the internet, whose calls' addresses tell something): {id,
+   *  when (and where from), title (the server's; a tool no longer offered by its name), hint (what it was
    *  about: argHint), outcome, tone, args ([label, value] pairs, maybe none)}. */
-  function callRow(call, now) {
+  function callRow(call, now, withClient) {
     const title = call.title || sentenceCase(call.tool);
     const args = argFacts(call.arguments);
     const hint = argHint(call.arguments);
     const tone = call.outcome === "held" ? "needs" : ["failed", "refused"].includes(call.outcome) ? "bad"
       : ["ran", "approved"].includes(call.outcome) ? "ok" : "";
-    return { id: call.id, when: timeWords(call.at, now), title, hint, outcome: outcomeWords(call.outcome), tone, args };
+    const when = timeWords(call.at, now);
+    return { id: call.id, when: withClient && call.client ? `${when} · from ${call.client}` : when, title, hint,
+             outcome: outcomeWords(call.outcome), tone, args };
   }
 
   // ---------------------------------------------------------------- HTML (pure)
@@ -265,21 +441,63 @@
     `<section class="dn-section cn-sec"${attrs}><div class="dn-section-head"><h2 class="dn-section-title">${esc(title)}</h2>${meta ? `<span class="dn-section-meta${warm ? " warm" : ""}">${esc(meta)}</span>` : ""}</div>
       ${support ? `<p class="dn-support cn-support">${support}</p>` : ""}${body}</section>`;
 
-  /** The list: one row per app (name; what it sees · level; last used · counts; its state at the end). */
-  function listHtml(apps, choices, now) {
+  /** The list: one row per app (where it runs as its icon; name; where it runs · level · what it sees; last used
+   *  · counts · when it ends; a warm line when it needs the person; its state at the end). `allPaused`: the switch. */
+  function listHtml(apps, choices, now, allPaused) {
     if (!apps.length) {
       return `<div class="dn-empty"><span>Add Claude or Claude Code here to let it use your Dana.</span>
         <button class="btn-tonal" data-add-empty><i data-lucide="plus"></i>Add a connected app</button></div>`;
     }
     return section("Your connected apps", `<div class="dn-group">${apps.map((a) => {
-      const r = appRow(a, choices, now);
+      const r = appRow(a, choices, now, allPaused);
       return `<button class="dn-item cn-row${r.state.key === "on" ? "" : " off"}" data-open="${esc(r.id)}">
-        <span class="dn-item-lead"><i data-lucide="plug"></i></span>
+        <span class="dn-item-lead" title="${esc(r.kind.label)}"><i data-lucide="${r.kind.icon}"></i></span>
         <span class="dn-item-text"><span class="dn-item-title" dir="auto">${esc(r.name)}</span>
-          <span class="dn-item-sub">${esc(r.level)} · ${esc(r.sees)}</span>
-          <span class="dn-item-sub cn-meta">${esc([r.used, r.counts].filter(Boolean).join(" · "))}</span></span>
+          <span class="dn-item-sub">${esc(r.kind.label)} · ${esc(r.level)} · ${esc(r.sees)}</span>
+          <span class="dn-item-sub cn-meta">${esc([r.used, r.counts, r.ends].filter(Boolean).join(" · "))}</span>
+          ${r.alert ? `<span class="dn-item-sub cn-alert">${esc(r.alert)}</span>` : ""}</span>
         <span class="dn-item-trail"><span class="cn-state ${r.state.key}">${esc(r.state.label)}</span><i data-lucide="chevron-right" class="cn-chev"></i></span></button>`;
     }).join("")}</div>`, { meta: String(apps.length) });
+  }
+
+  /** A note (addons.css `.itg-note`: plain, warm when it needs the person, bad when something stopped): its icon,
+   *  its words (HTML) and maybe its one action. */
+  const note = (tone, icon, html, action) => `<div class="itg-note${tone ? ` ${tone}` : ""}" role="status"><i data-lucide="${icon}"></i><span>${html}</span>${action ? `<div class="itg-actions">${action}</div>` : ""}</div>`;
+
+  /** The notes on an app's own view, most pressing first: ended or ending within a week (with Renew: a new end
+   *  date, the same key), paused, its limits where they tell something. `busy`: a request is going. */
+  function appNotes(app, cloud, now, busy) {
+    const out = [];
+    const r = renewal(app, cloud);
+    const renew = r ? `<button class="btn-tonal" data-act="renew"${busy ? " disabled" : ""}><i data-lucide="calendar-plus"></i>Renew until ${esc(r.until)}</button>` : "";
+    const same = isCloud(app) ? "The same key keeps working: nothing changes in Claude." : "The same key keeps working.";
+    if (app.expired) {
+      out.push(note("bad", "calendar-x", `It ended on ${esc(dateWords(app.expires_at))}, so it can no longer use Dana. ${r ? `Renew it to bring it back. ${esc(same)}` : "Set a later end date below to bring it back."}`, renew));
+    } else if (app.ends_soon) {
+      out.push(note("warm", "calendar-clock", `${esc(endWords(app, now))} (${esc(dateWords(app.expires_at))}): after that it can no longer use Dana. ${r ? `Renew it to keep it. ${esc(same)}` : ""}`, renew));
+    }
+    if (!app.expired && app.state === "paused") out.push(note("", "pause", "Paused: it can't use Dana until you resume it."));
+    for (const l of limitNotes(app)) out.push(note(l.reached ? "warm" : "", "gauge", esc(l.text)));
+    return out.join("");
+  }
+
+  /** The switch that pauses every app (admins): one row with its sentence and a switch, the banner while it is on,
+   *  and, quietly, the requests refused this week (opened: the reasons in words). `st`: GET /api/connector/state. */
+  function switchHtml(st, now, open) {
+    const v = switchView(st.paused, st, now);
+    const ref = refusedView(st.refused);
+    return `<div class="cn-switch">${v.on ? note("warm", "pause-circle", esc(v.banner)) : ""}
+      <div class="dn-group"><label class="dn-item cn-switch-row"><span class="dn-item-lead"><i data-lucide="${v.on ? "pause-circle" : "power"}"></i></span>
+        <span class="dn-item-text"><span class="dn-item-title">${esc(v.title)}</span><span class="dn-item-sub">${esc(v.help)}</span></span>
+        <span class="dn-item-trail"><input type="checkbox" class="nt-switch" role="switch" data-pause-all${v.on ? " checked" : ""} aria-label="${esc(v.title)}"></span></label></div>
+      ${ref ? `<div class="cn-refused"><button type="button" class="btn-text cn-refused-btn" data-refused aria-expanded="${Boolean(open)}">${esc(ref.line)}<i data-lucide="chevron-down" class="cn-chev"></i></button>
+        ${open ? `<ul class="cn-refused-list">${ref.reasons.map(([n, w]) => `<li><span class="tabular">${n}</span> ${esc(w)}</li>`).join("")}</ul>
+          <p class="dn-support cn-support">Requests from the internet that never reached an app. A few are normal; many with a wrong key mean someone is trying keys: pause every app, then remove the app whose key may have leaked.</p>` : ""}</div>` : ""}</div>`;
+  }
+
+  /** The banner for everyone but admins (who have the switch): every app is paused. */
+  function pausedHtml() {
+    return note("warm", "pause-circle", "Every connected app is paused by this server's admin. None of them can use Dana until it is turned back on.");
   }
 
   /** What it may do: core's own tools, then by add-on, each with the line on what it touches; a switch on the
@@ -288,12 +506,14 @@
     const groups = toolsView(app, choices);
     const any = groups.some((g) => g.tools.some((t) => t.switch));
     const none = !groups.some((g) => !g.core);
+    const asks = isCloud(app) && app.level === "act" && groups.some((g) => !g.core && g.tools.some((t) => t.words.endsWith("every time")));
     const body = groups.map((g) => `<div class="cn-tools"><h3 class="cn-tools-title">${esc(g.title)}</h3>${g.about ? `<p class="dn-support cn-support">${esc(g.about)}</p>` : ""}<div class="dn-group">${g.tools.map((t) => `
       <div class="dn-item cn-tool"><span class="dn-item-text"><span class="dn-item-title">${esc(t.title)}</span>
         <span class="dn-item-sub">${esc(t.words)}${t.switch && t.allowed ? " · runs without asking" : ""}</span></span>
         ${t.switch ? `<span class="dn-item-trail"><label class="cn-allow"><span>Without asking</span><input type="checkbox" class="nt-switch" role="switch" data-allow="${esc(t.name)}"${t.allowed ? " checked" : ""} aria-label="${esc(t.title)} without asking"></label></span>` : ""}
       </div>`).join("")}</div></div>`).join("");
     const support = none ? "It sees none of your add-ons."
+      : asks ? "It reaches Dana over the internet, so anything that acts outside Dana asks you first, every time."
       : any ? "Without asking: the app may do that whenever it wants, without your OK each time. Leave it off and each call waits for you here and on your phone." : "";
     return section("What it may do", body, { support });
   }
@@ -310,8 +530,9 @@
         ${r.args.length && open.has(r.id) ? `<dl class="cn-args">${r.args.map(([k, v]) => `<dt>${esc(k)}</dt><dd dir="auto">${esc(v)}</dd>`).join("")}</dl>` : ""}</div>`).join("")}</div>`;
   }
 
-  /** The waiting calls: the shared approval card each, or the line saying what happened to it. */
-  function heldHtml(held, answers) {
+  /** The waiting calls: the shared approval card each, or the line saying what happened to it. `paused`: every app
+   *  is paused, so none can be approved: one line says so and the cards have no yes (deny still works). */
+  function heldHtml(held, answers, paused) {
     if (!held.length) return "";
     const cards = G.DanaCards;
     const waiting = held.filter((h) => !answers[h.id] || !answers[h.id].done).length;
@@ -319,8 +540,9 @@
       const a = answers[h.id];
       if (a && a.done) return `<p class="itg-status ${esc(a.tone)}" role="status" tabindex="-1" data-held-done="${esc(h.id)}">${esc(a.text)}</p>`;
       return `<div data-held="${esc(h.id)}">${cards.approvalHtml(heldView(h), { id: `cn-held-${String(h.id).replace(/[^\w-]/g, "")}`,
-        busy: Boolean(a && a.busy), error: a && !a.busy ? a.text : "" })}</div>`;
-    }).join("")}</div>`, { meta: waiting ? String(waiting) : "", warm: true });
+        busy: Boolean(a && a.busy), error: a && !a.busy ? a.text : "", noYes: Boolean(paused) })}</div>`;
+    }).join("")}</div>`, { meta: waiting ? String(waiting) : "", warm: true,
+      support: paused && waiting ? "Every connected app is paused, so these can't be approved until that is turned back on. You can still deny them; unanswered, they expire." : "" });
   }
 
   /** The add-ons to pick (the payload's choices but core's own), as switch rows with what an app would get of each; `picked`:
@@ -343,25 +565,75 @@
       <p class="dev-note cn-level-help">${esc((LEVELS.find((l) => l.id === level) || LEVELS[0]).help)}</p>`;
   }
 
-  /** The new app's token, once, with the steps for Claude and Claude Code. */
+  /** Where the other assistant runs, the Add dialog's first choice (the Devices page's kind tiles): each tile its
+   *  icon, words and examples. One used over the internet is still shown when it cannot be added, off, with the
+   *  sentence why (`unavailableWords`). */
+  function kindPick(kind, cloud, admin) {
+    const off = !(cloud && cloud.available);
+    return `<div class="dev-kinds cn-kinds" role="radiogroup" aria-label="Where it runs">${KINDS.map((k) => {
+      const disabled = k.id === "cloud" && off;
+      return `<button type="button" class="dev-kind cn-kind${k.id === kind ? " active" : ""}" role="radio" aria-checked="${k.id === kind}" data-kind="${k.id}"${disabled ? ' aria-disabled="true" disabled' : ""}>
+        <i data-lucide="${k.icon}"></i><span class="cn-kind-label">${esc(k.label)}</span><span class="cn-kind-sub">${esc(k.examples)}</span></button>`;
+    }).join("")}</div>
+      ${off ? `<p class="dev-note cn-off">${esc(unavailableWords(cloud, admin))}</p>` : ""}`;
+  }
+
+  /** The once-said line, for an app used over the internet, of what adding it means. */
+  const CLOUD_MEANS = "Claude's servers will be able to read the add-ons you pick, and what they read travels through Anthropic. "
+    + "Anything that sends, deletes or acts outside Dana asks you first, every time.";
+
+  /** The rest of the Add dialog once where it runs is chosen: the name, the add-ons, the level, and for one used
+   *  over the internet its end date and what it means (said once). */
+  function addFieldsHtml(kind, choices, cloud, form, now) {
+    const f = form || {};
+    const end = endField(kind, cloud, f.expires, now);
+    const cloudKind = kind === "cloud";
+    return `${cloudKind ? `<p class="dev-note cn-means">${esc(CLOUD_MEANS)}</p>` : ""}
+        <label class="settings-label" for="cn-new-name">Name</label>
+        <input class="settings-input" id="cn-new-name" name="name" maxlength="60" value="${esc(f.name || "")}" placeholder="${cloudKind ? "Claude" : "Claude Code on the laptop"}" dir="auto" autocomplete="off">
+        <div class="dev-error" role="alert" data-error-for="name"></div>
+        <span class="settings-label">Add-ons it may see</span>
+        ${addonPicks(choices, f.addons || new Set(), "")}
+        <span class="settings-label">Level</span>
+        <div data-level-box>${levelPick(f.level || "read")}</div>
+        <div class="dev-error" role="alert" data-error-for="level"></div>
+        ${cloudKind ? `<label class="settings-label" for="cn-new-expires">Ends on</label>
+        <input class="settings-input cn-date" id="cn-new-expires" name="expires" type="date" value="${esc(end.value)}" min="${esc(end.min)}"${end.max ? ` max="${esc(end.max)}"` : ""} required>
+        <p class="dev-note cn-level-help">${esc(end.help)}</p>
+        <div class="dev-error" role="alert" data-error-for="expires_at"></div>` : ""}`;
+  }
+
+  /** The new app's key, once, with what to do with it: for one used over the internet, the address and Claude's
+   *  steps; for one on your network, the Claude Code command, the address, and that Claude's own apps need the other
+   *  kind. */
   function tokenHtml(created, origin) {
-    const s = clientSteps(origin, created.path, created.token);
-    return `<p class="dev-note"><strong dir="auto">${esc(created.app.name)}</strong> is ready. Copy its token now: Dana shows it only this once, and a lost token means removing the app and adding it again.</p>
-      <div class="cn-code"><code dir="ltr" data-token>${esc(created.token)}</code><button type="button" class="btn-tonal" data-copy="token">Copy</button></div>
+    const s = clientSteps(origin, created);
+    const code = (what, text) => `<div class="cn-code"><code dir="ltr" data-${what}>${esc(text)}</code><button type="button" class="btn-tonal" data-copy="${what}">Copy</button></div>`;
+    const key = `<p class="dev-note"><strong dir="auto">${esc(created.app.name)}</strong> is ready. Copy its key now: Dana shows it only this once, and a lost key means removing the app and adding it again.</p>
+      ${code("token", created.token)}`;
+    const done = `<div class="ibx-btns dev-end"><button type="button" class="btn-primary" data-close>Done</button></div>`;
+    if (s.kind === "cloud") {
+      return `${key}
       <h4 class="cn-step-title">In Claude</h4>
-      <ol class="cn-steps">${s.claude.map((l) => `<li>${esc(l)}</li>`).join("")}</ol>
-      <div class="cn-code"><code dir="ltr" data-address>${esc(s.address)}</code><button type="button" class="btn-tonal" data-copy="address">Copy</button></div>
-      <p class="dev-note">${esc(s.claudeNote)}</p>
+      <ol class="cn-steps"><li>${esc(s.claude[0])}</li><li>${esc(s.claude[1])}</li><li>${esc(s.claude[2])}${code("address", s.address)}</li><li>${esc(s.claude[3])}</li></ol>
+      <p class="dev-note">${esc(s.note)}</p>${done}`;
+    }
+    return `${key}
       <h4 class="cn-step-title">In Claude Code</h4>
-      <p class="dev-note">Run this in a terminal:</p>
-      <div class="cn-code"><code dir="ltr" data-command>${esc(s.claudeCode)}</code><button type="button" class="btn-tonal" data-copy="command">Copy</button></div>
-      <div class="ibx-btns dev-end"><button type="button" class="btn-primary" data-close>Done</button></div>`;
+      <p class="dev-note">Run this in a terminal on a computer that reaches this Dana:</p>
+      ${code("command", s.claudeCode)}
+      <h4 class="cn-step-title">Another assistant</h4>
+      <p class="dev-note">Give it this address, and the key as a Bearer key:</p>
+      ${code("address", s.address)}
+      <p class="dev-note">${esc(s.note)}</p>${done}`;
   }
 
   const core = {
-    LEVELS, OUTCOMES, levelLabel, outcomeWords, stateOf, addonTitles, usedLine, countsLine, appRow,
+    LEVELS, KINDS, OUTCOMES, levelLabel, kindOf, outcomeWords, stateOf, addonTitles, usedLine, countsLine, appRow,
     classWords, toolsView, allowBody, argFacts, argHint, createBody, changesBody, clientSteps, errorOf, heldView,
     answerText, callRow, listHtml, toolsHtml, callsHtml, heldHtml, addonPicks, levelPick, tokenHtml, dateWords,
+    endWords, daysUntil, renewal, limitNotes, limitShort, unavailableWords, refusedView, switchView, switchHtml,
+    pausedHtml, kindPick, addFieldsHtml, endField, CLOUD_MEANS,
   };
   G.DanaConnectorCore = core;
   if (typeof document === "undefined" || !document.getElementById("panel-connector")) return;
@@ -375,6 +647,7 @@
   const S = {
     apps: null, choices: [], path: "/mcp", held: [], answers: {}, error: "", visible: false, open: null,
     calls: [], next: null, callsError: "", openCalls: new Set(), form: null, errors: {}, busy: "",
+    cloud: null, paused: false, heldPaused: false, admin: false, state: null, refusedOpen: false, switching: false,
   };
   let seq = 0;
 
@@ -395,18 +668,26 @@
 
   async function load() {
     const mine = ++seq;
-    const [apps, held] = await Promise.all([request("GET", "/api/connector/apps"), request("GET", "/api/connector/held")]);
+    // The switch's state is an admin's (403 for anyone else: they see the banner from `paused`).
+    const [apps, held, st] = await Promise.all([request("GET", "/api/connector/apps"), request("GET", "/api/connector/held"),
+                                                request("GET", "/api/connector/state")]);
     if (mine !== seq) return;
     if (apps.status !== 200) { S.error = errorOf(apps.status, apps.body).text; render(); return; }
     S.error = "";
     S.apps = apps.body.apps || [];
     S.choices = apps.body.choices || [];
     S.path = apps.body.path || "/mcp";
+    S.cloud = apps.body.cloud || null;
+    S.paused = Boolean(apps.body.paused);
+    S.admin = st.status === 200;
+    S.state = st.status === 200 ? st.body : null;
+    if (S.state) S.paused = Boolean(S.state.paused);
     if (held.status === 200) {
       // The server's waiting calls; one answered here stays as the line saying what happened while the page shows.
       const fresh = held.body.held || [];
       const answered = S.held.filter((h) => S.answers[h.id] && S.answers[h.id].done && !fresh.some((f) => f.id === h.id));
       S.held = [...fresh, ...answered];
+      S.heldPaused = Boolean(held.body.paused);
     }
     if (S.open && !appOf(S.open)) S.open = null;
     render();
@@ -447,41 +728,49 @@
       el.innerHTML = detailHtml(app);
       renderCalls();
     } else {
-      el.innerHTML = heldHtml(S.held, S.answers) + listHtml(S.apps, S.choices, Date.now());
+      const now = Date.now();
+      const top = S.admin && S.state ? switchHtml(S.state, now, S.refusedOpen) : S.paused ? pausedHtml() : "";
+      el.innerHTML = top + heldHtml(S.held, S.answers, S.paused || S.heldPaused) + listHtml(S.apps, S.choices, now, S.paused);
     }
     icons();
   }
 
   function detailHtml(app) {
-    const st = stateOf(app);
+    const now = Date.now();
+    const st = stateOf(app, S.paused);
+    const kind = kindOf(app.kind);
+    const cloudApp = isCloud(app);
     const form = S.form || { name: app.name, addons: new Set(app.addons), level: app.level,
                              expires: app.expires_at ? String(app.expires_at).slice(0, 10) : "" };
     S.form = form;
+    const end = endField(app.kind, S.cloud, form.expires, now);
     const err = (f) => `<div class="dev-error" role="alert" data-error-for="${f}">${esc(S.errors[f] || "")}</div>`;
-    const note = app.expired ? `<div class="itg-status bad" role="status">Its end date has passed, so it can no longer use Dana. Set a later date or clear it, then save.</div>`
-      : app.state === "paused" ? `<div class="itg-status" role="status">Paused: it cannot use Dana until you resume it.</div>` : "";
+    const top = S.paused ? (S.admin && S.state ? note("warm", "pause-circle", esc(switchView(true, S.state, now).banner)) : pausedHtml()) : "";
     const settings = section("Settings", `<div class="dn-group"><form class="itg-form" id="cn-edit" novalidate>
+        <div class="itg-field"><span class="itg-flabel">Where it runs</span><span class="itg-help">${esc(kind.label)}: ${esc(kind.help)} This never changes: for the other kind, add another connected app.</span></div>
         <div class="itg-field"><label class="itg-flabel" for="cn-name">Name</label>
           <input class="settings-input" id="cn-name" name="name" maxlength="60" value="${esc(form.name)}" dir="auto" autocomplete="off">${err("name")}</div>
         <div class="itg-field"><span class="itg-flabel">Add-ons it may see</span>${addonPicks(S.choices, form.addons, S.errors.addons)}</div>
         <div class="itg-field"><span class="itg-flabel">Level</span>${levelPick(form.level)}${err("level")}</div>
-        <div class="itg-field"><label class="itg-flabel" for="cn-expires">Ends on <span class="itg-set">optional</span></label>
-          <input class="settings-input cn-date" id="cn-expires" name="expires" type="date" value="${esc(form.expires)}">
-          <span class="itg-help">After this day it stops working, as if paused. Leave it empty to keep it until you remove it.</span>${err("expires_at")}</div>
+        <div class="itg-field"><label class="itg-flabel" for="cn-expires">Ends on${end.required ? "" : ` <span class="itg-set">optional</span>`}</label>
+          <input class="settings-input cn-date" id="cn-expires" name="expires" type="date" value="${esc(end.value)}" min="${esc(end.min)}"${end.max ? ` max="${esc(end.max)}"` : ""}${end.required ? " required" : ""}>
+          <span class="itg-help">${esc(end.help)}</span>${err("expires_at")}</div>
         ${err("")}
         <div class="itg-actions"><button type="submit" class="btn-primary"${S.busy ? " disabled" : ""}>${S.busy === "save" ? "Saving…" : "Save"}</button></div>
       </form></div>`);
-    // An expired app has nothing to pause: its note says how to bring it back.
+    // An ended app has nothing to pause: its note says how to bring it back.
     const actions = `<div class="itg-actions cn-actions">
         ${app.expired ? "" : app.state === "paused" ? `<button class="btn-tonal" data-act="resume"${S.busy ? " disabled" : ""}><i data-lucide="play"></i>Resume</button>`
           : `<button class="btn-tonal" data-act="pause"${S.busy ? " disabled" : ""}><i data-lucide="pause"></i>Pause</button>`}
         <button class="btn-ghost-danger" data-act="remove"${S.busy ? " disabled" : ""}>Remove</button></div>`;
+    const ends = app.expires_at && !app.expired ? `${endWords(app, now)} (${dateWords(app.expires_at)})` : "";
     return `<div class="itg-detail cn-detail" data-detail="${esc(app.id)}">
-      <header class="itg-hero"><span class="itg-icon big"><i data-lucide="plug"></i></span>
-        <div class="itg-hero-text"><p>${esc(levelLabel(app.level))} · ${esc(addonTitles(app, S.choices).join(", ") || "No add-ons")}</p>
-          <span class="itg-hero-meta"><span class="cn-state ${st.key}">${esc(st.label)}</span><span class="itg-row-meta">${esc(usedLine(app, Date.now()))}${app.expires_at ? ` · ${app.expired ? "ended" : "ends"} ${esc(dateWords(app.expires_at))}` : ""}</span></span></div></header>
-      ${actions}${note}
-      ${section("Its record", `<div id="cn-calls"></div>`, { meta: countsLine(app), support: "What it did, newest first. Open one to see what it sent." })}
+      ${top}
+      <header class="itg-hero"><span class="itg-icon big" title="${esc(kind.label)}"><i data-lucide="${kind.icon}"></i></span>
+        <div class="itg-hero-text"><p>${esc(kind.label)} · ${esc(levelLabel(app.level))} · ${esc(addonTitles(app, S.choices).join(", ") || "No add-ons")}</p>
+          <span class="itg-hero-meta"><span class="cn-state ${st.key}">${esc(st.label)}</span><span class="itg-row-meta">${esc([usedLine(app, now), ends].filter(Boolean).join(" · "))}</span></span></div></header>
+      ${actions}${appNotes(app, S.cloud, now, S.busy)}
+      ${section("Its record", `<div id="cn-calls"></div>`, { meta: countsLine(app), support: cloudApp ? "What it did, newest first, and the address each call came from. Open one to see what it sent." : "What it did, newest first. Open one to see what it sent." })}
       ${toolsHtml(app, S.choices)}${settings}
     </div>`;
   }
@@ -491,7 +780,7 @@
     if (!el) return;
     const now = Date.now();
     el.innerHTML = (S.callsError ? `<p class="itg-status bad" role="status">${esc(S.callsError)}</p>` : "")
-      + callsHtml(S.calls.map((c) => callRow(c, now)), S.openCalls)
+      + callsHtml(S.calls.map((c) => callRow(c, now, isCloud(appOf(S.open)))), S.openCalls)
       + (S.next ? `<button class="btn-text cn-more" data-more-calls>Show older</button>` : "");
     icons();
   }
@@ -589,30 +878,52 @@
     opener?.focus?.();
   }
 
+  /** Add: where it runs first (that decides the rest), then its fields; on 201 the key once, with what to do. */
   function addDialog() {
-    const form = { name: "", addons: new Set(), level: "read", expires: "" };
+    const form = { kind: "", name: "", addons: new Set(), level: "read", expires: "" };
     openModal(`<div class="ibx-modal-card dev-dialog cn-dialog" role="dialog" aria-modal="true" aria-labelledby="cn-add-title">
       <h3 id="cn-add-title">Add a connected app</h3>
       <form class="dev-form" id="cn-add-form" novalidate>
-        <label class="settings-label" for="cn-new-name">Name</label>
-        <input class="settings-input" id="cn-new-name" name="name" maxlength="60" placeholder="Claude, or Claude Code on the laptop" dir="auto" autocomplete="off" autofocus>
-        <div class="dev-error" role="alert" data-error-for="name"></div>
-        <span class="settings-label">Add-ons it may see</span>
-        ${addonPicks(S.choices, form.addons, "")}
-        <span class="settings-label">Level</span>
-        <div data-level-box>${levelPick(form.level)}</div>
-        <div class="dev-error" role="alert" data-error-for="level"></div>
+        <span class="settings-label" id="cn-kind-label">Where does it run?</span>
+        <div data-kind-box></div>
+        <div class="dev-error" role="alert" data-error-for="kind"></div>
+        <div class="cn-add-fields" data-fields></div>
         <div class="dev-error" role="alert" data-error-for=""></div>
         <div class="ibx-btns dev-end"><button type="button" class="btn-text" data-close>Cancel</button>
-          <button type="submit" class="btn-primary">Add</button></div>
+          <button type="submit" class="btn-primary" disabled>Add</button></div>
       </form></div>`);
     const f = $("cn-add-form");
-    f.dataset.level = "read";
+    const draw = (focusKind) => {
+      f.querySelector("[data-kind-box]").innerHTML = kindPick(form.kind, S.cloud, S.admin);
+      f.querySelector("[data-fields]").innerHTML = form.kind ? addFieldsHtml(form.kind, S.choices, S.cloud, form, Date.now()) : "";
+      f.querySelector("[type=submit]").disabled = !form.kind;
+      icons();
+      if (focusKind) f.querySelector(`[data-kind="${focusKind}"]`)?.focus();
+    };
+    const keep = () => {   // what was typed survives a redraw (another kind, another level)
+      if (!form.kind) return;
+      form.name = f.querySelector("[name=name]")?.value ?? form.name;
+      form.addons = new Set([...f.querySelectorAll("input[name=addons]:checked")].map((i) => i.value));
+      form.expires = f.querySelector("[name=expires]")?.value ?? form.expires;
+    };
+    draw("");
+    f.querySelector('[data-kind]:not([disabled])')?.focus();
+    f.addEventListener("click", (e) => {
+      const k = e.target.closest("[data-kind]");
+      if (k && !k.disabled) { keep(); form.kind = k.dataset.kind; if (form.kind !== "cloud") form.expires = ""; draw(form.kind); return; }
+      const lvl = e.target.closest("[data-level]");
+      if (lvl) {
+        keep();
+        form.level = lvl.dataset.level;
+        f.querySelector("[data-level-box]").innerHTML = levelPick(form.level);
+        f.querySelector(`[data-level="${form.level}"]`)?.focus();
+      }
+    });
     f.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const body = createBody({ name: f.querySelector("[name=name]").value,
-                                addons: [...f.querySelectorAll("input[name=addons]:checked")].map((i) => i.value),
-                                level: f.dataset.level });
+      if (!form.kind) return;
+      keep();
+      const body = createBody({ ...form, addons: [...form.addons] });
       const btn = f.querySelector("[type=submit]");
       btn.disabled = true;
       const r = await request("POST", "/api/connector/apps", body);
@@ -629,7 +940,7 @@
   function removeDialog(app) {
     openModal(`<div class="ibx-modal-card dev-dialog" role="alertdialog" aria-modal="true" aria-labelledby="cn-rm-title">
       <h3 id="cn-rm-title">Remove ${esc(app.name)}?</h3>
-      <p class="dev-note">Its token stops working at once, its requests still waiting for you are dropped, and its record is deleted. To use Dana from it again, add it again.</p>
+      <p class="dev-note">Its key stops working at once, its requests still waiting for you are dropped, and its record is deleted. To use Dana from it again, add it again.</p>
       <div class="ibx-btns dev-end"><button type="button" class="btn-text" data-close autofocus>Cancel</button>
         <button type="button" class="btn-primary danger" data-confirm>Remove</button></div></div>`);
     $("cn-modal").querySelector("[data-confirm]").addEventListener("click", async () => {
@@ -663,10 +974,32 @@
   async function answer(id, approve) {
     S.answers[id] = { busy: true };
     render();
-    const r = await request("POST", `/api/connector/held/${encodeURIComponent(id)}`, { action: approve ? "approve" : "deny" });
+    // Only the card's yes approves, and it acts once the whole text shows (approvalHtml): `read` says so.
+    const r = await request("POST", `/api/connector/held/${encodeURIComponent(id)}`,
+                            approve ? { action: "approve", read: true } : { action: "deny" });
     S.answers[id] = answerText(r.status, r.body);
     render();
     $("cn-list")?.querySelector(`[data-held-done="${CSS.escape(id)}"], [data-held="${CSS.escape(id)}"] [data-approve="yes"]`)?.focus?.();
+  }
+
+  // ---------------------------------------------------------------- the switch (admins)
+
+  async function pauseAll(on, input) {
+    if (S.switching) return;
+    S.switching = true;
+    input.disabled = true;
+    const r = await request("PUT", "/api/connector/state", { paused: on });
+    S.switching = false;
+    if (r.status === 200) {
+      S.state = r.body;
+      S.paused = Boolean(r.body.paused);
+      toast(on ? "Every connected app is paused" : "Connected apps can use Dana again");
+      load();
+      return;
+    }
+    input.checked = !on;
+    input.disabled = false;
+    toast(errorOf(r.status, r.body).text);
   }
 
   // ---------------------------------------------------------------- wiring
@@ -694,14 +1027,20 @@
       return;
     }
     if (t.closest("[data-more-calls]")) { loadCalls(true); return; }
+    if (t.closest("[data-refused]")) { S.refusedOpen = !S.refusedOpen; render(); $("cn-list")?.querySelector("[data-refused]")?.focus(); return; }
     const act = t.closest("[data-act]");
     const app = appOf(S.open);
     if (!act || !app) return;
-    if (act.dataset.act === "pause") patchApp(app, { state: "paused" }, "state").then((ok) => ok && toast(`${app.name} paused`));
+    if (act.dataset.act === "renew") {
+      const r = renewal(app, S.cloud);
+      if (r) patchApp(app, r.body, "renew").then((ok) => ok && toast(`${app.name} renewed until ${r.until}`));
+    } else if (act.dataset.act === "pause") patchApp(app, { state: "paused" }, "state").then((ok) => ok && toast(`${app.name} paused`));
     else if (act.dataset.act === "resume") patchApp(app, { state: "on" }, "state").then((ok) => ok && toast(`${app.name} resumed`));
     else if (act.dataset.act === "remove") removeDialog(app);
   });
   $("cn-list")?.addEventListener("change", (e) => {
+    const all = e.target.closest("[data-pause-all]");
+    if (all) { pauseAll(all.checked, all); return; }
     const sw = e.target.closest("[data-allow]");
     const app = appOf(S.open);
     if (sw && app) setAllowed(app, sw.dataset.allow, sw.checked, sw);
@@ -714,14 +1053,7 @@
   $("cn-modal")?.addEventListener("click", (e) => {
     if (e.target.id === "cn-modal" || e.target.closest("[data-close]")) { closeModal(); return; }
     const c = e.target.closest("[data-copy]");
-    if (c) { copy(c); return; }
-    const lvl = e.target.closest("[data-level]");
-    const f = $("cn-add-form");
-    if (lvl && f) {
-      f.dataset.level = lvl.dataset.level;
-      f.querySelector("[data-level-box]").innerHTML = levelPick(lvl.dataset.level);
-      f.querySelector(`[data-level="${lvl.dataset.level}"]`)?.focus();
-    }
+    if (c) copy(c);   // the Add form's own clicks (where it runs, the level) are its own listener's
   });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && !$("cn-modal")?.classList.contains("hidden")) closeModal();
