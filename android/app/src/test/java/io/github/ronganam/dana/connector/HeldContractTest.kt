@@ -75,7 +75,10 @@ class HeldContractTest {
         assertEquals("held_1", ask.callId)
         assertEquals("held-held_1", ask.sessionId)
         assertTrue(HeldCalls.isSession(ask.sessionId))
-        assertEquals(listOf("approve", "deny"), ask.actions)
+        // A connected app's request is approved only on its card: its push offers Deny only.
+        assertEquals(listOf("deny"), ask.actions)
+        assertFalse(ask.approveOffered)
+        assertTrue(ask.card!!.byApp)
         assertEquals("tok_example", ask.actionToken)
         assertEquals("/", ask.open)
         // No thread message: the held id and the kind tell a redelivered push apart.
@@ -91,12 +94,12 @@ class HeldContractTest {
         assertTrue(ended.isHeld)
         assertFalse(ended.isApproval)
         assertEquals("answer", ended.kind)
-        assertEquals("approved", ended.status)
+        assertEquals("denied", ended.status)
         assertEquals("held-held_1", ended.sessionId)
         assertEquals("held_held_1_answer", ended.messageId)
         assertEquals("/", ended.open)
         // The phone's outcome line says it as the server does.
-        assertEquals(bare(ended.text), HeldCalls.outcome(card, "approved"))
+        assertEquals(bare(ended.text), HeldCalls.outcome(card, "denied"))
     }
 
     @Test fun theAnswerRouteSaysHowItEnded() {
@@ -146,7 +149,9 @@ class HeldContractTest {
         assertEquals("Let Claude delete the reminder ‘Renew the parking permit’?", bare(w.title))
         assertEquals("Delete", w.yes)
         assertEquals("Keep it", w.no)
-        assertFalse(w.cut)
+        // A connected app's request: only its no on the watch (cut, for a watch from before `asker`), its yes on the phone.
+        assertTrue(w.cut)
+        assertEquals("Claude", w.asker)
         // Expired: not offered.
         assertTrue(WatchLiveBridge.approvalsOf(now, before + 3_600_000).isEmpty())
     }

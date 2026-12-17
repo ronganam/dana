@@ -111,6 +111,8 @@ class ConversationReceiver : BroadcastReceiver() {
             when (e.message) {
                 "session_busy" -> context.getString(R.string.conversation_busy)
                 "gone" -> context.getString(if (HeldCalls.isSession(sessionId)) R.string.conversation_held_gone else R.string.conversation_gone)
+                // A connected app's request: the server approves it only on its card (an older notification's Approve).
+                "card_only" -> context.getString(R.string.conversation_card_only)
                 else -> context.getString(R.string.conversation_failed, e.message.orEmpty())
             }
         } catch (e: IOException) {

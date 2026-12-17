@@ -316,7 +316,8 @@ class WatchingController(private val ctx: ControllerContext) {
 
     /** Approve / Deny a waiting run (the live activity's own action). */
     fun answer(run: WatchRun, approve: Boolean) {
-        if (run.activityId in _acting.value) return
+        // Its yes only where the activity offers it; otherwise it is given on the card in the run's chat.
+        if (run.activityId in _acting.value || (approve && !run.approveHere)) return
         _acting.update { it + run.activityId }
         ctx.scope.launch {
             try {

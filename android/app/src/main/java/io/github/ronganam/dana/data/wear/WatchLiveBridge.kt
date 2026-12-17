@@ -82,7 +82,11 @@ object WatchLiveBridge {
     fun liveFor(list: List<LiveActivity>, nowMs: Long): List<WatchLive> =
         WatchLive.rank(list.mapNotNull(::toWatch).filter { it.runningAt(nowMs) }, nowMs).take(WatchLivePart.MAX_LIVE)
 
-    /** A Now approval card the watch can answer; null for anything else (a pick is answered in the thread). */
+    /**
+     * A Now approval card the watch can answer; null for anything else (a pick is answered in the thread).
+     * One a connected app asks for ([NowItem.asker]) comes [WatchApproval.cut] with its [WatchApproval.asker]:
+     * the watch offers only its no and "Open on phone" (its yes is given on its card there).
+     */
     fun approvalOf(item: NowItem): WatchApproval? {
         if (item.kind != "approval") return null
         val approve = (listOfNotNull(item.primary) + item.secondary).firstOrNull { it.action == "approve" } ?: return null
@@ -94,17 +98,19 @@ object WatchLiveBridge {
             }
         }.filter { it.isNotBlank() }.joinToString("\n")
         // The server cuts a long content with "…" itself; either way it can't be read in full here.
-        val cut = detail.length > MAX_DETAIL || item.blocks.any { it is NowBlock.Text && it.text.endsWith("…") }
+        val long = detail.length > MAX_DETAIL || item.blocks.any { it is NowBlock.Text && it.text.endsWith("…") }
+        val cut = long || item.asker.isNotBlank()
         return WatchApproval(
             id = item.id,
             sessionId = item.ref?.takeIf { it.type == "thread" }?.id.orEmpty(),
             callId = (approve.args["call_id"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
             title = item.title,
-            detail = if (cut) detail.take(MAX_DETAIL - 1).trimEnd() + "…" else detail,
+            detail = if (long) detail.take(MAX_DETAIL - 1).trimEnd() + "…" else detail,
             why = item.why,
             cut = cut,
             yes = approve.label,
             no = (listOfNotNull(item.primary) + item.secondary).firstOrNull { it.action == "deny" }?.label.orEmpty(),
+            asker = item.asker,
         )
     }
 
@@ -112,22 +118,24 @@ object WatchLiveBridge {
      * A connected app's held call as the watch's approval (server docs/connector.md, "Held
      * calls"): the same card words as on the phone; [WatchApproval.id] `held:<id>` tells the
      * phone to answer it on its own route, and its session `held-<id>` makes "Open on phone"
-     * open Now (it has no conversation).
+     * open Now (it has no conversation). Always [WatchApproval.cut] with its asker: the watch offers
+     * only the no; its yes is given on its card on the phone ([answer] refuses one anyway).
      */
     fun approvalOf(call: HeldCall): WatchApproval {
         val v = call.view
         val detail = (listOfNotNull(v.body?.trim()?.takeIf { it.isNotEmpty() }) +
             v.details.map { (k, value) -> if (k.isBlank()) value.trim() else "${k.trim()}: ${value.trim()}" }).joinToString("\n")
-        val cut = detail.length > MAX_DETAIL || v.body?.trimEnd()?.endsWith("…") == true
+        val long = detail.length > MAX_DETAIL || v.body?.trimEnd()?.endsWith("…") == true
         return WatchApproval(
             id = HELD_PREFIX + call.id,
             sessionId = HeldCalls.SESSION_PREFIX + call.id,
             callId = call.id,
             title = v.title,
-            detail = if (cut) detail.take(MAX_DETAIL - 1).trimEnd() + "…" else detail,
-            cut = cut,
+            detail = if (long) detail.take(MAX_DETAIL - 1).trimEnd() + "…" else detail,
+            cut = true,
             yes = v.yes,
             no = v.no,
+            asker = call.card.asker.ifBlank { call.app }.ifBlank { "An app" },
         )
     }
 
@@ -138,11 +146,15 @@ object WatchLiveBridge {
     /** The sentence the watch shows when the server refused an answer. */
     fun refusal(e: Exception): String = when {
         e is HeldGone -> if (e.status == "expired") "It expired before you answered." else "It was already answered."
+        e is CardOnly || (e is ApiException && e.code == 403) -> "Not approved. Open it on your phone to read it all and approve it."
         e is IOException -> "Dana isn't reachable."
         e is ApiException && e.code == 409 -> "Already answered, or Dana is still working."
         e is ApiException && (e.code == 404 || e.code == 400) -> "That isn't waiting any more."
         else -> "That didn't work."
     }
+
+    /** An approve of a connected app's request from the watch: refused, it is approved on its card on the phone. */
+    class CardOnly : Exception("Approved only on its card")
 
     /** A held call answered elsewhere first, or expired ([status] how it ended; "" unknown). */
     class HeldGone(val status: String) : Exception("Held call already $status")
@@ -210,6 +222,9 @@ object WatchLiveBridge {
                 WatchAnswer.APPROVAL -> {
                     require(request.action == "approve" || request.action == "deny") { "Unknown answer ${request.action}" }
                     if (request.id.startsWith(HELD_PREFIX)) {
+                        // A connected app's request is approved only on its card on the phone, never from the watch
+                        // (a watch from before this rule may still send it): nothing is sent.
+                        if (request.action == "approve") throw CardOnly()
                         val id = request.callId.ifBlank { request.id.removePrefix(HELD_PREFIX) }
                         val outcome = api.held.answer(HeldCalls.answerPath(id), approve = request.action == "approve")
                         // Answered elsewhere first, or it expired: say so (the next snapshot takes it away).

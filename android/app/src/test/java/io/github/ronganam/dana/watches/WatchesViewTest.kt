@@ -34,6 +34,7 @@ import io.github.ronganam.dana.data.watches.whenWords
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -101,7 +102,22 @@ class WatchesViewTest {
         assertEquals(setOf("3c2cc3536851"), runs.keys)
         val run = runs.getValue("3c2cc3536851")
         assertTrue(run.waiting)
+        assertTrue(run.approveHere)
         assertEquals("watch-3c2cc3536851-2", run.sessionId)
+    }
+
+    @Test fun aRunWhoseActivityOffersOnlyDenyStillWaitsForYou() {
+        // A connected app's watch (or a card too long for the activity): Deny only, its yes on the card in the chat.
+        val runs = watchRuns(listOf(
+            LiveActivity(id = "watches:run:watch-abc:r1", text = "Claude asks to send a message · open it to read all and answer",
+                actions = listOf(LiveAction("deny", "Deny"))),
+            LiveActivity(id = "watches:run:watch-def:r2", text = "Using search", actions = listOf(LiveAction("stop", "Stop"))),
+        ))
+        val asked = runs.getValue("abc")
+        assertTrue(asked.waiting)
+        assertFalse(asked.approveHere)
+        assertEquals("watch-abc", asked.sessionId)
+        assertFalse(runs.getValue("def").waiting)
     }
 
     @Test fun aRunsStepsAreItsToolsAfterTheWatchsMessageThenYourOk() {

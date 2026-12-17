@@ -221,7 +221,12 @@ fun WordsPill(
     }
 }
 
-/** What a waiting run wants to do, the words it would send, and the answer buttons (one filled). */
+/**
+ * What a waiting run wants to do, the words it would send, and the answer buttons (one filled). Its
+ * yes here only when the run's activity offers it ([WatchRun.approveHere]); otherwise "Read and
+ * answer" opens the card in the run's chat (read whole before its yes: a long card, or a connected
+ * app's request), and the no stays.
+ */
 @Composable
 fun RequestBlock(run: WatchRun, draft: String?, busy: Boolean, onApprove: () -> Unit, onDeny: () -> Unit, onOpenRun: () -> Unit, modifier: Modifier = Modifier) {
     val c = circuitColors
@@ -244,16 +249,21 @@ fun RequestBlock(run: WatchRun, draft: String?, busy: Boolean, onApprove: () -> 
         }
         Row(Modifier.padding(top = 12.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Button(
-                onClick = onApprove, enabled = !busy,
+                onClick = if (run.approveHere) onApprove else onOpenRun, enabled = !busy,
                 colors = ButtonDefaults.buttonColors(containerColor = c.accentFilled, contentColor = c.onAccentFilled),
                 modifier = Modifier.heightIn(min = 48.dp)
-            ) { Text(io.github.ronganam.dana.ui.screens.now.NowModel.approvalVerb(run.text), style = MaterialTheme.typography.titleMedium, maxLines = 1) }
+            ) {
+                Text(
+                    if (run.approveHere) io.github.ronganam.dana.ui.screens.now.NowModel.approvalVerb(run.text) else "Read and answer",
+                    style = MaterialTheme.typography.titleMedium, maxLines = 1
+                )
+            }
             Spacer(Modifier.width(8.dp))
             TextButton(onClick = onDeny, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text("Don't", style = MaterialTheme.typography.titleMedium, color = c.accent, maxLines = 1)
             }
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = onOpenRun, modifier = Modifier.heightIn(min = 48.dp)) {
+            if (run.approveHere) TextButton(onClick = onOpenRun, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text("Open run", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium), color = c.inkSoft, maxLines = 1)
                 Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = c.inkSoft, modifier = Modifier.size(20.dp))
             }

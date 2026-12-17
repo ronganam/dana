@@ -121,6 +121,13 @@ data class ApprovalWords(
     val asker: String = "",
     val action: String = ""
 ) {
+    /**
+     * A connected app asks ([asker]): it is approved only on this card in the app, read whole, never
+     * from a notification, a live activity, the watch or the car (server docs/connector.md,
+     * "Approve only on the card"). Deny is offered everywhere.
+     */
+    val byApp: Boolean get() = asker.isNotBlank()
+
     /** [facts] as label → value, malformed and empty ones left out. */
     val details: List<Pair<String, String>> get() = facts.mapNotNull { f -> if (f.size >= 2 && f[1].isNotBlank()) f[0] to f[1] else null }
 }

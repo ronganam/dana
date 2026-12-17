@@ -118,4 +118,7 @@ async def live_act(user: User, current: live.Current, action: str, choice: str) 
     why = await actions.answer(user, current, action)
     if why == "busy":
         return None  # Dana is busy in that chat: the card stays, try again
+    if why == actions.CARD_ONLY:
+        # A connected app's request: approved only on its card. The activity stays, drawn again without Approve.
+        return actions.redrawn(user, current) or None
     return live.END

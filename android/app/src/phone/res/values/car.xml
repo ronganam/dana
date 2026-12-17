@@ -16,6 +16,8 @@
     <string name="conversation_gone">That was already answered.</string>
     <string name="conversation_held_gone">That was already answered, or it expired.</string>
     <string name="conversation_failed">Couldn\'t send that: %1$s</string>
+    <string name="conversation_card_only">Not approved. An app asks for this: open it in Dana and read it all to approve it.</string>
+    <string name="car_card_only">Approve it in Dana on your phone, where you can read it all.</string>
     <string name="conversation_offline">the server can\'t be reached</string>
     <string name="conversation_shortcut">Dana</string>
 

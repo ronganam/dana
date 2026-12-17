@@ -82,8 +82,10 @@ class CarNowDetailScreen(carContext: CarContext, private val item: NowRow) : Scr
     private var acting = false
 
     override fun onGetTemplate(): Template {
-        val body = item.fullDetail.ifBlank { item.title }
-        val shown = if (item.kind == "approval" && body.length <= CarLive.MAX_COMMAND) body else short(body, CarLive.MAX_COMMAND)
+        val words = item.fullDetail.ifBlank { item.title }
+        val shown0 = if (item.kind == "approval" && words.length <= CarLive.MAX_COMMAND) words else short(words, CarLive.MAX_COMMAND)
+        // A connected app's request: its yes is given on its card in the app, read whole; here only the no.
+        val shown = if (item.cardOnly) "$shown0\n\n${carContext.getString(R.string.car_card_only)}" else shown0
         val builder = CarUi.applyHeader(carContext, MessageTemplate.Builder(shown), short(item.title, 40))
         if (acting) return builder.setLoading(true).build()
         item.actions.take(2).forEachIndexed { idx, act ->
@@ -104,12 +106,16 @@ class CarNowDetailScreen(carContext: CarContext, private val item: NowRow) : Scr
         scope.launch {
             runCatching {
                 if (item.id.startsWith(CarNow.HELD_PREFIX)) {
-                    // A connected app's held call: its own route; answered elsewhere first, or expired, says so.
+                    // A connected app's held call: its own route, its no only (its yes is on its card in the app);
+                    // answered elsewhere first, or expired, says so.
+                    require(act.action == "deny") { carContext.getString(R.string.car_card_only) }
                     val id = item.id.removePrefix(CarNow.HELD_PREFIX)
                     val outcome = cfg.api().held.answer(HeldCalls.answerPath(id), approve = act.action == "approve")
                     carContext.getString(if (outcome.already) R.string.conversation_held_gone else R.string.car_done)
                 } else {
-                    cfg.api().now.act(item.id, act.action, act.args).message
+                    // Said from the car: the server never approves a connected app's request from here.
+                    val args = kotlinx.serialization.json.JsonObject(act.args + ("device" to kotlinx.serialization.json.JsonPrimitive("car")))
+                    cfg.api().now.act(item.id, act.action, args).message
                 }
             }
                 .onSuccess { message ->

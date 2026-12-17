@@ -28,7 +28,8 @@ from typing import Any, Dict, List, Optional, Union
 import aiohttp
 from aiohttp import web
 
-from core import answer_ui, device_screen, llm
+from core import answer_ui, device_screen, followup, llm
+from core.connector import scope as connector_scope
 from core.auth import request_user
 from core.images import get_image_path, save_image
 from core.models import catalog_payload, resolve_profile
@@ -429,10 +430,17 @@ async def assistant_approve_api(request: web.Request) -> web.StreamResponse:
         if action not in ("approve", "deny", "extend_iterations", "decline_iterations", "select"):
             return web.json_response({"error": "Action must be 'approve', 'deny', 'extend_iterations', 'decline_iterations', 'select', 'cancel', 'stop', or 'interrupt'"}, status=400)
 
-        if get_pending(user.id, session_id) is None:
+        pending = get_pending(user.id, session_id)
+        if pending is None:
             return web.json_response({"error": "No pending actions found or expired"}, status=400)
 
         device = data.get("device") or ""
+        # A connected app's request is approved only on its card: never from the watch or the car, which show only
+        # its start (docs/connector.md, "Approve only on the card").
+        if (action == "approve" and str(device) in followup.NOT_THE_CARD
+                and connector_scope.asking_app(session_id, pending) is not None):
+            logger.warning(f"Refused an approve of a connected app's request from the {device} ({session_id})")
+            return web.json_response({"error": "card_only", "message": followup.CARD_ONLY}, status=403)
         try:
             if action == "select":
                 selection = data.get("selection") or []
