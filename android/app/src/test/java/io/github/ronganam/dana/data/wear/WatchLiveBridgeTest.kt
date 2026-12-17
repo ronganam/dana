@@ -74,6 +74,21 @@ class WatchLiveBridgeTest {
         assertEquals("Running late, 10 minutes\nTo: Gal", a.detail)
         assertEquals("You asked: “tell Gal I'm late”", a.why)
         assertFalse(a.cut)
+        assertEquals("", a.asker)
+    }
+
+    @Test fun aConnectedAppsApprovalReachesTheWatchWithItsNoOnly() {
+        val asked = WatchLiveBridge.approvalOf(item(approvalJson.replace("\"ref\":", "\"card\":{\"asker\":\"Claude\",\"title\":\"x\"},\"ref\":")))!!
+        assertEquals("Claude", asked.asker)
+        // Short as it is: cut, so even a watch from before `asker` offers only the no and "Open on phone".
+        assertTrue(asked.cut)
+        assertEquals("Running late, 10 minutes\nTo: Gal", asked.detail)
+    }
+
+    @Test fun theBridgeNeverApprovesAHeldCallFromTheWatch() {
+        val refused = WatchLiveBridge.refusal(WatchLiveBridge.CardOnly())
+        assertTrue(refused.startsWith("Not approved"))
+        assertTrue(WatchLiveBridge.refusal(io.github.ronganam.dana.data.network.ApiException(403, "card_only")).startsWith("Not approved"))
     }
 
     @Test fun aLongApprovalIsCutAndAPickIsNotOffered() {

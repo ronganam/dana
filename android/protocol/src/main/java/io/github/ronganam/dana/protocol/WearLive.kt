@@ -78,6 +78,12 @@ data class WatchApproval(
     /** The card's buttons in words: the outcome verb ("Send") and the no ("Don't send"); empty from an older phone. */
     val yes: String = "",
     val no: String = "",
+    /**
+     * The connected app that asks ("Claude"; "" for Dana's own): approved only on its card on the
+     * phone, never on the watch (server docs/connector.md, "Approve only on the card"). Such an
+     * approval also comes [cut], so a watch from before this field offers only the no too.
+     */
+    val asker: String = "",
 )
 
 /** The live part of the snapshot; [rev] changes exactly when what the watch shows of it changes. */

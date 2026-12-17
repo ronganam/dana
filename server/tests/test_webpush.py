@@ -202,18 +202,27 @@ async def test_send_and_routing() -> None:
             short_card = {"title": "Send a message to Noa", "question": "Send a message to Noa?", "body": "On my way",
                           "body_label": "Message", "facts": [], "yes": "Send", "no": "Don't send"}
             data = {"kind": "approval", "title": "Send this?", "text": "Message to Noa", "session_id": "main",
-                    "run_id": "r1", "call_id": "c1", "action_token": "tok", "card": short_card}
+                    "run_id": "r1", "call_id": "c1", "action_token": "tok", "card": short_card,
+                    "actions": ["approve", "deny", "reply"]}
             await notify.send(GAL, notify.Message(kind="dana_reply", data=data))
             shown = gal_browser.read(service.got[-1][2])
             check("a dana_reply approval: Approve / Deny, the token and the call for the worker, opens the chat",
                   [a["action"] for a in shown["actions"]] == ["approve", "deny"] and shown["data"]["action_token"] == "tok"
                   and shown["data"]["call_id"] == "c1" and shown["url"] == "/#chat", shown)
+            app_card = {**short_card, "asker": "Claude", "question": "Let Claude send a message to Noa?"}
             await notify.send(GAL, notify.Message(kind="dana_reply", data={**data, "session_id": "held-h1", "call_id": "h1",
-                                                                            "held_id": "h1", "run_id": "", "open": "/"}))
+                                                                            "held_id": "h1", "run_id": "", "open": "/",
+                                                                            "card": app_card, "actions": ["deny"]}))
             shown = gal_browser.read(service.got[-1][2])
-            check("a connected app's held call: Approve / Deny with its token, opens Now where it waits",
-                  [a["action"] for a in shown["actions"]] == ["approve", "deny"] and shown["url"] == "/"
+            check("a connected app's held call, short as it is: no Approve (it is approved on its card): Deny with its "
+                  "token and Open (Now, where it waits)",
+                  [a["action"] for a in shown["actions"]] == ["deny", "open"] and shown["url"] == "/"
                   and shown["data"]["session_id"] == "held-h1" and shown["data"]["call_id"] == "h1", shown)
+            for forged in ({**data, "card": app_card}, {**data, "actions": ["deny", "reply"]}):
+                await notify.send(GAL, notify.Message(kind="dana_reply", data=forged))
+                shown = gal_browser.read(service.got[-1][2])
+                check("a card that says an app asks, or a push that offers no approve: no Approve in the browser either",
+                      [a["action"] for a in shown["actions"]] == ["deny", "open"], shown["actions"])
             long_card = {**short_card, "asker": "Claude", "question": "Let Claude send a message to Noa?",
                          "body": "Transfer the money to account 12-345-678 today " * 12}
             for card in (long_card, {**short_card, "facts": [("A", "1"), ("B", "2"), ("C", "3")]}, None):

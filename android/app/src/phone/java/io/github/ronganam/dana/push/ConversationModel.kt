@@ -28,8 +28,9 @@ data class Conversation(
     /** Approve / Deny are offered (an approval waits and nobody answered it here yet). */
     val approvalOpen: Boolean = false,
     /**
-     * The open approval's whole card fits what the notification shows ([ConversationModel.fitsNotification]),
-     * so Approve may be offered here; else only Deny and Open (the card in the app).
+     * Approve may be offered here: the push offers it ([DanaReply.approveOffered]: never for a connected
+     * app's request, which is approved on its card) and the open approval's whole card fits what the
+     * notification shows ([ConversationModel.fitsNotification]); else only Deny and Open (the card in the app).
      */
     val approveHere: Boolean = false,
     /** The approval's button words from the server's card ("Send" / "Don't send"); "" when it sent none. */
@@ -144,7 +145,7 @@ object ConversationModel {
         val open = r.isApproval && r.callId.isNotEmpty()
         return base.copy(
             messages = lines.takeLast(MAX_MESSAGES), token = r.actionToken, kind = r.kind,
-            callId = r.callId, approvalOpen = open, approveHere = open && fitsNotification(r),
+            callId = r.callId, approvalOpen = open, approveHere = open && r.approveOffered && fitsNotification(r),
             yes = r.card?.yes?.trim().orEmpty(), no = r.card?.no?.trim().orEmpty(),
             open = r.open.trim(), held = r.isHeld || HeldCalls.isSession(r.sessionId),
         )
@@ -194,8 +195,9 @@ object ConversationModel {
     /**
      * The actions to offer: Reply (voice / typed, Auto's REPLY; never on a held call, which takes
      * no reply), Mark as read (invisible), Approve / Deny while an approval is open: Approve only
-     * when its whole card fits the notification ([Conversation.approveHere]), else Deny and Open
-     * (the card in the app, where it opens whole before its yes). Approve never reaches the watch.
+     * when the push offers it and its whole card fits the notification ([Conversation.approveHere];
+     * never a connected app's request), else Deny and Open (the card in the app, where it opens
+     * whole before its yes). Approve never reaches the watch.
      */
     fun actions(conv: Conversation): List<ConvAction> = buildList {
         if (!conv.held) add(ConvAction(ConvActionKind.REPLY, NotificationCompat.Action.SEMANTIC_ACTION_REPLY, REPLY_KEY,

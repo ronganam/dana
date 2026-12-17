@@ -29,11 +29,18 @@ or returns None and nothing is sent (a job run with no news).
 A run in a connected app's session (``connector-<app id>``, core/connector/scope.py) offers no
 ``reply``: what is said there is the app's, and a reply would run as if the user typed it.
 
+**A connected app's request is approved only on its card** (docs/connector.md, "Approve only on the
+card"): the approval push of a held call, or of a prompt asked in work done for an app (its session, a
+watch it made: ``scope.asking_app``), carries no ``approve`` in ``actions`` (``deny`` only: a phone
+build that offers Approve only with ``approve`` there shows none), and :func:`answer` refuses to approve
+one (:class:`CardOnly`) unless the caller answers on the card (``on_card``: Now's card, never
+``/api/followup/answer``, whoever calls it, with the push's token or the device's credentials).
+
 A connected app's call waiting for the user's OK (a held call, core/connector/held.py)
 is pushed the same way when it is asked (``core.held_call.asked``): one ``dana_reply`` of
 kind ``approval`` in a session of its own, ``held-<held id>`` (:func:`held_payload`; its
 ``call_id`` and ``held_id`` are the held call's, ``app`` the connected app, ``actions``
-``approve`` / ``deny``, no reply), answered through ``/api/followup/answer`` like any
+``deny`` only, no reply: it is approved on its card), answered through ``/api/followup/answer`` like any
 approval (with the push's token, or the device's credentials and that session). When it
 ends (``core.held_call.decided``), however it was answered or when it expired, its outcome
 follows in the same session as a ``dana_reply`` of kind ``answer``
@@ -83,6 +90,20 @@ _tasks: set = set()
 
 class Gone(LookupError):
     """The waiting call the push answered is no longer waiting (answered elsewhere, or a new message came)."""
+
+
+CARD_ONLY = "A connected app asks for this: open it in Dana and read it all to approve it."
+# Devices that answer a card without showing it whole (the watch, the car): a connected app's request is never
+# approved from them, on any route (Now's card, the chat's approve).
+NOT_THE_CARD = frozenset({"watch", "car"})
+
+
+class CardOnly(ValueError):
+    """An approve of a connected app's request from outside its card (a notification, a live activity, the
+    watch, the car): refused, nothing runs; it is approved only on the card (docs/connector.md)."""
+
+    def __init__(self) -> None:
+        super().__init__(CARD_ONLY)
 
 
 def _utc(dt: Optional[datetime.datetime] = None) -> str:
@@ -233,9 +254,11 @@ def payload(run: Run) -> Optional[Dict[str, Any]]:
         card = connector_scope.pending_card(user, sid, pending)  # says which connected app asks, for one's work
         call_id = str(pending.get("tool_call_id") or "")
         body = approval_text.plain(card).split("\n", 1)
+        # A connected app's request is approved only on its card: no approve here (deny, and the tap opens it).
+        by_app = connector_scope.asking_app(sid, pending) is not None or bool(card.get("asker"))
         data.update(kind="approval", title=short(card["question"], 120),
                     text=short(card["title"] + (" — " + body[1] if len(body) > 1 else "")),
-                    call_id=call_id, card=card, actions=["approve", "deny", "reply"])
+                    call_id=call_id, card=card, actions=["deny", "reply"] if by_app else ["approve", "deny", "reply"])
     elif status == "awaiting_selection":
         options = [o.get("label") if isinstance(o, dict) else str(o) for o in pending.get("options") or []]
         data.update(kind="selection", title="Dana asks", text=short(pending.get("prompt") or "Pick one"),
@@ -271,9 +294,17 @@ def payload(run: Run) -> Optional[Dict[str, Any]]:
     return data
 
 
-def _waiting_call(user: User, session_id: str) -> Tuple[Optional[str], str]:
+def _waiting_call(user: User, session_id: str) -> Tuple[Optional[str], str, Dict[str, Any]]:
     pending = get_pending(user.id, session_id) or {}
-    return pending.get("status"), str(pending.get("tool_call_id") or "")
+    return pending.get("status"), str(pending.get("tool_call_id") or ""), pending
+
+
+def app_asks(user: User, session_id: str) -> bool:
+    """What ``user``'s session waits on is a connected app's request (a held call's push session, or a prompt
+    asked in work done for an app: ``scope.asking_app``), so it is approved only on its card."""
+    if held_of(session_id) is not None:
+        return True
+    return connector_scope.asking_app(session_id, get_pending(user.id, session_id)) is not None
 
 
 def reply(user: User, session_id: str, text: str, device: str = "", input: str = "", surface: str = "") -> Run:
@@ -297,21 +328,25 @@ def reply(user: User, session_id: str, text: str, device: str = "", input: str =
 
 
 def answer(user: User, session_id: str, action: str, call_id: str = "", selection: Optional[List[int]] = None,
-           device: str = "") -> Run:
+           device: str = "", *, on_card: bool = False) -> Run:
     """Answer the call ``user``'s session waits on: ``approve`` / ``deny`` an approval, ``select`` options of a
     selection (indices; empty = none). ``call_id``: the call the answer is for (a push's or a card's); "" takes
-    whatever waits.
+    whatever waits. ``on_card``: the user answers on the card itself (Now's), not from a notification, a live
+    activity, the watch or the car; only then may a connected app's request be approved.
 
     Raises:
+        CardOnly: an approve of a connected app's request, not ``on_card``.
         ValueError: an unknown action, or one that does not fit what waits.
         Gone: nothing waits, or another call than ``call_id`` does.
         core.runs.SessionBusyError: the session is working.
     """
     if action not in ACTIONS:
         raise ValueError(f"action must be one of: {', '.join(ACTIONS)}")
-    status, waiting = _waiting_call(user, session_id)
+    status, waiting, pending = _waiting_call(user, session_id)
     if status is None or (call_id and waiting != call_id):
         raise Gone("That was already answered.")
+    if action == "approve" and not on_card and connector_scope.asking_app(session_id, pending) is not None:
+        raise CardOnly()
     if action == "select":
         if status != "awaiting_selection":
             raise ValueError("Dana is not waiting for a pick here.")
@@ -336,8 +371,8 @@ def held_of(session_id: str) -> Optional[str]:
 
 
 def held_payload(user: User, held: held_calls.Held, app_name: str) -> Dict[str, Any]:
-    """The ``dana_reply`` approval push of ``user``'s held call (its card says which app asks),
-    with a new action token for Approve / Deny."""
+    """The ``dana_reply`` approval push of ``user``'s held call (its card says which app asks), with a new
+    action token for Deny: a connected app's request is approved only on its card (Now), never here."""
     card = held.card
     sid = held_session(held.id)
     body = approval_text.plain(card).split("\n", 1)
@@ -346,7 +381,7 @@ def held_payload(user: User, held: held_calls.Held, app_name: str) -> Dict[str, 
         "title": short(card.get("question") or card.get("title"), 120),
         "text": short(str(card.get("title") or "") + (" — " + body[1] if len(body) > 1 else "")),
         "asked": "", "call_id": held.id, "held_id": held.id, "app": {"id": held.app_id, "name": app_name},
-        "card": card, "actions": ["approve", "deny"], "expires_at": connector_record.wire_time(held.expires_at),
+        "card": card, "actions": ["deny"], "expires_at": connector_record.wire_time(held.expires_at),
         "open": "/", "created_at": _utc()}
     data["action_token"], data["token_expires_at"] = issue_token(user, sid, "", HELD_KIND, held.id)
     return data

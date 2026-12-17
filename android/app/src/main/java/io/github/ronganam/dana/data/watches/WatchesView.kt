@@ -184,7 +184,12 @@ internal fun shorten(s: String, max: Int): String {
 
 // --- Runs in live activities --------------------------------------------------------------
 
-/** A watch's agent run as its live activity shows it: working, or waiting for Approve / Deny. */
+/**
+ * A watch's agent run as its live activity shows it: working, or [waiting] for the owner's answer
+ * (its activity offers Deny). [approveHere]: it also offers Approve (Dana's own call whose card it
+ * shows whole); otherwise the yes is given on the card in the run's chat, read whole first (a long
+ * card, or a connected app's request: server docs/connector.md, "Approve only on the card").
+ */
 data class WatchRun(
     val watchId: String,
     val activityId: String,
@@ -193,6 +198,7 @@ data class WatchRun(
     /** What Dana wants to do (waiting), or its current step ("Using search_calendar"). */
     val text: String,
     val updatedMs: Long?,
+    val approveHere: Boolean = waiting,
 )
 
 private val RUN_ID = Regex("^watches:run:(watch-([0-9a-f]+)(?:-\\d+)?):.+$")
@@ -201,8 +207,9 @@ private val RUN_ID = Regex("^watches:run:(watch-([0-9a-f]+)(?:-\\d+)?):.+$")
 fun watchRuns(activities: List<LiveActivity>): Map<String, WatchRun> {
     val runs = activities.filter { !it.ended }.mapNotNull { a ->
         val m = RUN_ID.matchEntire(a.id) ?: return@mapNotNull null
-        val waiting = a.actions.any { it.id == "approve" }
-        WatchRun(m.groupValues[2], a.id, m.groupValues[1], waiting, a.look().text, a.updatedMs)
+        val approve = a.actions.any { it.id == "approve" }
+        val waiting = approve || a.actions.any { it.id == "deny" }
+        WatchRun(m.groupValues[2], a.id, m.groupValues[1], waiting, a.look().text, a.updatedMs, approveHere = approve)
     }
     return runs.groupBy { it.watchId }.mapValues { (_, rs) -> rs.sortedWith(compareByDescending<WatchRun> { it.waiting }.thenByDescending { it.updatedMs ?: 0 }).first() }
 }

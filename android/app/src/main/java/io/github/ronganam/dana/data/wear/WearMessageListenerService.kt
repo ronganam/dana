@@ -121,11 +121,13 @@ class WearMessageListenerService : WearableListenerService() {
 
     /**
      * The waiting call with its approval card in words (server `docs/agent-actions.md` → "The approval card"), the
-     * same words as every surface. A body too long for the watch is cut and marked, so the watch offers only "no".
+     * same words as every surface. A body too long for the watch is cut and marked, so the watch offers only "no";
+     * so is a connected app's request (its card says who asks), which is approved only on its card on the phone (the
+     * server refuses an approve of it from the watch too).
      */
     private fun approvalFor(toolName: String, callId: String, card: ApprovalWords?): WearApprovalPrompt {
         val body = card?.body.orEmpty()
-        val cut = body.length > MAX_APPROVAL_BODY_CHARS || body.endsWith("…")
+        val cut = body.length > MAX_APPROVAL_BODY_CHARS || body.endsWith("…") || card?.byApp == true
         return WearApprovalPrompt(
             toolName = toolName, toolCallId = callId,
             title = clamp(card?.title.orEmpty(), MAX_OPTION_CHARS * 2), bodyLabel = clamp(card?.bodyLabel.orEmpty(), MAX_OPTION_CHARS),

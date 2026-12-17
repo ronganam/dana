@@ -1108,6 +1108,27 @@ async def test_agent_live() -> None:
     expired = await actions.answer(BOB, shown_a, "approve")
     check("attack: for a watch an app made, the card says which app asks, and its prompt expires like a held call",
           "Helper two" in asked.text and expired == "gone" and RESUMED == [], (asked.text, expired))
+    # A connected app's request is approved only on its card: its activity offers Deny (and the tap opens the
+    # chat where the card is), however short; an Approve sent anyway (an old activity, a forged action) runs nothing.
+    fresh = {**short, "tool_call_id": "call_d", "for_app": helper.id, "asked_at": time.time()}
+    set_pending(BOB.id, sid, fresh)
+    with users.acting_as(BOB):
+        app_asks = actions.approval_activity(BOB, sid, fresh, "Answer Gal", f"/chat/{sid}")
+    check("a watch an app made: its run's live activity offers no Approve, short as its card is; a tap opens the card",
+          [a.id for a in app_asks.actions] == ["deny"] and app_asks.open == f"/chat/{sid}"
+          and "Helper two" in app_asks.text and "open it to read all" in app_asks.text, app_asks)
+    old_activity = live.Activity(title="Answer Gal", text="x", alert=whole.alert.replace("call_a", "call_d"),
+                                 open=f"/chat/{sid}", actions=whole.actions)
+    shown_d = live.Current(id="watches:run:x", addon="watches", key=f"run:{sid}:r1", activity=old_activity, selected="",
+                           rev=1, started_at=now_live, updated_at=now_live)
+    refused = await actions.answer(BOB, shown_d, "approve")
+    check("attack: Approve of a connected app's watch run on its live activity (an old activity still showing it) → "
+          "card_only, nothing resumed, it still waits",
+          refused == actions.CARD_ONLY and RESUMED == [] and get_pending(BOB.id, sid) is not None, refused)
+    with users.acting_as(BOB):
+        again = actions.redrawn(BOB, shown_d)
+    check("the refused activity is drawn again without Approve", again is not None
+          and [a.id for a in again.actions] == ["deny"], again)
     from core.session import pop_pending
     pop_pending(BOB.id, sid)
     connector_apps.remove(BOB, helper)

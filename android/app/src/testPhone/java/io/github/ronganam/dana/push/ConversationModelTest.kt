@@ -189,23 +189,28 @@ class ConversationModelTest {
     }
 
     @Test
-    fun aHeldCallIsAnsweredOnlyWithItsButtonsAndOpensNow() {
+    fun aHeldCallIsDeniedHereAndApprovedOnlyOnItsCard() {
         val ask = pushFixture("held")
         val conv = ConversationModel.onReply(null, ask, now = 1000L)!!
         assertTrue(conv.held)
         assertTrue(conv.approvalOpen)
+        // Its card fits the notification, yet a connected app's request is approved only on its card.
+        assertTrue(ConversationModel.fitsNotification(ask))
+        assertFalse(ask.approveOffered)
+        assertFalse(conv.approveHere)
         // The question names the app and the target, then the exact words and facts.
         assertEquals("Let Claude send a note to Maya? hello Api key: …", conv.messages.single().text.replace("\u2068", "").replace("\u2069", ""))
-        // The server takes no reply to a held call: Approve / Deny and the invisible Mark as read only.
-        assertEquals(listOf(ConvActionKind.APPROVE, ConvActionKind.DENY, ConvActionKind.MARK_READ), ConversationModel.actions(conv).map { it.kind })
-        assertEquals("Send", ConversationModel.buttonWords(conv, true, "Approve"))
+        // No reply, no Approve: Deny, Open (Now, where its card is) and the invisible Mark as read.
+        assertEquals(listOf(ConvActionKind.DENY, ConvActionKind.OPEN, ConvActionKind.MARK_READ), ConversationModel.actions(conv).map { it.kind })
         assertEquals("Don't send", ConversationModel.buttonWords(conv, false, "Deny"))
-        // The token answers it in the held call's own session.
-        val body = ConversationModel.answerBody(conv, approve = true)
+        // A stray Approve (an intent naming it) is never sent.
+        assertEquals(AnswerPlan.NotShown, ConversationModel.answerPlan(conv, conv.sessionId, "held_1", approve = true))
+        // The token denies it in the held call's own session.
+        val body = (ConversationModel.answerPlan(conv, conv.sessionId, "held_1", approve = false) as AnswerPlan.Send).body
         assertEquals("held-held_1", body.sessionId)
         assertEquals("held_1", body.callId)
         assertEquals("tok_example", body.token)
-        assertEquals("approve", body.action)
+        assertEquals("deny", body.action)
         // No conversation to open: Now ("/").
         assertEquals("/", ConversationModel.openPath(conv))
         assertTrue(ConversationModel.alerts(ask))
@@ -215,11 +220,11 @@ class ConversationModelTest {
 
     @Test
     fun aHeldCallsOutcomeReplacesTheQuestionQuietly() {
-        val answered = ConversationModel.onAnswered(ConversationModel.onReply(null, pushFixture("held"), now = 1000L)!!, "Send", now = 2000L)
+        val answered = ConversationModel.onAnswered(ConversationModel.onReply(null, pushFixture("held"), now = 1000L)!!, "Don't send", now = 2000L)
         val outcome = pushFixture("held_outcome")
         val conv = ConversationModel.onReply(answered, outcome, now = 3000L)!!
         assertFalse(conv.approvalOpen)
-        assertEquals("Claude asked to send a note to Maya: done.", conv.messages.last().text.replace("\u2068", "").replace("\u2069", ""))
+        assertEquals("Claude asked to send a note to Maya: you said no, so I didn't.", conv.messages.last().text.replace("\u2068", "").replace("\u2069", ""))
         assertEquals(listOf(ConvActionKind.MARK_READ), ConversationModel.actions(conv).map { it.kind })
         // The user answered (here or elsewhere): how it ended updates the notification without a sound.
         assertFalse(ConversationModel.alerts(outcome))
@@ -271,16 +276,51 @@ class ConversationModelTest {
 
     @Test
     fun approveNeverReachesTheWatch() {
-        val conv = ConversationModel.onReply(null, pushFixture("held"), now = 1000L)!!
+        val conv = ConversationModel.onReply(null, sampleReply(kind = "approval", callId = "call_1",
+            actions = listOf("approve", "deny", "reply")), now = 1000L)!!
         assertTrue(conv.approveHere)
         val onWatch = ConversationModel.actions(conv).filter { it.visible && it.onWatch }.map { it.kind }
-        assertEquals(listOf(ConvActionKind.DENY), onWatch)
+        assertEquals(listOf(ConvActionKind.REPLY, ConvActionKind.DENY), onWatch)
+    }
+
+    // --- A connected app's request is approved only on its card ---
+
+    @Test
+    fun aConnectedAppsPromptOffersNoApproveHoweverShort() {
+        val short = io.github.ronganam.dana.data.models.ApprovalWords(title = "Claude asks to send a WhatsApp to Maya",
+            question = "Let Claude send a WhatsApp to Maya?", body = "On my way", yes = "Send", no = "Don't send",
+            asker = "Claude", action = "Send a WhatsApp to Maya")
+        // The server sends Deny only for it; the app's session takes no reply.
+        val pushed = sampleReply(kind = "approval", callId = "call_9", actions = listOf("deny"), card = short)
+        assertTrue(pushed.isApproval)
+        assertFalse(pushed.approveOffered)
+        val conv = ConversationModel.onReply(null, pushed, now = 1L)!!
+        assertTrue(conv.approvalOpen)
+        assertFalse(conv.approveHere)
+        assertFalse(ConversationModel.actions(conv).any { it.kind == ConvActionKind.APPROVE })
+        assertTrue(ConversationModel.actions(conv).any { it.kind == ConvActionKind.OPEN })
+        assertEquals(AnswerPlan.NotShown, ConversationModel.answerPlan(conv, conv.sessionId, "call_9", approve = true))
+        // Attack: a push that still lists approve for a card saying an app asks offers none either.
+        val forged = ConversationModel.onReply(null, pushed.copy(actions = listOf("approve", "deny")), now = 1L)!!
+        assertFalse(forged.approveHere)
+        // Dana's own short approval keeps its Approve (unchanged).
+        val own = ConversationModel.onReply(null, sampleReply(kind = "approval", callId = "call_8",
+            actions = listOf("approve", "deny", "reply"), card = short.copy(asker = "", action = "")), now = 1L)!!
+        assertTrue(own.approveHere)
+    }
+
+    @Test
+    fun anOldServersHeldPushWithApproveStillOffersNone() {
+        // A held call pushed by a server from before this rule (approve listed): no Approve on this build.
+        val old = pushFixture("held").copy(actions = listOf("approve", "deny"))
+        assertFalse(old.approveOffered)
+        assertFalse(ConversationModel.onReply(null, old, now = 1L)!!.approveHere)
     }
 
     @Test
     fun aStaleApproveEndsAsAlreadyAnsweredNeverAnApproval() {
         val ask = ConversationModel.onReply(null, pushFixture("held"), now = 1000L)!!
-        assertTrue(ConversationModel.answerPlan(ask, ask.sessionId, "held_1", approve = true) is AnswerPlan.Send)
+        assertTrue(ConversationModel.answerPlan(ask, ask.sessionId, "held_1", approve = false) is AnswerPlan.Send)
         // The outcome push (answered elsewhere, or expired) replaced the question.
         val ended = ConversationModel.onReply(ask, pushFixture("held_outcome").copy(status = "expired"), now = 2000L)!!
         assertEquals(AnswerPlan.Gone(held = true), ConversationModel.answerPlan(ended, ended.sessionId, "held_1", approve = true))
