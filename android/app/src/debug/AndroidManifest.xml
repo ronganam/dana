@@ -17,5 +17,10 @@
         <activity
             android:name=".debug.MomentsPreviewActivity"
             android:exported="true" />
+        <!-- Debug builds only: approval cards as Now draws a connected app's held calls (a short one,
+             one with six facts, one with a long body), answered in place (extras: theme light). -->
+        <activity
+            android:name=".debug.ApprovalPreviewActivity"
+            android:exported="true" />
     </application>
 </manifest>

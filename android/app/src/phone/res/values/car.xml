@@ -9,6 +9,7 @@
     <string name="conversation_approve">Approve</string>
     <string name="conversation_deny">Deny</string>
     <string name="conversation_mark_read">Mark as read</string>
+    <string name="conversation_open">Open</string>
     <string name="conversation_approved">Approved</string>
     <string name="conversation_denied">Denied</string>
     <string name="conversation_busy">I\'m still working on the last one. Try again in a moment.</string>

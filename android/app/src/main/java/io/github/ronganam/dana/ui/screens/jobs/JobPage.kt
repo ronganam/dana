@@ -218,7 +218,7 @@ private fun JobBody(job: Job, ui: JobPageUi, handlers: JobHandlers) {
         when (need) {
             is JobNeed.Approval -> ApprovalCardView(
                 need.view, onAnswer = { yes -> handlers.answer(need.callId, yes) },
-                bodyLines = Int.MAX_VALUE, enabled = !ui.busy, maxWidth = PAGE_MAX
+                open = true, enabled = !ui.busy, maxWidth = PAGE_MAX
             )
             is JobNeed.Choice -> ChoiceGroup(need, ui.busy, handlers)
             is JobNeed.Ask -> GroupedSection {

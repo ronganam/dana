@@ -27,6 +27,11 @@ data class Conversation(
     val callId: String = "",
     /** Approve / Deny are offered (an approval waits and nobody answered it here yet). */
     val approvalOpen: Boolean = false,
+    /**
+     * The open approval's whole card fits what the notification shows ([ConversationModel.fitsNotification]),
+     * so Approve may be offered here; else only Deny and Open (the card in the app).
+     */
+    val approveHere: Boolean = false,
     /** The approval's button words from the server's card ("Send" / "Don't send"); "" when it sent none. */
     val yes: String = "",
     val no: String = "",
@@ -40,13 +45,15 @@ data class Conversation(
 )
 
 /** What a notification action does. */
-enum class ConvActionKind { REPLY, MARK_READ, APPROVE, DENY }
+enum class ConvActionKind { REPLY, MARK_READ, APPROVE, DENY, OPEN }
 
 /**
  * One notification action as Android Auto and the watch need it: [semantic] (`REPLY` /
  * `MARK_AS_READ` let Auto read the message aloud and answer by voice), [remoteInputKey] for the
  * typed or spoken text, [visible] false for an invisible action (Mark as read), [requiresAuth]
- * for an action the phone runs only once unlocked (Approve: never without the user).
+ * for an action the phone runs only once unlocked (Approve: never without the user), [onWatch]
+ * false for one the watch doesn't get when the notification is bridged (Approve: the watch
+ * answers approvals on its own Waiting screen, which shows the whole card or only the no).
  */
 data class ConvAction(
     val kind: ConvActionKind,
@@ -55,12 +62,36 @@ data class ConvAction(
     val showsUserInterface: Boolean,
     val visible: Boolean,
     val requiresAuth: Boolean,
+    val onWatch: Boolean = true,
 )
+
+/** What an Approve / Deny tapped on the notification does ([ConversationModel.answerPlan]). */
+sealed interface AnswerPlan {
+    /** Send it to the server, which still refuses one answered elsewhere or expired (409 `gone`). */
+    data class Send(val body: FollowupAnswerBody) : AnswerPlan
+    /** That approval is no longer open here (answered, expired, or another took its place): say so, send nothing. */
+    data class Gone(val held: Boolean) : AnswerPlan
+    /** Approve for a card the notification couldn't show whole: never sent. */
+    data object NotShown : AnswerPlan
+}
 
 /** The conversation's pure rules (unit-tested; no Android types beyond NotificationCompat's constants). */
 object ConversationModel {
     const val MAX_MESSAGES = 10
     const val REPLY_KEY = "dana_reply_text"
+
+    /*
+     * What an approval's notification shows whole, kept well under what Android draws expanded
+     * (a MessagingStyle notification is at most 256dp tall: header, sender and the action row
+     * leave about seven lines of 14sp text, about 40 characters each on a phone, fewer on a
+     * cover screen): the card's line (question, words, facts) at most [NOTIFY_MAX_CHARS]
+     * characters and [NOTIFY_MAX_LINES] lines of [NOTIFY_LINE_CHARS], with at most
+     * [NOTIFY_MAX_FACTS] facts. Anything longer offers only Deny and Open.
+     */
+    const val NOTIFY_MAX_CHARS = 160
+    const val NOTIFY_MAX_LINES = 4
+    const val NOTIFY_MAX_FACTS = 2
+    private const val NOTIFY_LINE_CHARS = 40
 
     /**
      * What Dana says in the conversation for [r]: an approval in the words of every surface when
@@ -88,6 +119,19 @@ object ConversationModel {
         return joined + r.options.mapIndexed { i, o -> "\n${i + 1}. $o" }.joinToString("")
     }
 
+    /**
+     * Whether the approval [r] fits the notification whole (the bounds above), so its Approve may
+     * be offered there: Android cuts a longer message, and the card's yes is said only to what
+     * the user could read (the app's card opens whole first: `ApprovalReading`).
+     */
+    fun fitsNotification(r: DanaReply): Boolean {
+        val card = r.card
+        val facts = if (card != null && (card.title.isNotBlank() || card.question.isNotBlank())) approvalView("", "", card, "").details.size else 0
+        val text = danaText(r)
+        val lines = text.lines().sumOf { maxOf(1, (it.length + NOTIFY_LINE_CHARS - 1) / NOTIFY_LINE_CHARS) }
+        return text.length <= NOTIFY_MAX_CHARS && lines <= NOTIFY_MAX_LINES && facts <= NOTIFY_MAX_FACTS
+    }
+
     /** [conv] after the push [r]; null when [r] is already shown (a redelivered event). */
     fun onReply(conv: Conversation?, r: DanaReply, now: Long): Conversation? {
         val base = conv ?: Conversation(r.sessionId)
@@ -97,9 +141,10 @@ object ConversationModel {
         val lastUser = lines.lastOrNull { it.fromUser }?.text?.trim()
         if (asked.isNotEmpty() && lastUser != asked) lines = lines + ConvMessage(asked, true, now - 1)
         lines = lines + ConvMessage(danaText(r), false, now, r.messageId)
+        val open = r.isApproval && r.callId.isNotEmpty()
         return base.copy(
             messages = lines.takeLast(MAX_MESSAGES), token = r.actionToken, kind = r.kind,
-            callId = r.callId, approvalOpen = r.isApproval && r.callId.isNotEmpty(),
+            callId = r.callId, approvalOpen = open, approveHere = open && fitsNotification(r),
             yes = r.card?.yes?.trim().orEmpty(), no = r.card?.no?.trim().orEmpty(),
             open = r.open.trim(), held = r.isHeld || HeldCalls.isSession(r.sessionId),
         )
@@ -148,17 +193,22 @@ object ConversationModel {
 
     /**
      * The actions to offer: Reply (voice / typed, Auto's REPLY; never on a held call, which takes
-     * no reply), Mark as read (invisible), Approve / Deny while an approval is open.
+     * no reply), Mark as read (invisible), Approve / Deny while an approval is open: Approve only
+     * when its whole card fits the notification ([Conversation.approveHere]), else Deny and Open
+     * (the card in the app, where it opens whole before its yes). Approve never reaches the watch.
      */
     fun actions(conv: Conversation): List<ConvAction> = buildList {
         if (!conv.held) add(ConvAction(ConvActionKind.REPLY, NotificationCompat.Action.SEMANTIC_ACTION_REPLY, REPLY_KEY,
             showsUserInterface = false, visible = true, requiresAuth = false))
         if (conv.approvalOpen) {
             // No semantic action: nothing (Auto, an assistant, smart replies) may approve on its own.
-            add(ConvAction(ConvActionKind.APPROVE, NotificationCompat.Action.SEMANTIC_ACTION_NONE, null,
-                showsUserInterface = false, visible = true, requiresAuth = true))
+            if (conv.approveHere) add(ConvAction(ConvActionKind.APPROVE, NotificationCompat.Action.SEMANTIC_ACTION_NONE, null,
+                showsUserInterface = false, visible = true, requiresAuth = true, onWatch = false))
             add(ConvAction(ConvActionKind.DENY, NotificationCompat.Action.SEMANTIC_ACTION_NONE, null,
                 showsUserInterface = false, visible = true, requiresAuth = false))
+            // Opens on the phone; the watch offers "Open on phone" by itself.
+            if (!conv.approveHere) add(ConvAction(ConvActionKind.OPEN, NotificationCompat.Action.SEMANTIC_ACTION_NONE, null,
+                showsUserInterface = true, visible = true, requiresAuth = false, onWatch = false))
         }
         add(ConvAction(ConvActionKind.MARK_READ, NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ, null,
             showsUserInterface = false, visible = false, requiresAuth = false))
@@ -169,6 +219,19 @@ object ConversationModel {
         token = conv.token, sessionId = conv.sessionId, text = text.trim(),
         input = if (inCar) "spoken" else "typed", surface = if (inCar) "car" else "app",
     )
+
+    /**
+     * What Approve ([approve]) or Deny tapped on the notification of approval [callId] does with
+     * the stored [conv]: send it only while that very approval is still open here (an outcome
+     * push, a reply or a newer approval closed it: "already answered" or "expired", never an
+     * approval of something else), and Approve only when the notification offered it.
+     */
+    fun answerPlan(conv: Conversation?, sessionId: String, callId: String, approve: Boolean): AnswerPlan {
+        if (conv == null || !conv.approvalOpen || conv.callId.isEmpty() || conv.callId != callId)
+            return AnswerPlan.Gone(conv?.held ?: HeldCalls.isSession(sessionId))
+        if (approve && !conv.approveHere) return AnswerPlan.NotShown
+        return AnswerPlan.Send(answerBody(conv, approve))
+    }
 
     /** `POST /api/followup/answer` for Approve ([approve]) or Deny. */
     fun answerBody(conv: Conversation, approve: Boolean) = FollowupAnswerBody(

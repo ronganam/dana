@@ -227,4 +227,75 @@ class ConversationModelTest {
         assertTrue(ConversationModel.alerts(outcome.copy(status = "expired")))
         assertEquals("/", ConversationModel.openPath(conv))
     }
+
+    // --- A card the notification can't show whole: Deny and Open, never Approve ---
+
+    private fun heldWith(card: io.github.ronganam.dana.data.models.ApprovalWords) =
+        pushFixture("held").copy(card = card)
+
+    @Test
+    fun aCardTooLongForTheNotificationOffersDenyAndOpenOnly() {
+        val sixFacts = io.github.ronganam.dana.data.models.ApprovalWords(
+            title = "Update the contact Gal", question = "Update the contact Gal?",
+            facts = listOf(listOf("Name", "Gal"), listOf("Email", "g@example.org"), listOf("City", "Haifa"),
+                listOf("Note", "Friend"), listOf("Birthday", "1 May"), listOf("Phone", "+1 555 0100")),
+            yes = "Update", no = "Keep it", asker = "Claude", action = "Update the contact Gal",
+        )
+        val conv = ConversationModel.onReply(null, heldWith(sixFacts), now = 1L)!!
+        assertTrue(conv.approvalOpen)
+        assertFalse(ConversationModel.fitsNotification(heldWith(sixFacts)))
+        assertFalse(conv.approveHere)
+        assertEquals(listOf(ConvActionKind.DENY, ConvActionKind.OPEN, ConvActionKind.MARK_READ), ConversationModel.actions(conv).map { it.kind })
+        val open = ConversationModel.actions(conv).first { it.kind == ConvActionKind.OPEN }
+        assertTrue(open.showsUserInterface)
+        assertEquals("/", ConversationModel.openPath(conv))
+        // A stray Approve for it is never sent.
+        assertEquals(AnswerPlan.NotShown, ConversationModel.answerPlan(conv, conv.sessionId, conv.callId, approve = true))
+        assertTrue(ConversationModel.answerPlan(conv, conv.sessionId, conv.callId, approve = false) is AnswerPlan.Send)
+
+        // A long body: the same, for Dana's own approvals too (it keeps Reply).
+        val long = io.github.ronganam.dana.data.models.ApprovalWords(title = "Send a WhatsApp to Maya", question = "Send it?",
+            body = "word ".repeat(40), yes = "Send", no = "Don't send")
+        val chat = ConversationModel.onReply(null, sampleReply(kind = "approval", callId = "call_3",
+            actions = listOf("approve", "deny", "reply"), card = long), now = 1L)!!
+        assertFalse(chat.approveHere)
+        assertEquals(listOf(ConvActionKind.REPLY, ConvActionKind.DENY, ConvActionKind.OPEN, ConvActionKind.MARK_READ),
+            ConversationModel.actions(chat).map { it.kind })
+        // Many short lines count as lines.
+        val lines = long.copy(body = "a\nb\nc\nd\ne")
+        assertFalse(ConversationModel.fitsNotification(sampleReply(kind = "approval", callId = "c", actions = listOf("approve"), card = lines)))
+        // Short with two facts: Approve stays.
+        val short = long.copy(body = "On my way", facts = listOf(listOf("To", "Maya"), listOf("Chat", "Maya")))
+        assertTrue(ConversationModel.fitsNotification(sampleReply(kind = "approval", callId = "c", actions = listOf("approve"), card = short)))
+    }
+
+    @Test
+    fun approveNeverReachesTheWatch() {
+        val conv = ConversationModel.onReply(null, pushFixture("held"), now = 1000L)!!
+        assertTrue(conv.approveHere)
+        val onWatch = ConversationModel.actions(conv).filter { it.visible && it.onWatch }.map { it.kind }
+        assertEquals(listOf(ConvActionKind.DENY), onWatch)
+    }
+
+    @Test
+    fun aStaleApproveEndsAsAlreadyAnsweredNeverAnApproval() {
+        val ask = ConversationModel.onReply(null, pushFixture("held"), now = 1000L)!!
+        assertTrue(ConversationModel.answerPlan(ask, ask.sessionId, "held_1", approve = true) is AnswerPlan.Send)
+        // The outcome push (answered elsewhere, or expired) replaced the question.
+        val ended = ConversationModel.onReply(ask, pushFixture("held_outcome").copy(status = "expired"), now = 2000L)!!
+        assertEquals(AnswerPlan.Gone(held = true), ConversationModel.answerPlan(ended, ended.sessionId, "held_1", approve = true))
+        // Swiped away and forgotten: the same.
+        assertEquals(AnswerPlan.Gone(held = true), ConversationModel.answerPlan(null, "held-held_1", "held_1", approve = true))
+        // Answered here already.
+        val answered = ConversationModel.onAnswered(ask, "Send", now = 1500L)
+        assertEquals(AnswerPlan.Gone(held = true), ConversationModel.answerPlan(answered, answered.sessionId, "held_1", approve = true))
+        // A newer approval took the notification's place: the old button never approves it.
+        val first = ConversationModel.onReply(null, sampleReply(kind = "approval", callId = "call_1", messageId = "m1",
+            actions = listOf("approve", "deny", "reply")), now = 1L)!!
+        val second = ConversationModel.onReply(first, sampleReply(kind = "approval", callId = "call_2", messageId = "m2",
+            actions = listOf("approve", "deny", "reply")), now = 2L)!!
+        assertEquals(AnswerPlan.Gone(held = false), ConversationModel.answerPlan(second, "main", "call_1", approve = true))
+        val send = ConversationModel.answerPlan(second, "main", "call_2", approve = true) as AnswerPlan.Send
+        assertEquals("call_2", send.body.callId)
+    }
 }
