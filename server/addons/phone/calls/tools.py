@@ -229,7 +229,8 @@ async def list_call_suggestions(conn: Connection,
     "accept_call_suggestion", "Accept a suggestion",
     description=("Create the task or calendar event that a suggestion from a call or a phone notification describes "
                  "(list_call_suggestions), optionally with changes; it is linked to its source and can be undone in "
-                 "Dana. Pass only the fields that change: everything else comes from the suggestion.")))
+                 "Dana. Pass only the fields that change: everything else comes from the suggestion."),
+    params={"suggestion_id": "The suggestion ID (from list_call_suggestions)."}))
 async def accept_call_suggestion(
     conn: Connection,
     suggestion_id: str,
@@ -253,13 +254,13 @@ async def accept_call_suggestion(
     Pass only the fields that change; everything else comes from the suggestion.
 
     Args:
-        suggestion_id: The suggestion ID (from list_call_suggestions, or one already shown).
+        suggestion_id: The suggestion ID (from list_call_suggestions or the chat context).
         title: New task/event title.
         due_date: New due date YYYY-MM-DD (tasks).
         priority: 'low', 'medium' or 'high' (tasks).
         group: Task group name (e.g. 'Home', 'Work', 'Health').
         time_trigger: Reminder time 'YYYY-MM-DD HH:MM' (tasks). Compute absolute times with get_current_time.
-        location: One of the user's zones (their places, e.g. 'home') for a location trigger.
+        location: One of the user's zones for a location trigger (call get_zones first if unsure).
         location_event: 'arrive' or 'leave' for the location trigger.
         car_trigger: 'enter' or 'leave' car trigger.
         wake_trigger: True to remind when the user wakes up.

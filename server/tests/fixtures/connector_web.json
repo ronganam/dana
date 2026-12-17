@@ -59,20 +59,64 @@
     ],
     "choices": [
       {
-        "addon": "essentials",
-        "title": "Essentials",
+        "addon": "",
+        "core": true,
+        "title": "Dana",
+        "about": "Every connected app has these, whichever add-ons it sees.",
         "tools": [
           {
-            "name": "get_current_time",
-            "tool": "get_current_time",
-            "title": "Get the current time",
+            "name": "get_user_context",
+            "tool": "get_user_context",
+            "title": "Get context on the user",
+            "class": "read",
+            "allowable": false
+          },
+          {
+            "name": "search",
+            "tool": "search",
+            "title": "Search Dana",
             "class": "read",
             "allowable": false
           },
           {
             "name": "get_today_overview",
-            "tool": "whats_up",
+            "tool": "get_today_overview",
             "title": "Get today's overview",
+            "class": "read",
+            "allowable": false
+          },
+          {
+            "name": "list_live_activities",
+            "tool": "list_live_activities",
+            "title": "List live activities",
+            "class": "read",
+            "allowable": false
+          },
+          {
+            "name": "get_action_status",
+            "tool": "get_action_status",
+            "title": "Get an action's status",
+            "class": "read",
+            "allowable": false
+          },
+          {
+            "name": "ask_dana",
+            "tool": "ask_dana",
+            "title": "Ask Dana",
+            "class": "outside",
+            "allowable": false
+          }
+        ]
+      },
+      {
+        "addon": "essentials",
+        "title": "Essentials",
+        "about": "The time, what's going on, asking you to pick, web search, the weather at Home, Python in a sandbox, your dashboards. Reaches the web search chosen in Settings (Google, Claude, OpenAI or DuckDuckGo), api.open-meteo.com.",
+        "tools": [
+          {
+            "name": "get_current_time",
+            "tool": "get_current_time",
+            "title": "Get the current time",
             "class": "read",
             "allowable": false
           },
@@ -88,6 +132,7 @@
       {
         "addon": "tasks",
         "title": "Tasks",
+        "about": "Task lists, reminders and their triggers.",
         "tools": [
           {
             "name": "add_task",
@@ -136,6 +181,7 @@
       {
         "addon": "lab",
         "title": "Lab",
+        "about": "Connector test add-on.",
         "tools": [
           {
             "name": "lab_read",
@@ -362,7 +408,8 @@
         },
         "outcome": "refused",
         "result_chars": 0,
-        "client": "127.0.0.1"
+        "client": "127.0.0.1",
+        "title": "Send a lab message"
       },
       {
         "id": "id-7",
@@ -376,7 +423,8 @@
         "outcome": "held",
         "result_chars": 0,
         "client": "127.0.0.1",
-        "held_id": "held_id-8"
+        "held_id": "held_id-8",
+        "title": "Send a lab message"
       },
       {
         "id": "id-9",
@@ -390,7 +438,8 @@
         "outcome": "held",
         "result_chars": 0,
         "client": "127.0.0.1",
-        "held_id": "held_id-10"
+        "held_id": "held_id-10",
+        "title": "Send a lab message"
       },
       {
         "id": "id-11",
@@ -404,7 +453,8 @@
         "outcome": "held",
         "result_chars": 0,
         "client": "127.0.0.1",
-        "held_id": "held_id-12"
+        "held_id": "held_id-12",
+        "title": "Send a lab message"
       },
       {
         "id": "id-13",
@@ -418,7 +468,8 @@
         "outcome": "held",
         "result_chars": 0,
         "client": "127.0.0.1",
-        "held_id": "held_id-14"
+        "held_id": "held_id-14",
+        "title": "Send a lab message"
       }
     ],
     "next": "cursor"

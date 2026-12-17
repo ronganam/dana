@@ -10,10 +10,12 @@
  *
  * The page is the Devices page's sibling (both say what can reach my Dana) and follows the Add-ons page for one
  * item: the list (Waiting for you on top when a call waits, then the apps), and opening an app shows its view in
- * place (the header names it, the back arrow returns to the list): its settings, what it may do grouped by add-on
- * (the "without asking" switch on the tools whose payload says `allowable`), Pause / Resume, Remove, then its
- * record. Add is a dialog that shows the new token once, with the steps for Claude and Claude Code; closing it
- * drops the token. The waiting calls are the shared approval card (DanaCards.approvalHtml, app-cards-core.js).
+ * place (the header names it, the back arrow returns to the list): its settings, what it may do (core's own tools,
+ * then by add-on, each with the server's line on what it touches; the "without asking" switch on the tools whose
+ * payload says `allowable`), Pause / Resume, Remove, then its record (the server's tool titles). Add is a dialog
+ * that shows the new token once, with the steps for Claude and Claude Code; closing it drops the token. The waiting
+ * calls are the shared approval card, the view Now draws for the same call (DanaCards.approvalView of the card,
+ * approvalHtml; app-cards-core.js): the card's question names the app that asks.
  * Server side: core/connector/api.py, server/docs/connector.md ("The page").
  *
  * Two parts: DanaConnectorCore (pure: words, view models, request bodies, error and answer text, the HTML of the
@@ -38,9 +40,9 @@
   };
   const outcomeWords = (o) => OUTCOMES[o] || String(o || "");
 
-  // Core's own tools (core/connector/tools.py): every app has them, the payload's choices list only the add-ons'.
-  const CORE_TOOLS = { search: "Search Dana", now: "Read Now", live_activities: "Read what is going on",
-                       action_status: "Check an answer you gave", ask: "Ask Dana" };
+  // The payload's choices: core's own tools first (`core: true`, every app has them), then the add-ons'.
+  const coreChoices = (choices) => (choices || []).filter((c) => c.core);
+  const addonChoices = (choices) => (choices || []).filter((c) => !c.core);
 
   /** "4 min ago" from an ISO time and now (ms); "never" without one (the Devices page's words). */
   function ago(iso, now) {
@@ -76,7 +78,7 @@
 
   /** The titles of the add-ons an app may see, in its order ("Tasks, Lab"). */
   function addonTitles(app, choices) {
-    return (app.addons || []).map((a) => ((choices || []).find((c) => c.addon === a) || { title: a }).title);
+    return (app.addons || []).map((a) => (addonChoices(choices).find((c) => c.addon === a) || { title: a }).title);
   }
 
   /** "Last used 4 min ago from 127.0.0.1" / "Not used yet". */
@@ -99,35 +101,28 @@
   }
 
   /** What a tool does, in words: reads; changes, with Undo; asks you first (it may be allowed without asking);
-   *  always asks you first (it sends, deletes, or must ask every time: never allowed). */
-  function classWords(tool) {
+   *  always asks you first (it sends, deletes, or must ask every time: never allowed). Core's one tool that acts
+   *  (asking Dana) runs, and what it would do outside Dana asks you first. */
+  function classWords(tool, core) {
     if (tool.class === "read") return "Reads";
     if (tool.class === "change") return "Changes, with Undo";
+    if (tool.class === "outside" && core) return "Anything outside Dana asks you first";
     if (tool.class === "outside" && tool.allowable) return "Asks you first";
     return "Always asks you first";
   }
 
-  /** One add-on of the choices in a line: "6 tools: 3 read, 2 change with Undo, 1 always asks you first". */
-  function choiceLine(choice) {
-    const tools = choice.tools || [];
-    const by = (f) => tools.filter(f).length;
-    const asks = (t) => t.class === "outside" && t.allowable;
-    const parts = [[by((t) => t.class === "read"), "reads", "read"], [by((t) => t.class === "change"), "changes with Undo", "change with Undo"],
-                   [by(asks), "asks you first", "ask you first"],
-                   [by((t) => !["read", "change"].includes(t.class) && !asks(t)), "always asks you first", "always ask you first"]]
-      .filter(([n]) => n).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
-    return `${tools.length} tool${tools.length === 1 ? "" : "s"}${parts.length ? `: ${parts.join(", ")}` : ""}`;
-  }
-
-  /** What the app may do, by add-on: [{addon, title, tools: [{name, title, words, switch, allowed}]}]. At level
-   *  `read` only the reading tools exist for it. The switch only on an allowable tool at level `act`. */
+  /** What the app may do: core's own tools, then its add-ons', each [{addon, core, title, about, tools: [{name,
+   *  title, words, switch, allowed}]}]. At level `read` only the reading tools exist for it. The switch only on an
+   *  allowable tool at level `act`. */
   function toolsView(app, choices) {
     const allowed = new Set(app.allowed || []);
-    return (app.addons || []).map((a) => (choices || []).find((c) => c.addon === a)).filter(Boolean).map((c) => ({
-      addon: c.addon, title: c.title,
+    const groups = [...coreChoices(choices),
+                    ...(app.addons || []).map((a) => addonChoices(choices).find((c) => c.addon === a)).filter(Boolean)];
+    return groups.map((c) => ({
+      addon: c.addon, core: Boolean(c.core), title: c.title, about: c.about || "",
       tools: (c.tools || []).filter((t) => app.level === "act" || t.class === "read").map((t) => ({
-        name: t.name, title: t.title, words: classWords(t),
-        switch: app.level === "act" && t.class === "outside" && Boolean(t.allowable), allowed: allowed.has(t.name),
+        name: t.name, title: t.title, words: classWords(t, c.core),
+        switch: !c.core && app.level === "act" && t.class === "outside" && Boolean(t.allowable), allowed: allowed.has(t.name),
       })),
     }));
   }
@@ -191,12 +186,10 @@
     return { field: "", text: String(b.detail || b.error || `Something went wrong (${status}).`) };
   }
 
-  /** The approval card's view for a held call (DanaCards): the card's own words, and who asked. */
+  /** The approval card's view for a held call: the card as the server made it (its title and question already
+   *  say which app asks: `card.asker`), drawn as Now draws the same call (DanaCards.approvalView of the card). */
   function heldView(h) {
-    const cards = G.DanaCards;
-    const view = cards.approvalView({ card: h.card, toolName: h.tool });
-    const who = h.app && h.app.name ? h.app.name : "A connected app";
-    return { ...view, why: `${who} asked for this. ${view.why}` };
+    return G.DanaCards.approvalView({ card: h.card });
   }
 
   /** What an answer to a held call did, as one line: 200 → approved / denied (with the start of the result);
@@ -223,11 +216,10 @@
     return { done: false, text: errorOf(status, body).text, tone: "bad" };
   }
 
-  /** A row of the record: {id, when, title, outcome, tone, args (pretty JSON or "")}. */
-  function callRow(call, choices, now) {
-    const tools = (choices || []).flatMap((c) => c.tools || []);
-    const tool = tools.find((t) => t.name === call.tool || t.tool === call.tool);
-    const title = tool ? tool.title : CORE_TOOLS[call.tool] || String(call.tool || "").replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+  /** A row of the record: {id, when, title (the server's; a tool no longer offered by its name), outcome, tone,
+   *  args (pretty JSON or "")}. */
+  function callRow(call, now) {
+    const title = call.title || String(call.tool || "").replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
     const args = call.arguments && Object.keys(call.arguments).length ? JSON.stringify(call.arguments, null, 2) : "";
     const tone = call.outcome === "held" ? "needs" : ["failed", "refused"].includes(call.outcome) ? "bad"
       : ["ran", "approved"].includes(call.outcome) ? "ok" : "";
@@ -257,19 +249,20 @@
     }).join("")}</div>`, { meta: String(apps.length) });
   }
 
-  /** What it may do, grouped by add-on; a switch on the tools it may run without asking. */
+  /** What it may do: core's own tools, then by add-on, each with the line on what it touches; a switch on the
+   *  tools it may run without asking. */
   function toolsHtml(app, choices) {
     const groups = toolsView(app, choices);
     const any = groups.some((g) => g.tools.some((t) => t.switch));
-    const core = `<p class="dn-support cn-support">Every connected app can also use Dana's search and read Now${app.level === "act" ? ", and ask Dana herself, as if you typed in the app" : ""}.</p>`;
-    if (!groups.length) return section("What it may do", core, { support: "It sees none of your add-ons." });
-    const body = groups.map((g) => `<div class="cn-tools"><h3 class="cn-tools-title">${esc(g.title)}</h3><div class="dn-group">${g.tools.map((t) => `
+    const none = !groups.some((g) => !g.core);
+    const body = groups.map((g) => `<div class="cn-tools"><h3 class="cn-tools-title">${esc(g.title)}</h3>${g.about ? `<p class="dn-support cn-support">${esc(g.about)}</p>` : ""}<div class="dn-group">${g.tools.map((t) => `
       <div class="dn-item cn-tool"><span class="dn-item-text"><span class="dn-item-title">${esc(t.title)}</span>
         <span class="dn-item-sub">${esc(t.words)}${t.switch && t.allowed ? " · runs without asking" : ""}</span></span>
         ${t.switch ? `<span class="dn-item-trail"><label class="cn-allow"><span>Without asking</span><input type="checkbox" class="nt-switch" role="switch" data-allow="${esc(t.name)}"${t.allowed ? " checked" : ""} aria-label="${esc(t.title)} without asking"></label></span>` : ""}
       </div>`).join("")}</div></div>`).join("");
-    const support = any ? "Without asking: the app may do that whenever it wants, without your OK each time. Leave it off and each call waits for you here and on your phone." : "";
-    return section("What it may do", body + core, { support });
+    const support = none ? "It sees none of your add-ons."
+      : any ? "Without asking: the app may do that whenever it wants, without your OK each time. Leave it off and each call waits for you here and on your phone." : "";
+    return section("What it may do", body, { support });
   }
 
   /** The record: one row per call, newest first; a row opens to the arguments as recorded. */
@@ -297,12 +290,15 @@
     }).join("")}</div>`, { meta: waiting ? String(waiting) : "", warm: true });
   }
 
-  /** The add-ons to pick (the payload's choices), as switch rows; `picked`: a Set of add-on names. */
+  /** The add-ons to pick (the payload's choices but core's own), as switch rows with what each touches; `picked`:
+   *  a Set of add-on names. */
   function addonPicks(choices, picked, errorField) {
-    if (!choices.length) return `<p class="dev-note">None of your add-ons has tools for other apps yet. It can still use Dana's search and read Now.</p>`;
-    return `<div class="dn-group cn-picks" role="group" aria-label="Add-ons it may see">${choices.map((c) => `
+    const offered = addonChoices(choices);
+    const own = coreChoices(choices).flatMap((c) => c.tools || []).map((t) => t.title);
+    if (!offered.length) return `<p class="dev-note">None of your add-ons has tools for other apps yet.${own.length ? ` It still has Dana's own: ${esc(own.join(", "))}.` : ""}</p>`;
+    return `<div class="dn-group cn-picks" role="group" aria-label="Add-ons it may see">${offered.map((c) => `
       <label class="dn-item cn-pick"><span class="dn-item-text"><span class="dn-item-title">${esc(c.title)}</span>
-        <span class="dn-item-sub">${esc(choiceLine(c))}</span></span>
+        <span class="dn-item-sub">${esc(c.about || "")}</span></span>
         <input type="checkbox" class="nt-switch" name="addons" value="${esc(c.addon)}"${picked.has(c.addon) ? " checked" : ""}></label>`).join("")}</div>
       <div class="dev-error" role="alert" data-error-for="addons">${errorField ? esc(errorField) : ""}</div>`;
   }
@@ -329,8 +325,8 @@
   }
 
   const core = {
-    LEVELS, OUTCOMES, CORE_TOOLS, levelLabel, outcomeWords, stateOf, addonTitles, usedLine, countsLine, appRow,
-    classWords, choiceLine, toolsView, allowBody, createBody, changesBody, clientSteps, errorOf, heldView,
+    LEVELS, OUTCOMES, levelLabel, outcomeWords, stateOf, addonTitles, usedLine, countsLine, appRow,
+    classWords, toolsView, allowBody, createBody, changesBody, clientSteps, errorOf, heldView,
     answerText, callRow, listHtml, toolsHtml, callsHtml, heldHtml, addonPicks, levelPick, tokenHtml, dateWords,
   };
   G.DanaConnectorCore = core;
@@ -458,7 +454,7 @@
     if (!el) return;
     const now = Date.now();
     el.innerHTML = (S.callsError ? `<p class="itg-status bad" role="status">${esc(S.callsError)}</p>` : "")
-      + callsHtml(S.calls.map((c) => callRow(c, S.choices, now)), S.openCalls)
+      + callsHtml(S.calls.map((c) => callRow(c, now)), S.openCalls)
       + (S.next ? `<button class="btn-text cn-more" data-more-calls>Show older</button>` : "");
     icons();
   }

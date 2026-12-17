@@ -362,7 +362,8 @@ is the count of failing checks not ignored. The pure part is `DanaAttentionCore`
 
 A core screen (`connector`) under Settings, Devices' sibling: other assistants that use the user's Dana, drawn from
 `/api/connector/*` (`docs/connector.md`, "The page"). The Devices page's column and dialogs, the Add-ons page's view
-of one item; the held calls on top as the shared approval card. The pure part is `DanaConnectorCore`
+of one item; the held calls on top as the shared approval card, drawn as Now draws the same call. Every word about a
+tool (core's own and the add-ons', their titles, what each add-on touches) comes from the payload. The pure part is `DanaConnectorCore`
 (`tests/test_web_connector.mjs`).
 
 ## What Dana did (`static/actions.js`, `static/actions.css`)

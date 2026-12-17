@@ -472,7 +472,7 @@ async def send_whatsapp_message(conn: Connection, chat_id: str, text: str, reply
     Args:
         chat_id: The WhatsApp chat ID (with @c.us/@g.us suffix), contact name, or group name.
         text: The text message content to send.
-        reply_to: Optional id of the message to reply to, as shown (`id: ...`) after each message read from a chat (e.g. 'false_11111111111@c.us_AAAAAAAAAAAAAAAAAAAA').
+        reply_to: Optional id of the message to reply to, as shown (`id: ...`) by read_chat_messages / get_latest_messages (e.g. 'false_11111111111@c.us_AAAAAAAAAAAAAAAAAAAA').
     """
     url, headers, session = waha.config(conn)
     try:

@@ -8,6 +8,7 @@ connected apps.
 - :mod:`.held` — held calls: waiting for the user's OK, approve / deny / expire.
 - :mod:`.record` — the record of every call.
 - :mod:`.tools` — core's own connector tools and what a call returns.
+- :mod:`.asks` — what each ``ask_dana`` call came to.
 - :mod:`.protocol` — MCP's JSON-RPC.
 - :mod:`.api` — ``/mcp`` and the ``/api/connector/*`` routes.
 """

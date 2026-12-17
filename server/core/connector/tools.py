@@ -2,21 +2,24 @@
 connected app sees").
 
 Core's tools (:data:`CORE`), offered to every connected app before the add-ons' marked
-tools: ``context`` (who the user is, what this app has, what waits for approval),
-``search`` (Dana's search), ``now`` (the Now screen), ``live_activities``,
-``action_status`` (a held call's answer, or an ask's) and ``ask`` (a turn of Dana's
-agent in the app's own session, carrying others' text). Their names are reserved for
-core (``core.addons.addon.CONNECTOR_CORE_TOOLS``). A tool that changes anything is left
-out at level ``read``.
+tools: ``get_user_context`` (who the user is, what this app has, what waits for
+approval), ``search`` (Dana's search), ``get_today_overview`` (what is going on now,
+from the Now screen: ``core.now.overview``), ``list_live_activities``,
+``get_action_status`` (a held call's answer, or an ``ask_dana``'s) and ``ask_dana`` (a
+turn of Dana's agent in the app's own session, carrying others' text). Their names are
+reserved for core (``core.addons.addon.CONNECTOR_CORE_TOOLS``). A tool that changes
+anything is left out at level ``read``.
 
-``ask`` (:func:`_ask`): the message, prefaced with which app sent it, starts a run in
-the app's own session (:func:`ask_session`, titled with the app's name, listed with
+``ask_dana`` (:func:`_ask`): the message, prefaced with which app sent it, starts a run
+in the app's own session (``asks.session_of``, titled with the app's name, listed with
 the user's chats; never the shared thread) as a turn that carries others' text
 (``session_runner.start_agent_task(untrusted=True)``: its ``acts_outside`` tools ask
-first). It waits ``CONNECTOR_HOLD_SECONDS``: the reply when the run ended by then,
-else ``{"status": "working", "action_id"}``; ``action_status`` with that id answers
-from the session: still working, waiting for the user (an approval there is a normal
-chat approval, pushed like one), or Dana's last reply.
+first). It waits ``CONNECTOR_HOLD_SECONDS``: the reply when the run ended by then, else
+``{"status": "working", "action_id"}``; ``get_action_status`` with that id answers for
+that ask (core/connector/asks.py): still working, waiting for the user (an approval
+there is a normal chat approval, pushed like one), its reply, or superseded (a new ask
+while the last one still waits for the user declines that prompt, as a new message
+does in the shared thread).
 
 :class:`Reply` is what a call returns over MCP; :func:`result_reply` turns a tool's
 result into one (an ``untrusted_result`` tool's inside ``core.text.untrusted``'s frame,
@@ -29,22 +32,23 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
-from core import (approval_text, clock, followup, live, now as now_screen, search as search_mod, session_runner,
-                  tool_failure, user_profile, users, zones)
+from core import (clock, followup, live, now as now_screen, search as search_mod, session_runner, tool_failure,
+                  user_profile, users, zones)
 from core.addons import store
-from core.addons.addon import CONNECTOR_CORE_TOOLS, get_addon
+from core.addons.addon import CONNECTOR_CORE_TOOLS, connector_tool, get_addon
 from core.agent import for_model, limit_tool_output
-from core.connector import apps, catalog, held as held_calls, record
+from core.connector import apps, asks, catalog, held as held_calls, record
 from core.runs import Run, SessionBusyError, runs
-from core.session import create_new_session_db, get_history, get_pending, get_session_state, set_session_title
+from core.session import create_new_session_db, get_session_state, set_session_title
+from core.text import untrusted
 from core.users import User
 
 DEVICE = "mcp"
-# An ask's session: connector-<app id>; its action_id: ask_<run id>.
-ASK_SESSION_PREFIX = "connector-"
-ASK_ACTION_PREFIX = "ask_"
+# Core's tools by role: the names other parts of core and the server's instructions use.
+CONTEXT, SEARCH, OVERVIEW, LIVE, STATUS, ASK = ("get_user_context", "search", "get_today_overview",
+                                                "list_live_activities", "get_action_status", "ask_dana")
 WAITING_SENTENCE = ("The user was asked to approve this in the Dana app. Do not call the tool again: "
-                    "check the answer later with action_status and this action_id.")
+                    f"check the answer later with {STATUS} and this action_id.")
 OUTCOME_OF = {"waiting": "held", "running": "held", "approved": "approved", "denied": "denied", "expired": "expired",
               "failed": "failed"}
 
@@ -125,12 +129,9 @@ async def _search(app: apps.App, user: User, args: Dict[str, Any]) -> Reply:
     return _text(hits)
 
 
-async def _now(app: apps.App, user: User, args: Dict[str, Any]) -> Reply:
-    screen = await now_screen.build(user)
-    items = [{k: i.get(k) for k in ("id", "title", "body", "kind", "when") if i.get(k) is not None}
-             for i in screen.get("items", [])]
-    return _text({"now": screen.get("now"), "lede": screen.get("lede"), "items": items,
-                  "notifications": screen.get("notifications")})
+async def _overview(app: apps.App, user: User, args: Dict[str, Any]) -> Reply:
+    data = await now_screen.overview(user)
+    return Reply([untrusted(f"what the {OVERVIEW} tool returned", json.dumps(data, ensure_ascii=False, default=str))])
 
 
 async def _live(app: apps.App, user: User, args: Dict[str, Any]) -> Reply:
@@ -139,38 +140,15 @@ async def _live(app: apps.App, user: User, args: Dict[str, Any]) -> Reply:
 
 async def _action_status(app: apps.App, user: User, args: Dict[str, Any]) -> Reply:
     action_id = str(args.get("action_id") or "").strip()
-    if action_id.startswith(ASK_ACTION_PREFIX):
-        return _ask_status(app, user, action_id)
-    found = held_calls.of_app(app, action_id)
-    if found is None:
+    if action_id.startswith(asks.ACTION_PREFIX):
+        found = asks.current(user, app.id, action_id)
+        if found is None:
+            raise ToolError("No call of this app has that action_id.")
+        return ask_reply(found)
+    held = held_calls.of_app(app, action_id)
+    if held is None:
         raise ToolError("No call of this app has that action_id.")
-    return held_reply(found, first=False)
-
-
-def reply_of(events: List[Dict[str, Any]]) -> str:
-    """What a finished run said: its reply, or why it stopped."""
-    for event in reversed(events):
-        kind = event.get("type")
-        if kind == "final":
-            return str(event.get("content") or "")
-        if kind == "approval_required":
-            card = event.get("card") or {}
-            return (f"Dana is waiting for the user's approval in the Dana app: {card.get('title') or event.get('name')}. "
-                    "Ask them to approve or deny it there.")
-        if kind == "selection_required":
-            return f"Dana asks the user to choose, in the Dana app: {event.get('prompt') or ''}"
-        if kind == "iterations_exceeded":
-            return "Dana stopped after many steps; the user can continue in the app."
-        if kind == "error":
-            raise ToolError(str(event.get("message") or "Dana failed to answer."))
-        if kind == "cancelled":
-            raise ToolError("The turn was cancelled.")
-    raise ToolError("Dana did not answer.")
-
-
-def ask_session(app: apps.App) -> str:
-    """The session ``app``'s asks run in (one per connected app)."""
-    return ASK_SESSION_PREFIX + app.id
+    return held_reply(held, first=False)
 
 
 def ask_message(app: apps.App, message: str) -> str:
@@ -178,53 +156,20 @@ def ask_message(app: apps.App, message: str) -> str:
     return f"[Sent by {app.name}, an app the user connected to Dana]\n{message}"
 
 
-def _waits_for_user(user: User, session_id: str) -> Optional[str]:
-    """What the session waits for from the user, in a sentence (None: nothing)."""
-    pending = get_pending(user.id, session_id) or {}
-    status = pending.get("status")
-    if status in ("pending_approval", "tool_call") and pending.get("tool_name"):
-        card = approval_text.describe(str(pending["tool_name"]), pending.get("tool_args"), user)
-        return (f"Dana is waiting for the user's approval in the Dana app: {card['title']}. "
-                "Ask them to approve or deny it there.")
-    if status == "awaiting_selection":
-        return f"Dana asks the user to choose, in the Dana app: {pending.get('prompt') or ''}"
-    if status == "iterations_exceeded":
-        return "Dana stopped after many steps; the user can continue in the app."
-    return None
-
-
-def _last_reply(user: User, session_id: str) -> str:
-    """Dana's last words in the session after its last message (its reply)."""
-    for entry in reversed(get_history(user.id, session_id)):
-        if entry.get("role") == "user":
-            break
-        if entry.get("role") == "assistant" and isinstance(entry.get("content"), str) and entry["content"].strip():
-            return entry["content"]
-    return ""
-
-
-def _ask_status(app: apps.App, user: User, action_id: str) -> Reply:
-    """``action_status`` of an ask: the state of the app's ask session."""
-    sid = ask_session(app)
-    if get_session_state(user.id, sid) is None:
-        raise ToolError("No call of this app has that action_id.")
-    status = {"action_id": action_id}
-    if runs.active(user.id, sid) is not None:
-        structured = {"status": "working", **status}
-        return Reply([json.dumps(structured), "Dana is still working on it."], structured)
-    waiting = _waits_for_user(user, sid)
-    if waiting is not None:
-        structured = {"status": "waiting_for_user", **status}
-        return Reply([json.dumps(structured), waiting], structured)
-    structured = {"status": "answered", **status}
-    return Reply([json.dumps(structured), _last_reply(user, sid) or "Dana did not answer."], structured)
+def ask_reply(ask: asks.Ask) -> Reply:
+    """An ask's state as ``get_action_status`` gives it."""
+    structured = {"status": ask.status, "action_id": ask.id}
+    words = {asks.WORKING: "Dana is still working on it.",
+             asks.SUPERSEDED: f"A later {ASK} of this app came before the user answered this one; it was left "
+                              "unanswered."}.get(ask.status) or ask.reply or "Dana did not answer."
+    return Reply([json.dumps(structured), words], structured, error=ask.status == asks.FAILED)
 
 
 _asked: set = set()
 
 
 def _push_prompt(run: Run) -> None:
-    """The run ended while ``ask`` followed it, waiting for the user: push that like any chat's
+    """The run ended while ``ask_dana`` followed it, waiting for the user: push that like any chat's
     approval (followup.send; a run followed to its end is not pushed on its own)."""
     task = asyncio.get_running_loop().create_task(followup.send(run))
     _asked.add(task)
@@ -235,36 +180,44 @@ async def _ask(app: apps.App, user: User, args: Dict[str, Any]) -> Reply:
     message = str(args.get("message") or "").strip()
     if not message:
         raise ToolError("Say what to ask Dana.")
-    sid = ask_session(app)
+    sid = asks.session_of(app.id)
     create_new_session_db(user.id, sid, title=app.name)
     if (get_session_state(user.id, sid) or {}).get("title") != app.name:
         set_session_title(user.id, sid, app.name)
+    busy = ToolError(f"Dana is still working on this app's last ask: check it with {STATUS}.")
+    if runs.active(user.id, sid) is not None:
+        raise busy
+    # A new ask moves the app's session on, as a new message does in the shared thread: a prompt of
+    # the last ask still open counts as declined (that ask is then superseded).
+    session_runner.decline_prompt(user, sid, DEVICE)
     try:
         run = session_runner.start_agent_task(user, sid, ask_message(app, message), device=DEVICE, untrusted=True)
     except SessionBusyError:
-        raise ToolError("Dana is still working on this app's last ask: check it with action_status.") from None
-    action_id = ASK_ACTION_PREFIX + run.run_id
+        raise busy from None
+    action_id = asks.ACTION_PREFIX + run.run_id
+    asks.start(user, app.id, action_id)
     if run.task is not None:
         with run.attach():
             try:
                 await asyncio.wait_for(asyncio.shield(run.task), held_calls.hold_seconds())
             except asyncio.TimeoutError:
-                structured = {"status": "working", "action_id": action_id}
+                structured = {"status": asks.WORKING, "action_id": action_id}
                 return Reply([json.dumps(structured), "Dana is still working on it. Do not ask again: check the "
-                              "answer later with action_status and this action_id."], structured)
+                              f"answer later with {STATUS} and this action_id."], structured)
             except Exception:
                 pass  # its events say how it ended
-    waiting = _waits_for_user(user, sid)
-    if waiting is not None:
+    found = asks.current(user, app.id, action_id) or asks.Ask(action_id, app.id, asks.FAILED, "Dana did not answer.")
+    if found.status == asks.FAILED:
+        raise ToolError(found.reply)
+    structured = {"status": found.status, "action_id": action_id}
+    if found.status == asks.WAITING:
         _push_prompt(run)
-        structured = {"status": "waiting_for_user", "action_id": action_id}
-        return Reply([json.dumps(structured), waiting], structured)
-    structured = {"status": "answered", "action_id": action_id}
-    return Reply([reply_of(run.events)], structured)
+        return Reply([json.dumps(structured), found.reply], structured)
+    return Reply([found.reply or "Dana did not answer."], structured)
 
 
 def _context(app: apps.App, user: User, args: Dict[str, Any]) -> Dict[str, Any]:
-    """Who the user is, what this app has and what waits for approval (the ``context`` tool)."""
+    """Who the user is, what this app has and what waits for approval (``get_user_context``)."""
     profile = user_profile.for_user(user)
     accounts = []
     for info in store.list_connections(user):
@@ -302,7 +255,7 @@ def _context(app: apps.App, user: User, args: Dict[str, Any]) -> Dict[str, Any]:
         "approval": {"always_asks": always, "asks_for_some_arguments": depends,
                      "runs_without_asking": list(app.allowed),
                      "how": "A call that waits answers status waiting_for_approval with an action_id: the user "
-                            "approves or denies it in the Dana app. Never repeat it; ask action_status."},
+                            f"approves or denies it in the Dana app. Never repeat it; ask {STATUS}."},
     }
 
 
@@ -330,36 +283,58 @@ class CoreTool:
 
 
 CORE: Dict[str, CoreTool] = {t.name: t for t in (
-    CoreTool("context", "Who the user is",
+    CoreTool(CONTEXT, "Get context on the user",
              "Call once first: who the user is (name, other names, their own accounts, time zone, places, the "
              "names of their household), which of their add-ons this app has, and which calls wait for the "
              "user's approval in Dana.", _schema({}), catalog.READ, _context_tool),
-    CoreTool("search", "Search Dana",
+    CoreTool(SEARCH, "Search Dana",
              "Search the user's things in Dana (tasks, notes, people, messages and more, from their add-ons).",
              _schema({"query": {"type": "string", "description": "What to look for"},
                       "limit": {"type": "integer", "description": "At most this many results per kind (1-20)"}},
                      ("query",)), catalog.READ, _search),
-    CoreTool("now", "What is going on now",
-             "What is going on for the user now: Dana's Now screen (the cards that need them, the day's summary).",
-             _schema({}), catalog.READ, _now),
-    CoreTool("live_activities", "Live activities",
+    CoreTool(OVERVIEW, "Get today's overview",
+             "What is going on for the user now, from the same source as their home screen in Dana: what needs "
+             "them (most important first), what waits for their approval, the rest of today by part of the day, "
+             "today's briefing, what is live right now (a ride, a timer, a delivery) and the jobs Dana is taking "
+             "care of. Call it once for \"what's going on?\" or \"what do I have today?\".",
+             _schema({}), catalog.READ, _overview),
+    CoreTool(LIVE, "List live activities",
              "The user's live activities now (timers, trains, agent sessions and the like).", _schema({}),
              catalog.READ, _live),
-    CoreTool("action_status", "Check a call waiting for approval",
-             "The answer to a call that waited for the user's approval in Dana, by its action_id: waiting, "
-             "approved (with the result), denied, expired or failed.",
-             _schema({"action_id": {"type": "string", "description": "The action_id the waiting call returned"}},
+    CoreTool(STATUS, "Get an action's status",
+             f"The answer to a call that returned an action_id, by that id: a call that waited for the user's "
+             f"approval in Dana (waiting, approved with the result, denied, expired or failed) or an {ASK} "
+             "(working, waiting_for_user, answered with Dana's reply, failed or superseded).",
+             _schema({"action_id": {"type": "string", "description": "The action_id the call returned"}},
                      ("action_id",)), catalog.READ, _action_status),
-    CoreTool("ask", "Ask Dana",
+    CoreTool(ASK, "Ask Dana",
              "Hand Dana's own agent a request (it runs in this app's own chat in Dana and can use everything Dana "
              "can: the user's home, calendar, messages and more; anything that sends or acts outside Dana waits "
              "for the user's approval in the Dana app). Answers within about half a minute, else status working "
-             "with an action_id: check it with action_status.",
-             _schema({"message": {"type": "string"}}, ("message",)), catalog.OUTSIDE, _ask,
+             f"with an action_id: check it with {STATUS}.",
+             _schema({"message": {"type": "string", "description": "The request, in the user's words or yours"}},
+                     ("message",)), catalog.OUTSIDE, _ask,
              {"readOnlyHint": False, "destructiveHint": True, "openWorldHint": True}),
 )}
 if not set(CORE) <= set(CONNECTOR_CORE_TOOLS):
     raise RuntimeError("core's connector tools must be named in core.addons.addon.CONNECTOR_CORE_TOOLS")
+
+
+def choice() -> Dict[str, Any]:
+    """Core's own tools as a group of ``GET /api/connector/apps``'s ``choices``: every connected
+    app has them (at level ``read``, those that read)."""
+    return {"addon": "", "core": True, "title": "Dana",
+            "about": "Every connected app has these, whichever add-ons it sees.",
+            "tools": [{"name": t.name, "tool": t.name, "title": t.title, "class": t.cls, "allowable": False}
+                      for t in CORE.values()]}
+
+
+def title_of(name: str) -> str:
+    """The title of the connector tool ``name`` (core's or an add-on's), "" for none."""
+    if name in CORE:
+        return CORE[name].title
+    tool = connector_tool(name)
+    return tool.connector.title if tool is not None and tool.connector is not None else ""
 
 
 def core_tools(level: str) -> List[CoreTool]:

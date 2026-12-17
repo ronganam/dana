@@ -1,6 +1,6 @@
 # The connector: Dana for other assistants
 
-Another assistant (Claude and its apps, Claude Code, any MCP client) calls Dana over MCP at `POST /mcp` as one of the user's **connected apps**, and uses the tools the add-ons marked for it, under Dana's approval rules. The design and what comes next: `../../docs/connector.md`. Code: `core/connector/` (`catalog.py` the marked tools, `apps.py` connected apps, `policy.py` what a call may do, `held.py` held calls, `record.py` the record, `tools.py` core's own tools and replies, `protocol.py` MCP, `api.py` the routes); the CLI in `cli/connector.py`. Tests: `bin/test test_connector`.
+Another assistant (Claude and its apps, Claude Code, any MCP client) calls Dana over MCP at `POST /mcp` as one of the user's **connected apps**, and uses the tools the add-ons marked for it, under Dana's approval rules. The design and what comes next: `../../docs/connector.md`. Code: `core/connector/` (`catalog.py` the marked tools, `apps.py` connected apps, `policy.py` what a call may do, `held.py` held calls, `record.py` the record, `tools.py` core's own tools and replies, `asks.py` what each `ask_dana` came to, `protocol.py` MCP, `api.py` the routes); the CLI in `cli/connector.py`. Tests: `bin/test test_connector`.
 
 ## Connected apps
 
@@ -33,9 +33,11 @@ An add-on marks a tool in its declaration (`server/docs/writing-an-addon.md`, "O
 async def add_task(conn, title: str, …) -> str: ...
 ```
 
-`Connector(name, title, description=None, ask=None)` (`core/addons/hooks.py`): `name` is lower case letters, digits and `_`, at most 64 characters, unique across the marked tools and core's own (`core.addons.addon.CONNECTOR_CORE_TOOLS`), checked when the tool registers; `title` is required; `description` replaces the docstring's words (for a docstring that names Dana-only tools such as `get_current_time`); `ask` (True, or `ask(user, args) -> bool`) names calls that always wait for the user's OK. The input schema is the tool's own. A tool without `connector=` does not exist for any app.
+`Connector(name, title, description=None, ask=None, params=None)` (`core/addons/hooks.py`): `name` is lower case letters, digits and `_`, at most 64 characters, unique across the marked tools and core's own (`core.addons.addon.CONNECTOR_CORE_TOOLS`), checked when the tool registers; `title` is required; `description` replaces the docstring's words, `params` (`{parameter: words}`, each a parameter the tool takes, checked when it registers) a parameter's, for text that speaks of what only Dana's agent has (a tool that is not marked, the prompt's lists, the chat context); `ask` (True, or `ask(user, args) -> bool`) names calls that always wait for the user's OK. The input schema is the tool's own. A tool without `connector=` does not exist for any app.
 
-`tools/list` for an app: core's own tools, then the marked tools of its add-ons that its user has (`registry.tools_for`), without any that may change something at level `read`. Each: `name`, `title`, `description` (the Connector's, else the docstring's), `inputSchema`, `annotations` by class:
+**Two readers, one text.** Dana's own agent reads every docstring and `Args` text as it is, pointers to its other tools included ("call get_zones first", "the Home Devices list or get_ha_exposed_entities"). Over the connector, `catalog.describe` gives the `Connector`'s words where it has them, and in every description and parameter text replaces each marked tool's own name (a whole identifier) with its connector name (`catalog.renames`, `catalog.translate`): "call get_zones first" reads "call list_places first". `test_connector_tools` checks that no text over the connector names a tool the connector does not offer or a Dana-only thing (the prompt's player list, the chat context, `use_tools`), and that Dana's agent still reads its own words.
+
+`tools/list` for an app: core's own tools, then the marked tools of its add-ons that its user has (`registry.tools_for`), without any that may change something at level `read`. Each: `name`, `title`, `description` (as above), `inputSchema`, `annotations` by class:
 
 | Class | From the flags | MCP annotations |
 |---|---|---|
@@ -44,12 +46,85 @@ async def add_task(conn, title: str, …) -> str: ...
 | `outside` | `acts_outside` | `readOnlyHint: false, destructiveHint: true, openWorldHint: true` |
 | `send_or_destroy` | a `confirm` rule (for these arguments; listed: when it can ask) | `readOnlyHint: false, destructiveHint: true`, and `openWorldHint: true` when the tool or its add-on (`Touches.acts_outside`) acts outside |
 
-Core's own tools (`core/connector/tools.py`), in this order: `context`, `search` (Dana's search), `now` (the Now screen), `live_activities`, `action_status` (a held call's answer, or an `ask`'s, by its `action_id`), and `ask` (not offered at level `read`).
+Core's own tools (`core/connector/tools.py`), every app has them, in this order: `get_user_context`, `search` (Dana's search), `get_today_overview`, `list_live_activities`, `get_action_status` (a held call's answer, or an `ask_dana`'s, by its `action_id`), and `ask_dana` (not offered at level `read`). Their names follow the add-ons' vocabulary (`search` the one bare verb) and are checked with theirs.
 
-- **`context`** (a read, at both levels): who the user is (`user`: `name`, `other_names`, `pronoun`, `time_zone`, `own_accounts`: the addresses and numbers of their own connected accounts), their `places` (the names of their zones), the `household` (the other users' names, nothing else about them), the `app` itself (`name`, `level`, `addons`) and `approval`: which of the app's tools always wait for the user's OK, which wait for some arguments, which run without asking, and how waiting works.
-- **`ask`**: a turn of Dana's agent, as if the user had typed the message, in the app's own session (`connector-<app id>`, titled with the app's name, listed with the user's chats with source `app`; never the shared thread). The message is prefaced with which connected app sent it ("[Sent by Claude, an app the user connected to Dana]"), and the turn runs with `session_runner.start_agent_task(untrusted=True)`: it counts as carrying others' text (docs/agent-actions.md, "Text written by others"), so every `acts_outside` call in it waits for the user's OK in Dana, on the same surfaces as any chat approval, and no learned phrase answers it. Device `mcp`. A second `ask` while the app's session is still working is an `isError` ("still working on the last one"). The call waits `CONNECTOR_HOLD_SECONDS` (25); the reply in that time is `{"status": "answered", "reply"}`; a turn that stopped for the user's OK or pick is `{"status": "waiting_for_user", "action_id"}` (the user is told through the follow-up push); otherwise `{"status": "working", "action_id"}`. `action_status(action_id)` for an `ask` answers `working`, `waiting_for_user` or `answered` (with the reply) from the session's state. Every `ask` is in the record.
+- **`get_user_context`** (a read, at both levels): who the user is (`user`: `name`, `other_names`, `pronoun`, `time_zone`, `own_accounts`: the addresses and numbers of their own connected accounts), their `places` (the names of their zones), the `household` (the other users' names, nothing else about them), the `app` itself (`name`, `level`, `addons`) and `approval`: which of the app's tools always wait for the user's OK, which wait for some arguments, which run without asking, and how waiting works.
+- **`get_today_overview`**: what is going on for the user now, from the Now screen (`core.now.overview`, the same picture as the essentials tool `whats_up`, which is not marked): what needs them, what waits for their approval, the rest of today by part of the day, today's briefing, what is live, the notifications needing them, Dana's setup cards and the jobs. Chosen over a dump of the Now payload because it is already shaped for a model (keys that say what each part is, approvals apart, today's items as "09:30 Dentist" lines by part of the day) and has the briefing, live activities and jobs the payload lacks. Framed as others' text (notification cards can be on it).
+- **`ask_dana`**: a turn of Dana's agent, as if the user had typed the message, in the app's own session (`connector-<app id>`, titled with the app's name, listed with the user's chats with source `app`; never the shared thread). The message is prefaced with which connected app sent it ("[Sent by Claude, an app the user connected to Dana]"), and the turn runs with `session_runner.start_agent_task(untrusted=True)`: it counts as carrying others' text (docs/agent-actions.md, "Text written by others"), so every `acts_outside` call in it waits for the user's OK in Dana, on the same surfaces as any chat approval, and no learned phrase answers it. Device `mcp`. A second `ask_dana` while the app's session is still working is an `isError` ("still working on the last one"); one that comes while the last ask still waits for the user declines that prompt (as a new message does in the shared thread) and the last ask becomes `superseded`. The call waits `CONNECTOR_HOLD_SECONDS` (25); the reply in that time is `{"status": "answered", "action_id"}` with the reply as its text; a turn that stopped for the user's OK or pick is `{"status": "waiting_for_user", "action_id"}` (the user is told through the follow-up push); otherwise `{"status": "working", "action_id"}`. Each ask is a row of `connector_asks` (`core/connector/asks.py`): a finish listener of `core.runs` settles the app's open ask when a run in its session ends (the turn's own run, or the run that resumes it once the user answered), so `get_action_status(action_id)` answers for that call, also after later asks: `working` (while a run of the session goes), `waiting_for_user` (with what it waits for), `answered` (with its reply), `failed` or `superseded`. Rows go with the record's retention. Every `ask_dana` is in the record.
 
-Marked: the design's first set (money, phone, whatsapp, telegram_account, homeassistant, people, tasks, shopping, knowledge, watches, essentials), each add-on's tools and connector names in its own doc and in one table in `tests/test_connector_tools.py` (`bin/test test_connector_tools`). Names are `verb_object` from one vocabulary (`list_`, `search_`, `get_`, `read_`, `add_`, `update_`, `delete_`, `send_`, and a few actions: `dismiss_`, `snooze_`, `accept_`, `pause_`, `resume_`, `control_`, `open_`, `set_`); titles two to five words, verb first. Never marked (a test fails if one is): `run_python`, `run_kubectl`, `run_code`, the browser's tools, `control_android_tv`, `remember_info`, `forget_info`, `share_item`, `sync_money`, `set_dashboard`, `use_tools`, `request_user_selection`, `summarize_telegram_unread`.
+Marked: the design's first set (money, phone, whatsapp, telegram_account, homeassistant, people, tasks, shopping, knowledge, watches, essentials), each add-on's tools and connector names in its own doc and in one table in `tests/test_connector_tools.py` (`bin/test test_connector_tools`); the example add-on `showcase` marks `showcase_add_plant`. Every connector tool:
+
+| Add-on | Connector name | Title | Class | Dana's tool |
+|---|---|---|---|---|
+| core | `get_user_context` | Get context on the user | `read` | |
+| core | `search` | Search Dana | `read` | |
+| core | `get_today_overview` | Get today's overview | `read` | |
+| core | `list_live_activities` | List live activities | `read` | |
+| core | `get_action_status` | Get an action's status | `read` | |
+| core | `ask_dana` | Ask Dana | `outside` | |
+| essentials | `get_current_time` | Get the current time | `read` |  |
+| essentials | `get_weather` | Get the weather | `read` |  |
+| essentials | `list_place_visits` | List visits to places | `read` | `where_was_i` |
+| tasks | `add_task` | Add a task | `change` |  |
+| tasks | `update_task` | Update a task | `change` |  |
+| tasks | `delete_task` | Delete a task | `send_or_destroy` |  |
+| tasks | `list_places` | List saved places | `read` | `get_zones` |
+| tasks | `list_tasks` | List tasks | `read` |  |
+| tasks | `list_task_groups` | List task groups | `read` |  |
+| shopping | `get_shopping_list` | Get the shopping list | `read` |  |
+| shopping | `add_shopping_items` | Add to the shopping list | `change` |  |
+| shopping | `update_shopping_items` | Update shopping list items | `change` |  |
+| knowledge | `list_knowledge_projects` | List knowledge projects | `read` | `list_projects` |
+| knowledge | `list_knowledge_entries` | List a project's entries | `read` | `list_project_entries` |
+| knowledge | `get_knowledge_item` | Get a saved entry | `read` |  |
+| knowledge | `add_knowledge_item` | Add a knowledge entry | `change` | `save_knowledge_item` |
+| knowledge | `search_knowledge` | Search saved knowledge | `read` |  |
+| knowledge | `update_knowledge_item` | Update a knowledge entry | `change` |  |
+| people | `list_people` | List people | `read` |  |
+| people | `get_person` | Get a person's details | `read` |  |
+| people | `update_person` | Update a person | `change` |  |
+| phone | `list_recent_calls` | List recent calls | `read` |  |
+| phone | `search_calls` | Search call recordings | `read` |  |
+| phone | `get_call_transcript` | Get a call transcript | `read` |  |
+| phone | `list_call_suggestions` | List call suggestions | `read` |  |
+| phone | `accept_call_suggestion` | Accept a suggestion | `change` |  |
+| phone | `dismiss_call_suggestion` | Dismiss a suggestion | `change` |  |
+| phone | `search_phone_notifications` | Search phone notifications | `read` | `search_notifications` |
+| phone | `list_phone_notifications` | List phone notifications | `read` | `list_notifications` |
+| phone | `dismiss_phone_notifications` | Dismiss phone notifications | `change` | `dismiss_notifications` |
+| phone | `snooze_phone_notifications` | Snooze phone notifications | `change` | `snooze_notifications` |
+| homeassistant | `list_home_devices` | List home devices | `read` | `get_ha_exposed_entities` |
+| homeassistant | `control_home_device` | Control a home device | `outside` | `call_ha_service` |
+| homeassistant | `list_media_players` | List TVs and media players | `read` | `get_media_players` |
+| homeassistant | `open_on_tv` | Open something on the TV | `outside` | `tv_open` |
+| homeassistant | `set_tv_volume` | Set the TV volume | `outside` | `tv_volume` |
+| whatsapp | `list_whatsapp_chats` | List recent WhatsApp chats | `read` | `find_last_chats` |
+| whatsapp | `search_whatsapp_chats` | Search WhatsApp chats | `read` | `search_whatsapp_contact_or_chat` |
+| whatsapp | `read_whatsapp_chat` | Read a WhatsApp chat | `read` | `read_chat_messages` |
+| whatsapp | `send_whatsapp_message` | Send a WhatsApp message | `send_or_destroy` |  |
+| whatsapp | `read_whatsapp_file` | Read a WhatsApp file | `read` |  |
+| whatsapp | `read_latest_whatsapp_messages` | Read latest WhatsApp messages | `read` | `get_latest_messages` |
+| telegram_account | `list_unread_telegram_chats` | List unread Telegram chats | `read` | `list_telegram_unread` |
+| telegram_account | `read_telegram_chat` | Read a Telegram chat | `read` |  |
+| telegram_account | `send_telegram_message` | Send a Telegram message | `send_or_destroy` |  |
+| money | `get_spending_summary` | Summarize spending or income | `read` | `money_summary` |
+| money | `search_transactions` | Search bank transactions | `read` |  |
+| money | `get_money_overview` | Get a money overview | `read` | `money_overview` |
+| money | `list_recurring_charges` | List recurring charges | `read` | `recurring_charges` |
+| money | `get_money_flow` | See where money went | `read` | `money_flow` |
+| money | `get_balance_forecast` | Forecast the bank balance | `read` | `money_forecast` |
+| money | `get_money_over_time` | Track money over time | `read` | `money_over_time` |
+| money | `get_meal_card` | Check the meal card | `read` | `meal_card` |
+| money | `get_investment_portfolio` | Get the investment portfolio | `read` | `investment_portfolio` |
+| money | `list_saving_opportunities` | List ways to save | `read` | `saving_opportunities` |
+| watches | `add_watch_rule` | Add a watch rule | `outside` | `create_watch` |
+| watches | `list_watch_rules` | List watch rules | `read` | `list_watches` |
+| watches | `pause_watch_rule` | Pause a watch rule | `change` | `pause_watch` |
+| watches | `resume_watch_rule` | Resume a watch rule | `change` | `resume_watch` |
+
+The Home Assistant rule (`addons/homeassistant/tools.py` `always_asks`; settings `connector_ask_domains`, `connector_ask_cover_classes`; `access.md`, "Home Assistant"): `control_home_device` always asks, even when allowed, for a lock or alarm (the entity's domain or the service's), a door, gate or garage cover (by the device class Dana has read), a call aimed at more than its one entity (`area_id`, `device_id`, `floor_id`, `label_id`) and an entity id that is not one. It does not catch what a script, scene or automation runs (each is judged as itself: `script.open_garage` runs without asking unless `script` is in `connector_ask_domains`), nor a cover with no device class (not recognised as a door).
+
+ Names are `verb_object` from one vocabulary (`list_`, `search_`, `get_`, `read_`, `add_`, `update_`, `delete_`, `send_`, and a few actions: `dismiss_`, `snooze_`, `accept_`, `pause_`, `resume_`, `control_`, `open_`, `set_`); titles two to five words, verb first. Never marked (a test fails if one is): `run_python`, `run_kubectl`, `run_code`, the browser's tools, `control_android_tv`, `remember_info`, `forget_info`, `share_item`, `sync_money`, `set_dashboard`, `use_tools`, `request_user_selection`, `summarize_telegram_unread`.
 
 ## What a call may do
 
@@ -61,7 +136,7 @@ A call that must ask becomes a held call (`held_calls`): the app, the tool, its 
 
 1. It is written to "What Dana did" as an approval (why `connector`, the app's name) and emits `core.held_call.asked` (core's event catalog) for the surfaces that show the card (below).
 2. The MCP call waits up to `CONNECTOR_HOLD_SECONDS` (25) for the answer. Approved in that time, the tool runs and the call returns its result.
-3. Otherwise it returns, not as an error, `structuredContent` `{"status": "waiting_for_approval", "action_id", "expires_at"}` and a sentence saying the user was asked in the Dana app and the call must not be repeated. `action_status(action_id)` answers `waiting`, `approved` (with the result), `denied`, `expired` or `failed`.
+3. Otherwise it returns, not as an error, `structuredContent` `{"status": "waiting_for_approval", "action_id", "expires_at"}` and a sentence saying the user was asked in the Dana app and the call must not be repeated. `get_action_status(action_id)` answers `waiting`, `approved` (with the result), `denied`, `expired` or `failed`.
 4. Unanswered, it expires after `CONNECTOR_HOLD_MINUTES` (10): the expiry loop runs every 15 s, and before every lookup.
 5. The same call again from the same app (same tool and arguments) while it is open is the same held call; within 60 s of an approved, denied or failed one, its outcome (an approved one's result, never a second run). After an expiry a new held call is made.
 6. At most 5 open per app; the next is refused (`isError`).
@@ -87,7 +162,7 @@ A held call reaches the user as every other approval in Dana does, with the same
 
 ## Results
 
-A result is text. An `untrusted_result` tool's result goes out inside `core.text.untrusted`'s frame (a result the tool framed itself is not framed again); every result is capped as Dana's agent caps a tool's (`MAX_TOOL_RESULT_CHARS`). A tool that failed (it raised, or its text starts with "Error") is `isError: true` with one sentence a person can read (`core/tool_failure.py`). The server's `instructions` say what Dana is, that some calls wait for approval (and `action_status`), and what the fences mean.
+A result is text. An `untrusted_result` tool's result goes out inside `core.text.untrusted`'s frame (a result the tool framed itself is not framed again); every result is capped as Dana's agent caps a tool's (`MAX_TOOL_RESULT_CHARS`). A tool that failed (it raised, or its text starts with "Error") is `isError: true` with one sentence a person can read (`core/tool_failure.py`). The server's `instructions` say what Dana is, that `get_user_context` says who the user is, that some calls wait for approval (and `get_action_status`), and what the fences mean.
 
 ## The record
 
@@ -97,10 +172,10 @@ Every call of every app, reads included (`connector_calls`): when, the app, the 
 
 **Connected apps** (`static/connector.js`, `static/connector.css`; the core screen `connector`, `/#connector`), under Settings → This Dana beside Devices; the MCP servers page (the `mcp` add-on) links to it in one line. It reads only the routes below.
 
-- **Waiting for you** (when `GET /api/connector/held` has any): each held call as the shared approval card (`DanaCards.approvalHtml`, `static/app-cards-core.js`), its why line naming the app ("Claude asked for this."), the card's own yes / no. An answer (`POST /api/connector/held/{id}`) replaces the card with what happened ("Approved. <the start of the result>", "Denied. Nothing was done."); a 409 `decided` closes it the same way with what had already happened ("Already approved elsewhere.", "It expired before an answer.").
+- **Waiting for you** (when `GET /api/connector/held` has any): each held call as the shared approval card, drawn exactly as Now draws the same call (`DanaCards.approvalView` of the card and `DanaCards.approvalHtml`, `static/app-cards-core.js`): its title and question already name the app that asks (`card.asker`), the card's own yes / no. An answer (`POST /api/connector/held/{id}`) replaces the card with what happened ("Approved. <the start of the result>", "Denied. Nothing was done."); a 409 `decided` closes it the same way with what had already happened ("Already approved elsewhere.", "It expired before an answer.").
 - **The list**: one row per app: its name, the add-ons it sees by title · its level in words ("Reads only" / "Reads and acts"), last used and from where · calls today and in 7 days, its state at the end (On, Paused, Expired). Empty: one sentence on what a connected app is and Add.
-- **Add** (a dialog): the name, the add-ons of `choices` (each with its tools in a line: "6 tools: 3 read, 2 change with Undo, 1 always asks you first"), the level (reads only by default). On 201 the dialog shows the token once with Copy, the address (`location.origin` + `path`, as Devices does for pairing) and the steps for Claude (Settings → Connectors → Add custom connector) and Claude Code (`claude mcp add --transport http dana <address> --header "Authorization: Bearer <token>"`); closing it drops the token from the page.
-- **One app** (opened in place, as an add-on on the Add-ons page: the header names it, its back arrow returns to the list): Settings (name, add-ons, level, an optional end date; Save sends only what changed), **What it may do** by add-on (each tool's title and class in words: Reads; Changes, with Undo; Asks you first; Always asks you first; at level `read` only the reading tools), a "Without asking" switch on the tools whose `allowable` is true (it PATCHes the whole `allowed` list), core's own tools in one line, Pause / Resume, Remove (a confirm: the token stops at once). **Its record**: the calls newest first (when, the tool's title, the outcome in words), a row opening to the arguments as recorded, "Show older" with `next`.
+- **Add** (a dialog): the name, the add-ons of `choices` (core's own group left out), each with the server's line on what its tools touch (`about`), the level (reads only by default). On 201 the dialog shows the token once with Copy, the address (`location.origin` + `path`, as Devices does for pairing) and the steps for Claude (Settings → Connectors → Add custom connector) and Claude Code (`claude mcp add --transport http dana <address> --header "Authorization: Bearer <token>"`); closing it drops the token from the page.
+- **One app** (opened in place, as an add-on on the Add-ons page: the header names it, its back arrow returns to the list): Settings (name, add-ons, level, an optional end date; Save sends only what changed), **What it may do**: core's own tools first (the payload's core group, titled "Dana"), then by add-on, each group with its `about` line and each tool's title and class in words (Reads; Changes, with Undo; Asks you first; Always asks you first; core's `ask_dana`: anything outside Dana asks you first; at level `read` only the reading tools), a "Without asking" switch on the tools whose `allowable` is true (it PATCHes the whole `allowed` list), Pause / Resume, Remove (a confirm: the token stops at once). **Its record**: the calls newest first (when, the tool's title as the server gives it, the outcome in words), a row opening to the arguments as recorded, "Show older" with `next`.
 - Errors: a 400 `invalid` shows the server's sentence at its field (the field's name put in words: "The end date is already past."), a 404 sends back to the list.
 
 The pure part is `DanaConnectorCore` (`tests/test_web_connector.mjs`, on `tests/fixtures/connector_web.json`).
@@ -112,11 +187,11 @@ The pure part is `DanaConnectorCore` (`tests/test_web_connector.mjs`, on `tests/
 | Route | What |
 |---|---|
 | `POST /mcp` | MCP's streamable HTTP transport answered with plain JSON (stateless: no session, no server stream; `GET` / `DELETE /mcp` are 405), versions 2025-11-25, 2025-06-18, 2025-03-26, 2024-11-05; `initialize`, `ping`, `tools/list`, `tools/call`; notifications get 202; no batches |
-| `GET /api/connector/apps` | `{apps, choices, levels, path}`: each app `{id, name, addons, level, allowed, state, expired, expires_at, created_at, last_used_at, last_client, calls_today, calls_7d}`; `choices`: the user's add-ons with marked tools, each `{addon, title, tools: [{name, tool, title, class, allowable}]}` |
+| `GET /api/connector/apps` | `{apps, choices, levels, path}`: each app `{id, name, addons, level, allowed, state, expired, expires_at, created_at, last_used_at, last_client, calls_today, calls_7d}`; `choices`: first core's own tools (`{addon: "", core: true, title: "Dana", about, tools}`: every app has them), then the user's add-ons with marked tools, each `{addon, title, about, tools: [{name, tool, title, class, allowable}]}`; `about` is one line on what the add-on's tools touch, from its manifest (`catalog.about`: its description, then the hosts it declares and whether it acts outside Dana) |
 | `POST /api/connector/apps` | `{name, addons, level?, allowed?, expires_at?}` → 201 `{app, token, path}` (the token shown once) |
 | `PATCH /api/connector/apps/{id}` | `{name?, addons?, level?, allowed?, state?, expires_at?}` → `{app}` |
 | `DELETE /api/connector/apps/{id}` | `{ok}`: the token stops working at once |
-| `GET /api/connector/apps/{id}/calls?before=&limit=` | `{calls: [{id, at, tool, class, arguments, outcome, result_chars, client, held_id?}], next}`, newest first |
+| `GET /api/connector/apps/{id}/calls?before=&limit=` | `{calls: [{id, at, tool, title, class, arguments, outcome, result_chars, client, held_id?}], next}`, newest first; `title` is the tool's (core's or its add-on's), "" for a name no longer offered |
 | `GET /api/connector/held` | `{held: [{id, app: {id, name}, tool, class, card, status, asked_at, expires_at}]}`: the caller's waiting ones |
 | `POST /api/connector/held/{id}` | `{action: "approve" \| "deny"}` → `{held}` (with `decided_at`, `surface`, the start of `result`); 409 `{error: "decided", held}` when it was decided or expired already |
 

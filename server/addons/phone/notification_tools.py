@@ -169,7 +169,7 @@ async def dismiss_notifications(conn: Connection, notification_ids: str = "", bu
     Pass either specific IDs or a bucket. Dismissed notifications can be restored from the app.
 
     Args:
-        notification_ids: Comma-separated notification IDs (as a notification listing or search shows them).
+        notification_ids: Comma-separated notification IDs (from list_notifications / search_notifications).
         bucket: Dismiss every active notification in this bucket instead, usually 'dismiss' (suggested to dismiss).
     """
     if _bad_bucket(bucket):
@@ -198,7 +198,7 @@ async def snooze_notifications(conn: Connection, notification_ids: str, minutes:
     Give either minutes or until.
 
     Args:
-        notification_ids: Comma-separated notification IDs (as a notification listing or search shows them).
+        notification_ids: Comma-separated notification IDs (from list_notifications / search_notifications).
         minutes: Snooze for this many minutes (e.g. 60).
         until: Snooze until this local time, ISO format (e.g. '2026-11-10T20:00').
     """

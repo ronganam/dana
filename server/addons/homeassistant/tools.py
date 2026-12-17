@@ -250,7 +250,8 @@ def always_asks(user: User, args: Dict[str, Any]) -> bool:
                              "scene (e.g. light / turn_on with brightness 0-255, climate / set_temperature, cover / "
                              "set_cover_position with position 0-100). The entity id comes from list_home_devices. "
                              "The user approves the call in the Dana app unless they let this app control the home "
-                             "without asking; locks, alarms, doors, gates and garages always ask.")))
+                             "without asking; locks, alarms, doors, gates and garages always ask."),
+                params={"entity_id": "The target entity ID (from list_home_devices)."}))
 async def call_ha_service(
     conn: Connection,
     domain: str,
@@ -278,7 +279,7 @@ async def call_ha_service(
     Args:
         domain: The HA service domain (e.g. 'light', 'switch', 'climate', 'cover').
         service: The service name (e.g. 'turn_on', 'set_temperature', 'open_cover').
-        entity_id: The target entity ID, as the list of home devices gives it.
+        entity_id: The target entity ID (from the Home Devices list or get_ha_exposed_entities).
         service_data: Optional extra parameters (e.g. {'temperature': 22.5} or {'brightness': 200}).
     """
     if not ha_api.valid_entity_id(entity_id):
@@ -429,12 +430,14 @@ def _describe_open(user: Optional[User], a: Dict[str, Any]) -> Approval:
 
 
 @addon.tool(acts_outside=True, describe=_describe_open, shortcut=True, shortcut_describe=_shortcut_open,
-            connector=Connector("open_on_tv", "Open something on the TV"))
+            connector=Connector("open_on_tv", "Open something on the TV", params={
+                "what": ("The app, source, link or title, as the user said it (names as list_media_players "
+                         "gives them).")}))
 async def tv_open(conn: Connection, what: str, target_player: Optional[str] = None, app: Optional[str] = None) -> str:
     """Open something on a TV or media player in one step: an app ('Netflix', 'YouTube', a package id), a source or input ('HDMI 1', 'Live TV'), a link (a title's URL on a streaming service, a YouTube link, an app deep link), or a title to find. It turns the TV on, picks the right service from what the player supports (source, app, link, search) and says what is on after. For a title the player cannot search, look up its link online and pass the URL.
 
     Args:
-        what: The app, source, link or title, as the user said it (names as the player list gives them).
+        what: The app, source, link or title, as the user said it (names from the prompt's player list).
         target_player: The player's entity id or name; default the user's TV.
         app: When `what` is a title to find inside an app, that app (e.g. what='Severance', app='Apple TV').
     """

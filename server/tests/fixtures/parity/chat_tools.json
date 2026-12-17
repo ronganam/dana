@@ -439,7 +439,7 @@
                 "type": "null"
               }
             ],
-            "description": "One of the user's zones (saved places), e.g. 'home'; the list of places maps 'work' or 'my parents' to one."
+            "description": "One of the user's zones, e.g. 'home' (get_zones maps 'work' or 'my parents' to one)."
           },
           "location_event": {
             "enum": [
@@ -555,7 +555,7 @@
                 "type": "null"
               }
             ],
-            "description": "A zone (saved place) to remind at; '' removes the location trigger."
+            "description": "A zone to remind at (see get_zones); '' removes the location trigger."
           },
           "location_event": {
             "anyOf": [
@@ -1048,7 +1048,7 @@
         "properties": {
           "project_id": {
             "type": "string",
-            "description": "The ID of the project to list (from the list of projects)."
+            "description": "The ID of the project to list (from `list_projects`)."
           },
           "kind": {
             "anyOf": [
@@ -1093,7 +1093,7 @@
         "properties": {
           "item_id": {
             "type": "string",
-            "description": "The entry ID, as a search or a project's list of entries returns it."
+            "description": "The entry ID, as returned by `search_knowledge` or `list_project_entries`."
           }
         },
         "required": [
@@ -2218,7 +2218,7 @@
         "properties": {
           "suggestion_id": {
             "type": "string",
-            "description": "The suggestion ID (from list_call_suggestions, or one already shown)."
+            "description": "The suggestion ID (from list_call_suggestions or the chat context)."
           },
           "title": {
             "anyOf": [
@@ -2284,7 +2284,7 @@
                 "type": "null"
               }
             ],
-            "description": "One of the user's zones (their places, e.g. 'home') for a location trigger."
+            "description": "One of the user's zones for a location trigger (call get_zones first if unsure)."
           },
           "location_event": {
             "anyOf": [
@@ -2479,7 +2479,7 @@
         "properties": {
           "notification_ids": {
             "type": "string",
-            "description": "Comma-separated notification IDs (as a notification listing or search shows them)."
+            "description": "Comma-separated notification IDs (from list_notifications / search_notifications)."
           },
           "bucket": {
             "anyOf": [
@@ -2512,7 +2512,7 @@
         "properties": {
           "notification_ids": {
             "type": "string",
-            "description": "Comma-separated notification IDs (as a notification listing or search shows them)."
+            "description": "Comma-separated notification IDs (from list_notifications / search_notifications)."
           },
           "minutes": {
             "type": "integer",
@@ -2571,7 +2571,7 @@
           },
           "entity_id": {
             "type": "string",
-            "description": "The target entity ID, as the list of home devices gives it."
+            "description": "The target entity ID (from the Home Devices list or get_ha_exposed_entities)."
           },
           "service_data": {
             "anyOf": [
@@ -2628,7 +2628,7 @@
         "properties": {
           "what": {
             "type": "string",
-            "description": "The app, source, link or title, as the user said it (names as the player list gives them)."
+            "description": "The app, source, link or title, as the user said it (names from the prompt's player list)."
           },
           "target_player": {
             "anyOf": [
@@ -2890,7 +2890,7 @@
                 "type": "null"
               }
             ],
-            "description": "Optional id of the message to reply to, as shown (`id: ...`) after each message read from a chat (e.g. 'false_11111111111@c.us_AAAAAAAAAAAAAAAAAAAA')."
+            "description": "Optional id of the message to reply to, as shown (`id: ...`) by read_chat_messages / get_latest_messages (e.g. 'false_11111111111@c.us_AAAAAAAAAAAAAAAAAAAA')."
           }
         },
         "required": [
@@ -3541,7 +3541,7 @@
         "properties": {
           "watch_id": {
             "type": "string",
-            "description": "The watch's ID (from the list of watches)."
+            "description": "The watch's ID (from list_watches)."
           },
           "change": {
             "type": "string",
@@ -3565,7 +3565,7 @@
         "properties": {
           "watch_id": {
             "type": "string",
-            "description": "The watch's ID (from the list of watches)."
+            "description": "The watch's ID (from list_watches)."
           }
         },
         "required": [
@@ -3584,7 +3584,7 @@
         "properties": {
           "watch_id": {
             "type": "string",
-            "description": "The watch's ID (from the list of watches)."
+            "description": "The watch's ID (from list_watches)."
           }
         },
         "required": [
@@ -3603,7 +3603,7 @@
         "properties": {
           "watch_id": {
             "type": "string",
-            "description": "The watch's ID (from the list of watches)."
+            "description": "The watch's ID (from list_watches)."
           }
         },
         "required": [

@@ -226,7 +226,7 @@ async def list_project_entries(conn: Connection, project_id: str, kind: Optional
     truncated — call `get_knowledge_item` with the entry ID to read one in full (with its files).
 
     Args:
-        project_id: The ID of the project to list (from the list of projects).
+        project_id: The ID of the project to list (from `list_projects`).
         kind: Optional filter by kind ('note', 'record' or 'link'). Defaults to None (all kinds).
         status: Optional filter by status ('open', 'in_progress', 'done' or 'archived').
         limit: Maximum number of entries to return. Defaults to 80.
@@ -307,7 +307,7 @@ async def get_knowledge_item(conn: Connection, item_id: str) -> str:
     you need the actual details of a specific item (prices, contacts, decisions, dates).
 
     Args:
-        item_id: The entry ID, as a search or a project's list of entries returns it.
+        item_id: The entry ID, as returned by `search_knowledge` or `list_project_entries`.
     """
     try:
         row = entries.entry_row(conn.user, item_id)

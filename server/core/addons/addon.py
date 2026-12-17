@@ -237,7 +237,8 @@ class Tool:
 
 
 # The names of core's own connector tools (core/connector/tools.py): no addon's tool may take one.
-CONNECTOR_CORE_TOOLS = ("search", "now", "context", "live_activities", "ask", "action_status")
+CONNECTOR_CORE_TOOLS = ("get_user_context", "search", "get_today_overview", "list_live_activities", "get_action_status",
+                        "ask_dana")
 
 _addons: Dict[str, "Addon"] = {}
 _tools: Dict[str, Tool] = {}
@@ -666,9 +667,10 @@ class Addon:
             existing = _tools.get(tool_name)
             if existing is not None and existing.addon != self.name:
                 raise ValueError(f"Tool {tool_name!r} already belongs to the {existing.addon!r} addon")
+            schema = generate_schema(tool_name, func)
             if connector is not None:
-                _check_connector(tool_name, connector)
-            registered = Tool(name=tool_name, addon=self.name, func=func, schema=generate_schema(tool_name, func),
+                _check_connector(tool_name, connector, schema)
+            registered = Tool(name=tool_name, addon=self.name, func=func, schema=schema,
                               is_write=bool(is_write or confirm), confirm=confirm, acts_outside=bool(acts_outside),
                               needs=needs_t, available=available, untrusted_result=bool(untrusted_result),
                               describe=describe, shortcut=shortcut, shortcut_prep=bool(shortcut_prep),
@@ -1179,12 +1181,17 @@ def all_tools() -> List[Tool]:
     return [t for k in all_addons() for t in k.tools]
 
 
-def _check_connector(tool_name: str, connector: Connector) -> None:
-    """Refuse a connector name core's own connector tools or another tool's connector already has.
+def _check_connector(tool_name: str, connector: Connector, schema: Mapping[str, Any]) -> None:
+    """Refuse a connector name core's own connector tools or another tool's connector already has,
+    and ``params`` naming a parameter the tool does not take.
 
     Raises:
-        ValueError: the name is taken.
+        ValueError: the name is taken, or a parameter is unknown.
     """
+    known = ((schema.get("function") or {}).get("parameters") or {}).get("properties") or {}
+    unknown = [k for k in connector.params or {} if k not in known]
+    if unknown:
+        raise ValueError(f"Tool {tool_name!r}: Connector params names no parameter of it: {', '.join(unknown)}")
     if connector.name in CONNECTOR_CORE_TOOLS:
         raise ValueError(f"Tool {tool_name!r}: connector name {connector.name!r} is one of core's own connector tools")
     for other in _tools.values():

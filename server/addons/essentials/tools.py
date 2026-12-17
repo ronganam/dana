@@ -13,7 +13,7 @@ import json
 import logging
 from typing import Any, Dict, List, Optional
 
-from core import answer_ui, briefing, clock, live, now, sandbox, signal_history, undo, users
+from core import answer_ui, briefing, clock, now, sandbox, signal_history, undo, users
 from core.text import untrusted
 from core.users import User
 from core.addons import Approval, Connection, Connector, isolate, quoted, registry, sharing, store
@@ -30,29 +30,12 @@ def get_current_time(conn: Connection) -> str:
     return f"The current time is {now.strftime('%Y-%m-%d %H:%M (%A)')}, timezone {now.tzinfo}."
 
 
-def _now_item(item: Dict[str, Any]) -> Dict[str, Any]:
-    """A Now card in a few fields for the model."""
-    return {k: item[k] for k in ("kind", "title", "source", "why") if item.get(k)}
-
-
-def _live_item(activity: live.Current) -> Dict[str, Any]:
-    """A running live activity in a few fields for the model."""
-    shown = live.to_json(activity)
-    return {k: shown[k] for k in ("source", "title", "text", "context", "chip") if shown.get(k)}
-
-
-@addon.tool(untrusted_result=True, connector=Connector("get_today_overview", "Get today's overview"))
+@addon.tool(untrusted_result=True)
 async def whats_up(conn: Connection) -> str:
     """What is going on for the user now, from the same source as their home screen: what needs them (most important first), the rest of today (events, reminders, at home, on waking), today's briefing, what Dana is waiting for them to approve and what is live right now (a ride, a timer, a delivery) and the jobs Dana is taking care of. Call it once for "what's going on?", "what's up?", "what do I have today?", "anything I should know?" and answer from it."""
-    user = conn.user
-    screen = await now.build(user)
-    items = screen.get("items") or []
+    screen = await now.build(conn.user)
     slots = [slot for slot in (screen.get("day") or {}).get("slots") or [] if slot.get("items")]
-    day = [{"when": slot["label"], "items": [" ".join(str(x) for x in (i.get("time"), i.get("title")) if x)
-                                             for i in slot["items"]]} for slot in slots]
     all_day = [str(i.get("title")) for i in (screen.get("day") or {}).get("today") or [] if i.get("title")]
-    if all_day:
-        day.insert(0, {"when": "Today (no set time)", "items": all_day})
     # The rest of today as rows show() can draw as a list (core/answer_ui.py).
     rows = [{"title": t, "time": "", "when": "No set time"} for t in all_day] + [
         {"title": str(i.get("title")), "time": str(i.get("time") or ""), "when": str(slot.get("label") or "")}
@@ -60,23 +43,7 @@ async def whats_up(conn: Connection) -> str:
     if rows:
         answer_ui.offer("Today", rows, fields=[answer_ui.Field("title", "What"), answer_ui.Field("time", "Time"),
                                                answer_ui.Field("when", "When")])
-    today = briefing.get_today(user)
-    out: Dict[str, Any] = {
-        "now": screen.get("now"),
-        "headline": screen.get("lede") or "",
-        "needs_you": [_now_item(i) for i in items if i.get("kind") != "approval"],
-        "waiting_for_approval": [_now_item(i) for i in items if i.get("kind") == "approval"],
-        "today": day,
-        "briefing": {"headline": today.get("headline") or "", "points": today.get("points") or []} if today else None,
-        "live": [_live_item(a) for a in live.active(user)],
-        "notifications_needing_you": (screen.get("notifications") or {}).get("needs_you", 0),
-        "dana_setup": [i.get("title") for i in screen.get("setup") or [] if i.get("title")],
-    }
-    # What Dana takes care of over days (the jobs addon, docs/jobs.md), when the user has it.
-    _, jobs = await registry.answer("jobs_summary", user)
-    if jobs:
-        out["jobs"] = [{k: j.get(k) for k in ("title", "chip", "state", "ask", "due")} for j in jobs[:10]]
-    return json.dumps(out, ensure_ascii=False, default=str)
+    return json.dumps(await now.overview(conn.user, screen), ensure_ascii=False, default=str)
 
 
 # The agent loop shows this tool as a single- or multi-select prompt on channels
