@@ -8,7 +8,9 @@ core/runs.py).
   ``POST /api/assistant/voice`` (multipart) → SSE; a message with ``tap: {ui, button}`` is the
   label of an ``ask`` button of a reply's surface (docs/answer-ui.md, "Taps")
 - ``GET /api/assistant/voice_stream`` (WebSocket), ``GET /api/assistant/realtime`` (WebSocket, core/realtime.py)
-- ``POST /api/assistant/approve {session_id, action, selection?}`` → SSE (``cancel`` → JSON)
+- ``POST /api/assistant/approve {session_id, action, selection?, device?, read?}`` → SSE (``cancel`` → JSON); an
+  approve of a connected app's request: 403 ``card_only`` from the watch or the car, 409 ``read_first`` without
+  ``read`` (the card says it showed the whole text)
 - ``POST /api/assistant/run_anyway {session_id: "main", seq, model?}`` → SSE: a spoken message
   Dana ignored as not meant for her (core/speech.py), answered after all
 
@@ -407,7 +409,7 @@ async def assistant_voice_stream_api(request: web.Request) -> web.StreamResponse
 
 
 async def assistant_approve_api(request: web.Request) -> web.StreamResponse:
-    """POST /api/assistant/approve {session_id, action, selection?} → SSE
+    """POST /api/assistant/approve {session_id, action, selection?, device?, read?} → SSE
 
     ``action``: approve | deny | extend_iterations | decline_iterations | select
     | cancel (aliases: stop, interrupt — returns JSON, not a stream).
@@ -441,6 +443,13 @@ async def assistant_approve_api(request: web.Request) -> web.StreamResponse:
                 and connector_scope.asking_app(session_id, pending) is not None):
             logger.warning(f"Refused an approve of a connected app's request from the {device} ({session_id})")
             return web.json_response({"error": "card_only", "message": followup.CARD_ONLY}, status=403)
+        # And only from a card that showed it whole: the web's and the app's cards say so (``read``); an app built
+        # before that could approve from another of its screens.
+        if (action == "approve" and data.get("read") is not True
+                and connector_scope.asking_app(session_id, pending) is not None):
+            logger.warning(f"Refused an approve of a connected app's request without read ({session_id})")
+            return web.json_response({"error": "read_first", "message": followup.READ_FIRST,
+                                      "detail": followup.READ_FIRST}, status=409)
         try:
             if action == "select":
                 selection = data.get("selection") or []

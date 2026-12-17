@@ -139,7 +139,7 @@ An item of `held` (`now.held_items`; fixture `tests/fixtures/now_web.json`):
  "ref": {"type": "held", "id": "<id>"}, "app": {"id", "name"}, "answer": "/api/connector/held/<id>", "expires_at", "blocks": […]}
 ```
 
-The card is the chat approval's (docs/agent-actions.md, "The approval card"), saying which app asks; `blocks` are drawn from it as for a chat approval. Approve / Deny: `POST <answer> {action: "approve" | "deny"}` → `{held}` (its `status`: `approved`, `failed`, `denied`); 409 when it was answered elsewhere or expired, 404 when it is not the caller's. `/api/now/act` does not take `held:` ids (400). No `primary`, no snooze or hiding: a held call waits at most `CONNECTOR_HOLD_MINUTES`, then expires (the user is told). It leaves `held` once answered anywhere.
+The card is the chat approval's (docs/agent-actions.md, "The approval card"), saying which app asks; `blocks` are drawn from it as for a chat approval. Approve / Deny: `POST <answer> {action: "approve" | "deny", read?}` → `{held}` (its `status`: `approved`, `failed`, `denied`); 409 when it was answered elsewhere or expired, 404 when it is not the caller's. An approve carries `read: true`, sent only by the card's yes once its whole text showed; without it 409 `read_first` and it still waits (docs/connector.md, "Approve only on the card"). An approval of a prompt asked for a connected app takes the same flag on `/api/now/act` (`args.read`, or `read` beside `args`): without it 409 `{ok: false, error: <sentence>, code: "read_first"}`. `/api/now/act` does not take `held:` ids (400). No `primary`, no snooze or hiding: a held call waits at most `CONNECTOR_HOLD_MINUTES`, then expires (the user is told). It leaves `held` once answered anywhere.
 
 ## `POST /api/now/act`
 

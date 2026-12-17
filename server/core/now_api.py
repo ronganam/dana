@@ -1,7 +1,8 @@
 """Routes for the Now screen, the self-check and search (contract: docs/now.md).
 
 - ``GET /api/now`` — the queue, quiet suggestions, notification counts, lede, day slots
-- ``POST /api/now/act {id, action, args?}`` → ``{ok, message, undo_id?, …}``
+- ``POST /api/now/act {id, action, args?, read?}`` → ``{ok, message, undo_id?, …}``; a refusal ``{ok: false, error
+  (a sentence), code?}`` (``read_first``: an approve of a connected app's request without ``read``, 409)
 - ``GET /api/now/hidden`` → ``{items: [{id, kind, title, source, reason, until, hidden_at}], fewer: [{kind, label,
   since}]}`` (the caller's hidden cards and the kinds they see fewer of)
 - ``POST /api/now/hidden/restore {id}`` → ``{ok, message, undo_id}`` (404 when it is not hidden)
@@ -45,10 +46,13 @@ async def now_api(request: web.Request) -> web.Response:
 async def now_act_api(request: web.Request) -> web.Response:
     data = await _json(request)
     try:
-        result = await now.act(request_user(request), str(data.get("id") or ""), str(data.get("action") or ""),
-                               data.get("args") or {})
+        args = data.get("args") if isinstance(data.get("args"), dict) else {}
+        if data.get("read") is True:  # the card showed the whole text: said beside args too (docs/now.md)
+            args = {**args, "read": True}
+        result = await now.act(request_user(request), str(data.get("id") or ""), str(data.get("action") or ""), args)
     except cards.ActError as e:
-        return web.json_response({"ok": False, "error": str(e)}, status=e.status)
+        return web.json_response({"ok": False, "error": str(e), **({"code": e.code} if e.code else {})},
+                                 status=e.status)
     except NotConnected:
         raise  # answered by core.auth.addon_middleware
     except Exception as e:

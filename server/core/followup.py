@@ -98,6 +98,20 @@ CARD_ONLY = "A connected app asks for this: open it in Dana and read it all to a
 NOT_THE_CARD = frozenset({"watch", "car"})
 
 
+# A connected app's request approved on a card that did not say it showed the whole text (``read``): an app built
+# before the card sent it may approve from another of its screens (the car, the watch bridge), so it must say so.
+READ_FIRST = ("Open this request in Dana and read all of it before you approve it. If your Dana app has no way to, "
+              "update the app.")
+
+
+class ReadFirst(ValueError):
+    """An approve of a connected app's request from a card that did not say it showed the whole text (``read``):
+    refused, nothing runs, it still waits (docs/connector.md, "Approve only on the card")."""
+
+    def __init__(self) -> None:
+        super().__init__(READ_FIRST)
+
+
 class CardOnly(ValueError):
     """An approve of a connected app's request from outside its card (a notification, a live activity, the
     watch, the car): refused, nothing runs; it is approved only on the card (docs/connector.md)."""
@@ -328,14 +342,16 @@ def reply(user: User, session_id: str, text: str, device: str = "", input: str =
 
 
 def answer(user: User, session_id: str, action: str, call_id: str = "", selection: Optional[List[int]] = None,
-           device: str = "", *, on_card: bool = False) -> Run:
+           device: str = "", *, on_card: bool = False, read: bool = False) -> Run:
     """Answer the call ``user``'s session waits on: ``approve`` / ``deny`` an approval, ``select`` options of a
     selection (indices; empty = none). ``call_id``: the call the answer is for (a push's or a card's); "" takes
     whatever waits. ``on_card``: the user answers on the card itself (Now's), not from a notification, a live
-    activity, the watch or the car; only then may a connected app's request be approved.
+    activity, the watch or the car; only then may a connected app's request be approved, and only with ``read``: the
+    card says it showed the whole text (opened, when it was long).
 
     Raises:
         CardOnly: an approve of a connected app's request, not ``on_card``.
+        ReadFirst: an approve of a connected app's request ``on_card`` without ``read``.
         ValueError: an unknown action, or one that does not fit what waits.
         Gone: nothing waits, or another call than ``call_id`` does.
         core.runs.SessionBusyError: the session is working.
@@ -345,8 +361,11 @@ def answer(user: User, session_id: str, action: str, call_id: str = "", selectio
     status, waiting, pending = _waiting_call(user, session_id)
     if status is None or (call_id and waiting != call_id):
         raise Gone("That was already answered.")
-    if action == "approve" and not on_card and connector_scope.asking_app(session_id, pending) is not None:
-        raise CardOnly()
+    if action == "approve" and connector_scope.asking_app(session_id, pending) is not None:
+        if not on_card:
+            raise CardOnly()
+        if not read:
+            raise ReadFirst()
     if action == "select":
         if status != "awaiting_selection":
             raise ValueError("Dana is not waiting for a pick here.")

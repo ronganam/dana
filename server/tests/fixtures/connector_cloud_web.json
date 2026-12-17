@@ -246,6 +246,7 @@
     "cloud": {
       "available": true,
       "why": null,
+      "set_up": true,
       "url": "https://connect.example.com/mcp",
       "default_days": 90,
       "max_days": 180,
@@ -336,9 +337,11 @@
     "paused": false,
     "changed_at": "2026-12-17T09:30:00+02:00",
     "changed_by": null,
+    "changed_by_name": "",
     "cloud": {
       "available": true,
       "why": null,
+      "set_up": true,
       "url": "https://connect.example.com/mcp",
       "default_days": 90,
       "max_days": 180,
