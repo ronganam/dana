@@ -16,6 +16,53 @@
 - **Data to back up**: the database directory (`DATABASE_PATH`'s folder: the database, `recordings/`, `media/`, `uploads/`…) including `credentials.key` when `CREDENTIALS_KEY` is not set (the generated key: without it the stored addon credentials are lost). Settings → Backups makes one archive of all of it on a schedule ("Backups" below).
 - **Kubernetes** (one replica: SQLite): the image (`Dockerfile`, `app` stage) runs as UID 1001 and keeps everything it writes in the directory holding the database (`DATABASE_PATH`, default `/app/db/db.sqlite3`; `core/paths.py`), so mount one volume there. Secrets come in as env vars (`docs/configuration.md`). Probes: TCP on 8080. An addon's worker runs as a sidecar in the same pod ("Workers" below; e.g. `money_il`'s on `127.0.0.1:8090`, mounting only `<data dir>/money`). Backups: "Backups" below.
 
+## Putting the connector on the internet
+
+Claude (claude.ai and its apps) calls a connector from Anthropic's servers, so a **cloud** connected app needs Dana's connector listener on public HTTPS, port 443 (`docs/connector.md`, "The public door"). Only that listener goes out: it knows `/mcp` and nothing else, and the rest of Dana (the web UI, `/api`, the main `/mcp`) stays on the LAN or VPN. Until `CONNECTOR_PORT` is set nothing listens, and cloud apps cannot be made. Two ways; pick one, and keep its addresses in your site, not here.
+
+**(A) A tunnel or CDN** (Cloudflare Tunnel; any proxy that sets one header with the client's address works the same way). It hides the server's address and absorbs floods; in exchange the provider ends TLS and **reads every result in the clear** (transactions, messages), and it ends a request at 100 seconds (the listener answers within `CONNECTOR_DEADLINE_SECONDS`, 30).
+
+1. A hostname of its own (`connect.example.com`), never the one the apps use.
+2. In the tunnel's ingress, route that hostname to the connector listener only (`http://localhost:<CONNECTOR_PORT>`), and end the rules with `http_status:404`. Nothing else of Dana is routed through it.
+3. A WAF rule on that hostname that blocks every source outside `160.79.104.0/21` and `153.61.216.0/21`. No Access (sign-in) policy in front of it: Claude cannot sign in to one.
+4. Dana's settings:
+
+   ```bash
+   CONNECTOR_PORT=8443
+   CONNECTOR_HOST=127.0.0.1                     # cloudflared on the same host: nothing else can reach it
+   CONNECTOR_PUBLIC_URL=https://connect.example.com/mcp
+   CONNECTOR_CLIENT_IP_HEADER=CF-Connecting-IP
+   CONNECTOR_TRUSTED_PROXIES=127.0.0.1/32       # exactly where cloudflared connects from, nothing wider
+   ```
+
+   `CONNECTOR_TRUSTED_PROXIES` is the address the listener sees cloudflared connect from. In Docker that is the container network's address of cloudflared (a fixed address on a network of its own), or the network's gateway when cloudflared runs on the host and reaches a published port. Trust exactly that, never a whole network other containers share: whoever connects from a trusted address can name any client.
+
+**(B) The server's own TLS** on a forwarded port 443: no third party in the path, but the home address is in DNS.
+
+1. A certificate for `connect.example.com` (ACME, DNS-01 works with no port 80 open) as PEM files the server can read; renewals are picked up within an hour without a restart.
+2. The router forwards TCP 443 to `CONNECTOR_PORT` and nothing else; the firewall admits only `160.79.104.0/21` and `153.61.216.0/21` to it.
+3. Dana's settings:
+
+   ```bash
+   CONNECTOR_PORT=8443
+   CONNECTOR_PUBLIC_URL=https://connect.example.com/mcp
+   CONNECTOR_TLS_CERT=/certs/fullchain.pem
+   CONNECTOR_TLS_KEY=/certs/privkey.pem
+   ```
+
+   No client header: the socket's peer is the client, so the source address must arrive unchanged (Docker's published ports keep it for outside traffic; a NAT or proxy that rewrites it makes every request 404).
+
+**Docker Compose**: publish the port beside 8080 (`compose.yaml` has the line, commented out): `127.0.0.1:8443:8443` for (A) with cloudflared on the host, `8443:8443` for (B). **Kubernetes**: a second Service for the container's `CONNECTOR_PORT`, the only one the tunnel or the load balancer reaches.
+
+**The checklist**, from outside, before giving Claude the address:
+
+- [ ] `bin/dana connector list` says "Cloud apps: served at https://connect.example.com/mcp" (else the sentence says what is wrong), and the server's log at start has "Connector listener on …" and no line saying why it did not start.
+- [ ] From a network that is not Anthropic's: `curl -si https://connect.example.com/mcp` and `curl -si https://connect.example.com/` are refused by the edge (A: the WAF's block page; B: no connection), or at worst an empty 404. Never Dana's login page, `/api/health` or anything with a body.
+- [ ] The app hostname is not reachable through the connector's: `https://connect.example.com/login`, `/api/health`, `/static/` are the same refusal.
+- [ ] The main listener is not on the internet: the app hostname from outside the LAN / VPN gets nothing.
+- [ ] Make the cloud app (`bin/dana connector add <user> Claude --addons <a,b> --cloud`, level read), add it in Claude (Settings → Connectors → Add custom connector, the address, sign-in "API key"), and ask Claude something that calls Dana. The app's record on the Connected apps page shows the calls, each from an address in Anthropic's ranges. Claude failing to connect with nothing in the record: `GET /api/connector/state` counts the refusals by reason; `address` means the source Dana saw was not in the ranges, so the header is not believed (A: `CONNECTOR_TRUSTED_PROXIES` is not where the proxy connects from) or the address is rewritten on the way (B).
+- [ ] `bin/dana connector pause --all`: Claude's next call fails; `resume --all` brings it back.
+
 ## Dependencies
 
 - `requirements.txt`: the direct dependencies, each with a lower bound (what the code imports, plus the `mcp` workaround noted there). `requirements.lock`: every package pinned with its hashes, for Python 3.12 and newer on every platform; the image installs it (`pip install --require-hashes -r requirements.lock`) and so does the suggested local setup (README).

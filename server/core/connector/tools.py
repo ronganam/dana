@@ -40,7 +40,7 @@ from core import (clock, followup, live, now as now_screen, search as search_mod
 from core.addons import store
 from core.addons.addon import CONNECTOR_CORE_TOOLS, connector_tool, find_tool, get_addon
 from core.agent import limit_tool_output
-from core.connector import apps, asks, catalog, held as held_calls, record
+from core.connector import apps, asks, catalog, held as held_calls, record, slow
 from core.runs import Run, SessionBusyError, runs
 from core.session import create_new_session_db, get_session_state, set_session_title
 from core.text import framed_here, untrusted
@@ -160,6 +160,11 @@ async def _live(app: apps.App, user: User, args: Dict[str, Any]) -> Reply:
 
 async def _action_status(app: apps.App, user: User, args: Dict[str, Any]) -> Reply:
     action_id = str(args.get("action_id") or "").strip()
+    if action_id.startswith(slow.PREFIX):  # a call that outlasted the connector listener's deadline
+        found_slow = slow.status(app.id, action_id)
+        if found_slow is None:
+            raise ToolError("No call of this app has that action_id.")
+        return Reply(found_slow["texts"], found_slow["structured"], error=found_slow["error"])
     if action_id.startswith(asks.ACTION_PREFIX):
         found = asks.current(user, app.id, action_id)
         if found is None:

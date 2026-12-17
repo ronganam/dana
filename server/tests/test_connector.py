@@ -361,6 +361,7 @@ def test_migration() -> None:
                       "DROP TABLE connected_apps"):
         conn.execute(statement)
     migration.up(conn)
+    conn.execute("ALTER TABLE connected_apps ADD COLUMN kind TEXT NOT NULL DEFAULT 'local'")  # m0019, as it follows
     conn.commit()
     rows = {r["user_id"]: dict(r) for r in conn.execute("SELECT * FROM connected_apps")}
     conn.close()
@@ -793,6 +794,10 @@ def _stable(value: Any, names: Dict[str, str]) -> Any:
                 out[k] = "2026-12-17T09:30:00+02:00"
             elif k == "next" and isinstance(v, str):
                 out[k] = "cursor"
+            elif k == "used" and isinstance(v, dict) and "calls_per_minute" in v:
+                out[k] = {**v, "calls_per_minute": 1}  # a minute's count depends on how fast the test runs
+            elif k == "default_expires_at" and isinstance(v, str):
+                out[k] = "2027-03-17T23:59:59+02:00"
             elif k == "arguments" and isinstance(v, dict) and "api_token" in v:
                 out[k] = v
             else:

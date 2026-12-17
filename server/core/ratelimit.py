@@ -1,4 +1,5 @@
-"""Limits on wrong guesses at short secrets (pairing codes, the setup code).
+"""Limits on wrong guesses at short secrets (pairing codes, the setup code), and the count of wrong
+keys on the connector listener (core/connector/door.py, which never refuses a right key for it).
 
 A :class:`FailureLimit` counts failures in a sliding window, per client
 (:func:`client_key`) and for the whole server: past either limit every
@@ -63,6 +64,11 @@ class FailureLimit:
         now = time.monotonic()
         self._by_client.setdefault(key, deque()).append(now)
         self._all.append(now)
+
+    def overall_count(self) -> int:
+        """Failures of every client within the window."""
+        self._trim(self._all, time.monotonic())
+        return len(self._all)
 
     def clear(self) -> None:
         """Forget every failure (tests)."""

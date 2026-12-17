@@ -2,13 +2,25 @@
 for one user, over ``POST /mcp``. Never called a "connection": that word is a user's
 connection to an add-on.
 
-Each app has its own token (a ``user_tokens`` row labelled ``mcp``, made with
-``users.issue_token``, stored hashed, shown once; core/auth.py lets such a token open
-only ``/mcp``), the user's add-ons it may see, a level (``read``: read tools only;
+Each app has a kind, chosen when it is made and never changed (a token never moves
+between doors): ``local``, served on the main listener's ``/mcp``, or ``cloud``,
+served only on the connector listener (core/connector/door.py). Its own token (a
+``user_tokens`` row labelled ``mcp``, or ``mcp-cloud`` for a cloud app, made with
+``users.insert_token``, stored hashed, shown once; core/auth.py lets a local app's
+token open only ``/mcp`` and a cloud app's nothing on the main listener), the user's
+add-ons it may see, a level (``read``: read tools only;
 ``act``: changes too), the ``acts_outside`` tools it may run without asking
 (``allowed``), a state (``on`` | ``paused``) and an optional expiry. A paused or
-expired app, or one whose token or user is gone, is no app at all for ``/mcp``
-(:func:`for_token`: 401 like a wrong token). Deleting an app revokes its token;
+expired app, one whose token or user is gone, and every app while all are paused
+(core/connector/state.py), is no app at all for ``/mcp`` (:func:`for_token`,
+:func:`cloud_for_token`: 401 like a wrong token).
+
+A cloud app, while its sign-in is a static key, keeps three rules whatever a client
+sends (:func:`create`, :func:`update`): it always has an end date (default
+:data:`CLOUD_DAYS` days, at most :data:`CLOUD_MAX_DAYS`), its ``allowed`` list stays
+empty (every call that acts outside Dana asks the user, each time), and its level is
+``read`` unless the user chooses ``act``. It can be made only while the connector
+listener is configured (core/connector/network.py). Deleting an app revokes its token;
 turning an add-on off for a user takes it out of their apps (the database does it:
 migration ``m0018_connector``). Every lookup is scoped to the user.
 """
@@ -24,8 +36,8 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from core import clock, users
 from core.addons.hooks import one_line
-from core.auth import MCP_LABEL
-from core.connector import catalog
+from core.auth import CLOUD_LABEL, MCP_LABEL
+from core.connector import catalog, network, state
 from core.connector.catalog import Invalid
 from core.db import get_db_connection
 from core.users import User
@@ -33,6 +45,15 @@ from core.users import User
 logger = logging.getLogger(__name__)
 
 STATES = ("on", "paused")
+LOCAL, CLOUD = "local", "cloud"
+KINDS = (LOCAL, CLOUD)
+# A cloud app's end date: this many days from today by default, at most CLOUD_MAX_DAYS.
+CLOUD_DAYS, CLOUD_MAX_DAYS = 90, 180
+# The user is told this many days before an app's end date (core/connector/notices.py).
+EXPIRY_NOTICE_DAYS = 7
+NO_ALLOWED = ("A cloud app asks you before anything that acts outside Dana, every time: nothing can be allowed "
+              "to run without asking.")
+NEEDS_END = f"A cloud app always has an end date, at most {CLOUD_MAX_DAYS} days away."
 NAME_MAX = 60
 CLIENT_MAX = 64
 # last_used_at is written at most this often per app.
@@ -56,6 +77,7 @@ class App:
     created_at: str
     last_used_at: Optional[str]
     last_client: str
+    kind: str = LOCAL
 
     def expired(self, at: Optional[datetime.datetime] = None) -> bool:
         """Its expiry has passed."""
@@ -63,8 +85,16 @@ class App:
 
     @property
     def usable(self) -> bool:
-        """``/mcp`` answers it: on, not expired, its user still there."""
-        return self.state == "on" and not self.expired() and users.get(self.user_id) is not None
+        """``/mcp`` answers it: on, not expired, its user still there, connected apps not all paused."""
+        return (self.state == "on" and not self.expired() and users.get(self.user_id) is not None
+                and not state.paused())
+
+    def ends_soon(self, at: Optional[datetime.datetime] = None) -> bool:
+        """Its end date is less than :data:`EXPIRY_NOTICE_DAYS` days away (and not past)."""
+        if not self.expires_at or self.expired(at):
+            return False
+        ends = datetime.datetime.fromisoformat(str(self.expires_at))
+        return ends - (at or _now()) <= datetime.timedelta(days=EXPIRY_NOTICE_DAYS)
 
 
 def _now() -> datetime.datetime:
@@ -79,7 +109,8 @@ def _app(row: sqlite3.Row) -> App:
     return App(id=row["id"], user_id=row["user_id"], name=row["name"], token_id=row["token_id"],
                addons=tuple(json.loads(row["addons"] or "[]")), level=row["level"],
                allowed=tuple(json.loads(row["allowed"] or "[]")), state=row["state"], expires_at=row["expires_at"],
-               created_at=row["created_at"], last_used_at=row["last_used_at"], last_client=row["last_client"])
+               created_at=row["created_at"], last_used_at=row["last_used_at"], last_client=row["last_client"],
+               kind=row["kind"] if row["kind"] in KINDS else LOCAL)
 
 
 def clean_name(name: Any) -> str:
@@ -116,6 +147,39 @@ def parse_expiry(value: Any) -> Optional[str]:
     if parsed <= _now():
         raise Invalid("expires_at", "expires_at is already past")
     return _iso(parsed)
+
+
+def _end_of_day_in(days: int) -> datetime.datetime:
+    """The end of the day ``days`` days from today, in the server's zone."""
+    day = clock.now().date() + datetime.timedelta(days=days)
+    return datetime.datetime.combine(day, datetime.time(23, 59, 59), tzinfo=clock.get_timezone())
+
+
+def cloud_expiry(value: Any) -> str:
+    """A cloud app's end date as stored: ``value`` (as :func:`parse_expiry` reads it), or by default the
+    end of the day :data:`CLOUD_DAYS` days from today.
+
+    Raises:
+        Invalid: not a time, already past, none at all, or more than :data:`CLOUD_MAX_DAYS` days away.
+    """
+    if value is None or value == "":
+        return _iso(_end_of_day_in(CLOUD_DAYS))
+    parsed = parse_expiry(value)
+    assert parsed is not None
+    if datetime.datetime.fromisoformat(parsed) > _end_of_day_in(CLOUD_MAX_DAYS):
+        raise Invalid("expires_at", NEEDS_END)
+    return parsed
+
+
+def default_cloud_expiry() -> str:
+    """A new cloud app's end date when none is given (wire form): the end of the day :data:`CLOUD_DAYS` days away."""
+    return _iso(_end_of_day_in(CLOUD_DAYS))
+
+
+def _kind(value: Any) -> str:
+    if value not in KINDS:
+        raise Invalid("kind", f"kind must be one of {', '.join(KINDS)}")
+    return str(value)
 
 
 def _level(value: Any) -> str:
@@ -163,15 +227,29 @@ def by_id(app_id: str) -> Optional[App]:
     return _app(row) if row else None
 
 
-def for_token(user: User, token_id: Optional[str]) -> Optional[App]:
-    """The usable app of ``user`` whose token is ``token_id`` (None: no such app, paused, expired)."""
+def for_token(user: User, token_id: Optional[str], kind: str = LOCAL) -> Optional[App]:
+    """The usable app of ``user`` of ``kind`` whose token is ``token_id`` (None: no such app, another
+    kind, paused, expired, all apps paused)."""
     if not token_id:
         return None
     with get_db_connection() as conn:
         row = conn.execute("SELECT * FROM connected_apps WHERE token_id = ? AND user_id = ?",
                            (token_id, user.id)).fetchone()
     app = _app(row) if row else None
-    return app if app is not None and app.usable else None
+    return app if app is not None and app.kind == kind and app.usable else None
+
+
+def cloud_for_token(token_id: str) -> Optional[Tuple[App, User]]:
+    """The usable cloud app whose token is ``token_id`` and its user (None: anything else). The lookup
+    runs whatever ``token_id`` is ("" included), so a wrong token costs what a right one does."""
+    with get_db_connection() as conn:
+        # scoped: by the token's id, which only its own user's token resolves to (core/connector/door.py)
+        row = conn.execute("SELECT * FROM connected_apps WHERE token_id = ?", (token_id or "",)).fetchone()
+    app = _app(row) if row else None
+    user = users.get(app.user_id) if app is not None else None
+    if app is None or user is None or app.kind != CLOUD or not app.usable:
+        return None
+    return app, user
 
 
 def tools(app: App, user: User) -> List[Any]:
@@ -181,27 +259,39 @@ def tools(app: App, user: User) -> List[Any]:
 
 # --- Changing --------------------------------------------------------------------------
 
-def create(user: User, name: Any, addons: Iterable[Any], *, level: Any = "act", allowed: Iterable[Any] = (),
-           expires_at: Any = None) -> Tuple[str, App]:
+def create(user: User, name: Any, addons: Iterable[Any], *, level: Any = None, allowed: Iterable[Any] = (),
+           expires_at: Any = None, kind: Any = LOCAL) -> Tuple[str, App]:
     """A new app of ``user`` with its own token. Returns ``(token, app)``: the token is
-    given once and never stored.
+    given once and never stored. ``level`` defaults to ``act`` for a local app and ``read`` for a
+    cloud one; a cloud app gets an end date when none is given and may have none allowed.
 
     Raises:
-        Invalid: a field that cannot be set (``catalog.check``).
+        Invalid: a field that cannot be set (``catalog.check``), or a cloud app while the connector
+            listener is not configured (field ``kind``, the sentence says why).
     """
+    kind = _kind(kind)
     clean = clean_name(name)
-    stored, allowed_t = catalog.check(user, _list(addons, "addons"), _level(level), _list(allowed, "allowed"))
-    expiry = parse_expiry(expires_at)
+    level = _level(level if level is not None else ("read" if kind == CLOUD else "act"))
+    wanted_allowed = _list(allowed, "allowed")
+    if kind == CLOUD:
+        why = network.unavailable()
+        if why is not None:
+            raise Invalid("kind", why)
+        if wanted_allowed:
+            raise Invalid("allowed", NO_ALLOWED)
+    stored, allowed_t = catalog.check(user, _list(addons, "addons"), level, wanted_allowed)
+    expiry = cloud_expiry(expires_at) if kind == CLOUD else parse_expiry(expires_at)
     app_id = uuid.uuid4().hex[:12]
     with get_db_connection() as conn:
-        raw, token = users.insert_token(conn, user.id, MCP_LABEL)
+        raw, token = users.insert_token(conn, user.id, CLOUD_LABEL if kind == CLOUD else MCP_LABEL)
         conn.execute("INSERT INTO connected_apps (id, user_id, token_id, name, addons, level, allowed, state, "
-                     "expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'on', ?, ?)",
+                     "expires_at, created_at, kind) VALUES (?, ?, ?, ?, ?, ?, ?, 'on', ?, ?, ?)",
                      (app_id, user.id, token.id, clean, json.dumps(list(stored)), level, json.dumps(list(allowed_t)),
-                      expiry, _iso(_now())))
+                      expiry, _iso(_now()), kind))
         conn.commit()
     users.invalidate()
-    logger.info(f"Connected app {app_id} made for user {user.id} (level {level}, add-ons {', '.join(stored) or 'none'})")
+    logger.info(f"Connected app {app_id} made for user {user.id} ({kind}, level {level}, add-ons "
+                f"{', '.join(stored) or 'none'})")
     app = get(user, app_id)
     assert app is not None
     return raw, app
@@ -209,9 +299,10 @@ def create(user: User, name: Any, addons: Iterable[Any], *, level: Any = "act", 
 
 def update(user: User, app: App, *, name: Any = _UNSET, addons: Any = _UNSET, level: Any = _UNSET,
            allowed: Any = _UNSET, state: Any = _UNSET, expires_at: Any = _UNSET) -> App:
-    """Change ``user``'s ``app`` (fields left out stay). Add-ons it no longer may see, and tools it
-    no longer sees or that may no longer be allowed (one that now always asks), leave ``allowed`` on
-    their own.
+    """Change ``user``'s ``app`` (fields left out stay; its kind never changes). Add-ons it no longer
+    may see, and tools it no longer sees or that may no longer be allowed (one that now always asks),
+    leave ``allowed`` on their own. A cloud app keeps an end date (at most :data:`CLOUD_MAX_DAYS` days
+    away) and an empty ``allowed``.
 
     Raises:
         Invalid: a field that cannot be set.
@@ -229,11 +320,20 @@ def update(user: User, app: App, *, name: Any = _UNSET, addons: Any = _UNSET, le
         wanted_allowed: List[Any] = [n for n in app.allowed if n in seen]
     else:
         wanted_allowed = _list(allowed, "allowed")
+    if app.kind == CLOUD and wanted_allowed:
+        raise Invalid("allowed", NO_ALLOWED)
     stored, allowed_t = catalog.check(user, wanted, new_level, wanted_allowed)
     if state is not _UNSET and state not in STATES:
         raise Invalid("state", f"state must be one of {', '.join(STATES)}")
     new_state = app.state if state is _UNSET else str(state)
-    expiry = app.expires_at if expires_at is _UNSET else parse_expiry(expires_at)
+    if expires_at is _UNSET:
+        expiry = app.expires_at
+    elif app.kind == CLOUD:
+        if expires_at is None or expires_at == "":
+            raise Invalid("expires_at", NEEDS_END)
+        expiry = cloud_expiry(expires_at)
+    else:
+        expiry = parse_expiry(expires_at)
     with get_db_connection() as conn:
         conn.execute("UPDATE connected_apps SET name = ?, addons = ?, level = ?, allowed = ?, state = ?, "
                      "expires_at = ? WHERE id = ? AND user_id = ?",
