@@ -563,7 +563,7 @@ def _untrash(user: User, ids: List[str]) -> None:
     _raise_unless_missing(failed)
 
 
-@addon.tool(stores={}, is_write=True)
+@addon.tool(wary=True, stores={}, is_write=True)
 @_guarded("moving the emails to the trash")
 async def trash_emails(conn: Connection, message_ids: List[str]) -> str:
     """Move emails to Gmail's trash (Gmail empties it after 30 days; nothing is deleted for good here).

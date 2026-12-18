@@ -498,7 +498,8 @@ def needs_confirmation(name: str, arguments: Optional[Dict[str, Any]] = None, *,
     ``untrusted``: the turn carries content the user did not write (the phone
     screen they shared, an email a tool read). Then every ``acts_outside`` tool asks too, so text on
     a web page or in a chat can never open the gate on its own (except an addon's own tool in a
-    session it owns and trusts its tools in, ``SessionOwner.trusts_own_tools``). It is per
+    session it owns and trusts its tools in, ``SessionOwner.trusts_own_tools``, which skips the ``wary`` and
+    unmarked-write rules too). It is per
     call, never global: the agent loop passes its run's flag.
 
     ``wary``: the turn carries others' words read in an earlier turn (core/trust.py). Then a tool's ``wary``
@@ -511,11 +512,12 @@ def needs_confirmation(name: str, arguments: Optional[Dict[str, Any]] = None, *,
     tool = find_tool(name)
     if tool is None:
         return False
-    if (untrusted or wary) and tool.wary and _rule(name, tool.wary, arguments):
+    own = _own_session_tool(tool)
+    if (untrusted or wary) and tool.wary and not own and _rule(name, tool.wary, arguments):
         return True
-    if untrusted and tool.acts_outside and not _own_session_tool(tool):
+    if untrusted and tool.acts_outside and not own:
         return True
-    if (untrusted or wary) and not _own_session_tool(tool) and marks.unmarked_texts(tool, arguments):
+    if (untrusted or wary) and not own and marks.unmarked_texts(tool, arguments):
         return True
     rule = tool.confirm
     if callable(rule):

@@ -315,10 +315,38 @@ def runs_without_asking(user: User, args: Dict[str, Any]) -> bool:
         return False
     if kind not in _names(setting(conn, APP_DOMAINS), DEFAULT_APP_DOMAINS) or service not in APP_SERVICES.get(kind, ()):
         return False
+    if unusual_data(kind, data):
+        return False
     if kind != "cover":
         return True
     known = ha_states.known_entities(user).get(entity)
     return known is not None and known.device_class.lower() in _names(setting(conn, APP_COVERS), DEFAULT_APP_COVERS)
+
+
+# The values an ordinary call sets (finding A4): a set point people live with (°C, or °F on an imperial Home Assistant)
+# and a volume short of loud. Beyond them a call asks, as anything outside the allow list does.
+COMFORT_C, COMFORT_F, LOUD = (16.0, 30.0), (60.0, 86.0), 0.7
+
+
+def unusual_data(kind: str, data: Dict[str, Any]) -> bool:
+    """``data`` (a call's ``service_data``) sets a value an ordinary call would not: a climate set point outside
+    :data:`COMFORT_C` / :data:`COMFORT_F`, a media player's volume above :data:`LOUD`, or a value that is no number."""
+    if kind == "climate":
+        for key in ("temperature", "target_temp_high", "target_temp_low"):
+            if key not in data:
+                continue
+            try:
+                value = float(data[key])
+            except (TypeError, ValueError):
+                return True
+            if not (COMFORT_C[0] <= value <= COMFORT_C[1] or COMFORT_F[0] <= value <= COMFORT_F[1]):
+                return True
+    if kind == "media_player" and "volume_level" in data:
+        try:
+            return not 0.0 <= float(data["volume_level"]) <= LOUD
+        except (TypeError, ValueError):
+            return True
+    return False
 
 
 def pin_service(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
@@ -665,8 +693,16 @@ def _describe_volume(user: Optional[User], a: Dict[str, Any]) -> Approval:
     return Approval(title, "TV", "📺", title + "?", yes="Go ahead", no="Don't", facts=[("Player", a.get("target_player"))])
 
 
+def _loud(args: Dict[str, Any]) -> bool:
+    """``wary=`` of tv_volume: a level above :data:`LOUD` (finding A4)."""
+    try:
+        return args.get("level") is not None and int(args["level"]) > LOUD * 100
+    except (TypeError, ValueError):
+        return True
+
+
 @addon.tool(acts_outside=True, describe=_describe_volume, shortcut=True, shortcut_describe=_shortcut_volume,
-            connector=Connector("set_tv_volume", "Set the TV volume", stores={},
+            wary=_loud, connector=Connector("set_tv_volume", "Set the TV volume", stores={},
             gives="a TV's volume"))
 async def tv_volume(conn: Connection, target_player: Optional[str] = None, level: Optional[int] = None,
                     change: Optional[int] = None, mute: Optional[bool] = None) -> str:
@@ -784,7 +820,7 @@ def _describe_tv(user: Optional[User], a: Dict[str, Any]) -> Approval:
     return Approval(title, "TV", "📺", title + "?", yes="Go ahead", no="Don't", facts=[("Device", a.get("entity_id"))])
 
 
-@addon.tool(stores={}, acts_outside=True, describe=_describe_tv, shortcut=_shortcut_tv_allowed,
+@addon.tool(stores={}, acts_outside=True, wary=True, describe=_describe_tv, shortcut=_shortcut_tv_allowed,
             shortcut_describe=_shortcut_tv_describe)
 async def control_android_tv(
     conn: Connection,
