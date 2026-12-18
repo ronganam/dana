@@ -156,6 +156,8 @@
       text: `It reached its limit of ${most.asks_per_day} questions to Dana today: it can ask Dana again after midnight.` });
     if (at("model_calls_per_day")) out.push({ key: "model_calls_per_day", reached: true,
       text: `It reached its limit of ${most.model_calls_per_day} requests that need Dana to think today: those work again after midnight.` });
+    if (at("model_steps_per_day")) out.push({ key: "model_steps_per_day", reached: true,
+      text: `It reached its limit of ${most.model_steps_per_day} steps of Dana's thinking today: what it asks Dana to do stops until midnight.` });
     if (at("result_chars_per_day")) out.push({ key: "result_chars_per_day", reached: true,
       text: "It reached the most it may read in a day: it can read again after midnight." });
     else if (near("result_chars_per_day")) out.push({ key: "result_chars_per_day", reached: false,
@@ -169,7 +171,8 @@
     if (!r) return "";
     return { calls_per_minute: "Calling too fast: slowed down", sends_per_day: "Reached its limit of sends today",
              held_per_day: "Reached its limit of requests to you today", result_chars_per_day: "Reached its reading limit today",
-             asks_per_day: "Reached its limit of questions to Dana today", model_calls_per_day: "Reached its limit of work for Dana today" }[r.key] || "";
+             asks_per_day: "Reached its limit of questions to Dana today", model_calls_per_day: "Reached its limit of work for Dana today",
+             model_steps_per_day: "Reached its limit of Dana's thinking today" }[r.key] || "";
   }
 
   /** Why apps used over the internet cannot be added now, in a person's words: not set up at all, or set up with a

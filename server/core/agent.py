@@ -737,6 +737,10 @@ class AgentOrchestrator:
                 ran, error = False, e
         add_undos(undos)
         ok = ran and not tool_failure.looks_failed(tool_result_str)
+        doing_for = registry.acting_for()
+        if doing_for is not None:  # work done for a connected app: its record and its limits count this call
+            from core.connector import policy as connector_policy
+            connector_policy.ran_in_run(users.current(), doing_for.app_id, tool_name, tool_args, ok, tool_result_str)
         emit({
             "type": "tool_end",
             "id": tc_id,

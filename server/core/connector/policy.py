@@ -22,7 +22,7 @@ from core import approval_text, tool_failure
 from core.addons import registry
 from core.addons.addon import Tool, find_tool
 from core.addons.hooks import CARD_MAX
-from core.connector import apps, arguments, catalog
+from core.connector import apps, arguments, catalog, limits, record
 from core.users import User
 
 logger = logging.getLogger(__name__)
@@ -96,8 +96,11 @@ async def judge(app: apps.App, user: User, tool: Tool, args: Dict[str, Any]) -> 
 async def judge_in_run(user: User, app_id: Optional[str], name: str, args: Dict[str, Any]) -> Verdict:
     """Judge a tool call Dana's agent makes in work done for app ``app_id`` (core/connector/scope.py):
     :func:`judge` with the app's own policy (``use_tools`` runs; anything the app does not see, and
-    everything once the app is paused or removed, is refused). A held call becomes the chat's
-    approval of that run, made from the pinned arguments."""
+    everything once the app is paused or removed, is refused), and the app's limits, as for its own calls
+    (core/connector/limits.py): the result characters a day before any tool reads more, the model-backed calls
+    a day before a tool marked ``Connector(model=True)``, the held calls a day (and the sends) before a prompt
+    is held. A held call becomes the chat's approval of that run, made from the pinned arguments, and is
+    recorded (``via`` ``run``) so it counts; so is every call that runs (:func:`ran_in_run`)."""
     from core.connector import scope
     app = scope.usable_app(user, app_id)
     if app is None:
@@ -107,4 +110,56 @@ async def judge_in_run(user: User, app_id: Optional[str], name: str, args: Dict[
     tool = find_tool(name)
     if tool is None or tool.connector is None:
         return Verdict(REFUSE, args, NOT_AVAILABLE)
-    return await judge(app, user, tool, args)
+    reached = limits.before_reading(user.id, app.id)
+    if reached is None and tool.connector.model:
+        reached = limits.before_model(user.id, app.id, catalog.model_names())
+    if reached is not None:
+        return _over_limit(user, app, reached, args)
+    verdict = await judge(app, user, tool, args)
+    if verdict.action == HOLD:
+        cls = catalog.tool_class(tool, verdict.args)
+        reached = limits.before_hold(user.id, app.id, cls, app.kind)
+        if reached is not None:
+            return _over_limit(user, app, reached, verdict.args)
+        record.add(user, app.id, tool.connector.name, cls, verdict.args, "held", via=limits.VIA_RUN)
+    return verdict
+
+
+def _over_limit(user: User, app: apps.App, reached: limits.Reached, args: Dict[str, Any]) -> Verdict:
+    from core.connector import notices  # notices reads apps and the record: at call time
+    notices.limit_reached(user, app, reached)
+    return Verdict(REFUSE, args, reached.sentence)
+
+
+def ran_in_run(user: User, app_id: Optional[str], name: str, args: Dict[str, Any], ok: bool, result: str) -> None:
+    """Record a tool call Dana's agent ran in work done for app ``app_id`` (``via`` ``run``): its size counts in
+    the app's result characters a day, a model-backed one in its model-backed calls."""
+    tool = find_tool(name)
+    if not app_id or tool is None or tool.connector is None:
+        return
+    record.add(user, app_id, tool.connector.name, catalog.tool_class(tool, args), args, "ran" if ok else "failed",
+               result_chars=len(result or ""), via=limits.VIA_RUN)
+
+
+def before_approved_run(user: User, app_id: Optional[str], name: str, args: Dict[str, Any]) -> Optional[str]:
+    """Before a prompt a run of app ``app_id`` asked runs once the user approved it: the sentence of the limit
+    it would pass (the sends a day for a send or a delete), else None."""
+    from core.connector import scope
+    tool = find_tool(name)
+    app = scope.usable_app(user, app_id) if app_id else None
+    if app is None or tool is None or tool.connector is None:
+        return None
+    if catalog.tool_class(tool, args) == catalog.SEND:
+        reached = limits.before_send(user.id, app.id)
+        if reached is not None:
+            return _over_limit(user, app, reached, args).sentence
+    return None
+
+
+def answered_in_run(user: User, app_id: Optional[str], name: str, outcome: str, result: str = "") -> None:
+    """The user answered a prompt a run of app ``app_id`` asked: its record (``via`` ``run``) says so, and an
+    approved send counts in the app's sends a day."""
+    tool = find_tool(name)
+    if not app_id or tool is None or tool.connector is None:
+        return
+    record.settle_run(user, app_id, tool.connector.name, outcome, len(result or ""))

@@ -265,9 +265,16 @@ def create(user: User, name: Any, addons: Iterable[Any], *, level: Any = None, a
     cloud one; a cloud app gets an end date when none is given and may have none allowed.
 
     Raises:
-        Invalid: a field that cannot be set (``catalog.check``), or a cloud app while the connector
-            listener is not configured (field ``kind``, the sentence says why).
+        Invalid: a field that cannot be set (``catalog.check``), a cloud app while the connector
+            listener is not configured (field ``kind``, the sentence says why), or one app more than a user
+            may have (``CONNECTOR_MAX_APPS``, field ``name``).
     """
+    from core.connector import limits  # limits imports nothing of the connector; read at call time all the same
+    with get_db_connection() as conn:
+        count = conn.execute("SELECT COUNT(*) FROM connected_apps WHERE user_id = ?", (user.id,)).fetchone()[0]
+    if count >= limits.max_apps():
+        raise Invalid("name", f"You have {count} connected apps, the most one person may have here. Remove one you "
+                              "no longer use first.")
     kind = _kind(kind)
     clean = clean_name(name)
     level = _level(level if level is not None else ("read" if kind == CLOUD else "act"))

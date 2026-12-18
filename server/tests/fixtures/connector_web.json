@@ -25,7 +25,8 @@
           "held_per_day": 40,
           "sends_per_day": 20,
           "asks_per_day": 50,
-          "model_calls_per_day": 100
+          "model_calls_per_day": 100,
+          "model_steps_per_day": 300
         },
         "used": {
           "calls_per_minute": 1,
@@ -33,7 +34,8 @@
           "held_per_day": 0,
           "sends_per_day": 0,
           "asks_per_day": 0,
-          "model_calls_per_day": 0
+          "model_calls_per_day": 0,
+          "model_steps_per_day": 0
         }
       },
       {
@@ -60,7 +62,8 @@
           "held_per_day": 40,
           "sends_per_day": 20,
           "asks_per_day": 50,
-          "model_calls_per_day": 100
+          "model_calls_per_day": 100,
+          "model_steps_per_day": 300
         },
         "used": {
           "calls_per_minute": 1,
@@ -68,7 +71,8 @@
           "held_per_day": 0,
           "sends_per_day": 0,
           "asks_per_day": 0,
-          "model_calls_per_day": 1
+          "model_calls_per_day": 1,
+          "model_steps_per_day": 0
         }
       },
       {
@@ -99,7 +103,8 @@
           "held_per_day": 40,
           "sends_per_day": 20,
           "asks_per_day": 50,
-          "model_calls_per_day": 100
+          "model_calls_per_day": 100,
+          "model_steps_per_day": 300
         },
         "used": {
           "calls_per_minute": 1,
@@ -107,7 +112,8 @@
           "held_per_day": 10,
           "sends_per_day": 4,
           "asks_per_day": 0,
-          "model_calls_per_day": 1
+          "model_calls_per_day": 1,
+          "model_steps_per_day": 0
         }
       }
     ],
@@ -338,7 +344,8 @@
         "held_per_day": 40,
         "sends_per_day": 20,
         "asks_per_day": 50,
-        "model_calls_per_day": 100
+        "model_calls_per_day": 100,
+        "model_steps_per_day": 300
       },
       "used": {
         "calls_per_minute": 1,
@@ -346,7 +353,8 @@
         "held_per_day": 0,
         "sends_per_day": 0,
         "asks_per_day": 0,
-        "model_calls_per_day": 0
+        "model_calls_per_day": 0,
+        "model_steps_per_day": 0
       }
     },
     "token": "token-4",

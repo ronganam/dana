@@ -8,8 +8,17 @@
 | sends a day | ``CONNECTOR_SENDS_PER_DAY`` | 20 | the record: calls of the always-ask class approved today |
 | ``ask_dana`` calls a day | ``CONNECTOR_ASKS_PER_DAY`` | 50 | the record: ``ask_dana`` calls today that were not refused, and those running |
 | model-backed calls a day | ``CONNECTOR_MODEL_CALLS_PER_DAY`` | 100 | the record: calls today of tools marked ``Connector(model=True)``, and those running |
+| model steps a day | ``CONNECTOR_MODEL_STEPS_PER_DAY`` | 300 | ``connector_steps``: every call of Dana's model made in the app's work (each step of an ``ask_dana`` run or of a watch the app made, and a tool's own model calls) |
 
 A cloud app's held calls a day are ``CONNECTOR_CLOUD_HELD_PER_DAY`` (15): it is reachable from the internet.
+
+Every limit counts the app's work on every path: its direct calls, and the tool calls Dana's agent makes in
+work done for it (an ``ask_dana`` run, a watch it made: ``policy.judge_in_run``, recorded with ``via``
+``run``), including the prompts such a run holds for the user's OK and the sends the user approves there.
+
+**All of a user's apps together** get at most ``CONNECTOR_USER_LIMIT_TIMES`` (2) times one app's limit of
+each day's limit (an app's own limit is reached first; then the user's ceiling), and a user may have at most
+``CONNECTOR_MAX_APPS`` (10) apps.
 Every limit is checked before any model call or other costly work of the call (core/connector/protocol.py:
 the arguments, then the limits, then the pin, which may compile a watch).
 
@@ -34,16 +43,22 @@ from core import clock
 from core.db import get_db_connection
 
 CALLS, RESULT_CHARS, HELD, SENDS = "calls_per_minute", "result_chars_per_day", "held_per_day", "sends_per_day"
-ASKS, MODEL = "asks_per_day", "model_calls_per_day"
-NAMES = (CALLS, RESULT_CHARS, HELD, SENDS, ASKS, MODEL)
-DEFAULTS = {CALLS: 60, RESULT_CHARS: 2_000_000, HELD: 40, SENDS: 20, ASKS: 50, MODEL: 100}
+ASKS, MODEL, STEPS = "asks_per_day", "model_calls_per_day", "model_steps_per_day"
+NAMES = (CALLS, RESULT_CHARS, HELD, SENDS, ASKS, MODEL, STEPS)
+DEFAULTS = {CALLS: 60, RESULT_CHARS: 2_000_000, HELD: 40, SENDS: 20, ASKS: 50, MODEL: 100, STEPS: 300}
 ENV = {CALLS: "CONNECTOR_CALLS_PER_MINUTE", RESULT_CHARS: "CONNECTOR_RESULT_CHARS_PER_DAY",
        HELD: "CONNECTOR_HELD_PER_DAY", SENDS: "CONNECTOR_SENDS_PER_DAY", ASKS: "CONNECTOR_ASKS_PER_DAY",
-       MODEL: "CONNECTOR_MODEL_CALLS_PER_DAY"}
+       MODEL: "CONNECTOR_MODEL_CALLS_PER_DAY", STEPS: "CONNECTOR_MODEL_STEPS_PER_DAY"}
+# All of a user's apps together: this many times one app's limit of each day's limit; and how many apps.
+USER_TIMES_ENV, USER_TIMES_DEFAULT = "CONNECTOR_USER_LIMIT_TIMES", 2
+MAX_APPS_ENV, MAX_APPS_DEFAULT = "CONNECTOR_MAX_APPS", 10
+# The record's ``via`` of a tool call Dana's agent made in work done for an app (not the app's own call).
+VIA_RUN = "run"
 # A cloud app (reachable from the internet) has its own, lower, held calls a day.
 CLOUD_HELD_ENV, CLOUD_HELD_DEFAULT = "CONNECTOR_CLOUD_HELD_PER_DAY", 15
 WORDS = {CALLS: "calls a minute", RESULT_CHARS: "characters of results a day", HELD: "requests for your OK a day",
-         SENDS: "sends a day", ASKS: "requests to Dana (ask_dana) a day", MODEL: "calls that use Dana's model a day"}
+         SENDS: "sends a day", ASKS: "requests to Dana (ask_dana) a day", MODEL: "calls that use Dana's model a day",
+         STEPS: "steps of Dana's model a day"}
 SEND_CLASS = "send_or_destroy"
 ASK_TOOL = "ask_dana"
 # The longest ask_dana message (characters): longer is refused before anything runs.
@@ -71,10 +86,12 @@ def running(app_id: str, name: str) -> Iterator[None]:
 
 @dataclass(frozen=True)
 class Reached:
-    """A limit an app reached: which, the most it allows, when it resets (aware, the server's zone)."""
+    """A limit an app reached: which, the most it allows, when it resets (aware, the server's zone);
+    ``everyone``: the ceiling of all the user's apps together, not the app's own."""
     limit: str
     most: int
     resets_at: datetime.datetime
+    everyone: bool = False
 
     @property
     def sentence(self) -> str:
@@ -82,13 +99,41 @@ class Reached:
         when = self.resets_at.strftime("%H:%M")
         if self.limit != CALLS:
             when = f"midnight ({when}, the server's time)"
-        return (f"This app reached its limit of {self.most:,} {WORDS[self.limit]} in Dana, so nothing was done. It "
+        who = "The user's connected apps together reached their" if self.everyone else "This app reached its"
+        return (f"{who} limit of {self.most:,} {WORDS[self.limit]} in Dana, so nothing was done. It "
                 f"resets at {when}; do not retry before then.")
 
     @property
     def structured(self) -> Dict[str, object]:
         return {"status": "limit_reached", "limit": self.limit, "most": self.most,
-                "resets_at": self.resets_at.isoformat(timespec="seconds")}
+                "resets_at": self.resets_at.isoformat(timespec="seconds"),
+                **({"all_apps": True} if self.everyone else {})}
+
+
+def _setting(env: str, default: int) -> int:
+    try:
+        return max(1, int(os.getenv(env) or default))
+    except ValueError:
+        return default
+
+
+def user_most(name: str, kind: str = "local") -> int:
+    """The most all of a user's apps together get of the day's limit ``name``."""
+    return most(name, kind) * _setting(USER_TIMES_ENV, USER_TIMES_DEFAULT)
+
+
+def max_apps() -> int:
+    """How many connected apps a user may have (``CONNECTOR_MAX_APPS``)."""
+    return _setting(MAX_APPS_ENV, MAX_APPS_DEFAULT)
+
+
+def _over(name: str, app_count: int, user_count: int, kind: str = "local") -> Optional[Reached]:
+    """The day's limit ``name`` reached by the app (``app_count``) or by all the user's apps (``user_count``)."""
+    if app_count >= most(name, kind):
+        return Reached(name, most(name, kind), _midnight())
+    if user_count >= user_most(name, kind):
+        return Reached(name, user_most(name, kind), _midnight(), everyone=True)
+    return None
 
 
 def most(name: str, kind: str = "local") -> int:
@@ -132,42 +177,67 @@ def calls_this_minute(app_id: str) -> int:
     return len(_trim(app_id, time.monotonic()))
 
 
-def result_chars_today(user_id: str, app_id: str) -> int:
-    """Characters of results the app got today."""
+def _whose(user_id: str, app_id: Optional[str], app_column: str = "app_id") -> Tuple[str, Tuple[str, ...]]:
+    """The WHERE part for one app of the user's (``app_id``) or all of them (None)."""
+    if app_id is None:
+        return "user_id = ?", (user_id,)
+    return f"user_id = ? AND {app_column} = ?", (user_id, app_id)
+
+
+def result_chars_today(user_id: str, app_id: Optional[str]) -> int:
+    """Characters of results the app (None: all the user's apps) got today, in its calls and its runs."""
+    where, args = _whose(user_id, app_id)
     with get_db_connection() as conn:
-        row = conn.execute("SELECT COALESCE(SUM(result_chars), 0) FROM connector_calls WHERE user_id = ? AND "
-                           "app_id = ? AND at >= ?", (user_id, app_id, _utc(_day_start()))).fetchone()
+        row = conn.execute(f"SELECT COALESCE(SUM(result_chars), 0) FROM connector_calls WHERE {where} AND at >= ?",
+                           (*args, _utc(_day_start()))).fetchone()
     return int(row[0])
 
 
-def held_today(user_id: str, app_id: str) -> int:
-    """Held calls the app made today."""
+def held_today(user_id: str, app_id: Optional[str]) -> int:
+    """Held calls the app (None: all the user's apps) made today, and the prompts its runs asked for the user's
+    OK (recorded ``via`` ``run``)."""
+    where, args = _whose(user_id, app_id)
     with get_db_connection() as conn:
-        row = conn.execute("SELECT COUNT(*) FROM held_calls WHERE user_id = ? AND app_id = ? AND created_at >= ?",
-                           (user_id, app_id, _utc(_day_start()))).fetchone()
-    return int(row[0])
+        held = conn.execute(f"SELECT COUNT(*) FROM held_calls WHERE {where} AND created_at >= ?",
+                            (*args, _utc(_day_start()))).fetchone()
+        asked = conn.execute(f"SELECT COUNT(*) FROM connector_calls WHERE {where} AND via = ? AND outcome IN "
+                             "('held', 'approved', 'denied', 'expired') AND at >= ?",
+                             (*args, VIA_RUN, _utc(_day_start()))).fetchone()
+    return int(held[0]) + int(asked[0])
 
 
-def sends_today(user_id: str, app_id: str) -> int:
-    """Calls of the always-ask class (``send_or_destroy``) the user approved today and that ran."""
+def sends_today(user_id: str, app_id: Optional[str]) -> int:
+    """Calls of the always-ask class (``send_or_destroy``) the user approved today and that ran (the app's own and
+    its runs'; None: all the user's apps)."""
+    where, args = _whose(user_id, app_id)
     with get_db_connection() as conn:
-        row = conn.execute("SELECT COUNT(*) FROM connector_calls WHERE user_id = ? AND app_id = ? AND class = ? "
+        row = conn.execute(f"SELECT COUNT(*) FROM connector_calls WHERE {where} AND class = ? "
                            "AND outcome = 'approved' AND at >= ?",
-                           (user_id, app_id, SEND_CLASS, _utc(_day_start()))).fetchone()
+                           (*args, SEND_CLASS, _utc(_day_start()))).fetchone()
     return int(row[0])
 
 
-def calls_of_today(user_id: str, app_id: str, tools: Sequence[str], *, refused: bool = True) -> int:
-    """The app's calls today of the connector tools ``tools`` (a call refused by a limit is not recorded);
-    ``refused``: count the refused ones too (a refused call of a model-backed tool may have cost a model call in its
-    pin; a refused ``ask_dana`` never ran)."""
+def calls_of_today(user_id: str, app_id: Optional[str], tools: Sequence[str], *, refused: bool = True) -> int:
+    """The app's calls today of the connector tools ``tools`` (a call refused by a limit is not recorded), its runs'
+    too; None: all the user's apps. ``refused``: count the refused ones too (a refused call of a model-backed tool
+    may have cost a model call in its pin; a refused ``ask_dana`` never ran)."""
     if not tools:
         return 0
     marks = ",".join("?" * len(tools))
     also = "" if refused else "AND outcome != 'refused' "
+    where, args = _whose(user_id, app_id)
     with get_db_connection() as conn:
-        row = conn.execute(f"SELECT COUNT(*) FROM connector_calls WHERE user_id = ? AND app_id = ? AND tool IN ({marks}) "
-                           f"{also}AND at >= ?", (user_id, app_id, *tools, _utc(_day_start()))).fetchone()
+        row = conn.execute(f"SELECT COUNT(*) FROM connector_calls WHERE {where} AND tool IN ({marks}) "
+                           f"{also}AND at >= ?", (*args, *tools, _utc(_day_start()))).fetchone()
+    return int(row[0])
+
+
+def steps_today(user_id: str, app_id: Optional[str]) -> int:
+    """Calls of Dana's model made today in the app's work (None: all the user's apps' work)."""
+    where, args = _whose(user_id, app_id)
+    with get_db_connection() as conn:
+        row = conn.execute(f"SELECT COALESCE(SUM(steps), 0) FROM connector_steps WHERE {where} AND day = ?",
+                           (*args, _day_start().date().isoformat())).fetchone()
     return int(row[0])
 
 
@@ -176,7 +246,13 @@ def used(user_id: str, app_id: str, model_tools: Sequence[str] = ()) -> Dict[str
     marked ``Connector(model=True)``."""
     return {CALLS: calls_this_minute(app_id), RESULT_CHARS: result_chars_today(user_id, app_id),
             HELD: held_today(user_id, app_id), SENDS: sends_today(user_id, app_id),
-            ASKS: calls_of_today(user_id, app_id, (ASK_TOOL,), refused=False), MODEL: calls_of_today(user_id, app_id, model_tools)}
+            ASKS: calls_of_today(user_id, app_id, (ASK_TOOL,), refused=False),
+            MODEL: calls_of_today(user_id, app_id, model_tools), STEPS: steps_today(user_id, app_id)}
+
+
+def before_reading(user_id: str, app_id: str) -> Optional[Reached]:
+    """Before the app (or its run) reads more: the result characters a day, its own and all the user's apps'."""
+    return _over(RESULT_CHARS, result_chars_today(user_id, app_id), result_chars_today(user_id, None))
 
 
 def take_call(user_id: str, app_id: str) -> Optional[Reached]:
@@ -186,31 +262,49 @@ def take_call(user_id: str, app_id: str) -> Optional[Reached]:
     if len(times) >= most(CALLS):
         resets = clock.now() + datetime.timedelta(seconds=max(1.0, WINDOW - (now - times[0])))
         return Reached(CALLS, most(CALLS), resets.replace(microsecond=0))
-    if result_chars_today(user_id, app_id) >= most(RESULT_CHARS):
-        return Reached(RESULT_CHARS, most(RESULT_CHARS), _midnight())
+    reached = before_reading(user_id, app_id)
+    if reached is not None:
+        return reached
     times.append(now)
     return None
 
 
-def refused_today(user_id: str, app_id: str, tools: Sequence[str]) -> int:
+def take_step(user_id: str, app_id: str) -> Optional[Reached]:
+    """Before a call of Dana's model in the app's work (a step of its run, a tool's model call): the model steps a
+    day, the app's and all the user's apps'; None: it may run, and it is counted."""
+    reached = _over(STEPS, steps_today(user_id, app_id), steps_today(user_id, None))
+    if reached is not None:
+        return reached
+    with get_db_connection() as conn:
+        conn.execute("INSERT INTO connector_steps (user_id, app_id, day, steps) VALUES (?, ?, ?, 1) "
+                     "ON CONFLICT(user_id, app_id, day) DO UPDATE SET steps = steps + 1",
+                     (user_id, app_id, _day_start().date().isoformat()))
+        conn.commit()
+    return None
+
+
+def refused_today(user_id: str, app_id: Optional[str], tools: Sequence[str]) -> int:
     """The app's calls today of the connector tools ``tools`` that were refused (a watch request that did not
-    compile cost a model call all the same)."""
+    compile cost a model call all the same); None: all the user's apps."""
     if not tools:
         return 0
     marks = ",".join("?" * len(tools))
+    where, args = _whose(user_id, app_id)
     with get_db_connection() as conn:
-        row = conn.execute(f"SELECT COUNT(*) FROM connector_calls WHERE user_id = ? AND app_id = ? AND tool IN ({marks}) "
-                           "AND outcome = 'refused' AND at >= ?", (user_id, app_id, *tools, _utc(_day_start()))).fetchone()
+        row = conn.execute(f"SELECT COUNT(*) FROM connector_calls WHERE {where} AND tool IN ({marks}) "
+                           "AND outcome = 'refused' AND at >= ?", (*args, *tools, _utc(_day_start()))).fetchone()
     return int(row[0])
 
 
 def before_hold(user_id: str, app_id: str, cls: str, kind: str = "local", costly: Sequence[str] = ()) -> Optional[Reached]:
-    """Before a new held call of the app (class ``cls``, an app of ``kind``): the limit it would pass (None: it
-    may be held). ``costly``: tools whose pin costs a model call before they are held (``add_watch_rule``'s
-    compile): their refused calls today count as held calls too, so a request that never compiles is limited the
-    same."""
-    if held_today(user_id, app_id) + refused_today(user_id, app_id, costly) >= most(HELD, kind):
-        return Reached(HELD, most(HELD, kind), _midnight())
+    """Before a new held call of the app (class ``cls``, an app of ``kind``), or a prompt its run asks: the limit
+    it would pass (None: it may be held). ``costly``: tools whose pin costs a model call before they are held
+    (``add_watch_rule``'s compile): their refused calls today count as held calls too, so a request that never
+    compiles is limited the same."""
+    reached = _over(HELD, held_today(user_id, app_id) + refused_today(user_id, app_id, costly),
+                    held_today(user_id, None) + refused_today(user_id, None, costly), kind)
+    if reached is not None:
+        return reached
     if cls == SEND_CLASS:
         return before_send(user_id, app_id)
     return None
@@ -218,23 +312,19 @@ def before_hold(user_id: str, app_id: str, cls: str, kind: str = "local", costly
 
 def before_ask(user_id: str, app_id: str) -> Optional[Reached]:
     """Before an ``ask_dana`` of the app (a whole turn of Dana's agent): its asks a day, when it would pass them."""
-    if calls_of_today(user_id, app_id, (ASK_TOOL,), refused=False) + _running.get((app_id, ASKS), 0) >= most(ASKS):
-        return Reached(ASKS, most(ASKS), _midnight())
-    return None
+    return _over(ASKS, calls_of_today(user_id, app_id, (ASK_TOOL,), refused=False) + _running.get((app_id, ASKS), 0),
+                 calls_of_today(user_id, None, (ASK_TOOL,), refused=False))
 
 
 def before_model(user_id: str, app_id: str, model_tools: Sequence[str]) -> Optional[Reached]:
     """Before a call of a tool marked ``Connector(model=True)``: the app's model-backed calls a day."""
-    if calls_of_today(user_id, app_id, model_tools) + _running.get((app_id, MODEL), 0) >= most(MODEL):
-        return Reached(MODEL, most(MODEL), _midnight())
-    return None
+    return _over(MODEL, calls_of_today(user_id, app_id, model_tools) + _running.get((app_id, MODEL), 0),
+                 calls_of_today(user_id, None, model_tools))
 
 
 def before_send(user_id: str, app_id: str) -> Optional[Reached]:
-    """Before a send of the app runs (held, or approved): the sends limit, when it would pass it."""
-    if sends_today(user_id, app_id) >= most(SENDS):
-        return Reached(SENDS, most(SENDS), _midnight())
-    return None
+    """Before a send of the app runs (held, or approved, in its own call or in its run): the sends limit."""
+    return _over(SENDS, sends_today(user_id, app_id), sends_today(user_id, None))
 
 
 def forget(app_id: str) -> None:
