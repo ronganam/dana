@@ -25,7 +25,9 @@ COLUMN_BEST = ("", "low", "high")
 # Columns that never leave the server (who owns, created or set the link of a row).
 OWNER_COLUMNS = ("user_id", "created_by", "url_set_by", "written_by_app", "app_text")
 # The columns whose text an app may write (core/authorship.py): each keeps which app wrote it.
-TEXT_COLUMNS = ("title", "body", "fields")
+# The columns whose text a connected app may have written (core/authorship.py): what it sets, and what the media
+# pipeline fills from a link it set (summary, transcript, the media's tags and title).
+TEXT_COLUMNS = ("title", "body", "fields", "tags", "url", "summary", "transcript")
 
 
 def clean_str(value: Any, default: str = "") -> str:

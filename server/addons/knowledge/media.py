@@ -6,7 +6,13 @@ stored on the entry; the files live in ``paths.MEDIA_DIR`` and are served at
 Processing runs as the user who owns the entry (the owner of its project), so
 the model calls it makes are attributed to them (docs/usage.md). The download
 is restricted (core/outbound.py) unless both the user who last set the link
-(``entries.url_set_by``) and the one who asked for it have ``manage_server``.
+(``entries.url_set_by``) and the one who asked for it have ``manage_server``, the
+link was not set in work for a connected app or a turn that read others' words
+(``url_set_by`` is then empty, and the ``url`` column is the app's: restricted for
+good, whoever presses Retry), and the work that asks is not such work either. What
+the pipeline fills from a link an app set (summary, transcript, the media's tags and
+title) is marked as that app's words (core/authorship.py), and its model calls run
+inside the app's call, so they count against the app's limits.
 """
 
 import asyncio
@@ -17,11 +23,11 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, Optional, Set, Tuple
 
-from core import budget, llm, outbound, paths, users
+from core import authorship, budget, llm, outbound, paths, users
 from core.db import get_db_connection
 from core.text import untrusted
 from core.users import User
-from addons.knowledge.values import clean_str, loads_json
+from addons.knowledge.values import TEXT_COLUMNS, clean_str, loads_json
 
 logger = logging.getLogger(__name__)
 
@@ -180,9 +186,13 @@ def apply_media_result(entry_id: str, result: Dict[str, Any]) -> None:
     """Store the output of the media/download pipeline on an entry."""
     with get_db_connection() as conn:
         # scoped: the media pipeline's own entry, processed as its owner (process_knowledge_media)
-        row = conn.execute("SELECT title, tags FROM entries WHERE id = ?", (entry_id,)).fetchone()
+        row = conn.execute("SELECT title, tags, url, app_text, written_by_app FROM entries WHERE id = ?",
+                           (entry_id,)).fetchone()
         if row is None:
             return
+        # What the link brings in is the words of whoever chose the link: an app's, when it set it.
+        found = authorship.marks(row, TEXT_COLUMNS)
+        app = found.get("url", "")
 
         media_tags = result.get("tags") or []
         media_tags = media_tags if isinstance(media_tags, list) else []
@@ -208,9 +218,16 @@ def apply_media_result(entry_id: str, result: Dict[str, Any]) -> None:
             ),
         )
         # Only adopt the real media title when the entry has none yet.
-        if clean_str(row["title"]) == "" and result.get("title"):
+        adopt = clean_str(row["title"]) == "" and bool(result.get("title"))
+        if adopt:
             # scoped: the media pipeline's own entry, processed as its owner (process_knowledge_media)
             conn.execute("UPDATE entries SET title = ? WHERE id = ?", (result["title"], entry_id))
+        if app:
+            filled = [c for c in ("summary", "transcript") if result.get(c)] + (["tags"] if media_tags else [])
+            stored = authorship._stored({**found, **{c: app for c in filled + (["title"] if adopt else [])}})
+            # scoped: the media pipeline's own entry, processed as its owner (process_knowledge_media)
+            conn.execute("UPDATE entries SET app_text = ?, written_by_app = ? WHERE id = ?",
+                         (stored[authorship.MARKS], stored[authorship.SUMMARY], entry_id))
         conn.commit()
 
 
@@ -231,6 +248,14 @@ def _link_of_entry(entry_id: str) -> Optional[Tuple[Optional[str], Optional[User
     return row["url"], users.get(row["url_set_by"]) if row["url_set_by"] else None
 
 
+def _url_app(entry_id: str) -> str:
+    """The connected app that set the entry's link ('' when the user did)."""
+    with get_db_connection() as conn:
+        # scoped: the pipeline reads its entry's link before acting as the entry's owner
+        row = conn.execute("SELECT app_text, written_by_app FROM entries WHERE id = ?", (entry_id,)).fetchone()
+    return authorship.marks(row, TEXT_COLUMNS).get("url", "") if row is not None else ""
+
+
 async def process_knowledge_media(entry_id: str, url: str, requester: User) -> None:
     """Download media for a URL and enrich the entry, as the entry's owner.
 
@@ -248,7 +273,8 @@ async def process_knowledge_media(entry_id: str, url: str, requester: User) -> N
     if (stored_url or "") != (url or ""):
         logger.info("Media processing skipped: the URL of entry %s changed since it was requested", entry_id)
         return
-    restricted = not outbound.trusted(requester) or setter is None or not outbound.trusted(setter)
+    restricted = (not outbound.trusted(requester) or setter is None or not outbound.trusted(setter)
+                  or bool(_url_app(entry_id)))
     with users.acting_as(owner):
         try:
             result = await download_and_process_media(url, restricted)

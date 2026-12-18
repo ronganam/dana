@@ -296,6 +296,13 @@ def search_rows(user: Optional[User], ids: List[str]) -> List[Dict[str, Any]]:
 
 # --- Writes ----------------------------------------------------------------------------
 
+def _url_setter(user: User) -> Optional[str]:
+    """Who sets a link, as ``url_set_by`` records it: ``user``, or nobody (restricted for good, whoever presses
+    Retry) when the link is chosen in work for a connected app or a turn that reads others' words
+    (:func:`core.outbound.untrusted_work`)."""
+    return None if outbound.untrusted_work() else user.id
+
+
 def check_url(user: User, url: Optional[str]) -> None:
     """A link ``user`` is about to set on an entry: for a user without
     ``manage_server``, http(s) on a host that is not internal as far as it can
@@ -329,8 +336,9 @@ async def create_entry(user: User, project_id: str, *, kind: str = "note", title
     check_url(user, url)
     section = _section_of(project_id, section_id)
     entry_id = str(uuid.uuid4())
-    marks = authorship.writes(None, [c for c, v in (("title", clean_str(title)), ("body", body or ""),
-                                                    ("fields", clean_fields(fields))) if v not in ("", "[]")])
+    texts = {c: v for c, v in (("title", clean_str(title)), ("body", body or ""), ("fields", clean_fields(fields)),
+                               ("tags", clean_tags(tags)), ("url", clean_str(url))) if v not in ("", "[]", None)}
+    marks = authorship.writes(None, list(texts), values=texts)
     with get_db_connection() as conn:
         conn.execute(
             """
@@ -343,7 +351,7 @@ async def create_entry(user: User, project_id: str, *, kind: str = "note", title
                 norm_kind(kind), clean_str(title), body or "",
                 clean_fields(fields), norm_status(status), norm_priority(priority),
                 clean_str(due_at) or None, clean_tags(tags), clean_str(url) or None,
-                owner, user.id, user.id if clean_str(url) else None, section, norm_decision(decision),
+                owner, user.id, _url_setter(user) if clean_str(url) else None, section, norm_decision(decision),
                 marks[authorship.SUMMARY], marks[authorship.MARKS],
             ),
         )
@@ -414,7 +422,7 @@ def update_entry(user: User, entry_id: str, *, kind: Optional[str] = None, title
         sets.append("user_id = ?"); args.append(new_owner)
     if url_changed:
         # Who set the link decides how freely it is downloaded (media.process_knowledge_media).
-        sets.append("url_set_by = ?"); args.append(user.id)
+        sets.append("url_set_by = ?"); args.append(_url_setter(user))
     written = {s.split(" ", 1)[0]: a for s, a in zip(sets, args) if s.split(" ", 1)[0] in TEXT_COLUMNS}
     written = {c: v for c, v in written.items() if (v or "") != (current.get(c) or "")}
     if written:
