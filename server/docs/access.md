@@ -428,7 +428,10 @@ model in [`SECURITY.md`](../../SECURITY.md). Tests: `bin/test test_security`
   (knowledge link media) by a user without `manage_server` must be `http` /
   `https` on a host whose every address is public (no loopback, private,
   link-local, CGNAT, reserved: no pod network, cluster services, node, cloud
-  metadata or home LAN); a name that does not resolve is refused. The URL is
+  metadata or home LAN; no prefix of IANA's special-purpose registries, so no
+  NAT64 `64:ff9b::/96`, IPv4-compatible `::a.b.c.d`, 6to4 or Teredo either,
+  an IPv4-mapped address read as its IPv4 one: the connector's own list,
+  `core/special_addresses.py`); a name that does not resolve is refused. The URL is
   checked before the download, and again at every connection the download
   makes: yt-dlp runs through `outbound.Gate`, a proxy on loopback that
   exists for that one download (`--proxy`, and `http_proxy` / `https_proxy`
@@ -440,7 +443,10 @@ model in [`SECURITY.md`](../../SECURITY.md). Tests: `bin/test test_security`
   (`--use-extractors default,-generic`), formats yt-dlp fetches itself over
   http(s), HLS or DASH (never ffmpeg's rtmp / rtsp, which would not use the
   proxy), ignores any yt-dlp config file, and ffmpeg reads only local files
-  when it merges or converts (`-protocol_whitelist file,crypto,data`). The
+  when it merges or converts (`-protocol_whitelist file,crypto,data`). It
+  has 30 minutes in all (`media.RESTRICTED_SECONDS`): then yt-dlp and every
+  process it started are killed (it runs in a process group of its own) and
+  the gate closes. The
   URL is always passed after `--` (never read as an option). For a knowledge entry what
   counts is who chose the link: `entries.url_set_by` records the user who
   last set it (saving the entry, or changing its URL — a change that sends

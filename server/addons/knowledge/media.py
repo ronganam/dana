@@ -19,6 +19,7 @@ import asyncio
 import json
 import logging
 import os
+import signal
 import uuid
 from pathlib import Path
 from typing import Any, Dict, Optional, Set, Tuple
@@ -80,6 +81,34 @@ def proxied_env(proxy: str) -> Dict[str, str]:
     return env
 
 
+# The most a restricted download may take, all of it (yt-dlp and the ffmpeg it starts); then its process tree is
+# killed and the gate closed. Generous: a long video over a slow line fits.
+RESTRICTED_SECONDS = 30 * 60
+
+
+class TooLong(Exception):
+    """A restricted download ran past :data:`RESTRICTED_SECONDS` (its process tree was killed)."""
+
+
+async def _bounded(command: list, env: Dict[str, str], seconds: float) -> Tuple[int, bytes, bytes]:
+    """Run ``command`` in a process group of its own; its exit code and output, or :class:`TooLong` once
+    ``seconds`` pass, the whole group killed (yt-dlp and every ffmpeg it started)."""
+    process = await asyncio.create_subprocess_exec(*command, env=env, stdout=asyncio.subprocess.PIPE,
+                                                   stderr=asyncio.subprocess.PIPE, start_new_session=True)
+    try:
+        stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=seconds)
+    except (asyncio.TimeoutError, asyncio.CancelledError) as e:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+        await process.wait()
+        if isinstance(e, asyncio.CancelledError):
+            raise
+        raise TooLong(f"the download took more than {seconds:.0f} seconds") from None
+    return process.returncode if process.returncode is not None else -1, stdout, stderr
+
+
 async def download_and_process_media(url: str, restricted: bool) -> dict:
     """
     Downloads media from a URL using yt-dlp, extracts metadata, 
@@ -91,7 +120,8 @@ async def download_and_process_media(url: str, restricted: bool) -> dict:
     yt-dlp runs through :class:`core.outbound.Gate`, which checks every
     connection it makes (redirects, CDNs, a second lookup of the name) as it
     is made, with site extractors only (:func:`ytdlp_command`). Unrestricted,
-    the download is as it always was.
+    the download is as it always was. A restricted one has a total time limit (:data:`RESTRICTED_SECONDS`):
+    past it, its process tree is killed and the gate closed.
     """
     if restricted:
         try:
@@ -104,20 +134,23 @@ async def download_and_process_media(url: str, restricted: bool) -> dict:
         file_id = str(uuid.uuid4())
         output_template = os.path.join(MEDIA_DIR, f"{file_id}.%(ext)s")
         if restricted:  # every connection through the gate: checked where it is made (core/outbound.py)
-            async with outbound.Gate() as gate:
-                process = await asyncio.create_subprocess_exec(
-                    *ytdlp_command(url, output_template, gate.url), env=proxied_env(gate.url),
-                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-                stdout, stderr = await process.communicate()
+            try:
+                async with outbound.Gate() as gate:  # closed on the way out, the time limit's too
+                    returncode, stdout, stderr = await _bounded(
+                        ytdlp_command(url, output_template, gate.url), proxied_env(gate.url), RESTRICTED_SECONDS)
+            except TooLong as e:
+                logger.warning(f"Link download stopped: {e}")
+                return {"error": "Download took too long", "details": str(e)}
         else:
             process = await asyncio.create_subprocess_exec(
                 *ytdlp_command(url, output_template, None),
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
             stdout, stderr = await process.communicate()
+            returncode = process.returncode
         
-        if process.returncode != 0:
+        if returncode != 0:
             err_msg = stderr.decode('utf-8').strip()
-            logger.error(f"yt-dlp failed for {url} with exit code {process.returncode}:\nSTDERR:\n{err_msg}")
+            logger.error(f"yt-dlp failed for {url} with exit code {returncode}:\nSTDERR:\n{err_msg}")
             return {"error": "Download failed", "details": err_msg}
             
         # Parse JSON info from yt-dlp stdout

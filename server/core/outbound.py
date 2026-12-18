@@ -24,6 +24,7 @@ import socket
 from typing import List, Optional, Set, Tuple
 from urllib.parse import urlsplit
 
+from core import special_addresses
 from core.users import User
 
 SCHEMES = ("http", "https")
@@ -54,9 +55,9 @@ def trusted(user: User) -> bool:
 
 
 def _public(ip: ipaddress._BaseAddress) -> bool:
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-        ip = ip.ipv4_mapped
-    return ip.is_global and not ip.is_multicast
+    """The connector's list (core/special_addresses.py): no private range, no IANA special-purpose prefix (NAT64,
+    IPv4-compatible, 6to4, Teredo…), IPv6 global unicast; an IPv4-mapped address read as its IPv4 one first."""
+    return special_addresses.public(ip)  # type: ignore[arg-type]
 
 
 async def _resolve(host: str, port: int) -> List[str]:
