@@ -108,6 +108,26 @@ def pending_card(user: User, session_id: str, pending: Dict[str, Any]) -> Dict[s
     return approval_text.asked_by(card, app.name) if app is not None else card
 
 
+def asker(user: User, session_id: Optional[str], pending: Optional[Dict[str, Any]]) -> str:
+    """The name of the connected app a session's open prompt was asked for (:func:`asking_app`; "A connected app"
+    when it is gone), "" for Dana's own: a pick's ``asker`` (``selection_request``, ``selection_required``), so a
+    client answers it only on its card, as the approval card's ``asker`` does."""
+    app_id = asking_app(session_id, pending)
+    if not app_id:
+        return ""
+    app = apps.get(user, app_id)
+    return app.name if app is not None else "A connected app"
+
+
+def asker_now(user: User) -> str:
+    """The name of the connected app the current work is done for ("" for Dana's own work), for a pick asked in it."""
+    found = registry.acting_for()
+    if found is None or found.user_id != user.id:
+        return ""
+    app = apps.get(user, found.app_id)
+    return app.name if app is not None else "A connected app"
+
+
 @contextlib.contextmanager
 def runs_in(user: User, session_id: str) -> Iterator[None]:
     """Start a run inside this: when it is done for a connected app (:func:`app_of_run`), as that

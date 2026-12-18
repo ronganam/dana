@@ -973,13 +973,19 @@ class AgentOrchestrator:
 
                     options = options[:MAX_SELECTION_OPTIONS]
                     logger.info(f"Agent requested user selection: '{tool_args.get('prompt', '')}'")
-                    emit({
+                    picked: Dict[str, Any] = {
                         "type": "selection_required",
                         "id": tc_id,
                         "prompt": tool_args.get("prompt", ""),
                         "options": options,
                         "multiple": bool(tool_args.get("multiple", False)),
-                    })
+                    }
+                    # Asked in a connected app's work: picked only on its card, as its approve (docs/connector.md).
+                    from core.connector import scope as connector_scope
+                    who = connector_scope.asker_now(users.current())
+                    if who:
+                        picked["asker"] = who
+                    emit(picked)
                     return {
                         "status": "awaiting_selection",
                         "prompt": tool_args.get("prompt", ""),
