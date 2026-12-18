@@ -161,6 +161,23 @@ async def main() -> None:
                                                              "Origin": "https://other.example.com"})
         check("a proxy that rewrites Host: PUBLIC_URL's origin is the server's own too (and no other)",
               rewritten == 200 and other == 403, (rewritten, other))
+        # The third review's finding 7(b): nginx's default proxy_pass rewrites Host, so without PUBLIC_URL every
+        # POST of the web UI on plain HTTP (no fetch metadata there) is refused: the log line says what to set.
+        with mock.patch.object(same_origin.logger, "warning") as warned:
+            behind_nginx = await post(c, "/api/connector/held/h1", {**COOKIE, **json_type, "Host": "127.0.0.1:8080",
+                                                                    "Origin": "http://dana.lan.example.com"})
+            unset_line = warned.call_args[0][0] if warned.call_args else ""
+            with mock.patch.dict(os.environ, {"PUBLIC_URL": "https://dana.example.com"}):
+                await post(c, "/api/connector/held/h1", {**COOKIE, **json_type, "Host": "127.0.0.1:8080",
+                                                         "Origin": "http://elsewhere.example.com"})
+            set_line = warned.call_args[0][0] if warned.call_args else ""
+            await post(c, "/api/connector/held/h1", {**COOKIE, **json_type, "Sec-Fetch-Site": "cross-site"})
+            fetch_line = warned.call_args[0][0] if warned.call_args else ""
+        check("an Origin refused while PUBLIC_URL is unset: the log line says to set PUBLIC_URL or keep Host (never the "
+              "header's value); not when PUBLIC_URL is set, nor for a refusal by fetch metadata",
+              behind_nginx == 403 and "set PUBLIC_URL" in unset_line and "proxy_set_header Host $host" in unset_line
+              and "dana.lan.example.com" not in unset_line and "PUBLIC_URL" not in set_line
+              and "PUBLIC_URL" not in fetch_line, (unset_line, set_line, fetch_line))
         sw = await post(c, "/api/followup/answer", {**json_type, "Sec-Fetch-Site": "same-origin", "Origin": mine})
         sw_foreign = await post(c, "/api/followup/answer", {**json_type, "Sec-Fetch-Site": "cross-site"})
         check("the service worker's push answer (no cookie needed, its action token in the body) is served; another "

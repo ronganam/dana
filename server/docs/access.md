@@ -299,7 +299,8 @@ model in [`SECURITY.md`](../../SECURITY.md). Tests: `bin/test test_security`
   must be the page's own: `Sec-Fetch-Site` `same-origin` or `none` when the
   browser sends it (`same-site` and `cross-site` are refused); without it,
   no `Origin`, or one whose host and port are the request's `Host` (kept by
-  the proxy in front) or `PUBLIC_URL`'s, and its scheme too when the socket
+  the proxy in front: nginx's `proxy_pass` rewrites it unless told to keep
+  it, `operations.md`, "Behind a reverse proxy") or `PUBLIC_URL`'s, and its scheme too when the socket
   itself is TLS (`X-Forwarded-*` are not believed; `Origin: null` is
   foreign). Refused: 403 `{"error": "cross_origin", detail}` and one line in
   the log. A request with neither header passes: a client that is not a
