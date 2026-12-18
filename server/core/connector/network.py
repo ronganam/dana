@@ -426,18 +426,29 @@ def public_url() -> Optional[str]:
 
 
 def address(text: str) -> Optional[Address]:
-    """``text`` as one IP address (an IPv4-mapped IPv6 address as its IPv4 one); None for anything else
-    (a list, a port, a name, garbage)."""
+    """``text`` as exactly one IP address literal (an IPv4-mapped IPv6 address as its IPv4 one); None for
+    anything else: a list, a port, a name, brackets, garbage, and a zone id (``%eth0``) of either family, which
+    no address on the internet has (a header holding one did not come from the edge)."""
     text = (text or "").strip()
-    if not text or len(text) > 64 or any(c in text for c in ", \t;\"'[]/"):
+    if not text or len(text) > 64 or any(c in text for c in ", \t;\"'[]/%"):
         return None
     try:
-        found = ipaddress.ip_address(text.split("%", 1)[0])
+        found = ipaddress.ip_address(text)
     except ValueError:
         return None
     if isinstance(found, ipaddress.IPv6Address) and found.ipv4_mapped is not None:
         return found.ipv4_mapped
     return found
+
+
+def _peer(text: str) -> Optional[Address]:
+    """The socket's peer as an address: the kernel names an IPv6 link-local peer with its interface
+    (``fe80::1%eth0``), the only place a zone id is taken (a proxy beside Dana on a link-local address)."""
+    head, sep, zone = text.partition("%")
+    if sep and zone and zone.isprintable() and len(zone) <= 16:
+        found = address(head)
+        return found if isinstance(found, ipaddress.IPv6Address) and found.is_link_local else None
+    return address(text)
 
 
 def within(found: Optional[Address], nets: Sequence[Network]) -> bool:
@@ -454,7 +465,7 @@ def client(peer: Optional[str], header_values: Sequence[str], cfg: Config) -> Op
     decides."""
     if cfg.socket:
         return address(header_values[0]) if len(header_values) == 1 else None
-    found = address(peer or "")
+    found = _peer(peer or "")
     if found is None:
         return None
     if cfg.header is None or not within(found, cfg.trusted):
