@@ -53,11 +53,13 @@ cloud apps cannot be made).
 """
 
 import asyncio
+import fcntl
 import hashlib
 import hmac
 import json
 import logging
 import os
+import socket
 import ssl
 import stat
 import time
@@ -513,11 +515,13 @@ class _TCPSite(web.TCPSite):
 
 class _UnixSite(web.UnixSite):
     """aiohttp's Unix site, its socket file given ``mode`` and removed when it stops (only while it is still the
-    one it made: a socket another start put there stays)."""
+    one it made: a socket another start put there stays), and the socket's lock (:func:`prepare_socket`) held
+    until then."""
 
-    def __init__(self, runner: web.BaseRunner, path: str, mode: int) -> None:
+    def __init__(self, runner: web.BaseRunner, path: str, mode: int, lock: Optional[int] = None) -> None:
         super().__init__(runner, path)
         self._mode = mode
+        self._lock = lock
         self._inode: Optional[Tuple[int, int]] = None
 
     async def start(self) -> None:
@@ -528,26 +532,65 @@ class _UnixSite(web.UnixSite):
         self._inode = (st.st_dev, st.st_ino)
 
     async def stop(self) -> None:
-        await super().stop()
         try:
-            st = os.lstat(self._path)
-            if self._inode == (st.st_dev, st.st_ino) and stat.S_ISSOCK(st.st_mode):
-                os.unlink(self._path)
-        except FileNotFoundError:
-            pass
+            await super().stop()
+            try:
+                st = os.lstat(self._path)
+                if self._inode == (st.st_dev, st.st_ino) and stat.S_ISSOCK(st.st_mode):
+                    os.unlink(self._path)
+            except FileNotFoundError:
+                pass
+        finally:
+            release_socket(self._lock)
+            self._lock = None
 
 
 class SocketError(Exception):
-    """The socket's folder or file is not safe to listen in: one sentence that says why."""
+    """The socket's folder or file is not safe to listen in, or another listener has it: one sentence that says
+    why."""
 
 
-def prepare_socket(cfg: network.Config) -> None:
-    """Make ``CONNECTOR_SOCKET``'s folder safe to listen in, or refuse: created when missing (mode 0700, or 0750
-    with ``CONNECTOR_SOCKET_MODE=660``), a real folder (not a link) owned by Dana's user that no one else may write
-    to; a stale socket there is removed, anything else in its place refuses.
+# How long a start waits for an answer on a socket already there before it calls it stale.
+PROBE_SECONDS = 1.0
+
+
+def _answers(path: str) -> bool:
+    """Something accepts connections on the Unix socket at ``path`` (a running listener), as opposed to a socket
+    file nothing listens on (left by a stop that did not run: the connection is refused)."""
+    probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    probe.settimeout(PROBE_SECONDS)
+    try:
+        probe.connect(path)
+        return True
+    except (ConnectionRefusedError, FileNotFoundError):
+        return False
+    except OSError:
+        return True  # cannot tell (no permission, a full backlog): never taken for stale
+    finally:
+        probe.close()
+
+
+def release_socket(lock: Optional[int]) -> None:
+    """Let go of the socket's lock (:func:`prepare_socket`); None: nothing held."""
+    if lock is not None:
+        try:
+            os.close(lock)
+        except OSError:
+            pass
+
+
+def prepare_socket(cfg: network.Config) -> int:
+    """Make ``CONNECTOR_SOCKET``'s folder safe to listen in and take the socket for this process, or refuse:
+    the folder created when missing (mode 0700, or 0750 with ``CONNECTOR_SOCKET_MODE=660``), a real folder (not a
+    link) owned by Dana's user that no one else may write to; then the lock beside the socket (``<socket>.lock``,
+    an exclusive ``flock`` held until the listener stops), so two starts never both take it; then a socket file
+    already there is removed only when nothing answers on it (a stale one, left by a stop that did not run). A
+    listener that answers, or a lock another process holds, refuses this start: the running one stays reachable.
+
+    Returns the lock's file descriptor, for :class:`_UnixSite` to hold (:func:`release_socket` lets go).
 
     Raises:
-        SocketError: why the socket cannot be made safely.
+        SocketError: why the socket cannot be taken safely.
     """
     assert cfg.socket
     folder = os.path.dirname(cfg.socket)
@@ -569,13 +612,27 @@ def prepare_socket(cfg: network.Config) -> None:
         raise SocketError(f"CONNECTOR_SOCKET: {folder} can be written by others (mode {stat.S_IMODE(st.st_mode):o}); "
                           "only Dana's user may write to it.")
     os.chmod(folder, wanted)  # its own folder: entered by its group only with CONNECTOR_SOCKET_MODE=660
+    busy = (f"CONNECTOR_SOCKET: another connector listener is running on {cfg.socket} (another Dana on the same "
+            "volume, or this one started twice); stop it first. Its socket was left as it is.")
+    lock = os.open(cfg.socket + ".lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
     try:
-        found = os.lstat(cfg.socket)
-    except FileNotFoundError:
-        return
-    if not stat.S_ISSOCK(found.st_mode):
-        raise SocketError(f"CONNECTOR_SOCKET: {cfg.socket} exists and is not a socket.")
-    os.unlink(cfg.socket)  # a stale one, left by a stop that did not run
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SocketError(busy) from None
+        try:
+            found = os.lstat(cfg.socket)
+        except FileNotFoundError:
+            return lock
+        if not stat.S_ISSOCK(found.st_mode):
+            raise SocketError(f"CONNECTOR_SOCKET: {cfg.socket} exists and is not a socket.")
+        if _answers(cfg.socket):
+            raise SocketError(busy)
+        os.unlink(cfg.socket)  # a stale one: nothing answers on it, and no start holds the lock
+        return lock
+    except BaseException:
+        os.close(lock)
+        raise
 
 
 async def start() -> Optional[web.BaseRunner]:
@@ -585,22 +642,23 @@ async def start() -> Optional[web.BaseRunner]:
         logger.info("Connector listener: off (neither CONNECTOR_SOCKET nor CONNECTOR_PORT is set; cloud connected "
                     "apps cannot be made)")
         return None
+    lock: Optional[int] = None
     try:
         cfg = network.config()
         context = tls_context(cfg)
         if cfg.socket:
-            prepare_socket(cfg)
+            lock = prepare_socket(cfg)
     except (network.ConfigError, SocketError, OSError, ssl.SSLError) as e:
         logger.error(f"Connector listener NOT started, and cloud connected apps cannot be made: {e}")
         return None
     started = runner(cfg)
     await started.setup()
-    site: web.BaseSite = (_UnixSite(started, cfg.socket, cfg.socket_mode) if cfg.socket
+    site: web.BaseSite = (_UnixSite(started, cfg.socket, cfg.socket_mode, lock) if cfg.socket
                           else _TCPSite(started, cfg.host, cfg.port, ssl_context=context))
     try:
         await site.start()
     except OSError as e:
-        await started.cleanup()
+        await started.cleanup()  # stops the site: its socket's lock is let go
         logger.error(f"Connector listener NOT started, and cloud connected apps cannot be made: {e}")
         return None
     if context is not None:

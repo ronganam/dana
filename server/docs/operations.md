@@ -62,7 +62,7 @@ Claude (claude.ai and its apps) calls a connector from Anthropic's servers, so a
 
 **Kubernetes: what the pod must have.**
 
-- An `emptyDir` volume (`medium: Memory` is fine) mounted at `/run/dana` in **Dana's container and the cloudflared sidecar only**: no other container of the pod mounts it. Dana makes `/run/dana/connector` itself, refuses one it does not own or that others may write to, replaces a socket left by a crash (and nothing else at that path), and removes the socket at shutdown.
+- An `emptyDir` volume (`medium: Memory` is fine) mounted at `/run/dana` in **Dana's container and the cloudflared sidecar only**: no other container of the pod mounts it. Dana makes `/run/dana/connector` itself, refuses one it does not own or that others may write to, replaces a socket left by a crash (only one nothing answers on, and nothing else at that path), refuses to start while another Dana's listener answers on it or holds its lock (`door.sock.lock`, beside it), and removes the socket at shutdown.
 - **Who may open the socket**, one of:
   - cloudflared runs **as Dana's user**: `securityContext.runAsUser: 1001` and `runAsGroup: 1001` on the sidecar (Dana's image runs as 1001), and the default `CONNECTOR_SOCKET_MODE=600`;
   - or as its own user, with a pod `securityContext.fsGroup` (say `1001`): the emptyDir is then that group's, the folder Dana makes inherits it, and `CONNECTOR_SOCKET_MODE=660` gives the group read and write on the socket (the folder becomes 0750). Only containers in that group that mount the volume can reach it, so keep the volume out of every other container.

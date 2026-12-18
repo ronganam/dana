@@ -439,6 +439,18 @@ def test_settings() -> None:
           and network.within(network.address("3ffe:0:1::1"), cfg.allowed)
           and all(network.address(v) is None for v in ("203.0.113.5, 203.0.113.6", "203.0.113.5:80", "unknown", "",
                                                        "[2001:db8::1]")))
+    # The third review's finding 5: a zone id was cut off (and garbage after it with it) for IPv4 too.
+    zoned = ("160.79.104.10%%%%ZZ", "160.79.104.10%eth0", "160.79.104.10%", "2001:db8::1%1", "fe80::1%eth0",
+             "%160.79.104.10")
+    check("addresses: a zone id (or a '%' anywhere) is no address in the client's header, for either family; only "
+          "the socket's IPv6 link-local peer carries its interface",
+          all(network.address(v) is None for v in zoned)
+          and all(network.client("127.0.0.1", [v], dataclasses.replace(cfg, header="CF-Connecting-IP",
+                                                                         trusted=network.networks("127.0.0.1/32", "t")))
+                  is None for v in zoned)
+          and network.client("fe80::1%eth0", [], cfg) == network.address("fe80::1")
+          and network.client("2001:db8::1%eth0", [], cfg) is None,
+          {v: network.address(v) for v in zoned})
 
 
 async def test_unset(c: TestClient) -> None:
@@ -1263,12 +1275,36 @@ async def test_socket(t: Dict[str, Any]) -> None:
           (answers, before["address"], after["address"]))
     check("…and the edge's secret reaches no log line", secret not in LOGGED.text(since) and secret[:32] not in
           LOGGED.text(since))
+    # The third review's finding 3: a second start took any socket file for stale and removed the running one's.
+    since = len(LOGGED.records)
+    second = await door.start()
+    async with aiohttp.ClientSession(connector=aiohttp.UnixConnector(path=path)) as u:
+        still = (await mcp(u, "http://connect.example.com", t["cloud"], "ping", extra=edge))[0]
+    check("a second start on the same socket while the first runs: refused with a sentence, the running listener's "
+          "socket left in place and still served", second is None and still == 200
+          and "another connector listener is running" in LOGGED.text(since), (second, still, LOGGED.text(since)[-600:]))
+    if second is not None:
+        await second.cleanup()
     await runner.cleanup()
     check("…the socket is removed when the listener stops", not os.path.exists(path))
+    # A listener that holds no lock (another program, an older Dana) but answers on the socket: not stale either.
+    other = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    other.bind(path)
+    other.listen(1)
+    since = len(LOGGED.records)
+    refused_live = await door.start()
+    other.close()
+    check("…a socket something answers on (without the lock) is not taken for stale: the start is refused and the "
+          "socket stays", refused_live is None and os.path.exists(path)
+          and "another connector listener is running" in LOGGED.text(since), (refused_live, LOGGED.text(since)[-600:]))
+    if refused_live is not None:
+        await refused_live.cleanup()
+    os.unlink(path)
     # The folder's checks: Dana's own, not a link, no one else may write to it; only a stale socket is replaced.
     refused = {}
     os.chmod(os.path.dirname(path), 0o777)
     refused["a folder anyone may write to"] = await door.start()
+    os.unlink(path + ".lock")  # the lock the starts above left beside the socket (they held it only while running)
     os.rmdir(os.path.dirname(path))
     os.symlink(root, os.path.dirname(path))
     refused["a link in the folder's place"] = await door.start()
