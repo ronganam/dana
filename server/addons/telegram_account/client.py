@@ -12,6 +12,8 @@
   which nothing here sends.
 - :func:`send` is the one write: a message to a chat the account sees (the
   tool asks the user first).
+- :func:`dana_bot_id` and :func:`bots_in` tell where Dana's own bot listens
+  (its chat, a group it is in), where a connected app may not send.
 
 Every value a tool prints is plain data built here (:class:`Chat`,
 :class:`Message`), so the tools never touch Telethon objects."""
@@ -20,6 +22,7 @@ import asyncio
 import datetime
 import hashlib
 import logging
+import os
 import time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
@@ -372,6 +375,30 @@ async def send(conn: Connection, chat: Chat, text: str) -> List[int]:
         sent = await asyncio.wait_for(client.send_message(chat.entity, piece), TIMEOUT)
         ids.append(int(getattr(sent, "id", 0) or 0))
     return ids
+
+
+def dana_bot_id() -> Optional[int]:
+    """The user id of Dana's own Telegram bot (the number before the colon of ``TELEGRAM_BOT_TOKEN``), or
+    None when this Dana has no bot."""
+    head = (os.getenv("TELEGRAM_BOT_TOKEN") or "").strip().split(":", 1)[0]
+    return int(head) if head.isdigit() else None
+
+
+async def bots_in(conn: Connection, chat: Chat) -> List[int]:
+    """The ids of the bots in group ``chat``, as the connection's account sees its members.
+
+    Raises:
+        Exception: Telegram would not list them (a big group that hides its members, a timeout).
+    """
+    from telethon.tl.types import ChannelParticipantsBots  # Telethon only where Telegram is used
+    client = await acquire(conn)
+
+    async def collect() -> List[int]:
+        # The filter keeps a big group's list to its bots; a small (basic) group lists everyone.
+        return [int(p.id) async for p in client.iter_participants(chat.entity, filter=ChannelParticipantsBots)
+                if getattr(p, "bot", False)]
+
+    return await asyncio.wait_for(collect(), TIMEOUT)
 
 
 # ---------------------------------------------------------------------------

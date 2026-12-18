@@ -186,6 +186,33 @@ def _describe_send(user: Optional[User], a: Dict[str, Any]) -> Approval:
                     body_label="Message", body=(a or {}).get("text"), facts=[("Chat", _by_name((a or {}).get("chat")))])
 
 
+DANA_BOT = ("That chat is Dana's own Telegram bot: a message there reaches Dana as the user's own words, so a "
+            "connected app may not send one. Nothing was sent.")
+DANA_GROUP = ("Dana's own Telegram bot is in that group and takes the user's messages there as their own words, so "
+              "a connected app may not send one. Nothing was sent.")
+UNCHECKED_GROUP = ("Dana could not check whether its own Telegram bot is in that group (it takes the user's messages "
+                   "there as their own words), so a connected app may not send one. Nothing was sent.")
+
+
+async def _dana_listens(conn: Connection, chat: tg.Chat) -> Optional[str]:
+    """Why a connected app may not send to ``chat`` (None: it may ask to): Dana's own bot reads what the user
+    writes there as the user's own words (core/telegram_bot.py runs every message of the user's, in its chat
+    and in any group it is in). A group whose members cannot be listed is refused too."""
+    bot = tg.dana_bot_id()
+    if bot is None:
+        return None
+    if chat.id == bot:
+        return DANA_BOT
+    if chat.type != "group":  # a channel's posts reach a bot with no sender: Dana's bot runs none
+        return None
+    try:
+        bots = await tg.bots_in(conn, chat)
+    except Exception as e:
+        logger.info(f"Telegram: the bots of chat {chat.id} not listed for a connected app's send: {type(e).__name__}")
+        return UNCHECKED_GROUP
+    return DANA_GROUP if bot in bots else None
+
+
 async def _pin_send(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
     """``send_telegram_message``'s arguments with the chat pinned to its id (``Connector(pin=)``): the one
     chat the name, @username, number or id names (several or none: an error, never a guess), as
@@ -203,6 +230,9 @@ async def _pin_send(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
                              + untrusted("the Telegram chats that match",
                                          "\n".join(f"{c.name} (id {c.id})" for c in candidates)))
         raise ValueError(f"No Telegram chat matches '{args.get('chat')}'.")
+    refused = await _dana_listens(conn, found)
+    if refused is not None:  # refused before it is held: nobody is asked to approve it
+        raise ValueError(refused)
     return {**args, "chat": f"{EXACT_ID}{found.id}"}
 
 
@@ -233,6 +263,10 @@ async def send_telegram_message(conn: Connection, chat: str, text: str) -> str:
         if str(chat).strip().startswith(EXACT_ID):
             return f"Error: the Telegram chat {chat} is no longer among the user's chats; nothing was sent."
         return f"Error: no Telegram chat matches '{chat}'."
+    if registry.acting_for() is not None:  # a connected app's send, approved: checked again (the bot may have joined)
+        refused = await _dana_listens(conn, found)
+        if refused is not None:
+            return f"Error: {refused}"
     try:
         ids = await tg.send(conn, found, text)
     except Exception as e:
