@@ -43,7 +43,7 @@ from core import action_log, approval_text, events, tool_failure, undo, users
 from core.addons import registry
 from core.addons.addon import Tool, find_tool
 from core.connector import apps, catalog, limits, record, scope, state
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 
 logger = logging.getLogger(__name__)
@@ -138,7 +138,7 @@ def _held(row: Mapping[str, Any]) -> Held:
 def get(user: User, held_id: str) -> Optional[Held]:
     """One of ``user``'s held calls (None: unknown or another user's)."""
     expire_due()
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT * FROM held_calls WHERE id = ? AND user_id = ?", (held_id, user.id)).fetchone()
     return _held(row) if row else None
 
@@ -146,7 +146,7 @@ def get(user: User, held_id: str) -> Optional[Held]:
 def of_app(app: apps.App, held_id: str) -> Optional[Held]:
     """One of ``app``'s held calls (None: unknown, another app's or another user's)."""
     expire_due()
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT * FROM held_calls WHERE id = ? AND app_id = ? AND user_id = ?",
                            (held_id, app.id, app.user_id)).fetchone()
     return _held(row) if row else None
@@ -155,7 +155,7 @@ def of_app(app: apps.App, held_id: str) -> Optional[Held]:
 def open_for(user: User) -> List[Held]:
     """``user``'s held calls still waiting for them, oldest first."""
     expire_due()
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT * FROM held_calls WHERE user_id = ? AND status = 'waiting' "
                             "ORDER BY created_at, id", (user.id,)).fetchall()
     return [_held(r) for r in rows]
@@ -166,7 +166,7 @@ def same(app: apps.App, user: User, tool: Tool, args: Dict[str, Any]) -> Optiona
     one): the same call open, or finished within :data:`REPEAT_SECONDS`; None when it would be new."""
     expire_due()
     recent = _iso(_now() - datetime.timedelta(seconds=REPEAT_SECONDS))
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT * FROM held_calls WHERE app_id = ? AND user_id = ? AND tool = ? AND args_key = ? "
                            "AND (status IN ('waiting', 'running') OR (status IN ('approved', 'denied', 'failed') "
                            "AND decided_at >= ?)) ORDER BY created_at DESC LIMIT 1",
@@ -176,7 +176,7 @@ def same(app: apps.App, user: User, tool: Tool, args: Dict[str, Any]) -> Optiona
 
 def open_count(app: apps.App, user: User) -> int:
     """How many of ``app``'s held calls wait for the user now (or run)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         return int(conn.execute("SELECT COUNT(*) FROM held_calls WHERE app_id = ? AND user_id = ? "
                                 "AND status IN ('waiting', 'running')", (app.id, user.id)).fetchone()[0])
 
@@ -203,7 +203,7 @@ def hold(app: apps.App, user: User, tool: Tool, args: Dict[str, Any]) -> Tuple[H
     now = _now()
     held_id = uuid.uuid4().hex
     expires = _iso(now + datetime.timedelta(minutes=hold_minutes()))
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("INSERT INTO held_calls (id, user_id, app_id, tool, name, args, args_key, card, status, log_id, "
                      "created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'waiting', ?, ?, ?)",
                      (held_id, user.id, app.id, tool.name, tool.connector.name,
@@ -234,7 +234,7 @@ def _finish(user: User, held: Held, status: str, result: str = "", *, surface: s
             undos: Tuple[str, ...] = ()) -> Held:
     """Store the end of a held call (its row already claimed) and tell everyone who waits."""
     result = result[:RESULT_MAX]
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("UPDATE held_calls SET status = ?, result = ?, surface = ?, decided_at = ? "
                      "WHERE id = ? AND user_id = ?",
                      (status, result, surface[:40], _iso(_now()), held.id, user.id))
@@ -249,7 +249,7 @@ def _finish(user: User, held: Held, status: str, result: str = "", *, surface: s
     waiter = _waiters.pop(held.id, None)
     if waiter is not None:
         waiter.set()
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT * FROM held_calls WHERE id = ? AND user_id = ?", (held.id, user.id)).fetchone()
     return _held(row)
 
@@ -299,7 +299,7 @@ async def answer(user: User, held_id: str, action: str, *, surface: str = "") ->
         logger.info(f"Held call {held.id}: approval refused while all connected apps are paused")
         return held, False
     claim = "running" if action == "approve" else "denied"
-    with get_db_connection() as conn:
+    with connection() as conn:
         won = conn.execute("UPDATE held_calls SET status = ?, surface = ?, decided_at = ? "
                            "WHERE id = ? AND user_id = ? AND status = 'waiting' AND expires_at > ?",
                            (claim, surface[:40], _iso(_now()), held.id, user.id, _iso(_now()))).rowcount
@@ -325,7 +325,7 @@ def expire_due() -> int:
     running, as failed); returns how many."""
     now = _now()
     stuck = _iso(now - datetime.timedelta(minutes=STUCK_MINUTES))
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: server-wide expiry of everyone's held calls; each is ended as its own user below
         rows = conn.execute("SELECT * FROM held_calls WHERE (status = 'waiting' AND expires_at <= ?) "
                             "OR (status = 'running' AND decided_at <= ?)", (_iso(now), stuck)).fetchall()
@@ -336,7 +336,7 @@ def expire_due() -> int:
         if user is None:
             continue
         status = "expired" if held.status == "waiting" else "failed"
-        with get_db_connection() as conn:
+        with connection() as conn:
             won = conn.execute("UPDATE held_calls SET status = ?, decided_at = ? WHERE id = ? AND user_id = ? "
                                "AND status = ?", (status, _iso(now), held.id, user.id, held.status)).rowcount
             conn.commit()
@@ -348,12 +348,12 @@ def expire_due() -> int:
 
 def close_app(user: User, app: apps.App) -> int:
     """End ``app``'s open held calls before it is removed (as expired: nobody answered); returns how many."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT * FROM held_calls WHERE app_id = ? AND user_id = ? AND status = 'waiting'",
                             (app.id, user.id)).fetchall()
     ended = 0
     for row in rows:
-        with get_db_connection() as conn:
+        with connection() as conn:
             won = conn.execute("UPDATE held_calls SET status = 'expired' WHERE id = ? AND user_id = ? "
                                "AND status = 'waiting'", (row["id"], user.id)).rowcount
             conn.commit()

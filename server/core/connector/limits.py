@@ -40,7 +40,7 @@ from dataclasses import dataclass
 from typing import Deque, Dict, Iterator, Optional, Sequence, Tuple
 
 from core import clock
-from core.db import get_db_connection
+from core.db import connection
 
 CALLS, RESULT_CHARS, HELD, SENDS = "calls_per_minute", "result_chars_per_day", "held_per_day", "sends_per_day"
 ASKS, MODEL, STEPS = "asks_per_day", "model_calls_per_day", "model_steps_per_day"
@@ -188,7 +188,7 @@ def _whose(user_id: str, app_id: Optional[str]) -> Tuple[str, Tuple[str, ...]]:
 def result_chars_today(user_id: str, app_id: Optional[str]) -> int:
     """Characters of results the app (None: all the user's apps) got today, in its calls and its runs."""
     where, args = _whose(user_id, app_id)
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute(f"SELECT COALESCE(SUM(result_chars), 0) FROM connector_calls WHERE user_id = ?{where} AND at >= ?",
                            (*args, _utc(_day_start()))).fetchone()
     return int(row[0])
@@ -198,7 +198,7 @@ def held_today(user_id: str, app_id: Optional[str]) -> int:
     """Held calls the app (None: all the user's apps) made today, and the prompts its runs asked for the user's
     OK (recorded ``via`` ``run``)."""
     where, args = _whose(user_id, app_id)
-    with get_db_connection() as conn:
+    with connection() as conn:
         held = conn.execute(f"SELECT COUNT(*) FROM held_calls WHERE user_id = ?{where} AND created_at >= ?",
                             (*args, _utc(_day_start()))).fetchone()
         asked = conn.execute(f"SELECT COUNT(*) FROM connector_calls WHERE user_id = ?{where} AND via = ? AND outcome IN "
@@ -211,7 +211,7 @@ def sends_today(user_id: str, app_id: Optional[str]) -> int:
     """Calls of the always-ask class (``send_or_destroy``) the user approved today and that ran (the app's own and
     its runs'; None: all the user's apps)."""
     where, args = _whose(user_id, app_id)
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute(f"SELECT COUNT(*) FROM connector_calls WHERE user_id = ?{where} AND class = ? "
                            "AND outcome = 'approved' AND at >= ?",
                            (*args, SEND_CLASS, _utc(_day_start()))).fetchone()
@@ -227,7 +227,7 @@ def calls_of_today(user_id: str, app_id: Optional[str], tools: Sequence[str], *,
     marks = ",".join("?" * len(tools))
     also = "" if refused else "AND outcome != 'refused' "
     where, args = _whose(user_id, app_id)
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute(f"SELECT COUNT(*) FROM connector_calls WHERE user_id = ?{where} AND tool IN ({marks}) "
                            f"{also}AND at >= ?", (*args, *tools, _utc(_day_start()))).fetchone()
     return int(row[0])
@@ -236,7 +236,7 @@ def calls_of_today(user_id: str, app_id: Optional[str], tools: Sequence[str], *,
 def steps_today(user_id: str, app_id: Optional[str]) -> int:
     """Calls of Dana's model made today in the app's work (None: all the user's apps' work)."""
     where, args = _whose(user_id, app_id)
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute(f"SELECT COALESCE(SUM(steps), 0) FROM connector_steps WHERE user_id = ?{where} AND day = ?",
                            (*args, _day_start().date().isoformat())).fetchone()
     return int(row[0])
@@ -276,7 +276,7 @@ def take_step(user_id: str, app_id: str) -> Optional[Reached]:
     reached = _over(STEPS, steps_today(user_id, app_id), steps_today(user_id, None))
     if reached is not None:
         return reached
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("INSERT INTO connector_steps (user_id, app_id, day, steps) VALUES (?, ?, ?, 1) "
                      "ON CONFLICT(user_id, app_id, day) DO UPDATE SET steps = steps + 1",
                      (user_id, app_id, _day_start().date().isoformat()))
@@ -291,7 +291,7 @@ def refused_today(user_id: str, app_id: Optional[str], tools: Sequence[str]) -> 
         return 0
     marks = ",".join("?" * len(tools))
     where, args = _whose(user_id, app_id)
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute(f"SELECT COUNT(*) FROM connector_calls WHERE user_id = ?{where} AND tool IN ({marks}) "
                            "AND outcome = 'refused' AND at >= ?", (*args, *tools, _utc(_day_start()))).fetchone()
     return int(row[0])
