@@ -811,9 +811,12 @@ def test_device_screen_unit():
     at_once = ["add_task", "update_task", "add_shopping_items", "save_knowledge_item", "forget_info", "dismiss_notifications"]
     check("device_screen: reversible writes still run at once with untrusted content",
           not any(registry.needs_confirmation(t, {}, untrusted=True) for t in at_once if find_tool(t)))
-    check("device_screen: confirm tools still ask; add_event without invitations still runs at once",
+    check("device_screen: confirm tools still ask; add_event without invitations runs at once without free text, "
+          "asks with a title the user did not type (a calendar keeps it where no mark follows it)",
           registry.needs_confirmation("delete_task", {}, untrusted=True)
-          and not registry.needs_confirmation("add_event", {"summary": "x", "start_time": "a", "end_time": "b"}, untrusted=True))
+          and not registry.needs_confirmation("add_event", {"start_time": "a", "end_time": "b"}, untrusted=True)
+          and registry.needs_confirmation("add_event", {"summary": "x", "start_time": "a", "end_time": "b"}, untrusted=True)
+          and not registry.needs_confirmation("add_event", {"summary": "x", "start_time": "a", "end_time": "b"}))
 
 
 async def test_device_screen_turn(client):

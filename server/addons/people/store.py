@@ -17,6 +17,7 @@ import sqlite3
 import uuid
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from core.addons import marks as text_marks
 from core import authorship
 from core.db import get_db_connection
 from core.users import User
@@ -33,6 +34,7 @@ from addons.tasks import links as task_links
 
 # The columns whose text an app may write (core/authorship.py): each keeps which app wrote it.
 TEXT_COLUMNS = ("name", "aliases", "relation", "notes")
+text_marks.own("people", TEXT_COLUMNS)  # its writes keep whose words these are (core.authorship.writes)
 
 def has_people(user: Optional[User]) -> bool:
     return user is not None and connections.is_connected(user, ADDON)

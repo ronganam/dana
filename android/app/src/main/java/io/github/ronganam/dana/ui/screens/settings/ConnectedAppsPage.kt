@@ -87,6 +87,8 @@ internal fun ConnectedAppsContent(
         else SettingsGroup("Apps") {
             apps.apps.forEach { app -> item(key = app.id) { AppRow(app, paused, now) } }
         }
+        // The server lets apps over the internet only read: its one sentence, once, when there is such an app.
+        apps.cloudReadsOnly?.takeIf { apps.apps.any { it.cloud } }?.let { HelpText(it) }
     }
     SettingsGroup {
         item { ValueRow("On the web", ConnectorWords.MANAGE_ON_WEB, action = { TonalAction("Open", onOpenWeb) }) }

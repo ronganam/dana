@@ -45,7 +45,16 @@ def _describe_forget(user: Optional[User], a: Dict[str, Any]) -> Approval:
     return Approval(title, "Memory", "🧠", title + "?", yes="Forget", no="Keep it")
 
 
-@addon.tool(acts_outside=True, describe=_describe_remember)
+def _wary_remember(a: Dict[str, Any]) -> bool:
+    """In a conversation that read others' or a connected app's words, even earlier: a fact that is not made of the
+    user's own typed words asks first, and is kept as noted from others' messages (framed in the prompt,
+    addons/about/prompt.py) until the user edits it."""
+    from core import authorship
+    return not authorship.owners_words(a.get("fact") or a.get("value"))
+
+
+@addon.tool(acts_outside=True, describe=_describe_remember, wary=_wary_remember,
+            stores={"fact": "about_facts.text", "replaces": ""})
 async def remember_info(conn: Connection, fact: str = "", section: Optional[Section] = None, replaces: Optional[str] = None,
                         **kwargs) -> str:
     """Save a durable fact about the owner in "About you" (kept at once, with an Undo button).
@@ -70,12 +79,14 @@ async def remember_info(conn: Connection, fact: str = "", section: Optional[Sect
         return f"Error: too long ({len(text)} characters). Keep a fact to one short sentence."
     if looks_sensitive(text):
         return "Not saved: it looks like a password, code or account number, and About you never keeps those."
+    from core import authorship
+    kind = "told_others" if authorship.taint() and not authorship.owners_words(text) else "told"
     try:
         if replaces:
             old, cands = facts.resolve(user, replaces)
             if old:
                 snapshot = facts.snapshot(user, old["id"])
-                new = facts.update_fact(user, old["id"], text=text, section=section, source_kind="told")
+                new = facts.update_fact(user, old["id"], text=text, section=section, source_kind=kind)
                 safe_record(f"Changed back: {old['text']}", lambda: facts.restore_snapshot(user, snapshot),
                              "remember_info")
                 return f"Updated in About you: {escape_markdown(new['text'])}"
@@ -85,7 +96,7 @@ async def remember_info(conn: Connection, fact: str = "", section: Optional[Sect
         if facts.is_forgotten(user, text):
             return ("Not saved: the owner removed this from About you before. Don't save it again; if they want it "
                     "back they can add it on the About you page.")
-        new, created = facts.add_fact(user, text, section, source_kind="told")
+        new, created = facts.add_fact(user, text, section, source_kind=kind)
         if not created:
             return f"Already known: {escape_markdown(new['text'])}"
         fid = new["id"]

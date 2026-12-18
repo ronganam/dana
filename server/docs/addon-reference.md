@@ -422,7 +422,7 @@ Called with the user right after `update` changed the stored credentials (anothe
 
 Declared with a decorator on the `addon` object, in any module the loader imports. Composer hooks (`now_cards`, `day_items`, `review`, `search`, `selfcheck`, `context*`) are plain functions; jobs, services, handlers, channels, the action hooks and the live hooks are `async`; `briefing`, `provide`, `widget` and `screen` may be either. Keys (a card prefix, a section, a check, a widget) are unique across addons; a provider key may be declared by several, ranked.
 
-### `@addon.tool(name=None, *, is_write=False, confirm=False, acts_outside=False, needs=(), available=None, untrusted_result=False, describe=None, shortcut=False, shortcut_prep=False, shortcut_describe=None, connector=None, wary=False)`
+### `@addon.tool(name=None, *, is_write=False, confirm=False, acts_outside=False, needs=(), available=None, untrusted_result=False, describe=None, shortcut=False, shortcut_prep=False, shortcut_describe=None, connector=None, wary=False, realtime=True, stores=None)`
 
 Register a function as a tool of this addon. The function's first
 parameter is `conn` (the user's connection), never in the schema.
@@ -481,6 +481,17 @@ Args:
         function of the call's arguments (`call_ha_service`: a lock, the alarm, a garage door, a
         script). Such a call also asks in a turn that reads others' words now, like `acts_outside`.
 
+    realtime: False keeps this tool out of realtime voice calls (chat only), as `Addon(realtime=False)`
+        does for a whole add-on (WhatsApp's sends: a voice call never sends a message).
+    stores: For a tool that changes something: which arguments are free text and where each is kept,
+        `{"note": "plants.note"}` (`"table.column"`, several separated by commas; `""`: kept
+        nowhere, a message sent or a name looked up; `"untrusted"`: kept outside Dana where every tool
+        reading it back returns it as others' words), or `{}` when it keeps none. In a conversation that
+        read others' or a connected app's words, a call that would keep text where no mark follows it
+        (a column neither a `UserTable` nor the add-on marks) asks first, its card showing the text;
+        a write tool that does not say asks then too (`bin/dana addons check` warns). Defaults to
+        `Connector(stores=)`.
+
 Re-registering a name in the same addon replaces that tool in place
 (tests swap a tool for a fake this way); a name owned by another addon
 is refused.
@@ -514,7 +525,7 @@ def describe_forget(user: User, args: Dict[str, Any]) -> Approval:
                     question="Forget it and its watering history?", yes="Forget", no="Keep it")
 
 
-@addon.tool(confirm=True, describe=describe_forget)
+@addon.tool(confirm=True, describe=describe_forget, stores={})
 def showcase_forget(conn: Connection, plant_id: int) -> str:
     """Forget a plant for good (asks the user first).
 
@@ -958,7 +969,7 @@ other. One per addon.
 From [`examples/addons/showcase/watering.py`](https://github.com/ronganam/dana/blob/master/examples/addons/showcase/watering.py):
 
 ```python
-@addon.tool(is_write=True)
+@addon.tool(is_write=True, stores={})
 async def showcase_water_now(conn: Connection, plant_id: int, minutes: int = 2) -> str:
     """Start watering a plant now: a timer on the user's phone until it is done.
 

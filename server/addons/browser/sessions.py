@@ -150,13 +150,14 @@ def _locale(user: User) -> str:
 
 
 async def open_session(user: User, *, profile_id: Optional[str] = None, fresh: bool = False,
-                       control: str = AGENT, hold: bool = False) -> Session:
+                       control: str = AGENT, hold: bool = False, lan: Optional[bool] = None) -> Session:
     """An open session for ``user``: the profile's own when it is open already, else a new
     one in the worker. With :data:`PER_USER` open, the least recently used :func:`idle` one is
     closed to make room, never one with a task. ``hold``: it is for a task about to start
     (:func:`agent.start` takes it), so nothing closes it meanwhile. Raises
     :class:`store.StoreError` (no such profile; ``too_many``: all of the user's are busy) or
-    :class:`worker.WorkerError` (``too_many``: the server's are)."""
+    :class:`worker.WorkerError` (``too_many``: the server's are). ``lan=False``: this browser never reaches the
+    home network, whatever the user's setting (a task from a conversation that read others' words)."""
     profile: Optional[Dict[str, Any]] = None
     if not fresh:
         profile = store.get_profile(user, profile_id or "") if profile_id else store.ensure_default_profile(user)
@@ -183,7 +184,7 @@ async def open_session(user: User, *, profile_id: Optional[str] = None, fresh: b
         sid = store.new_id("s", 8)
         body = {"id": sid, "owner": {"user": user.id, "profile": pid},
                 "profile_dir": None if pid is None else store.profile_rel(user, pid),
-                "viewport": dict(VIEWPORT), "lan": settings(user)["lan"], "locale": _locale(user),
+                "viewport": dict(VIEWPORT), "lan": settings(user)["lan"] and lan is not False, "locale": _locale(user),
                 "timezone": str(clock.get_timezone())}
         try:
             info = await worker.request("POST", "/sessions", body=body, timeout=60)

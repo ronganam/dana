@@ -9,24 +9,25 @@ grade NAT, reserved or otherwise non-global address — which covers the pod
 network, Kubernetes services, the node, cloud metadata (169.254.169.254) and
 the home LAN. A name that does not resolve is refused too.
 
-What this can and cannot enforce: it checks the URL before the download
-starts. The downloader (yt-dlp, a subprocess) resolves the name again and
-follows redirects itself, which cannot be checked from here; for such a user
-it therefore runs with site extractors only (``--use-extractors
-default,-generic``, addons/knowledge/media.py), which fetch only from
-their own sites' APIs and CDNs, never an arbitrary URL a page or redirect
-names.
+The check runs where the connection is made, not only before: a restricted download goes through
+:class:`Gate`, a forward proxy on loopback that resolves each host itself, refuses it unless every
+address is public, and connects to the address it checked. Every connection the downloader opens
+(yt-dlp's requests, each redirect, the media's own CDN, ffmpeg's fetches) passes it, so neither a
+redirect nor a second lookup of the name (DNS rebinding) reaches the home network. The downloader
+also runs with site extractors only (``--use-extractors default,-generic``, addons/knowledge/media.py).
 """
 
 import asyncio
 import ipaddress
+import logging
 import socket
-from typing import List, Optional, Tuple
+from typing import List, Optional, Set, Tuple
 from urllib.parse import urlsplit
 
 from core.users import User
 
 SCHEMES = ("http", "https")
+logger = logging.getLogger(__name__)
 
 
 class Refused(ValueError):
@@ -110,11 +111,161 @@ async def check_public_url(url: str) -> None:
         Refused: why (no secret, no resolved address).
     """
     host, port, literal = _split(url)
+    if literal is None:
+        await public_address(host, port)
+
+
+async def public_address(host: str, port: int) -> str:
+    """The address to connect to for ``host``: the host itself when it is a public literal address, else the
+    first of its addresses when every one is public (one lookup: the caller connects to what was checked).
+
+    Raises:
+        Refused: not public, ``localhost``, or it does not resolve.
+    """
+    host = host.strip().strip("[]")
+    try:
+        literal = ipaddress.ip_address(host.split("%")[0])
+    except ValueError:
+        literal = None
     if literal is not None:
-        return
+        if not _public(literal):
+            raise Refused(f"{host} is not a public internet address.")
+        return str(literal)
+    name = host.lower().rstrip(".")
+    if not name or name == "localhost" or name.endswith(".localhost"):
+        raise Refused(f"{host} is not a public internet address.")
     try:
         addresses = await _resolve(host, port)
     except (OSError, UnicodeError):
         raise Refused(f"{host} could not be resolved.") from None
     if not addresses or not all(_public(ipaddress.ip_address(a.split("%")[0])) for a in addresses):
         raise Refused(f"{host} is not a public internet address.")
+    return addresses[0]
+
+
+# --- The gate: the check at connect time ---------------------------------------------------------------------
+
+MAX_HEAD = 64 * 1024
+HEAD_TIMEOUT = 30.0
+CONNECT_TIMEOUT = 15.0
+IDLE_TIMEOUT = 120.0
+_HOP = (b"proxy-connection", b"proxy-authorization", b"connection", b"keep-alive")
+
+
+class Gate:
+    """A forward proxy on 127.0.0.1 (an ephemeral port) for a restricted download: ``async with Gate() as gate``,
+    then point the downloader at ``gate.url`` (yt-dlp ``--proxy``, ``http_proxy`` for ffmpeg). Each connection
+    asks for one host (``CONNECT host:port``, or an ``http://`` request in absolute form); the gate resolves it
+    once (:func:`public_address`), refuses it with 403 unless every address is public, and connects to the
+    address it checked, so all of that connection's bytes reach that address and nothing else. A redirect is a
+    new request, so a new check. The gate lives as long as the ``with``; it serves only loopback."""
+
+    def __init__(self) -> None:
+        self.url = ""
+        self.refused: List[str] = []
+        self._server: Optional[asyncio.base_events.Server] = None
+        self._open: Set["asyncio.Task[None]"] = set()
+
+    async def __aenter__(self) -> "Gate":
+        self._server = await asyncio.start_server(self._serve, "127.0.0.1", 0)
+        port = self._server.sockets[0].getsockname()[1]
+        self.url = f"http://127.0.0.1:{port}"
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        if self._server is not None:
+            self._server.close()
+        for task in list(self._open):
+            task.cancel()
+        if self._open:
+            await asyncio.gather(*self._open, return_exceptions=True)
+        if self._server is not None:
+            await self._server.wait_closed()
+
+    async def _serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        task = asyncio.current_task()
+        if task is not None:
+            self._open.add(task)
+        try:
+            await self._handle(reader, writer)
+        except (asyncio.CancelledError, ConnectionError, asyncio.TimeoutError, asyncio.IncompleteReadError,
+                asyncio.LimitOverrunError):
+            pass
+        except Exception:
+            logger.warning("Download gate: a connection failed", exc_info=True)
+        finally:
+            writer.close()
+            if task is not None:
+                self._open.discard(task)
+
+    async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), HEAD_TIMEOUT)
+        if len(head) > MAX_HEAD:
+            return await _answer(writer, 431, "Request header too large")
+        line, _, rest = head.partition(b"\r\n")
+        parts = line.split(b" ")
+        if len(parts) != 3:
+            return await _answer(writer, 400, "Bad request")
+        method, target, version = parts
+        tunnel = method.upper() == b"CONNECT"
+        try:
+            if tunnel:
+                parsed = urlsplit("//" + target.decode("ascii"))
+                host, port = parsed.hostname or "", parsed.port or 443
+                forward = b""
+            else:
+                parsed = urlsplit(target.decode("ascii"))
+                if parsed.scheme.lower() != "http" or not parsed.hostname:
+                    return await _answer(writer, 400, "Only CONNECT and http:// requests")
+                host, port = parsed.hostname, parsed.port or 80
+                path = (parsed.path or "/") + (f"?{parsed.query}" if parsed.query else "")
+                headers = [h for h in rest.split(b"\r\n") if h and h.split(b":", 1)[0].strip().lower() not in _HOP]
+                forward = b"\r\n".join([method + b" " + path.encode("ascii") + b" " + version, *headers,
+                                         b"Connection: close", b"", b""])
+        except (UnicodeError, ValueError):
+            return await _answer(writer, 400, "Bad request")
+        try:
+            address = await public_address(host, port)
+        except Refused as e:
+            self.refused.append(f"{host}:{port}")
+            logger.info(f"Download gate refused {host}:{port}: {e}")
+            return await _answer(writer, 403, "Not a public internet address")
+        try:
+            up_reader, up_writer = await asyncio.wait_for(asyncio.open_connection(address, port), CONNECT_TIMEOUT)
+        except (OSError, asyncio.TimeoutError):
+            return await _answer(writer, 502, "Could not connect")
+        try:
+            if tunnel:
+                writer.write(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                await writer.drain()
+            else:
+                up_writer.write(forward)
+                await up_writer.drain()
+            await asyncio.gather(_pipe(reader, up_writer), _pipe(up_reader, writer))
+        finally:
+            up_writer.close()
+
+
+async def _answer(writer: asyncio.StreamWriter, status: int, reason: str) -> None:
+    body = reason.encode()
+    writer.write(f"HTTP/1.1 {status} {reason}\r\nContent-Type: text/plain\r\nContent-Length: {len(body)}\r\n"
+                 f"Connection: close\r\n\r\n".encode() + body)
+    await writer.drain()
+
+
+async def _pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    try:
+        while True:
+            chunk = await asyncio.wait_for(reader.read(65536), IDLE_TIMEOUT)
+            if not chunk:
+                break
+            writer.write(chunk)
+            await writer.drain()
+    except (ConnectionError, asyncio.TimeoutError):
+        pass
+    finally:
+        try:
+            if writer.can_write_eof():
+                writer.write_eof()
+        except (OSError, RuntimeError):
+            pass

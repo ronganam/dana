@@ -11,7 +11,8 @@ from __future__ import annotations
 from typing import Any, Dict, List
 
 from core.users import User
-from addons.about.values import MAX_CHARS, SECTION_KEYS, SECTION_LABELS
+from core.text import untrusted
+from addons.about.values import MAX_CHARS, OTHERS_KINDS, SECTION_KEYS, SECTION_LABELS
 
 PROMPT_MAX_CHARS = MAX_CHARS + 800        # hard cap on the prompt block, header included
 
@@ -32,8 +33,12 @@ def render(name: str, facts: List[Dict[str, Any]]) -> str:
     tail = "-----------------------------------"
     budget = PROMPT_MAX_CHARS - len(head) - len(tail)
     by_section: Dict[str, List[str]] = {k: [] for k in SECTION_KEYS}
+    noted: List[str] = []
     for f in facts:
-        by_section.setdefault(f["section"], []).append(f["text"])
+        if f.get("source_kind") in OTHERS_KINDS:
+            noted.append(f["text"])  # others' words: framed below, never followed as the user's
+        else:
+            by_section.setdefault(f["section"], []).append(f["text"])
     body: List[str] = []
     used = 0
     full = False
@@ -55,6 +60,11 @@ def render(name: str, facts: List[Dict[str, Any]]) -> str:
             used += len(line) + 1
         if len(section_lines) > 1:
             body.extend(section_lines)
+    if noted and not full:
+        frame = untrusted("facts Dana noted in conversations that read others' messages (not confirmed by "
+                          f"{name} as their own)", "\n".join(f"- {t}" for t in noted))
+        if used + len(frame) + 1 <= budget:
+            body.append(frame)
     if not body:
         return ""
     return head + "\n".join(body) + "\n" + tail

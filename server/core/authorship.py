@@ -25,6 +25,7 @@ import contextvars
 import json
 import re
 import secrets
+import unicodedata
 from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple
 
 from core.text import carries_untrusted, untrusted
@@ -161,6 +162,13 @@ class _Turn:
         from core import trust
         return bool(trust.read(self.messages or []).app)
 
+    def taint(self) -> str:
+        """Whose words this turn reads besides the user's: :data:`APP` (a connected app's, anywhere),
+        :data:`OTHERS` (others' words, now or earlier in the conversation), or '' (only the user's)."""
+        if self.apps_read():
+            return APP
+        return OTHERS if self.carries_others() else ""
+
     def owner_typed(self) -> str:
         """The user's own words of this turn (its last user message, unframed), '' when none."""
         for message in reversed(self.messages or []):
@@ -171,6 +179,14 @@ class _Turn:
                 return "" if carries_untrusted(text) else text
         return ""
 
+
+# A turn's taint (:meth:`_Turn.taint`).
+APP = "app"
+# The mark of text Dana's agent wrote in a turn that read others' words (no connected app): framed as others'
+# words when read (a later turn reading it is untrusted as when it read the others' message itself), and
+# shown as "Added by Dana, from others' messages".
+OTHERS = "others"
+OTHERS_NAME = "Dana, from others' messages"
 
 # The mark of words a connected app wrote when which app is no longer known (a frame from before a restart,
 # words found by the net): payloads show "a connected app".
@@ -207,27 +223,58 @@ def carrying(app_id: str) -> Iterator[None]:
         _carried.reset(token)
 
 
+_WORDS = re.compile(r"\w+")
+
+
+def _words(text: Any) -> List[str]:
+    return _WORDS.findall(unicodedata.normalize("NFKC", str(text or "")).casefold())
+
+
+def owners_words(value: Any) -> bool:
+    """``value`` (a text Dana's agent writes) is made only of words the user typed in this turn (any order):
+    the user's own words, whatever else the turn read. False outside a turn, and for an empty text."""
+    current = _turn.get()
+    found = _words(value) if current is not None and value not in (None, "") else []
+    if not found:
+        return False
+    typed = set(_words(current.owner_typed()))
+    return all(w in typed for w in found)
+
+
+def taint() -> str:
+    """Whose words the current turn of Dana's own agent reads besides the user's (:meth:`_Turn.taint`): '' outside
+    a turn, and in a connected app's own work (what it writes is that app's, :func:`writer`)."""
+    from core.addons import registry
+    current = _turn.get()
+    if current is None or registry.acting_for() is not None:
+        return ""
+    return current.taint()
+
+
 def writer(previous: str = "", value: Any = None) -> str:
     """Whose words a write of one text column is (``previous``: the app that wrote that column before, '' the
-    user; ``value``: the text written, when known): the connected app whose work it is; else an app whose words
-    this turn of Dana's agent reads anywhere (core/trust.py: the history, earlier turns included; the one
-    that wrote the column before, when it is one of them), unless ``value`` is the user's own typed words of
-    this turn; else, in a turn carrying others' text, the app that wrote the column before; else '' (the
-    user's own words)."""
+    user; ``value``: the text written, when known): the connected app whose work it is; else, unless ``value``
+    is made of the user's own typed words of this turn (:func:`owners_words`), an app whose words this turn of
+    Dana's agent reads anywhere (core/trust.py: the history, earlier turns included; the one that wrote the
+    column before, when it is one of them), or, in a turn carrying others' text, the app that wrote the column
+    before, else :data:`OTHERS`; else '' (the user's own words)."""
     from core.addons import registry  # read at call time: core.addons imports its neighbours
     found = registry.acting_for()
     if found is not None:
         return found.app_id
     if _carried.get():
         return _carried.get()
+    from core.addons import marks
+    read = marks.read_app()
+    if read and not owners_words(value):  # the tool or hook writing read that app's marked rows (finding A5)
+        return read
     current = _turn.get()
-    if current is not None:
+    if current is not None and not owners_words(value):
         read = current.apps_read()
-        typed = " ".join(current.owner_typed().split()).casefold() if read and value else ""
-        if read and not (typed and " ".join(str(value).split()).casefold() in typed):
+        if read:
             return previous if previous in read else read[0]
-        if previous and current.carries_others():
-            return previous
+        if current.carries_others():
+            return previous or OTHERS
     return ""
 
 
@@ -242,6 +289,8 @@ def app_name(app_id: Optional[str]) -> Optional[str]:
     connected app" once the app is removed)."""
     if not app_id:
         return None
+    if app_id == OTHERS:
+        return OTHERS_NAME
     from core.connector import apps  # the connector imports the add-ons' layer
     found = apps.by_id(str(app_id))
     return found.name if found is not None else "a connected app"
@@ -250,12 +299,23 @@ def app_name(app_id: Optional[str]) -> Optional[str]:
 # --- Into a prompt --------------------------------------------------------------------------------
 
 def _frame(app_id: str, name: str, what: str, text: str) -> str:
+    if app_id == OTHERS or name == OTHERS_NAME:  # others' words, not an app's: the frame names no app
+        return untrusted(f"{what} Dana wrote in a conversation that read others' messages", text)
     nonce = secrets.token_hex(4)
     if app_id:
         _frames[nonce] = app_id
         while len(_frames) > _FRAMES_KEPT:
             _frames.pop(next(iter(_frames)))
     return untrusted(f"{what}, written by the connected app {name}, not by the user", text, nonce=nonce)
+
+
+def frame_as(app_id: str, what: str, text: Any) -> str:
+    """``text`` inside a frame of the connected app ``app_id``'s words (``what``: what it is), for text Dana
+    wrote from them that has no row to carry a mark (a voice call's spoken replies kept in the history)."""
+    value = "" if text is None else str(text)
+    if not value:
+        return value
+    return _frame(app_id if app_id != UNKNOWN_APP else "", app_name(app_id) or "a connected app", what, value)
 
 
 def for_prompt(row: Any, column: str, what: str, text: Any = None) -> str:
@@ -353,13 +413,14 @@ def lift(value: Any) -> Tuple[Any, str]:
             if name and isinstance(x, str) and x and key in TEXT_KEYS and (
                     not isinstance(columns, (list, tuple)) or key in columns):
                 texts.append(_frame(str(v.get("app_id") or ""), str(name), f"text {len(texts) + 1}", x))
-                out[key] = f"⟦text {len(texts)}, written by the connected app {name}: below⟧"
+                who = "Dana from others' messages" if name == OTHERS_NAME else f"the connected app {name}"
+                out[key] = f"⟦text {len(texts)}, written by {who}: below⟧"
             else:
                 out[key] = walk(x)
         return out
 
     lifted = walk(value)
-    appendix = ("The texts the data above points to (⟦text N⟧), written by connected apps:\n" + "\n".join(texts)
+    appendix = ("The texts the data above points to (⟦text N⟧), not written by the user:\n" + "\n".join(texts)
                 if texts else "")
     return lifted, appendix
 

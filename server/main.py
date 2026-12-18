@@ -111,6 +111,11 @@ async def main():
         # The connector listener, Dana's public door for cloud connected apps: only when CONNECTOR_PORT is
         # set and its settings hold (core/connector/door.py; server/docs/operations.md).
         connector_runner = await connector_door.start()
+        if connector_runner:
+            from core.connector import apps as connector_apps
+            logger.info("Connector listener: apps over the internet "
+                        + ("may read and act (CONNECTOR_CLOUD_ACTS is on)" if connector_apps.cloud_acts()
+                           else "only read (CONNECTOR_CLOUD_ACTS is off)"))
         # Serve until stopped, or until an admin asks for a restart (POST /api/server/restart:
         # exit cleanly, the supervisor starts Dana again; core/lifecycle.py).
         serving = asyncio.create_task(bot.start() if bot is not None else asyncio.Event().wait())

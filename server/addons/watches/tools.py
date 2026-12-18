@@ -84,7 +84,7 @@ async def list_watches(conn: Connection, include_closed: bool = False) -> str:
     return "\n".join(service.describe(r) for r in rows[:30])
 
 
-@addon.tool(is_write=True, acts_outside=True, wary=True)
+@addon.tool(stores={"change": "watches.request"}, is_write=True, acts_outside=True, wary=True)
 async def update_watch(conn: Connection, watch_id: str, change: str) -> str:
     """Change a watch in plain words ('until Friday instead', 'also when I leave work', 'send it to Gal too').
 
@@ -170,7 +170,7 @@ async def resume_watch(conn: Connection, watch_id: str) -> str:
     return await _status(conn, watch_id, store.ACTIVE, "Resumed")
 
 
-@addon.tool(is_write=True)
+@addon.tool(wary=True, stores={}, is_write=True)
 async def delete_watch(conn: Connection, watch_id: str) -> str:
     """Delete a watch (with Undo).
 

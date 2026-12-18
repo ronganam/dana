@@ -50,6 +50,13 @@ def usable_app(user: User, app_id: Optional[str]) -> Optional[apps.App]:
     return app if app is not None and app.usable else None
 
 
+def acting_app(user: User, app_id: Optional[str]) -> Optional[apps.App]:
+    """:func:`usable_app` when it may also act now (level ``act`` in effect): what a watch it made needs to run.
+    An app over the internet only reads while cloud apps only read (``apps.cloud_acts``)."""
+    app = usable_app(user, app_id)
+    return app if app is not None and app.acts else None
+
+
 def tool_names(user: User, app_id: Optional[str]) -> FrozenSet[str]:
     """Dana's names of the tools work for the app may use: the tools the app sees and ``use_tools``
     (none when the app is gone or no longer usable)."""
@@ -108,7 +115,8 @@ def pending_card(user: User, session_id: str, pending: Dict[str, Any]) -> Dict[s
     """The approval card of a session's open prompt (``core.approval_text.describe``), saying which connected
     app asks (``approval_text.asked_by``) when it was asked in work done for one (its session, or ``for_app``:
     a watch the app made)."""
-    card = approval_text.describe(str(pending.get("tool_name") or ""), pending.get("tool_args"), user)
+    card = approval_text.with_why(approval_text.describe(str(pending.get("tool_name") or ""), pending.get("tool_args"),
+                                                         user), pending.get("approval_why"))
     app_id = asking_app(session_id, pending)
     app = apps.get(user, app_id) if app_id else None
     return approval_text.asked_by(card, app.name) if app is not None else card

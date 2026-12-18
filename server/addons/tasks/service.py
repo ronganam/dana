@@ -29,6 +29,7 @@ import sqlite3
 import uuid
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from core.addons import marks as text_marks
 from core import authorship, clock, events, undoable, users, zones
 from core.db import get_db_connection
 from core.undoable import UndoConflict
@@ -46,6 +47,7 @@ TASK_COLUMNS = ("title", "description", "priority", "due_date", "status", "trigg
 OWNER_COLUMNS = ("user_id", "created_by", *authorship.OWNER_COLUMNS)
 # The columns whose text an app may write (core/authorship.py): each keeps which app wrote it.
 TEXT_COLUMNS = ("title", "description")
+text_marks.own("tasks", TEXT_COLUMNS)  # its writes keep whose words these are (core.authorship.writes)
 # Who marked a task done ('' the user, 'dana') and Dana's few words why; empty on an open task.
 DONE_COLUMNS = ("done_by", "done_why")
 # An undo refused because the user lost write access.

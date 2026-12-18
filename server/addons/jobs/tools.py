@@ -58,7 +58,7 @@ def _line(user: User, job: Dict[str, Any], now: dt.datetime) -> str:
 
 # Not acts_outside: starting a job acts on nothing; every job turn counts as having read others' text (its goal
 # is framed so), so anything the job later does outside Dana asks first.
-@addon.tool(is_write=True, wary=True)  # a job acts for days: asks in a turn carrying others' words (core/trust.py)
+@addon.tool(stores={"title": "jobs.title", "goal": "jobs.goal"}, is_write=True, wary=True)  # a job acts for days: asks in a turn carrying others' words (core/trust.py)
 async def start_job(conn: Connection, title: str, goal: str, due: str = "") -> str:
     """Hand Dana something to take care of over days until it is done ('get the dishwasher fixed', 'get the ₪89 back from the internet company', 'find Maya a gift and have it here by Thursday'). Dana works on it in the background, waits for people, looks again when it should and asks before it sends, pays or books anything.
 
@@ -160,7 +160,7 @@ def _shape_error(done: Any, next: Any, wait_for: Any, cancel_waits: Any, close: 
 
 # acts_outside: from an ordinary chat that read others' text it asks first (what goes into a job steers
 # its later runs); in the job's own chat it never asks for that (JobSessions.trusts_own_tools).
-@addon.tool(is_write=True, acts_outside=True)
+@addon.tool(wary=True, stores={"title": "jobs.title", "goal": "jobs.goal", "state": "jobs.state", "done": "job_steps.text", "next": "jobs.next_text", "check_why": "jobs.check_why", "ask": "jobs.ask", "wait_for": "watches.request", "close": "jobs.outcome"}, is_write=True, acts_outside=True)
 async def update_job(conn: Connection, job: str = "", title: Optional[str] = None, goal: Optional[str] = None,
                      state: Optional[str] = None, done: Optional[List[str]] = None,
                      next: Optional[Dict[str, str]] = None, check_at: Optional[str] = None,
@@ -289,7 +289,7 @@ async def update_job(conn: Connection, job: str = "", title: Optional[str] = Non
 
 
 # acts_outside: in a chat that read others' text, what "the user said" could be someone else's words: ask first.
-@addon.tool(is_write=True, acts_outside=True)
+@addon.tool(wary=True, stores={"text": "job_steps.text"}, is_write=True, acts_outside=True)
 async def tell_job(conn: Connection, job: str, text: str) -> str:
     """Pass on something the user said about one of their jobs in this chat ('Noam said Thursday is fine'): it goes to the job and wakes it; a closed job reopens.
 

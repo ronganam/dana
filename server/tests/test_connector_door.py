@@ -194,9 +194,12 @@ def build_main() -> web.Application:
 DOOR_ENV = ("CONNECTOR_PORT", "CONNECTOR_PUBLIC_URL", "CONNECTOR_ALLOWED_CIDRS", "CONNECTOR_CLIENT_IP_HEADER",
             "CONNECTOR_TRUSTED_PROXIES", "CONNECTOR_DEADLINE_SECONDS", "CONNECTOR_HOST", "CONNECTOR_REQUESTS_PER_SECOND",
             "CONNECTOR_REQUESTS_PER_SECOND_PER_ADDRESS", "CONNECTOR_APP_REQUESTS_PER_SECOND", "CONNECTOR_SOCKET",
-            "CONNECTOR_SOCKET_MODE", "CONNECTOR_EDGE_SECRET", "CONNECTOR_TLS_CERT", "CONNECTOR_TLS_KEY")
+            "CONNECTOR_SOCKET_MODE", "CONNECTOR_EDGE_SECRET", "CONNECTOR_TLS_CERT", "CONNECTOR_TLS_KEY", "CONNECTOR_CLOUD_ACTS")
 EDGE_SECRET = "9b1e4f0c7a2d58e3b6c1f9a4d7e02b5c8f3a6d1e4b7c0a9f2e5d8b1c4a7f0e3d"  # made up, shaped like openssl's
-BASE_ENV = {"CONNECTOR_PORT": "18999", "CONNECTOR_PUBLIC_URL": "https://connect.example.com/mcp"}
+# Cloud apps may act here (CONNECTOR_CLOUD_ACTS on), as for an owner who turned it on: most of the door's tests
+# need a cloud app that holds a call. Off, the default, is test_cloud_reads_only's subject.
+BASE_ENV = {"CONNECTOR_PORT": "18999", "CONNECTOR_PUBLIC_URL": "https://connect.example.com/mcp",
+            "CONNECTOR_CLOUD_ACTS": "on"}
 DEADLINE = 0.6
 
 
@@ -684,6 +687,99 @@ async def test_cloud_apps(c: TestClient) -> Dict[str, Any]:
           and next(a for a in listed["apps"] if a["id"] == out["local_id"])["limits"]["held_per_day"] == 40
           and set(one["used"]) == set(one["limits"]) and one["ends_soon"] is False, listed["cloud"])
     return out
+
+
+# --- Apps over the internet read only ----------------------------------------------------------
+
+async def test_cloud_reads_only(c: TestClient, t: Dict[str, Any]) -> None:
+    """Part 1 of the fourth review's fixes: while CONNECTOR_CLOUD_ACTS is off (the default) a cloud app only
+    reads. "act" is refused for one; one stored at "act" is read as "read" on every path of "One rule for every
+    path" (each listed with its verdict, below); turning the setting on gives it its level back."""
+    from core.connector import policy, protocol, scope
+    from addons.watches import service as watch_service
+    robin = h(DEVICE_TOKENS[ROBIN.id])
+    acting = apps.by_id(t["act_id"])
+    # A held call of the act app, made while cloud apps may act.
+    await protocol.call(acting, ROBIN, "gate_send", {"to": "Gal", "text": "The gate is open"})
+    waiting = [x for x in (await (await c.get("/api/connector/held", headers=robin)).json())["held"]
+               if x["app"]["id"] == acting.id]
+    was_on = apps.cloud_acts()
+    os.environ.pop("CONNECTOR_CLOUD_ACTS")
+    check("reads only: the setting is off unless set (apps.cloud_acts)", was_on and not apps.cloud_acts())
+    set_env(CONNECTOR_CLOUD_ACTS="off")
+    r = await c.post("/api/connector/apps", headers=robin,
+                     json={"name": "Acts", "addons": ["gate"], "kind": "cloud", "level": "act"})
+    made = await r.json()
+    r2 = await c.patch(f"/api/connector/apps/{t['cloud_id']}", headers=robin, json={"level": "act"})
+    patched = await r2.json()
+    check("reads only: a cloud app at act is refused when made or changed (400 invalid on level, the sentence)",
+          r.status == 400 and made.get("field") == "level" and made.get("detail") == apps.CLOUD_READS_ONLY
+          and r2.status == 400 and patched.get("field") == "level", (made, patched))
+    r = await c.patch(f"/api/connector/apps/{acting.id}", headers=robin, json={"name": "Claude acts"})
+    check("reads only: changing anything else keeps the level the user chose",
+          r.status == 200 and apps.by_id(acting.id).stored_level == "act")
+    listed = await (await c.get("/api/connector/apps", headers=robin)).json()
+    CAPTURED["reads_only"] = listed
+    one = next(a for a in listed["apps"] if a["id"] == acting.id)
+    check("reads only: the payload says it (cloud.levels, levels_why; the app's level in effect, stored_level, "
+          "level_note)",
+          listed["cloud"]["levels"] == ["read"] and listed["cloud"]["levels_why"] == apps.CLOUD_READS_ONLY
+          and one["level"] == "read" and one["stored_level"] == "act" and one["level_note"] == apps.READS_FOR_NOW
+          and next(a for a in listed["apps"] if a["id"] == t["local_id"])["level_note"] is None, one)
+    app = apps.by_id(acting.id)
+    gate_note_tool = next(x for x in all_tools() if x.name == "gate_note")
+    names = {x["name"] for x in (await mcp_list(app))}
+    with scope.acting_for(ROBIN, app.id):
+        in_run = await policy.judge_in_run(ROBIN, app.id, "gate_note", {"text": "x"})
+    asked = await protocol.call(app, ROBIN, "ask_dana", {"message": "open the gate"})
+    held_now = await (await c.get("/api/connector/held", headers=robin)).json()
+    blocked = [x for x in held_now["held"] if x["app"]["id"] == app.id]
+    CAPTURED["held_reads_only"] = held_now
+    approve = await c.post(f"/api/connector/held/{waiting[0]['id']}", headers=robin,
+                           json={"action": "approve", "read": True}) if waiting else None
+    approved = await approve.json() if approve is not None else {}
+    # Every path of "One rule for every path", with its verdict while the app reads only.
+    paths = {
+        "a direct call (policy.judge)": (await policy.judge(app, ROBIN, gate_note_tool, {"text": "x"})).action
+        == policy.REFUSE,
+        "its tools (tools/list: no change, no ask_dana)": "gate_read" in names and "gate_note" not in names
+        and "ask_dana" not in names,
+        "ask_dana (not offered: an unknown tool)": asked is None or asked.error,
+        "a run done for it (policy.judge_in_run)": in_run.action == policy.REFUSE,
+        "its session or a job it wrote into (scope.tool_names)": "gate_note" not in scope.tool_names(ROBIN, app.id),
+        "a prompt of its run, approved (policy.before_approved_run)":
+            policy.before_approved_run(ROBIN, app.id, "gate_note", {"text": "x"}) == apps.APPROVE_READS_ONLY,
+        "a held call waiting (POST /api/connector/held: 409 reads_only)":
+            approve is not None and approve.status == 409 and approved.get("error") == "reads_only"
+            and approved.get("detail") == apps.APPROVE_READS_ONLY and blocked
+            and blocked[0].get("blocked") == apps.APPROVE_READS_ONLY,
+        "a watch it made (paused: scope.acting_app, no switch on the Watches page)":
+            scope.acting_app(ROBIN, app.id) is None and scope.usable_app(ROBIN, app.id) is not None
+            and watch_service.made_by(ROBIN, {"app_id": app.id})["usable"] is False,
+    }
+    for path, ok in paths.items():
+        check(f"reads only, every path: {path}", ok)
+    err = io.StringIO()
+    status = cli_main.main(["connector", "add", ROBIN.id, "Acts", "--addons", "gate", "--cloud", "--level", "act"],
+                           stdout=io.StringIO(), stderr=err)
+    listing = io.StringIO()
+    cli_main.main(["connector", "list"], stdout=listing)
+    check("reads only: the CLI refuses --cloud --level act with the same sentence, and list says it",
+          status == 1 and apps.CLOUD_READS_ONLY in err.getvalue()
+          and "Cloud apps only read" in listing.getvalue() and "read (chosen: act)" in listing.getvalue(),
+          (err.getvalue(), listing.getvalue()))
+    set_env()
+    back = apps.by_id(acting.id)
+    check("reads only: turning the setting on gives the app its own level back (and its held call)",
+          back.level == "act" and back.level_note is None and held.blocked(ROBIN, held.get(ROBIN, waiting[0]["id"]))
+          is None and scope.acting_app(ROBIN, back.id) is not None)
+    if waiting:
+        await c.post(f"/api/connector/held/{waiting[0]['id']}", headers=robin, json={"action": "deny"})
+
+
+async def mcp_list(app: apps.App) -> List[Dict[str, Any]]:
+    from core.connector import protocol
+    return protocol.tool_list(app, ROBIN)
 
 
 # --- The door ----------------------------------------------------------------------------------
@@ -1972,7 +2068,7 @@ def _stable(value: Any, names: Dict[str, str]) -> Any:
 
 def test_fixture() -> None:
     data = _stable({k: CAPTURED.get(k) for k in ("apps", "created", "refused_kind", "paused", "state", "limit",
-                                                    "working")}, {})
+                                                    "working", "reads_only", "held_reads_only")}, {})
     if os.environ.get("WRITE_WEB_FIXTURE"):
         FIXTURE.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     on_disk = json.loads(FIXTURE.read_text(encoding="utf-8")) if FIXTURE.exists() else None
@@ -1986,6 +2082,7 @@ async def main() -> None:
     async with TestClient(TestServer(build_main())) as c:
         await test_unset(c)
         t = await test_cloud_apps(c)
+        await test_cloud_reads_only(c, t)
         async with aiohttp.ClientSession() as s, Door(allowed="127.0.0.1/32") as inside, Door() as outside:
             await test_first_use(s, inside, c)
             await test_paths(s, inside, outside, t)

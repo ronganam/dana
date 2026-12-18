@@ -428,11 +428,19 @@ model in [`SECURITY.md`](../../SECURITY.md). Tests: `bin/test test_security`
   `https` on a host whose every address is public (no loopback, private,
   link-local, CGNAT, reserved: no pod network, cluster services, node, cloud
   metadata or home LAN); a name that does not resolve is refused. The URL is
-  checked before the download; yt-dlp then resolves the name again and
-  follows redirects itself, which cannot be checked from Dana, so for such a
-  user it runs with site extractors only (`--use-extractors
-  default,-generic`), which do not fetch arbitrary pages. The URL is always
-  passed after `--` (never read as an option). For a knowledge entry what
+  checked before the download, and again at every connection the download
+  makes: yt-dlp runs through `outbound.Gate`, a proxy on loopback that
+  exists for that one download (`--proxy`, and `http_proxy` / `https_proxy`
+  for anything it starts, with no host exempt). The gate resolves each host
+  itself, refuses it (403) unless every address is public, and connects to
+  the address it checked, so a redirect, the media's own CDN, a second
+  lookup of the name (DNS rebinding) and ffmpeg's fetches are all checked
+  where they are made. Such a download also uses site extractors only
+  (`--use-extractors default,-generic`), formats yt-dlp fetches itself over
+  http(s), HLS or DASH (never ffmpeg's rtmp / rtsp, which would not use the
+  proxy), ignores any yt-dlp config file, and ffmpeg reads only local files
+  when it merges or converts (`-protocol_whitelist file,crypto,data`). The
+  URL is always passed after `--` (never read as an option). For a knowledge entry what
   counts is who chose the link: `entries.url_set_by` records the user who
   last set it (saving the entry, or changing its URL — a change that sends
   the same URL back does not count; migration `m0018_entry_url_set_by`,
@@ -452,16 +460,17 @@ model in [`SECURITY.md`](../../SECURITY.md). Tests: `bin/test test_security`
   is checked as it is set, stored with no setter (`url_set_by` empty) and
   marked as the app's (`app_text`'s `url`), so it stays restricted for good,
   whoever presses Retry (knowledge migration `m0006_link_marks` does the same
-  for the links of rows an app has words in). What cannot be checked from
-  Dana: yt-dlp's own second lookup of the name (DNS rebinding) and the
-  redirects it follows; with site extractors only, the hosts it reaches are
-  the sites' own. Today the knowledge add-on's link download is the only
+  for the links of rows an app has words in). What remains: a public host
+  the link names may still be reached (that is the point of a download), and
+  the gate checks addresses, not what a public server answers. Today the knowledge add-on's link download is the only
   fetch of a URL a user or a model chooses: the browser runs in its own
   worker and is not offered to apps (`browse` asks in an untrusted turn), a
   TV or Home Assistant fetches what it plays itself (`open_on_tv` and
   `call_ha_service` with a media URL ask in a turn that read others' words),
-  MCP servers are an admin's (their own public check), and web search fetches
-  only its engine.
+  MCP servers a member adds and web push endpoints are https to a public name,
+  checked before Dana connects but not at connect time (a name rebound to the
+  home network then meets a certificate it cannot match), and web search
+  fetches only its engine.
 - **The WAHA webhook** (`/webhook/waha`) is accepted only when WAHA signed
   the raw body with `WAHA_WEBHOOK_SECRET` (`X-Webhook-Hmac`: hex HMAC-SHA512,
   compared in constant time; `X-Webhook-Hmac-Algorithm` must be `sha512`), or

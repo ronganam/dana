@@ -149,6 +149,8 @@ def before_approved_run(user: User, app_id: Optional[str], name: str, args: Dict
     app = scope.usable_app(user, app_id) if app_id else None
     if app is None or tool is None or tool.connector is None:
         return None
+    if catalog.changes(tool) and not app.acts:  # an app over the internet once such apps only read: nothing runs
+        return apps.APPROVE_READS_ONLY
     if catalog.tool_class(tool, args) == catalog.SEND:
         reached = limits.before_send(user.id, app.id)
         if reached is not None:

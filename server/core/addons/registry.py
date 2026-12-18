@@ -383,10 +383,16 @@ async def execute(user: Optional[User], name: str, arguments: Mapping[str, Any])
             return await tool.func(conn, **arguments)
         return tool.func(conn, **arguments)
 
-    if tool.is_write:  # outside a chat turn it goes into "What Dana did" (core/action_log.py)
-        value = await action_log.logged(user, name, arguments, call)
-    else:
-        value = await call()
+    with marks.watching() as read:  # whose marked rows it reads (finding A5): its result and writes are theirs
+        if tool.is_write:  # outside a chat turn it goes into "What Dana did" (core/action_log.py)
+            value = await action_log.logged(user, name, arguments, call)
+        else:
+            value = await call()
+    value = marks.frame_read(read, value, f"what the {name} tool returned")
+    if marks.writes(tool) and acting_for() is None:
+        # What a turn that read an app's or others' words writes goes into the net as theirs (core/connector/written.py).
+        from core.connector import written
+        written.remember_turn(user.id, arguments)
     # A connected app's words the add-on's result holds unframed are framed whole (core/addons/marks.py).
     value = marks.frame_unmarked(tool.addon, user, value, f"what the {name} tool returned")
     if acting_for() is not None:  # a connected app never reads login codes or whole card numbers
@@ -410,7 +416,9 @@ def prompt_section(user: Optional[User], name: str) -> str:
     if addon.prompt_section is None or not store.is_connected(user, name):
         return ""
     try:
-        text = addon.prompt_section(user)
+        with marks.watching() as read:
+            text = addon.prompt_section(user)
+        text = marks.frame_read(read, text, f"the {addon.title} add-on's section") if isinstance(text, str) else text
     except Exception:
         logger.exception(f"prompt section of {name} failed for user {user.id}; continuing without it")
         return ""
@@ -490,17 +498,26 @@ def needs_confirmation(name: str, arguments: Optional[Dict[str, Any]] = None, *,
     ``untrusted``: the turn carries content the user did not write (the phone
     screen they shared, an email a tool read). Then every ``acts_outside`` tool asks too, so text on
     a web page or in a chat can never open the gate on its own (except an addon's own tool in a
-    session it owns and trusts its tools in, ``SessionOwner.trusts_own_tools``). It is per
+    session it owns and trusts its tools in, ``SessionOwner.trusts_own_tools``, which skips the ``wary`` and
+    unmarked-write rules too). It is per
     call, never global: the agent loop passes its run's flag.
 
     ``wary``: the turn carries others' words read in an earlier turn (core/trust.py). Then a tool's ``wary``
-    calls ask (a lock, the alarm, starting a job); they ask in an ``untrusted`` turn too."""
+    calls ask (a lock, the alarm, starting a job); they ask in an ``untrusted`` turn too.
+
+    In either, a write that would keep free text where no mark follows it (``core.addons.marks.unmarked_texts``:
+    a store neither a UserTable nor its add-on marks, or a write tool that does not say where its text goes) asks
+    too, unless the text is the user's own typed words of this turn: what such a turn writes stays the app's or
+    others' words, and a later conversation reading it back is not trusted by mistake."""
     tool = find_tool(name)
     if tool is None:
         return False
-    if (untrusted or wary) and tool.wary and _rule(name, tool.wary, arguments):
+    own = _own_session_tool(tool)
+    if (untrusted or wary) and tool.wary and not own and _rule(name, tool.wary, arguments):
         return True
-    if untrusted and tool.acts_outside and not _own_session_tool(tool):
+    if untrusted and tool.acts_outside and not own:
+        return True
+    if (untrusted or wary) and not own and marks.unmarked_texts(tool, arguments):
         return True
     rule = tool.confirm
     if callable(rule):
@@ -512,6 +529,12 @@ def needs_confirmation(name: str, arguments: Optional[Dict[str, Any]] = None, *,
             logger.warning(f"confirm rule of {name} failed; asking to be safe", exc_info=True)
             return True
     return bool(rule)
+
+
+def wary_call(name: str, arguments: Optional[Dict[str, Any]] = None) -> bool:
+    """The call is one of its tool's ``wary`` calls (a lock, the alarm, starting a job), whatever the turn read."""
+    tool = find_tool(name)
+    return tool is not None and bool(tool.wary) and _rule(name, tool.wary, arguments)
 
 
 def _rule(name: str, rule: Any, arguments: Optional[Dict[str, Any]]) -> bool:

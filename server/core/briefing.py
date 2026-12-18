@@ -209,14 +209,15 @@ def collect(kind: str, user: User, now: datetime.datetime,
         if inspect.iscoroutinefunction(hook.func):
             continue
         try:
-            section = hook.func(user, ctx)
+            with marks.watching() as read:
+                section = hook.func(user, ctx)
         except Exception as e:
             logger.warning(f"The {kind} section of {hook.addon} failed for user {user.id}: {e}", exc_info=True)
             continue
         if section is None:
             continue
         # A connected app's words in an installed add-on's section are marked, so the prompt frames them.
-        out[hook.key] = _trim_counts(kind, hook, marks.mark_section(hook.addon, user, section))
+        out[hook.key] = _trim_counts(kind, hook, marks.mark_section(hook.addon, user, section, read))
     return out
 
 
@@ -234,10 +235,11 @@ async def collect_async(kind: str, user: User, now: datetime.datetime,
             logger.warning(f"The {kind} section {hook.key!r} of {hook.addon} is one of core's keys; left out")
             continue
         try:
-            if inspect.iscoroutinefunction(hook.func):
-                section = await hook.func(user, ctx)
-            else:
-                section = await asyncio.to_thread(hook.func, user, ctx)
+            with marks.watching() as read:
+                if inspect.iscoroutinefunction(hook.func):
+                    section = await hook.func(user, ctx)
+                else:
+                    section = await asyncio.to_thread(hook.func, user, ctx)
         except Exception as e:
             logger.warning(f"The {kind} section of {hook.addon} failed for user {user.id}: {e}", exc_info=True)
             if failed is not None:
@@ -246,7 +248,7 @@ async def collect_async(kind: str, user: User, now: datetime.datetime,
         if section is None:
             continue
         # A connected app's words in an installed add-on's section are marked, so the prompt frames them.
-        out[hook.key] = _trim_counts(kind, hook, marks.mark_section(hook.addon, user, section))
+        out[hook.key] = _trim_counts(kind, hook, marks.mark_section(hook.addon, user, section, read))
     return out
 
 
