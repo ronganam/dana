@@ -42,6 +42,44 @@ _SUMMARY_SCHEMA = {"type": "object", "properties": {
     "summary": {"type": "string"},
     "tags": {"type": "array", "items": {"type": "string"}}}, "required": ["summary", "tags"]}
 
+# What a restricted download may fetch: plain http(s), HLS and DASH segments, which yt-dlp fetches itself through
+# its proxy (never ffmpeg's rtmp / rtsp / mms, which would not go through it).
+_THROUGH_PROXY = "[protocol~='^(https?|m3u8_native|http_dash_segments)(\\+(https?|m3u8_native|http_dash_segments))*$']"
+LOCAL_ONLY = "file,crypto,data"
+
+
+def ytdlp_command(url: str, output_template: str, proxy: Optional[str]) -> list:
+    """yt-dlp's arguments. ``proxy`` (a restricted download: :class:`core.outbound.Gate`'s address): every
+    request through it, site extractors only, formats it can fetch through the proxy only, and ffmpeg (merging)
+    reading local files only. The URL comes after ``--`` (never read as an option)."""
+    cmd = [
+        "yt-dlp",
+        "--no-playlist",
+        "--max-filesize", "50M",  # Prevent massive downloads
+        "-S", "res:720,ext:mp4:m4a",  # Prefer mp4 video, m4a audio
+        "--no-check-certificates",
+        "--write-comments",
+        "--print-json",
+        "--extractor-args", "tiktok:api_hostname=api16-normal-c-useast1a.tiktokv.com;app_info=7355728856979392262",
+        "-o", output_template,
+    ]
+    if proxy:
+        cmd += ["--ignore-config", "--proxy", proxy, "--use-extractors", "default,-generic",
+                "-f", f"bv*{_THROUGH_PROXY}+ba{_THROUGH_PROXY}/b{_THROUGH_PROXY}",
+                "--ppa", f"ffmpeg_i:-protocol_whitelist {LOCAL_ONLY}"]
+    return cmd + ["--", url]
+
+
+def proxied_env(proxy: str) -> Dict[str, str]:
+    """The environment of a restricted download: the gate as every proxy (ffmpeg and yt-dlp's helpers read them),
+    with no host exempt."""
+    env = {k: v for k, v in os.environ.items() if k.lower() not in ("no_proxy", "http_proxy", "https_proxy",
+                                                                    "all_proxy", "ftp_proxy")}
+    for key in ("http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+        env[key] = proxy
+    return env
+
+
 async def download_and_process_media(url: str, restricted: bool) -> dict:
     """
     Downloads media from a URL using yt-dlp, extracts metadata, 
@@ -49,10 +87,11 @@ async def download_and_process_media(url: str, restricted: bool) -> dict:
     Returns a dict with: {'media_path': str, 'transcript': str, 'title': str, 'author': str}
 
     ``restricted`` (a link someone without ``manage_server`` chose or asked
-    for; core/outbound.py): the URL must be on the public internet and
-    yt-dlp runs with site extractors only (no generic extractor: it never
-    fetches an arbitrary page or redirect target). Unrestricted, the download
-    is as it always was.
+    for; core/outbound.py): the URL must be on the public internet, and
+    yt-dlp runs through :class:`core.outbound.Gate`, which checks every
+    connection it makes (redirects, CDNs, a second lookup of the name) as it
+    is made, with site extractors only (:func:`ytdlp_command`). Unrestricted,
+    the download is as it always was.
     """
     if restricted:
         try:
@@ -64,30 +103,17 @@ async def download_and_process_media(url: str, restricted: bool) -> dict:
         # Create a unique filename base
         file_id = str(uuid.uuid4())
         output_template = os.path.join(MEDIA_DIR, f"{file_id}.%(ext)s")
-        
-        # yt-dlp command to download video + audio and extract info as JSON
-        cmd = [
-            "yt-dlp",
-            "--no-playlist",
-            "--max-filesize", "50M", # Prevent massive downloads
-            "-S", "res:720,ext:mp4:m4a", # Prefer mp4 video, m4a audio
-            "--no-check-certificates",
-            "--write-comments",
-            "--print-json",
-            "--extractor-args", "tiktok:api_hostname=api16-normal-c-useast1a.tiktokv.com;app_info=7355728856979392262",
-            "-o", output_template,
-        ]
-        if restricted:
-            cmd += ["--use-extractors", "default,-generic"]
-        cmd += ["--", url]
-        
-        process = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
-        
-        stdout, stderr = await process.communicate()
+        if restricted:  # every connection through the gate: checked where it is made (core/outbound.py)
+            async with outbound.Gate() as gate:
+                process = await asyncio.create_subprocess_exec(
+                    *ytdlp_command(url, output_template, gate.url), env=proxied_env(gate.url),
+                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+                stdout, stderr = await process.communicate()
+        else:
+            process = await asyncio.create_subprocess_exec(
+                *ytdlp_command(url, output_template, None),
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+            stdout, stderr = await process.communicate()
         
         if process.returncode != 0:
             err_msg = stderr.decode('utf-8').strip()
@@ -127,8 +153,8 @@ async def download_and_process_media(url: str, restricted: bool) -> dict:
             try:
                 # We extract audio to a temporary wav/mp3 to transcribe
                 audio_tmp = os.path.join(MEDIA_DIR, f"{file_id}_audio.mp3")
-                ffmpeg_cmd = [
-                    "ffmpeg", "-y", "-i", media_path, 
+                ffmpeg_cmd = [  # the downloaded file only: a playlist inside it reaches no network
+                    "ffmpeg", "-y", "-protocol_whitelist", LOCAL_ONLY, "-i", media_path, 
                     "-vn", "-acodec", "libmp3lame", "-q:a", "5", 
                     audio_tmp
                 ]
