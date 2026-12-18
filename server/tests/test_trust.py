@@ -637,6 +637,7 @@ async def test_outbound() -> None:
 
     async def public(host: str, port: int) -> List[str]:
         return ["93.184.216.34"]  # a public address: no lookup in the test
+    real_exec, real_resolve = media.asyncio.create_subprocess_exec, outbound._resolve
     media.asyncio.create_subprocess_exec, outbound._resolve = fake_exec, public
 
     async def settle() -> None:
@@ -680,6 +681,128 @@ async def test_outbound() -> None:
         in_turn = outbound.trusted(ROBIN)
     check("N3: in a turn that reads others' words, even an admin's fetches are restricted",
           not in_turn and outbound.trusted(ROBIN))
+    media.asyncio.create_subprocess_exec, outbound._resolve = real_exec, real_resolve
+
+
+async def test_gate() -> None:
+    """N3: a restricted download's every connection is checked as it is made (core/outbound.py ``Gate``)."""
+    import shutil
+    import tempfile
+    from aiohttp import ClientSession, web
+    from core import outbound
+    from addons.knowledge import media
+    inside_hits: List[str] = []
+    lookups: Dict[str, int] = {}
+
+    async def hello(request: web.Request) -> web.Response:
+        return web.Response(text="hello")
+
+    async def go(request: web.Request) -> web.Response:
+        raise web.HTTPFound(f"http://inside.example:{port}/secret")
+
+    async def clip(request: web.Request) -> web.Response:
+        return web.Response(body=b"\x00" * 2048, content_type="video/mp4")
+
+    async def secret(request: web.Request) -> web.Response:
+        inside_hits.append(request.path)
+        return web.Response(text="the router's admin page")
+
+    outside = web.Application()
+    outside.router.add_get("/hello", hello)
+    outside.router.add_get("/go", go)
+    outside.router.add_get("/clip.mp4", clip)
+    inside = web.Application()
+    inside.router.add_route("*", "/{tail:.*}", secret)
+    runners = [web.AppRunner(outside), web.AppRunner(inside)]
+    for r in runners:
+        await r.setup()
+    first = web.TCPSite(runners[0], "127.0.0.1", 0)
+    await first.start()
+    port = first._server.sockets[0].getsockname()[1]
+    await web.TCPSite(runners[1], "127.0.0.2", port).start()
+
+    async def resolve(host: str, p: int) -> List[str]:
+        n = lookups[host] = lookups.get(host, 0) + 1
+        return {"site.example": ["127.0.0.1"], "inside.example": ["127.0.0.2"],
+                "mixed.example": ["127.0.0.1", "127.0.0.2"],
+                "rebind.example": ["127.0.0.1"] if n == 1 else ["127.0.0.2"]}.get(host, [])
+    real = (outbound._resolve, outbound._public)
+    outbound._resolve = resolve
+    outbound._public = lambda ip: str(ip) == "127.0.0.1"  # the test's "internet" is 127.0.0.1, its LAN 127.0.0.2
+
+    async def tunnel(gate: outbound.Gate, target: str) -> bytes:
+        reader, writer = await asyncio.open_connection("127.0.0.1", int(gate.url.rsplit(":", 1)[1]))
+        writer.write(f"CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n".encode())
+        await writer.drain()
+        head = await reader.readuntil(b"\r\n\r\n")
+        if b" 200 " not in head.split(b"\r\n")[0]:
+            writer.close()
+            return head
+        writer.write(b"GET /hello HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+        await writer.drain()
+        out = await reader.read()
+        writer.close()
+        return out
+    try:
+        async with outbound.Gate() as gate, ClientSession() as http:
+            async with http.get(f"http://site.example:{port}/hello", proxy=gate.url) as r:
+                ok = (r.status, await r.text())
+            check("N3 gate: a public host is fetched through it", ok == (200, "hello"), ok)
+            body = await tunnel(gate, f"site.example:{port}")
+            check("N3 gate: a CONNECT tunnel to a public host works", body.endswith(b"hello"), body[-200:])
+            async with http.get(f"http://site.example:{port}/go", proxy=gate.url) as r:
+                redirected = r.status
+            check("N3 gate: a redirect to the home network is refused at connect time; nothing reached it",
+                  redirected == 403 and not inside_hits, (redirected, inside_hits))
+            statuses = []
+            for _ in range(2):
+                async with http.get(f"http://rebind.example:{port}/hello", proxy=gate.url) as r:
+                    statuses.append(r.status)
+            check("N3 gate: one lookup per connection, and it connects to the address it checked (a name that "
+                  "rebinds to the LAN is refused, never reached)", statuses == [200, 403] and not inside_hits
+                  and lookups["rebind.example"] == 2, (statuses, lookups, inside_hits))
+            refused = [await tunnel(gate, t) for t in (f"inside.example:{port}", f"mixed.example:{port}",
+                                                       f"127.0.0.2:{port}", f"localhost:{port}", "[::1]:443")]
+            check("N3 gate: a LAN name, a name with any LAN address, a literal LAN address, localhost and ::1 are "
+                  "refused", all(b" 403 " in h.split(b"\r\n")[0] for h in refused) and not inside_hits, refused)
+            reader, writer = await asyncio.open_connection("127.0.0.1", int(gate.url.rsplit(":", 1)[1]))
+            writer.write(f"GET ftp://site.example:{port}/hello HTTP/1.1\r\nHost: x\r\n\r\n".encode())
+            await writer.drain()
+            other = (await reader.read()).split(b"\r\n")[0]
+            writer.close()
+            check("N3 gate: only CONNECT and http:// requests", b" 400 " in other, other)
+            cmd = media.ytdlp_command("https://video.example/clip", "/tmp/x.%(ext)s", gate.url)
+            env = media.proxied_env(gate.url)
+            check("N3: a restricted yt-dlp goes through the gate, site extractors only, proxied formats only, "
+                  "ffmpeg on local files only, no host exempt from the proxy",
+                  cmd[cmd.index("--proxy") + 1] == gate.url and "default,-generic" in cmd and "-f" in cmd
+                  and any("protocol_whitelist file" in c for c in cmd) and cmd[-2:] == ["--", "https://video.example/clip"]
+                  and env["https_proxy"] == env["HTTP_PROXY"] == gate.url
+                  and not any(k.lower() == "no_proxy" for k in env), cmd)
+            if shutil.which("yt-dlp"):
+                with tempfile.TemporaryDirectory() as folder:
+                    async def ytdlp(url: str, generic: bool) -> int:
+                        argv = media.ytdlp_command(url, os.path.join(folder, "%(id)s.%(ext)s"), gate.url)
+                        if generic:
+                            argv[argv.index("default,-generic")] = "default"
+                        p = await asyncio.create_subprocess_exec(*argv, env=media.proxied_env(gate.url),
+                                                                 stdout=asyncio.subprocess.PIPE,
+                                                                 stderr=asyncio.subprocess.PIPE)
+                        await asyncio.wait_for(p.communicate(), 60)
+                        return p.returncode
+                    got = await ytdlp(f"http://site.example:{port}/clip.mp4", True)
+                    check("N3: yt-dlp with the restricted arguments downloads through the gate (the generic "
+                          "extractor on, for this local test only)", got == 0 and os.listdir(folder), got)
+                    inside_hits.clear()
+                    bad = await ytdlp(f"http://site.example:{port}/go", True)
+                    check("N3: yt-dlp following a redirect to the home network fails; nothing reached it",
+                          bad != 0 and not inside_hits, (bad, inside_hits))
+            else:
+                print("[SKIP] yt-dlp is not installed: its run through the gate")
+    finally:
+        outbound._resolve, outbound._public = real
+        for r in runners:
+            await r.cleanup()
 
 
 # --- N4, N5: whose work a watch or a job is travels with it -------------------------------------------------
@@ -995,6 +1118,7 @@ async def test_wary_list() -> None:
 async def main() -> None:
     await test_whose_work()
     await test_outbound()
+    await test_gate()
     await test_learning()
     await test_next_turn()
     await test_tiers()
