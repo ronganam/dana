@@ -94,6 +94,48 @@ def test_client() -> None:
 
 
 def test_https() -> None:
+    # (what, peer, headers, TLS, PUBLIC_URL, https, plain_http): proxies.https's table, row by row.
+    rows = [
+        ("Caddy / Traefik / nginx / Envoy on loopback say https", "127.0.0.1",
+         {"Host": "dana.example.com", "X-Forwarded-Proto": "https"}, False, "https://dana.example.com", True, False),
+        ("…from Compose's network", "172.18.0.3", {"Host": "dana.example.com", "X-Forwarded-Proto": "https"}, False,
+         "https://dana.example.com", True, False),
+        ("…with no PUBLIC_URL", "10.0.0.7", {"Host": "dana.example.com", "X-Forwarded-Proto": "https"}, False, None,
+         True, False),
+        ("a tunnel client on loopback that sets no header, PUBLIC_URL https: HTTPS, no tablet exception",
+         "127.0.0.1", {"Host": "dana.example.com"}, False, "https://dana.example.com", True, False),
+        ("…over IPv6 loopback", "::1", {"Host": "dana.example.com"}, False, "https://dana.example.com", True, False),
+        ("…with TRUSTED_PROXIES=none (the socket's loopback, not a header)", "127.0.0.1", {"Host": "dana.example.com"},
+         False, "https://dana.example.com", True, False),
+        ("a LAN browser, plain HTTP to Dana's port by the public name (split DNS)", "192.168.1.20",
+         {"Host": "dana.example.com:8080"}, False, "https://dana.example.com", False, True),
+        ("…by the public name on port 80, which a tunnel container also sends: not HTTPS, and in doubt no exception",
+         "192.168.1.20", {"Host": "dana.example.com"}, False, "https://dana.example.com", False, False),
+        ("…by its address", "192.168.1.20", {"Host": "192.168.1.5:8080"}, False, "https://dana.example.com", False,
+         True),
+        ("…by another name", "192.168.1.20", {"Host": "dana.lan:8080"}, False, "https://dana.example.com", False, True),
+        ("…from loopback by another port", "127.0.0.1", {"Host": "dana.example.com:8080"}, False,
+         "https://dana.example.com", False, True),
+        ("…from a public address naming the public host (no proxy)", "203.0.113.9", {"Host": "dana.example.com"},
+         False, "https://dana.example.com", False, False),
+        ("…from a LAN browser that writes X-Forwarded-Proto itself (a trusted range by default) over :8080",
+         "192.168.1.20", {"Host": "dana.example.com:8080", "X-Forwarded-Proto": "http"}, False,
+         "https://dana.example.com", False, True),
+        ("no PUBLIC_URL, no header: plain HTTP", "192.168.1.20", {"Host": "dana.example.com"}, False, None, False,
+         True),
+    ]
+    wrong = {}
+    for name, peer, headers, tls, public, want, plain in rows:
+        patch = with_env(PUBLIC_URL=public, TRUSTED_PROXIES="none" if "TRUSTED_PROXIES=none" in name else None)
+        try:
+            got = (proxies.https(req(peer, headers, tls)), proxies.plain_http(req(peer, headers, tls)))
+        finally:
+            patch.stop()
+        if got != (want, plain):
+            wrong[name] = got
+    check("release review 4: proxies.https's table: behind a proxy its X-Forwarded-Proto; a tunnel on loopback for "
+          "PUBLIC_URL's host and port is HTTPS; a LAN browser straight to Dana's port is not, whatever name; the "
+          "tablet exception (plain_http) only when certainly plain HTTP", not wrong, wrong)
     table = [
         ("this socket's TLS", "203.0.113.9", {}, True, None, True),
         ("a trusted proxy's https", "127.0.0.1", {"X-Forwarded-Proto": "https"}, False, None, True),
@@ -105,7 +147,7 @@ def test_https() -> None:
         ("an untrusted peer's https is not believed", "203.0.113.9", {"X-Forwarded-Proto": "https"}, False, None,
          False),
         ("no header, no PUBLIC_URL: plain HTTP", "127.0.0.1", {"Host": "dana.example.com"}, False, None, False),
-        ("PUBLIC_URL https, the request addressed its host (a proxy that does not say the scheme)", "127.0.0.1",
+        ("PUBLIC_URL https, the request addressed its host from loopback (a tunnel that does not say)", "127.0.0.1",
          {"Host": "dana.example.com"}, False, "https://dana.example.com", True),
         ("…the same host with a port, in another case", "127.0.0.1", {"Host": "DANA.example.com:443"}, False,
          "https://dana.example.com", True),

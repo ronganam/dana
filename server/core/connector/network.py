@@ -48,7 +48,7 @@ from dataclasses import dataclass, field
 from typing import List, Optional, Sequence, Tuple, Union
 from urllib.parse import urlsplit
 
-from core import users
+from core import special_addresses, users
 
 logger = logging.getLogger(__name__)
 
@@ -74,26 +74,14 @@ CLIENT_IP_HEADERS = {"cf-connecting-ip": "CF-Connecting-IP"}
 MAX_ALLOWED = {4: 2 ** 16, 6: 2 ** 88}
 
 
-def _nets(*texts: str) -> Tuple["Network", ...]:
-    return tuple(ipaddress.ip_network(t) for t in texts)
-
-
-# Where a trusted proxy may be: loopback, RFC 1918, CGNAT, link-local, IPv6 loopback, unique-local, link-local.
-PROXY_RANGES = _nets("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10",
-                     "169.254.0.0/16", "::1/128", "fc00::/7", "fe80::/10")
-# Never an allowed source: the proxy ranges, and every prefix of IANA's IPv4 and IPv6 special-purpose address
-# registries (RFC 6890 and its updates), multicast, and the translation and tunnelling prefixes, under which one
-# allowed range would stand for other addresses (NAT64 64:ff9b::/96 is all of IPv4 again; 6to4 2002::/16 and
-# Teredo 2001::/32 carry IPv4 addresses inside). IPv6 must also be global unicast (2000::/3); an IPv4-mapped
-# address (::ffff:0:0/96) is compared as its IPv4 one (:func:`address`), never allowed as such.
-SPECIAL_V4 = _nets("0.0.0.0/8", "192.0.0.0/24", "192.0.2.0/24", "192.31.196.0/24", "192.52.193.0/24",
-                   "192.88.99.0/24", "192.175.48.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24",
-                   "224.0.0.0/4", "240.0.0.0/4", "255.255.255.255/32")
-SPECIAL_V6 = _nets("::/8", "::ffff:0:0/96", "64:ff9b::/96", "64:ff9b:1::/48", "100::/64", "100:0:0:1::/64",
-                   "2001::/23", "2001:db8::/32", "2002::/16", "2620:4f:8000::/48", "3fff::/20", "5f00::/16",
-                   "ff00::/8")
-NOT_PUBLIC = PROXY_RANGES + SPECIAL_V4 + SPECIAL_V6
-GLOBAL_V6 = ipaddress.ip_network("2000::/3")
+# Where a trusted proxy may be, and never an allowed source: one list with the restricted download's gate
+# (core/special_addresses.py: the private ranges and IANA's special-purpose prefixes; IPv6 must also be global
+# unicast; an IPv4-mapped address is compared as its IPv4 one, :func:`address`, never allowed as such).
+PROXY_RANGES = special_addresses.PRIVATE_RANGES
+SPECIAL_V4 = special_addresses.SPECIAL_V4
+SPECIAL_V6 = special_addresses.SPECIAL_V6
+NOT_PUBLIC = special_addresses.NOT_PUBLIC
+GLOBAL_V6 = special_addresses.GLOBAL_V6
 MAX_PROXY_PREFIX = {4: 16, 6: 48}
 # The most addresses the trusted proxies may hold together: two /16s of IPv4, two /48s of IPv6 (a gateway's network
 # and loopback fit; 256 private /16s do not).

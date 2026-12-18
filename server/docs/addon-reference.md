@@ -70,7 +70,7 @@ Another module of the addon imports the manifest as `from addons.<name>.addon im
 | `blocked` | function | `None` | A function of the user's connection returning why its tools cannot run for it right now, or None (`whatsapp`: the account its WAHA reports is held by another user's connection). Asked by `execute` before each of the addon's tools; the reason becomes the tool's result (`"Error: <reason>"`), the tool function is not called. |
 | `connect_url` | str or None | `None` | A path of this server that connects the addon by a sign-in at the service instead of typed credentials (the Google addons: `/api/google/connect`); clients offer it as a button. |
 | `connect_label` | str | `''` | That button's words ("Connect Telegram"); empty: the Google sign-in's. |
-| `realtime` | bool | `True` | False keeps the addon's tools out of realtime voice calls, which have no Approve card and no rule for untrusted content (`gmail`): there they are neither offered nor run. |
+| `realtime` | bool | `True` | False keeps the addon's tools out of realtime voice calls (`gmail`: mail is read best on a screen): there they are neither offered nor run, but those marked `@addon.tool(realtime=True)` (its sends, which voice hands to the chat for approval). |
 | `icon` | str | `''` | Its icon on the Addons page: a Lucide icon name (`"house"`). |
 | `features` | list of str | `()` | What it adds for the user, a short line each in plain words ("Turn lights and devices on and off"); empty: the first line of each tool's docstring. |
 | `setup` | list of str | `()` | Steps done outside Dana before connecting, in order, one sentence each ("Install the WAHA server", "Scan its QR code with WhatsApp"); the Addons page numbers them before its own steps. |
@@ -422,7 +422,7 @@ Called with the user right after `update` changed the stored credentials (anothe
 
 Declared with a decorator on the `addon` object, in any module the loader imports. Composer hooks (`now_cards`, `day_items`, `review`, `search`, `selfcheck`, `context*`) are plain functions; jobs, services, handlers, channels, the action hooks and the live hooks are `async`; `briefing`, `provide`, `widget` and `screen` may be either. Keys (a card prefix, a section, a check, a widget) are unique across addons; a provider key may be declared by several, ranked.
 
-### `@addon.tool(name=None, *, is_write=False, confirm=False, acts_outside=False, needs=(), available=None, untrusted_result=False, describe=None, shortcut=False, shortcut_prep=False, shortcut_describe=None, connector=None, wary=False, realtime=True, stores=None)`
+### `@addon.tool(name=None, *, is_write=False, confirm=False, acts_outside=False, needs=(), available=None, untrusted_result=False, describe=None, shortcut=False, shortcut_prep=False, shortcut_describe=None, connector=None, wary=False, realtime=None, stores=None)`
 
 Register a function as a tool of this addon. The function's first
 parameter is `conn` (the user's connection), never in the schema.
@@ -481,8 +481,11 @@ Args:
         function of the call's arguments (`call_ha_service`: a lock, the alarm, a garage door, a
         script). Such a call also asks in a turn that reads others' words now, like `acts_outside`.
 
-    realtime: False keeps this tool out of realtime voice calls (chat only), as `Addon(realtime=False)`
-        does for a whole add-on (WhatsApp's sends: a voice call never sends a message).
+    realtime: False keeps this tool out of realtime voice calls (chat only); True offers it there even
+        when its add-on is chat only (`Addon(realtime=False)`); None (the default): as its add-on. A
+        message's send is offered in voice in every add-on (Gmail's, Telegram's, WhatsApp's): the voice
+        gate never runs it and hands the request to the chat, where the user approves it on the card
+        (docs/agent-actions.md, "Realtime voice").
     stores: For a tool that changes something: which arguments are free text and where each is kept,
         `{"note": "plants.note"}` (`"table.column"`, several separated by commas; `""`: kept
         nowhere, a message sent or a name looked up; `"untrusted"`: kept outside Dana where every tool
@@ -2039,7 +2042,7 @@ The manifest's plain values (functions left out) follow this JSON schema, genera
   },
   "realtime": {
    "type": "boolean",
-   "description": "False keeps the addon's tools out of realtime voice calls, which have no Approve card and no rule for untrusted content (``gmail``): there they are neither offered nor run."
+   "description": "False keeps the addon's tools out of realtime voice calls (``gmail``: mail is read best on a screen): there they are neither offered nor run, but those marked ``@addon.tool(realtime=True)`` (its sends, which voice hands to the chat for approval)."
   },
   "icon": {
    "type": "string",

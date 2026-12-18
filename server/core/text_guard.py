@@ -20,8 +20,9 @@ numbers".
 
 Whatever the words around them, secret keys and tokens of known shapes (``ghp_…``, ``sk-…``, ``xoxb-…``, AWS
 keys, JWTs, private keys) become :data:`SECRET_HIDDEN`, and a card number (13 to 19 digits, spaces, dashes, dots,
-slashes or underscores between groups, passing the Luhn check, not glued to a Latin letter) is cut to its last four
-digits, in every result.
+slashes or underscores between groups, passing the Luhn check) is cut to its last four digits, in every result;
+only digits inside what is an identifier by its shape are left (:data:`_ID_SHAPED`), and an id field of a structured
+result is never read as text (:func:`_masked`).
 
 Only what goes to a connected app passes through here: ``registry.execute`` inside an app's work (a direct
 call, a held call once approved, an ``ask_dana`` run, a watch the app made), every step's prompt of Dana's agent
@@ -143,10 +144,17 @@ _SECRET = re.compile(
     r"|ya29\.[0-9A-Za-z_\-]{20,}|npm_[A-Za-z0-9]{36}|hf_[A-Za-z0-9]{30,}|SG\.[\w-]{16,}\.[\w-]{16,}"
     r"|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})"
     r"|-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)", re.S)
-# A card number: groups of digits, one or two spaces or a dash, dot, slash or underscore between them; never digits
-# glued to a Latin letter (part of an identifier: an action id, a message id, a hash, whose digits pass Luhn about
-# one time in ten and must reach the app whole).
-_CARD = re.compile(r"(?<![\dA-Za-z.,/])\d+(?:(?: {1,2}|\s?[\-./_]\s?)\d+)*(?![.,/]?\d)(?![A-Za-z])")
+# A card number: groups of digits, one or two spaces or a dash, dot, slash or underscore between them. Glued to a
+# letter it is still a card ("Visa4580…", "4580…USD").
+_CARD = re.compile(r"(?<![\d.,/])\d+(?:(?: {1,2}|\s?[\-./_]\s?)\d+)*(?![.,/]?\d)")
+# What is an identifier by its shape, whose digits pass Luhn now and then and must reach the app whole: a token of
+# lowercase hex of 20 characters or more with a letter in it, or a uuid with its dashes (a held call's id, its
+# ``call-<hex>`` form, a record's id: ``uuid4().hex``); digits right before ``@`` and a name (a WhatsApp chat or
+# message id, ``120363…@g.us``, ``…@lid``; an address). A card glued to anything else is a card.
+_ID_SHAPED = re.compile(r"(?<![0-9A-Za-z])(?:(?=[0-9]*[a-f])[0-9a-f]{20,}"
+                        r"|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?![0-9A-Za-z])"
+                        r"|(?<![0-9A-Za-z])\d+(?=@[A-Za-z])")
+_ID_KEY = re.compile(r"(?:^|_)id$")
 _CARD_SEP = re.compile(r"( {1,2}|\s?[\-./_]\s?)")
 
 
@@ -183,8 +191,17 @@ def _card_in(run: str) -> str:
 
 def mask_cards(text: str) -> str:
     """``text`` with every card number (13 to 19 digits, spaces, dashes, dots, slashes or underscores between
-    groups, Luhn) cut to its last four digits: ``•••• 1234``."""
-    return _CARD.sub(lambda m: _card_in(m.group(0)), text) if text else text
+    groups, Luhn) cut to its last four digits: ``•••• 1234``. Digits inside an identifier by its shape
+    (:data:`_ID_SHAPED`) are left."""
+    if not text:
+        return text
+    ids = [m.span() for m in _ID_SHAPED.finditer(text)]
+
+    def cut(m: "re.Match[str]") -> str:
+        if any(a <= m.start() and m.end() <= b for a, b in ids):
+            return m.group(0)
+        return _card_in(m.group(0))
+    return _CARD.sub(cut, text)
 
 
 def mask_secrets(text: str) -> str:
@@ -473,10 +490,13 @@ def _guard(text: str) -> str:
 
 
 def _masked(value: Any) -> Any:
+    """``value`` with secrets and card numbers hidden in its text; an id field (``id``, ``action_id``,
+    ``chat_id``…) is an identifier, not text someone wrote, and is left whole."""
     if isinstance(value, str):
         return mask_secrets(value)
     if isinstance(value, dict):
-        return {k: _masked(v) for k, v in value.items()}
+        return {k: v if isinstance(v, str) and isinstance(k, str) and _ID_KEY.search(k) else _masked(v)
+                for k, v in value.items()}
     if isinstance(value, list):
         return [_masked(v) for v in value]
     return value

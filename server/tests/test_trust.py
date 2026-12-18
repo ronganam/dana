@@ -805,6 +805,70 @@ async def test_gate() -> None:
             await r.cleanup()
 
 
+async def test_outbound_ranges() -> None:
+    """Release review, finding 5: the gate refuses every IANA special-purpose prefix, the connector's own list
+    (one list, core/special_addresses.py), IPv4-mapped forms read as IPv4 first; and a restricted download has a
+    total time limit, past which its process tree is killed and the gate closed."""
+    import ipaddress
+    import tempfile
+    from addons.knowledge import media
+    from core import outbound, special_addresses
+    from core.connector import network
+    refused = ["64:ff9b::808:808", "64:ff9b:1::1", "::8.8.8.8", "::ffff:127.0.0.1", "::ffff:10.0.0.1",
+               "2002:808:808::1", "2001:0:4136:e378::1", "2001:db8::1", "100::1", "fe80::1", "fc00::1", "::1",
+               "ff02::1", "3fff::1", "5f00::1", "127.0.0.1", "10.1.2.3", "100.64.0.1", "169.254.169.254",
+               "192.0.0.9", "192.0.2.1", "198.18.0.1", "203.0.113.9", "224.0.0.1", "240.0.0.1", "0.1.2.3"]
+    allowed = ["8.8.8.8", "93.184.216.34", "::ffff:8.8.8.8", "2606:4700:4700::1111", "2a00:1450:4001::1"]
+    let = [a for a in refused if outbound._public(ipaddress.ip_address(a))]
+    kept = [a for a in allowed if not outbound._public(ipaddress.ip_address(a))]
+    check("release review 5: the download gate refuses NAT64, IPv4-compatible, 6to4, Teredo, documentation, "
+          "private and every other special-purpose address (IPv4-mapped read as IPv4); public ones pass",
+          not let and not kept, (let, kept))
+    check("release review 5: one list, the connector's allowed ranges and the gate's",
+          network.NOT_PUBLIC is special_addresses.NOT_PUBLIC and network.PROXY_RANGES is special_addresses.PRIVATE_RANGES)
+    for url in ("http://[64:ff9b::7f00:1]/x", "http://[::127.0.0.1]/x", "http://[::ffff:127.0.0.1]/x"):
+        try:
+            await outbound.check_public_url(url)
+            ok = False
+        except outbound.Refused:
+            ok = True
+        check(f"release review 5: {url} is refused", ok)
+
+    # The time limit: a stand-in yt-dlp that starts a child and never ends.
+    pid_file = os.path.join(tempfile.mkdtemp(), "child")
+    seen: Dict[str, Any] = {}
+
+    def sleeper(url: str, output_template: str, proxy: Optional[str]) -> List[str]:
+        seen["proxy"] = proxy
+        return ["sh", "-c", f"sleep 60 & echo $! > {pid_file}; sleep 60"]
+    real = (media.ytdlp_command, media.RESTRICTED_SECONDS)
+    media.ytdlp_command, media.RESTRICTED_SECONDS = sleeper, 1.0
+    started = time.monotonic()
+    try:
+        got = await media.download_and_process_media("https://93.184.216.34/video", restricted=True)
+    finally:
+        media.ytdlp_command, media.RESTRICTED_SECONDS = real
+    took = time.monotonic() - started
+    child = int(open(pid_file).read().strip()) if os.path.exists(pid_file) else 0
+    await asyncio.sleep(0.2)
+    try:
+        os.kill(child, 0)
+        alive = child > 0 and open(f"/proc/{child}/stat").read().split()[2] != "Z"
+    except (ProcessLookupError, FileNotFoundError):
+        alive = False
+    closed = False
+    try:
+        host, port = seen["proxy"].rsplit("/", 1)[1].split(":")
+        _, w = await asyncio.open_connection(host, int(port))
+        w.close()
+    except (OSError, KeyError):
+        closed = True
+    check("release review 5: a restricted download past its time limit stops: an error, its process tree (the "
+          "child it started too) killed, the gate closed",
+          got.get("error") == "Download took too long" and took < 10 and child and not alive and closed,
+          (got, took, child, alive, closed))
+
+
 # --- N4, N5: whose work a watch or a job is travels with it -------------------------------------------------
 
 async def test_whose_work() -> None:
@@ -915,6 +979,54 @@ async def _voice_call(script: List[Tuple[str, Dict[str, Any]]], say: str = "what
     return {"outputs": outputs, "handed": handed}
 
 
+async def test_voice_sends() -> None:
+    """Release review, finding 3: a send asked in voice is never run there and arrives in the chat as a pending
+    approval; every refused request of a call is handed (in order, up to MAX_HANDOFFS), and one past the bound is
+    told to ask again in the chat."""
+    from core import realtime
+    if not store.is_connected(ROBIN, "whatsapp"):
+        store.connect(ROBIN, "whatsapp", credentials={"url": "http://waha.invalid", "session": "default"})
+    sent: List[Any] = []
+    tool = registry.find_tool("send_whatsapp_message")
+    real = tool.func
+
+    async def _fake_send(conn, **kw):
+        sent.append(kw)
+        return "Sent."
+    tool.func = _fake_send
+    try:
+        ask = "send Gal a WhatsApp that I'm running late"
+        got = await _voice_call([("send_whatsapp_message", {"chat_id": "Gal", "text": "I'm running late"})], say=ask)
+        out = json.loads(got["outputs"][0]) if got["outputs"] else {}
+        check("release review 3: a WhatsApp send asked in a clean voice call is offered, not run, and the voice model "
+              "says Dana will ask once the call ends",
+              not sent and out.get("status") == "needs_approval" and realtime.HANDED in out.get("message", ""), out)
+        check("release review 3: the user's words of it go to the chat of the session once the call ends",
+              got["handed"] == [(ask, False)], got["handed"])
+        result = await turn(ask, [], Scripted(calls=[("w1", "send_whatsapp_message",
+                                                       {"chat_id": "Gal", "text": "I'm running late"})]))
+        check("release review 3: in the chat that request is a pending approval (the card), and nothing was sent",
+              asked(result, "send_whatsapp_message") and not sent, result)
+    finally:
+        tool.func = real
+    with users.acting_as(ROBIN):
+        call = realtime.Call(ROBIN, "test")
+        said = []
+        for i in range(realtime.MAX_HANDOFFS + 1):
+            call.heard_user(f"request number {i}")
+            said.append(json.loads(call.refuse())["message"])
+            if i == 0:
+                said.append(json.loads(call.refuse())["message"])  # the same request asking twice
+    words, _ = call.handed_message()
+    check("release review 3: every refused request of a call is handed, once each, in the order asked, up to "
+          f"{realtime.MAX_HANDOFFS}, as one message (a second message would decline the first card)",
+          words.split("\n") == [f"request number {i}" for i in range(realtime.MAX_HANDOFFS)], words)
+    check("release review 3: the voice model is told the truth: 'Dana will ask once the call ends' for a handed "
+          "request, 'ask again in the chat' for one past the bound",
+          all(realtime.HANDED in m for m in said[:-1]) and realtime.NOT_HANDED in said[-1]
+          and realtime.HANDED not in said[-1], said)
+
+
 async def test_realtime() -> None:
     from core.db import get_db_connection
     with users.acting_as(ROBIN):
@@ -942,9 +1054,14 @@ async def test_realtime() -> None:
           HA_CALLS == [{"domain": "light", "service": "turn_on", "entity_id": "light.kitchen"}] and still == 1
           and "needs_approval" in clean["outputs"][1], (HA_CALLS, clean["outputs"]))
     from core.addons.addon import find_tool as _find
-    sends = [n for n in ("send_whatsapp_message", "send_whatsapp_file", "forward_whatsapp_message",
-                         "edit_whatsapp_message", "delete_whatsapp_message") if _find(n) is not None and _find(n).realtime]
-    check("A3: WhatsApp's sends are chat only, as Gmail's and Telegram's", not sends, sends)
+    sends = ("send_whatsapp_message", "send_whatsapp_file", "forward_whatsapp_message", "edit_whatsapp_message",
+             "delete_whatsapp_message", "send_email", "reply_to_email", "send_telegram_message")
+    missing_sends = [n for n in sends if _find(n) is None or not _find(n).in_voice or not _find(n).confirm]
+    reading = [n for n in ("search_emails", "read_email", "read_telegram_chat") if _find(n) is not None and _find(n).in_voice]
+    check("release review 3: one rule for every add-on's sends (WhatsApp's, Gmail's, Telegram's): offered in voice, "
+          "each a confirm tool (so the gate hands it to the chat); Gmail's and Telegram's reading stays chat only",
+          not missing_sends and not reading, (missing_sends, reading))
+    await test_voice_sends()
     history = session.get_session_state(ROBIN.id, "voice-1") or {}
     kept = [m.get("content") for m in history.get("history") or [] if m.get("role") == "assistant"]
     check("A3: a voice call that read an app's words keeps Dana's spoken replies framed as that app's",
@@ -1118,6 +1235,7 @@ async def test_wary_list() -> None:
 async def main() -> None:
     await test_whose_work()
     await test_outbound()
+    await test_outbound_ranges()
     await test_gate()
     await test_learning()
     await test_next_turn()

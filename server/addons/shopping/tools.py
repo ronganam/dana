@@ -159,7 +159,7 @@ async def update_shopping_items(conn: Connection, action: Literal["bought", "to_
     return (out or "Error: no items named.") + _note(lst)
 
 
-@addon.tool(stores={"name": "shopping_items.name", "quantity": "shopping_items.quantity", "note": "shopping_items.note"}, is_write=True)
+@addon.tool(stores={"name": "shopping_items.name", "quantity": "shopping_items.quantity", "note": "shopping_items.note", "item": "", "aisle": ""}, is_write=True)
 async def edit_shopping_item(conn: Connection, item: str, name: Optional[str] = None, quantity: Optional[str] = None,
                              note: Optional[str] = None, aisle: Optional[str] = None) -> str:
     """Change one shopping-list item: its name, quantity, note or aisle. Leave out what stays; an empty text clears a quantity or note.

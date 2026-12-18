@@ -16,6 +16,7 @@ Every change registers an Undo.
 """
 from __future__ import annotations
 
+import datetime
 import mimetypes
 from typing import Any, Dict, List, Optional
 
@@ -119,6 +120,7 @@ async def keep_receipt(user: User, transaction_id: str, *, project_id: Optional[
 
     Raises:
         LookupError: the transaction, photo or project is not one they can see.
+        ValueError: ``warranty_until`` is not a date (only a date is kept).
         NotConnected: they lack ``money``.
         projects.ReadOnly: read-only share.
     """
@@ -131,7 +133,11 @@ async def keep_receipt(user: User, transaction_id: str, *, project_id: Optional[
               {"name": "Date", "type": "date", "value": t.get("purchase_date")},
               {"name": "Merchant", "type": "text", "value": merchant}]
     if clean_str(warranty_until):
-        fields.append({"name": "Warranty until", "type": "date", "value": clean_str(warranty_until)})
+        try:
+            until = datetime.date.fromisoformat(clean_str(warranty_until)).isoformat()
+        except ValueError:
+            raise ValueError(f"warranty_until {clean_str(warranty_until)!r}: use YYYY-MM-DD") from None
+        fields.append({"name": "Warranty until", "type": "date", "value": until})
     title = f"Receipt · {merchant}"
     entry_id = await entries.create_entry(user, project_id, kind="record", title=title, body=clean_str(note),
                                           fields=fields, tags=["receipt"])

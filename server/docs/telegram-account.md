@@ -88,7 +88,7 @@ there.
 
 The three readers are read-only and `untrusted_result` (the rest of the turn asks
 before any `acts_outside` tool, docs/agent-actions.md); the model reads each
-result framed as others' text (`core.text.untrusted`). Chat only (`realtime=False`, as gmail).
+result framed as others' text (`core.text.untrusted`). Chat only (`realtime=False`, as gmail), but `send_telegram_message`, offered in voice and handed to the chat for the card, as every add-on's sends (`agent-actions.md`, "Realtime voice").
 
 | Tool | What |
 |---|---|
