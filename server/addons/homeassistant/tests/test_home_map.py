@@ -308,21 +308,21 @@ def test_card() -> None:
     lr, lamp, garage = card("turn_on", "light.ceiling_lr"), card("turn_off", "light.lamp_a"), card("open_cover", "cover.garage_door")
     kitchen, boiler = card("turn_on", "light.kitchen", brightness_pct=40), card("turn_on", "switch.boiler")
     check("card: a name shared in two rooms reads with its room and no id",
-          lr["title"] == f"Turn on {isolate('Ceiling light in Living room')}" and lr["facts"] == [], lr)
+          lr["title"] == f"Turn on {isolate('Ceiling light in Living room')}" and lr["facts"] == [("Service", "light.turn_on")], lr)
     check("card: two devices that read the same keep the id as a fact",
-          lamp["title"] == f"Turn off {isolate('Lamp in Office')}" and lamp["facts"] == [("Device", "light.lamp_a")], lamp)
+          lamp["title"] == f"Turn off {isolate('Lamp in Office')}" and lamp["facts"] == [("Device", "light.lamp_a"), ("Service", "light.turn_off")], lamp)
     check("card: no name at all reads the id's words and keeps the id; a cover's service drops 'cover'",
           garage["title"] == f"Open {isolate('garage door')}" and garage["yes"] == "Open"
-          and garage["facts"] == [("Device", "cover.garage_door")], garage)
+          and garage["facts"] == [("Device", "cover.garage_door"), ("Service", "cover.open_cover")], garage)
     check("card: a room the name already says is not repeated; settings stay facts",
           kitchen["title"] == f"Turn on {isolate('Kitchen Light')}"
-          and kitchen["facts"] == [("Brightness pct", "40")], kitchen)
+          and kitchen["facts"] == [("Service", "light.turn_on"), ("Brightness pct", "40")], kitchen)
     check("card: a friendly name from the states is a name", boiler["title"] == f"Turn on {isolate('Boiler')}"
-          and boiler["facts"] == [], boiler)
+          and boiler["facts"] == [("Service", "switch.turn_on")], boiler)
     c.devices = {}
     old = card("turn_on", "light.ceiling_lr")
     check("card: a map cached without rooms still gives names, and a name in two rooms then keeps the id",
-          old["title"] == f"Turn on {isolate('Ceiling light')}" and old["facts"] == [("Device", "light.ceiling_lr")], old)
+          old["title"] == f"Turn on {isolate('Ceiling light')}" and old["facts"] == [("Device", "light.ceiling_lr"), ("Service", "light.turn_on")], old)
     reset_cache()
 
 

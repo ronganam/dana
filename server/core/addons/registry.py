@@ -36,7 +36,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any, Dict, FrozenSet, Iterable, Iterator, List, Mapping, Optional, Tuple
 
-from core import action_log, events, tool_usage
+from core import action_log, events, text_guard, tool_usage
 from core.users import User
 from core.addons import state, store
 from core.addons.addon import Addon, Tool, all_tools, find_tool, get_addon, all_addons, version
@@ -105,6 +105,44 @@ def own_work() -> Iterator[None]:
 def acting_for() -> Optional[ForApp]:
     """The connected app the current work is done for (:func:`for_app`), or None."""
     return _for.get()
+
+
+@dataclass(frozen=True)
+class RunningTool:
+    """A marked tool a connected app called (directly, or a held call once approved): its name and whether it is
+    marked as using Dana's model (``Connector(model=True)``)."""
+    name: str
+    model: bool
+
+
+_running: "contextvars.ContextVar[Optional[RunningTool]]" = contextvars.ContextVar("registry_running_tool", default=None)
+
+
+@contextlib.contextmanager
+def running(tool: Tool) -> Iterator[None]:
+    """Inside, a connected app's call of ``tool`` runs: a model call there is refused unless the tool is marked
+    ``Connector(model=True)`` (core/budget.py ``for_app_check``). Tasks started inside keep it."""
+    token = _running.set(RunningTool(tool.name, bool(tool.connector is not None and tool.connector.model)))
+    try:
+        yield
+    finally:
+        _running.reset(token)
+
+
+def running_tool() -> Optional[RunningTool]:
+    """The marked tool a connected app's call runs now (:func:`running`), or None."""
+    return _running.get()
+
+
+def shown_to_app(message: str, sender: Optional[str] = None) -> str:
+    """One message someone else wrote (``sender``: its SMS sender, when the add-on knows it) as the current work
+    may show it: as it is for Dana's own work; for a connected app's (:func:`for_app`), a verification or
+    login message replaced by one line saying it was hidden, and card numbers cut to their last four
+    (``core.text_guard``). An add-on that lists messages calls it per message, where it knows where one ends
+    and who sent it; :func:`execute` guards the whole result again."""
+    if acting_for() is None:
+        return message
+    return text_guard.message_for_app(message, sender)
 
 
 def may_see(addon: str) -> bool:
@@ -317,7 +355,9 @@ async def execute(user: Optional[User], name: str, arguments: Mapping[str, Any])
 
     When the addon says the connection is blocked (``Addon(blocked=)``)
     the result is ``"Error: <reason>"`` and the function is not called. A
-    write tool run outside a chat turn is logged (:func:`core.action_log.logged`).
+    write tool run outside a chat turn is logged (:func:`core.action_log.logged`). Inside a connected app's
+    work (:func:`for_app`) the result is what an app may read (``core.text_guard.value_for_app``: card
+    numbers cut to their last four; in others' text, verification and login messages hidden).
 
     Raises:
         RuntimeError: no user (a tool never runs without one).
@@ -344,8 +384,13 @@ async def execute(user: Optional[User], name: str, arguments: Mapping[str, Any])
         return tool.func(conn, **arguments)
 
     if tool.is_write:  # outside a chat turn it goes into "What Dana did" (core/action_log.py)
-        return await action_log.logged(user, name, arguments, call)
-    return await call()
+        value = await action_log.logged(user, name, arguments, call)
+    else:
+        value = await call()
+    if acting_for() is not None:  # a connected app never reads login codes or whole card numbers
+        others = tool.untrusted_result or (tool.connector is not None and tool.connector.others_text)
+        value = text_guard.value_for_app(value, others)
+    return value
 
 
 def prompt_section(user: Optional[User], name: str) -> str:

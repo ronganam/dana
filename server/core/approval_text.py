@@ -41,11 +41,11 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from core import users
 from core.addons.addon import find_tool
-from core.addons.hooks import CARD_MAX, clean, isolate
+from core.addons.hooks import CARD_MAX, clean, collect_cuts, isolate, one_line
 from core.text import HIDDEN, escape_markdown, secret_key
 
 logger = logging.getLogger(__name__)
@@ -60,7 +60,7 @@ def _label(key: str) -> str:
 
 def _generic(tool_name: str, args: Dict[str, Any]) -> Dict[str, Any]:
     action = clean(tool_name, 80).replace("_", " ").strip() or "an action"
-    facts = [(_label(k), HIDDEN if secret_key(k) else clean(v, CARD_MAX + 1))
+    facts = [(one_line(_label(k)), HIDDEN if secret_key(k) else clean(one_line(v), CARD_MAX + 1))
              for k, v in args.items() if v not in (None, "", [], {})]
     return {"title": action[:1].upper() + action[1:], "heading": "Action", "emoji": "⚠️",
             "body_label": "", "body": "", "facts": facts, "question": "Go ahead?", "yes": "Approve", "no": "Deny"}
@@ -75,17 +75,27 @@ def describe(tool_name: str, tool_args: Optional[Dict[str, Any]],
     tool = find_tool(t)
     if tool is not None and tool.describe is not None:
         try:
-            return _no_secrets(tool.describe(user or users.current(), a).to_json())
+            with collect_cuts() as cut:
+                card = tool.describe(user or users.current(), a).to_json()
+            return _no_secrets(_whole(card, cut))
         except Exception:
             logger.warning(f"describe= of {t} failed; showing the default card", exc_info=True)
     return _generic(t, a)
 
 
+def _whole(card: Dict[str, Any], cut: List[str]) -> Dict[str, Any]:
+    """``card`` with every value its sentences cut (``isolate`` / ``quoted`` past their limit) shown whole as a
+    fact ("In full"), unless the body or a fact already holds it whole: a title is never cut silently."""
+    shown = [str(card.get("body") or "")] + [str(v) for _, v in card.get("facts") or []]
+    extra = [("In full", clean(v, CARD_MAX + 1)) for v in cut if not any(v in s for s in shown)]
+    return {**card, "facts": [*(card.get("facts") or []), *extra]} if extra else card
+
+
 def too_long(desc: Dict[str, Any]) -> bool:
-    """The card was cut: its body or a fact is longer than ``CARD_MAX`` characters, so a person
-    could not read in full what they would approve (a connected app's call is refused then)."""
-    return len(str(desc.get("body") or "")) > CARD_MAX or any(len(str(v)) > CARD_MAX
-                                                               for _, v in desc.get("facts") or [])
+    """The card was cut: its title, question, body or a fact is longer than ``CARD_MAX`` characters, so a
+    person could not read in full what they would approve (a connected app's call is refused then)."""
+    parts = [desc.get("title"), desc.get("question"), desc.get("body")] + [v for _, v in desc.get("facts") or []]
+    return any(len(str(p or "")) > CARD_MAX for p in parts)
 
 
 # What a notification or a live activity shows of a card whole, so its Approve may be offered there (Dana's own

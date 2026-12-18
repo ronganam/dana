@@ -8,10 +8,11 @@ from typing import Any, Dict, List, Literal, Optional
 from core import undo as undo_registry, undoable
 from core.db import get_db_connection
 from core.undoable import safe_record
-from core.addons import Connection, Connector, may_see
+from core.addons import Approval, Connection, Connector, may_see, quoted
+from core.addons.hooks import one_line
 from addons.phone import suggestions as phone_suggestions
 from addons.phone.calls import actions as suggestion_actions
-from addons.phone.calls.chat import suggestion_line
+from addons.phone.calls.chat import describe_triggers, suggestion_line
 from addons.phone.calls.labels import LABEL_IDS, label_text
 from addons.phone.addon import addon
 from core.users import User
@@ -234,6 +235,76 @@ def _not_a_task(user: User, args: Dict[str, Any]) -> bool:
     return found is not None and (found.get("kind") != "task" or not may_see("tasks"))
 
 
+def _overrides(s: Optional[Dict[str, Any]], a: Dict[str, Any]) -> Dict[str, Any]:
+    """What accepting suggestion ``s`` with the tool's arguments ``a`` changes of it (``accept_suggestion``'s
+    overrides): the fields given, and a task's reminders."""
+    overrides: Dict[str, Any] = {}
+    for key, arg in (("title", "title"), ("due_date", "due_date"), ("priority", "priority"), ("group", "group"),
+                     ("description", "description"), ("start", "start_time"), ("end", "end_time")):
+        val = a.get(arg)
+        if val is not None and str(val).strip():
+            overrides[key] = str(val).strip()
+    if s and s["kind"] == "task":
+        triggers = {} if a.get("clear_triggers") else dict(s["payload"].get("triggers") or {})
+        if a.get("time_trigger"):
+            triggers["time"] = str(a["time_trigger"]).strip()
+        if a.get("location"):
+            triggers["location"] = {"location": str(a["location"]).strip(),
+                                    "event": str(a.get("location_event") or "arrive").strip().lower()}
+        if a.get("car_trigger"):
+            triggers["car"] = str(a["car_trigger"]).strip().lower()
+        if a.get("wake_trigger") is not None:
+            triggers["wake"] = bool(a["wake_trigger"])
+        overrides["triggers"] = triggers
+    return overrides
+
+
+def _source(s: Dict[str, Any]) -> str:
+    """Where a suggestion came from, in words (the card's fact)."""
+    if s.get("source_type") == "notification":
+        n = s.get("notification") or {}
+        return f"a {n.get('app_name') or 'phone'} notification ({str(n.get('posted_at') or '')[:16]})"
+    call = s.get("call") or {}
+    return f"a call with {call.get('contact') or 'someone'} ({str(call.get('call_timestamp') or '')[:16]})"
+
+
+def _describe_accept(user: Optional[User], a: Dict[str, Any]) -> Approval:
+    """What accepting makes, whole: the kind (a task, a calendar event, another add-on's change), its title, time,
+    place, text and reminders as they will be made (the suggestion with the changes asked), and where the
+    suggestion came from. Its words were written by a model from someone else's call or notification."""
+    sid = suggestion_actions.resolve_suggestion_id(user, str(a.get("suggestion_id") or "")) if user else None
+    s = phone_suggestions.get_suggestion(user, sid) if sid else None
+    if s is None:
+        title = "Accept a suggestion that is no longer there"
+        return Approval(title, "Suggestion", "💡", title + "?", yes="Accept", no="Don't",
+                        facts=[("Suggestion", a.get("suggestion_id"))])
+    p = {**(s.get("payload") or {}), **_overrides(s, a)}
+    kind = s.get("kind")
+    facts: List[Any] = []
+    if kind == "event":
+        title = f"Add the event {quoted(p.get('title') or 'Event')} to your calendar"
+        facts = [("Title", p.get("title")), ("Starts", p.get("start")), ("Ends", p.get("end") or p.get("start")),
+                 ("Place", p.get("location"))]
+        yes = "Add"
+    elif kind == "task":
+        title = f"Add the task {quoted(p.get('title') or 'Task')}"
+        facts = [("Title", p.get("title")), ("Due", p.get("due_date")), ("Priority", p.get("priority")),
+                 ("Group", p.get("group")), ("Reminders", "; ".join(describe_triggers(p.get("triggers") or {})))]
+        yes = "Add"
+    elif kind == "alert":
+        title = "Dismiss the security alert"
+        facts = [("Alert", p.get("text"))]
+        yes = "Dismiss"
+    else:
+        title = f"Make the suggested change ({one_line(kind)})"
+        facts = [(str(k).replace("_", " ").capitalize(), v) for k, v in p.items()
+                 if k not in ("description", "suggested_title", "original")]
+        yes = "Make it"
+    facts.append(("Suggested from", _source(s)))
+    return Approval(title, "Suggestion", "💡", title + "?", yes=yes, no="Don't", body_label="Details",
+                    body=p.get("description") or "", facts=facts)
+
+
 def _pin_suggestion(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
     """A connected app's accept names one suggestion by its exact id (``Connector(pin=)``): a prefix the
     agent shortened becomes that id; none, or several, is refused."""
@@ -243,8 +314,9 @@ def _pin_suggestion(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
     return {**args, "suggestion_id": sid}
 
 
-@addon.tool(is_write=True, needs=("tasks",), connector=Connector(
+@addon.tool(is_write=True, needs=("tasks",), describe=_describe_accept, connector=Connector(
     "accept_call_suggestion", "Accept a suggestion", ask=_not_a_task, pin=_pin_suggestion, others_text=True,
+    model=True,
     description=("Create the task or calendar event that a suggestion from a call or a phone notification describes "
                  "(list_call_suggestions), optionally with changes; it is linked to its source and can be undone in "
                  "Dana. Pass only the fields that change: everything else comes from the suggestion."),
@@ -291,22 +363,10 @@ async def accept_call_suggestion(
     if not sid:
         return f"Error: no suggestion with ID '{suggestion_id}'. Use list_call_suggestions."
     s = phone_suggestions.get_suggestion(conn.user, sid)
-    overrides: Dict[str, Any] = {}
-    for key, val in (("title", title), ("due_date", due_date), ("priority", priority), ("group", group),
-                     ("description", description), ("start", start_time), ("end", end_time)):
-        if val is not None and str(val).strip():
-            overrides[key] = str(val).strip()
-    if s and s["kind"] == "task":
-        triggers = {} if clear_triggers else dict(s["payload"].get("triggers") or {})
-        if time_trigger:
-            triggers["time"] = time_trigger.strip()
-        if location:
-            triggers["location"] = {"location": location.strip(), "event": (location_event or "arrive").strip().lower()}
-        if car_trigger:
-            triggers["car"] = car_trigger.strip().lower()
-        if wake_trigger is not None:
-            triggers["wake"] = bool(wake_trigger)
-        overrides["triggers"] = triggers
+    overrides = _overrides(s, dict(
+        title=title, due_date=due_date, priority=priority, group=group, time_trigger=time_trigger, location=location,
+        location_event=location_event, car_trigger=car_trigger, wake_trigger=wake_trigger,
+        clear_triggers=clear_triggers, description=description, start_time=start_time, end_time=end_time))
     try:
         # Undos recorded inside (the calendar event) are folded into one
         # undo for the whole accept, so they're collected apart here.

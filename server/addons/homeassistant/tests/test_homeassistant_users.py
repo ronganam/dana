@@ -211,7 +211,7 @@ async def test_reads() -> None:
     check("home map: a device's room is read with the map (from its device's area), kept out of the prompt, "
           "and the approval card names the device by name and room, with no id",
           home_map.known_devices(BOB).get("light.b_den") == ("B Den", "Study") and "Study" not in sec_b
-          and card["title"] == f"Turn on {isolate('B Den in Study')}" and not card["facts"], card)
+          and card["title"] == f"Turn on {isolate('B Den in Study')}" and card["facts"] == [("Service", "light.turn_on")], card)
 
 
 

@@ -178,11 +178,40 @@ def holds(purpose: str) -> bool:
     return True
 
 
-def check(purpose: str) -> None:
-    """Refuse a call for ``purpose`` while :func:`holds` says it must wait (core/llm.py).
+class NotDeclared(Paused):
+    """A model call inside a connected app's call of a tool not marked ``Connector(model=True)``: refused, so no
+    tool can spend on the model for an app without being counted (docs/connector.md, "Limits")."""
+    code = "model_not_declared"
+
+
+def for_app_check() -> None:
+    """Refuse a model call made in work done for a connected app (``registry.acting_for``) while the month's
+    budget is spent, whatever its purpose (an app's work never counts as started by the user), and one made
+    inside an app's call of a tool not marked ``Connector(model=True)`` (``registry.running_tool``).
 
     Raises:
-        Paused: the month's budget is spent and ``purpose`` is background work.
+        Paused: the budget is spent.
+        NotDeclared: the tool running for the app is not marked as using the model.
     """
+    from core.addons import registry  # core.addons imports this module's neighbours: read it at call time
+    if registry.acting_for() is None:
+        return
+    running = registry.running_tool()
+    if running is not None and not running.model:
+        logger.error(f"A model call in a connected app's call of {running.name}, which is not marked "
+                     "Connector(model=True): refused")
+        raise NotDeclared(f"{running.name} is not marked as using Dana's model for connected apps")
+    if paused():
+        raise Paused("This month's model budget is spent: work for connected apps waits until it resets")
+
+
+def check(purpose: str) -> None:
+    """Refuse a call for ``purpose`` while :func:`holds` says it must wait (core/llm.py), and any call made for a
+    connected app while the budget is spent or from a tool not marked as using the model (:func:`for_app_check`).
+
+    Raises:
+        Paused: the month's budget is spent and ``purpose`` is background work, or the call is for an app.
+    """
+    for_app_check()
     if holds(purpose):
         raise Paused(f"Background work ({purpose}) is paused: this month's model budget is spent")

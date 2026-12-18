@@ -14,9 +14,10 @@ import re
 import sqlite3
 from typing import Any, Dict, List, Literal, Optional, Tuple
 
-from core import answer_ui, clock, undoable, users, zones
+from core import answer_ui, authorship, clock, undoable, users, zones
 from core.addons import Connection, Connector, sharing
 from core.db import get_db_connection
+from core.text import untrusted
 from core.users import User
 from addons.tasks import approvals, groups, matching, moments as task_moments, service
 from addons.tasks import titles as task_titles
@@ -192,7 +193,7 @@ async def _nothing() -> None:
 
 
 @addon.tool(is_write=True, describe=approvals.add_task, connector=Connector(
-    "add_task", "Add a task",
+    "add_task", "Add a task", model=True,
     description=("Add a task to the user's task list in Dana; a time, place, car or wake-up trigger makes it a "
                  "reminder on their phone. With no trigger and no due date Dana picks the next natural moment from "
                  "the user's habits (getting home, leaving a place, this evening, waking up) and names it in the "
@@ -294,7 +295,7 @@ async def add_task(
 
 
 @addon.tool(is_write=True, describe=approvals.update_task, connector=Connector(
-    "update_task", "Update a task", others_text=True,
+    "update_task", "Update a task", others_text=True, model=True,
     description=("Change one of the user's tasks in Dana: complete or reopen it, rename it, or change its details, "
                  "group or reminders. Only what you pass changes; '' removes a field.")))
 async def update_task(
@@ -409,8 +410,13 @@ async def update_task(
 def _pin_task(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
     """``delete_task``'s arguments with the task pinned to its id (``Connector(pin=)``): the card and the run
     name the same task, even when tasks are renamed in between (several or none: an error, never a guess)."""
-    task, error = _task_or_error(user, str(args.get("item") or ""))
+    item = str(args.get("item") or "")
+    task, error = _task_or_error(user, item)
     if task is None:
+        candidates = service.find_task(user, item)[1] if item.strip() else []
+        if candidates:  # titles anyone with the list (or an app) may have written: framed
+            raise ValueError("Several open tasks match: call again with the ID of the one meant. " + untrusted(
+                "the tasks that match", "\n".join(f"{c['title']} (ID: {c['id']})" for c in candidates[:8])))
         raise ValueError(error.removeprefix("Error: "))
     return {**args, "item": task["id"]}
 
@@ -492,7 +498,7 @@ async def list_tasks(conn: Connection, completed: bool = False, group: Optional[
             rows = db.execute(
                 f"""
                 SELECT t.id, t.title, t.description, t.priority, t.due_date, t.triggers, t.group_id, t.user_id,
-                       tg.name AS group_name
+                       t.written_by_app, tg.name AS group_name
                 FROM tasks t LEFT JOIN task_groups tg ON t.group_id = tg.id
                 WHERE t.status = ? AND {where}
                 ORDER BY {'t.updated_at' if completed else 't.created_at'} DESC, t.rowid DESC LIMIT ?
@@ -528,7 +534,9 @@ async def list_tasks(conn: Connection, completed: bool = False, group: Optional[
         desc = r["description"] or ""
         if len(desc) > DESCRIPTION_SHOWN:
             desc = desc[:DESCRIPTION_SHOWN] + "… (cut)"
-        lines.append(f"- {r['title']} [{place}]" + (f" ({' · '.join(bits)})" if bits else "")
+        # A task a connected app wrote: its words framed, naming the app (core/authorship.py).
+        title, desc = authorship.framed(r, r["title"], "a task's title"), authorship.framed(r, desc, "a task's note")
+        lines.append(f"- {title} [{place}]" + (f" ({' · '.join(bits)})" if bits else "")
                      + (f" — {desc}" if desc else "") + f" (ID: {r['id']})")
     if total > len(rows):
         lines.append(f"(Cut: {len(rows)} of {total} shown; there are {total - len(rows)} more: pass a group"

@@ -139,7 +139,9 @@
     else if (ms.length) when = ms.map((m, i) => (i === 0 || m.kind === "time" ? m.text : m.text.charAt(0).toLowerCase() + m.text.slice(1))).join(" or ");
     else if (wall(task && (task.due_date || task.dueDate))) when = dueWords(task.due_date || task.dueDate, now);
     const snoozes = Number(task && task.snooze_count) > 0 ? `snoozed ${task.snooze_count}×` : "";
-    return [when, listName || "", snoozes].filter(Boolean).join(" · ");
+    // A task a connected app wrote says so, quietly (`added_by_app`: the app's name).
+    const by = task && task.added_by_app ? `added by ${task.added_by_app}` : "";
+    return [when, listName || "", snoozes, by].filter(Boolean).join(" · ");
   }
 
   /** When a task reaches you first, for sorting (a time, else its due date at the end of that day). */

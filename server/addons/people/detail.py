@@ -12,7 +12,7 @@ from __future__ import annotations
 import difflib
 from typing import Any, Dict, List, Optional
 
-from core import clock
+from core import authorship, clock
 from core.text import untrusted
 from core.db import get_db_connection
 from core.users import User
@@ -141,7 +141,7 @@ def context_prompt(user: User, person_id: str) -> Optional[str]:
     return (
         f"## Opened from a person: {p['name']}\n"
         f"Person id {p['id']}; relation: {p['relation'] or '-'}; phones: {', '.join(p['phones']) or '-'}; "
-        f"birthday: {p['birthday'] or '-'}; notes: {p['notes'] or '-'}.\n"
+        f"birthday: {p['birthday'] or '-'}; notes: {authorship.framed(p, p['notes'], 'notes about this person') or '-'}.\n"
         f"Last contact {p['stats']['last_contact_ago'] or 'unknown'}; typical gap {p['stats']['typical_gap_days'] or '?'} days.\n"
         + heard + "\nOpen tasks:\n" + ("\n".join(f"- {t['title']} ({t['id']})" for t in p["tasks"]) or "- none")
         + "\nFor full call transcripts use the call tools; to change their details use update_person; "

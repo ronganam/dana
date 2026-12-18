@@ -101,6 +101,9 @@ const evil = C.renderRow({ id: 'x"><img src=x>', name: "<script>alert(1)</script
 check("rows: user text is escaped", !evil.includes("<script>") && !evil.includes("<img") && evil.includes("&lt;script&gt;") && evil.includes("&amp;"));
 
 // --- a shared list: the owner, the member ----------------------------------------------------------
+const byApp = C.renderRow({ id: "a1", name: "Oat milk", quantity: "", note: "", checked: false, by: null, app: "Claude <b>" }, true);
+check("an item a connected app wrote says so, quietly and escaped", byApp.includes("added by Claude &lt;b&gt;")
+  && !C.renderRow({ id: "a2", name: "Bread", quantity: "", note: "", checked: false, by: null, app: "" }, true).includes("added by"));
 const vs = C.view(shared, { me: noa });
 check("shared (owner): who it is shared with, in the header line",
       vs.subtitle === `${shared.counts.to_buy} to buy · Shared with Tom and Gal` && vs.shared, vs.subtitle);
