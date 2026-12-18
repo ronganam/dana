@@ -217,7 +217,7 @@ What the rules above do not promise, said once (SECURITY.md and docs/connector.m
 - **The approval.** A card shows what the call will do, the whole text it will keep, and (in Dana's chat) whose words the conversation holds ("Why"). It cannot show which sentence suggested the call; an Approve given in a hurry is still an Approve.
 - **The household.** Text other members of the household write (shared tasks, lists, projects) is not marked or framed as others' words.
 - **The browser.** A browse from a conversation that read others' words asks first, then runs in a sandbox signed in nowhere and off the home network, with the ask mode at least `auto`; it can still read and fill in public sites, and what counts as a step that commits is the browsing model's judgement.
-- **Downloads.** A restricted download (`core/outbound.py`) reaches only public addresses, checked at every connection; it still reaches any public host the link names.
+- **Downloads.** A restricted download (`core/outbound.py`) reaches only public addresses (the same list of private and special-purpose prefixes as the connector's allowed ranges, `core/special_addresses.py`), checked at every connection, for 30 minutes at most; it still reaches any public host the link names.
 - **Apps over the internet** read only unless `CONNECTOR_CLOUD_ACTS` is on; an app on the network acts at the level the user gave it, under the rules above.
 ## Held calls
 

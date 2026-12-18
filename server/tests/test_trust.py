@@ -805,6 +805,70 @@ async def test_gate() -> None:
             await r.cleanup()
 
 
+async def test_outbound_ranges() -> None:
+    """Release review, finding 5: the gate refuses every IANA special-purpose prefix, the connector's own list
+    (one list, core/special_addresses.py), IPv4-mapped forms read as IPv4 first; and a restricted download has a
+    total time limit, past which its process tree is killed and the gate closed."""
+    import ipaddress
+    import tempfile
+    from addons.knowledge import media
+    from core import outbound, special_addresses
+    from core.connector import network
+    refused = ["64:ff9b::808:808", "64:ff9b:1::1", "::8.8.8.8", "::ffff:127.0.0.1", "::ffff:10.0.0.1",
+               "2002:808:808::1", "2001:0:4136:e378::1", "2001:db8::1", "100::1", "fe80::1", "fc00::1", "::1",
+               "ff02::1", "3fff::1", "5f00::1", "127.0.0.1", "10.1.2.3", "100.64.0.1", "169.254.169.254",
+               "192.0.0.9", "192.0.2.1", "198.18.0.1", "203.0.113.9", "224.0.0.1", "240.0.0.1", "0.1.2.3"]
+    allowed = ["8.8.8.8", "93.184.216.34", "::ffff:8.8.8.8", "2606:4700:4700::1111", "2a00:1450:4001::1"]
+    let = [a for a in refused if outbound._public(ipaddress.ip_address(a))]
+    kept = [a for a in allowed if not outbound._public(ipaddress.ip_address(a))]
+    check("release review 5: the download gate refuses NAT64, IPv4-compatible, 6to4, Teredo, documentation, "
+          "private and every other special-purpose address (IPv4-mapped read as IPv4); public ones pass",
+          not let and not kept, (let, kept))
+    check("release review 5: one list, the connector's allowed ranges and the gate's",
+          network.NOT_PUBLIC is special_addresses.NOT_PUBLIC and network.PROXY_RANGES is special_addresses.PRIVATE_RANGES)
+    for url in ("http://[64:ff9b::7f00:1]/x", "http://[::127.0.0.1]/x", "http://[::ffff:127.0.0.1]/x"):
+        try:
+            await outbound.check_public_url(url)
+            ok = False
+        except outbound.Refused:
+            ok = True
+        check(f"release review 5: {url} is refused", ok)
+
+    # The time limit: a stand-in yt-dlp that starts a child and never ends.
+    pid_file = os.path.join(tempfile.mkdtemp(), "child")
+    seen: Dict[str, Any] = {}
+
+    def sleeper(url: str, output_template: str, proxy: Optional[str]) -> List[str]:
+        seen["proxy"] = proxy
+        return ["sh", "-c", f"sleep 60 & echo $! > {pid_file}; sleep 60"]
+    real = (media.ytdlp_command, media.RESTRICTED_SECONDS)
+    media.ytdlp_command, media.RESTRICTED_SECONDS = sleeper, 1.0
+    started = time.monotonic()
+    try:
+        got = await media.download_and_process_media("https://93.184.216.34/video", restricted=True)
+    finally:
+        media.ytdlp_command, media.RESTRICTED_SECONDS = real
+    took = time.monotonic() - started
+    child = int(open(pid_file).read().strip()) if os.path.exists(pid_file) else 0
+    await asyncio.sleep(0.2)
+    try:
+        os.kill(child, 0)
+        alive = child > 0 and open(f"/proc/{child}/stat").read().split()[2] != "Z"
+    except (ProcessLookupError, FileNotFoundError):
+        alive = False
+    closed = False
+    try:
+        host, port = seen["proxy"].rsplit("/", 1)[1].split(":")
+        _, w = await asyncio.open_connection(host, int(port))
+        w.close()
+    except (OSError, KeyError):
+        closed = True
+    check("release review 5: a restricted download past its time limit stops: an error, its process tree (the "
+          "child it started too) killed, the gate closed",
+          got.get("error") == "Download took too long" and took < 10 and child and not alive and closed,
+          (got, took, child, alive, closed))
+
+
 # --- N4, N5: whose work a watch or a job is travels with it -------------------------------------------------
 
 async def test_whose_work() -> None:
@@ -1171,6 +1235,7 @@ async def test_wary_list() -> None:
 async def main() -> None:
     await test_whose_work()
     await test_outbound()
+    await test_outbound_ranges()
     await test_gate()
     await test_learning()
     await test_next_turn()
