@@ -20,7 +20,7 @@ import logging
 import sqlite3
 from typing import FrozenSet, Optional, Tuple
 
-from core.db import ChangeWatch, get_db_connection
+from core.db import ChangeWatch, connection, get_db_connection
 from core.users import User
 from core.addons.addon import all_addons, get_addon, version
 
@@ -47,7 +47,7 @@ class AddonDisabled(Exception):
 
 def _read() -> FrozenSet[str]:
     try:
-        with get_db_connection() as conn:
+        with connection() as conn:  # read on every request: closed at once (core.db.connection)
             return frozenset(r["addon"] for r in conn.execute("SELECT addon FROM addon_state WHERE disabled = 1"))
     except sqlite3.OperationalError as e:  # a database that is not migrated yet: nothing is disabled
         logger.debug(f"addon_state not readable: {e}")

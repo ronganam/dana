@@ -78,7 +78,15 @@ first user's values), tables from migrations `m0002_users` and
   `setup_required`. Once the first admin exists, requests need a DB token
   (a device's) or its cookie. For local development only, `DANA_INSECURE_DEV=1`
   skips both: every request is the first admin, the server listens on
-  `127.0.0.1` only (`auth.bind_host()`) and the start logs a warning. Without
+  `127.0.0.1` only (`auth.bind_host()`; `core/server.py` refuses any other
+  address in that mode) and the start logs a warning. It answers only a
+  request whose `Host` is `localhost`, `127.0.0.1` or `[::1]` (any port) or an
+  IP address in `DANA_DEV_HOSTS` (`10.0.2.2`, the Android emulator's address
+  for the machine; names are refused at start): any other `Host`, every
+  method, webhooks included, is 421 `{"error": "misdirected"}` before
+  anything else (`auth.dev_host_refused`). A page whose own name an attacker
+  points at 127.0.0.1 (DNS rebinding) is same-origin with itself, so the
+  same-origin rule cannot see it; the `Host` it must send can. Without
   either (a test app that skips `main.py`), every request is refused (401).
 - **Telegram** (`core/telegram_bot.py::AuthMiddleware`): the sender's Telegram
   id resolves to a user, passed to handlers as `user` in the handler data, and
@@ -291,7 +299,8 @@ model in [`SECURITY.md`](../../SECURITY.md). Tests: `bin/test test_security`
   must be the page's own: `Sec-Fetch-Site` `same-origin` or `none` when the
   browser sends it (`same-site` and `cross-site` are refused); without it,
   no `Origin`, or one whose host and port are the request's `Host` (kept by
-  the proxy in front) or `PUBLIC_URL`'s, and its scheme too when the socket
+  the proxy in front: nginx's `proxy_pass` rewrites it unless told to keep
+  it, `operations.md`, "Behind a reverse proxy") or `PUBLIC_URL`'s, and its scheme too when the socket
   itself is TLS (`X-Forwarded-*` are not believed; `Origin: null` is
   foreign). Refused: 403 `{"error": "cross_origin", detail}` and one line in
   the log. A request with neither header passes: a client that is not a
@@ -304,6 +313,27 @@ model in [`SECURITY.md`](../../SECURITY.md). Tests: `bin/test test_security`
   by a Bearer token (no page can make a browser add one), `/mcp` (a token
   only), inbound webhooks (they prove their sender). Tests:
   `bin/test test_same_origin`.
+- **The tablet's and the TV's WebView sign-in.** The apps sign their
+  dashboard's WebView in at `GET /login/device?next=<page>` with the device
+  token as an `Authorization: Bearer` header (`WebView.loadUrl` with
+  headers): no page can make a browser send that header, so there is
+  nothing to forge and no origin to judge, on HTTPS and on plain HTTP alike;
+  the token never appears in a URL, a log, the history or a `Referer`. A
+  token that opens nothing: back to `/login?error=1`. Installed apps from
+  before it still `postUrl` the token to `POST /login`. Measured on an
+  Android emulator: over HTTPS (or `localhost`) that arrives with
+  `Origin: null` and `Sec-Fetch-Site: none` (the user's own navigation:
+  accepted as before); on plain HTTP (a LAN address, which a browser does
+  not trust) with `Origin: null` and no fetch metadata at all. That second
+  shape (`auth.legacy_webview_login`: POST `/login`, `Origin: null`, no
+  `Sec-Fetch-Site`, not HTTPS) is also what a sandboxed frame on another
+  plain-HTTP page can send, so it is accepted only with a paired tablet's or
+  TV's own token (refused as another origin's with any other valid token;
+  never a pairing code). Login CSRF through it needs a valid tablet or TV
+  token of this very server: whoever has one could already act as its user,
+  and could at most sign a victim's browser in as that tablet's user (what
+  the victim then does is seen by that user). Refusing it instead would
+  leave every older wall tablet and TV on a plain-HTTP LAN signed out.
 - **Push registrations.** A push registration (an FCM token or a UnifiedPush
   endpoint) belongs to the device that sent it; there is one per address, so
   the same address from another device moves it. Endpoints are https only

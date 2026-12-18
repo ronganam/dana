@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from core import clock
-from core.db import get_db_connection
+from core.db import connection, get_db_connection
 from core.users import User
 
 HISTORY_DAYS = float(os.getenv("SIGNAL_HISTORY_DAYS", "90"))
@@ -63,8 +63,8 @@ def remember(user: User, signal: str, action: str, at: datetime.datetime, *, zon
 
 
 def known(user: User) -> bool:
-    """Whether any place transition of ``user``'s is kept."""
-    with get_db_connection() as conn:
+    """Whether any place transition of ``user``'s is kept (asked on every request: a tool's availability rule)."""
+    with connection() as conn:
         return conn.execute("SELECT 1 FROM signal_history WHERE user_id = ? AND signal = 'location' LIMIT 1",
                             (user.id,)).fetchone() is not None
 
