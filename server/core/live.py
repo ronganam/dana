@@ -47,7 +47,7 @@ import sqlite3
 from dataclasses import dataclass, replace
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
-from core import action_log, clock, dashboard_events, notify, users
+from core import action_log, clock, dashboard_events, notify, same_origin, users
 from core.addons import registry
 from core.addons.addon import Addon, get_addon
 from core.db import get_db_connection
@@ -238,9 +238,8 @@ def _aware(what: str, value: Any) -> None:
 
 def _open(what: str, value: Any) -> None:
     _words(what, value, 2000)
-    if value and (any(c.isspace() for c in value) or not (
-            (value.startswith("https://") and len(value) > len("https://"))
-            or (value.startswith("/") and not value.startswith("//")))):
+    if value and not ((value.startswith("https://") and len(value) > len("https://")
+                       and not any(c.isspace() for c in value)) or same_origin.local_path(value, 2000)):
         raise LiveError(f"{what} must be an https:// address or a Dana path starting with /")
 
 

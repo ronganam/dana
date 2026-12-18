@@ -334,6 +334,17 @@ model in [`SECURITY.md`](../../SECURITY.md). Tests: `bin/test test_security`
   and could at most sign a victim's browser in as that tablet's user (what
   the victim then does is seen by that user). Refusing it instead would
   leave every older wall tablet and TV on a plain-HTTP LAN signed out.
+- **Where Dana sends a browser or an app.** Every target a caller names is
+  a path on this server, checked by one function (`same_origin.local_path`):
+  `next` of `POST /login` and `GET /login/device`, a live activity's `open`
+  (or an `https://` address), an answer's `open`, a push message's link
+  (`webpush.dana_path`). It starts with one `/`; it has no character at or
+  below the space, no DEL, no backslash, no Unicode space, control or format
+  character (URL parsers drop a tab, CR or LF, so `/<TAB>/evil.example` would
+  leave as `//evil.example`), no `.` or `..` segment (spelt or `%2e`); and
+  as yarl writes it (a `Location` header) it has no scheme, host or user and
+  starts with `/`, not `//`. Anything else: `/` (or refused). Other
+  redirects name fixed places (`/login`, an OAuth provider's own pages).
 - **Push registrations.** A push registration (an FCM token or a UnifiedPush
   endpoint) belongs to the device that sent it; there is one per address, so
   the same address from another device moves it. Endpoints are https only
