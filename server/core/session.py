@@ -106,6 +106,15 @@ APP_SESSION_PREFIX = "connector-"
 OWNER_SPOKEN = f"(for_app IS NULL AND session_id NOT LIKE '{APP_SESSION_PREFIX}%')"
 
 
+def app_of_session(user_id: str, session_id: str) -> Optional[str]:
+    """The connected app whose work wrote into (or made) ``user_id``'s session ``session_id`` (``for_app``), or
+    None: every run there is that app's work (core/connector/scope.py ``app_of_run``)."""
+    with get_db_connection() as conn:
+        row = conn.execute("SELECT for_app FROM sessions WHERE user_id = ? AND session_id = ?",
+                           (user_id, session_id)).fetchone()
+    return str(row["for_app"]) if row is not None and row["for_app"] else None
+
+
 def holds_app_words(session_id: Any, for_app: Any = None) -> bool:
     """A session whose words include a connected app's (its own session, or one an app's work wrote into)."""
     return bool(for_app) or str(session_id or "").startswith(APP_SESSION_PREFIX)
@@ -282,6 +291,11 @@ def create_new_session_db(user_id: str, session_id: str, title: str = "New Chat"
             "debug_info, context, updated_at) VALUES (?, ?, '[]', NULL, 'idle', ?, '{}', ?, CURRENT_TIMESTAMP)",
             (user_id, session_id, title, json.dumps(context, ensure_ascii=False) if context else None)
         )
+        app = registry.acting_for()
+        if app is not None and app.user_id == str(user_id) and not _is_thread(session_id):
+            # Made in work done for a connected app (a watch it made, a job it started): the app's for good.
+            conn.execute("UPDATE sessions SET for_app = ? WHERE user_id = ? AND session_id = ? AND for_app IS NULL",
+                         (app.app_id, user_id, session_id))
         conn.commit()
     state = get_session_state(user_id, session_id)
     assert state is not None

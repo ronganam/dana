@@ -229,6 +229,9 @@ class Tool:
     realtime: bool = True
     # Its face on the connector (core/connector/); None: no connected app sees it.
     connector: Optional[Connector] = None
+    # The calls that matter enough to ask in any turn that carries others' words, earlier ones included
+    # (core/trust.py; registry.needs_confirmation ``wary``).
+    wary: ConfirmRule = False
 
     @property
     def addons(self) -> Tuple[str, ...]:
@@ -600,7 +603,7 @@ class Addon:
              untrusted_result: bool = False, describe: Optional[DescribeRule] = None,
              shortcut: ConfirmRule = False, shortcut_prep: bool = False,
              shortcut_describe: Optional[Callable[[Optional[User], Dict[str, Any]], str]] = None,
-             connector: Optional[Connector] = None) -> Callable[[F], F]:
+             connector: Optional[Connector] = None, wary: ConfirmRule = False) -> Callable[[F], F]:
         """Register a function as a tool of this addon. The function's first
         parameter is ``conn`` (the user's connection), never in the schema.
 
@@ -653,6 +656,10 @@ class Addon:
                 and the calls that always ask; server/docs/connector.md). What a
                 call may do follows the flags above, decided as in a turn that
                 carries others' text. Without it no connected app sees the tool.
+            wary: The calls that matter enough to ask first in any turn that carries others' words, also when
+                they were read in an earlier turn still in the conversation (core/trust.py): a bool, or a
+                function of the call's arguments (``call_ha_service``: a lock, the alarm, a garage door, a
+                script). Such a call also asks in a turn that reads others' words now, like ``acts_outside``.
 
         Re-registering a name in the same addon replaces that tool in place
         (tests swap a tool for a fake this way); a name owned by another addon
@@ -674,7 +681,7 @@ class Addon:
                               is_write=bool(is_write or confirm), confirm=confirm, acts_outside=bool(acts_outside),
                               needs=needs_t, available=available, untrusted_result=bool(untrusted_result),
                               describe=describe, shortcut=shortcut, shortcut_prep=bool(shortcut_prep),
-                              shortcut_describe=shortcut_describe, connector=connector)
+                              shortcut_describe=shortcut_describe, connector=connector, wary=wary)
             if existing is not None:
                 self.tools[self.tools.index(existing)] = registered
                 logger.info(f"Replaced tool: {tool_name} ({self.name})")

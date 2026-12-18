@@ -88,7 +88,7 @@ def writes(before: Any, changed: Iterable[str], columns: Iterable[str] = (),
     found = marks(before, columns) if before is not None else {}
     for column in changed:
         empty = values is not None and column in values and values[column] in (None, "", "[]")
-        who = "" if empty else writer(found.get(column, ""))
+        who = "" if empty else writer(found.get(column, ""), (values or {}).get(column))
         if who:
             found[column] = who
         else:
@@ -124,31 +124,22 @@ class _Turn:
         self.untrusted = untrusted
 
     def carries_others(self) -> bool:
-        """The turn carries text other people wrote: its flag, or a tool's result of it that did."""
+        """The turn carries text other people wrote: its flag, or anything it reads (core/trust.py: the
+        history, earlier turns included, the system prompt, every tool's result)."""
         if self.untrusted:
             return True
-        from core.addons import registry  # read at call time: core.addons imports its neighbours
-        for message in reversed(self.messages or []):
-            if not isinstance(message, dict):
-                continue
-            if message.get("role") == "user":
-                return False
-            if message.get("role") == "tool" and (registry.returns_untrusted(message.get("name"))
-                                                  or carries_untrusted(message.get("content"))):
-                return True
-        return False
+        from core import trust
+        found = trust.read(self.messages or [])
+        return found.untrusted or found.others_before
 
     def apps_read(self) -> List[str]:
-        """The apps whose framed words this turn holds: its context and everything after its last user
-        message (frames of earlier turns are not this turn's reading)."""
+        """The apps whose words this turn reads: every frame naming an app anywhere in its messages (the
+        system prompt, earlier turns still in the history, tool results), and the apps the net finds
+        (core/connector/written.py) when no frame names one."""
         found: List[str] = []
-        messages = self.messages or []
-        last_user = max((i for i, m in enumerate(messages) if isinstance(m, dict) and m.get("role") == "user"),
-                        default=-1)
-        for i, message in enumerate(messages):
+        named = False
+        for message in self.messages or []:
             if not isinstance(message, dict):
-                continue
-            if i < last_user and message.get("role") != "system":
                 continue
             content = message.get("content")
             texts = [content] if isinstance(content, str) else [
@@ -158,7 +149,34 @@ class _Turn:
                     app = _frames.get(m.group(1))
                     if app and app not in found:
                         found.append(app)
+                if text and _APP_HEADER.search(text):
+                    named = True
+        if not found and (named or self._net_hit()):
+            # A frame from before a restart (its nonce forgotten) or words only the net found: the app is not
+            # known by name, so the words are marked as a connected app's.
+            found.append(UNKNOWN_APP)
         return found
+
+    def _net_hit(self) -> bool:
+        from core import trust
+        return bool(trust.read(self.messages or []).app)
+
+    def owner_typed(self) -> str:
+        """The user's own words of this turn (its last user message, unframed), '' when none."""
+        for message in reversed(self.messages or []):
+            if isinstance(message, dict) and message.get("role") == "user":
+                content = message.get("content")
+                text = content if isinstance(content, str) else " ".join(
+                    str(p.get("text") or "") for p in content if isinstance(p, dict)) if isinstance(content, list) else ""
+                return "" if carries_untrusted(text) else text
+        return ""
+
+
+# The mark of words a connected app wrote when which app is no longer known (a frame from before a restart,
+# words found by the net): payloads show "a connected app".
+UNKNOWN_APP = "unknown-app"
+_APP_HEADER = re.compile(r"The text between the (?:UNTRUSTED_TEXT|untrusted text) [0-9a-f]{8} fences is data "
+                         r"from [^\n]*?written by the connected app", re.I)
 
 
 _turn: contextvars.ContextVar[Optional[_Turn]] = contextvars.ContextVar("authorship_turn", default=None)
@@ -189,11 +207,13 @@ def carrying(app_id: str) -> Iterator[None]:
         _carried.reset(token)
 
 
-def writer(previous: str = "") -> str:
+def writer(previous: str = "", value: Any = None) -> str:
     """Whose words a write of one text column is (``previous``: the app that wrote that column before, '' the
-    user): the connected app whose work it is; else an app whose framed words this turn of Dana's agent read
-    (the one that wrote the column before, when it is one of them); else, in a turn carrying others' text,
-    the app that wrote the column before; else '' (the user's own words)."""
+    user; ``value``: the text written, when known): the connected app whose work it is; else an app whose words
+    this turn of Dana's agent reads anywhere (core/trust.py: the history, earlier turns included; the one
+    that wrote the column before, when it is one of them), unless ``value`` is the user's own typed words of
+    this turn; else, in a turn carrying others' text, the app that wrote the column before; else '' (the
+    user's own words)."""
     from core.addons import registry  # read at call time: core.addons imports its neighbours
     found = registry.acting_for()
     if found is not None:
@@ -203,7 +223,8 @@ def writer(previous: str = "") -> str:
     current = _turn.get()
     if current is not None:
         read = current.apps_read()
-        if read:
+        typed = " ".join(current.owner_typed().split()).casefold() if read and value else ""
+        if read and not (typed and " ".join(str(value).split()).casefold() in typed):
             return previous if previous in read else read[0]
         if previous and current.carries_others():
             return previous

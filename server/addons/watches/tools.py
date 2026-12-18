@@ -38,7 +38,7 @@ async def _compile_first(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
     return {**args, "_spec": compiled.spec}
 
 
-@addon.tool(is_write=True, acts_outside=True, describe=words.describe, connector=Connector(
+@addon.tool(is_write=True, acts_outside=True, wary=True, describe=words.describe, connector=Connector(
     "add_watch_rule", "Add a watch rule", gives="making watches that act on your events (messages, calls, places) as this app", ask=True, pin=_compile_first, others_text=True, model=True,
     description=("Set up a watch from the user's own words: a standing instruction Dana follows when something happens "
                  "or by a deadline ('make sure the transfer from Maya arrives by tomorrow', 'when the dishwasher "
@@ -84,7 +84,7 @@ async def list_watches(conn: Connection, include_closed: bool = False) -> str:
     return "\n".join(service.describe(r) for r in rows[:30])
 
 
-@addon.tool(is_write=True, acts_outside=True)
+@addon.tool(is_write=True, acts_outside=True, wary=True)
 async def update_watch(conn: Connection, watch_id: str, change: str) -> str:
     """Change a watch in plain words ('until Friday instead', 'also when I leave work', 'send it to Gal too').
 
@@ -156,7 +156,7 @@ async def pause_watch(conn: Connection, watch_id: str) -> str:
 
 
 # Resuming switches a watch back on (the user's own paused watches too): a connected app always asks.
-@addon.tool(is_write=True, describe=_status_card("Resume", "Resume"), connector=Connector("resume_watch_rule", "Resume a watch rule", gives="resuming a watch", ask=True,
+@addon.tool(is_write=True, wary=True, describe=_status_card("Resume", "Resume"), connector=Connector("resume_watch_rule", "Resume a watch rule", gives="resuming a watch", ask=True,
                                                others_text=True))
 async def resume_watch(conn: Connection, watch_id: str) -> str:
     """Resume a paused (or finished) watch.

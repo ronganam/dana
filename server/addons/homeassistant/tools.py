@@ -22,6 +22,7 @@ from typing import Any, Dict, FrozenSet, List, Literal, Optional, Tuple, get_arg
 
 from core.addons import Approval, Connection, Connector, isolate, quoted, store
 from core.text import untrusted
+from core import users
 from core.users import User
 from addons.homeassistant import (client as ha_api, home_map, pinned as ha_pinned, players as ha_players,
                                   states as ha_states)
@@ -356,8 +357,17 @@ def always_asks(user: User, args: Dict[str, Any]) -> bool:
     return not runs_without_asking(user, args)
 
 
+def matters(args: Dict[str, Any]) -> bool:
+    """``wary=`` of call_ha_service: in a turn of Dana's own agent that carries others' words (read now, or in
+    an earlier turn still in the conversation), the calls a connected app could not make without its card ask
+    first (:func:`always_asks`: a lock, the alarm, a garage door or a cover of another class, a script, a
+    scene, an automation, a switch outside the domains the user lets apps use; core/trust.py)."""
+    user = users.current()
+    return user is None or always_asks(user, args)
+
+
 @addon.tool(acts_outside=True, describe=_describe_ha_service, shortcut=True, shortcut_describe=_shortcut_ha_service,
-            connector=Connector(
+            wary=matters, connector=Connector(
                 "control_home_device", "Control a home device", gives="switching devices: lights and plugs, climate, and also locks, the garage and the alarm", ask=always_asks, pin=pin_service, others_text=True,
                 description=("Call a Home Assistant service on one device: turn a light or switch on or off, set the "
                              "AC's temperature or mode, open or close a cover, play or pause media, run a script or "
@@ -584,8 +594,14 @@ def opens_unknown(user: User, args: Dict[str, Any]) -> bool:
         or not _known_player(user, args.get("target_player"))
 
 
+def opens_link(args: Dict[str, Any]) -> bool:
+    """``wary=`` of open_on_tv: a link (an address someone else may have chosen) asks first in a turn of Dana's
+    own agent carrying others' words, also read in an earlier turn (core/trust.py)."""
+    return any(bool(_LINK_RE.match(str(args.get(k) or ""))) for k in ("what", "app"))
+
+
 @addon.tool(acts_outside=True, describe=_describe_open, shortcut=True, shortcut_describe=_shortcut_open,
-            connector=Connector("open_on_tv", "Open something on the TV", gives="opening an app or a link on a TV", others_text=True, ask=opens_unknown,
+            wary=opens_link, connector=Connector("open_on_tv", "Open something on the TV", gives="opening an app or a link on a TV", others_text=True, ask=opens_unknown,
                                 pin=pin_open, params={
                 "what": ("The app, source, link or title, as the user said it (names as list_media_players "
                          "gives them).")}))

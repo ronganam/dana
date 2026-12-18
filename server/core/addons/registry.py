@@ -478,7 +478,8 @@ def _own_session_tool(tool: Tool) -> bool:
     return owner is not None and owner[0] == tool.addon and bool(getattr(owner[1], "trusts_own_tools", False))
 
 
-def needs_confirmation(name: str, arguments: Optional[Dict[str, Any]] = None, *, untrusted: bool = False) -> bool:
+def needs_confirmation(name: str, arguments: Optional[Dict[str, Any]] = None, *, untrusted: bool = False,
+                       wary: bool = False) -> bool:
     """Whether this call must wait for the user's Approve (sends to another
     person or destroys something). ``arguments`` = None answers "can this
     tool ever ask" (used when no arguments are at hand).
@@ -487,10 +488,15 @@ def needs_confirmation(name: str, arguments: Optional[Dict[str, Any]] = None, *,
     screen they shared, an email a tool read). Then every ``acts_outside`` tool asks too, so text on
     a web page or in a chat can never open the gate on its own (except an addon's own tool in a
     session it owns and trusts its tools in, ``SessionOwner.trusts_own_tools``). It is per
-    call, never global: the agent loop passes its run's flag."""
+    call, never global: the agent loop passes its run's flag.
+
+    ``wary``: the turn carries others' words read in an earlier turn (core/trust.py). Then a tool's ``wary``
+    calls ask (a lock, the alarm, starting a job); they ask in an ``untrusted`` turn too."""
     tool = find_tool(name)
     if tool is None:
         return False
+    if (untrusted or wary) and tool.wary and _rule(name, tool.wary, arguments):
+        return True
     if untrusted and tool.acts_outside and not _own_session_tool(tool):
         return True
     rule = tool.confirm
@@ -503,6 +509,19 @@ def needs_confirmation(name: str, arguments: Optional[Dict[str, Any]] = None, *,
             logger.warning(f"confirm rule of {name} failed; asking to be safe", exc_info=True)
             return True
     return bool(rule)
+
+
+def _rule(name: str, rule: Any, arguments: Optional[Dict[str, Any]]) -> bool:
+    """A ``confirm`` / ``wary`` rule on these arguments (None: can it ever; a failing rule asks)."""
+    if not callable(rule):
+        return bool(rule)
+    if arguments is None:
+        return True
+    try:
+        return bool(rule(arguments or {}))
+    except Exception:
+        logger.warning(f"A rule of {name} failed; asking to be safe", exc_info=True)
+        return True
 
 
 # --- Hooks ------------------------------------------------------------------------------

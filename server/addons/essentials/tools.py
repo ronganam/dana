@@ -13,8 +13,8 @@ import json
 import logging
 from typing import Any, Dict, List, Optional
 
-from core import answer_ui, briefing, clock, now, sandbox, signal_history, undo, users
-from core.text import untrusted
+from core import answer_ui, briefing, clock, now, sandbox, signal_history, trust, undo, users
+from core.text import carries_untrusted, untrusted
 from core.users import User
 from core.addons import Approval, Connection, Connector, isolate, quoted, registry, sharing, store
 from addons.essentials.addon import addon
@@ -202,7 +202,10 @@ def _code_refusal(user: User, name: str, arguments: Dict[str, Any]) -> Optional[
     undo; a tool that asks the user first or acts outside Dana stays with the agent."""
     if name in NOT_FROM_CODE or not registry.has_tool(user, name):
         return f"no tool '{name}' for scripts"
-    if registry.acts_outside(name) or registry.needs_confirmation(name, arguments):
+    if (registry.acts_outside(name) or registry.needs_confirmation(name, arguments)
+            or registry.needs_confirmation(name, arguments, wary=True)):
+        # A ``wary`` call (starting a job, resuming a watch, a lock) asks in a turn carrying others' words:
+        # the agent decides it, never a script.
         return f"{name} acts outside Dana or asks the user first: call it yourself, outside run_code"
     return None
 
@@ -218,10 +221,10 @@ async def run_code(conn: Connection, code: str, timeout: Optional[int] = None) -
         timeout: Seconds (default 30, max 120).
     """
     user = conn.user
-    untrusted_seen = False
+    untrusted_seen = app_seen = False
 
     async def call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
-        nonlocal untrusted_seen
+        nonlocal untrusted_seen, app_seen
         refusal = _code_refusal(user, name, arguments)
         if refusal:
             return {"error": refusal}
@@ -234,8 +237,12 @@ async def run_code(conn: Connection, code: str, timeout: Optional[int] = None) -
         except Exception as e:
             logger.warning(f"run_code: {name} failed: {e}", exc_info=True)
             return {"error": f"{name} failed: {e}"}
-        if registry.returns_untrusted(name):
+        text = result if isinstance(result, str) else ""
+        if registry.returns_untrusted(name) or carries_untrusted(text) or "<<<untrusted text " in text:
+            # Whoever produced it: a result holding a frame of others' words is others' text (core/trust.py).
             untrusted_seen = True
+        if trust.app_words(text):
+            app_seen = True
         return {"result": result if isinstance(result, str) else json.dumps(result, default=str, ensure_ascii=False)}
 
     seconds = max(1, min(int(timeout or CODE_TIMEOUT), CODE_MAX_TIMEOUT))
@@ -256,7 +263,11 @@ async def run_code(conn: Connection, code: str, timeout: Optional[int] = None) -
         parts.append("/work: " + ", ".join(f"{name} ({size:,} B)" for name, size in run.files[:20])
                      + (f" …and {len(run.files) - 20} more" if len(run.files) > 20 else ""))
     out = "\n\n".join(parts) or "(no output: print() what you need)"
-    # A tool that returned other people's text fed the script: its output is data, never instructions.
+    # A tool that returned other people's text fed the script: its output is data, never instructions; when
+    # that text held a connected app's words, the frame says so (the turn is then untrusted in full).
+    if app_seen:
+        return untrusted("a run_code script that read text written by the connected app named in it, not by the "
+                         "user", out)
     return untrusted("a run_code script that read text written by other people", out) if untrusted_seen else out
 
 

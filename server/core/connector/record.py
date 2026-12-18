@@ -90,6 +90,10 @@ def add(user: User, app_id: str, tool: str, cls: str, args: Mapping[str, Any], o
                       storable(clipped(args), "the arguments"), outcome, int(result_chars),
                       storable((client or "")[:64], "the client"), held_id, via))
         conn.commit()
+    if outcome in ("ran", "held", "approved"):
+        # The net under "Whose words": the free text this call may have written (core/connector/written.py).
+        from core.connector import written
+        written.remember(user.id, app_id, args)
     _maybe_prune()
     return call_id
 
