@@ -43,7 +43,7 @@ from core.agent import limit_tool_output
 from core.connector import apps, asks, catalog, held as held_calls, record, slow
 from core.runs import Run, SessionBusyError, runs
 from core.session import create_new_session_db, get_session_state, set_session_title
-from core.text import framed_here, untrusted
+from core.text import untrusted, wholly_framed_here
 from core.users import User
 
 DEVICE = "mcp"
@@ -85,8 +85,21 @@ def failure(sentence: str) -> Reply:
 
 
 def framed(source: str, text: str) -> str:
-    """``text`` inside ``core.text.untrusted``'s frame, unless a frame made here holds it already."""
-    return text if framed_here(text) else untrusted(source, text)
+    """``text`` inside ``core.text.untrusted``'s frame, unless it is already one frame made here, whole (a text
+    with a frame inside, of one task among others, is framed again: the rest is others' text too)."""
+    return text if wholly_framed_here(text) else untrusted(source, text)
+
+
+def failed_sentence(tool_name: str, content: Any) -> str:
+    """Why a tool failed, as an app reads it (``tool_failure.sentence``): the tool's own first sentence is
+    framed as others' text, since it can quote what the tool read (a chat's name, a task's title); Dana's
+    plain sentences ("WhatsApp didn't answer.") are not."""
+    said = tool_failure.sentence(tool_name, content)
+    tool = find_tool(tool_name)
+    if tool is not None and tool_failure.own_words(tool_name, content):
+        name = tool.connector.name if tool.connector is not None else tool_name
+        return framed(f"why the {name} tool failed", said)
+    return said
 
 
 def result_reply(tool_name: str, value: Any) -> Reply:
@@ -94,7 +107,7 @@ def result_reply(tool_name: str, value: Any) -> Reply:
     text when the tool's result carries it (``catalog.frames_result``)."""
     text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
     if tool_failure.looks_failed(text):
-        return failure(tool_failure.sentence(tool_name, text))
+        return failure(failed_sentence(tool_name, text))
     text = limit_tool_output(text)
     tool = find_tool(tool_name)
     if tool is not None and catalog.frames_result(tool):
@@ -120,7 +133,7 @@ def held_reply(held: held_calls.Held, *, first: bool) -> Reply:
         return Reply([json.dumps(structured), *ran.texts], structured)
     if held.status == "failed":
         structured = {"status": "failed", **status}
-        return Reply([json.dumps(structured), tool_failure.sentence(held.tool, held.result or "Error")], structured,
+        return Reply([json.dumps(structured), failed_sentence(held.tool, held.result or "Error")], structured,
                      error=True)
     sentence = ("The user said no in the Dana app; do not try it again." if held.status == "denied"
                 else "Nobody answered in time, so nothing was done.")

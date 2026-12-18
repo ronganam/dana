@@ -2,38 +2,10 @@
  "items_owner": {
   "entries": [
    {
+    "added_by_app": null,
     "body": "",
     "comments": [],
-    "created_at": "2026-11-23 20:26:27",
-    "decision": "shortlist",
-    "due_at": null,
-    "fields": [
-     {
-      "name": "מחיר",
-      "type": "money",
-      "value": 6000
-     }
-    ],
-    "files": [],
-    "id": "31ab956e-89b6-4d23-bff8-215392336984",
-    "kind": "record",
-    "media_path": null,
-    "priority": "medium",
-    "project_id": "9bf90387-7217-4a40-ae03-2ced610550bf",
-    "section_id": "4a6e584f-3581-45c5-b2a1-7702828040e0",
-    "source_author": null,
-    "status": "open",
-    "summary": null,
-    "tags": [],
-    "title": "DJ Noa",
-    "transcript": null,
-    "updated_at": "2026-11-23 20:26:27",
-    "url": null
-   },
-   {
-    "body": "",
-    "comments": [],
-    "created_at": "2026-11-23 20:26:26",
+    "created_at": "2026-12-18 00:32:08",
     "decision": "chosen",
     "due_at": null,
     "fields": [
@@ -50,37 +22,38 @@
     ],
     "files": [
      {
-      "created_at": "2026-11-23 20:26:26",
-      "entry_id": "849187f7-3af8-4423-b331-85d0686fe972",
-      "id": "44a7d2edd5d94cf098fafa4f7d59e4a0",
+      "created_at": "2026-12-18 00:32:08",
+      "entry_id": "e5200caa-1b50-448e-abe1-49fe3bd7d1b5",
+      "id": "85caa4d576d8423297d92e40332b1697",
       "mime": "application/pdf",
       "name": "הצעת מחיר.pdf",
       "note": "הצעת מחיר",
       "size": 14,
       "source": "upload",
       "transcript": "text of 14 bytes",
-      "url": "/api/entries/849187f7-3af8-4423-b331-85d0686fe972/files/44a7d2edd5d94cf098fafa4f7d59e4a0"
+      "url": "/api/entries/e5200caa-1b50-448e-abe1-49fe3bd7d1b5/files/85caa4d576d8423297d92e40332b1697"
      }
     ],
-    "id": "849187f7-3af8-4423-b331-85d0686fe972",
+    "id": "e5200caa-1b50-448e-abe1-49fe3bd7d1b5",
     "kind": "note",
     "media_path": null,
     "priority": "medium",
-    "project_id": "9bf90387-7217-4a40-ae03-2ced610550bf",
-    "section_id": "8368a6f2-cbef-450c-b231-ae70c04c78e3",
+    "project_id": "eea55f9e-6ae2-4486-8374-31c51594b15b",
+    "section_id": "ede35171-83ad-4f88-a731-747e82a4c831",
     "source_author": null,
     "status": "open",
     "summary": null,
     "tags": [],
     "title": "אורן צילום",
     "transcript": null,
-    "updated_at": "2026-11-23 20:26:26",
+    "updated_at": "2026-12-18 00:32:08",
     "url": null
    },
    {
+    "added_by_app": null,
     "body": "",
     "comments": [],
-    "created_at": "2026-11-23 20:26:26",
+    "created_at": "2026-12-18 00:32:08",
     "decision": "shortlist",
     "due_at": null,
     "fields": [
@@ -96,25 +69,26 @@
      }
     ],
     "files": [],
-    "id": "beeac2bd-d87c-4695-b054-ee2e8ce59c8c",
+    "id": "2f38125d-f0ac-4c7e-a3bd-4b589ad0501f",
     "kind": "note",
     "media_path": null,
     "priority": "medium",
-    "project_id": "9bf90387-7217-4a40-ae03-2ced610550bf",
-    "section_id": "8368a6f2-cbef-450c-b231-ae70c04c78e3",
+    "project_id": "eea55f9e-6ae2-4486-8374-31c51594b15b",
+    "section_id": "ede35171-83ad-4f88-a731-747e82a4c831",
     "source_author": null,
     "status": "open",
     "summary": null,
     "tags": [],
     "title": "אלון צלמים",
     "transcript": null,
-    "updated_at": "2026-11-23 20:26:26",
+    "updated_at": "2026-12-18 00:32:08",
     "url": null
    },
    {
+    "added_by_app": null,
     "body": "",
     "comments": [],
-    "created_at": "2026-11-23 20:26:26",
+    "created_at": "2026-12-18 00:32:08",
     "decision": "rejected",
     "due_at": null,
     "fields": [
@@ -130,96 +104,126 @@
      }
     ],
     "files": [],
-    "id": "172aaf72-2a36-4880-ae6a-fdb4504c3c5b",
+    "id": "875660f8-f960-4ec4-bea8-449d081a2041",
     "kind": "note",
     "media_path": null,
     "priority": "medium",
-    "project_id": "9bf90387-7217-4a40-ae03-2ced610550bf",
-    "section_id": "8368a6f2-cbef-450c-b231-ae70c04c78e3",
+    "project_id": "eea55f9e-6ae2-4486-8374-31c51594b15b",
+    "section_id": "ede35171-83ad-4f88-a731-747e82a4c831",
     "source_author": null,
     "status": "open",
     "summary": null,
     "tags": [],
     "title": "רובין קובי",
     "transcript": null,
-    "updated_at": "2026-11-23 20:26:26",
+    "updated_at": "2026-12-18 00:32:08",
+    "url": null
+   },
+   {
+    "added_by_app": null,
+    "body": "",
+    "comments": [],
+    "created_at": "2026-12-18 00:32:08",
+    "decision": "shortlist",
+    "due_at": null,
+    "fields": [
+     {
+      "name": "מחיר",
+      "type": "money",
+      "value": 6000
+     }
+    ],
+    "files": [],
+    "id": "6ff4b5ec-df0a-433e-a2da-effdf007a221",
+    "kind": "record",
+    "media_path": null,
+    "priority": "medium",
+    "project_id": "eea55f9e-6ae2-4486-8374-31c51594b15b",
+    "section_id": "62133098-e0b3-4243-bcb1-0d6dc3dd2c32",
+    "source_author": null,
+    "status": "open",
+    "summary": null,
+    "tags": [],
+    "title": "DJ Noa",
+    "transcript": null,
+    "updated_at": "2026-12-18 00:32:08",
     "url": null
    }
   ],
   "project": {
    "budget": 150000.0,
    "color": "#6366f1",
-   "created_at": "2026-11-23 20:26:26",
+   "created_at": "2026-12-18 00:32:08",
    "currency": "ILS",
    "description": "",
    "icon": "💍",
-   "id": "9bf90387-7217-4a40-ae03-2ced610550bf",
+   "id": "eea55f9e-6ae2-4486-8374-31c51594b15b",
    "status": "active",
    "tags": [],
    "target_date": "2027-09-20",
    "title": "חתונה",
-   "updated_at": "2026-11-23 20:26:26"
+   "updated_at": "2026-12-18 00:32:08"
   },
   "sections": [
    {
     "columns": [
      {
-      "key": "6ccdb553",
+      "key": "6f7c19f7",
       "name": "מחיר כולל",
       "role": "price",
       "type": "money"
      },
      {
-      "key": "0dd8ecce",
+      "key": "2ee4a928",
       "name": "טלפון",
       "type": "phone"
      },
      {
-      "key": "47de4692",
+      "key": "4c422d0c",
       "name": "וידאו",
       "type": "checkbox"
      }
     ],
-    "created_at": "2026-11-23 20:26:26",
+    "created_at": "2026-12-18 00:32:08",
     "icon": "📸",
-    "id": "8368a6f2-cbef-450c-b231-ae70c04c78e3",
+    "id": "ede35171-83ad-4f88-a731-747e82a4c831",
     "kind": "options",
     "position": 0,
-    "project_id": "9bf90387-7217-4a40-ae03-2ced610550bf",
+    "project_id": "eea55f9e-6ae2-4486-8374-31c51594b15b",
     "summary": "## TL;DR\n- אורי: 13,400",
     "title": "צלמים",
-    "updated_at": "2026-11-23 20:26:27"
+    "updated_at": "2026-12-18 00:32:08"
    },
    {
     "columns": [],
-    "created_at": "2026-11-23 20:26:26",
+    "created_at": "2026-12-18 00:32:08",
     "icon": "",
-    "id": "3f8415ac-b84e-4354-84ff-06a1a0825643",
+    "id": "70c260ca-f9f5-4c5d-9125-8b74ac38d69e",
     "kind": "notes",
     "position": 1,
-    "project_id": "9bf90387-7217-4a40-ae03-2ced610550bf",
+    "project_id": "eea55f9e-6ae2-4486-8374-31c51594b15b",
     "summary": "",
     "title": "רעיונות",
-    "updated_at": "2026-11-23 20:26:26"
+    "updated_at": "2026-12-18 00:32:08"
    },
    {
     "columns": [
      {
-      "key": "8741173d",
+      "key": "107332df",
       "name": "מחיר",
       "role": "price",
       "type": "money"
      }
     ],
-    "created_at": "2026-11-23 20:26:26",
+    "created_at": "2026-12-18 00:32:08",
     "icon": "",
-    "id": "4a6e584f-3581-45c5-b2a1-7702828040e0",
+    "id": "62133098-e0b3-4243-bcb1-0d6dc3dd2c32",
     "kind": "options",
     "position": 2,
-    "project_id": "9bf90387-7217-4a40-ae03-2ced610550bf",
+    "project_id": "eea55f9e-6ae2-4486-8374-31c51594b15b",
     "summary": "",
     "title": "DJ",
-    "updated_at": "2026-11-23 20:26:26"
+    "updated_at": "2026-12-18 00:32:08"
    }
   ],
   "tasks": []
@@ -228,40 +232,10 @@
   "entries": [
    {
     "access": "read",
+    "added_by_app": null,
     "body": "",
     "comments": [],
-    "created_at": "2026-11-23 20:26:27",
-    "decision": "shortlist",
-    "due_at": null,
-    "fields": [
-     {
-      "name": "מחיר",
-      "type": "money",
-      "value": 6000
-     }
-    ],
-    "files": [],
-    "id": "31ab956e-89b6-4d23-bff8-215392336984",
-    "kind": "record",
-    "media_path": null,
-    "priority": "medium",
-    "project_id": "9bf90387-7217-4a40-ae03-2ced610550bf",
-    "section_id": "4a6e584f-3581-45c5-b2a1-7702828040e0",
-    "shared_by": "Robin Levi",
-    "source_author": null,
-    "status": "open",
-    "summary": null,
-    "tags": [],
-    "title": "DJ Noa",
-    "transcript": null,
-    "updated_at": "2026-11-23 20:26:27",
-    "url": null
-   },
-   {
-    "access": "read",
-    "body": "",
-    "comments": [],
-    "created_at": "2026-11-23 20:26:26",
+    "created_at": "2026-12-18 00:32:08",
     "decision": "chosen",
     "due_at": null,
     "fields": [
@@ -278,24 +252,24 @@
     ],
     "files": [
      {
-      "created_at": "2026-11-23 20:26:26",
-      "entry_id": "849187f7-3af8-4423-b331-85d0686fe972",
-      "id": "44a7d2edd5d94cf098fafa4f7d59e4a0",
+      "created_at": "2026-12-18 00:32:08",
+      "entry_id": "e5200caa-1b50-448e-abe1-49fe3bd7d1b5",
+      "id": "85caa4d576d8423297d92e40332b1697",
       "mime": "application/pdf",
       "name": "הצעת מחיר.pdf",
       "note": "הצעת מחיר",
       "size": 14,
       "source": "upload",
       "transcript": "text of 14 bytes",
-      "url": "/api/entries/849187f7-3af8-4423-b331-85d0686fe972/files/44a7d2edd5d94cf098fafa4f7d59e4a0"
+      "url": "/api/entries/e5200caa-1b50-448e-abe1-49fe3bd7d1b5/files/85caa4d576d8423297d92e40332b1697"
      }
     ],
-    "id": "849187f7-3af8-4423-b331-85d0686fe972",
+    "id": "e5200caa-1b50-448e-abe1-49fe3bd7d1b5",
     "kind": "note",
     "media_path": null,
     "priority": "medium",
-    "project_id": "9bf90387-7217-4a40-ae03-2ced610550bf",
-    "section_id": "8368a6f2-cbef-450c-b231-ae70c04c78e3",
+    "project_id": "eea55f9e-6ae2-4486-8374-31c51594b15b",
+    "section_id": "ede35171-83ad-4f88-a731-747e82a4c831",
     "shared_by": "Robin Levi",
     "source_author": null,
     "status": "open",
@@ -303,14 +277,15 @@
     "tags": [],
     "title": "אורן צילום",
     "transcript": null,
-    "updated_at": "2026-11-23 20:26:26",
+    "updated_at": "2026-12-18 00:32:08",
     "url": null
    },
    {
     "access": "read",
+    "added_by_app": null,
     "body": "",
     "comments": [],
-    "created_at": "2026-11-23 20:26:26",
+    "created_at": "2026-12-18 00:32:08",
     "decision": "shortlist",
     "due_at": null,
     "fields": [
@@ -326,12 +301,12 @@
      }
     ],
     "files": [],
-    "id": "beeac2bd-d87c-4695-b054-ee2e8ce59c8c",
+    "id": "2f38125d-f0ac-4c7e-a3bd-4b589ad0501f",
     "kind": "note",
     "media_path": null,
     "priority": "medium",
-    "project_id": "9bf90387-7217-4a40-ae03-2ced610550bf",
-    "section_id": "8368a6f2-cbef-450c-b231-ae70c04c78e3",
+    "project_id": "eea55f9e-6ae2-4486-8374-31c51594b15b",
+    "section_id": "ede35171-83ad-4f88-a731-747e82a4c831",
     "shared_by": "Robin Levi",
     "source_author": null,
     "status": "open",
@@ -339,14 +314,15 @@
     "tags": [],
     "title": "אלון צלמים",
     "transcript": null,
-    "updated_at": "2026-11-23 20:26:26",
+    "updated_at": "2026-12-18 00:32:08",
     "url": null
    },
    {
     "access": "read",
+    "added_by_app": null,
     "body": "",
     "comments": [],
-    "created_at": "2026-11-23 20:26:26",
+    "created_at": "2026-12-18 00:32:08",
     "decision": "rejected",
     "due_at": null,
     "fields": [
@@ -362,12 +338,12 @@
      }
     ],
     "files": [],
-    "id": "172aaf72-2a36-4880-ae6a-fdb4504c3c5b",
+    "id": "875660f8-f960-4ec4-bea8-449d081a2041",
     "kind": "note",
     "media_path": null,
     "priority": "medium",
-    "project_id": "9bf90387-7217-4a40-ae03-2ced610550bf",
-    "section_id": "8368a6f2-cbef-450c-b231-ae70c04c78e3",
+    "project_id": "eea55f9e-6ae2-4486-8374-31c51594b15b",
+    "section_id": "ede35171-83ad-4f88-a731-747e82a4c831",
     "shared_by": "Robin Levi",
     "source_author": null,
     "status": "open",
@@ -375,7 +351,39 @@
     "tags": [],
     "title": "רובין קובי",
     "transcript": null,
-    "updated_at": "2026-11-23 20:26:26",
+    "updated_at": "2026-12-18 00:32:08",
+    "url": null
+   },
+   {
+    "access": "read",
+    "added_by_app": null,
+    "body": "",
+    "comments": [],
+    "created_at": "2026-12-18 00:32:08",
+    "decision": "shortlist",
+    "due_at": null,
+    "fields": [
+     {
+      "name": "מחיר",
+      "type": "money",
+      "value": 6000
+     }
+    ],
+    "files": [],
+    "id": "6ff4b5ec-df0a-433e-a2da-effdf007a221",
+    "kind": "record",
+    "media_path": null,
+    "priority": "medium",
+    "project_id": "eea55f9e-6ae2-4486-8374-31c51594b15b",
+    "section_id": "62133098-e0b3-4243-bcb1-0d6dc3dd2c32",
+    "shared_by": "Robin Levi",
+    "source_author": null,
+    "status": "open",
+    "summary": null,
+    "tags": [],
+    "title": "DJ Noa",
+    "transcript": null,
+    "updated_at": "2026-12-18 00:32:08",
     "url": null
    }
   ],
@@ -383,78 +391,78 @@
    "access": "read",
    "budget": 150000.0,
    "color": "#6366f1",
-   "created_at": "2026-11-23 20:26:26",
+   "created_at": "2026-12-18 00:32:08",
    "currency": "ILS",
    "description": "",
    "icon": "💍",
-   "id": "9bf90387-7217-4a40-ae03-2ced610550bf",
+   "id": "eea55f9e-6ae2-4486-8374-31c51594b15b",
    "shared_by": "Robin Levi",
    "status": "active",
    "tags": [],
    "target_date": "2027-09-20",
    "title": "חתונה",
-   "updated_at": "2026-11-23 20:26:26"
+   "updated_at": "2026-12-18 00:32:08"
   },
   "sections": [
    {
     "columns": [
      {
-      "key": "6ccdb553",
+      "key": "6f7c19f7",
       "name": "מחיר כולל",
       "role": "price",
       "type": "money"
      },
      {
-      "key": "0dd8ecce",
+      "key": "2ee4a928",
       "name": "טלפון",
       "type": "phone"
      },
      {
-      "key": "47de4692",
+      "key": "4c422d0c",
       "name": "וידאו",
       "type": "checkbox"
      }
     ],
-    "created_at": "2026-11-23 20:26:26",
+    "created_at": "2026-12-18 00:32:08",
     "icon": "📸",
-    "id": "8368a6f2-cbef-450c-b231-ae70c04c78e3",
+    "id": "ede35171-83ad-4f88-a731-747e82a4c831",
     "kind": "options",
     "position": 0,
-    "project_id": "9bf90387-7217-4a40-ae03-2ced610550bf",
+    "project_id": "eea55f9e-6ae2-4486-8374-31c51594b15b",
     "summary": "## TL;DR\n- אורי: 13,400",
     "title": "צלמים",
-    "updated_at": "2026-11-23 20:26:27"
+    "updated_at": "2026-12-18 00:32:08"
    },
    {
     "columns": [],
-    "created_at": "2026-11-23 20:26:26",
+    "created_at": "2026-12-18 00:32:08",
     "icon": "",
-    "id": "3f8415ac-b84e-4354-84ff-06a1a0825643",
+    "id": "70c260ca-f9f5-4c5d-9125-8b74ac38d69e",
     "kind": "notes",
     "position": 1,
-    "project_id": "9bf90387-7217-4a40-ae03-2ced610550bf",
+    "project_id": "eea55f9e-6ae2-4486-8374-31c51594b15b",
     "summary": "",
     "title": "רעיונות",
-    "updated_at": "2026-11-23 20:26:26"
+    "updated_at": "2026-12-18 00:32:08"
    },
    {
     "columns": [
      {
-      "key": "8741173d",
+      "key": "107332df",
       "name": "מחיר",
       "role": "price",
       "type": "money"
      }
     ],
-    "created_at": "2026-11-23 20:26:26",
+    "created_at": "2026-12-18 00:32:08",
     "icon": "",
-    "id": "4a6e584f-3581-45c5-b2a1-7702828040e0",
+    "id": "62133098-e0b3-4243-bcb1-0d6dc3dd2c32",
     "kind": "options",
     "position": 2,
-    "project_id": "9bf90387-7217-4a40-ae03-2ced610550bf",
+    "project_id": "eea55f9e-6ae2-4486-8374-31c51594b15b",
     "summary": "",
     "title": "DJ",
-    "updated_at": "2026-11-23 20:26:26"
+    "updated_at": "2026-12-18 00:32:08"
    }
   ],
   "tasks": []
@@ -464,21 +472,21 @@
    "budget": 150000.0,
    "color": "#6366f1",
    "committed": 13400,
-   "created_at": "2026-11-23 20:26:26",
+   "created_at": "2026-12-18 00:32:08",
    "currency": "ILS",
    "decided": 1,
    "decisions": 2,
    "description": "",
    "entry_count": 4,
    "icon": "💍",
-   "id": "9bf90387-7217-4a40-ae03-2ced610550bf",
+   "id": "eea55f9e-6ae2-4486-8374-31c51594b15b",
    "section_count": 3,
    "status": "active",
    "tags": [],
    "target_date": "2027-09-20",
    "task_count": 0,
    "title": "חתונה",
-   "updated_at": "2026-11-23 20:26:26"
+   "updated_at": "2026-12-18 00:32:08"
   }
  ]
 }

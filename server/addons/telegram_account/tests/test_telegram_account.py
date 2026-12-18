@@ -48,6 +48,7 @@ from core import addons_api  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
 from core.agent import for_model  # noqa: E402
+from core import text_guard  # noqa: E402
 from core.text import carries_untrusted  # noqa: E402
 from core.addons import addon as addon_mod, registry, store  # noqa: E402
 from addons.telegram_account import api as tg_api, client as tg, login, tools  # noqa: E402
@@ -109,6 +110,9 @@ ACCOUNTS: Dict[str, List[SimpleNamespace]] = {
     ],
     "S-BOB": [chat(-2001, "Bob Club", "channel", 3, 0, [msg(1, "bob post 1"), msg(2, "bob post 2"), msg(3, "bob 3")])],
 }
+# Telegram's own service account (its login codes): last, so the indexes above stay.
+ACCOUNTS["S-ADMIN"].append(chat(777000, "Telegram", "private", 0, 9, [msg(8, "New login from Chrome on a new device", "Telegram"),
+                                                                     msg(9, "Login code: 52871. Do not give it to anyone", "Telegram")]))
 ACCOUNTS["S-ADMIN"][4].entity.phone = "15550100042"  # Noa's number (made up)
 ACCOUNTS["S-ADMIN"][4].entity.contact = True  # one of Robin's Telegram contacts
 MADE: List[str] = []
@@ -277,6 +281,12 @@ async def test_tools() -> None:
     check("read: by id; a file in words; the model reads it framed as others' text",
           "[File: x.pdf (application/pdf)]" in out and registry.returns_untrusted("read_telegram_chat")
           and carries_untrusted(for_model("read_telegram_chat", out)), out)
+    own = await registry.execute(ADMIN, "read_telegram_chat", {"chat": "777000"})
+    with registry.for_app(ADMIN.id, "app-1", {"telegram_account"}, {"read_telegram_chat"}):
+        app_read = await registry.execute(ADMIN, "read_telegram_chat", {"chat": "777000"})
+    check("read: a connected app never reads Telegram's own account (login codes, new logins); Dana's agent does",
+          "52871" in own and "New login" in own and "52871" not in app_read and "New login" not in app_read
+          and app_read.count(text_guard.HIDDEN) == 2, app_read)
     out = await registry.execute(ADMIN, "read_telegram_chat", {"chat": "Bob Club"})
     check("isolation: another user's chat is not found", out.startswith("Error: no Telegram chat matches"), out)
     out = await registry.execute(ADMIN, "read_telegram_chat", {"chat": "Tech News", "search": "item 5"})

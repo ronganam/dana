@@ -57,7 +57,7 @@ KIND_NAMES = tuple(k for k, _ in KINDS)
 GLANCE_DEFAULT = ("reminder", "notify")
 # One reminder of a ``reminder`` message: the fields every one has, and those a watch's adds.
 REMINDER_FIELDS = ("task_id", "task_title", "priority", "trigger_type")
-REMINDER_EXTRA_FIELDS = ("text", "watch_id")
+REMINDER_EXTRA_FIELDS = ("text", "watch_id", "added_by_app")
 _PRIORITY_ORDER = {"high": 0, "medium": 1, "low": 2}
 
 

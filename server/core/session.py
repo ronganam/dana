@@ -1,7 +1,7 @@
 import json
 import logging
 import datetime
-from typing import List, Any, Mapping, Optional, Dict
+from typing import List, Any, Mapping, Optional, Dict, Sequence
 from core import answer_ui, thread, tool_failure
 from core.db import get_db_connection
 from core.history import DISPLAY_KEYS, for_model, prune_history
@@ -84,10 +84,51 @@ def append_history(user_id: str, session_id: str, entries: List[Dict[str, Any]],
     history = _stored_history(user_id, session_id) + entries
     if prune:
         history = prune_history(history)
+    app = registry.acting_for()
     with get_db_connection() as conn:
         _upsert(conn, user_id, session_id, "history", json.dumps(history, default=str))
+        if app is not None and app.user_id == str(user_id):
+            # Work done for a connected app wrote here: the session holds the app's words for good.
+            conn.execute("UPDATE sessions SET for_app = ? WHERE user_id = ? AND session_id = ? AND for_app IS NULL",
+                         (app.app_id, user_id, session_id))
         conn.commit()
     return []
+
+
+# --- Whose words ----------------------------------------------------------------
+# A connected app's words are never read as the user's own (docs/connector.md, "Whose words"): its own
+# session (``connector-<app id>``) and every session a run done for an app wrote into (``for_app``) are
+# left out of every reader that takes a session's user messages as the user speaking or feeds Dana's
+# own agent or its background work with them. Those readers read histories only through
+# :func:`owner_histories` (tests/test_connector.py checks no other module selects ``history`` from
+# ``sessions``).
+APP_SESSION_PREFIX = "connector-"
+OWNER_SPOKEN = f"(for_app IS NULL AND session_id NOT LIKE '{APP_SESSION_PREFIX}%')"
+
+
+def holds_app_words(session_id: Any, for_app: Any = None) -> bool:
+    """A session whose words include a connected app's (its own session, or one an app's work wrote into)."""
+    return bool(for_app) or str(session_id or "").startswith(APP_SESSION_PREFIX)
+
+
+def owner_histories(user_id: str, where: str = "", args: Sequence[Any] = (),
+                    order: str = "updated_at ASC") -> List[Dict[str, Any]]:
+    """``user_id``'s sessions (``session_id``, ``history`` parsed, ``status``, ``updated_at``) whose words are
+    only the user's and Dana's: never a connected app's session or one its work wrote into (:data:`OWNER_SPOKEN`).
+    ``where`` adds conditions (SQL on the ``sessions`` row, with ``args``)."""
+    sql = (f"SELECT session_id, history, status, updated_at FROM sessions WHERE user_id = ? AND {OWNER_SPOKEN}"
+           + (f" AND ({where})" if where else "") + f" ORDER BY {order}")
+    with get_db_connection() as conn:
+        rows = conn.execute(sql, (user_id, *args)).fetchall()
+    out = []
+    for r in rows:
+        try:
+            history = json.loads(r["history"] or "[]")
+        except ValueError:
+            history = []
+        out.append({"session_id": r["session_id"], "history": history if isinstance(history, list) else [],
+                    "status": r["status"], "updated_at": r["updated_at"]})
+    return out
 
 
 def clear_history(user_id: str, session_id: str) -> None:

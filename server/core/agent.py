@@ -9,7 +9,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 import litellm
 from core.runs import emit, add_undos, current_run
 from core.models import ModelProfile, escalation, resolve_profile
-from core import answer_ui, clock, llm, tool_failure, undo, usage, user_locale, user_profile, users
+from core import answer_ui, budget, clock, llm, tool_failure, undo, usage, user_locale, user_profile, users
 from core.text import carries_untrusted, framed_here, untrusted
 from core.users import User
 from core.addons import registry
@@ -559,6 +559,7 @@ class AgentOrchestrator:
         A stream that breaks mid-way is retried from scratch; clients are told
         via a ``retry`` event to discard the step's partial output.
         """
+        budget.for_app_check()  # work done for a connected app waits once the month's budget is spent
         tools_schemas, prefix = self._turn_tools(users.current(), messages, escalate, loaded)
         tools_key = _tools_key(tools_schemas)
         _LAST_TOOLS_KEY.set(tools_key)

@@ -156,7 +156,7 @@ def build_app() -> web.Application:
 
 SCREEN_KEYS = {"list", "categories", "items", "counts", "usuals", "invites", "lists"}
 ITEM_KEYS = {"id", "name", "quantity", "note", "category", "checked", "checked_at", "checked_by", "added_by",
-             "created_at"}
+             "created_at", "added_by_app"}
 
 
 # --- 1. Names --------------------------------------------------------------------------------

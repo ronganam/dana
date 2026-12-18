@@ -39,6 +39,15 @@ _RULES = (
 )
 
 
+def own_words(tool_name: str, content: object) -> bool:
+    """:func:`sentence` of ``content`` (no exception) is the tool's own first sentence, not one of the plain
+    sentences above: it can quote what the tool read (a name someone chose, a task's title)."""
+    raw = unframed(content)
+    if any(pattern.search(raw) for pattern, _ in _RULES):
+        return False
+    return _readable(_PREFIX.sub("", raw)) is not None
+
+
 def unframed(content: object) -> str:
     """``content`` without core.text.untrusted's frame (the text inside it), stripped."""
     s = str(content or "")

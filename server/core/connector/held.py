@@ -171,6 +171,13 @@ def same(app: apps.App, user: User, tool: Tool, args: Dict[str, Any]) -> Optiona
     return _held(row) if row else None
 
 
+def open_count(app: apps.App, user: User) -> int:
+    """How many of ``app``'s held calls wait for the user now (or run)."""
+    with get_db_connection() as conn:
+        return int(conn.execute("SELECT COUNT(*) FROM held_calls WHERE app_id = ? AND user_id = ? "
+                                "AND status IN ('waiting', 'running')", (app.id, user.id)).fetchone()[0])
+
+
 def hold(app: apps.App, user: User, tool: Tool, args: Dict[str, Any]) -> Tuple[Held, bool]:
     """Hold this call of ``tool`` from ``app`` for ``user``'s OK. Returns the held call and
     whether it is new (False: the same call is open, or finished moments ago).
@@ -184,10 +191,7 @@ def hold(app: apps.App, user: User, tool: Tool, args: Dict[str, Any]) -> Tuple[H
     found = same(app, user, tool, args)
     if found is not None:
         return found, False
-    with get_db_connection() as conn:
-        waiting = conn.execute("SELECT COUNT(*) FROM held_calls WHERE app_id = ? AND user_id = ? "
-                               "AND status IN ('waiting', 'running')", (app.id, user.id)).fetchone()[0]
-    if waiting >= MAX_OPEN:
+    if open_count(app, user) >= MAX_OPEN:
         raise TooMany(app.id)
     card = approval_text.asked_by(approval_text.describe(tool.name, args, user), app.name)
     if approval_text.too_long(card):
@@ -258,7 +262,7 @@ def _available(user: User, held: Held) -> Optional[Tool]:
 
 async def _run(user: User, held: Held, tool: Tool, surface: str) -> Held:
     # Approved, it is still the app's work: its tools, its add-ons (core/connector/scope.py).
-    with users.acting_as(user), scope.acting_for(user, held.app_id), action_log.answering(), \
+    with users.acting_as(user), scope.acting_for(user, held.app_id), registry.running(tool), action_log.answering(), \
             undo.collect() as undos:
         try:
             value = await registry.execute(user, tool.name, held.args)

@@ -13,11 +13,12 @@ it runs (an add-on's tool as the user, through ``registry.execute``, its writes 
 (core/connector/record.py).
 """
 
+import contextlib
 import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from core import action_log, tool_failure, users
+from core import action_log, budget, text_guard, tool_failure, users
 from core.addons import registry
 from core.addons.addon import Tool
 import json
@@ -63,21 +64,43 @@ def tool_list(app: apps.App, user: User) -> List[Dict[str, Any]]:
     return [t.describe() for t in tools.core_tools(app.level)] + [catalog.describe(t) for t in apps.tools(app, user)]
 
 
+BUDGET_SPENT = ("This month's model budget in Dana is spent, so nothing was done. Work for connected apps waits "
+                "until it resets or the user raises it; do not retry before then.")
+
+
+def _ask_problem(args: Dict[str, Any]) -> Optional[str]:
+    """Cheap checks of an ``ask_dana`` before its limits: the message's length."""
+    message = str(args.get("message") or "")
+    if len(message) > limits.ASK_MAX_CHARS:
+        return (f"The message is too long ({len(message):,} characters; at most {limits.ASK_MAX_CHARS:,}): make it "
+                "shorter.")
+    return None
+
+
 async def _core_call(app: apps.App, user: User, found: tools.CoreTool, args: Dict[str, Any], client: str) -> Reply:
-    bad = arguments.problem(found.name, found.schema, args)
+    bad = arguments.problem(found.name, found.schema, args) or (_ask_problem(args) if found.name == tools.ASK else None)
     if bad is not None:
         record.add(user, app.id, found.name, found.cls, args, "refused", client=client)
         return tools.failure(bad)
-    try:
-        with users.acting_as(user), scope.acting_for(user, app.id):
-            reply = await found.run(app, user, args)
-    except tools.ToolError as e:
-        reply = tools.failure(str(e))
-    except Exception as e:
-        logger.warning(f"Connector tool {found.name} failed for user {user.id}: {type(e).__name__}: {e}")
-        reply = tools.failure(tool_failure.FALLBACK)
-    record.add(user, app.id, found.name, found.cls, args, "failed" if reply.error else "ran",
-               result_chars=reply.size, client=client)
+    if found.name == tools.ASK:  # a whole turn of Dana's agent: its limit and the budget before anything runs
+        reached = limits.before_ask(user.id, app.id)
+        if reached is not None:
+            return over_limit(app, user, reached)
+        if budget.paused():
+            record.add(user, app.id, found.name, found.cls, args, "refused", client=client)
+            return tools.failure(BUDGET_SPENT)
+    counted = limits.running(app.id, limits.ASKS) if found.name == tools.ASK else contextlib.nullcontext()
+    with counted:
+        try:
+            with users.acting_as(user), scope.acting_for(user, app.id):
+                reply = await found.run(app, user, args)
+        except tools.ToolError as e:
+            reply = tools.failure(str(e))
+        except Exception as e:
+            logger.warning(f"Connector tool {found.name} failed for user {user.id}: {type(e).__name__}: {e}")
+            reply = tools.failure(tool_failure.FALLBACK)
+        record.add(user, app.id, found.name, found.cls, args, "failed" if reply.error else "ran",
+                   result_chars=reply.size, client=client)
     return reply
 
 
@@ -85,6 +108,10 @@ async def _run(app: apps.App, user: User, tool: Tool, args: Dict[str, Any]) -> R
     try:
         with action_log.because("connector", app.id, app.name), users.acting_as(user):
             value = await registry.execute(user, tool.name, args)
+    except budget.NotDeclared:  # a bug of the tool (logged where refused): nothing ran on the model
+        return tools.failure(tool_failure.FALLBACK)
+    except budget.Paused:
+        return tools.failure(BUDGET_SPENT)
     except registry.ToolNotAvailable:
         return tools.failure("That isn't available to you.")
     except Exception as e:
@@ -104,6 +131,20 @@ def over_limit(app: apps.App, user: User, reached: limits.Reached) -> Reply:
 
 
 async def call(app: apps.App, user: User, name: str, args: Dict[str, Any], *, client: str = "") -> Optional[Reply]:
+    """:func:`_call`, its reply as an app may read it: the one way out of every call (``core.text_guard``:
+    inside frames of others' text, verification and login messages hidden; card numbers cut to their last
+    four everywhere)."""
+    reply = await _call(app, user, name, args, client=client)
+    return None if reply is None else _for_app(reply)
+
+
+def _for_app(reply: Reply) -> Reply:
+    return Reply([text_guard.framed_for_app(t) for t in reply.texts],
+                 text_guard.value_for_app(reply.structured, False) if reply.structured is not None else None,
+                 error=reply.error)
+
+
+async def _call(app: apps.App, user: User, name: str, args: Dict[str, Any], *, client: str = "") -> Optional[Reply]:
     """Run ``app``'s call of tool ``name`` for ``user``; None when the app sees no such tool
     (recorded as refused). The whole call is work done for the app (``scope.acting_for``); the
     policy judges it (``policy.judge``: the arguments checked, loose targets pinned, then decided);
@@ -119,7 +160,21 @@ async def call(app: apps.App, user: User, name: str, args: Dict[str, Any], *, cl
     if tool is None:
         record.add(user, app.id, name, "", args, "refused", client=client)
         return None
-    with users.acting_as(user), scope.acting_for(user, app.id):
+    # In order: the cheap checks of the arguments, then every limit, then the pin (which may compile a watch with
+    # Dana's model) and the policy: a call past a limit costs nothing.
+    early = _before_costly(app, user, tool, args)
+    if early is not None:
+        if not early.error or early.structured is None:
+            record.add(user, app.id, name, catalog.tool_class(tool), args, "refused", client=client)
+        return early
+    model = tool.connector is not None and tool.connector.model
+    with limits.running(app.id, limits.MODEL) if model else contextlib.nullcontext():
+        return await _judged(app, user, tool, args, name, client)
+
+
+async def _judged(app: apps.App, user: User, tool: Tool, args: Dict[str, Any], name: str, client: str) -> Reply:
+    """The rest of :func:`call` once nothing refused it early: the pin and the policy, then run, hold or refuse."""
+    with users.acting_as(user), scope.acting_for(user, app.id), registry.running(tool):
         verdict = await policy.judge(app, user, tool, args)
         args = verdict.args
         cls = catalog.tool_class(tool, args)
@@ -136,20 +191,48 @@ async def call(app: apps.App, user: User, name: str, args: Dict[str, Any], *, cl
                        client=client)
             return reply
         if held_calls.same(app, user, tool, args) is None:
-            reached = limits.before_hold(user.id, app.id, cls)
+            reached = limits.before_hold(user.id, app.id, cls, app.kind)
             if reached is not None:
                 return over_limit(app, user, reached)
         try:
             held, _ = held_calls.hold(app, user, tool, args)
         except held_calls.TooMany:
-            return refused(f"{held_calls.MAX_OPEN} calls of this app already wait for the user's answer in the Dana "
-                           "app; wait for those first.")
+            return refused(TOO_MANY_OPEN)
         except held_calls.TooLong:
             return refused(policy.TOO_LONG)
     record.add(user, app.id, name, cls, args, tools.OUTCOME_OF[held.status], client=client, held_id=held.id)
     if held.status in held_calls.OPEN:
         held = await held_calls.wait(user, held)
     return tools.held_reply(held, first=True)
+
+
+def _before_costly(app: apps.App, user: User, tool: Tool, args: Dict[str, Any]) -> Optional[Reply]:
+    """What refuses ``app``'s call of ``tool`` before any costly work (the pin, a model call), else None: arguments
+    that do not fit the tool's schema (a refusal), then the limits a call of it may pass (an ``over_limit``
+    answer): the model-backed calls a day and the month's budget for a tool marked ``Connector(model=True)``; the
+    held calls a day and the open ones for a tool that may be held (a call the same as one open is that one)."""
+    bad = arguments.problem(tool.connector.name if tool.connector else tool.name, policy.schema_of(tool), args)
+    if bad is not None:
+        return tools.failure(bad)
+    if tool.connector is not None and tool.connector.model:
+        reached = limits.before_model(user.id, app.id, catalog.model_names())
+        if reached is not None:
+            return over_limit(app, user, reached)
+        if budget.paused():
+            return tools.failure(BUDGET_SPENT)
+    if catalog.can_hold(tool) and held_calls.same(app, user, tool, args) is None:
+        costly = (tool.connector.name,) if tool.connector is not None and tool.connector.model and tool.connector.pin \
+            else ()
+        reached = limits.before_hold(user.id, app.id, catalog.tool_class(tool), app.kind, costly)
+        if reached is not None and reached.limit == limits.HELD:
+            return over_limit(app, user, reached)
+        if held_calls.open_count(app, user) >= held_calls.MAX_OPEN:
+            return tools.failure(TOO_MANY_OPEN)
+    return None
+
+
+TOO_MANY_OPEN = (f"{held_calls.MAX_OPEN} calls of this app already wait for the user's answer in the Dana app; wait "
+                 "for those first.")
 
 
 def well_formed(message: Any) -> bool:

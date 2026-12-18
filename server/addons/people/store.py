@@ -17,6 +17,7 @@ import sqlite3
 import uuid
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from core import authorship
 from core.db import get_db_connection
 from core.users import User
 from core.addons import store as connections
@@ -90,6 +91,7 @@ def to_api(r: sqlite3.Row, conn: Optional[sqlite3.Connection] = None, *,
     return {
         "id": r["id"], "name": r["name"], "aliases": loads(r["aliases"], []),
         "phones": phones, "relation": r["relation"] or "", "notes": r["notes"] or "",
+        "added_by_app": authorship.app_name(r["written_by_app"] if "written_by_app" in r.keys() else ""),
         "birthday": r["birthday"] or "", "emails": loads(r["emails"], []),
         "pinned": bool(r["pinned"]), "hidden": bool(r["hidden"]),
         "source": r["source"], "initials": initials(r["name"]),
@@ -222,6 +224,8 @@ def update_person(user: User, person_id: str, changes: Dict[str, Any]) -> Dict[s
         if changes.get("add_phone"):
             if not add_phone(conn, user, person_id, str(changes["add_phone"])):
                 raise ValueError("not a phone number")
+        if any(f in sets for f in ("name", "relation", "notes")):  # an app's words, or the user's own once they change them
+            sets["written_by_app"] = authorship.writing_app()
         if sets:
             sets["updated_at"] = now_iso()
             # scoped: row(conn, user, person_id) checked above

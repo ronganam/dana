@@ -85,6 +85,18 @@ async def pin(tool: Tool, user: User, args: Dict[str, Any]) -> Dict[str, Any]:
     return pinned
 
 
+def model_names() -> Tuple[str, ...]:
+    """The connector names of every marked tool that may use Dana's model (``Connector(model=True)``), and core's
+    ``ask_dana`` is not one (it has its own limit)."""
+    return tuple(sorted(t.connector.name for t in all_tools() if t.connector is not None and t.connector.model))
+
+
+def can_hold(tool: Tool) -> bool:
+    """A call of the tool may be held for the user's OK (some arguments, or every call)."""
+    return bool(tool.confirm or tool.acts_outside or (tool.connector is not None
+                                                      and tool.connector.ask not in (None, False)))
+
+
 def frames_result(tool: Tool) -> bool:
     """Over the connector the tool's result is framed as text other people wrote: it is
     ``untrusted_result`` for Dana's agent too, or its connector says ``others_text``."""

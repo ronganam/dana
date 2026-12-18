@@ -4,7 +4,7 @@ import datetime
 import json
 from typing import Any, Dict, Literal, Optional
 
-from core import answer_ui
+from core import answer_ui, authorship
 from core.addons import Approval, Connection, Connector
 from core.addons.hooks import quoted
 from core.db import get_db_connection
@@ -116,7 +116,8 @@ async def get_person(conn: Connection, person: str) -> str:
     _offer_person(p)
     s = p["stats"]
     b = p.get("brief") or {}
-    out = [f"{p['name']} [{p['id']}]" + (f" — {p['relation']}" if p["relation"] else "")]
+    out = [f"{p['name']} [{p['id']}]"
+           + (f" — {authorship.framed(p, p['relation'], 'who this person is to the user')}" if p["relation"] else "")]
     if p["aliases"]:
         out.append("Also known as: " + ", ".join(p["aliases"]))
     if p["phones"]:
@@ -125,8 +126,8 @@ async def get_person(conn: Connection, person: str) -> str:
         out.append("Emails: " + ", ".join(p["emails"]))
     if p["birthday"]:
         out.append(f"Birthday: {p['birthday']}")
-    if p["notes"]:
-        out.append(f"Notes: {p['notes']}")
+    if p["notes"]:  # notes a connected app wrote are framed, naming the app (core/authorship.py)
+        out.append(f"Notes: {authorship.framed(p, p['notes'], 'notes about this person')}")
     out.append(f"Last contact: {s['last_contact_ago'] or 'never'} ({s['calls']} calls, {s['messages']} messages on record)"
                + (f"; usually every ~{s['typical_gap_days']} days" if s.get("typical_gap_days") else ""))
     if b.get("points"):
