@@ -252,6 +252,8 @@ fun TvRow(
     focusRequester: FocusRequester? = null,
     onFocus: (Boolean) -> Unit = {},
     trailing: (@Composable () -> Unit)? = null,
+    /** How many lines the title may take (a pick's option on a connected app's prompt: all of it). */
+    titleLines: Int = 1,
     onClick: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -274,7 +276,7 @@ fun TvRow(
                 Spacer(Modifier.width(16.dp))
             }
             Column(Modifier.weight(1f)) {
-                Text(title, style = TvType.name, color = if (danger) cs.error else cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, style = TvType.name, color = if (danger) cs.error else cs.onSurface, maxLines = titleLines, overflow = TextOverflow.Ellipsis)
                 if (subtitle != null) {
                     Text(subtitle, style = TvType.small, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }

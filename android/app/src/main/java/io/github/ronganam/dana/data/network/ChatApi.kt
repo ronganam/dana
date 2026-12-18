@@ -197,8 +197,14 @@ private data class PendingWire(
 private data class SelectionOptionWire(val label: String = "", val value: String = "")
 
 @Serializable
-private data class SelectionWire(val prompt: String = "", val options: LenientList<SelectionOptionWire> = emptyList(), val multiple: Boolean = false) {
-    fun toModel() = SelectionRequest(prompt, options.map { SelectionOption(it.label, it.value) }, multiple)
+private data class SelectionWire(
+    val prompt: String = "",
+    val options: LenientList<SelectionOptionWire> = emptyList(),
+    val multiple: Boolean = false,
+    /** The connected app it was asked for (`selection_request` and `selection_required`); absent for Dana's own. */
+    val asker: OptString = null,
+) {
+    fun toModel() = SelectionRequest(prompt, options.map { SelectionOption(it.label, it.value) }, multiple, asker?.trim().orEmpty())
 }
 
 @Serializable
@@ -342,11 +348,12 @@ class ChatApi(private val http: ApiClient) {
 
     /**
      * Answer what the run is waiting for ([RunAction]) and follow the run on. An approve made on
-     * the approval card carries [read], the card's proof it was read whole (`"read": true`; the
-     * server needs it for a connected app's request: docs/connector.md, "Approve only on the
-     * card"); the watch and the car have none to give.
+     * the approval card, or a pick made on the pick card, carries [read], the card's proof it was
+     * shown whole (`"read": true`; the server needs it for a connected app's request:
+     * docs/connector.md, "Approve only on the card"); the watch and the car have none to give.
+     * The server's refusals of such an answer throw [AnswerRefusedException] with its sentence.
      */
-    suspend fun act(action: RunAction, read: io.github.ronganam.dana.data.chat.ApprovalReading.Read? = null, onEvent: (RunEvent) -> Unit) =
+    suspend fun act(action: RunAction, read: io.github.ronganam.dana.data.chat.ApprovalReading.Proof? = null, onEvent: (RunEvent) -> Unit) =
         follow(http.request("/api/assistant/approve") { post(jsonBody(actBody(action, read))) }, onEvent)
 
     /** Stop the session's run; false when the server didn't take it. */
@@ -419,10 +426,13 @@ class ChatApi(private val http: ApiClient) {
     companion object {
         private const val TAG = "ChatApi"
 
-        /** `POST /api/assistant/approve`'s body: [action], and `"read": true` only with the card's proof ([read]). */
-        fun actBody(action: RunAction, read: io.github.ronganam.dana.data.chat.ApprovalReading.Read?): JsonObject {
+        /**
+         * `POST /api/assistant/approve`'s body: [action], and `"read": true` only with the card's
+         * proof for that very answer ([read]: an approve's for an approve, a pick's for that pick).
+         */
+        fun actBody(action: RunAction, read: io.github.ronganam.dana.data.chat.ApprovalReading.Proof?): JsonObject {
             val base = ApiJson.encodeToJsonElement(RunAction.serializer(), action).jsonObject
-            return if (read == null || action.action != "approve") base else buildJsonObject {
+            return if (read == null || !read.answers(action)) base else buildJsonObject {
                 base.forEach { (k, v) -> put(k, v) }
                 read.into(this)
             }
@@ -459,6 +469,7 @@ class ChatApi(private val http: ApiClient) {
             // The server answers {"error": words, "code": reason}.
             val reason = HttpResult(code, body).json().text("code").orEmpty()
             if (reason in TapRefusedException.REASONS) return TapRefusedException(reason)
+            AnswerRefusedException.of(code, body)?.let { return it }
             if (code == 409) {
                 val runId = runCatching { ApiJson.decodeFromString(BusyWire.serializer(), body).activeRun?.runId }.getOrNull()
                 return SessionBusyException(runId?.takeIf { it.isNotEmpty() })

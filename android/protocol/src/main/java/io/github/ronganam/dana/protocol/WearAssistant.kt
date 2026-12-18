@@ -140,12 +140,17 @@ data class WearApprovalPrompt(
 @Serializable
 data class WearOption(val label: String = "", val value: String = "")
 
-/** A choice the run waits for. */
+/**
+ * A choice the run waits for. [asker]: the connected app it was asked for ("" for Dana's own),
+ * which is picked only on its card on the phone (the server refuses a pick of it from the watch:
+ * `card_only`), so the watch shows it with Cancel and Open on phone, never its options as buttons.
+ */
 @Serializable
 data class WearSelection(
     val prompt: String? = null,
     val multiple: Boolean = false,
     val options: List<WearOption> = emptyList(),
+    val asker: String = "",
 )
 
 /** The run reached its step limit; [summary] says what it did so far. */

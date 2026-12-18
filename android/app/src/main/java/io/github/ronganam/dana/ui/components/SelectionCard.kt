@@ -33,16 +33,25 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.ronganam.dana.data.chat.ApprovalReading
 import io.github.ronganam.dana.data.models.SelectionRequest
 
+/**
+ * Dana asks to pick (the chat, the assistant overlay, the incoming-call card): the prompt and every
+ * option drawn whole (no line is cut), so a pick here carries the card's proof
+ * ([ApprovalReading.Picked], `"read": true`), which a connected app's pick needs (its [SelectionRequest.asker]
+ * is named above the prompt). Cancel always works.
+ */
 @Composable
 fun SelectionCard(
     request: SelectionRequest,
-    onSelect: (List<Int>) -> Unit,
+    onSelect: (ApprovalReading.Picked) -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var selected by remember(request) { mutableStateOf<Set<Int>>(emptySet()) }
+    // The card draws the prompt and every option whole: the proof is the card's to make.
+    val pick: (List<Int>) -> Unit = { indices -> ApprovalReading.Picked.of(request, indices)?.let(onSelect) }
 
     val accent = MaterialTheme.colorScheme.primary
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -60,7 +69,12 @@ fun SelectionCard(
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text(
-                text = if (request.multiple) "Select one or more" else "Choose an option",
+                text = when {
+                    request.byApp && request.multiple -> "${request.asker} asks you to select one or more"
+                    request.byApp -> "${request.asker} asks you to choose"
+                    request.multiple -> "Select one or more"
+                    else -> "Choose an option"
+                },
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Medium,
                 letterSpacing = 1.sp,
@@ -86,7 +100,7 @@ fun SelectionCard(
                             if (request.multiple) {
                                 selected = if (isSelected) selected - index else selected + index
                             } else {
-                                onSelect(listOf(index))
+                                pick(listOf(index))
                             }
                         }
                         .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -153,7 +167,7 @@ fun SelectionCard(
                         Text("Cancel", fontWeight = FontWeight.Medium)
                     }
                     Button(
-                        onClick = { onSelect(selected.toList().sorted()) },
+                        onClick = { pick(selected.toList().sorted()) },
                         enabled = selected.isNotEmpty(),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = accent,
