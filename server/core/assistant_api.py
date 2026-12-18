@@ -437,17 +437,22 @@ async def assistant_approve_api(request: web.Request) -> web.StreamResponse:
             return web.json_response({"error": "No pending actions found or expired"}, status=400)
 
         device = data.get("device") or ""
-        # A connected app's request is approved only on its card: never from the watch or the car, which show only
-        # its start (docs/connector.md, "Approve only on the card").
-        if (action == "approve" and str(device) in followup.NOT_THE_CARD
-                and connector_scope.asking_app(session_id, pending) is not None):
-            logger.warning(f"Refused an approve of a connected app's request from the {device} ({session_id})")
+        by_app = connector_scope.asking_app(session_id, pending) is not None
+        # A connected app's run is never given more steps (it ends at the limit: core/agent.py); one asked before
+        # that rule is refused, and can still be ended (decline_iterations).
+        if action == "extend_iterations" and by_app:
+            logger.warning(f"Refused more steps for a connected app's run ({session_id})")
+            return web.json_response({"error": "not_offered", "message": followup.NO_MORE_STEPS}, status=403)
+        # A connected app's request is approved, and its pick made, only on its card: never from the watch or the
+        # car, which show only its start (docs/connector.md, "Approve only on the card").
+        says_yes = followup.says_yes(action, data.get("selection"))
+        if says_yes and by_app and str(device) in followup.NOT_THE_CARD:
+            logger.warning(f"Refused an answer ({action}) to a connected app's request from the {device} ({session_id})")
             return web.json_response({"error": "card_only", "message": followup.CARD_ONLY}, status=403)
         # And only from a card that showed it whole: the web's and the app's cards say so (``read``); an app built
         # before that could approve from another of its screens.
-        if (action == "approve" and data.get("read") is not True
-                and connector_scope.asking_app(session_id, pending) is not None):
-            logger.warning(f"Refused an approve of a connected app's request without read ({session_id})")
+        if says_yes and by_app and data.get("read") is not True:
+            logger.warning(f"Refused an answer ({action}) to a connected app's request without read ({session_id})")
             return web.json_response({"error": "read_first", "message": followup.READ_FIRST,
                                       "detail": followup.READ_FIRST}, status=409)
         try:

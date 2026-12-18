@@ -124,7 +124,7 @@ def waits_for_user(user: User, session_id: str) -> Optional[str]:
         return ("Dana asks the user to choose, in the Dana app. "
                 + untrusted("what Dana asks the user to choose", str(pending.get("prompt") or "")))
     if status == "iterations_exceeded":
-        return "Dana stopped after many steps; the user can continue in the app."
+        return "Dana stopped after the most steps it takes for a connected app's request; it is not continued."
     return None
 
 

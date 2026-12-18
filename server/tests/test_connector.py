@@ -985,6 +985,26 @@ async def test_ask(c: TestClient, token: str, app_id: str) -> None:
           [r[0] for r in asks])
 
 
+async def test_app_steps(app_id: str) -> None:
+    """A connected app's run is never given more steps: at the limit it ends and says so, with no prompt to extend
+    it (second review, finding 7); Dana's own run still asks."""
+    from core import agent as agent_mod
+    llm = AskLLM()
+    litellm.acompletion = llm.acompletion
+    orchestrator = AgentOrchestrator(model="gemini/server-default")
+    llm.scripts = [[_ask_tool(f"st{i}", "no_such_tool", {})] for i in range(2)]
+    with users.acting_as(ROBIN), scope.acting_for(ROBIN, app_id):
+        ended = await orchestrator.run("Keep going until you are done", [], max_iterations=2)
+    check("attack: an app's run at the step limit ends with a sentence, no prompt to give it more steps",
+          isinstance(ended, tuple) and ended[0] == agent_mod.APP_STEPS_REACHED.format(steps=2)
+          and ended[1][-1] == {"role": "assistant", "content": ended[0]}, ended if not isinstance(ended, tuple) else ended[0])
+    llm.scripts = [[_ask_tool(f"own{i}", "no_such_tool", {})] for i in range(2)]
+    with users.acting_as(ROBIN):
+        own = await orchestrator.run("Keep going until you are done", [], max_iterations=2)
+    check("Dana's own run at the limit still asks whether to go on (unchanged)",
+          isinstance(own, dict) and own.get("status") == "iterations_exceeded", type(own))
+
+
 def runs_active(sid: str) -> bool:
     from core.runs import runs
     return runs.active(ROBIN.id, sid) is not None
@@ -1031,6 +1051,7 @@ async def ask_and_context() -> None:
         tokens[app.name] = (token, made.id)
     async with TestClient(TestServer(build_app())) as c:
         await test_ask(c, *tokens["Claude"])
+        await test_app_steps(tokens["Claude"][1])
         await test_context(c, tokens["Claude"][0], tokens["Reader"][0])
 
 

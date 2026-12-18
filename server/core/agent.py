@@ -23,6 +23,9 @@ LLM_ERROR_MESSAGE = LLM_ERROR_PREFIX + ". Try again in a moment."
 # Number of additional iterations granted each time the user extends the
 # tool-call budget after the agent hits its iteration limit.
 EXTRA_ITERATIONS_PER_EXTENSION = 10
+# A connected app's run that reached the step limit ends with this (it is never extended).
+APP_STEPS_REACHED = ("I stopped after {steps} steps, the most Dana takes for a connected app's request, before "
+                     "finishing. Nothing more was done; ask again with a narrower request.")
 
 # Name of the interactive user-selection tool, intercepted by the agent loop
 # before the write-tool approval check (the user picks an option instead of a
@@ -1026,6 +1029,14 @@ class AgentOrchestrator:
                     "model_id": model_id,
                     "approval_reason": reason,
                 }
+
+        if registry.acting_for() is not None:
+            # A connected app's run is never given more steps (docs/connector.md, "Approve only on the card"): it
+            # ends here and says so, so no prompt can let it do more.
+            stopped = APP_STEPS_REACHED.format(steps=max_iterations)
+            new_entries.append({"role": "assistant", "content": stopped})
+            emit({"type": "final", "content": stopped})
+            return stopped, new_entries
 
         # Iteration budget exhausted — suspend and let the user decide whether
         # to extend the limit or stop and refine/rephrase the request.

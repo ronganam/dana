@@ -526,6 +526,79 @@ async def test_app_prompt_card_only(c: TestClient) -> None:
         pop_pending(GAL.id, "main")
 
 
+async def test_app_prompt_pick_and_steps(c: TestClient) -> None:
+    """A pick asked in work done for a connected app follows its approve's rule (the card, ``read``, never the watch
+    or the car; a push offers none), and an app's run is never given more steps (second review, finding 7); an
+    empty pick (a cancel) and stopping stay open everywhere, as a deny does."""
+    _, app = connector_apps.create(GAL, "Picker", ["essentials"])
+    resumed: List[Tuple[str, Any]] = []
+    real = (assistant_api.start_resume_task, assistant_api.start_resume_selection_task, followup.start_resume_selection_task)
+
+    def fake_resume(user: users.User, session_id: str, action: Any, **kw: Any) -> Any:
+        resumed.append((session_id, action))
+        raise session_runner.SessionGone("test: not resumed")  # what the routes answer for a session gone (410)
+    assistant_api.start_resume_task = assistant_api.start_resume_selection_task = fake_resume
+    followup.start_resume_selection_task = fake_resume
+    try:
+        for sid, extra in ((f"watch-{'cd' * 4}", {"for_app": app.id}), (f"connector-{app.id}", {})):
+            kind = sid.split("-")[0]
+            create_new_session_db(GAL.id, sid)
+            set_pending(GAL.id, sid, {"status": "awaiting_selection", "prompt": "Which list?", "tool_call_id": "call_pick",
+                                      "options": [{"label": "Groceries"}, {"label": "Hardware"}], "asked_at": time.time(),
+                                      **extra})
+            run = type("R", (), {"user": GAL, "session_id": sid, "run_id": "r_pick", "events": [], "status": "done"})()
+            data = followup.payload(run) or {}
+            check(f"app pick ({kind}): its push offers no select (the tap opens the card)",
+                  data.get("kind") == "selection" and "select" not in data["actions"], data.get("actions"))
+            r = await c.post("/api/followup/answer", json={"token": data["action_token"], "action": "select", "selection": [1]})
+            check(f"attack ({kind}): a pick with its push token → 403 card_only, nothing resumed",
+                  r.status == 403 and (await r.json())["error"] == "card_only" and not resumed)
+            for device in ("watch", "car"):
+                r = await c.post("/api/assistant/approve", headers=AUTH[GAL.id],
+                                 json={"session_id": sid, "action": "select", "selection": [1], "device": device,
+                                       "read": True})
+                check(f"attack ({kind}): the chat's pick sent by the {device} → 403 card_only, it still waits",
+                      r.status == 403 and (await r.json())["error"] == "card_only" and not resumed
+                      and get_pending(GAL.id, sid) is not None)
+            r = await c.post("/api/assistant/approve", headers=AUTH[GAL.id],
+                             json={"session_id": sid, "action": "select", "selection": [1], "device": "phone"})
+            check(f"attack ({kind}): the chat's pick without read → 409 read_first, it still waits",
+                  r.status == 409 and (await r.json())["error"] == "read_first" and not resumed)
+            await c.post("/api/assistant/approve", headers=AUTH[GAL.id],
+                         json={"session_id": sid, "action": "select", "selection": [], "device": "watch"})
+            check(f"app pick ({kind}): an empty pick (a cancel) is taken from anywhere, as a deny", resumed == [(sid, [])],
+                  resumed)
+            resumed.clear()
+            await c.post("/api/assistant/approve", headers=AUTH[GAL.id],
+                         json={"session_id": sid, "action": "select", "selection": [1], "device": "web", "read": True})
+            check(f"app pick ({kind}): the card, read, makes it", resumed == [(sid, [1])], resumed)
+            resumed.clear()
+            set_pending(GAL.id, sid, {"status": "iterations_exceeded", "max_iterations": 10, "asked_at": time.time(), **extra})
+            r = await c.post("/api/assistant/approve", headers=AUTH[GAL.id],
+                             json={"session_id": sid, "action": "extend_iterations", "device": "web", "read": True})
+            said = await r.json()
+            check(f"attack ({kind}): more steps for an app's run (asked before the rule) → 403 not_offered, nothing resumed",
+                  r.status == 403 and said["error"] == "not_offered" and "never given more steps" in said["message"]
+                  and not resumed, said)
+            await c.post("/api/assistant/approve", headers=AUTH[GAL.id],
+                         json={"session_id": sid, "action": "decline_iterations", "device": "watch"})
+            check(f"app run ({kind}): it can still be ended, from anywhere", resumed == [(sid, "decline_iterations")], resumed)
+            resumed.clear()
+            pop_pending(GAL.id, sid)
+        set_pending(GAL.id, "main", {"status": "awaiting_selection", "prompt": "Which?", "tool_call_id": "call_own_pick",
+                                     "options": [{"label": "A"}, {"label": "B"}]})
+        await c.post("/api/assistant/approve", headers=AUTH[GAL.id],
+                     json={"session_id": "main", "action": "select", "selection": [0], "device": "watch"})
+        set_pending(GAL.id, "main", {"status": "iterations_exceeded", "max_iterations": 10})
+        await c.post("/api/assistant/approve", headers=AUTH[GAL.id],
+                     json={"session_id": "main", "action": "extend_iterations", "device": "watch"})
+        check("Dana's own pick and more steps: from anywhere, without read (unchanged)",
+              resumed == [("main", [0]), ("main", "extend_iterations")], resumed)
+    finally:
+        assistant_api.start_resume_task, assistant_api.start_resume_selection_task, followup.start_resume_selection_task = real
+        pop_pending(GAL.id, "main")
+
+
 def test_fixture(answer: Dict[str, Any], approval: Dict[str, Any], held: Dict[str, Any]) -> None:
     def stable(d: Dict[str, Any]) -> Dict[str, Any]:
         out = dict(d)
@@ -559,6 +632,7 @@ async def main() -> None:
         await test_now_card_approves()
         held = await test_held_push(c)
         await test_app_prompt_card_only(c)
+        await test_app_prompt_pick_and_steps(c)
         test_fixture(answer, approval, held)
 
 
