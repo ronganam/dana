@@ -28,8 +28,17 @@ from core.addons.hooks import (Approval, BriefingContext, Card, Check, Connector
 from core.addons.store import Connection, Forbidden, NotConnected
 from core.addons.registry import may_see, shown_to_app
 
+
+def framed(row, column: str, what: str, text=None) -> str:
+    """The text of ``row``'s ``column`` (a row a ``UserTable`` returned; or ``text``, a form of it) as a prompt
+    reads it: as it is when the user wrote it, inside a frame of others' words naming the connected app when an
+    app wrote it (``what``: "a plant's name"). Use it wherever an add-on puts stored text into a prompt (its
+    prompt section, a context, a tool's result): docs/writing-an-addon.md, "Text a connected app writes"."""
+    from core.authorship import for_prompt
+    return for_prompt(row, column, what, text)
+
 __all__ = ["ADDRESS", "Approval", "BriefingContext", "Card", "Check", "Connection", "Connector", "ContextRequest", "DayItem", "DemoContext",
            "EventType", "Field", "Fix", "Forbidden", "Addon", "Hit", "InvalidValue", "LearnItem", "LlmJob", "NAME", "Nav", "Need", "NotConnected",
            "NowContext", "Page", "PromptPart", "Section", "SessionOwner", "TELEGRAM_CHAT", "TEXT", "Tool", "Touches", "UserTable",
-           "WidgetContext", "Worker", "credential", "hmac_signature", "hours", "isolate", "may_see", "shown_to_app", "minutes", "quoted", "server_setting",
+           "WidgetContext", "Worker", "credential", "framed", "hmac_signature", "hours", "isolate", "may_see", "shown_to_app", "minutes", "quoted", "server_setting",
            "shared_secret", "url_token"]

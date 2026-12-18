@@ -7,7 +7,7 @@ from typing import Any, Dict, List
 from aiohttp import ClientSession, ClientTimeout
 
 from core import answer_ui, clock, llm, undo
-from core.addons import Approval, Connection, Connector, quoted
+from core.addons import Approval, Connection, Connector, framed, quoted
 from core.users import User
 from addons.showcase import service, store
 from addons.showcase.addon import addon
@@ -15,7 +15,9 @@ from addons.showcase.addon import addon
 
 # --- reference: tool ---
 # connector=: other assistants may call it too, over Dana's connector (a change: it runs and keeps its undo).
-@addon.tool(is_write=True, connector=Connector("showcase_add_plant", "Add a house plant", gives="adding house plants"))
+# stores=: the free text it keeps and where; the UserTable then marks which connected app wrote it.
+@addon.tool(is_write=True, connector=Connector("showcase_add_plant", "Add a house plant", gives="adding house plants",
+                                               stores={"name": "showcase_plants.name"}))
 def showcase_add_plant(conn: Connection, name: str, every_days: int = 3) -> str:
     """Add a house plant to look after.
 
@@ -39,8 +41,9 @@ def showcase_plants(conn: Connection) -> List[Dict[str, Any]]:
                                   "last_watered": (p["last_watered"] or "")[:10]} for p in found],
                     fields=[answer_ui.Field("name", "Plant"), answer_ui.Field("every_days", "Every (days)", "number"),
                             answer_ui.Field("last_watered", "Last watered", "date")])
-    return [{"id": p["id"], "name": p["name"], "every_days": p["every_days"], "last_watered": p["last_watered"]}
-            for p in found]
+    # framed(): a name a connected app wrote reaches the model inside a frame naming the app.
+    return [{"id": p["id"], "name": framed(p, "name", "a plant's name"), "every_days": p["every_days"],
+             "last_watered": p["last_watered"]} for p in found]
 # --- end ---
 
 

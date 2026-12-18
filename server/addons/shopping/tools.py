@@ -76,7 +76,7 @@ async def get_shopping_list(conn: Connection) -> str:
     return "\n".join(lines)
 
 
-@addon.tool(is_write=True, connector=Connector("add_shopping_items", "Add to the shopping list", gives="adding items", model=True))
+@addon.tool(is_write=True, connector=Connector("add_shopping_items", "Add to the shopping list", stores={"items": "shopping_items.name, shopping_items.quantity, shopping_items.note"}, gives="adding items", model=True))
 async def add_shopping_items(conn: Connection, items: ItemList) -> str:
     """Add groceries and supermarket products to the shopping list, each with its own quantity and note when the user gave them. A product already on the list is not added twice (a quantity or note given now replaces the old one); one bought before comes back to buy.
 
@@ -125,7 +125,7 @@ def _resolve(lst: ShoppingList, refs: List[str], prefer_checked: Optional[bool])
     return found, problems
 
 
-@addon.tool(is_write=True, connector=Connector("update_shopping_items", "Update shopping list items", gives="ticking, editing and removing items",
+@addon.tool(is_write=True, connector=Connector("update_shopping_items", "Update shopping list items", stores={"items": "shopping_items.name, shopping_items.quantity, shopping_items.note"}, gives="ticking, editing and removing items",
                                                     others_text=True))
 async def update_shopping_items(conn: Connection, action: Literal["bought", "to_buy", "remove", "clear_bought"],
                                 items: Optional[List[str]] = None) -> str:

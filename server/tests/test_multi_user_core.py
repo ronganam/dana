@@ -124,7 +124,7 @@ async def zz_mu_send(conn, text: str) -> str:
     return "sent"
 
 
-@essentials_addon.tool(name="zz_mu_held", confirm=True, connector=Connector("zz_mu_held", "Send something"))
+@essentials_addon.tool(name="zz_mu_held", confirm=True, connector=Connector("zz_mu_held", "Send something", stores={}))
 async def zz_mu_held(conn, text: str) -> str:
     """Send something for a connected app (asks first).
 

@@ -178,7 +178,7 @@ def _record_snooze_undo(user: User, ids: list, before: dict) -> None:
     safe_record(f"Snoozed {len(ids)} notification(s)", _undo, "snooze_notifications")
 
 
-@addon.tool(is_write=True, connector=Connector("dismiss_phone_notifications", "Dismiss phone notifications",
+@addon.tool(is_write=True, connector=Connector("dismiss_phone_notifications", "Dismiss phone notifications", stores={},
             gives="dismissing notifications"))
 async def dismiss_notifications(conn: Connection, notification_ids: str = "", bucket: Optional[Bucket] = None) -> str:
     """Dismiss notifications in Dana's Inbox (they are also cleared from the phone's notification shade on its next sync).
@@ -208,7 +208,7 @@ async def dismiss_notifications(conn: Connection, notification_ids: str = "", bu
     return f"Dismissed {result['updated']} notification(s){missed}."
 
 
-@addon.tool(is_write=True, connector=Connector("snooze_phone_notifications", "Snooze phone notifications",
+@addon.tool(is_write=True, connector=Connector("snooze_phone_notifications", "Snooze phone notifications", stores={},
             gives="snoozing notifications"))
 async def snooze_notifications(conn: Connection, notification_ids: str, minutes: int = 0, until: str = "") -> str:
     """Snooze notifications: hide them from Dana's Inbox and the phone's notification shade until a time, then they come back.

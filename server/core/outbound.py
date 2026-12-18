@@ -1,8 +1,9 @@
 """Fetches the server makes because a user asked for them (docs/access.md,
 "Security rules").
 
-A user without ``manage_server`` may make the server download only from the
-public internet: :func:`check_public_url` refuses any scheme but http(s) and
+A user without ``manage_server``, and any work done for a connected app or in a
+turn that reads others' words (:func:`untrusted_work`, whoever the user is), may
+make the server download only from the public internet: :func:`check_public_url` refuses any scheme but http(s) and
 any host that is, or resolves to, a loopback, private, link-local, carrier-
 grade NAT, reserved or otherwise non-global address — which covers the pod
 network, Kubernetes services, the node, cloud metadata (169.254.169.254) and
@@ -32,9 +33,23 @@ class Refused(ValueError):
     """The URL is not one this user may make the server fetch."""
 
 
+def untrusted_work() -> bool:
+    """The current work may be steered by words the user did not write: work done for a connected app
+    (``registry.acting_for``), or a turn of Dana's own agent that reads others' words anywhere in its
+    conversation (``core.authorship``'s turn: core/trust.py). A link chosen there is never fetched freely."""
+    from core.addons import registry  # read at call time: core.addons imports this module's neighbours
+    if registry.acting_for() is not None:
+        return True
+    from core import authorship
+    current = authorship._turn.get()
+    return current is not None and current.carries_others()
+
+
 def trusted(user: User) -> bool:
-    """A user whose fetches are not restricted (``manage_server``)."""
-    return user.level.allows("manage_server")
+    """Fetches the current work asks for on behalf of ``user`` are not restricted: ``user`` has
+    ``manage_server`` and the work is the user's own (:func:`untrusted_work` is false). Every caller asks
+    here, so work done for an app or steered by others' words is restricted whoever the user is."""
+    return user.level.allows("manage_server") and not untrusted_work()
 
 
 def _public(ip: ipaddress._BaseAddress) -> bool:

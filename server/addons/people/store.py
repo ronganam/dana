@@ -160,13 +160,12 @@ _NAME_SHAPE = re.compile(r"^[^\W\d_][\w.'’״׳ -]{0,59}$")
 
 
 def _app_name_shape(names: Iterable[str]) -> None:
-    """ValueError when the connected app the current work is for gives a name that does not look like one."""
-    from core.addons import registry  # read at call time: core.addons imports the add-ons' layer
-    if registry.acting_for() is None:
-        return
+    """ValueError when a name that is a connected app's words does not look like one: given in work for the app,
+    or by Dana's own agent in a turn that read the app's words and the user did not type it (on every path:
+    ``core.authorship.writer``)."""
     for name in names:
         name = re.sub(r"\s+", " ", str(name or "")).strip()
-        if name and (not _NAME_SHAPE.match(name) or len(name.split()) > 5):
+        if name and authorship.writer("", name) and (not _NAME_SHAPE.match(name) or len(name.split()) > 5):
             raise ValueError("a name from a connected app is a name: letters, up to 5 words and 60 characters")
 
 

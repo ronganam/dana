@@ -389,9 +389,12 @@ From [`examples/addons/showcase/addon.py`](https://github.com/ronganam/dana/blob
 
 ```python
 def plants_section(user: User) -> str:
-    """The user's plants in the system prompt, every turn (cheap: one small query)."""
+    """The user's plants in the system prompt, every turn (cheap: one small query). A name a connected app wrote
+    is framed as its words (``framed``): while one is here, every turn reads an app's words and asks before
+    acting outside Dana, so a section like this one is better left to the user's own words where it can."""
+    from core.addons import framed
     from addons.showcase import store
-    names = [p["name"] for p in store.plants(user)]
+    names = [framed(p, "name", "a plant's name") for p in store.plants(user)]
     return f"The user's house plants: {', '.join(names)}." if names else ""
 ```
 
@@ -419,7 +422,7 @@ Called with the user right after `update` changed the stored credentials (anothe
 
 Declared with a decorator on the `addon` object, in any module the loader imports. Composer hooks (`now_cards`, `day_items`, `review`, `search`, `selfcheck`, `context*`) are plain functions; jobs, services, handlers, channels, the action hooks and the live hooks are `async`; `briefing`, `provide`, `widget` and `screen` may be either. Keys (a card prefix, a section, a check, a widget) are unique across addons; a provider key may be declared by several, ranked.
 
-### `@addon.tool(name=None, *, is_write=False, confirm=False, acts_outside=False, needs=(), available=None, untrusted_result=False, describe=None, shortcut=False, shortcut_prep=False, shortcut_describe=None, connector=None)`
+### `@addon.tool(name=None, *, is_write=False, confirm=False, acts_outside=False, needs=(), available=None, untrusted_result=False, describe=None, shortcut=False, shortcut_prep=False, shortcut_describe=None, connector=None, wary=False)`
 
 Register a function as a tool of this addon. The function's first
 parameter is `conn` (the user's connection), never in the schema.
@@ -473,6 +476,10 @@ Args:
         and the calls that always ask; server/docs/connector.md). What a
         call may do follows the flags above, decided as in a turn that
         carries others' text. Without it no connected app sees the tool.
+    wary: The calls that matter enough to ask first in any turn that carries others' words, also when
+        they were read in an earlier turn still in the conversation (core/trust.py): a bool, or a
+        function of the call's arguments (`call_ha_service`: a lock, the alarm, a garage door, a
+        script). Such a call also asks in a turn that reads others' words now, like `acts_outside`.
 
 Re-registering a name in the same addon replaces that tool in place
 (tests swap a tool for a fake this way); a name owned by another addon
@@ -482,7 +489,9 @@ From [`examples/addons/showcase/tools.py`](https://github.com/ronganam/dana/blob
 
 ```python
 # connector=: other assistants may call it too, over Dana's connector (a change: it runs and keeps its undo).
-@addon.tool(is_write=True, connector=Connector("showcase_add_plant", "Add a house plant", gives="adding house plants"))
+# stores=: the free text it keeps and where; the UserTable then marks which connected app wrote it.
+@addon.tool(is_write=True, connector=Connector("showcase_add_plant", "Add a house plant", gives="adding house plants",
+                                               stores={"name": "showcase_plants.name"}))
 def showcase_add_plant(conn: Connection, name: str, every_days: int = 3) -> str:
     """Add a house plant to look after.
 
@@ -1304,8 +1313,15 @@ day and are refused once it is reached or the month's budget is spent; a model c
 app's call of a tool not marked is refused. `gives` is what the tool hands a connected app, in a
 short phrase the person choosing reads on the Connected apps page ("your bank transactions, with payees,
 amounts and dates"): say the sensitive things plainly (whose messages, which numbers, where you were);
-without it the page shows the title. The input schema is otherwise the tool's own; what a call may do
-follows its flags.
+without it the page shows the title. `stores` is required of a tool that changes something (a change or
+more): which of its arguments are free text and where that text is kept, ``{"name":
+"showcase_plants.name"}` (several places separated by commas; `""`: free text kept nowhere), or `{}``
+when it keeps no free text (a send, a device command). A `UserTable` over a declared table then marks
+which connected app wrote each such column, and what the add-on puts into a prompt is framed where it holds
+an app's words (core/addons/marks.py; docs/writing-an-addon.md, "Text a connected app writes"). A tool
+that changes something and declares nothing is not offered to connected apps (it still loads, and Dana's own
+agent uses it as before). The input schema is otherwise the tool's own; what a call may do follows its
+flags.
 
 | Field | Type | Default |
 |---|---|---|
@@ -1318,6 +1334,7 @@ follows its flags.
 | `others_text` | bool | `False` |
 | `model` | bool | `False` |
 | `gives` | str or None | `None` |
+| `stores` | dict of str → str or None | `None` |
 
 ### WidgetContext
 
@@ -1709,8 +1726,9 @@ def showcase_plants(conn: Connection) -> List[Dict[str, Any]]:
                                   "last_watered": (p["last_watered"] or "")[:10]} for p in found],
                     fields=[answer_ui.Field("name", "Plant"), answer_ui.Field("every_days", "Every (days)", "number"),
                             answer_ui.Field("last_watered", "Last watered", "date")])
-    return [{"id": p["id"], "name": p["name"], "every_days": p["every_days"], "last_watered": p["last_watered"]}
-            for p in found]
+    # framed(): a name a connected app wrote reaches the model inside a frame naming the app.
+    return [{"id": p["id"], "name": framed(p, "name", "a plant's name"), "every_days": p["every_days"],
+             "last_watered": p["last_watered"]} for p in found]
 ```
 
 ### Its own tables
@@ -1745,7 +1763,7 @@ def up(conn: sqlite3.Connection) -> None:
 From [`examples/addons/showcase/store.py`](https://github.com/ronganam/dana/blob/master/examples/addons/showcase/store.py):
 
 ```python
-PLANTS = UserTable("showcase_plants")
+PLANTS = UserTable("showcase_plants", texts=("name",))  # a connected app may name a plant: its words are marked
 INBOX = UserTable("showcase_inbox")
 
 

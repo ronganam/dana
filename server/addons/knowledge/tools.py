@@ -327,11 +327,14 @@ async def get_knowledge_item(conn: Connection, item_id: str) -> str:
                 res += f"- Section: {escape_markdown(sec['title'])} (`{sec['id']}`)\n"
         if entry.get("decision"):
             res += f"- Decision: {DECISION_WORDS.get(entry['decision'], entry['decision'])}\n"
-        for label, key in (("Created", "created_at"), ("Updated", "updated_at"), ("Due", "due_at"), ("URL", "url")):
+        for label, key in (("Created", "created_at"), ("Updated", "updated_at"), ("Due", "due_at")):
             if entry.get(key):
                 res += f"- {label}: {escape_markdown(str(entry[key]))}\n"
+        if entry.get("url"):
+            res += f"- URL: {authorship.for_prompt(row, 'url', 'an entry link', escape_markdown(str(entry['url'])))}\n"
         if entry.get("tags"):
-            res += f"- Tags: {', '.join(escape_markdown(str(t)) for t in entry['tags'])}\n"
+            tags = ', '.join(escape_markdown(str(t)) for t in entry['tags'])
+            res += "- Tags: " + authorship.for_prompt(row, "tags", "an entry's tags", tags) + "\n"
         if entry.get("shared_by") is not None:
             res += (f"- Shared by {escape_markdown(entry['shared_by'])}"
                     f"{' (read-only)' if entry['access'] == sharing.READ else ''}\n")
@@ -344,7 +347,8 @@ async def get_knowledge_item(conn: Connection, item_id: str) -> str:
                     res += f"- {escape_markdown(str(f.get('name', '?')))}: {value}\n"
         for label, key in (("Summary", "summary"), ("Transcript", "transcript")):
             if entry.get(key):
-                res += f"\n**{label}:**\n{escape_markdown(str(entry[key]))}\n"
+                text = escape_markdown(str(entry[key]))
+                res += f"\n**{label}:**\n" + authorship.for_prompt(row, key, f"an entry's {key}", text) + "\n"
         if entry.get("body"):
             res += f"\n**Body:**\n{authorship.for_prompt(row, 'body', 'an entry body', entry['body'])}"
         if entry.get("files"):
@@ -374,7 +378,7 @@ async def get_knowledge_item(conn: Connection, item_id: str) -> str:
 
 
 @addon.tool(is_write=True, connector=Connector(
-    "add_knowledge_item", "Add a knowledge entry", gives="saving entries", model=True,
+    "add_knowledge_item", "Add a knowledge entry", stores={"title": "entries.title", "body": "entries.body", "fields": "entries.fields", "tags": "entries.tags", "url": "entries.url", "section": "entries.section", "decision": "entries.fields"}, gives="saving entries, and links Dana's server then downloads (a video, a recording, a page)", model=True,
     description=("Save an entry into a project of the user's knowledge base and return its ID: a note (free text), a "
                  "record (structured, with fields) or a link (a URL Dana turns into a transcript, summary and media). "
                  "list_knowledge_entries shows what a project already holds. In an 'options' section the entry is "
@@ -588,7 +592,7 @@ CHANGE_WORDS = {"title": "title", "body": "body", "kind": "kind", "fields": "fie
                 "section_id": "section", "decision": "decision"}
 
 
-@addon.tool(is_write=True, connector=Connector("update_knowledge_item", "Update a knowledge entry", gives="changing entries", model=True))
+@addon.tool(is_write=True, connector=Connector("update_knowledge_item", "Update a knowledge entry", stores={"title": "entries.title", "body": "entries.body", "body_edits": "entries.body", "fields": "entries.fields", "tags": "entries.tags", "url": "entries.url", "section": "entries.section", "decision": "entries.fields"}, gives="changing entries, and a new link Dana's server then downloads", model=True))
 async def update_knowledge_item(conn: Connection, item_id: str, title: Optional[str] = None, body: Optional[str] = None,
                                 body_edits: Optional[list] = None, kind: Optional[str] = None,
                                 fields: Optional[list] = None, tags: Optional[list] = None,

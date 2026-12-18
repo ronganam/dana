@@ -339,6 +339,7 @@ def test_convert_9_0():
     for table in ("entries_fts", "entries_fts_content", "entries_fts_data", "entries_fts_docsize"):
         expected[table] = after.get(table, [])
     expected["tool_calls_daily"] = []  # core m0013: the fixture's messages hold no tool call
+    expected["connector_texts"] = expected["addon_text_marks"] = []  # core m0022: no connected app wrote anything yet
     # core m0017: every usage row counts for the conversation its session ref names (none otherwise).
     usage_rows = after.get("usage_events", [])
     check("9.0: every usage row kept, its conversation from a session ref",

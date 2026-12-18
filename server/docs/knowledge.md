@@ -246,7 +246,10 @@ title, value and paragraph of the user's carries `dir="auto"`, names inside the 
   the old URL. A user without `manage_server` setting a URL gets it checked at
   once (`core/outbound.check_url_form`: http(s), a host, no literal
   non-public address, no `localhost`) and refused with 400 `{"error":
-  "invalid", "field": "url", "message"}` / a tool error.
+  "invalid", "field": "url", "message"}` / a tool error. A link set in work
+  for a connected app or in a turn that reads others' words
+  (`outbound.untrusted_work`) is stored with no setter and marked as the
+  app's: it is never downloaded freely (docs/access.md → Security rules).
 - **Media processing** (a link saved with `url`, `POST /api/entries/{id}/retry`)
   runs in the background as the entry's owner (`users.acting_as`), so its model
   calls are that user's usage. Unless both the user who set the link
@@ -300,4 +303,4 @@ output adds "[shared by …, read-only]" / "Shared by …".
 
 **Connected apps** (`connector.md`): reads `list_knowledge_projects` (`list_projects`), `list_knowledge_entries` (`list_project_entries`), `search_knowledge`, `get_knowledge_item`; changes `add_knowledge_item` (`save_knowledge_item`), `update_knowledge_item`. Projects, sections, files and deletes are not on the connector. For an app without the tasks add-on, `list_knowledge_projects` leaves out each project's task count; its result (project titles others may have written, a shared project's) is framed as others' text.
 
-**Written by a connected app** (`entries.app_text` and `written_by_app`, knowledge m0004 and m0005; `core/authorship.py`; docs/connector.md, "Rows an app wrote"): which app wrote each of the title, body and fields, per column: a column is the user's once the user writes it, an undo gives it back to whoever wrote it; `get_knowledge_item` shows each app column framed, naming the app; a task made a project's note keeps its app's mark, and a project is never named with an app's words ("From ‹app›"); entry payloads carry `added_by_app` while any column is an app's.
+**Written by a connected app** (`entries.app_text` and `written_by_app`, knowledge m0004, m0005 and m0006; `core/authorship.py`; docs/connector.md, "Rows an app wrote"): which app wrote each of the title, body, fields, tags and link, per column, and the summary, transcript, tags and title the media pipeline fills from a link an app set (they are that app's words too): a column is the user's once the user writes it, an undo gives it back to whoever wrote it; `get_knowledge_item` shows each app column framed, naming the app; a task made a project's note keeps its app's mark, and a project is never named with an app's words ("From ‹app›"); entry payloads carry `added_by_app` while any column is an app's.

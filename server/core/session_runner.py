@@ -24,7 +24,7 @@ from core.agent import UNTRUSTED_CONTEXT, AgentOrchestrator, limit_tool_output
 from core.runs import emit, runs, Run, SessionBusyError, add_undos, current_run
 from core import context_chats, device_screen as device_screen_mod
 from core import action_log, answer_ui, budget, purposes, shortcuts, speech, thread, tool_failure, undo, usage
-from core import authorship, user_profile, users
+from core import authorship, trust, user_profile, users
 from core.images import image_url_to_data_uri
 from core.models import resolve_profile
 from core.session import (
@@ -204,7 +204,7 @@ async def run_agent_background(user: User, session_id: str, user_text: str, is_v
         await handle_agent_result(user, session_id, result, is_voice, user_text, model_id=model_id, device=device)
         # A phrase is learned only from a turn the user's own words steered (never a tap's).
         if not screen and not has_images and not device_screen and not untrusted and not tap \
-                and not (isinstance(result, tuple) and AgentOrchestrator._read_untrusted(result[1])):
+                and isinstance(result, tuple) and not _carried_others(history_for_llm + list(result[1])):
             _learn_shortcut(user, user_text, result)
         return result
 
@@ -221,6 +221,12 @@ async def run_agent_background(user: User, session_id: str, user_text: str, is_v
         set_session_status(user.id, session_id, "error")
         save_session_debug(user.id, session_id, error_context=traceback.format_exc(), agent=agent())
         raise e
+
+
+def _carried_others(messages: List[Dict[str, Any]]) -> bool:
+    """The turn was untrusted (core/trust.py): it read others' words, or a connected app's words are anywhere in
+    its history."""
+    return trust.read(messages).untrusted
 
 
 def _learn_shortcut(user: User, user_text: str, result: Any) -> None:

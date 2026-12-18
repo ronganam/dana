@@ -38,7 +38,7 @@ from typing import Any, Dict, FrozenSet, Iterable, Iterator, List, Mapping, Opti
 
 from core import action_log, events, text_guard, tool_usage
 from core.users import User
-from core.addons import state, store
+from core.addons import marks, state, store
 from core.addons.addon import Addon, Tool, all_tools, find_tool, get_addon, all_addons, version
 from core.addons.hooks import Channel, EventType, Handler, Hook, Job, Service, SessionOwner
 from core.addons.schema import flatten_for_realtime
@@ -387,6 +387,8 @@ async def execute(user: Optional[User], name: str, arguments: Mapping[str, Any])
         value = await action_log.logged(user, name, arguments, call)
     else:
         value = await call()
+    # A connected app's words the add-on's result holds unframed are framed whole (core/addons/marks.py).
+    value = marks.frame_unmarked(tool.addon, user, value, f"what the {name} tool returned")
     if acting_for() is not None:  # a connected app never reads login codes or whole card numbers
         others = tool.untrusted_result or (tool.connector is not None and tool.connector.others_text)
         value = text_guard.value_for_app(value, others)
@@ -412,7 +414,8 @@ def prompt_section(user: Optional[User], name: str) -> str:
     except Exception:
         logger.exception(f"prompt section of {name} failed for user {user.id}; continuing without it")
         return ""
-    return text if isinstance(text, str) else ""
+    # A connected app's words the add-on put in unframed are framed whole (core/addons/marks.py).
+    return marks.frame_unmarked(name, user, text, f"the {addon.title} add-on's section") if isinstance(text, str) else ""
 
 
 def prompt_sections(user: Optional[User]) -> List[str]:
@@ -478,7 +481,8 @@ def _own_session_tool(tool: Tool) -> bool:
     return owner is not None and owner[0] == tool.addon and bool(getattr(owner[1], "trusts_own_tools", False))
 
 
-def needs_confirmation(name: str, arguments: Optional[Dict[str, Any]] = None, *, untrusted: bool = False) -> bool:
+def needs_confirmation(name: str, arguments: Optional[Dict[str, Any]] = None, *, untrusted: bool = False,
+                       wary: bool = False) -> bool:
     """Whether this call must wait for the user's Approve (sends to another
     person or destroys something). ``arguments`` = None answers "can this
     tool ever ask" (used when no arguments are at hand).
@@ -487,10 +491,15 @@ def needs_confirmation(name: str, arguments: Optional[Dict[str, Any]] = None, *,
     screen they shared, an email a tool read). Then every ``acts_outside`` tool asks too, so text on
     a web page or in a chat can never open the gate on its own (except an addon's own tool in a
     session it owns and trusts its tools in, ``SessionOwner.trusts_own_tools``). It is per
-    call, never global: the agent loop passes its run's flag."""
+    call, never global: the agent loop passes its run's flag.
+
+    ``wary``: the turn carries others' words read in an earlier turn (core/trust.py). Then a tool's ``wary``
+    calls ask (a lock, the alarm, starting a job); they ask in an ``untrusted`` turn too."""
     tool = find_tool(name)
     if tool is None:
         return False
+    if (untrusted or wary) and tool.wary and _rule(name, tool.wary, arguments):
+        return True
     if untrusted and tool.acts_outside and not _own_session_tool(tool):
         return True
     rule = tool.confirm
@@ -503,6 +512,19 @@ def needs_confirmation(name: str, arguments: Optional[Dict[str, Any]] = None, *,
             logger.warning(f"confirm rule of {name} failed; asking to be safe", exc_info=True)
             return True
     return bool(rule)
+
+
+def _rule(name: str, rule: Any, arguments: Optional[Dict[str, Any]]) -> bool:
+    """A ``confirm`` / ``wary`` rule on these arguments (None: can it ever; a failing rule asks)."""
+    if not callable(rule):
+        return bool(rule)
+    if arguments is None:
+        return True
+    try:
+        return bool(rule(arguments or {}))
+    except Exception:
+        logger.warning(f"A rule of {name} failed; asking to be safe", exc_info=True)
+        return True
 
 
 # --- Hooks ------------------------------------------------------------------------------
