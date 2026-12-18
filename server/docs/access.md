@@ -793,14 +793,22 @@ their results framed as others' text (device names are set in Home Assistant);
 `control_home_device` (`call_ha_service`), `open_on_tv` (`tv_open`) and
 `set_tv_volume` (`tv_volume`) act outside Dana: held for the user's approval
 unless they let that app run them without asking; `open_on_tv` always asks
-when `what` or `app` is a link or an app's deep link, or the player is not
-one of the user's media players as Dana last read them. Even then
+when `what` or `app` is a link, or the player is not one of the user's media
+players as Dana last read them, and refuses any link but a web one (`http`,
+`https`, a bare `www.`: an app's deep link, `intent:` or `file:` is refused,
+`tools.pin_open`). `control_home_device` is refused, never held, unless it
+names exactly one entity and a service of that entity's own domain, with no
+other target in `service_data` (`tools.pin_service`: so `homeassistant.restart`
+or `hassio.host_shutdown` on a light, or `lock.unlock` on a light with an
+`area_id`, cannot even be asked for). Its card names the exact service
+(`Service: light.turn_on`; Dana's own card too, and a service of another domain
+than the device's reads "Run homeassistant.restart on …"); the TV card shows
+the whole link and every volume change. Even then
 `control_home_device` runs without asking only on an allow list
 (`Connector(ask=tools.always_asks)`, the opposite of `tools.runs_without_asking`):
 one entity Dana knows, `service_data` naming no other target (`entity_id`,
 `area_id`, `device_id`, `floor_id`, `label_id`), the service of the entity's
-own domain (or `homeassistant.turn_on` / `turn_off` / `toggle`, judged by the
-entity's domain), that domain in the setting `connector_domains` (default
+own domain, that domain in the setting `connector_domains` (default
 `light, fan, climate, media_player, cover`: not `switch`, which may drive a
 gate, a boiler or a door strike; a user whose switches are safe adds it), the service an ordinary
 state service of the domain (`tools.APP_SERVICES`: on, off, toggle; a fan's

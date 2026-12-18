@@ -11,7 +11,7 @@ import logging
 from typing import Any, Dict, Optional
 
 from core import undo
-from core.addons import Connection, Connector, registry
+from core.addons import Approval, Connection, Connector, quoted, registry
 from core.users import User
 from addons.watches import compiler, service, store, words
 from addons.watches.addon import addon
@@ -128,7 +128,23 @@ def _not_its_own(user: User, args: Dict[str, Any]) -> bool:
     return row is None or doing_for is None or row.get("app_id") != doing_for.app_id
 
 
-@addon.tool(is_write=True, connector=Connector("pause_watch_rule", "Pause a watch rule", ask=_not_its_own,
+def _status_card(verb: str, yes: str) -> Any:
+    """The card of pausing or resuming a watch: which watch (its title and id) and what it does, as the watch's
+    own card says it (when, then, until), so the user knows what stops or starts again."""
+    def describe(user: Optional[User], args: Dict[str, Any]) -> Approval:
+        watch_id = str(args.get("watch_id") or "")
+        row = store.get(user, watch_id) if user is not None else None
+        if row is None:
+            title = f"{verb} a watch that is not there"
+            return Approval(title, "Watch", "👀", title + "?", yes=yes, no="Don't", facts=[("Watch", watch_id)])
+        shown = words.card(user, row["spec"]).to_json() if isinstance(row.get("spec"), dict) and row["spec"] else {}
+        title = f"{verb} the watch {quoted(row.get('title') or 'this')}"
+        return Approval(title, "Watch", "👀", title + "?", yes=yes, no="Don't",
+                        facts=[("Watch", watch_id), ("Asked", row.get("request")), *(shown.get("facts") or [])])
+    return describe
+
+
+@addon.tool(is_write=True, describe=_status_card("Pause", "Pause"), connector=Connector("pause_watch_rule", "Pause a watch rule", ask=_not_its_own,
                                                others_text=True))
 async def pause_watch(conn: Connection, watch_id: str) -> str:
     """Pause a watch: nothing fires until it is resumed.
@@ -140,7 +156,7 @@ async def pause_watch(conn: Connection, watch_id: str) -> str:
 
 
 # Resuming switches a watch back on (the user's own paused watches too): a connected app always asks.
-@addon.tool(is_write=True, connector=Connector("resume_watch_rule", "Resume a watch rule", ask=True,
+@addon.tool(is_write=True, describe=_status_card("Resume", "Resume"), connector=Connector("resume_watch_rule", "Resume a watch rule", ask=True,
                                                others_text=True))
 async def resume_watch(conn: Connection, watch_id: str) -> str:
     """Resume a paused (or finished) watch.
