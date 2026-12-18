@@ -46,7 +46,7 @@ import re
 import uuid
 from typing import Any, Dict, List, Optional
 
-from core import briefing, budget, clock, composers, llm, notify as notify_mod, undo, user_locale, user_profile, users
+from core import authorship, briefing, budget, clock, composers, llm, notify as notify_mod, undo, user_locale, user_profile, users
 from core.addons import BriefingContext, registry, store
 from core.addons.helpers import next_weekday, valid_future_date
 from core.db import get_db_connection
@@ -323,7 +323,14 @@ def review_prompt(c: Dict[str, Any], nw: Optional[Dict[str, Any]], today: dateti
     who = user_profile.for_user(user)
     his = who.possessive
     listing = [{"ref": i["ref"], "type": i["type"], "title": i["title"], "why": i["why"], "facts": i["facts"],
-                "group": i.get("group"), "allowed": list(allowed_for(i))} for i in c["items"]]
+                "group": i.get("group"), "allowed": list(allowed_for(i)),
+                **{k: i[k] for k in ("added_by_app", "app_id", "app_columns") if i.get(k)}} for i in c["items"]]
+    # Text a connected app wrote (a task's title) follows the list, framed, naming the app (core/authorship.py).
+    listing, apps_wrote = authorship.lift(listing)
+    done_items, done_wrote = authorship.lift(c["stats"].get("done_items") or [])
+    done = ", ".join(str(d.get("title")) for d in done_items) if done_items else ', '.join(c['stats']['done_titles'])
+    apps_wrote = "\n".join(x for x in (apps_wrote, done_wrote) if x)
+    apps_wrote = f"{apps_wrote}\n" if apps_wrote else ""
     mlines = money_lines(c.get("money"))
     money = f"Money this week: {'; '.join(mlines)}\n" if mlines else ""
     worn = ("- An item allowed only delete / someday / break_down is worn out (put off again and again, or untouched "
@@ -332,13 +339,13 @@ def review_prompt(c: Dict[str, Any], nw: Optional[Dict[str, Any]], today: dateti
     return f"""You're helping {who.name} with {his} weekly review (Saturday evening, before the week ahead).
 
 {who.about()}Today: {clock.describe_now()}
-This week: {c['stats']['done']} tasks done ({', '.join(c['stats']['done_titles']) or 'none'}), {c['stats']['created']} created, {c['stats']['open']} open.
+This week: {c['stats']['done']} tasks done ({done or 'none'}), {c['stats']['created']} created, {c['stats']['open']} open.
 Next week's calendar: {json.dumps(nw, ensure_ascii=False) if nw else 'unknown'}
 {money}Task groups: {', '.join(c['groups'])}
 
 Items that need a decision:
 {json.dumps(listing, ensure_ascii=False, indent=1)}
-
+{apps_wrote}
 For every item return one entry in `items` with its `ref`, an `action` from its `allowed` list, and a short `reason` (≤ 10 words).
 - reschedule → `due_date` (YYYY-MM-DD, after {today.isoformat()}); spread work away from next week's busiest day.
 - move_group → `group` (one of the task groups).
@@ -592,7 +599,9 @@ def context_prompt(user: User, rid: str) -> Optional[str]:
     if not r:
         return None
     who = user_profile.for_user(user)
-    lines = [f"- [{i['type']} {i['ref']}] {i['title']} — {i['why']} ({'; '.join(i.get('facts') or [])}) → proposed "
+    # A connected app's words framed, naming the app: the chat's turns then carry others' text (core/authorship.py).
+    lines = [f"- [{i['type']} {i['ref']}] {authorship.for_prompt(i, 'title', 'an item title')} — {i['why']} "
+             f"({authorship.for_prompt(i, 'facts', 'facts about the item', '; '.join(i.get('facts') or []))}) → proposed "
              f"{i.get('action')}{' ' + str(i.get('due_date')) if i.get('due_date') and i.get('action') in ('reschedule', 'reach_out') else ''}"
              f"{' ' + str(i.get('group')) if i.get('action') == 'move_group' else ''}" for i in r["items"]]
     mlines = money_lines(r.get("money"))

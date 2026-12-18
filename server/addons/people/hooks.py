@@ -14,7 +14,7 @@ import logging
 import re
 from typing import Any, Dict, List, Optional, Sequence
 
-from core import cards
+from core import authorship, cards
 from core.addons import BriefingContext, Card, ContextRequest, Hit, NowContext, Section, helpers, may_see, store
 from core.db import get_db_connection
 from core.users import User
@@ -110,13 +110,16 @@ def briefing_people(user: User, ctx: BriefingContext) -> Section:
     except Exception as e:
         logger.debug(f"Briefing people failed: {e}")
         return Section({"birthdays": [], "reach_out": []})
-    bdays = [{"id": p["id"], "name": p["name"], "in_days": p["birthday_in_days"]}
+    # A name a connected app wrote says so: the briefing's prompt frames it (core/authorship.py).
+    bdays = [authorship.item_of(p, {"id": p["id"], "name": p["name"], "in_days": p["birthday_in_days"]},
+                                people_store.TEXT_COLUMNS)
              for p in everyone if p.get("birthday_in_days") is not None and p["birthday_in_days"] <= 3]
     bdays.sort(key=lambda b: b["in_days"])
     drifting = [p for p in everyone if p["stats"]["drifting"]]
     drifting.sort(key=lambda p: (not p["pinned"], -(p["stats"]["contact_days"] or 0)))
-    reach = [{"id": p["id"], "name": p["name"], "days_since": p["stats"]["days_since"],
-              "typical_gap_days": p["stats"]["typical_gap_days"]} for p in drifting[:2]]
+    reach = [authorship.item_of(p, {"id": p["id"], "name": p["name"], "days_since": p["stats"]["days_since"],
+                                    "typical_gap_days": p["stats"]["typical_gap_days"]}, people_store.TEXT_COLUMNS)
+             for p in drifting[:2]]
     points = []
     for b in bdays[:1]:
         points.append(f"{b['name']}'s birthday " + ("today" if b["in_days"] == 0 else f"in {b['in_days']} days"))
@@ -131,9 +134,12 @@ def review_people(user: User, ctx: BriefingContext) -> Section:
     try:
         for p in cadence.list_people(user, sort="drifting")[:3]:
             st = p["stats"]
-            items.append({"ref": p["id"], "type": "person", "title": p["name"], "why": "drifting",
-                          "facts": [f"last contact {st['days_since']} days ago",
-                                    f"usually every ~{st['typical_gap_days']} days", p.get("relation") or ""]})
+            # a name or relation a connected app wrote says so: the prompts frame it (core/authorship.py)
+            items.append(authorship.item_of(p, {
+                "ref": p["id"], "type": "person", "title": p["name"], "why": "drifting",
+                "facts": [f"last contact {st['days_since']} days ago",
+                          f"usually every ~{st['typical_gap_days']} days", p.get("relation") or ""]},
+                people_store.TEXT_COLUMNS, title="name", facts="relation"))
     except Exception as e:
         logger.debug(f"Review people failed: {e}")
     try:
@@ -164,8 +170,11 @@ async def apply_review_person(user: User, item: Dict[str, Any], action: str, dec
     title = await task_titles.sanitize_task_title(f"📞 Reach out to {item['title']}")
     g = task_groups.find_group(user, "Personal")
     group_id = g["id"] if g else await task_titles.resolve_task_group(user, "Personal", title)
+    # A name a connected app wrote stays that app's words in the task made from it (core/authorship.py).
+    carries = {authorship.MARKS: {"title": item["app_id"]}} if item.get("app_id") and "title" in (
+        item.get("app_columns") or ()) else None
     return tasks_service.create_task(user, title=title, priority="low", due_date=due, triggers="{}",
-                                     group_id=group_id, task_links=[("person", item["ref"], "origin")])
+                                     group_id=group_id, task_links=[("person", item["ref"], "origin")], carries=carries)
 
 
 @addon.provide("person_cards_for_text")

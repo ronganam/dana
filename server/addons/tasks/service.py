@@ -42,9 +42,9 @@ ADDON = "tasks"
 # Columns a person edits; an undo only goes ahead while these still hold what
 # the tool wrote (so it never overwrites a newer change).
 TASK_COLUMNS = ("title", "description", "priority", "due_date", "status", "triggers", "group_id")
-# Columns that never leave the server (``written_by_app`` leaves as ``added_by_app``, the app's name).
-OWNER_COLUMNS = ("user_id", "created_by", "written_by_app")
-# The columns whose text an app may write (core/authorship.py): writing them sets or clears written_by_app.
+# Columns that never leave the server (the app marks leave as ``added_by_app``, the app's name).
+OWNER_COLUMNS = ("user_id", "created_by", *authorship.OWNER_COLUMNS)
+# The columns whose text an app may write (core/authorship.py): each keeps which app wrote it.
 TEXT_COLUMNS = ("title", "description")
 # Who marked a task done ('' the user, 'dana') and Dana's few words why; empty on an open task.
 DONE_COLUMNS = ("done_by", "done_why")
@@ -171,7 +171,7 @@ def public_task(user: User, task: Dict[str, Any]) -> Dict[str, Any]:
     ``done_why`` only when Dana marked it done; ``shared_by`` / ``access``
     when it is seen through a share."""
     out = {k: v for k, v in task.items() if k not in OWNER_COLUMNS and (k not in DONE_COLUMNS or v)}
-    out["added_by_app"] = authorship.app_name(task.get("written_by_app"))
+    out["added_by_app"] = authorship.app_name(authorship.any_app(task, TEXT_COLUMNS))
     level = level_of(user, task)
     if level in (sharing.READ, sharing.EDIT):
         owner = users.get(task.get("user_id") or "")
@@ -265,7 +265,7 @@ def tasks_for_call(user: Optional[User], call_id: str) -> List[Dict[str, Any]]:
     with get_db_connection() as conn:
         rows = conn.execute(
             f"""
-            SELECT t.id, t.title, t.status, t.priority, t.due_date, t.triggers, l.role
+            SELECT t.id, t.title, t.status, t.priority, t.due_date, t.triggers, l.role, t.written_by_app, t.app_text
             FROM task_links l JOIN tasks t ON t.id = l.task_id
             WHERE l.ref_type = 'call' AND l.ref_id = ? AND {where}
             ORDER BY t.created_at
@@ -297,11 +297,12 @@ def _target_group(user: User, group_id: Optional[str]) -> Tuple[str, str]:
 def create_task(user: User, *, title: str, description: Optional[str] = None, priority: str = "medium",
                 due_date: Optional[str] = None, triggers: str = "{}",
                 group_id: Optional[str] = None, task_links: Sequence[Tuple[str, str, str]] = (),
-                conn: Optional[sqlite3.Connection] = None) -> str:
+                conn: Optional[sqlite3.Connection] = None, carries: Optional[Dict[str, Any]] = None) -> str:
     """Insert an open task created by ``user`` in list ``group_id`` (their
     'General' list when None), ``triggers`` already as JSON text, and link it (``(ref_type, ref_id, role)`` each).
     The task belongs to the list's owner. With ``conn`` it runs in the
-    caller's transaction (the caller commits). Returns the new id.
+    caller's transaction (the caller commits). ``carries``: a row whose app-written words the new task's text
+    repeats (a first step of a task), so each of its columns is marked as that row's app's. Returns the new id.
 
     Raises:
         LookupError: the list is not one ``user`` can see.
@@ -309,16 +310,20 @@ def create_task(user: User, *, title: str, description: Optional[str] = None, pr
     """
     gid, owner = _target_group(user, group_id)
     task_id = str(uuid.uuid4())
+    marks = authorship.writes(None, [c for c, v in (("title", title), ("description", description)) if v])
+    carried = authorship.any_app(carries, TEXT_COLUMNS) if carries is not None else ""
+    if carried:
+        marks = authorship.writes({authorship.MARKS: {c: carried for c in TEXT_COLUMNS}}, ())
     db = conn or get_db_connection()
     try:
         db.execute(
             """
             INSERT INTO tasks (id, title, description, priority, due_date, status, triggers, group_id, created_at,
-                               updated_at, user_id, created_by, written_by_app)
-            VALUES (?, ?, ?, ?, ?, 'needs_action', ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?, ?, ?)
+                               updated_at, user_id, created_by, written_by_app, app_text)
+            VALUES (?, ?, ?, ?, ?, 'needs_action', ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?, ?, ?, ?)
             """,
             (task_id, title, description, priority, due_date, triggers, gid,
-             owner, user.id, authorship.writing_app()))
+             owner, user.id, marks[authorship.SUMMARY], marks[authorship.MARKS]))
         for ref_type, ref_id, role in task_links:
             links.link_task(task_id, ref_type, ref_id, role, conn=db)
         if conn is None:
@@ -344,9 +349,10 @@ def save_task(user: User, task_id: str, fields: Dict[str, Any]) -> Dict[str, Any
     """
     before = writable_task(user, task_id)
     sets = dict(fields)
-    if "written_by_app" not in sets and any(c in sets and (sets[c] or "") != (before.get(c) or "")
-                                            for c in TEXT_COLUMNS):
-        sets["written_by_app"] = authorship.writing_app()  # an app's text, or the user's own once they change it
+    changed = [c for c in TEXT_COLUMNS if c in sets and (sets[c] or "") != (before.get(c) or "")]
+    if authorship.MARKS not in sets and changed:
+        # each column written: the app's words, or the user's own once they write that column
+        sets.update(authorship.writes(before, changed, TEXT_COLUMNS, sets))
     if "group_id" in sets and sets["group_id"] != before.get("group_id"):
         sets["group_id"], sets["user_id"] = _target_group(user, sets["group_id"])
     if not sets:
@@ -390,8 +396,10 @@ def restore_task(user: User, task_id: str, before: Dict[str, Any], after: Dict[s
         raise UndoConflict("It was changed again since, so it was left as it is.")
     try:
         back = {c: before.get(c) for c in changed}
-        if any(c in back for c in TEXT_COLUMNS):  # the text goes back to whoever wrote it
-            back["written_by_app"] = before.get("written_by_app") or ""
+        text = [c for c in TEXT_COLUMNS if c in back]
+        if text:  # each column's text goes back to whoever wrote it (unknown: the marks stay as they are)
+            back.update(authorship.restored(before if authorship.MARKS in before else current, current, text,
+                                            TEXT_COLUMNS))
         save_task(user, task_id, back)
     except (LookupError, ReadOnly):
         raise UndoConflict(NO_LONGER) from None

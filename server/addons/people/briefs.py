@@ -96,23 +96,26 @@ def brief_prompt(conn: sqlite3.Connection, user: User, r: sqlite3.Row) -> str:
     msg_lines = [f"- {str(m['posted_at'])[:16].replace('T', ' ')}"
                  f"{' in ' + repr(m['conversation']) if m['is_group'] else ''}: {re.sub(chr(10), ' ', m['text'] or '')[:220]}"
                  for m in msgs] or ["- (no messages)"]
-    heard = untrusted(f"calls with {r['name']} and messages from them",
+    heard = untrusted("calls with this person and messages from them",
                       "Recent calls (newest first):\n" + "\n".join(call_lines) + "\n\n"
                       f"Recent messages from them (newest first; {me}'s replies aren't captured):\n"
                       + "\n".join(msg_lines))
     lang = _language(user)
-    names = ", ".join(loads(r["aliases"], []))
+    names = authorship.for_prompt(r, "aliases", "other names of this person", ", ".join(loads(r["aliases"], [])))
     about = f"About {me}:\n{who.context}\n\n" if who.context else ""
-    return f"""Write a short brief about {r['name']} for {who.name}, to glance at when they call or before meeting them.
+    # A connected app's words framed, naming the app (core/authorship.py).
+    name = authorship.for_prompt(r, "name", "a person name")
+    relation = authorship.for_prompt(r, "relation", "who this person is to the user")
+    return f"""Write a short brief about {name} for {who.name}, to glance at when they call or before meeting them.
 
-{about}Person: {r['name']}{f' (also: {names})' if names else ''}{f' — {r["relation"]}' if r['relation'] else ''}
-{me}'s notes: {authorship.framed(r, r['notes'], 'notes about this person') or '(none)'}
+{about}Person: {name}{f' (also: {names})' if names else ''}{f' — {relation}' if relation else ''}
+{me}'s notes: {authorship.for_prompt(r, 'notes', 'notes about this person') or '(none)'}
 Now: {clock.describe_now()}
 
 {heard}
 
 {me}'s open tasks that involve them:
-{chr(10).join('- ' + t['title'] for t in tasks) or '- (none)'}
+{chr(10).join('- ' + authorship.for_prompt(t, 'title', 'a task title') for t in tasks) or '- (none)'}
 Suggestions waiting for {me}: {', '.join(s['title'] for s in sugg) or '(none)'}
 
 Return:

@@ -114,7 +114,6 @@ FIRST_SET = [
     ("watches", "pause_watch", "pause_watch_rule", C),
     ("watches", "resume_watch", "resume_watch_rule", C),
     ("watches", "create_watch", "add_watch_rule", O),
-    ("essentials", "where_was_i", "list_place_visits", R),
     ("essentials", "get_weather", "get_weather", R),
     ("essentials", "get_current_time", "get_current_time", R),
 ]
@@ -325,7 +324,7 @@ def test_home_assistant_asks() -> None:
 # Marked tools whose results are only what the user wrote or Dana computed (reviewed): nothing else may go
 # out unframed. A new marked tool is framed, or reviewed and added here.
 NOT_OTHERS_TEXT = {
-    "get_current_time", "get_weather", "where_was_i",
+    "get_current_time", "get_weather",
     "add_task", "get_zones", "list_task_groups",
     "add_shopping_items",
     "save_knowledge_item", "update_knowledge_item",
@@ -588,9 +587,74 @@ def test_how() -> None:
           {k: v for k, v in got.items() if v != want[k]})
 
 
+def test_about() -> None:
+    """Second review, finding 4: the line a person reads when giving an app an add-on says what the app gets,
+    from the tools marked for the connector (never the add-on's own description), naming the sensitive things."""
+    from core.addons.addon import get_addon
+    by_addon: Dict[str, List[Any]] = {}
+    for t in marked:
+        by_addon.setdefault(t.addon, []).append(t)
+    lines = {a: catalog.about(get_addon(a), ts) for a, ts in by_addon.items()}
+    check("every marked tool says what it gives an app (Connector(gives=))",
+          all(t.connector.gives for t in marked), [t.connector.name for t in marked if not t.connector.gives])
+    check("every add-on with marked tools has a line, made of its marked tools' phrases and what they may do",
+          all(line and line.startswith(catalog.gets(by_addon[a])) and line.endswith(catalog.how(by_addon[a]))
+              for a, line in lines.items()), lines)
+    described = [a for a, line in lines.items() if get_addon(a).description.strip().rstrip(".") in line]
+    check("no line is the add-on's own description (it speaks of what Dana does with it, not what an app gets)",
+          not described, described)
+    unmarked = {t.name for t in all_tools() if t.connector is None} | {
+        t.name for t in marked if t.name != t.connector.name}  # a Dana name the connector calls otherwise
+    named = [f"{a}: {w}" for a, line in lines.items() for w in re.findall(r"[a-z][a-z0-9]*_[a-z0-9_]+", line)
+             if w in unmarked]
+    check("no line names a tool the connector does not offer", not named, named)
+    # The sensitive things each line must say plainly.
+    plain = {"money": ("transactions", "payees", "balances", "investments"),
+             "whatsapp": ("every message", "both sides", "sending WhatsApp messages as you", "voice notes"),
+             "telegram_account": ("every message", "sending Telegram messages as you"),
+             "phone": ("transcript", "both sides", "notifications", "calls"),
+             "homeassistant": ("locks", "the garage", "the alarm"),
+             "people": ("phone numbers", "birthdays", "calls and messages"),
+             "knowledge": ("files", "PDFs"),
+             "watches": ("as this app",),
+             "tasks": ("place",),
+             "essentials": ("where home is",)}
+    unsaid = {a: [w for w in words if w not in lines.get(a, "")] for a, words in plain.items()}
+    check("the lines name the sensitive things: transactions and balances, whole chats both sides, sending as "
+          "you, call transcripts, locks and the alarm, people's numbers, files, where home is",
+          not any(unsaid.values()), {a: w for a, w in unsaid.items() if w})
+    check("location history is not offered to connected apps (it needs an opt-in of its own)",
+          find_tool("where_was_i").connector is None)
+
+
+
+# Every marked tool that reaches outside Dana (acts outside it, or sends), reviewed for Dana's own inbound channels:
+# a place where what the app sends would come back to Dana as the user's own words (second review, finding 6).
+INBOUND = {
+    "send_telegram_message": "refuses Dana's own bot and any group it is in (_dana_listens, in the pin and at the send)",
+    "send_whatsapp_message": "none: Dana listens on no WhatsApp chat as the user's commands (a watch's run frames "
+                             "every message, the user's own too)",
+    "call_ha_service": "none: devices of the domains the user lets apps use (no notify, script or rest_command by "
+                       "default)",
+    "tv_open": "none: opens an app or a link on a TV",
+    "tv_volume": "none: a TV's volume",
+    "create_watch": "none: a watch the app makes acts as the app (its fires are the app's work)",
+    "delete_task": "none: deletes, sends nothing",
+}
+
+
+def test_inbound_channels() -> None:
+    outside = {t.name for t in marked if t.acts_outside or catalog.tool_class(t) == catalog.SEND}
+    check("every marked tool that reaches outside Dana is reviewed for Dana's own inbound channels (a new one is "
+          "added to INBOUND with its verdict)", outside == set(INBOUND),
+          {"new": sorted(outside - set(INBOUND)), "stale": sorted(set(INBOUND) - outside)})
+
+
+test_inbound_channels()
 test_first_set()
 test_docs_tables()
 test_how()
+test_about()
 test_names_and_titles()
 test_words()
 test_home_assistant_asks()

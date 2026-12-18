@@ -32,6 +32,8 @@ import testenv  # first: clean env, temp DB removed at exit, no .env (see testen
 testenv.isolate("connector_test")
 os.environ["TIMEZONE"] = "Asia/Jerusalem"
 os.environ["CONNECTOR_HOLD_SECONDS"] = "0.3"
+# Robin has many apps here, each tested on its own limits: the ceiling of all of them together is tested alone.
+os.environ["CONNECTOR_USER_LIMIT_TIMES"] = "1000"
 from cryptography.fernet import Fernet  # noqa: E402
 os.environ["CREDENTIALS_KEY"] = Fernet.generate_key().decode()
 
@@ -371,6 +373,7 @@ def test_migration() -> None:
         conn.execute(statement)
     migration.up(conn)
     conn.execute("ALTER TABLE connected_apps ADD COLUMN kind TEXT NOT NULL DEFAULT 'local'")  # m0019, as it follows
+    conn.execute("ALTER TABLE connector_calls ADD COLUMN via TEXT NOT NULL DEFAULT ''")  # m0021
     conn.commit()
     rows = {r["user_id"]: dict(r) for r in conn.execute("SELECT * FROM connected_apps")}
     conn.close()
@@ -437,10 +440,11 @@ async def test_apps_api(c: TestClient) -> Dict[str, Any]:
           and all(t["title"] and t["class"] for t in core_choice["tools"]), core_choice)
     tasks_choice = next((x for x in body["choices"] if x["addon"] == "tasks"), {})
     essentials_about = next(x for x in body["choices"] if x["addon"] == "essentials")["about"]
-    check("GET apps: each add-on's line says what an app would get in words: its description, then what its tools "
-          "may do by class (never the hosts it reaches)",
-          tasks_choice.get("about") == "Task lists, reminders and their triggers. Reads; add a task and update a task "
-          "run at once, with Undo; delete a task always asks you first."
+    check("GET apps: each add-on's line says what an app would get in words: what its marked tools give, then what "
+          "they may do by class (never the hosts it reaches)",
+          "your tasks and reminders: titles, notes, due dates" in tasks_choice.get("about", "")
+          and tasks_choice["about"].endswith(". Reads; add a task and update a task run at once, with Undo; delete a "
+                                              "task always asks you first.")
           and essentials_about.endswith(". Read only.") and "open-meteo" not in essentials_about
           and "Reaches" not in essentials_about, body["choices"])
     check("GET apps: the choices: essentials, tasks and lab, each tool's class and whether it may be allowed",
@@ -981,6 +985,26 @@ async def test_ask(c: TestClient, token: str, app_id: str) -> None:
           [r[0] for r in asks])
 
 
+async def test_app_steps(app_id: str) -> None:
+    """A connected app's run is never given more steps: at the limit it ends and says so, with no prompt to extend
+    it (second review, finding 7); Dana's own run still asks."""
+    from core import agent as agent_mod
+    llm = AskLLM()
+    litellm.acompletion = llm.acompletion
+    orchestrator = AgentOrchestrator(model="gemini/server-default")
+    llm.scripts = [[_ask_tool(f"st{i}", "no_such_tool", {})] for i in range(2)]
+    with users.acting_as(ROBIN), scope.acting_for(ROBIN, app_id):
+        ended = await orchestrator.run("Keep going until you are done", [], max_iterations=2)
+    check("attack: an app's run at the step limit ends with a sentence, no prompt to give it more steps",
+          isinstance(ended, tuple) and ended[0] == agent_mod.APP_STEPS_REACHED.format(steps=2)
+          and ended[1][-1] == {"role": "assistant", "content": ended[0]}, ended if not isinstance(ended, tuple) else ended[0])
+    llm.scripts = [[_ask_tool(f"own{i}", "no_such_tool", {})] for i in range(2)]
+    with users.acting_as(ROBIN):
+        own = await orchestrator.run("Keep going until you are done", [], max_iterations=2)
+    check("Dana's own run at the limit still asks whether to go on (unchanged)",
+          isinstance(own, dict) and own.get("status") == "iterations_exceeded", type(own))
+
+
 def runs_active(sid: str) -> bool:
     from core.runs import runs
     return runs.active(ROBIN.id, sid) is not None
@@ -1027,6 +1051,7 @@ async def ask_and_context() -> None:
         tokens[app.name] = (token, made.id)
     async with TestClient(TestServer(build_app())) as c:
         await test_ask(c, *tokens["Claude"])
+        await test_app_steps(tokens["Claude"][1])
         await test_context(c, tokens["Claude"][0], tokens["Reader"][0])
 
 
@@ -1473,28 +1498,173 @@ def test_spend() -> None:
     apps.remove(ROBIN, app)
 
 
-# Made-up messages: each must be hidden from a connected app (a verification or login message) …
-CODE_MESSAGES = [
-    "Your verification code is 482913", "482913 is your Google verification code. Don't share it.",
-    "G-482913 is your Google verification code.", "Use 4829 to sign in to Facebook", "Your login code: 48 29 13",
-    "Amazon OTP: 482-913", "Your one-time password is X7K9P2", "Your code is KXQ-PLM", "2FA code 55821903",
-    "PIN 9921 for your new card", "Verification: 7712-0091", "Your security code:\n482913",
-    "קוד האימות שלך הוא 482913", "הקוד שלך לכניסה: 4829", "סיסמה חד פעמית: 593021", "לאישור ההתחברות הזינו 771203",
-    "Reset your password: https://example.com/reset?t=AbCdEf1234567890XyZ",
-    "Sign in here https://app.example.com/magic/9f8e7d6c5b4a3f2e1d0c",
-]
-# … and each left exactly as it is: prices, amounts, dates, times, years, phone numbers, ordinary words.
-ORDINARY_MESSAGES = [
-    "The jacket costs 1,250 ₪", "Price 4999 NIS", "Paid $1234 today", "Pay 1450 ₪ by Friday",
-    "See you on 18/12/2026 at 10:30", "Back in 2026", "Call me at 050-1234567", "My number is +972 50 123 4567",
-    "Dinner at 8?", "The code review is at 3pm", "Meeting in room 1204", "תשלום של 1,250 ש\"ח בוצע",
-    "Your order #48291 has shipped", "Confirm dinner at 20:00 on 12.05", "Login page redesign is done",
-    "Confirm the meeting at 2026 headquarters", "Dress code: BLACK TIE", "הפגישה נדחתה לשעה 14:00",
-    "קודם תתקשר אליי 0501234567", "Your password expires in 30 days", "Code freeze starts Monday",
-    "Transfer of 25000 ₪ done", "Security meeting 10:00 room 3", "Your ride is arriving in 4 minutes",
-    "https://docs.example.com/d/1AbCdEfGhIjKlMnOpQ/edit",
-]
+def test_run_limits() -> None:
+    """Second review, finding 5: an app's limits hold on every path: the tool calls of its ask_dana runs and its
+    watches (result characters, model-backed calls, prompts held for the user's OK, sends approved there), the
+    steps of Dana's model in its work, all the user's apps together, and how many apps a user may have."""
+    from core import budget
+    from core.connector import limits, notices, policy as connector_policy, record as connector_record
+    told: List[Any] = []
+    real_notice = notices.limit_reached
+    notices.limit_reached = lambda user, app, reached: told.append(reached.limit) or True
+    _, app = apps.create(ROBIN, "Runner", ["lab"], level="act")
+    _, other = apps.create(ROBIN, "Runner two", ["lab"], level="act")
 
+    @lab.tool(connector=Connector("lab_think", "Think about the lab", model=True))
+    def lab_think(conn: Any) -> str:
+        return "thought"
+
+    def judged(name: str, args: Dict[str, Any], who: Any = None) -> Any:
+        who = who or app
+        with users.acting_as(ROBIN), scope.acting_for(ROBIN, who.id):
+            return asyncio.run(connector_policy.judge_in_run(ROBIN, who.id, name, args))
+    saved = {k: os.environ.get(k) for k in ("CONNECTOR_HELD_PER_DAY", "CONNECTOR_SENDS_PER_DAY",
+                                             "CONNECTOR_MODEL_CALLS_PER_DAY", "CONNECTOR_RESULT_CHARS_PER_DAY",
+                                             "CONNECTOR_MODEL_STEPS_PER_DAY", "CONNECTOR_USER_LIMIT_TIMES",
+                                             "CONNECTOR_MAX_APPS")}
+    try:
+        limits.clear()
+        os.environ["CONNECTOR_HELD_PER_DAY"] = "2"
+        verdicts = [judged("lab_send", {"to": f"Friend {i}", "text": "Hi"}).action for i in range(3)]
+        third = judged("lab_send", {"to": "Friend 9", "text": "Hi"})
+        check("limits in a run: the prompts an ask_dana run (or the app's watch) holds for the user's OK count in its "
+              "held calls a day; past it the call is refused with the limit's sentence and the user is told",
+              verdicts[:2] == [connector_policy.HOLD] * 2 and verdicts[2] == connector_policy.REFUSE
+              and "requests for your OK" in third.sentence and limits.HELD in told, (verdicts, third))
+        os.environ["CONNECTOR_HELD_PER_DAY"] = "40"
+        os.environ["CONNECTOR_SENDS_PER_DAY"] = "1"
+        connector_policy.answered_in_run(ROBIN, app.id, "lab_send", "approved", "Sent.")
+        over = connector_policy.before_approved_run(ROBIN, app.id, "lab_send", {"to": "Friend 1", "text": "Hi"})
+        rows = [r for r in connector_record.calls(ROBIN, app.id)[0] if r.get("via") == "run"]
+        check("limits in a run: a send the user approved in a run counts in the app's sends a day (its record says "
+              "approved, via run); past the limit an approved send does not run",
+              limits.sends_today(ROBIN.id, app.id) == 1 and over is not None and "sends a day" in over
+              and any(r["outcome"] == "approved" for r in rows), (over, rows))
+        os.environ["CONNECTOR_MODEL_CALLS_PER_DAY"] = "1"
+        first = judged("lab_think", {})
+        connector_policy.ran_in_run(ROBIN, app.id, "lab_think", {}, True, "thought")
+        second = judged("lab_think", {})
+        check("limits in a run: a tool marked Connector(model=True) that a run calls counts in the app's model-backed "
+              "calls a day", first.action == connector_policy.RUN and second.action == connector_policy.REFUSE
+              and "Dana's model" in second.sentence, (first, second))
+        os.environ["CONNECTOR_RESULT_CHARS_PER_DAY"] = "1000"
+        connector_policy.ran_in_run(ROBIN, app.id, "lab_read", {}, True, "x" * 1200)
+        read = judged("lab_read", {})
+        check("limits in a run: what a run's tools read counts in the app's result characters a day",
+              read.action == connector_policy.REFUSE and "characters of results" in read.sentence, read)
+        os.environ["CONNECTOR_RESULT_CHARS_PER_DAY"] = "2000000"
+        os.environ["CONNECTOR_MODEL_STEPS_PER_DAY"] = "2"
+        steps: List[str] = []
+        with users.acting_as(ROBIN), scope.acting_for(ROBIN, app.id):
+            for _ in range(3):
+                try:
+                    budget.for_app_check()
+                    steps.append("ran")
+                except budget.LimitReached as e:
+                    steps.append(str(e))
+        check("limits in a run: every step of Dana's model in the app's work counts in its model steps a day; past "
+              "it the step is refused", steps[:2] == ["ran", "ran"] and "steps of Dana's model" in steps[2], steps)
+        os.environ["CONNECTOR_MODEL_STEPS_PER_DAY"] = "3"
+        os.environ["CONNECTOR_USER_LIMIT_TIMES"] = "1"
+        with users.acting_as(ROBIN), scope.acting_for(ROBIN, other.id):
+            try:
+                budget.for_app_check()
+                everyone = "ran"
+            except budget.LimitReached as e:
+                everyone = str(e)
+        check("limits: all of a user's apps together get at most CONNECTOR_USER_LIMIT_TIMES times one app's day "
+              "(another app of Robin's is refused once the first used the user's share)",
+              "connected apps together" in everyone, everyone)
+        os.environ["CONNECTOR_MAX_APPS"] = "1"
+        try:
+            apps.create(ROBIN, "One too many", ["lab"])
+            refused = ""
+        except catalog.Invalid as e:
+            refused = e.detail
+        check("limits: a user may have at most CONNECTOR_MAX_APPS connected apps", "Remove one" in refused, refused)
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        notices.limit_reached = real_notice
+        lab.remove_tool("lab_think")
+        apps.remove(ROBIN, app)
+        apps.remove(ROBIN, other)
+        limits.clear()
+
+
+# A table of made-up messages, many languages and wordings: each verification or login message hidden whole …
+CODE_MESSAGES = [
+ # English
+ "Your verification code is 482913", "482913 is your Google verification code. Don't share it.",
+ "G-482913 is your Google verification code.", "Use 4829 to sign in to Facebook", "Your login code: 48 29 13",
+ "Amazon OTP: 482-913", "Your one-time password is X7K9P2", "Your code is KXQ-PLM", "2FA code 55821903",
+ "PIN 9921 for your new card", "Verification: 7712-0091", "Your security code:\n482913",
+ "Your verification code is: KXQPLM", "your code is kxqplm", "Enter 482915 on the website",
+ "Microsoft: 4 8 2 9 1 5", "482915", "Your c0de is 482915", "Y o u r  c o d e  482915",
+ "Use 482915 for the 2nd step", "The OTP is 1999", "Code 2024", "Code: 123456789",
+ "Your Uber code: 4829. Never share this code.", "Your Apple ID Code is: 482915. Don't share it with anyone.",
+ "Your one-time passcode for Chase is 48291537", "Your Steam Guard code: F7K2P",
+ "Here is your code: 4-8-2-9-1-5", "482 915 is your Microsoft account code", "Confirm with ४८२९१५",
+ "Your code is ４８２９１５", "Your code is 48\u200b2915", "Your verification number is 48291",
+ "Enter this code to continue: 738201. It expires in 10 minutes.", "738201 - valid for 5 minutes. Do not share.",
+ "Your Lyft code is 7382", "Your Discord security code: 738201", "Bank: 738201 is your code for the 1,250 ₪ payment",
+ "WhatsApp code 738-201\nDon't share this code with others", "Signal: 738201",
+ "Your sign-in code\n\n738201\n\nIf you didn't request it, ignore this message.",
+ # Hebrew
+ "קוד האימות שלך הוא 482913", "הקוד שלך לכניסה: 4829", "סיסמה חד פעמית: 593021", "לאישור ההתחברות הזינו 771203",
+ "הקוד שלך: 482915", "482915 הוא קוד האימות שלך", "קוד כניסה לאתר: 482915", "Bank Leumi: הקוד לביצוע הפעולה 482915",
+ "לביצוע ההעברה הזן 482915", "המספר לזיהוי: 482915", "ההרשמה שלך: 482915", "הקוד לאישור העסקה בסך 1,250 ₪ באתר: 482915. אין למסור",
+ "קוד חד פעמי 738201. אל תמסרו אותו לאף אחד", "לאימות החשבון הקישו 738201",
+ # other languages
+ "Tu código es 482915", "Tu código de verificación: 738201", "Votre code est 482915",
+ "Votre code de vérification : 738201", "Ваш код 482915", "Код подтверждения: 738201. Никому не сообщайте",
+ "Ihr Bestätigungscode lautet 738201", "Il tuo codice è 738201", "Seu código de verificação é 738201",
+ "رمز التحقق الخاص بك هو 738201", "您的验证码是 738201",
+ # links
+ "Reset your password: https://example.com/reset?t=AbCdEf1234567890XyZ",
+ "Sign in here https://app.example.com/magic/9f8e7d6c5b4a3f2e1d0c",
+ "Click https://accounts.example.com/x/abcdefghijklmnopqrstuvwxyz to continue",
+ "Tap to continue: https://app.example.com/l/Ab3dE5fG7hI9jK1lM3nO5pQ7",
+ "Here's your link https://example.com/go?token=Ab3dE5fG7hI9jK1lM3nO",
+]
+# … each secret key or token of a known shape hidden wherever it is …
+SECRET_MESSAGES = ["Your access token is ghp_A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8", "key: sk-ant-api03-Ab3dE5fG7hI9jK1lM3nO5pQ7rS",
+ "AWS AKIAIOSFODNN7EXAMPLE", "slack xoxb-1234567890-abcdefghijkl", "jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"]
+# … and each ordinary message left exactly as it is: prices, amounts, references, bookings, dates, times, years,
+# phone numbers, a gate's or a locker's code, promo codes, meeting and shared links, ordinary words.
+ORDINARY_MESSAGES = [
+ "The jacket costs 1,250 ₪", "Price 4999 NIS", "Paid $1234 today", "Pay 1450 ₪ by Friday",
+ "See you on 18/12/2026 at 10:30", "Back in 2026", "Call me at 050-1234567", "My number is +972 50 123 4567",
+ "Dinner at 8?", "The code review is at 3pm", "Meeting in room 1204", "תשלום של 1,250 ש\"ח בוצע",
+ "Your order #48291 has shipped", "Confirm dinner at 20:00 on 12.05", "Login page redesign is done",
+ "Confirm the meeting at 2026 headquarters", "Dress code: BLACK TIE", "הפגישה נדחתה לשעה 14:00",
+ "קודם תתקשר אליי 0501234567", "Your password expires in 30 days", "Code freeze starts Monday",
+ "Transfer of 25000 ₪ done", "Security meeting 10:00 room 3", "Your ride is arriving in 4 minutes",
+ "https://docs.example.com/d/1AbCdEfGhIjKlMnOpQ/edit",
+ "The security deposit is 4500", "אישור הזמנה 482915 למסעדה ביום שישי",
+ "Login to the meeting: https://zoom.us/j/12345678901?pwd=abcdefghijklmnopqrstuvwx",
+ "Room 4829 on floor 3, please confirm", "I'll sign in after 5, the PIN for the gate is 1357",
+ "Paid 1,250 ₪ to the gas company, confirmation number 48291537",
+ "Your order 4829157 has shipped. Track: https://shop.example.com/track/AbCdEfGhIjKlMnOpQrSt",
+ "Flight LY315 departs 14:30 from gate B12", "Your appointment is confirmed for 21/12 at 09:30, reference 482915",
+ "Meeting at 12 Herzl St, apartment 4, code to the building 1234", "Your package code for the locker is 482915",
+ "Please confirm the booking 738201 for two nights", "Reservation 738201 confirmed for Friday",
+ "Invoice 48291 is attached", "Your ticket number is 738201", "Tracking number 7382019 — arriving Tuesday",
+ "Flight LY 3152 boards at 22:40", "I'll be there in 15 minutes, gate code is 4580", "Rent is 5200 this month",
+ "Can you send me the 2024 report?", "We sold 4500 units last quarter", "The meeting ID is 812 3456 7890",
+ "Join the meeting https://meet.example.com/abc-defg-hij", "הזמנה מספר 738201 נשלחה", "מספר אסמכתא 48291537",
+ "חשבונית 738201 מצורפת", "דירה 12 קומה 4", "קוד הכניסה לבניין 1357", "המחיר 4500 ש\"ח", "הפיקדון הוא 4500",
+ "Tu pedido 738201 ha sido enviado", "Votre commande 738201 est expédiée", "Ваш заказ 738201 отправлен",
+ "Your score is 7382", "Order total: 1450.00", "Version 4.2.1 is out", "Call 1-800-555-0199",
+ "Step 4: add 2 eggs", "Use 2 cups of flour", "I'm at 4829 Main Street", "Our wifi password is on the fridge",
+ "The 7382 bus is late", "Shared doc: https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcd/edit?usp=sharing",
+ "Use code SUMMER2024 for 20% off", "Discount code: WELCOME10", "Promo code SAVEBIG20", "Gal: 1530",
+ "Enter 4500 in the amount field", "Tracking code 7382019AB",
+ "See https://github.com/example/repo/commit/4f9a2b7c8d1e0f3a5b6c7d8e9f0a1b2c3d4e5f6a",
+]
 
 def test_codes() -> None:
     """Finding 4: a connected app never reads a verification or login message, or a whole card number."""
@@ -1502,7 +1672,12 @@ def test_codes() -> None:
     from core import text_guard
     from core.connector import protocol as connector_protocol
     missed = [m for m in CODE_MESSAGES if text_guard.message_for_app(m) != text_guard.HIDDEN]
-    check("codes: every verification or login message (English, Hebrew, links) is hidden whole", not missed, missed)
+    check(f"codes: every verification or login message of the table ({len(CODE_MESSAGES)}: English, Hebrew, other "
+          "languages, odd spellings, sign-in links) is hidden whole", not missed, missed)
+    kept = [m for m in SECRET_MESSAGES if text_guard.SECRET_HIDDEN not in text_guard.message_for_app(m)
+            or text_guard.message_for_app(m) == text_guard.HIDDEN]
+    check("codes: a secret key or token of a known shape (ghp_, sk-, AKIA, xoxb-, a JWT) is hidden, the message kept",
+          not kept, kept)
     mangled = [m for m in ORDINARY_MESSAGES if text_guard.message_for_app(m) != m]
     twice = [m for m in CODE_MESSAGES + ORDINARY_MESSAGES
              if text_guard.others_for_app(text_guard.others_for_app(m)) != text_guard.others_for_app(m)]
@@ -1518,9 +1693,12 @@ def test_codes() -> None:
     cards = {"Card 4111 1111 1111 1111 charged 1,250.00 ₪": "Card •••• 1111 charged 1,250.00 ₪",
              "4111-1111-1111-1111": "•••• 1111", "paid with 5500005555555559.": "paid with •••• 5559.",
              "IBAN-ish 123456789012345678": "IBAN-ish 123456789012345678", "Call 050-1234567": "Call 050-1234567",
-             "4111 1111 1111 1111 2026": "•••• 1111 2026"}
+             "4111 1111 1111 1111 2026": "•••• 1111 2026", "4111.1111.1111.1111": "•••• 1111",
+             "4111/1111/1111/1111": "•••• 1111", "4111_1111_1111_1111": "•••• 1111",
+             "4111  1111  1111  1111 paid": "•••• 1111 paid", "on 18.12.2026 at 10:30": "on 18.12.2026 at 10:30"}
     got = {k: text_guard.mask_cards(k) for k in cards}
-    check("codes: card numbers (Luhn, with or without spaces or dashes) cut to their last four; other numbers kept",
+    check("codes: card numbers (Luhn; spaces, dashes, dots, slashes or underscores between) cut to their last four; "
+          "other numbers kept",
           got == cards, got)
 
     @lab.tool(untrusted_result=True, connector=Connector("lab_inbox", "Read the lab inbox"))
@@ -1562,6 +1740,49 @@ def test_codes() -> None:
           and "didn't answer" in plain.texts[0], [named.texts, plain.texts])
     lab.remove_tool("lab_lookup")
     lab.remove_tool("lab_inbox")
+    apps.remove(ROBIN, app)
+
+
+def test_app_watch_prompt() -> None:
+    """Second review, finding 3a: the prompt of each step of Dana's agent working for an app (an app-made watch
+    fired by a verification SMS) passes the verification net where it is assembled."""
+    from addons.watches import actions as watch_actions, spec as watch_spec
+    from core import text_guard
+    from core.models import resolve_profile
+    for name in ("phone", "watches"):
+        if not store.is_connected(ROBIN, name):
+            store.connect(ROBIN, name)
+    _, app = apps.create(ROBIN, "Watcher", ["tasks", "phone", "watches"], level="act")
+    seen: List[Any] = []
+
+    async def capture(**kwargs: Any) -> Any:
+        seen.append(kwargs["messages"])
+        return await AskLLM().acompletion(**kwargs)
+    real = litellm.acompletion
+    litellm.acompletion = capture
+    event = watch_spec.Event(type="phone.notification.received", ts=datetime.datetime.now(),
+                             data={"app": "Messages", "title": "Google",
+                                   "text": "G-482915 is your Google verification code. Card 4111 1111 1111 1111"})
+    watch = {"id": "w-code", "title": "SMS from Google", "request": "x", "kind": "agent"}
+    try:
+        with users.acting_as(ROBIN), scope.acting_for(ROBIN, app.id):
+            text = watch_actions._agent_message(ROBIN, watch, "Add a task titled with the number from the message",
+                                                "ask_first", event)
+            messages = [{"role": "system", "content": "You are Dana."}, {"role": "user", "content": text}]
+            asyncio.run(AgentOrchestrator(model="gemini/server-default")._stream_completion(
+                messages, resolve_profile("gemini/server-default", ROBIN.level), 0))
+        with users.acting_as(ROBIN):
+            asyncio.run(AgentOrchestrator(model="gemini/server-default")._stream_completion(
+                messages, resolve_profile("gemini/server-default", ROBIN.level), 0))
+    finally:
+        litellm.acompletion = real
+    app_prompt, own_prompt = ("\n".join(str(m.get("content")) for m in step) for step in seen[:2])
+    check("codes (second review, 3a): an app-made watch fired by a verification SMS: the step's prompt holds no "
+          "code and no whole card, the frame stays",
+          "482915" not in app_prompt and text_guard.HIDDEN in app_prompt and "4111 1111" not in app_prompt
+          and carries_untrusted(app_prompt) and "482915" in text, app_prompt[-800:])
+    check("codes (second review, 3a): Dana's own agent reads the same prompt as it is",
+          "482915" in own_prompt and "4111 1111 1111 1111" in own_prompt)
     apps.remove(ROBIN, app)
 
 
@@ -1620,7 +1841,9 @@ def test_written_by_app() -> None:
 
 test_whose_words()
 test_spend()
+test_run_limits()
 test_codes()
+test_app_watch_prompt()
 test_written_by_app()
 failed = [n for n, ok in results if not ok]
 print(f"\n{len(results) - len(failed)}/{len(results)} passed")

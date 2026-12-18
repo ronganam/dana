@@ -23,7 +23,8 @@ logger = logging.getLogger(__name__)
 
 
 
-@addon.tool(connector=Connector("get_current_time", "Get the current time"))
+@addon.tool(connector=Connector("get_current_time", "Get the current time",
+            gives="the current time and your time zone"))
 def get_current_time(conn: Connection) -> str:
     """Get the current date, time, day of the week and timezone: the base for any date or time you compute."""
     now = clock.now()
@@ -84,7 +85,8 @@ addon.add_tool(answer_ui.TOOL_NAME, show, description=answer_ui.DESCRIPTION, par
                available=answer_ui.available, realtime=False)
 
 
-@addon.tool(connector=Connector("get_weather", "Get the weather"))
+@addon.tool(connector=Connector("get_weather", "Get the weather",
+            gives="the weather at your Home zone (so, roughly where home is)"))
 async def get_weather(conn: Connection) -> str:
     """The weather now and today at the user's Home zone (condition, temperature, high / low, rain chance). Use this for any "what's the weather" — not web search."""
     from core import briefing
@@ -361,7 +363,9 @@ def _length(minutes: Optional[int]) -> str:
     return f" ({h} h {m:02d} min)" if h else f" ({m} min)"
 
 
-@addon.tool(available=_places_known, connector=Connector("list_place_visits", "List visits to places"))
+# Not on the connector: a history of where the user was is more than any add-on choice says (second review,
+# finding 4); it needs an opt-in of its own before an app may read it.
+@addon.tool(available=_places_known)
 def where_was_i(conn: Connection, days: int = 7, place: str = "") -> str:
     """Where the user was, from their arrivals at and departures from their places (Dana's phone app): per day, each place with its arrival, departure and how long they stayed. Use for "which days was I at the office", "when did I get home yesterday", "how long was I at the gym this week".
 

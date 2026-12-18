@@ -803,6 +803,7 @@ CONNECTOR_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 MAX_CONNECTOR_NAME = 64
 MAX_CONNECTOR_TITLE = 80
 MAX_CONNECTOR_DESCRIPTION = 1000
+MAX_CONNECTOR_GIVES = 160
 # ask(user, args) -> whether this call must always wait for the user's OK.
 ConnectorAsk = Union[bool, Callable[[Any, Dict[str, Any]], bool]]
 # pin(user, args) -> the arguments with loose targets made exact (or an awaitable of them); raises
@@ -835,8 +836,11 @@ class Connector:
     may use Dana's model (a compile, a file read, a task's emoji, a voice note's transcript,
     work it starts in the background): such calls count against the app's model-backed calls a
     day and are refused once it is reached or the month's budget is spent; a model call in an
-    app's call of a tool not marked is refused. The input schema is otherwise the tool's own;
-    what a call may do follows its flags."""
+    app's call of a tool not marked is refused. ``gives`` is what the tool hands a connected app, in a
+    short phrase the person choosing reads on the Connected apps page ("your bank transactions, with payees,
+    amounts and dates"): say the sensitive things plainly (whose messages, which numbers, where you were);
+    without it the page shows the title. The input schema is otherwise the tool's own; what a call may do
+    follows its flags."""
     name: str
     title: str
     description: Optional[str] = None
@@ -845,6 +849,7 @@ class Connector:
     pin: Optional[ConnectorPin] = None
     others_text: bool = False
     model: bool = False
+    gives: Optional[str] = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not CONNECTOR_NAME.match(self.name) \
@@ -864,6 +869,8 @@ class Connector:
             raise ValueError(f"Connector({self.name!r}): others_text must be True or False")
         if not isinstance(self.model, bool):
             raise ValueError(f"Connector({self.name!r}): model must be True or False")
+        if self.gives is not None:
+            _line(f"Connector({self.name!r})", "gives", self.gives, MAX_CONNECTOR_GIVES)
         if self.params is not None and (not isinstance(self.params, Mapping) or any(
                 not isinstance(k, str) or not isinstance(v, str) or not v.strip()
                 or len(v) > MAX_CONNECTOR_DESCRIPTION for k, v in self.params.items())):

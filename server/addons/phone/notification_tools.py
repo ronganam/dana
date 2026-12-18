@@ -47,7 +47,8 @@ def _line(n: dict) -> str:
     return f"- {n['id']} [{when}] {n.get('app_name')}{who}: {n.get('title') or ''} — {text} [{tags}, {state}]{sugg}"
 
 
-@addon.tool(untrusted_result=True, connector=Connector("search_phone_notifications", "Search phone notifications"))
+@addon.tool(untrusted_result=True, connector=Connector("search_phone_notifications", "Search phone notifications",
+            gives="searching your phone's notifications as they appeared: messages, mail, bank and delivery alerts"))
 async def search_notifications(conn: Connection, query: str, limit: int = 15) -> str:
     """Full-text search over the notifications the user's phone received (last 30 days), e.g. a bank message, a courier update or what someone wrote.
 
@@ -63,7 +64,8 @@ async def search_notifications(conn: Connection, query: str, limit: int = 15) ->
     return f"{len(items)} notification(s):\n" + "\n".join(_line(n) for n in items)
 
 
-@addon.tool(untrusted_result=True, connector=Connector("list_phone_notifications", "List phone notifications"))
+@addon.tool(untrusted_result=True, connector=Connector("list_phone_notifications", "List phone notifications",
+            gives="your phone's notifications now, with their text"))
 async def list_notifications(conn: Connection, bucket: Optional[Bucket] = None, app: Optional[str] = None,
                              hours: int = 24, include_dismissed: bool = False, limit: int = 30) -> str:
     """List recent phone notifications with Dana's triage (priority, category, whether they need the user).
@@ -176,7 +178,8 @@ def _record_snooze_undo(user: User, ids: list, before: dict) -> None:
     safe_record(f"Snoozed {len(ids)} notification(s)", _undo, "snooze_notifications")
 
 
-@addon.tool(is_write=True, connector=Connector("dismiss_phone_notifications", "Dismiss phone notifications"))
+@addon.tool(is_write=True, connector=Connector("dismiss_phone_notifications", "Dismiss phone notifications",
+            gives="dismissing notifications"))
 async def dismiss_notifications(conn: Connection, notification_ids: str = "", bucket: Optional[Bucket] = None) -> str:
     """Dismiss notifications in Dana's Inbox (they are also cleared from the phone's notification shade on its next sync).
 
@@ -205,7 +208,8 @@ async def dismiss_notifications(conn: Connection, notification_ids: str = "", bu
     return f"Dismissed {result['updated']} notification(s){missed}."
 
 
-@addon.tool(is_write=True, connector=Connector("snooze_phone_notifications", "Snooze phone notifications"))
+@addon.tool(is_write=True, connector=Connector("snooze_phone_notifications", "Snooze phone notifications",
+            gives="snoozing notifications"))
 async def snooze_notifications(conn: Connection, notification_ids: str, minutes: int = 0, until: str = "") -> str:
     """Snooze notifications: hide them from Dana's Inbox and the phone's notification shade until a time, then they come back.
 

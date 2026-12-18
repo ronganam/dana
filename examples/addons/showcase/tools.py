@@ -15,7 +15,7 @@ from addons.showcase.addon import addon
 
 # --- reference: tool ---
 # connector=: other assistants may call it too, over Dana's connector (a change: it runs and keeps its undo).
-@addon.tool(is_write=True, connector=Connector("showcase_add_plant", "Add a house plant"))
+@addon.tool(is_write=True, connector=Connector("showcase_add_plant", "Add a house plant", gives="adding house plants"))
 def showcase_add_plant(conn: Connection, name: str, every_days: int = 3) -> str:
     """Add a house plant to look after.
 

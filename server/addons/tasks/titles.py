@@ -7,7 +7,7 @@ import logging
 import re
 from typing import Optional
 
-from core import llm
+from core import authorship, llm
 from core.users import User
 from core.addons import sharing
 from addons.tasks import groups
@@ -107,13 +107,22 @@ def get_fitting_emoji(title: str) -> str:
             
     return "📝"
 
+def _shown(title: str) -> str:
+    """The title as the prompt quotes it: framed, naming the app, when a connected app's work writes it
+    (core/authorship.py; the answer is one emoji or one of the groups, checked, either way)."""
+    app = authorship.writing_app()
+    if not app:
+        return f"\"{title}\""
+    return "\n" + authorship.for_prompt({authorship.MARKS: {"title": app}}, "title", "the task", title)
+
+
 async def get_fitting_emoji_ai(title: str) -> str:
     """Ask the chat model for a single fitting emoji for the task description (any language)."""
     prompt = (
         f"Analyze the following task description and return exactly ONE single emoji character "
         f"that fits the task best. The description may be in any language: understand its meaning first. "
         f"Do not include any text, reasoning, whitespace, punctuation or explanation. Only a single emoji.\n\n"
-        f"Task: \"{title}\"\n"
+        f"Task: {_shown(title)}\n"
         f"Emoji:"
     )
     
@@ -156,7 +165,7 @@ async def get_fitting_group_ai(title: str, available_groups: list) -> str:
         f"from this list: {groups_list}. "
         f"The description may be in any language: understand its meaning first. "
         f"Return ONLY the group name, nothing else. No punctuation, no explanation.\n\n"
-        f"Task: \"{title}\"\n"
+        f"Task: {_shown(title)}\n"
         f"Group:"
     )
 

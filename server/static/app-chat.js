@@ -928,7 +928,9 @@ async function sendSelectionChoice(card, indices) {
     await runAssistantStream("/api/assistant/approve", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ session_id: currentSessionId, device: "web", action: "select", selection: indices })
+        // The card shows the whole prompt and every option: `read` says so (a connected app's pick needs it, as its
+        // approve does: server/docs/connector.md, "Approve only on the card").
+        body: JSON.stringify({ session_id: currentSessionId, device: "web", action: "select", selection: indices, read: true })
     }, ctx);
 }
 

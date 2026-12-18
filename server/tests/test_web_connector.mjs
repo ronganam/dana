@@ -243,7 +243,10 @@ check("limits: questions to Dana and work that needs Dana's model, only when rea
       C.limitNotes(limited({ asks_per_day: 49, model_calls_per_day: 99 })).length === 0
       && C.limitNotes(limited({ asks_per_day: 50 }))[0].text.startsWith("It reached its limit of 50 questions to Dana today")
       && C.limitNotes(limited({ model_calls_per_day: 100 }))[0].text.includes("need Dana to think")
-      && C.appRow(limited({ asks_per_day: 50 }), cloudChoices, now).alert === "Reached its limit of questions to Dana today");
+      && C.appRow(limited({ asks_per_day: 50 }), cloudChoices, now).alert === "Reached its limit of questions to Dana today"
+      && C.limitNotes(limited({ model_steps_per_day: 299 })).length === 0
+      && C.limitNotes(limited({ model_steps_per_day: 300 }))[0].text.startsWith("It reached its limit of 300 steps of Dana's thinking today")
+      && C.appRow(limited({ model_steps_per_day: 300 }), cloudChoices, now).alert === "Reached its limit of Dana's thinking today");
 check("limits: the minute's count only when at its limit", C.limitNotes(limited({ calls_per_minute: 50 })).length === 0
       && C.limitNotes(limited({ calls_per_minute: 60 }))[0].text.includes("60 calls a minute"));
 

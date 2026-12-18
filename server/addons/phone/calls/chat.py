@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, List, Optional, Tuple
 
-from core import user_profile
+from core import authorship, user_profile
 from core.text import untrusted
 from core.db import get_db_connection
 from core.users import User
@@ -191,7 +191,7 @@ def call_prompt(user: Optional[User], ref: str) -> Optional[str]:
     who = user_profile.for_user(user)
     pending = phone_suggestions.list_suggestions(user, "pending", call_id=ref)
     sugg = "\n".join(f"- {s['id']}: {suggestion_line(s)}" for s in pending) or "- (none)"
-    tasks = "\n".join(f"- {t['title']} ({t['status']})"
+    tasks = "\n".join(f"- {authorship.for_prompt(t, 'title', 'a task title')} ({t['status']})"
                       for t in tasks_service.tasks_for_call(user, ref)) or "- (none)"
     return (
         "## Opened from a phone call\n"
