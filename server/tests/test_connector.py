@@ -1447,8 +1447,90 @@ def test_spend() -> None:
     apps.remove(ROBIN, app)
 
 
+# Made-up messages: each must be hidden from a connected app (a verification or login message) …
+CODE_MESSAGES = [
+    "Your verification code is 482913", "482913 is your Google verification code. Don't share it.",
+    "G-482913 is your Google verification code.", "Use 4829 to sign in to Facebook", "Your login code: 48 29 13",
+    "Amazon OTP: 482-913", "Your one-time password is X7K9P2", "Your code is KXQ-PLM", "2FA code 55821903",
+    "PIN 9921 for your new card", "Verification: 7712-0091", "Your security code:\n482913",
+    "קוד האימות שלך הוא 482913", "הקוד שלך לכניסה: 4829", "סיסמה חד פעמית: 593021", "לאישור ההתחברות הזינו 771203",
+    "Reset your password: https://example.com/reset?t=AbCdEf1234567890XyZ",
+    "Sign in here https://app.example.com/magic/9f8e7d6c5b4a3f2e1d0c",
+]
+# … and each left exactly as it is: prices, amounts, dates, times, years, phone numbers, ordinary words.
+ORDINARY_MESSAGES = [
+    "The jacket costs 1,250 ₪", "Price 4999 NIS", "Paid $1234 today", "Pay 1450 ₪ by Friday",
+    "See you on 18/12/2026 at 10:30", "Back in 2026", "Call me at 050-1234567", "My number is +972 50 123 4567",
+    "Dinner at 8?", "The code review is at 3pm", "Meeting in room 1204", "תשלום של 1,250 ש\"ח בוצע",
+    "Your order #48291 has shipped", "Confirm dinner at 20:00 on 12.05", "Login page redesign is done",
+    "Confirm the meeting at 2026 headquarters", "Dress code: BLACK TIE", "הפגישה נדחתה לשעה 14:00",
+    "קודם תתקשר אליי 0501234567", "Your password expires in 30 days", "Code freeze starts Monday",
+    "Transfer of 25000 ₪ done", "Security meeting 10:00 room 3", "Your ride is arriving in 4 minutes",
+    "https://docs.example.com/d/1AbCdEfGhIjKlMnOpQ/edit",
+]
+
+
+def test_codes() -> None:
+    """Finding 4: a connected app never reads a verification or login message, or a whole card number."""
+    from addons.phone import notification_tools
+    from core import text_guard
+    from core.connector import protocol as connector_protocol
+    missed = [m for m in CODE_MESSAGES if text_guard.message_for_app(m) != text_guard.HIDDEN]
+    check("codes: every verification or login message (English, Hebrew, links) is hidden whole", not missed, missed)
+    mangled = [m for m in ORDINARY_MESSAGES if text_guard.message_for_app(m) != m]
+    twice = [m for m in CODE_MESSAGES + ORDINARY_MESSAGES
+             if text_guard.others_for_app(text_guard.others_for_app(m)) != text_guard.others_for_app(m)]
+    check("codes: guarding twice changes nothing more (a result is guarded where it runs and on its way out)",
+          not twice, twice)
+    check("codes: prices, amounts, dates, times, years, phone numbers and ordinary words are left as they are",
+          not mangled, mangled)
+    check("codes: an SMS from a short code or a service's name with a code-like group is hidden; from a person's "
+          "number or a contact's full name it is not",
+          text_guard.verification("Use 4321 now", "Google") and text_guard.verification("Use 4321 now", "12345")
+          and not text_guard.verification("Room 4321", "+972501234567")
+          and not text_guard.verification("Room 4321", "Gal Levi"))
+    cards = {"Card 4111 1111 1111 1111 charged 1,250.00 ₪": "Card •••• 1111 charged 1,250.00 ₪",
+             "4111-1111-1111-1111": "•••• 1111", "paid with 5500005555555559.": "paid with •••• 5559.",
+             "IBAN-ish 123456789012345678": "IBAN-ish 123456789012345678", "Call 050-1234567": "Call 050-1234567",
+             "4111 1111 1111 1111 2026": "•••• 1111 2026"}
+    got = {k: text_guard.mask_cards(k) for k in cards}
+    check("codes: card numbers (Luhn, with or without spaces or dashes) cut to their last four; other numbers kept",
+          got == cards, got)
+
+    @lab.tool(untrusted_result=True, connector=Connector("lab_inbox", "Read the lab inbox"))
+    def lab_inbox(conn: Any) -> str:
+        return ("- Gal: dinner at 8? the bill was 1,250 ₪\n- Bank: Your verification code is 482913\n"
+                "- Maya: my card is 4111 1111 1111 1111")
+    _, app = apps.create(ROBIN, "Inbox reader", ["lab"])
+    own = asyncio.run(registry.execute(ROBIN, "lab_inbox", {}))
+    out = asyncio.run(connector_protocol.call(app, ROBIN, "lab_inbox", {}))
+    text = "\n".join(out.texts)
+    check("codes: over the connector the code's message is hidden whole and the card cut to its last four; the "
+          "other messages are left; the frame stays whole",
+          "482913" not in text and text_guard.HIDDEN in text and "•••• 1111" in text and "4111 1111" not in text
+          and "dinner at 8? the bill was 1,250 ₪" in text and carries_untrusted(text) and text.count(UNTRUSTED_FENCE) == 3,
+          text)
+    check("codes: Dana's own agent reads the same tool as it is", "482913" in own and "4111 1111 1111 1111" in own, own)
+    with registry.for_app(ROBIN.id, app.id, {"lab"}, {"lab_inbox"}):
+        inside = asyncio.run(registry.execute(ROBIN, "lab_inbox", {}))
+    check("codes: inside an app's work (an ask_dana run, a held call, an app's watch) the tool's result is guarded "
+          "where it runs, so Dana's agent working for the app never reads the code either",
+          "482913" not in inside and text_guard.HIDDEN in inside and "•••• 1111" in inside, inside)
+    sms = {"id": "n1", "posted_at": "2026-12-17T09:30", "app_name": "Messages",
+           "package": "com.google.android.apps.messaging", "title": "BANK", "text": "Use 4821 to continue",
+           "priority": "low", "category": "info", "status": "active"}
+    plain = notification_tools._line(sms)
+    with registry.for_app(ROBIN.id, app.id, {"phone"}, {"list_notifications"}):
+        guarded = notification_tools._line(sms)
+    check("codes: a phone notification from an SMS service sender with a code is hidden from an app, not from Dana",
+          "4821" in plain and "4821" not in guarded and text_guard.HIDDEN in guarded, guarded)
+    lab.remove_tool("lab_inbox")
+    apps.remove(ROBIN, app)
+
+
 test_whose_words()
 test_spend()
+test_codes()
 failed = [n for n, ok in results if not ok]
 print(f"\n{len(results) - len(failed)}/{len(results)} passed")
 sys.exit(1 if failed else 0)

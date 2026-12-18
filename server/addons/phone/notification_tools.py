@@ -8,7 +8,8 @@ from core import clock
 from core.db import get_db_connection
 from core.undoable import safe_record
 from core.users import User
-from core.addons import Connection, Connector
+from core.addons import Connection, Connector, shown_to_app
+from core.text_guard import HIDDEN
 from addons.phone.addon import addon
 from addons.phone.notifications import shade, store, summary as ns
 from addons.phone.notifications.values import BUCKETS
@@ -22,9 +23,22 @@ def _bad_bucket(bucket: Optional[str]) -> Optional[str]:
     return None
 
 
+# The phone's SMS apps: a notification's title there is the sender (a short code, a service's name, a person).
+SMS_APPS = frozenset({"com.google.android.apps.messaging", "com.samsung.android.messaging", "com.android.mms",
+                      "com.android.messaging", "com.oneplus.mms", "com.motorola.messaging", "com.textra",
+                      "com.microsoft.android.smsorganizer", "org.thoughtcrime.securesms"})
+
+
 def _line(n: dict) -> str:
     when = str(n.get("posted_at") or "")[:16].replace("T", " ")
     who = f" ({n['sender']})" if n.get("sender") and n.get("sender") != n.get("title") else ""
+    sms_from = (n.get("sender") or n.get("title") or "") if n.get("package") in SMS_APPS else None
+    # The title and the text are one message: a connected app reads neither when it is a verification message.
+    whole = shown_to_app(f"{n.get('title') or ''}\n{n.get('text') or ''}", sms_from)
+    if whole == HIDDEN:
+        n = {**n, "title": "", "text": HIDDEN}
+    else:
+        n = {**n, "title": shown_to_app(n.get("title") or ""), "text": shown_to_app(n.get("text") or "")}
     text = (n.get("text") or "").replace("\n", " ")[:220]
     tags = f"{n.get('priority') or '?'}/{n.get('category') or 'untriaged'}"
     sugg = f" · {len([s for s in n.get('suggestions') or [] if s['status'] == 'pending'])} pending suggestion(s)" \
