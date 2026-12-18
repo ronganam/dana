@@ -152,6 +152,10 @@
       text: `It reached its limit of ${most.held_per_day} requests to you today: it can't ask you for more until midnight.` });
     else if (near("held_per_day")) out.push({ key: "held_per_day", reached: false,
       text: `It has asked you ${n("held_per_day")} times today, of the ${most.held_per_day} it may.` });
+    if (at("asks_per_day")) out.push({ key: "asks_per_day", reached: true,
+      text: `It reached its limit of ${most.asks_per_day} questions to Dana today: it can ask Dana again after midnight.` });
+    if (at("model_calls_per_day")) out.push({ key: "model_calls_per_day", reached: true,
+      text: `It reached its limit of ${most.model_calls_per_day} requests that need Dana to think today: those work again after midnight.` });
     if (at("result_chars_per_day")) out.push({ key: "result_chars_per_day", reached: true,
       text: "It reached the most it may read in a day: it can read again after midnight." });
     else if (near("result_chars_per_day")) out.push({ key: "result_chars_per_day", reached: false,
@@ -164,7 +168,8 @@
     const r = limitNotes(app).find((l) => l.reached);
     if (!r) return "";
     return { calls_per_minute: "Calling too fast: slowed down", sends_per_day: "Reached its limit of sends today",
-             held_per_day: "Reached its limit of requests to you today", result_chars_per_day: "Reached its reading limit today" }[r.key] || "";
+             held_per_day: "Reached its limit of requests to you today", result_chars_per_day: "Reached its reading limit today",
+             asks_per_day: "Reached its limit of questions to Dana today", model_calls_per_day: "Reached its limit of work for Dana today" }[r.key] || "";
   }
 
   /** Why apps used over the internet cannot be added now, in a person's words: not set up at all, or set up with a
@@ -185,6 +190,7 @@
   const REFUSED = {
     address: "came from an address that isn't Claude's", token: "had a wrong or old key", paused: "came while every app was paused",
     path: "asked for something other than Dana's connector", shape: "weren't a request Claude would send", limit: "were past an app's limits",
+    inactive: "used the key of an app of yours that is paused or has ended", busy: "came faster than Dana answers",
   };
   /** The requests refused this week: {count, line ("412 requests refused this week"), reasons: [[n, words]]}, the
    *  biggest first; null with none. */
