@@ -15,6 +15,7 @@ from aiohttp import web
 from core.addons import store as addon_store
 from core.auth import request_user
 from core.users import User
+from core.same_origin import json_body
 from addons.browser import agent, sessions, store, worker
 from addons.browser.addon import ADDON, ASK_MODES
 
@@ -45,7 +46,7 @@ def _worker_error(e: worker.WorkerError) -> web.Response:
 
 async def _body(request: web.Request) -> Dict[str, Any]:
     try:
-        body = await request.json()
+        body = await json_body(request)
     except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
         raise web.HTTPBadRequest(text=json.dumps({"error": "invalid", "message": "The body must be JSON."}),
                                  content_type="application/json")

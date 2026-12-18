@@ -29,6 +29,7 @@ from aiohttp import web
 from core import user_locale, user_rows, users, wake_window
 from core.auth import request_user
 from core.users import User
+from core.same_origin import json_body
 
 
 NAME_MAX = 80
@@ -65,7 +66,7 @@ async def put_profile_api(request: web.Request) -> web.Response:
     """PUT /api/profile"""
     user = request_user(request)
     try:
-        body = await request.json()
+        body = await json_body(request)
     except (json.JSONDecodeError, ValueError):
         return web.json_response({"error": "invalid", "detail": "a JSON object is expected"}, status=400)
     if not isinstance(body, dict):

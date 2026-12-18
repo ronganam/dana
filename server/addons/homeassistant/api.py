@@ -21,6 +21,7 @@ from aiohttp import web
 from core import zones
 from core.auth import request_user
 from core.addons import store
+from core.same_origin import json_body
 from addons.homeassistant import client as ha_client, config as ha_config, pinned as ha_pinned
 
 logger = logging.getLogger(__name__)
@@ -128,7 +129,7 @@ async def ha_states_api(request: web.Request) -> web.Response:
 async def ha_call_service_api(request: web.Request) -> web.Response:
     """POST /api/ha/service — call a HA service (climate.set_temperature, etc.)."""
     try:
-        data = await request.json()
+        data = await json_body(request)
     except Exception:
         return web.json_response({"error": "Invalid JSON body"}, status=400)
 
@@ -173,7 +174,7 @@ async def pinned_put_api(request: web.Request) -> web.Response:
     """PUT /api/ha/pinned {entity_ids: [...] | null} — pin exactly these, in this order (null: the defaults)."""
     conn = _ha_conn(request)
     try:
-        data = await request.json()
+        data = await json_body(request)
     except Exception:
         return web.json_response({"error": "Invalid JSON body"}, status=400)
     if not isinstance(data, dict) or "entity_ids" not in data:
@@ -193,7 +194,7 @@ async def pinned_toggle_api(request: web.Request) -> web.Response:
     """POST /api/ha/pinned/toggle {entity_id} — switch it on / off; its tile afterwards."""
     conn = _ha_conn(request)
     try:
-        data = await request.json()
+        data = await json_body(request)
     except Exception:
         return web.json_response({"error": "Invalid JSON body"}, status=400)
     entity_id = str((data or {}).get("entity_id") or "").strip() if isinstance(data, dict) else ""

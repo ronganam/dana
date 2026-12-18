@@ -22,6 +22,7 @@ from core import devices, ratelimit
 from core import setup as setup_mode
 from core.auth import set_session_cookie
 from core.pages_api import server_version
+from core.same_origin import json_body
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +48,7 @@ async def create_admin_api(request: web.Request) -> web.Response:
     if wait:
         return ratelimit.too_many(wait)
     try:
-        body = await request.json()
+        body = await json_body(request)
     except (json.JSONDecodeError, ValueError):
         body = None
     if not isinstance(body, dict) or not all(isinstance(body.get(k, ""), str) for k in ("code", "name")):

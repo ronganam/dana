@@ -16,6 +16,7 @@ from typing import Any, Dict
 from aiohttp import web
 
 from core import budget, paths
+from core.same_origin import json_body
 from addons.knowledge import projects as knowledge_projects
 from addons.phone import suggestions as phone_suggestions
 from addons.phone.access import phone_user
@@ -120,7 +121,7 @@ async def update_call_api(request: web.Request) -> web.Response:
     user = phone_user(request)
     call_id = request.match_info.get("id")
     try:
-        data = await request.json()
+        data = await json_body(request)
     except Exception:
         return web.json_response({"error": "Invalid JSON"}, status=400)
     fields: Dict[str, Any] = {}
@@ -191,7 +192,7 @@ async def reanalyze_call_api(request: web.Request) -> web.Response:
     user = phone_user(request)
     call_id = request.match_info.get("id")
     try:
-        body = await request.json() if request.can_read_body else {}
+        body = await json_body(request) if request.can_read_body else {}
     except Exception:
         body = {}
     custom_instructions = (body.get("custom_instructions") or "").strip()

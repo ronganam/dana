@@ -20,6 +20,7 @@ from aiohttp import web
 
 from core.auth import request_user
 from core.addons import crypto, store
+from core.same_origin import json_body
 from addons.mcp import client, servers, tools
 from addons.mcp.addon import ADDON
 
@@ -43,7 +44,7 @@ async def add_api(request: web.Request) -> web.Response:
     user = request_user(request)
     store.require(user, ADDON)
     try:
-        body = await request.json()
+        body = await json_body(request)
     except ValueError:
         body = None
     if not isinstance(body, dict):

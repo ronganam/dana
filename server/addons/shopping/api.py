@@ -34,6 +34,7 @@ from core import pages_api
 from core.auth import request_user
 from core.users import User
 from core.addons import store
+from core.same_origin import json_body
 from addons.shopping import events, history, invites, items, lists
 from addons.shopping.lists import ShoppingList
 from addons.shopping.names import TooMany, item_input, parse_text
@@ -76,7 +77,7 @@ def _target(request: web.Request, user: User) -> ShoppingList:
 
 async def _body(request: web.Request) -> Dict[str, Any]:
     try:
-        data = await request.json()
+        data = await json_body(request)
     except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
         raise _Refused(_error(400, "invalid", "The body must be JSON.")) from None
     if not isinstance(data, dict):

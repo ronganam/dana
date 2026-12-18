@@ -22,6 +22,7 @@ from core import clock
 from core.auth import request_user
 from core.users import User
 from core.addons import sharing, store
+from core.same_origin import json_body
 from addons.people import store as people_store, values as people_values
 from addons.phone import config as phone_config
 from addons.phone.calls import store as calls_store
@@ -69,7 +70,7 @@ async def create_task_api(request: web.Request) -> web.Response:
     """POST /api/tasks"""
     user = _tasks_user(request)
     try:
-        data = await request.json()
+        data = await json_body(request)
         title = (data.get("title") or "").strip()
         if not title:
             return web.json_response({"error": "Title is required"}, status=400)
@@ -108,7 +109,7 @@ async def update_task_api(request: web.Request) -> web.Response:
     user = _tasks_user(request)
     task_id = request.match_info.get("id")
     try:
-        data = await request.json()
+        data = await json_body(request)
         task_data = tasks_service.get_task(user, task_id)
         if not task_data:
             return web.json_response({"error": "Task not found"}, status=404)
@@ -185,7 +186,7 @@ async def snooze_task_api(request: web.Request) -> web.Response:
     user = _tasks_user(request)
     task_id = request.match_info.get("id")
     try:
-        data = await request.json()
+        data = await json_body(request)
         snooze_type = data.get("type", "time")
 
         if tasks_service.get_task(user, task_id) is None:
@@ -254,7 +255,7 @@ async def create_task_group_api(request: web.Request) -> web.Response:
     """POST /api/task-groups"""
     user = _tasks_user(request)
     try:
-        data = await request.json()
+        data = await json_body(request)
         name = (data.get("name") or "").strip()
         if not name:
             return web.json_response({"error": "Name is required"}, status=400)
@@ -275,7 +276,7 @@ async def update_task_group_api(request: web.Request) -> web.Response:
     user = _tasks_user(request)
     group_id = request.match_info.get("id")
     try:
-        data = await request.json()
+        data = await json_body(request)
         row = task_groups.get_group(user, group_id)
         if not row:
             return web.json_response({"error": "Task group not found"}, status=404)
@@ -324,7 +325,7 @@ async def add_task_link_api(request: web.Request) -> web.Response:
     user = _tasks_user(request)
     task_id = request.match_info.get("id")
     try:
-        data = await request.json()
+        data = await json_body(request)
     except Exception:
         return web.json_response({"error": "Invalid JSON"}, status=400)
     ref_type = (data.get("ref_type") or "").strip()

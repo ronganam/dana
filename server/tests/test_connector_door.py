@@ -951,6 +951,37 @@ async def test_switch(s: aiohttp.ClientSession, inside: Door, c: TestClient, t: 
           and "Sent to Gal" in text_of(second), (approved, second))
 
 
+async def test_forgery(s: aiohttp.ClientSession, inside: Door, c: TestClient, t: Dict[str, Any]) -> None:
+    """The second review's N1: the app knows a held call's id, so a page on another origin of the owner's site that
+    makes the owner's browser send the approval (the cookie rides along) would defeat the approval itself."""
+    sent = RAN.get("gate_send", 0)
+    waiting = await call(s, inside.url, t["act"], "gate_send", {"to": "Maya", "text": "forged"})
+    action = waiting["structuredContent"]["action_id"]
+    cookie = {"Cookie": f"dana_session={users.session_cookie_value(DEVICE_TOKENS[ROBIN.id])}"}
+    forged = {}
+    for name, extra in (("text/plain from another site", {"Content-Type": "text/plain",
+                                                          "Origin": "https://other.example.com"}),
+                        ("a form type from another site", {"Content-Type": "application/x-www-form-urlencoded",
+                                                           "Origin": "https://other.example.com"}),
+                        ("JSON from another subdomain", {"Content-Type": "application/json", "Sec-Fetch-Site": "same-site",
+                                                         "Origin": "https://other.example.com"})):
+        r = await c.post(f"/api/connector/held/{action}", headers={**cookie, **extra},
+                         data=b'{"action": "approve", "read": true}')
+        forged[name] = r.status
+    r = await c.put("/api/connector/state", headers={**cookie, "Content-Type": "text/plain",
+                                                     "Origin": "https://other.example.com"}, data=b'{"paused": true}')
+    forged["the switch"] = r.status
+    still = held.get(ROBIN, action)
+    check("a held call's approval (and the switch) forged from another origin's page with the owner's cookie: 403, "
+          "the call still waits, nothing sent",
+          set(forged.values()) == {403} and still is not None and still.status == "waiting"
+          and RAN.get("gate_send", 0) == sent and not state.paused(), forged)
+    r = await c.post(f"/api/connector/held/{action}", headers={**cookie, "Content-Type": "application/json",
+                                                               "Sec-Fetch-Site": "same-origin"},
+                     data=b'{"action": "deny"}')
+    check("…while the owner's own page answers it with the same cookie", r.status == 200, r.status)
+
+
 async def test_limits(s: aiohttp.ClientSession, inside: Door, c: TestClient) -> None:
     robin = h(DEVICE_TOKENS[ROBIN.id])
 
@@ -1139,6 +1170,7 @@ async def main() -> None:
             await test_failure_limit(s, inside, t)
             await test_header(s, c, t)
             await test_switch(s, inside, c, t)
+            await test_forgery(s, inside, c, t)
             await test_limits(s, inside, c)
             await test_deadline(s, inside, t)
             await test_notices_and_counts(s, c)

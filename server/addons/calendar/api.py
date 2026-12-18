@@ -19,6 +19,7 @@ from addons.google_account import api as google_api
 from addons.calendar import client as calendar_client, config as calendar_config, events as calendar_events
 from core.addons import store
 from core.addons.store import NotConnected
+from core.same_origin import json_body
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +39,7 @@ async def save_calendar_selections_api(request: web.Request) -> web.Response:
     user = request_user(request)
     store.require(user, calendar_config.ADDON)
     try:
-        data = await request.json()
+        data = await json_body(request)
         calendar_ids = data.get("calendar_ids", [])
 
         if not isinstance(calendar_ids, list):

@@ -48,6 +48,7 @@ from core.connector import (apps, catalog, held as held_calls, limits, network, 
                             tools)
 from core.connector.catalog import Invalid
 from core.users import User
+from core.same_origin import json_body
 
 logger = logging.getLogger(__name__)
 
@@ -70,7 +71,7 @@ def _not_found() -> web.Response:
 
 async def _body(request: web.Request) -> Union[Dict[str, Any], web.Response]:
     try:
-        body = await request.json()
+        body = await json_body(request)
     except (json.JSONDecodeError, ValueError):
         body = None
     if not isinstance(body, dict):

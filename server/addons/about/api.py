@@ -37,6 +37,7 @@ from core.users import User
 from addons.about import archive, facts, legacy, recall
 from addons.about.values import SECTION_KEYS
 from core.addons import store
+from core.same_origin import json_body
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +56,7 @@ def _err(message: str, status: int = 400) -> web.Response:
 
 async def _body(request: web.Request) -> Optional[Dict[str, Any]]:
     try:
-        data = await request.json()
+        data = await json_body(request)
     except Exception:
         return None
     return data if isinstance(data, dict) else None
@@ -270,7 +271,7 @@ async def create_memory_api(request: web.Request) -> web.Response:
     other key adds a fact ("key: value")."""
     user = about_user(request)
     try:
-        data = await request.json()
+        data = await json_body(request)
         key = (data.get("key") or "").strip()
         value = (data.get("value") or "").strip()
         category = (data.get("category") or "general").strip()

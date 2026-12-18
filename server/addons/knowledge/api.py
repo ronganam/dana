@@ -35,6 +35,7 @@ from core.auth import request_user
 from core.users import User
 from core.addons import sharing, store
 from core.addons.store import NotConnected
+from core.same_origin import json_body
 from addons.knowledge import entries as knowledge_entries, files as knowledge_files, keep, keeper, links
 from addons.knowledge import projects as knowledge_projects, sections as knowledge_sections
 
@@ -95,7 +96,7 @@ async def create_project_api(request: web.Request) -> web.Response:
     """POST /api/projects"""
     user = _knowledge_user(request)
     try:
-        data = await request.json()
+        data = await json_body(request)
         title = (data.get("title") or "").strip()
         if not title:
             return web.json_response({"error": "Title is required"}, status=400)
@@ -121,7 +122,7 @@ async def update_project_api(request: web.Request) -> web.Response:
     user = _knowledge_user(request)
     project_id = request.match_info.get("id")
     try:
-        data = await request.json()
+        data = await json_body(request)
         updated = knowledge_projects.update_project(
             user,
             project_id,
@@ -165,7 +166,7 @@ async def create_entry_api(request: web.Request) -> web.Response:
     """POST /api/entries"""
     user = _knowledge_user(request)
     try:
-        data = await request.json()
+        data = await json_body(request)
         project_id = data.get("project_id")
         if not project_id:
             return web.json_response({"error": "project_id is required"}, status=400)
@@ -202,7 +203,7 @@ async def update_entry_api(request: web.Request) -> web.Response:
     user = _knowledge_user(request)
     entry_id = request.match_info.get("id")
     try:
-        data = await request.json()
+        data = await json_body(request)
         editable = ("kind", "title", "body", "fields", "tags", "status", "priority", "due_at", "url", "section_id",
                     "decision")
         changes = {key: value for key, value in data.items() if key in editable}
@@ -259,7 +260,7 @@ async def create_section_api(request: web.Request) -> web.Response:
     user = _knowledge_user(request)
     project_id = request.match_info.get("id", "")
     try:
-        data = await request.json()
+        data = await json_body(request)
         if not (data.get("title") or "").strip():
             return web.json_response({"error": "Title is required"}, status=400)
         section_id = knowledge_sections.create_section(
@@ -282,7 +283,7 @@ async def update_section_api(request: web.Request) -> web.Response:
     user = _knowledge_user(request)
     section_id = request.match_info.get("id", "")
     try:
-        data = await request.json()
+        data = await json_body(request)
         editable = ("title", "icon", "kind", "columns", "summary", "position")
         updated = knowledge_sections.update_section(user, section_id,
                                                     **{k: v for k, v in data.items() if k in editable})
@@ -374,7 +375,7 @@ async def update_file_api(request: web.Request) -> web.Response:
     user = _knowledge_user(request)
     entry_id, file_id = request.match_info.get("id", ""), request.match_info.get("file_id", "")
     try:
-        data = await request.json()
+        data = await json_body(request)
         saved = knowledge_files.update_file(user, entry_id, file_id, name=data.get("name"), note=data.get("note"))
         if saved is None:
             return web.json_response({"error": "File not found"}, status=404)
@@ -414,7 +415,7 @@ async def media_file_api(request: web.Request) -> web.StreamResponse:
 
 async def _body(request: web.Request) -> dict:
     try:
-        data = await request.json()
+        data = await json_body(request)
         return data if isinstance(data, dict) else {}
     except Exception:
         return {}

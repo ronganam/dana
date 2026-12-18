@@ -45,6 +45,7 @@ from core import undo, users
 from core.auth import request_user
 from core.users import User
 from core.addons import crypto, store as connections
+from core.same_origin import json_body
 from addons.money import (alerts, categories, config, dashboard, explore, flow_slice, imports, insights, marks, meals, otp, over_time, periods,
                           plan, portfolio, providers, queries, rules, savings, schedule, signals, sources, store)
 
@@ -64,7 +65,7 @@ def _error(status: int, error: str, **extra: Any) -> web.Response:
 
 async def _body(request: web.Request) -> Dict[str, Any]:
     try:
-        body = await request.json()
+        body = await json_body(request)
     except ValueError:
         raise web.HTTPBadRequest(text='{"error": "invalid", "message": "the body must be JSON"}',
                                  content_type="application/json") from None

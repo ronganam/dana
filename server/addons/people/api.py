@@ -28,6 +28,7 @@ from core import budget
 from core.auth import request_user
 from core.users import User
 from core.addons import store as connections
+from core.same_origin import json_body
 from addons.people import cadence, detail, merge, proposals, store
 from addons.people.briefs import refresh_brief
 from addons.people.values import ADDON
@@ -45,7 +46,7 @@ def people_user(request: web.Request) -> User:
 
 async def _json(request: web.Request) -> dict:
     try:
-        data = await request.json()
+        data = await json_body(request)
         return data if isinstance(data, dict) else {}
     except Exception:
         return {}
