@@ -12,7 +12,11 @@ number right after a word that names a reference (an order, a booking, a room, a
 "אישור הזמנה") or an amount (a deposit, a price), a date, a time, a year, a phone number or part of a word is no
 code. A message that weighs enough is replaced whole by :data:`HIDDEN`. A sign-in, reset or magic link (a long
 token, with a sign-in word in the link or around it) hides its message too. Text is read as written and as meant:
-zero-width characters dropped, "c 0 d e" and "4 8 2 9 1 5" joined, "c0de" read as "code", digits of any script.
+zero-width characters dropped, "c 0 d e" and "4 8 2 9 1 5" joined, "c0de" read as "code", digits of any script,
+digits spelled out ("four one seven two") read as digits. A sign-in's number to match ("Approve with 73") counts
+with a sign-in word on its line; a service's automated text ("Reply STOP") counts; the code alone in its sentence
+after a name ("Uber: 4417.") counts as alone. What it catches, measured: docs/connector.md, "Codes and card
+numbers".
 
 Whatever the words around them, secret keys and tokens of known shapes (``ghp_…``, ``sk-…``, ``xoxb-…``, AWS
 keys, JWTs, private keys) become :data:`SECRET_HIDDEN`, and a card number (13 to 19 digits, spaces, dashes, dots,
@@ -56,7 +60,10 @@ _STRONG = _words(
     r"|one[\s-]?time|authenticat\w*|auth|tokens?",
     r"קוד|הקוד|אימות|לאמת|סיסמ[הא]|סיסמת[\u05d0-\u05ea]*|התחברות|להתחבר|חד[\s-]?פעמי[\u05d0-\u05ea]*|הזדהות|כניסה",
     r"código|codigo|clave|contraseña|verificación|mot de passe|vérification|passwort|bestätigungscode|anmeldecode"
-    r"|codice|senha|код|кода|пароль|подтверждени\w*|رمز|كود|كلمة المرور")
+    r"|codice|senha|код|кода|пароль|подтверждени\w*|رمز|كود|كلمة المرور"
+    # the roots most languages build these words on: kod / kode / kodu (Polish, Indonesian, Turkish, Nordic…),
+    # verif- / weryfik- / doğrula-, parol / passw-
+    r"|k[oó]d[a-ząęıüşğ]{0,5}|verifi\w*|weryfik\w*|doğrula\w*|parol\w*|passw\w*")
 # Chinese, Japanese and Korean words for a code: no spaces around them to look for.
 _STRONG = re.compile(_STRONG.pattern + r"|验证码|校验码|动态码|動態碼|驗證碼|認証コード|確認コード|인증번호|인증 ?코드",
                      re.IGNORECASE)
@@ -89,11 +96,17 @@ _MONEY_WORD = _words(r"deposit|price|prices|cost|costs|paid|pay|payment|total|ba
 _MONEY = re.compile(r"[₪$€£%]|ש[\"״]ח|\b(?:nis|ils|usd|eur|gbp|shekels?|dollars?|percent)\b", re.IGNORECASE)
 # "code" that names no secret: a dress code, a promo code, a code review.
 _DRESS = re.compile(r"(?:dress|promo|promotional|discount|coupon|voucher|referral|zip|postal|area|country|source|qr"
-                    r"|bar|tracking|colou?r|error|status|tax|product|sku)\s*codes?|code\s+(?:review|freeze|red|blue"
-                    r"|name|base|style)|קוד\s+(?:הנחה|קופון|קופה|לבוש|מוצר|שגיאה)", re.IGNORECASE)
+                    r"|bar|tracking|colou?r|error|status|tax|product|sku|order|school|institution|branch|class|course|item"
+                    r"|station|airport|country|language|dialing|bank|swift|iban)\s*codes?|code\s+(?:review|freeze|red|blue"
+                    r"|name|base|style)|קוד\s+(?:הנחה|קופון|קופה|לבוש|מוצר|שגיאה|מוסד|סניף|בנק)|סמל\s+מוסד",
+                    re.IGNORECASE)
 # "code: ABCDEF", "הקוד הוא KXQ-PLM", "your code is kxqplm": letters only count right after a word for a code.
 _CODE_IS = re.compile(rf"(?:\b(?:codes?|otp|passcodes?|pin)\b|{_PFX}קוד{_NOT_HE}|código|код)\s*"
                       r"(?:is|הוא|es|est)?\s*[:\-]?\s*([A-Za-z]{3,5}-[A-Za-z]{3,5}|[A-Za-z]{6,10})\b", re.IGNORECASE)
+# The number a sign-in asks to match or pick on another device: two or three digits right after "approve with",
+# "tap", "select"… (counted only when a sign-in word is on the line).
+_MATCH_NUMBER = re.compile(r"\b(?:approve|confirm|tap|select|choose|pick|enter)\s+(?:with\s+|the\s+number\s+)?(\d{2,3})"
+                           r"\b(?![.,:/]\d)", re.IGNORECASE)
 _SALE = _words(r"off|discount|sale|promo|coupon|voucher|deal", r"הנחה|מבצע|קופון|שובר")
 _RESET_WORDS = re.compile(r"sign[\s_-]?in|signin|log[\s_-]?in|login|reset|verify|verification|magic|password|passwd"
                           r"|auth|otp|sso|session|activate|activation|confirm|invite|one[\s_-]?time"
@@ -179,9 +192,19 @@ def mask_secrets(text: str) -> str:
     return mask_cards(_SECRET.sub(SECRET_HIDDEN, text))
 
 
+_DIGIT_WORDS = {"zero": "0", "oh": "0", "one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6",
+                "seven": "7", "eight": "8", "nine": "9"}
+# Four or more digits spelled out ("four one seven two nine three"): read as the digits.
+_SPELLED = re.compile(r"\b(?:(?:" + "|".join(_DIGIT_WORDS) + r")[\s,-]+){3,}(?:" + "|".join(_DIGIT_WORDS) + r")\b",
+                      re.IGNORECASE)
+
+
 def _read(text: str) -> Tuple[str, str]:
-    """``text`` as meant (zero-width characters dropped, spaced-out letters and digits joined), and the same with
-    digits inside words read as letters ("c0de"), for the words. Lines stay where they are."""
+    """``text`` as meant (zero-width characters dropped, spaced-out letters and digits joined, digits spelled out
+    read as digits), and the same with digits inside words read as letters ("c0de"), for the words. Lines stay
+    where they are."""
+    text = _SPELLED.sub(lambda m: "".join(_DIGIT_WORDS[w.lower()] for w in re.findall(r"[A-Za-z]+", m.group(0))),
+                        text)
     base = _SPACED.sub(lambda m: m.group(0).replace(" ", ""), _ZERO_WIDTH.sub("", text))
     return base, _LEET_AT.sub(lambda m: _LEET[m.group(0)], base)
 
@@ -195,7 +218,7 @@ def _strong_before(words: str, at: int) -> bool:
 def _is_reference(words: str, start: int) -> bool:
     """A number at ``start`` names a reference or an amount: such a word just before it ("order 4829157",
     "deposit is 4500", "אישור הזמנה 482915"), with no word for a code between."""
-    before = words[max(0, start - 28):start]
+    before = words[max(0, start - 40):start]
     for pattern in (_REFERENCE, _MONEY_WORD):
         last = None
         for last in pattern.finditer(before):
@@ -240,6 +263,11 @@ def _code_runs(base: str, words: str) -> List[Tuple[int, int]]:
         if not _strong_before(words, m.start()) and _is_reference(words, m.start()):
             continue
         found.append((m.start(), m.end()))
+    for m in _MATCH_NUMBER.finditer(words):  # a sign-in's number to match ("Approve with 73 on your phone")
+        line_start = words.rfind("\n", 0, m.start()) + 1
+        line_end = words.find("\n", m.end())
+        if _STRONG.search(words[line_start:line_end if line_end >= 0 else len(words)]):
+            found.append((m.start(1), m.end(1)))
     for m in _CODE_IS.finditer(words):
         token = base[m.start(1):m.end(1)]
         if _DRESS.search(words[max(0, m.start() - 14):m.end()]):
@@ -249,6 +277,21 @@ def _code_runs(base: str, words: str) -> List[Tuple[int, int]]:
         if "-" in token or token.isupper() and vowels <= 0.34 or vowels <= 0.2:
             found.append((m.start(1), m.end(1)))
     return found
+
+
+_AUTOMATED = re.compile(r"reply\s+stop|stop\s+to\s+(?:unsubscribe|opt|end|cancel)|unsubscribe|msg\s*&\s*data"
+                        r"|להסרה|הסרה\s+השב", re.IGNORECASE)
+
+
+def _sentence(line: str, code: str) -> str:
+    """The sentence of ``line`` that holds ``code`` ("Uber: 4417" of "Uber: 4417. Reply STOP to unsubscribe")."""
+    at = line.find(code)
+    if at < 0:
+        return line
+    stops = [e + 2 for e in (line.rfind(p, 0, at) for p in (". ", "! ", "? ")) if e >= 0]
+    start = max(stops) if stops else 0
+    ends = [e for e in (line.find(p, at + len(code)) for p in (". ", "! ", "? ")) if e >= 0]
+    return line[start:min(ends) + 1 if ends else len(line)]
 
 
 def _weight(base: str, words: str, line: str, line_words: str, code: Tuple[int, int], service: bool,
@@ -270,7 +313,9 @@ def _weight(base: str, words: str, line: str, line_words: str, code: Tuple[int, 
         weight += 1
     if service:
         weight += 2
-    head = _LIST_HEAD.sub("", line, count=1)
+    if _AUTOMATED.search(line_words):
+        weight += 1  # a service's automated text ("Reply STOP to unsubscribe")
+    head = _sentence(_LIST_HEAD.sub("", line, count=1), base[cs:ce])
     rest = head.replace(base[cs:ce], " ", 1).strip(" .!:-–—")
     if _DRESS.search(line_words) or _SALE.search(line_words) and not base[cs:ce].replace(" ", "").isdigit():
         weight -= 2  # a promo code, a discount (SUMMER2024: an OTP is digits)

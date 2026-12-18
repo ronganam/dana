@@ -223,10 +223,37 @@ def gets(tools: Sequence[Tool]) -> str:
     return line[:1].upper() + line[1:] + "." if line else ""
 
 
+# Said of an add-on whose marked tools hand an app what others wrote (messages, mail, notifications): the
+# verification net (core/text_guard.py) hides the codes it recognises, not every one.
+CODES_READABLE = "Codes and sign-in links sent to you may be readable: Dana hides the ones it recognises, not every one."
+
+
 def about(addon: Addon, tools: Sequence[Tool]) -> str:
     """What a connected app would get of an add-on, in one line a person reads when choosing: what its marked
-    ``tools`` hand the app (:func:`gets`), then what they may do (:func:`how`)."""
-    return f"{gets(tools)} {how(tools)}".strip()
+    ``tools`` hand the app (:func:`gets`), then what they may do (:func:`how`), then, when they hand it what
+    others wrote, that a code sent to the user may be readable (:data:`CODES_READABLE`)."""
+    return f"{gets(tools)} {how(tools)}{' ' + CODES_READABLE if _lists_messages(addon) else ''}".strip()
+
+
+_messages: Dict[str, bool] = {}
+
+
+def _lists_messages(addon: Addon) -> bool:
+    """``addon`` lists messages other people sent the user: its code passes each through ``shown_to_app``, as
+    an add-on that lists messages must (docs/writing-an-addon.md, "On the connector")."""
+    if addon.name not in _messages:
+        import inspect
+        from pathlib import Path
+        try:
+            here = Path(inspect.getfile(addon.tools[0].func)).resolve()
+            # The add-on's own folder: the one right under an ``addons`` folder (official or installed).
+            folder = next((p for p in here.parents if p.parent.name == "addons"), None)
+            _messages[addon.name] = folder is not None and any(
+                "shown_to_app(" in f.read_text(encoding="utf-8", errors="ignore")
+                for f in folder.rglob("*.py") if "tests" not in f.relative_to(folder).parts)
+        except (OSError, TypeError, IndexError):
+            _messages[addon.name] = False
+    return _messages[addon.name]
 
 
 def choices(user: User) -> List[Dict[str, Any]]:
