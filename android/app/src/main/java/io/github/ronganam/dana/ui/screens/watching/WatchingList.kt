@@ -149,7 +149,8 @@ private fun WatchListRow(w: Watch, run: WatchRun?, now: ZonedDateTime, selected:
             else -> c.inkSoft
         },
         leading = { val k = w.source(); ToneIcon(k.icon(), k.hue(), quiet = quiet) },
-        trailing = if (w.isClosed) null else ({ WatchSwitch(on = w.isActive, title = w.title, onChange = onToggle) }),
+        // No switch on a watch whose connected app can no longer act: it stays paused (the line says why).
+        trailing = if (!w.switchable) null else ({ WatchSwitch(on = w.isActive, title = w.title, onChange = onToggle) }),
         onClick = onClick,
     )
 }

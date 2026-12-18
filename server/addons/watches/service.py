@@ -40,7 +40,7 @@ def watch_json(user: User, row: Mapping[str, Any], with_load: bool = True) -> Di
 
 def made_by(user: User, row: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
     """``{id, name, usable}`` of the connected app watch ``row`` was made for (name "" once the app is gone;
-    ``usable`` False once it is paused, expired or removed: resuming the watch then makes it the user's),
+    ``usable`` False once it is paused, expired or removed: the watch then stays paused, ``set_status``),
     else None."""
     app_id = row.get("app_id")
     if not app_id:

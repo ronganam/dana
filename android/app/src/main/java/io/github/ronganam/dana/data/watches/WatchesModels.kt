@@ -77,6 +77,14 @@ data class WatchNoise(
     val suggestion: OptString = null,
 )
 
+/**
+ * The connected app a watch was made for (`app`, server docs/watches.md "Made by a connected app"): [name] ""
+ * once the app is removed, [usable] false once it is paused, expired or removed. Such a watch stays that app's
+ * for good: while the app cannot act, nobody can turn it on (the server answers 400 `service.ORPHAN`).
+ */
+@Serializable
+data class WatchApp(val id: String = "", val name: String = "", val usable: Boolean = true)
+
 /** One watch (`GET /api/watches`). [spec] stays raw JSON so it can go back as it is (the dry run). */
 @Serializable
 data class Watch(
@@ -94,6 +102,8 @@ data class Watch(
     /** The model checks asked for it (0 from an older server). */
     val checks: Int = 0,
     val noise: WatchNoise? = null,
+    /** The connected app that made it, else null (the user's own). */
+    val app: WatchApp? = null,
 ) {
     /** The spec, read. */
     val parsed: WatchSpec by lazy { runCatching { ApiJson.decodeFromJsonElement(WatchSpec.serializer(), spec) }.getOrDefault(WatchSpec()) }
@@ -103,6 +113,10 @@ data class Watch(
     val isPaused: Boolean get() = status == "paused"
     /** Done or expired: kept, but it watches nothing any more. */
     val isClosed: Boolean get() = !isActive && !isPaused
+    /** Made by a connected app that can no longer act: it stays paused, only deleting it is offered. */
+    val cannotResume: Boolean get() = app?.usable == false
+    /** Its switch is offered: not closed, and not a watch that could only be turned on and the server would refuse. */
+    val switchable: Boolean get() = !isClosed && (isActive || !cannotResume)
 }
 
 @Serializable
