@@ -54,6 +54,7 @@ class UserTable:
         self.id_col = _ident(id_col, "id column")
         self.user_col = _ident(user_col, "user column")
         self.texts = tuple(_ident(c, "text column") for c in texts)
+        marks.user_table(self.table)
 
     def text_columns(self) -> Set[str]:
         """The columns whose text a connected app may write: ``texts`` and those a tool declared in
@@ -154,10 +155,18 @@ class UserTable:
             raise ValueError(f"Cannot change {self.user_col!r} with UserTable.update()")
         sets = ", ".join(f"{col} = ?" for col in cols)
         sql = f"UPDATE {self.table} SET {sets} WHERE {self.id_col} = ? AND {self.user_col} = ?"
+        texts = [k for k in values if k in self.text_columns()]
         with self._conn(conn, write=True) as c:
+            before = None
+            if texts:  # a text column written again unchanged keeps whose words it is (a whole-row save)
+                old = c.execute(f"SELECT {', '.join(texts)} FROM {self.table} WHERE {self.id_col} = ? AND "
+                                f"{self.user_col} = ?", (row_id, uid)).fetchone()
+                before = dict(zip(texts, old)) if old is not None else None
             cur = c.execute(sql, [*values.values(), row_id, uid])
             if cur.rowcount > 0:
-                self._mark(c, uid, row_id, values)
+                changed = {k: v for k, v in values.items()
+                           if before is None or k not in before or before[k] != v}
+                self._mark(c, uid, row_id, changed)
         return cur.rowcount > 0
 
     def delete(self, user: UserRef, row_id: Any, *, conn: Optional[sqlite3.Connection] = None) -> bool:

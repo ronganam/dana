@@ -396,7 +396,7 @@ def _not_found(event_id: str, calendar_id: str) -> str:
             "search_calendar, and pass calendar_id when it is in another calendar.")
 
 
-@addon.tool(is_write=True, confirm=_invites_people, describe=_describe_add_event)
+@addon.tool(stores={"summary": "google_calendar.summary", "description": "google_calendar.description", "location": "google_calendar.location"}, is_write=True, confirm=_invites_people, describe=_describe_add_event)
 def add_event(conn: Connection, summary: str, start_time: str, end_time: Optional[str] = None,
               description: Optional[str] = None, location: Optional[str] = None, attendees: Optional[str] = None,
               calendar_id: Optional[str] = None) -> str:
@@ -440,7 +440,7 @@ def add_event(conn: Connection, summary: str, start_time: str, end_time: Optiona
     return f"Added “{summary}” ({_span(body['start'], body['end'])}) to calendar '{cid}'.{invited} Event ID: {event_id}."
 
 
-@addon.tool(is_write=True, confirm=_invites_people, describe=_describe_update_event)
+@addon.tool(stores={"summary": "google_calendar.summary", "description": "google_calendar.description", "location": "google_calendar.location"}, is_write=True, confirm=_invites_people, describe=_describe_update_event)
 def update_event(conn: Connection, event_id: str, summary: Optional[str] = None, start_time: Optional[str] = None,
                  end_time: Optional[str] = None, description: Optional[str] = None, location: Optional[str] = None,
                  add_attendees: Optional[str] = None, calendar_id: Optional[str] = None) -> str:
@@ -508,7 +508,7 @@ def update_event(conn: Connection, event_id: str, summary: Optional[str] = None,
             + (f" Invitations were emailed to {', '.join(emails)}." if emails else "") + f" Event ID: {event_id}.")
 
 
-@addon.tool(is_write=True, confirm=True, describe=_describe_delete_event)
+@addon.tool(stores={}, is_write=True, confirm=True, describe=_describe_delete_event)
 def delete_event(conn: Connection, event_id: str, calendar_id: Optional[str] = None) -> str:
     """Delete an event from the user's calendar (asks first).
 

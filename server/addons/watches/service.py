@@ -40,13 +40,15 @@ def watch_json(user: User, row: Mapping[str, Any], with_load: bool = True) -> Di
 
 def made_by(user: User, row: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
     """``{id, name, usable}`` of the connected app watch ``row`` was made for (name "" once the app is gone;
-    ``usable`` False once it is paused, expired or removed: the watch then stays paused, ``set_status``),
+    ``usable`` False once it is paused, expired or removed, or only reads now: the watch then stays paused,
+    ``set_status``),
     else None."""
     app_id = row.get("app_id")
     if not app_id:
         return None
     app = connector_apps.get(user, app_id)
-    return {"id": app_id, "name": app.name if app is not None else "", "usable": bool(app is not None and app.usable)}
+    return {"id": app_id, "name": app.name if app is not None else "",
+            "usable": bool(app is not None and app.usable and app.acts)}
 
 
 def outside_app(user: User, sp: Mapping[str, Any]) -> List[str]:
@@ -227,7 +229,7 @@ def set_status(user: User, row: Mapping[str, Any], status: str) -> Dict[str, Any
         raise Invalid(["status must be active or paused"])
     sp = row["spec"]
     if (status == store.ACTIVE and row.get("app_id")
-            and connector_scope.usable_app(user, row["app_id"]) is None):
+            and connector_scope.acting_app(user, row["app_id"]) is None):
         raise Invalid([ORPHAN])
     out = store.update(user, row["id"], status=status, closed_at=None,
                        next_time=_next(sp) if status == store.ACTIVE else row["next_time"])

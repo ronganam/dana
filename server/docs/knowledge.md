@@ -258,8 +258,10 @@ title, value and paragraph of the user's carries `dir="auto"`, names inside the 
   when an admin presses Retry on a link a member set (`core/outbound.py`,
   docs/access.md → Security rules): `http` / `https` on a host whose every
   address is public (no loopback / private / link-local / cluster address),
-  and yt-dlp with site extractors only (`--use-extractors default,-generic`),
-  since it resolves the name again and follows redirects itself. A refused
+  and yt-dlp through `core/outbound.py`'s `Gate` (every connection it makes,
+  redirects and a second lookup of the name included, is checked as it is
+  made) with site extractors only (`--use-extractors default,-generic`;
+  `media.ytdlp_command`). A refused
   link is logged and the entry keeps the link without media, as after a
   failed download. A URL that is no longer the entry's when processing starts
   is skipped. The URL is always passed after `--`.

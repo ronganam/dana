@@ -626,7 +626,7 @@ def _category_key(term: str) -> str:
     raise ValueError(f"unknown category {term!r}: use one of {', '.join(categories.CATEGORIES)}")
 
 
-@addon.tool(is_write=True, untrusted_result=True)
+@addon.tool(stores={"category": "money_transactions.category, money_rules.category"}, is_write=True, untrusted_result=True)
 async def categorize_transaction(conn: Connection, transaction_id: str, category: str,
                                  for_merchant: bool = True) -> str:
     """Set a transaction's category; by default also for every other transaction of the same merchant and for later ones. Runs at once; the user gets an Undo button.
@@ -763,7 +763,7 @@ async def saving_opportunities(conn: Connection) -> str:
     return "\n".join(lines)
 
 
-@addon.tool(is_write=True, untrusted_result=True)
+@addon.tool(stores={}, is_write=True, untrusted_result=True)
 async def update_saving(conn: Connection, key: str, status: Optional[SavingStatus] = None,
                         monthly_target: Optional[float] = None) -> str:
     """Record the user's choice about a way to save or a spending habit from saving_opportunities, or set a monthly spending target for a habit. Runs at once; the user gets an Undo button.

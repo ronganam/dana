@@ -194,6 +194,7 @@ The Google OAuth client stays in env (`GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET
 | `CONNECTOR_MODEL_STEPS_PER_DAY` | each connected app's model calls a day, each step of its `ask_dana` runs included (300; `docs/connector.md`, "Inside an app's runs") |
 | `CONNECTOR_USER_LIMIT_TIMES` | all of a user's connected apps together may do this many times one app's daily limits (2; `docs/connector.md`, "All of a user's apps") |
 | `CONNECTOR_MAX_APPS` | the most connected apps one user may have (10) |
+| `CONNECTOR_CLOUD_ACTS` | `on` lets an app over the internet (a cloud app) be given "reads and acts"; off (the default), every cloud app only reads, whatever level it was given, and `act` is refused for one. Turning it on gives such apps their own level back. Before you do, read `docs/connector.md`, "Apps over the internet read only": what a writing app can still do that a reading one cannot |
 | `CONNECTOR_CLOUD_HELD_PER_DAY` | a cloud app's held calls a day (15; a local app's: `CONNECTOR_HELD_PER_DAY`) |
 | `CONNECTOR_TUNNEL_TOKEN` | not Dana's: the token `compose.yaml`'s `connector-tunnel` service (cloudflared) reads from the same `.env`; as secret as the keys |
 

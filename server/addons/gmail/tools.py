@@ -334,7 +334,7 @@ def _describe_reply_to_email(user: Optional[User], a: Dict[str, Any]) -> Approva
                     facts=[("Subject", reply.subject), ("Cc", content.show_all(reply.cc, limit=len(reply.cc)))])
 
 
-@addon.tool(is_write=True, confirm=True, describe=_describe_send_email)
+@addon.tool(stores={"subject": "", "body": ""}, is_write=True, confirm=True, describe=_describe_send_email)
 @_guarded("sending the email")
 async def send_email(conn: Connection, to: str, subject: str, body: str, cc: Optional[str] = None,
                      bcc: Optional[str] = None) -> str:
@@ -363,7 +363,7 @@ def _reply(conn: Connection, message_id: str, body: str, reply_all: bool) -> Tup
     return message, svc.users().messages().send(userId=ME, body=compose.body_for(message)).execute()
 
 
-@addon.tool(is_write=True, confirm=True, describe=_describe_reply_to_email)
+@addon.tool(stores={"body": ""}, is_write=True, confirm=True, describe=_describe_reply_to_email)
 @_guarded("sending the reply")
 async def reply_to_email(conn: Connection, message_id: str, body: str, reply_all: bool = False) -> str:
     """Reply to an email the user received, in the same conversation (the subject and the threading
@@ -441,7 +441,7 @@ def _delete_draft(user: User, draft_id: str, message_id: str) -> None:
     svc.users().drafts().delete(userId=ME, id=draft_id).execute()
 
 
-@addon.tool(is_write=True)
+@addon.tool(stores={"subject": "untrusted", "body": "untrusted"}, is_write=True)
 @_guarded("saving the draft")
 async def create_email_draft(conn: Connection, to: str, subject: str, body: str,
                              reply_to_message_id: Optional[str] = None) -> str:
@@ -486,7 +486,7 @@ def _unarchive(user: User, ids: List[str]) -> None:
     _modify(svc, back, add=["INBOX"])
 
 
-@addon.tool(is_write=True)
+@addon.tool(stores={}, is_write=True)
 @_guarded("archiving")
 async def archive_emails(conn: Connection, message_ids: List[str]) -> str:
     """Archive emails: take them out of the inbox (they stay in Gmail and in search). Runs at once and
@@ -522,7 +522,7 @@ def _unmark(user: User, ids: List[str], read: bool) -> None:
     _modify(svc, back, **({"add": ["UNREAD"]} if read else {"remove": ["UNREAD"]}))
 
 
-@addon.tool(is_write=True)
+@addon.tool(stores={}, is_write=True)
 @_guarded("marking the emails")
 async def mark_emails_read(conn: Connection, message_ids: List[str], read: bool = True) -> str:
     """Mark emails as read, or as unread. Runs at once and can be undone (each goes back to how it was).
@@ -563,7 +563,7 @@ def _untrash(user: User, ids: List[str]) -> None:
     _raise_unless_missing(failed)
 
 
-@addon.tool(is_write=True)
+@addon.tool(wary=True, stores={}, is_write=True)
 @_guarded("moving the emails to the trash")
 async def trash_emails(conn: Connection, message_ids: List[str]) -> str:
     """Move emails to Gmail's trash (Gmail empties it after 30 days; nothing is deleted for good here).

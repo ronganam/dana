@@ -14,7 +14,6 @@ from core.agent import AgentOrchestrator
 from core import llm
 from core import action_log, approval_text, debug_env, events, notify, session_runner, users
 from core.connector import held as held_calls
-from core.connector import state as connector_state
 from core.text import escape_markdown, untrusted
 from core.session import (build_session_debug_payload, clear_history, get_pending, save_session_debug,
                           waiting_for_someone_else)
@@ -638,8 +637,9 @@ class TelegramBot:
         if found is None or action not in held_calls.ACTIONS:
             await callback_query.answer("⛔ This is waiting for someone else.", show_alert=True)
             return
-        if action == "approve" and found.status == "waiting" and connector_state.paused():
-            await callback_query.answer(held_calls.PAUSED, show_alert=True)  # the message keeps its buttons
+        stop = held_calls.blocked(user, found) if action == "approve" and found.status == "waiting" else None
+        if stop is not None:  # every app paused, or its app only reads now
+            await callback_query.answer(stop[1], show_alert=True)  # the message keeps its buttons
             return
         await callback_query.answer()
         self.held_messages.pop(held_id, None)  # this message is edited here, not by the event

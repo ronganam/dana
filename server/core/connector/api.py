@@ -86,7 +86,10 @@ async def _body(request: web.Request) -> Union[Dict[str, Any], web.Response]:
 def app_payload(app: apps.App, counts: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """One connected app as the API gives it: with its kind, its limits and what it used of them."""
     today, week = (counts or {}).get(app.id, (0, 0))
+    # level: what it may do now; stored_level: what the user chose (they differ for an app over the internet
+    # while such apps only read: level_note says so).
     return {"id": app.id, "name": app.name, "addons": list(app.addons), "level": app.level,
+            "stored_level": app.own_level, "level_note": app.level_note,
             "allowed": list(app.allowed), "state": app.state, "expired": app.expired(),
             "expires_at": record.wire_time(app.expires_at), "created_at": record.wire_time(app.created_at),
             "last_used_at": record.wire_time(app.last_used_at), "last_client": app.last_client,
@@ -100,7 +103,10 @@ def cloud_payload() -> Dict[str, Any]:
     "a setting is wrong"), the address Claude is given (``url``) and the end-date rules (days)."""
     why = network.unavailable()
     # set_up: the listener is wanted (CONNECTOR_SOCKET or CONNECTOR_PORT): unavailable then means a setting is wrong, not "not set up".
+    # levels: what a cloud app may be given now; levels_why: the page's sentence when that is reads only.
+    levels = list(apps.cloud_levels())
     return {"available": why is None, "why": why, "set_up": network.configured(), "url": network.public_url(),
+            "levels": levels, "levels_why": None if "act" in levels else apps.CLOUD_READS_ONLY,
             "default_days": apps.CLOUD_DAYS, "max_days": apps.CLOUD_MAX_DAYS,
             "default_expires_at": record.wire_time(apps.default_cloud_expiry())}
 
@@ -334,8 +340,9 @@ async def answer_held_api(request: web.Request) -> web.Response:
     if found is None:
         return _not_found()
     payload = held_calls.to_wire(user, found)
-    if not decided and found.status == "waiting" and action == "approve" and state.paused():
-        return web.json_response({"error": "paused", "detail": held_calls.PAUSED, "held": payload}, status=409)
+    stop = held_calls.blocked(user, found) if not decided and found.status == "waiting" and action == "approve" else None
+    if stop is not None:
+        return web.json_response({"error": stop[0], "detail": stop[1], "held": payload}, status=409)
     if not decided:
         return web.json_response({"error": "decided", "held": payload}, status=409)
     return web.json_response({"held": payload})

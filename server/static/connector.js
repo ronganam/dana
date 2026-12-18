@@ -53,6 +53,10 @@
   ];
   const kindOf = (id) => KINDS.find((k) => k.id === id) || KINDS[1];
   const isCloud = (app) => Boolean(app) && app.kind === "cloud";
+  /** The sentence shown instead of the level's choice for an app over the internet when the server lets such apps
+   *  only read (`cloud.levels` without "act": `cloud.levels_why`), else "" (the choice is offered). */
+  const readsOnlyWords = (cloud) => (cloud && Array.isArray(cloud.levels) && !cloud.levels.includes("act")
+    ? String(cloud.levels_why || "Apps over the internet only read.") : "");
 
   const OUTCOMES = {
     ran: "Ran", held: "Waiting for you", approved: "You approved", denied: "You denied",
@@ -290,10 +294,11 @@
 
   /** The POST body for a new app from the form: {name, addons, kind, level, expires_at?}; on your network unless
    *  chosen, reads only unless chosen; one used over the internet always ends (its date, or the server's default). */
-  function createBody(form) {
+  function createBody(form, cloud) {
     const f = form || {};
-    const body = { name: String(f.name || "").trim(), addons: [...(f.addons || [])], kind: f.kind === "cloud" ? "cloud" : "local",
-                   level: f.level === "act" ? "act" : "read" };
+    const kind = f.kind === "cloud" ? "cloud" : "local";
+    const body = { name: String(f.name || "").trim(), addons: [...(f.addons || [])], kind,
+                   level: f.level === "act" && !(kind === "cloud" && readsOnlyWords(cloud)) ? "act" : "read" };
     if (f.expires) body.expires_at = String(f.expires);
     return body;
   }
@@ -486,6 +491,7 @@
       out.push(note("warm", "calendar-clock", `${esc(endWords(app, now))} (${esc(dateWords(app.expires_at))}): after that it can no longer use Dana. ${r ? `Renew it to keep it. ${esc(same)}` : ""}`, renew));
     }
     if (!app.expired && app.state === "paused") out.push(note("", "pause", "Paused: it can't use Dana until you resume it."));
+    if (app.level_note) out.push(note("", "book-open", esc(app.level_note)));
     for (const l of limitNotes(app)) out.push(note(l.reached ? "warm" : "", "gauge", esc(l.text)));
     return out.join("");
   }
@@ -548,8 +554,9 @@
     return section("Waiting for you", `<div class="cn-held">${held.map((h) => {
       const a = answers[h.id];
       if (a && a.done) return `<p class="itg-status ${esc(a.tone)}" role="status" tabindex="-1" data-held-done="${esc(h.id)}">${esc(a.text)}</p>`;
+      // `blocked`: this one can't be approved now (its app only reads now): no yes, and the server's sentence.
       return `<div data-held="${esc(h.id)}">${cards.approvalHtml(heldView(h), { id: `cn-held-${String(h.id).replace(/[^\w-]/g, "")}`,
-        busy: Boolean(a && a.busy), error: a && !a.busy ? a.text : "", noYes: Boolean(paused) })}</div>`;
+        busy: Boolean(a && a.busy), error: a && !a.busy ? a.text : (h.blocked || ""), noYes: Boolean(paused || h.blocked) })}</div>`;
     }).join("")}</div>`, { meta: waiting ? String(waiting) : "", warm: true,
       support: paused && waiting ? "Every connected app is paused, so these can't be approved until that is turned back on. You can still deny them; unanswered, they expire." : "" });
   }
@@ -567,8 +574,10 @@
       <div class="dev-error" role="alert" data-error-for="addons">${errorField ? esc(errorField) : ""}</div>`;
   }
 
-  /** The level as a segmented control with the chosen one's sentence under it. */
-  function levelPick(level) {
+  /** The level as a segmented control with the chosen one's sentence under it; `only`: the sentence shown instead
+   *  when there is no choice (an app over the internet that may only read: readsOnlyWords). */
+  function levelPick(level, only) {
+    if (only) return `<p class="dev-note cn-level-help" data-reads-only>${esc(only)}</p>`;
     return `<div class="dn-seg cn-level" role="radiogroup" aria-label="Level">${LEVELS.map((l) =>
       `<button type="button" class="dn-seg-btn${l.id === level ? " active" : ""}" role="radio" data-level="${l.id}" aria-checked="${l.id === level}">${esc(l.label)}</button>`).join("")}</div>
       <p class="dev-note cn-level-help">${esc((LEVELS.find((l) => l.id === level) || LEVELS[0]).help)}</p>`;
@@ -604,7 +613,7 @@
         <span class="settings-label">Add-ons it may see</span>
         ${addonPicks(choices, f.addons || new Set(), "")}
         <span class="settings-label">Level</span>
-        <div data-level-box>${levelPick(f.level || "read")}</div>
+        <div data-level-box>${levelPick(f.level || "read", cloudKind ? readsOnlyWords(cloud) : "")}</div>
         <div class="dev-error" role="alert" data-error-for="level"></div>
         ${cloudKind ? `<label class="settings-label" for="cn-new-expires">Ends on</label>
         <input class="settings-input cn-date" id="cn-new-expires" name="expires" type="date" value="${esc(end.value)}" min="${esc(end.min)}"${end.max ? ` max="${esc(end.max)}"` : ""} required>
@@ -638,11 +647,11 @@
   }
 
   const core = {
-    LEVELS, KINDS, OUTCOMES, levelLabel, kindOf, outcomeWords, stateOf, addonTitles, usedLine, countsLine, appRow,
+    LEVELS, KINDS, OUTCOMES, levelLabel, readsOnlyWords, kindOf, outcomeWords, stateOf, addonTitles, usedLine, countsLine, appRow,
     classWords, toolsView, allowBody, argFacts, argHint, createBody, changesBody, clientSteps, errorOf, heldView,
     answerText, callRow, listHtml, toolsHtml, callsHtml, heldHtml, addonPicks, levelPick, tokenHtml, dateWords,
     endWords, daysUntil, renewal, limitNotes, limitShort, unavailableWords, refusedView, switchView, switchHtml,
-    pausedHtml, kindPick, addFieldsHtml, endField, CLOUD_MEANS,
+    pausedHtml, kindPick, addFieldsHtml, endField, appNotes, CLOUD_MEANS,
   };
   G.DanaConnectorCore = core;
   if (typeof document === "undefined" || !document.getElementById("panel-connector")) return;
@@ -760,7 +769,7 @@
         <div class="itg-field"><label class="itg-flabel" for="cn-name">Name</label>
           <input class="settings-input" id="cn-name" name="name" maxlength="60" value="${esc(form.name)}" dir="auto" autocomplete="off">${err("name")}</div>
         <div class="itg-field"><span class="itg-flabel">Add-ons it may see</span>${addonPicks(S.choices, form.addons, S.errors.addons)}</div>
-        <div class="itg-field"><span class="itg-flabel">Level</span>${levelPick(form.level)}${err("level")}</div>
+        <div class="itg-field"><span class="itg-flabel">Level</span>${levelPick(form.level, cloudApp ? readsOnlyWords(S.cloud) : "")}${err("level")}</div>
         <div class="itg-field"><label class="itg-flabel" for="cn-expires">Ends on${end.required ? "" : ` <span class="itg-set">optional</span>`}</label>
           <input class="settings-input cn-date" id="cn-expires" name="expires" type="date" value="${esc(end.value)}" min="${esc(end.min)}"${end.max ? ` max="${esc(end.max)}"` : ""}${end.required ? " required" : ""}>
           <span class="itg-help">${esc(end.help)}</span>${err("expires_at")}</div>
@@ -932,7 +941,7 @@
       e.preventDefault();
       if (!form.kind) return;
       keep();
-      const body = createBody({ ...form, addons: [...form.addons] });
+      const body = createBody({ ...form, addons: [...form.addons] }, S.cloud);
       const btn = f.querySelector("[type=submit]");
       btn.disabled = true;
       const r = await request("POST", "/api/connector/apps", body);

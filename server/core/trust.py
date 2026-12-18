@@ -70,6 +70,18 @@ def _texts(content: Any) -> List[str]:
     return []
 
 
+def _argument_texts(raw: str) -> List[str]:
+    """The free texts of a tool call's arguments (JSON) as the model wrote them: the values, not the keys, and not
+    the ids, kinds and times (core/connector/written.py ``texts``); the raw text when it is not JSON."""
+    import json
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        return [raw]
+    from core.connector import written
+    return ["\n".join(written.texts(parsed))]
+
+
 def app_words(text: str) -> bool:
     """``text`` holds a frame around a connected app's words."""
     if not text:
@@ -98,18 +110,24 @@ def _net_version(user_id: Optional[str]) -> int:
 
 def _look(user_id: Optional[str], text: str) -> Tuple[bool, bool, Optional[str], Optional[str]]:
     """``(app frame, others' frame, a piece of an app's words outside frames, one anywhere)`` of one text,
-    remembered by its hash (a history is read again every step)."""
+    remembered by its hash (a history is read again every step). What the net kept as others' words (Dana's
+    writes in a turn that read them, core/connector/written.py) counts as an others' frame."""
     key = (str(user_id or ""), hashlib.blake2b(text.encode("utf-8", "replace"), digest_size=16).hexdigest())
     version = _net_version(user_id)
     hit = _seen.get(key)
     if hit is not None and hit[0] == version:
         return hit[1]
+    from core import authorship
     from core.connector import written
     app = app_words(text)
     others = carries_untrusted(text) or "<<<untrusted text " in text
     outside = outside_frames(text) if others else text
-    leaked = written.find(user_id, outside)
-    anywhere = leaked or (written.find(user_id, text) if others else None)
+    leaked_hit = written.find_who(user_id, outside)
+    anywhere_hit = leaked_hit or (written.find_who(user_id, text) if others else None)
+    if anywhere_hit is not None and anywhere_hit[1] == authorship.OTHERS:
+        others, leaked_hit, anywhere_hit = True, None, None
+    leaked = leaked_hit[0] if leaked_hit else None
+    anywhere = anywhere_hit[0] if anywhere_hit else None
     found = (app, others, leaked, anywhere)
     if leaked:
         _logged[key] = None  # new: :func:`read` logs where it was
@@ -156,7 +174,7 @@ def read(messages: Iterable[Dict[str, Any]], user_id: Optional[str] = None,
             for tc in message.get("tool_calls") or []:
                 fn = tc.get("function") if isinstance(tc, dict) else None
                 if isinstance(fn, dict) and isinstance(fn.get("arguments"), str):
-                    texts.append(fn["arguments"])
+                    texts.extend(_argument_texts(fn["arguments"]))
         others = tool_others
         for text in texts:
             if not text:
@@ -183,3 +201,27 @@ def read(messages: Iterable[Dict[str, Any]], user_id: Optional[str] = None,
             else:
                 out.others_before = True
     return out
+
+
+def why_asks(messages: Iterable[Dict[str, Any]], user_id: Optional[str] = None) -> str:
+    """One line for an approval card asked only because of what the turn read (G1: the user sees why a light or a
+    list asks now): whose words, and whether a new topic clears it ('' when the turn read nobody's words)."""
+    items = [m for m in messages if isinstance(m, dict)]
+    reading = read(items, user_id)
+    if not (reading.untrusted or reading.others_before):
+        return ""
+    kept = read([m for m in items if m.get("role") == "system"], user_id)
+    if reading.app:
+        from core import authorship
+        from core.addons.hooks import isolate
+        current = authorship._turn.get()
+        apps = current.apps_read() if current is not None else []
+        name = authorship.app_name(apps[0]) if apps and apps[0] != authorship.UNKNOWN_APP else None
+        who = f"text that {isolate(name)} wrote" if name else "text a connected app wrote"
+        if kept.app:
+            return f"Dana keeps {who} with her notes, so she asks first while it is there."
+        return f"Dana read {who} in this conversation, so she asks first. New topic clears it."
+    if kept.others_now or kept.others_before:
+        return "Dana keeps words from others' messages with her notes, so she asks first while they are there."
+    return "Dana read messages others wrote in this conversation, so she asks first. New topic clears it."
+

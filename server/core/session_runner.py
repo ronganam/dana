@@ -463,6 +463,8 @@ async def handle_agent_result(user: User, session_id: str, result, is_voice: boo
             payload["for_app"] = doing_for.app_id
         if result.get("approval_reason"):
             payload["approval_reason"] = result["approval_reason"]
+        if result.get("approval_why"):  # the card's "Why" line (core.trust.why_asks)
+            payload["approval_why"] = result["approval_why"]
         # What the turn's tools offered show(), for the run that resumes it (core/answer_ui.py).
         datasets = answer_ui.snapshot()
         if datasets:

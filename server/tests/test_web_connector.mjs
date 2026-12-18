@@ -283,6 +283,28 @@ check("words: none of the page's parts says MCP, cloud, local, CIDR or token",
       [both, off, cloudFields, actsTools, swOn, C.switchHtml(stOff, now, true), heldWhilePaused, C.tokenHtml(FC.created, origin), token]
         .every(h => !SAYS_NOT.test(words(h))), [both, off, cloudFields, actsTools, swOn, C.tokenHtml(FC.created, origin), token].map(h => words(h).match(SAYS_NOT)));
 
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// --- Apps over the internet read only (the server's setting off: cloud.levels without "act") -----------------
+const RO = FC.reads_only;
+const roFields = C.addFieldsHtml("cloud", RO.choices, RO.cloud, { level: "act" }, now);
+check("reads only: adding one over the internet offers no level, only the server's sentence",
+      !roFields.includes("data-level=\"act\"") && roFields.includes("data-reads-only")
+      && roFields.includes(esc(RO.cloud.levels_why)) && C.readsOnlyWords(RO.cloud) === RO.cloud.levels_why
+      && C.readsOnlyWords(FC.apps.cloud) === "" && /data-level="act"/.test(C.addFieldsHtml("local", RO.choices, RO.cloud, {}, now)));
+check("reads only: the new app's body asks for reads only whatever the form held",
+      C.createBody({ name: "Claude", kind: "cloud", addons: ["gate"], level: "act", expires: "2027-01-31" }, RO.cloud).level === "read"
+      && C.createBody({ name: "Claude Code", kind: "local", addons: ["gate"], level: "act" }, RO.cloud).level === "act");
+const roApp = RO.apps.find(a => a.stored_level !== a.level);
+check("reads only: an app chosen to act reads only now, says so in its notes, and its tools are the reading ones",
+      roApp && roApp.level === "read" && C.appRow(roApp, RO.choices, now).level === "Reads only"
+      && C.appNotes(roApp, RO.cloud, now, false).includes(esc(roApp.level_note))
+      && C.toolsView(roApp, RO.choices).flatMap(g => g.tools).every(t => t.words === "Reads"));
+const roHeld = FC.held_reads_only.held[0];
+const roHeldHtml = C.heldHtml([roHeld], {}, false);
+check("reads only: its waiting call has no yes, only the no, and the server's sentence why",
+      !roHeldHtml.includes('data-approve="yes"') && roHeldHtml.includes('data-approve="no"') && roHeldHtml.includes(esc(roHeld.blocked)));
+check("reads only: none of it says MCP, cloud, local, CIDR or token", [roFields, roHeldHtml].every(h => !SAYS_NOT.test(words(h))));
+
 // --- Errors ------------------------------------------------------------------------------------------
 const bad = C.errorOf(400, { error: "invalid", field: "expires_at", detail: "expires_at is already past" });
 check("errors: an invalid field's sentence, at that field", bad.field === "expires_at" && bad.text === "The end date is already past.");

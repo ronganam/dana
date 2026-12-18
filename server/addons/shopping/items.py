@@ -21,6 +21,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from core.addons import marks as text_marks
 from core import authorship
 from core.db import get_db_connection
 from core.users import User
@@ -84,6 +85,7 @@ def payload(row: Any) -> Dict[str, Any]:
 
 # The columns whose text an app may write (core/authorship.py): each keeps which app wrote it.
 TEXT_COLUMNS = ("name", "quantity", "note")
+text_marks.own("shopping_items", TEXT_COLUMNS)  # its writes keep whose words these are (core.authorship.writes)
 
 
 def rows(conn: sqlite3.Connection, list_id: str) -> List[sqlite3.Row]:

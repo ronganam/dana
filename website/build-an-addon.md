@@ -48,7 +48,10 @@ Ask these one at a time. Offer choices, recommend one, and accept "you decide". 
 3. **Does it only read, or does it act for them?** Reading (look things up, show, summarise) is
    simple. Sending, buying, booking, changing things at a service is `acts_outside=True`, and the tool
    should ask first (`confirm=True`: the person sees an Approve card) or at least be undoable
-   (`is_write=True`). *Recommended: read-only first.*
+   (`is_write=True`). A tool that changes something also says where each free-text argument is kept
+   (`stores={"note": "bus_stops.note"}`, `""` for kept nowhere): `bin/dana addons check` warns
+   without it, and such a write asks first in a conversation that read other people's words.
+   *Recommended: read-only first.*
 4. **When does it act on its own?** Never (only when asked) / on a schedule (every N minutes, daily at
    a time: a job) / when something happens in Dana (an event, e.g. a task was created).
    *Recommended: only when asked, unless the idea needs more.*

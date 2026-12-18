@@ -21,7 +21,11 @@ sends (:func:`create`, :func:`update`): it always has an end date (default
 :data:`CLOUD_DAYS` days, at most :data:`CLOUD_MAX_DAYS`), its ``allowed`` list stays
 empty (every call that acts outside Dana asks the user, each time), and its level is
 ``read`` unless the user chooses ``act``. It can be made only while the connector
-listener is configured (core/connector/network.py). Deleting an app revokes its token;
+listener is configured (core/connector/network.py). While ``CONNECTOR_CLOUD_ACTS`` is off (the
+default) a cloud app only reads: ``act`` cannot be chosen for one, and one whose stored level is
+``act`` is read as ``read`` (:attr:`App.level`; its own in :attr:`App.stored_level`), so every path that
+asks what an app may do (the policy, ``ask_dana``'s runs, its watches, its held calls) gets the same answer
+from this one place (docs/connector.md, "Apps over the internet read only"). Deleting an app revokes its token;
 turning an add-on off for a user takes it out of their apps (the database does it:
 migration ``m0018_connector``). Every lookup is scoped to the user.
 """
@@ -29,6 +33,7 @@ migration ``m0018_connector``). Every lookup is scoped to the user.
 import datetime
 import json
 import logging
+import os
 import sqlite3
 import time
 import uuid
@@ -55,6 +60,19 @@ EXPIRY_NOTICE_DAYS = 7
 NO_ALLOWED = ("A cloud app asks you before anything that acts outside Dana, every time: nothing can be allowed "
               "to run without asking.")
 NEEDS_END = f"A cloud app always has an end date, at most {CLOUD_MAX_DAYS} days away."
+# Whether a cloud app may be given "reads and acts" (off by default): docs/connector.md, "Apps over the internet
+# read only". Read at every lookup, so turning it off holds at once.
+CLOUD_ACTS = "CONNECTOR_CLOUD_ACTS"
+_ON, _OFF = ("1", "true", "yes", "on"), ("", "0", "false", "no", "off")
+# The page's sentence instead of the level's choice for an app over the internet, and the refusal of "act" for one.
+CLOUD_READS_ONLY = ("Apps over the internet only read: they can look things up in the add-ons you pick, but they "
+                    "can't change, send or switch anything. An app on your network can do more.")
+# An app over the internet whose own level is "reads and acts" while such apps only read (``App.level_note``).
+READS_FOR_NOW = ("You chose Reads and acts for it, but apps over the internet only read here, so for now it only "
+                 "reads. It gets its level back if that changes.")
+# A held call, or a prompt of its run, waiting for an app over the internet once such apps only read.
+APPROVE_READS_ONLY = ("This app reaches Dana over the internet, and such apps only read now, so this can't be "
+                      "approved. Nothing was done: deny it, or let it expire.")
 NAME_MAX = 60
 CLIENT_MAX = 64
 # last_used_at is written at most this often per app.
@@ -82,6 +100,24 @@ class App:
     last_used_at: Optional[str]
     last_client: str
     kind: str = LOCAL
+    # The level as stored ("" for the same as level): differs from ``level`` only for a cloud app stored at "act"
+    # while cloud apps only read (:func:`cloud_acts`).
+    stored_level: str = ""
+
+    @property
+    def own_level(self) -> str:
+        """The level the user chose (stored), whatever this server lets it use now."""
+        return self.stored_level or self.level
+
+    @property
+    def acts(self) -> bool:
+        """It may change things now (level ``act`` in effect)."""
+        return self.level == "act"
+
+    @property
+    def level_note(self) -> Optional[str]:
+        """Why its level in effect is not the one the user chose (None when it is)."""
+        return READS_FOR_NOW if self.own_level != self.level else None
 
     def expired(self, at: Optional[datetime.datetime] = None) -> bool:
         """Its expiry has passed."""
@@ -109,12 +145,40 @@ def _iso(dt: datetime.datetime) -> str:
     return dt.astimezone(datetime.timezone.utc).isoformat(timespec="microseconds")
 
 
+def cloud_acts() -> bool:
+    """A cloud app may act (``CONNECTOR_CLOUD_ACTS`` on). Off by default; a value that is neither on nor off is
+    off, with a warning."""
+    raw = str(os.environ.get(CLOUD_ACTS, "")).strip().lower()
+    if raw in _ON:
+        return True
+    if raw not in _OFF and raw not in _warned:
+        _warned.add(raw)
+        logger.warning(f"{CLOUD_ACTS} is neither on nor off: apps over the internet only read")
+    return False
+
+
+_warned: set = set()
+
+
+def cloud_levels() -> Tuple[str, ...]:
+    """The levels a cloud app may have now."""
+    return tuple(catalog.LEVELS) if cloud_acts() else ("read",)
+
+
+def level_in_effect(kind: str, level: str) -> str:
+    """The one rule: what an app of ``kind`` stored at ``level`` may do now (a cloud app reads only unless
+    :func:`cloud_acts`)."""
+    return "read" if kind == CLOUD and level == "act" and not cloud_acts() else level
+
+
 def _app(row: sqlite3.Row) -> App:
+    kind = row["kind"] if row["kind"] in KINDS else LOCAL
+    level = level_in_effect(kind, row["level"])
     return App(id=row["id"], user_id=row["user_id"], name=row["name"], token_id=row["token_id"],
-               addons=tuple(json.loads(row["addons"] or "[]")), level=row["level"],
+               addons=tuple(json.loads(row["addons"] or "[]")), level=level,
                allowed=tuple(json.loads(row["allowed"] or "[]")), state=row["state"], expires_at=row["expires_at"],
                created_at=row["created_at"], last_used_at=row["last_used_at"], last_client=row["last_client"],
-               kind=row["kind"] if row["kind"] in KINDS else LOCAL)
+               kind=kind, stored_level=row["level"] if row["level"] != level else "")
 
 
 def clean_name(name: Any) -> str:
@@ -307,6 +371,8 @@ def create(user: User, name: Any, addons: Iterable[Any], *, level: Any = None, a
         why = network.unavailable()
         if why is not None:
             raise Invalid("kind", why)
+        if level not in cloud_levels():
+            raise Invalid("level", CLOUD_READS_ONLY)
         if wanted_allowed:
             raise Invalid("allowed", NO_ALLOWED)
     stored, allowed_t = catalog.check(user, _list(addons, "addons"), level, wanted_allowed)
@@ -339,7 +405,9 @@ def update(user: User, app: App, *, name: Any = _UNSET, addons: Any = _UNSET, le
         Invalid: a field that cannot be set.
     """
     new_name = app.name if name is _UNSET else clean_name(name)
-    new_level = app.level if level is _UNSET else _level(level)
+    new_level = app.own_level if level is _UNSET else _level(level)
+    if app.kind == CLOUD and new_level not in cloud_levels() and new_level != app.own_level:
+        raise Invalid("level", CLOUD_READS_ONLY)
     if addons is _UNSET:
         offered = {t.addon for t in catalog.marked(user)}
         wanted: List[Any] = [a for a in app.addons if a in offered]

@@ -1,88 +1,123 @@
-"""The net under "Whose words" (docs/connector.md, "The net"; table ``connector_texts``, core m0022).
+"""The net under "Whose words" (docs/connector.md, "The net"; table ``connector_texts``, core m0022, m0023).
 
 Marking an app's words (core/authorship.py) depends on every writer cooperating: an add-on that stores an
 app's text and puts it into a prompt without its frame would let it be read as Dana's own. This net does not
-depend on them. Every call a connected app makes (and every call Dana's agent makes in work done for one) is
-recorded (core/connector/record.py); :func:`remember` keeps, per user, pieces of the free text in its
-arguments, and :func:`find` tells whether a prompt holds one. ``core/trust.py`` then reads the turn as one
-holding a connected app's words (the strict tier) and logs where it leaked.
+depend on them. It keeps, per user, every :data:`PIECE_WORDS`-word window of the free text that was written
+for someone other than the user:
 
-A piece is a run of words (letters and digits; case, punctuation and spacing ignored): :data:`PIECE_WORDS`
-words starting every :data:`PIECE_STEP` words of a text, so any verbatim copy of :data:`PIECE_WORDS` +
-:data:`PIECE_STEP` - 1 words or more holds a whole piece; a text of :data:`MIN_WORDS` to :data:`PIECE_WORDS`
-words is one piece. Short texts (fewer than :data:`MIN_WORDS` words or :data:`MIN_CHARS` characters) are never
-kept, so ordinary words never match. Kept :data:`WINDOW_DAYS` days, at most :data:`MAX_PIECES` per user (the
-newest), at most :data:`PIECES_PER_CALL` per call, from the first :data:`VALUE_CHARS` characters of each text.
+- a connected app's calls that change something (core/connector/record.py: its own calls, and the calls
+  Dana's agent makes in work done for it), :func:`remember`; a call that only reads keeps nothing, so an
+  app that only reads cannot fill the net;
+- what Dana's own agent writes in a turn that read an app's or others' words (``core.addons.registry.execute``,
+  :func:`remember_turn`): as that app's, or as others' words (``core.authorship.OTHERS``).
 
-It cannot catch what a model reworded, translated or summarised, nor a copy shorter than a piece: it is a net
-under the marks, not the rule.
+:func:`find` tells whether a text holds one; ``core/trust.py`` then reads the turn as one holding that app's
+words (the strict tier; others' words: as others' words) and logs where it leaked.
+
+Matching (:func:`words`): NFKC, case folded, format characters (zero-width spaces and joiners, soft hyphens)
+dropped, letters and digits only (punctuation, markdown escapes, underscores and spacing ignored). Every
+window of :data:`PIECE_WORDS` words of the whole text is kept as a hash (:func:`hashes`), so any verbatim copy
+of :data:`PIECE_WORDS` words or more is found; a text of :data:`MIN_WORDS` words is one window of its own.
+Short texts (fewer than :data:`MIN_WORDS` words or :data:`MIN_CHARS` characters) are never kept, so ordinary
+words never match.
+
+Kept :data:`WINDOW_DAYS` days and at most :data:`MAX_PIECES_PER_APP` windows per app (and per pseudo-app:
+others' words, an app no longer known), the oldest dropped first; a window of a text that is still stored in
+a marked row (``core.addons.marks.live_texts``) is never dropped, by age or by the cap, so no amount of other
+writing pushes it out. Worst case: one write of ``n`` words costs ``n`` hashes and rows; :func:`find` costs one
+hash per word of the text it reads (a history is read once, ``core/trust.py`` remembers each message); the
+index holds at most :data:`MAX_PIECES_PER_APP` windows per app plus the windows of the app's text still stored.
+
+It cannot catch what a model reworded, translated or summarised, nor a copy shorter than :data:`PIECE_WORDS`
+words: it is a net under the marks, not the rule.
 """
 
 from __future__ import annotations
 
 import datetime
+import hashlib
 import logging
 import re
 import threading
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+import time
+import unicodedata
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from core.db import connection
 
 logger = logging.getLogger(__name__)
 
 WINDOW_DAYS = 30
-MAX_PIECES = 3000
-PIECES_PER_CALL = 64
-VALUE_CHARS = 4000
+MAX_PIECES_PER_APP = 20000
 PIECE_WORDS = 6
-PIECE_STEP = 3
 MIN_WORDS = 5
 MIN_CHARS = 24
+PRUNE_EVERY_SECONDS = 3600
+SHORT = "s"  # the prefix of a whole text of fewer than PIECE_WORDS words
 
-_WORD = re.compile(r"\w+")
+_WORD = re.compile(r"[^\W_]+")
 # Keys whose values are not free text (ids, kinds, times, numbers as text).
 _NOT_TEXT = re.compile(r"(^|_)(id|ids|kind|type|status|at|time|date|when|level|domain|service|entity_id|"
                        r"action_id|project_id|group|lang|language)$", re.I)
 
-# user id → (version, index): first two words → the pieces (tuples of words) that start with them.
-_index: Dict[str, Tuple[int, Dict[Tuple[str, str], List[Tuple[str, ...]]]]] = {}
+# user id → (version, {hash: app id}, whether a short text is kept).
+_index: Dict[str, Tuple[int, Dict[str, str], bool]] = {}
 _versions: Dict[str, int] = {}
+_pruned: Dict[str, float] = {}
 _lock = threading.Lock()
 
 
-def words(text: str) -> List[str]:
-    """``text``'s words as the net compares them (case folded, punctuation dropped)."""
-    return _WORD.findall(str(text or "").casefold())
+def words(text: Any) -> List[str]:
+    """``text``'s words as the net (and ``core.addons.marks.frame_unmarked``) compares them: NFKC, case folded,
+    format characters dropped, letters and digits only."""
+    raw = unicodedata.normalize("NFKC", str(text or ""))
+    raw = "".join(ch for ch in raw if unicodedata.category(ch) != "Cf")
+    return _WORD.findall(raw.casefold())
 
 
-def pieces_of(text: str) -> List[Tuple[str, ...]]:
-    """The pieces kept of one free text (:data:`PIECE_WORDS` words every :data:`PIECE_STEP`; none when short)."""
-    found = words(str(text or "")[:VALUE_CHARS])
-    if len(found) < MIN_WORDS or len(" ".join(found)) < MIN_CHARS:
+def _hash(found: Iterable[str]) -> str:
+    return hashlib.blake2b(" ".join(found).encode("utf-8", "replace"), digest_size=8).hexdigest()
+
+
+def _long_enough(found: List[str]) -> bool:
+    return len(found) >= MIN_WORDS and len(" ".join(found)) >= MIN_CHARS
+
+
+def hashes(text: Any) -> List[str]:
+    """The windows kept of one free text: every :data:`PIECE_WORDS` words of it (one window of its own for a text
+    of :data:`MIN_WORDS` to :data:`PIECE_WORDS` words), each long enough; none for a short text."""
+    found = words(text)
+    if not _long_enough(found):
         return []
-    if len(found) <= PIECE_WORDS:
-        return [tuple(found)]
-    out = []
-    for start in range(0, len(found) - PIECE_WORDS + 1, PIECE_STEP):
-        piece = tuple(found[start:start + PIECE_WORDS])
-        if len(" ".join(piece)) >= MIN_CHARS:
-            out.append(piece)
-    last = tuple(found[-PIECE_WORDS:])
-    if last not in out and len(" ".join(last)) >= MIN_CHARS:
-        out.append(last)
+    if len(found) < PIECE_WORDS:
+        return [SHORT + _hash(found)]  # marked, so :func:`find` looks for short windows only when one is kept
+    if len(found) == PIECE_WORDS:
+        return [_hash(found)]
+    out: List[str] = []
+    seen: Set[str] = set()
+    for start in range(len(found) - PIECE_WORDS + 1):
+        window = found[start:start + PIECE_WORDS]
+        if len(" ".join(window)) < MIN_CHARS:
+            continue
+        h = _hash(window)
+        if h not in seen:
+            seen.add(h)
+            out.append(h)
     return out
 
 
-def _texts(value: Any, key: str = "") -> Iterable[str]:
+def texts(value: Any, key: str = "") -> Iterable[str]:
+    """The free texts in ``value`` (a call's arguments): every string, but those under keys that name ids, kinds,
+    times and the like."""
     if isinstance(value, str):
         if not _NOT_TEXT.search(key):
             yield value
     elif isinstance(value, dict):
         for k, v in value.items():
-            yield from _texts(v, str(k))
+            yield from texts(v, str(k))
     elif isinstance(value, (list, tuple)):
         for v in value:
-            yield from _texts(v, key)
+            yield from texts(v, key)
 
 
 def _now() -> str:
@@ -90,28 +125,49 @@ def _now() -> str:
 
 
 def remember(user_id: str, app_id: str, args: Any) -> int:
-    """Keep the pieces of the free text in one call's arguments (``args``) of ``user_id``'s app ``app_id``;
-    returns how many. Never raises: the net must not break a call."""
+    """Keep the windows of the free text in one call's arguments (``args``) written for ``user_id``'s app (or
+    pseudo-app) ``app_id``; returns how many. Never raises: the net must not break a call."""
+    return remember_texts(user_id, app_id, list(texts(args)))
+
+
+def remember_turn(user_id: str, args: Any) -> int:
+    """In a turn of Dana's own agent that read an app's or others' words (``core.authorship.taint``): keep the free
+    text of a write's arguments as that app's (the first it read) or as others' words, leaving out the user's
+    own typed words of the turn. Nothing outside such a turn."""
     try:
-        found: List[Tuple[str, ...]] = []
-        for text in _texts(args):
-            for piece in pieces_of(text):
-                if piece not in found:
-                    found.append(piece)
-        found = found[:PIECES_PER_CALL]
+        from core import authorship
+        taint = authorship.taint()
+        if not taint:
+            return 0
+        who = authorship.OTHERS
+        if taint == authorship.APP:
+            current = authorship._turn.get()
+            read = current.apps_read() if current is not None else []
+            who = read[0] if read else authorship.UNKNOWN_APP
+        return remember_texts(user_id, who, [t for t in texts(args) if not authorship.owners_words(t)])
+    except Exception:
+        logger.exception("The connector's net could not keep what a turn wrote")
+        return 0
+
+
+def remember_texts(user_id: str, app_id: str, found_texts: Iterable[str]) -> int:
+    """Keep the windows of ``found_texts`` as ``app_id``'s for ``user_id``; returns how many. Never raises."""
+    try:
+        found: List[str] = []
+        seen: Set[str] = set()
+        for text in found_texts:
+            for h in hashes(text):
+                if h not in seen:
+                    seen.add(h)
+                    found.append(h)
         if not found:
             return 0
         now = _now()
-        cutoff = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=WINDOW_DAYS)).isoformat(
-            timespec="seconds")
         with connection() as conn:
             conn.executemany("INSERT INTO connector_texts (user_id, app_id, at, piece) VALUES (?, ?, ?, ?) "
                              "ON CONFLICT (user_id, piece) DO UPDATE SET at = excluded.at, app_id = excluded.app_id",
-                             [(user_id, app_id, now, " ".join(p)) for p in found])
-            conn.execute("DELETE FROM connector_texts WHERE user_id = ? AND at < ?", (user_id, cutoff))
-            conn.execute("DELETE FROM connector_texts WHERE user_id = ? AND piece NOT IN (SELECT piece FROM "
-                         "connector_texts WHERE user_id = ? ORDER BY at DESC LIMIT ?)",
-                         (user_id, user_id, MAX_PIECES))
+                             [(user_id, app_id, now, h) for h in found])
+            _prune(conn, user_id, app_id)
         with _lock:
             _versions[user_id] = _versions.get(user_id, 0) + 1
         return len(found)
@@ -120,29 +176,61 @@ def remember(user_id: str, app_id: str, args: Any) -> int:
         return 0
 
 
-def _load(user_id: str) -> Dict[Tuple[str, str], List[Tuple[str, ...]]]:
+def _live(app_id: str) -> Set[str]:
+    """The windows of ``app_id``'s text still stored in a marked row (never dropped)."""
+    from core.addons import marks
+    out: Set[str] = set()
+    for text in marks.live_texts(app_id):
+        out.update(hashes(text))
+    return out
+
+
+def _prune(conn: Any, user_id: str, app_id: str) -> None:
+    """Drop ``app_id``'s windows past the cap (the oldest first) and, at most hourly per user, every app's windows
+    older than the window; never a window of text still stored in a marked row."""
+    over = conn.execute("SELECT COUNT(*) FROM connector_texts WHERE user_id = ? AND app_id = ?",
+                        (user_id, app_id)).fetchone()[0] - MAX_PIECES_PER_APP
+    if over > 0:
+        live = _live(app_id)
+        drop: List[str] = []
+        for row in conn.execute("SELECT piece FROM connector_texts WHERE user_id = ? AND app_id = ? ORDER BY at, piece",
+                                (user_id, app_id)):
+            if len(drop) >= over:
+                break
+            if row[0] not in live:
+                drop.append(row[0])
+        conn.executemany("DELETE FROM connector_texts WHERE user_id = ? AND piece = ?", [(user_id, p) for p in drop])
+    if time.monotonic() - _pruned.get(user_id, -PRUNE_EVERY_SECONDS) < PRUNE_EVERY_SECONDS:
+        return
+    _pruned[user_id] = time.monotonic()
+    cutoff = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=WINDOW_DAYS)).isoformat(
+        timespec="seconds")
+    old: Dict[str, List[str]] = {}
+    for row in conn.execute("SELECT app_id, piece FROM connector_texts WHERE user_id = ? AND at < ?", (user_id, cutoff)):
+        old.setdefault(str(row[0]), []).append(str(row[1]))
+    for app, pieces in old.items():
+        live = _live(app)
+        conn.executemany("DELETE FROM connector_texts WHERE user_id = ? AND piece = ?",
+                         [(user_id, p) for p in pieces if p not in live])
+
+
+def _load(user_id: str) -> Tuple[Dict[str, str], bool]:
     with _lock:
         version = _versions.setdefault(user_id, 0)
         cached = _index.get(user_id)
         if cached is not None and cached[0] == version:
-            return cached[1]
-    cutoff = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=WINDOW_DAYS)).isoformat(
-        timespec="seconds")
-    index: Dict[Tuple[str, str], List[Tuple[str, ...]]] = {}
+            return cached[1], cached[2]
     try:
         with connection() as conn:
-            rows = conn.execute("SELECT piece FROM connector_texts WHERE user_id = ? AND at >= ? ORDER BY at DESC "
-                                "LIMIT ?", (user_id, cutoff, MAX_PIECES)).fetchall()
+            rows = conn.execute("SELECT piece, app_id FROM connector_texts WHERE user_id = ?", (user_id,)).fetchall()
     except Exception:
         logger.exception("The connector's net could not read the apps' words")
         rows = []
-    for row in rows:
-        piece = tuple(str(row["piece"]).split(" "))
-        if len(piece) >= 2:
-            index.setdefault((piece[0], piece[1]), []).append(piece)
+    index = {str(r[0]): str(r[1]) for r in rows}
+    short = any(k.startswith(SHORT) for k in index)
     with _lock:
-        _index[user_id] = (version, index)
-    return index
+        _index[user_id] = (version, index, short)
+    return index, short
 
 
 def forget_cache() -> None:
@@ -150,25 +238,37 @@ def forget_cache() -> None:
     with _lock:
         _index.clear()
         _versions.clear()
+        _pruned.clear()
+
+
+def find_who(user_id: Optional[str], text: str) -> Optional[Tuple[str, str]]:
+    """``(the words, the app id)`` of the first kept window of an app's words ``text`` holds (compared as
+    :func:`words`), else of the first kept as others' words, or None."""
+    if not user_id or not text:
+        return None
+    index, short = _load(str(user_id))
+    if not index:
+        return None
+    from core import authorship
+    found = words(text)
+    others: Optional[Tuple[str, str]] = None
+    for size in (PIECE_WORDS, MIN_WORDS) if short else (PIECE_WORDS,):
+        prefix = "" if size == PIECE_WORDS else SHORT
+        for i in range(len(found) - size + 1):
+            window = found[i:i + size]
+            app = index.get(prefix + _hash(window))
+            if app is None:
+                continue
+            if app != authorship.OTHERS:
+                return " ".join(window), app
+            others = others or (" ".join(window), app)
+    return others
 
 
 def find(user_id: Optional[str], text: str) -> Optional[str]:
-    """The first piece of a connected app's words that ``text`` holds verbatim (words compared case-folded,
-    punctuation and spacing ignored), or None."""
-    if not user_id or not text:
-        return None
-    index = _load(str(user_id))
-    if not index:
-        return None
-    found = words(text)
-    for i in range(len(found) - 1):
-        candidates = index.get((found[i], found[i + 1]))
-        if not candidates:
-            continue
-        for piece in candidates:
-            if tuple(found[i:i + len(piece)]) == piece:
-                return " ".join(piece)
-    return None
+    """The first window of a connected app's (or others') words that ``text`` holds verbatim, or None."""
+    hit = find_who(user_id, text)
+    return hit[0] if hit else None
 
 
 def find_in_words(found: List[str], piece: str) -> bool:
