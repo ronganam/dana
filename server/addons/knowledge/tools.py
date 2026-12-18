@@ -173,7 +173,7 @@ async def create_project(conn: Connection, title: str, description: str = "", ic
 
 
 @addon.tool(connector=Connector(
-    "list_knowledge_projects", "List knowledge projects", others_text=True,
+    "list_knowledge_projects", "List knowledge projects", gives="your projects", others_text=True,
     description=("List the projects (topics) of the user's knowledge base in Dana, with their IDs and entry and task "
                  "counts, optionally by status ('active' or 'archived'). Every saved entry belongs to one.")))
 async def list_projects(conn: Connection, status: Optional[str] = None) -> str:
@@ -215,7 +215,8 @@ async def list_projects(conn: Connection, status: Optional[str] = None) -> str:
 
 
 # Entry titles and previews can come from outside (a linked page's or video's title, a received file's name).
-@addon.tool(untrusted_result=True, connector=Connector("list_knowledge_entries", "List a project's entries"))
+@addon.tool(untrusted_result=True, connector=Connector("list_knowledge_entries", "List a project's entries",
+            gives="every entry of a project: notes, links and records with their fields (vendors, prices, contracts)"))
 async def list_project_entries(conn: Connection, project_id: str, kind: Optional[str] = None,
                                status: Optional[str] = None, limit: int = 80) -> str:
     """Show a project's structure: its sections (with their columns and summary state) and every entry
@@ -295,7 +296,7 @@ async def list_project_entries(conn: Connection, project_id: str, kind: Optional
 
 
 @addon.tool(untrusted_result=True, connector=Connector(
-    "get_knowledge_item", "Get a saved entry",
+    "get_knowledge_item", "Get a saved entry", gives="an entry in full: its text, fields, comments and the text of its files (PDFs, photos, recordings)",
     description=("Read one saved entry of the user's knowledge base in full: its Markdown body, fields, summary, tags, "
                  "comments and the text of its files (a PDF's or a photo's text, a recording's transcript). "
                  "search_knowledge and list_knowledge_entries give only a short preview.")))
@@ -373,7 +374,7 @@ async def get_knowledge_item(conn: Connection, item_id: str) -> str:
 
 
 @addon.tool(is_write=True, connector=Connector(
-    "add_knowledge_item", "Add a knowledge entry", model=True,
+    "add_knowledge_item", "Add a knowledge entry", gives="saving entries", model=True,
     description=("Save an entry into a project of the user's knowledge base and return its ID: a note (free text), a "
                  "record (structured, with fields) or a link (a URL Dana turns into a transcript, summary and media). "
                  "list_knowledge_entries shows what a project already holds. In an 'options' section the entry is "
@@ -430,7 +431,8 @@ async def save_knowledge_item(conn: Connection, project_id: str, kind: str = "no
 
 
 # Matches AI summaries and transcripts of linked pages, videos and received files.
-@addon.tool(untrusted_result=True, connector=Connector("search_knowledge", "Search saved knowledge"))
+@addon.tool(untrusted_result=True, connector=Connector("search_knowledge", "Search saved knowledge",
+            gives="searching all of it"))
 async def search_knowledge(conn: Connection, query: str, project_id: Optional[str] = None) -> str:
     """Search the knowledge base (titles, bodies, AI summaries, transcripts, tags, fields, the text of
     attached files) by word prefix; shows the text around each hit.
@@ -586,7 +588,7 @@ CHANGE_WORDS = {"title": "title", "body": "body", "kind": "kind", "fields": "fie
                 "section_id": "section", "decision": "decision"}
 
 
-@addon.tool(is_write=True, connector=Connector("update_knowledge_item", "Update a knowledge entry", model=True))
+@addon.tool(is_write=True, connector=Connector("update_knowledge_item", "Update a knowledge entry", gives="changing entries", model=True))
 async def update_knowledge_item(conn: Connection, item_id: str, title: Optional[str] = None, body: Optional[str] = None,
                                 body_edits: Optional[list] = None, kind: Optional[str] = None,
                                 fields: Optional[list] = None, tags: Optional[list] = None,

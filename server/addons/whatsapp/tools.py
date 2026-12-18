@@ -247,7 +247,8 @@ def _describe_delete(user: Optional[User], a: Dict[str, Any]) -> Approval:
                     facts=[_by_name(user, a.get("chat_id"))])
 
 
-@addon.tool(untrusted_result=True, connector=Connector("list_whatsapp_chats", "List recent WhatsApp chats"))
+@addon.tool(untrusted_result=True, connector=Connector("list_whatsapp_chats", "List recent WhatsApp chats",
+            gives="your WhatsApp chats: who wrote last and when"))
 async def find_last_chats(conn: Connection, limit: int = 10) -> str:
     """Find the most recent WhatsApp chats (conversation history overview).
 
@@ -356,7 +357,8 @@ async def find_last_chats(conn: Connection, limit: int = 10) -> str:
             return f"Error connecting to WAHA API: {err_msg}"
 
 
-@addon.tool(untrusted_result=True, connector=Connector("search_whatsapp_chats", "Search WhatsApp chats"))
+@addon.tool(untrusted_result=True, connector=Connector("search_whatsapp_chats", "Search WhatsApp chats",
+            gives="searching your WhatsApp contacts and chats"))
 async def search_whatsapp_contact_or_chat(conn: Connection, query: str) -> str:
     """Search for a WhatsApp contact or group chat by name to find their chat ID.
 
@@ -447,7 +449,7 @@ MAX_READ = 200  # messages one read_chat_messages call returns at most
 
 
 @addon.tool(untrusted_result=True, connector=Connector(
-    "read_whatsapp_chat", "Read a WhatsApp chat", model=True,
+    "read_whatsapp_chat", "Read a WhatsApp chat", gives="every message of a chat, private or group, both sides (codes and card numbers hidden)", model=True,
     description=("Read messages from one WhatsApp chat, by contact or group name (Hebrew and English spellings of a "
                  "name match each other) or chat ID: the latest ones, those of a day or range (after / before), or "
                  "those containing a word (query); a name that matches several chats returns the candidates. Voice "
@@ -511,7 +513,7 @@ async def read_chat_messages(conn: Connection, chat_id: str, limit: int = 20, af
 
 
 @addon.tool(is_write=True, confirm=True, describe=_describe_send, connector=Connector(
-    "send_whatsapp_message", "Send a WhatsApp message", pin=_pin_send, others_text=True, model=True,
+    "send_whatsapp_message", "Send a WhatsApp message", gives="sending WhatsApp messages as you", pin=_pin_send, others_text=True, model=True,
     description=("Send a WhatsApp text message from the user's account to a chat, by contact or group name or chat ID "
                  "(ends in @c.us for a person, @g.us for a group; a bare phone number is not one); a name must match "
                  "exactly one chat. The text is sent exactly as given. The user approves every message "
@@ -860,7 +862,7 @@ FILE_TEXT_CHARS = 10_000
 
 
 @addon.tool(untrusted_result=True, connector=Connector(
-    "read_whatsapp_file", "Read a WhatsApp file", model=True,
+    "read_whatsapp_file", "Read a WhatsApp file", gives="the photos, documents and voice notes sent in your chats", model=True,
     description=("Read a file someone sent on WhatsApp: a PDF's or document's text (a quote, a contract), what a photo "
                  "shows and its text, or a voice note's transcript. The message id is the one read_whatsapp_chat or "
                  "read_latest_whatsapp_messages shows (`id: ...`).")))

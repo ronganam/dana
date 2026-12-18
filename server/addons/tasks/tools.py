@@ -193,7 +193,7 @@ async def _nothing() -> None:
 
 
 @addon.tool(is_write=True, describe=approvals.add_task, connector=Connector(
-    "add_task", "Add a task", model=True,
+    "add_task", "Add a task", gives="adding tasks and reminders, also for a time or a place", model=True,
     description=("Add a task to the user's task list in Dana; a time, place, car or wake-up trigger makes it a "
                  "reminder on their phone. With no trigger and no due date Dana picks the next natural moment from "
                  "the user's habits (getting home, leaving a place, this evening, waking up) and names it in the "
@@ -295,7 +295,7 @@ async def add_task(
 
 
 @addon.tool(is_write=True, describe=approvals.update_task, connector=Connector(
-    "update_task", "Update a task", others_text=True, model=True,
+    "update_task", "Update a task", gives="changing and completing your tasks", others_text=True, model=True,
     description=("Change one of the user's tasks in Dana: complete or reopen it, rename it, or change its details, "
                  "group or reminders. Only what you pass changes; '' removes a field.")))
 async def update_task(
@@ -424,7 +424,7 @@ def _pin_task(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
 
 
 @addon.tool(is_write=True, confirm=True, describe=approvals.delete_task, connector=Connector(
-    "delete_task", "Delete a task", pin=_pin_task, others_text=True,
+    "delete_task", "Delete a task", gives="deleting a task", pin=_pin_task, others_text=True,
     description=("Delete one of the user's tasks for good; the user approves it in the Dana app first. A finished "
                  "task is completed with update_task instead.")))
 async def delete_task(conn: Connection, item: str) -> str:
@@ -447,7 +447,7 @@ async def delete_task(conn: Connection, item: str) -> str:
 
 
 @addon.tool(connector=Connector(
-    "list_places", "List saved places",
+    "list_places", "List saved places", gives="the names of your saved places (Home, work…)",
     description=("The user's places in Dana (Home and the others they added): the names a location reminder of "
                  "add_task or update_task can use. Map what the user said ('work', 'my parents') to one of them; "
                  "new places are added in Dana's settings.")))
@@ -474,7 +474,7 @@ def _day_or_none(value: Optional[str]) -> Optional[datetime.date]:
 
 # Titles can be others' words (a task made from a call's or a notification's suggestion): framed over the connector.
 @addon.tool(connector=Connector(
-    "list_tasks", "List tasks", others_text=True,
+    "list_tasks", "List tasks", gives="your tasks and reminders: titles, notes, due dates, lists, and their time and place triggers", others_text=True,
     description=("List the user's open tasks in Dana (or completed ones, latest first) with their ids, groups, due "
                  "dates and reminders. The first line says how many there are in all, also when the list is cut.")))
 async def list_tasks(conn: Connection, completed: bool = False, group: Optional[str] = None, limit: int = 50) -> str:
@@ -546,7 +546,8 @@ async def list_tasks(conn: Connection, completed: bool = False, group: Optional[
     return "\n".join(lines)
 
 
-@addon.tool(connector=Connector("list_task_groups", "List task groups"))
+@addon.tool(connector=Connector("list_task_groups", "List task groups",
+            gives="your task lists"))
 async def list_task_groups(conn: Connection) -> str:
     """List the task groups the user can see (their own and shared ones) with emoji and task count."""
     try:

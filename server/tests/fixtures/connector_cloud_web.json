@@ -196,7 +196,7 @@
       {
         "addon": "essentials",
         "title": "Essentials",
-        "about": "The time, what's going on, asking you to pick, web search, the weather at Home, Python in a sandbox, your dashboards. Read only.",
+        "about": "The current time and your time zone; the weather at your Home zone (so, roughly where home is). Read only.",
         "tools": [
           {
             "name": "get_current_time",
@@ -217,7 +217,7 @@
       {
         "addon": "gate",
         "title": "Gate",
-        "about": "Connector door test add-on. Reads; write a slow note runs at once, with Undo; open the gate asks you first; send a gate message always asks you first.",
+        "about": "Read the gate log; Write a slow note; Open the gate; Send a gate message. Reads; write a slow note runs at once, with Undo; open the gate asks you first; send a gate message always asks you first.",
         "tools": [
           {
             "name": "gate_read",

@@ -207,13 +207,24 @@ def how(tools: Sequence[Tool]) -> str:
     return line[:1].upper() + line[1:] + "."
 
 
+def gets(tools: Sequence[Tool]) -> str:
+    """What ``tools`` (one add-on's marked tools) hand a connected app, from each one's ``Connector(gives=)``
+    (its title when it has none), in one sentence: never the add-on's own description, which speaks of what
+    Dana does with it."""
+    phrases: List[str] = []
+    for tool in sorted(tools, key=lambda t: CLASSES.index(tool_class(t))):  # what it reads first
+        assert tool.connector is not None
+        phrase = (tool.connector.gives or tool.connector.title).strip().rstrip(".")
+        if phrase and phrase not in phrases:
+            phrases.append(phrase)
+    line = "; ".join(phrases)
+    return line[:1].upper() + line[1:] + "." if line else ""
+
+
 def about(addon: Addon, tools: Sequence[Tool]) -> str:
-    """What a connected app would get of an add-on, in one line a person reads when choosing: what the
-    add-on is (its manifest's description), then what its marked ``tools`` may do (:func:`how`)."""
-    line = addon.description.strip()
-    if line and line[-1] not in ".!?":
-        line += "."
-    return f"{line} {how(tools)}".strip()
+    """What a connected app would get of an add-on, in one line a person reads when choosing: what its marked
+    ``tools`` hand the app (:func:`gets`), then what they may do (:func:`how`)."""
+    return f"{gets(tools)} {how(tools)}".strip()
 
 
 def choices(user: User) -> List[Dict[str, Any]]:

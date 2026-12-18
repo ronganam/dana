@@ -131,7 +131,7 @@ def _build_entity_line(eid: str, name: str, aliases: List[str],
 
 # Device names and what a player plays are others' words: framed over the connector.
 @addon.tool(shortcut_prep=True, connector=Connector(
-    "list_home_devices", "List home devices", others_text=True,
+    "list_home_devices", "List home devices", gives="your home's devices and their state, room by room (lights, locks, the alarm)", others_text=True,
     description=("Live state of the user's Home Assistant devices (the entities exposed to its voice assistant): state, "
                  "key attributes and aliases, grouped by domain; with search, only those matching a word. The entity "
                  "ids control_home_device takes come from here.")))
@@ -358,7 +358,7 @@ def always_asks(user: User, args: Dict[str, Any]) -> bool:
 
 @addon.tool(acts_outside=True, describe=_describe_ha_service, shortcut=True, shortcut_describe=_shortcut_ha_service,
             connector=Connector(
-                "control_home_device", "Control a home device", ask=always_asks, pin=pin_service, others_text=True,
+                "control_home_device", "Control a home device", gives="switching devices: lights and plugs, climate, and also locks, the garage and the alarm", ask=always_asks, pin=pin_service, others_text=True,
                 description=("Call a Home Assistant service on one device: turn a light or switch on or off, set the "
                              "AC's temperature or mode, open or close a cover, play or pause media, run a script or "
                              "scene (e.g. light / turn_on with brightness 0-255, climate / set_temperature, cover / "
@@ -423,7 +423,7 @@ async def call_ha_service(
 # Tool 3 — get_media_players: what each player is doing and can do
 # ---------------------------------------------------------------------------
 
-@addon.tool(shortcut_prep=True, connector=Connector("list_media_players", "List TVs and media players",
+@addon.tool(shortcut_prep=True, connector=Connector("list_media_players", "List TVs and media players", gives="your TVs and speakers and what they play",
                                                     others_text=True))
 async def get_media_players(conn: Connection, player: Optional[str] = None) -> str:
     """The TVs and media players now: state, app or source, volume, what is playing, and what each can do (its real sources and apps). Use it before guessing a source or app name, or to answer what is on.
@@ -585,7 +585,7 @@ def opens_unknown(user: User, args: Dict[str, Any]) -> bool:
 
 
 @addon.tool(acts_outside=True, describe=_describe_open, shortcut=True, shortcut_describe=_shortcut_open,
-            connector=Connector("open_on_tv", "Open something on the TV", others_text=True, ask=opens_unknown,
+            connector=Connector("open_on_tv", "Open something on the TV", gives="opening an app or a link on a TV", others_text=True, ask=opens_unknown,
                                 pin=pin_open, params={
                 "what": ("The app, source, link or title, as the user said it (names as list_media_players "
                          "gives them).")}))
@@ -650,7 +650,8 @@ def _describe_volume(user: Optional[User], a: Dict[str, Any]) -> Approval:
 
 
 @addon.tool(acts_outside=True, describe=_describe_volume, shortcut=True, shortcut_describe=_shortcut_volume,
-            connector=Connector("set_tv_volume", "Set the TV volume"))
+            connector=Connector("set_tv_volume", "Set the TV volume",
+            gives="a TV's volume"))
 async def tv_volume(conn: Connection, target_player: Optional[str] = None, level: Optional[int] = None,
                     change: Optional[int] = None, mute: Optional[bool] = None) -> str:
     """Set a TV's or player's volume at once: an exact level, a relative change (louder / quieter), or mute. Says the volume after.

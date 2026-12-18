@@ -64,7 +64,8 @@ def _person_line(p: dict) -> str:
 
 
 # Names come from contacts and from senders' own display names (chosen by others).
-@addon.tool(untrusted_result=True, connector=Connector("list_people", "List people"))
+@addon.tool(untrusted_result=True, connector=Connector("list_people", "List people",
+            gives="the people you talk to: names, how they relate to you, phone numbers, birthdays"))
 async def list_people(conn: Connection, query: Optional[str] = None,
                       sort: Literal["recent", "drifting", "pinned", "name"] = "recent", limit: int = 15) -> str:
     """List the people the user talks to (built from calls and messages), e.g. who they talked to lately or who they haven't talked to in a while.
@@ -104,7 +105,8 @@ def _offer_person(p: Dict[str, Any]) -> None:
         answer_ui.Field("messages", "Messages", "number")])
 
 
-@addon.tool(untrusted_result=True, connector=Connector("get_person", "Get a person's details"))
+@addon.tool(untrusted_result=True, connector=Connector("get_person", "Get a person's details",
+            gives="a person in full: your notes, a brief written from your calls and messages with them, their tasks"))
 async def get_person(conn: Connection, person: str) -> str:
     """Everything Dana knows about one person: relation, notes, birthday, how often they talk, the AI brief (what's going on, open loops), recent calls with summaries, recent messages from them and open tasks involving them.
 
@@ -184,7 +186,7 @@ def _person_card(user: Optional[User], args: Dict[str, Any]) -> Approval:
 
 
 @addon.tool(is_write=True, describe=_person_card, connector=Connector(
-    "update_person", "Update a person", ask=_changes_who, pin=_pin_person, others_text=True))
+    "update_person", "Update a person", gives="changing a person's details and notes, and adding people", ask=_changes_who, pin=_pin_person, others_text=True))
 async def update_person(conn: Connection, person: str, relation: Optional[str] = None, notes: Optional[str] = None,
                         append_note: Optional[str] = None, birthday: Optional[str] = None,
                         add_alias: Optional[str] = None, add_phone: Optional[str] = None,

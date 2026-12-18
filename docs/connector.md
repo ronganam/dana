@@ -90,7 +90,7 @@ Chosen for what no other connector gives. Each tool by its connector name and (t
 | shopping | `get_shopping_list` (Get the shopping list) | `add_shopping_items` (Add to the shopping list), `update_shopping_items` (Update shopping list items) |  |
 | knowledge | `list_knowledge_projects` (List knowledge projects), `list_knowledge_entries` (List a project's entries), `get_knowledge_item` (Get a saved entry), `search_knowledge` (Search saved knowledge) | `add_knowledge_item` (Add a knowledge entry), `update_knowledge_item` (Update a knowledge entry) |  |
 | watches | `list_watch_rules` (List watch rules) | `pause_watch_rule` (Pause a watch rule), `resume_watch_rule` (Resume a watch rule) | `add_watch_rule` (Add a watch rule) |
-| essentials | `get_current_time` (Get the current time), `get_weather` (Get the weather), `list_place_visits` (List visits to places) |  |  |
+| essentials | `get_current_time` (Get the current time), `get_weather` (Get the weather) |  |  |
 
 What the essentials tool `whats_up` gives is core's `get_today_overview`. Core's own tools (`get_user_context`, `search`, `get_today_overview`, `list_live_activities`, `get_action_status`, `ask_dana`) come first for every app.
 
