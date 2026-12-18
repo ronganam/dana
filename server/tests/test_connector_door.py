@@ -925,12 +925,14 @@ async def test_transport(inside: Door, outside: Door, t: Dict[str, Any]) -> None
     door.HEAD_SECONDS = 0.3
     try:
         reader, writer = await asyncio.open_connection("127.0.0.1", outside.port)
-        started, closed = time.monotonic(), False
+        started, closed, told = time.monotonic(), False, b""
         for b in b"POST /mcp HTTP/1.1\r\nHost: x\r\n" + b"X-a: b\r\n" * 50:
             try:
                 writer.write(bytes([b]))
                 await writer.drain()
-                if await asyncio.wait_for(reader.read(1), 0.1) == b"":
+                got = await asyncio.wait_for(reader.read(256), 0.1)
+                told += got
+                if got == b"":
                     closed = True
                     break
             except asyncio.TimeoutError:
@@ -947,8 +949,9 @@ async def test_transport(inside: Door, outside: Door, t: Dict[str, Any]) -> None
         idle_writer.close()
     finally:
         door.HEAD_SECONDS = old_head
-    check("headers sent a byte at a time, or nothing at all: the connection is closed after HEAD_SECONDS",
-          closed and took < 1.5 and idle_closed, (closed, took))
+    check("headers sent a byte at a time, or nothing at all: the connection is closed after HEAD_SECONDS; the "
+          "request started is told (408, Connection: close), the idle one is closed without a word",
+          closed and took < 1.5 and idle_closed and told == door.LATE_HEADERS, (closed, took, told))
 
 
 async def test_connection(t: Dict[str, Any]) -> None:
@@ -995,9 +998,12 @@ async def test_connection(t: Dict[str, Any]) -> None:
             check("a request and the start of the next in one packet, the rest a byte at a time: the first is "
                   "answered, the connection closed within the header deadline (not the old 75 s idle wait)",
                   got.startswith(b"HTTP/1.1 200 ") and took < 2.0, (round(took, 2), got[:40]))
+            told = got.endswith(door.LATE_HEADERS) and got.count(b"HTTP/1.1 ") == 2
             took, got = await lifetime(request(), b"POST /mcp HTTP/1.1\r\n" + b"X-a: b\r\n" * 200)
-            check("…and the next request's start sent after the answer, a byte at a time: closed within the deadline",
-                  got.startswith(b"HTTP/1.1 200 ") and took < 2.0, (round(took, 2), got[:40]))
+            check("…and the next request's start sent after the answer, a byte at a time: closed within the deadline; "
+                  "both times the started request is told (408, Connection: close)",
+                  got.startswith(b"HTTP/1.1 200 ") and took < 2.0 and told and got.endswith(door.LATE_HEADERS),
+                  (round(took, 2), got[-200:]))
             reader, writer = await asyncio.open_connection("127.0.0.1", inside.port)
             writer.write(request())
             await writer.drain()
@@ -1058,6 +1064,96 @@ async def test_connection(t: Dict[str, Any]) -> None:
     check("the three numbers hold: cloudflared's keepAliveTimeout (as operations.md tells it, every place) under "
           "Dana's idle wait, which is the header deadline (10 s)",
           told == {f"{door.CLIENT_KEEPALIVE_SECONDS:g}"} and door.CLIENT_KEEPALIVE_SECONDS < old[0] == 10.0, told)
+
+
+async def test_slow_answer(t: Dict[str, Any]) -> None:
+    """The fourth review's finding 1: a body sent in a later packet than its headers (as Go's client, cloudflared,
+    sends every POST) started the header deadline, which then closed the connection right after an answer slower
+    than HEAD_SECONDS, without Connection: close: the tunnel client could pick it from its pool for the next call
+    (a 502). Now no answer is ever followed by a close it did not announce."""
+    old = (door.HEAD_SECONDS, door.MAX_AGE_SECONDS)
+    door.HEAD_SECONDS = 0.3
+    body = json.dumps(rpc_body("tools/call", {"name": "gate_note", "arguments": {"text": "split"}})).encode()
+    head = (f"POST /mcp HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {t['act']}\r\n"
+            f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n").encode()
+    ping = json.dumps(rpc_body("ping")).encode()
+    again = (f"POST /mcp HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {t['act']}\r\n"
+             f"Content-Type: application/json\r\nContent-Length: {len(ping)}\r\n\r\n").encode() + ping
+
+    async def answer(reader: asyncio.StreamReader) -> bytes:
+        """One whole answer (headers and the body its Content-Length gives), or what came before the close."""
+        got = b""
+        while b"\r\n\r\n" not in got:
+            chunk = await asyncio.wait_for(reader.read(65536), 10)
+            if not chunk:
+                return got
+            got += chunk
+        top, rest = got.split(b"\r\n\r\n", 1)
+        length = int(re.search(rb"(?i)content-length: (\d+)", top).group(1))
+        while len(rest) < length:
+            chunk = await asyncio.wait_for(reader.read(65536), 10)
+            if not chunk:
+                break
+            rest += chunk
+        return top + b"\r\n\r\n" + rest
+
+    async def split_call(port: int) -> Tuple[asyncio.StreamReader, asyncio.StreamWriter, bytes, float]:
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        writer.write(head)
+        await writer.drain()
+        await asyncio.sleep(0.05)
+        writer.write(body)
+        await writer.drain()
+        got = await answer(reader)
+        return reader, writer, got, time.monotonic()
+
+    ran = RAN.get("gate_note", 0)
+    try:
+        async with Door(allowed="127.0.0.1/32", deadline=30.0) as patient:
+            reader, writer, first, answered = await split_call(patient.port)
+            await asyncio.sleep(door.HEAD_SECONDS / 3)  # the tunnel client picks the pooled connection for a call
+            writer.write(again)
+            await writer.drain()
+            second = await answer(reader)
+            closed = await asyncio.wait_for(reader.read(1), 5) == b""
+            idle = time.monotonic() - answered
+            writer.close()
+            check("a body after its headers, an answer slower than HEAD_SECONDS: answered, without Connection: close, "
+                  "and the connection still serves the next call sent on it at once; then it waits the idle wait",
+                  first.startswith(b"HTTP/1.1 200 ") and b"Noted split." in first
+                  and b"connection: close" not in first.lower() and second.startswith(b"HTTP/1.1 200 ")
+                  and closed and idle >= door.HEAD_SECONDS, (first[:300], second[:200], round(idle, 2)))
+            reader, writer, first, answered = await split_call(patient.port)
+            closed = await asyncio.wait_for(reader.read(1), 5) == b""
+            idle = time.monotonic() - answered
+            writer.close()
+            check("…left idle after that answer, it closes only after the idle wait (HEAD_SECONDS), never at once",
+                  first.startswith(b"HTTP/1.1 200 ") and closed and door.HEAD_SECONDS * 0.8 <= idle < 3.0,
+                  round(idle, 2))
+        door.MAX_AGE_SECONDS = 0.5  # reached while the call runs: the connection is marked, and its answer says so
+        async with Door(allowed="127.0.0.1/32", deadline=30.0) as patient:
+            reader, writer, first, answered = await split_call(patient.port)
+            closed = await asyncio.wait_for(reader.read(1), 5) == b""
+            writer.close()
+            check("…a connection marked while its call ran: the answer says Connection: close, then it closes",
+                  first.startswith(b"HTTP/1.1 200 ") and b"connection: close" in first.lower() and closed, first[:300])
+            # Refused before its body came (the body never comes): the answer says Connection: close.
+            reader, writer = await asyncio.open_connection("127.0.0.1", patient.port)
+            writer.write(head.replace(t["act"].encode(), b"not-a-key"))
+            await writer.drain()
+            refused = await answer(reader)
+            started = time.monotonic()
+            closed = await asyncio.wait_for(reader.read(1), connector_api.BODY_SECONDS + 5) == b""
+            lingered = time.monotonic() - started
+            writer.close()
+            check("…an answer given before its body came (a refusal) says Connection: close (the connection then "
+                  "waits for the body at most api.BODY_SECONDS, so the client can read the answer, and closes)",
+                  refused.startswith(b"HTTP/1.1 401 ") and b"connection: close" in refused.lower() and closed
+                  and lingered < connector_api.BODY_SECONDS + 2, (refused[:300], round(lingered, 2)))
+    finally:
+        door.HEAD_SECONDS, door.MAX_AGE_SECONDS = old
+        RAN["gate_note"] = ran  # test_deadline counts its own
+        NOTED.clear()
 
 
 async def test_text(inside: Door, c: TestClient, t: Dict[str, Any]) -> None:
@@ -1796,6 +1892,7 @@ async def main() -> None:
             await test_labels(s, inside, c, t)
             await test_transport(inside, outside, t)
             await test_connection(t)
+            await test_slow_answer(t)
             await test_bytes(inside, c, t)
             await test_text(inside, c, t)
             await test_descriptors(inside)
