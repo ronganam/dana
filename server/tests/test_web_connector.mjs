@@ -212,10 +212,17 @@ check("end date: never cleared for one used over the internet", eq(C.changesBody
       && eq(C.changesBody(cloudApps[1], { name: cloudApps[1].name, addons: cloudApps[1].addons, level: "read", expires: "2027-04-01" }), { expires_at: "2027-04-01" }));
 const acts = cloudApps.find(a => a.name === "Claude acts");
 const actsTools = C.toolsHtml(acts, cloudChoices);
-check("tools (over the internet): no \"without asking\" switch; the row says it asks every time, and why, once at the top",
-      !actsTools.includes("data-allow") && C.toolsView(acts, cloudChoices).flatMap(g => g.tools).find(t => t.name === "gate_open").words === "Asks you first, every time"
-      && actsTools.includes("It reaches Dana over the internet, so anything that acts outside Dana asks you first, every time.")
-      && C.toolsHtml(cloudApps[0], cloudChoices).includes('data-allow="gate_open"'));
+check("tools (over the internet, the server lets such apps act: may_allow): the \"without asking\" switch as on your network, and what it means over the internet said once",
+      acts.may_allow === true && /data-allow="gate_open" checked/.test(actsTools)
+      && C.toolsView(acts, cloudChoices).flatMap(g => g.tools).find(t => t.name === "gate_open").words === "Asks you first"
+      && actsTools.split("its key is all that stands between").length === 2
+      && C.toolsHtml(cloudApps[0], cloudChoices).includes('data-allow="gate_open"')
+      && !C.toolsHtml(cloudApps[0], cloudChoices).includes("its key is all that stands between"));
+const fixed = { ...acts, may_allow: false };
+const fixedTools = C.toolsHtml(fixed, cloudChoices);
+check("tools (nothing may be allowed for it: may_allow false): no switch; the row says it asks every time, and why, once at the top",
+      !fixedTools.includes("data-allow") && C.toolsView(fixed, cloudChoices).flatMap(g => g.tools).find(t => t.name === "gate_open").words === "Asks you first, every time"
+      && fixedTools.includes("It reaches Dana over the internet, so anything that acts outside Dana asks you first, every time."));
 
 // Ending soon, renewing.
 const soon = { ...cloudApps[1], expires_at: "2026-12-22T23:59:59+02:00", ends_soon: true };
@@ -298,7 +305,8 @@ const roApp = RO.apps.find(a => a.stored_level !== a.level);
 check("reads only: an app chosen to act reads only now, says so in its notes, and its tools are the reading ones",
       roApp && roApp.level === "read" && C.appRow(roApp, RO.choices, now).level === "Reads only"
       && C.appNotes(roApp, RO.cloud, now, false).includes(esc(roApp.level_note))
-      && C.toolsView(roApp, RO.choices).flatMap(g => g.tools).every(t => t.words === "Reads"));
+      && C.toolsView(roApp, RO.choices).flatMap(g => g.tools).every(t => t.words === "Reads")
+      && roApp.may_allow === false && RO.cloud.may_allow === false && !C.toolsHtml(roApp, RO.choices).includes("data-allow"));
 const roHeld = FC.held_reads_only.held[0];
 const roHeldHtml = C.heldHtml([roHeld], {}, false);
 check("reads only: its waiting call has no yes, only the no, and the server's sentence why",

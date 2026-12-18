@@ -57,8 +57,9 @@ KINDS = (LOCAL, CLOUD)
 CLOUD_DAYS, CLOUD_MAX_DAYS = 90, 180
 # The user is told this many days before an app's end date (core/connector/notices.py).
 EXPIRY_NOTICE_DAYS = 7
-NO_ALLOWED = ("A cloud app asks you before anything that acts outside Dana, every time: nothing can be allowed "
-              "to run without asking.")
+# The refusal of an allowed list for a cloud app while cloud apps only read (:func:`may_allow`).
+NO_ALLOWED = ("Apps over the internet only read here, so nothing can be allowed to run without asking for one: "
+              "anything that acts outside Dana asks you first, every time.")
 NEEDS_END = f"A cloud app always has an end date, at most {CLOUD_MAX_DAYS} days away."
 # Whether a cloud app may be given "reads and acts" (off by default): docs/connector.md, "Apps over the internet
 # read only". Read at every lookup, so turning it off holds at once.
@@ -103,6 +104,14 @@ class App:
     # The level as stored ("" for the same as level): differs from ``level`` only for a cloud app stored at "act"
     # while cloud apps only read (:func:`cloud_acts`).
     stored_level: str = ""
+    # The allowed list as stored (empty for the same as allowed): differs from ``allowed`` only for a cloud app
+    # with tools allowed while cloud apps only read (:func:`allowed_in_effect`).
+    stored_allowed: Tuple[str, ...] = ()
+
+    @property
+    def own_allowed(self) -> Tuple[str, ...]:
+        """The tools the user let run without asking (stored), whatever this server lets it use now."""
+        return self.stored_allowed or self.allowed
 
     @property
     def own_level(self) -> str:
@@ -171,14 +180,29 @@ def level_in_effect(kind: str, level: str) -> str:
     return "read" if kind == CLOUD and level == "act" and not cloud_acts() else level
 
 
+def may_allow(kind: str) -> bool:
+    """An app of ``kind`` may have tools allowed to run without asking now: a local app always, a cloud app only
+    while :func:`cloud_acts` (then it has the same rules as a local one)."""
+    return kind != CLOUD or cloud_acts()
+
+
+def allowed_in_effect(kind: str, allowed: Iterable[str]) -> Tuple[str, ...]:
+    """The one rule for ``allowed``, as :func:`level_in_effect` is for the level: what an app of ``kind`` stored
+    with ``allowed`` may run without asking now (nothing, for a cloud app while cloud apps only read)."""
+    return tuple(allowed) if may_allow(kind) else ()
+
+
 def _app(row: sqlite3.Row) -> App:
     kind = row["kind"] if row["kind"] in KINDS else LOCAL
     level = level_in_effect(kind, row["level"])
+    stored_allowed = tuple(json.loads(row["allowed"] or "[]"))
+    allowed = allowed_in_effect(kind, stored_allowed)
     return App(id=row["id"], user_id=row["user_id"], name=row["name"], token_id=row["token_id"],
                addons=tuple(json.loads(row["addons"] or "[]")), level=level,
-               allowed=tuple(json.loads(row["allowed"] or "[]")), state=row["state"], expires_at=row["expires_at"],
+               allowed=allowed, state=row["state"], expires_at=row["expires_at"],
                created_at=row["created_at"], last_used_at=row["last_used_at"], last_client=row["last_client"],
-               kind=kind, stored_level=row["level"] if row["level"] != level else "")
+               kind=kind, stored_level=row["level"] if row["level"] != level else "",
+               stored_allowed=stored_allowed if stored_allowed != allowed else ())
 
 
 def clean_name(name: Any) -> str:
@@ -350,7 +374,8 @@ def create(user: User, name: Any, addons: Iterable[Any], *, level: Any = None, a
            expires_at: Any = None, kind: Any = LOCAL) -> Tuple[str, App]:
     """A new app of ``user`` with its own token. Returns ``(token, app)``: the token is
     given once and never stored. ``level`` defaults to ``act`` for a local app and ``read`` for a
-    cloud one; a cloud app gets an end date when none is given and may have none allowed.
+    cloud one; a cloud app gets an end date when none is given and may have none allowed while cloud apps only
+    read (:func:`may_allow`).
 
     Raises:
         Invalid: a field that cannot be set (``catalog.check``), a cloud app while the connector
@@ -373,7 +398,7 @@ def create(user: User, name: Any, addons: Iterable[Any], *, level: Any = None, a
             raise Invalid("kind", why)
         if level not in cloud_levels():
             raise Invalid("level", CLOUD_READS_ONLY)
-        if wanted_allowed:
+        if wanted_allowed and not may_allow(kind):
             raise Invalid("allowed", NO_ALLOWED)
     stored, allowed_t = catalog.check(user, _list(addons, "addons"), level, wanted_allowed)
     expiry = cloud_expiry(expires_at) if kind == CLOUD else parse_expiry(expires_at)
@@ -399,7 +424,8 @@ def update(user: User, app: App, *, name: Any = _UNSET, addons: Any = _UNSET, le
     """Change ``user``'s ``app`` (fields left out stay; its kind never changes). Add-ons it no longer
     may see, and tools it no longer sees or that may no longer be allowed (one that now always asks),
     leave ``allowed`` on their own. A cloud app keeps an end date (at most :data:`CLOUD_MAX_DAYS` days
-    away) and an empty ``allowed``.
+    away). A cloud app's ``allowed`` may be changed only while cloud apps may act (:func:`may_allow`); while they
+    only read it may be emptied, and a change of anything else keeps the list the user chose.
 
     Raises:
         Invalid: a field that cannot be set.
@@ -416,11 +442,11 @@ def update(user: User, app: App, *, name: Any = _UNSET, addons: Any = _UNSET, le
     if allowed is _UNSET:
         seen = {t.connector.name for t in catalog.visible(user, tuple(a for a in wanted if isinstance(a, str)),
                                                            new_level) if t.connector is not None and catalog.allowable(t)}
-        wanted_allowed: List[Any] = [n for n in app.allowed if n in seen]
+        wanted_allowed: List[Any] = [n for n in app.own_allowed if n in seen]
     else:
         wanted_allowed = _list(allowed, "allowed")
-    if app.kind == CLOUD and wanted_allowed:
-        raise Invalid("allowed", NO_ALLOWED)
+        if wanted_allowed and not may_allow(app.kind):
+            raise Invalid("allowed", NO_ALLOWED)
     stored, allowed_t = catalog.check(user, wanted, new_level, wanted_allowed)
     if state is not _UNSET and state not in STATES:
         raise Invalid("state", f"state must be one of {', '.join(STATES)}")

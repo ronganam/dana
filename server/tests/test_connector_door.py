@@ -56,8 +56,8 @@ from core import access, devices, notify, server_settings  # noqa: E402
 from core.addons import Addon, Connector, store  # noqa: E402
 from core.addons.addon import all_tools  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
-from core.connector import (api as connector_api, apps, door, held, limits, network, notices, record,  # noqa: E402
-                            slow, state)
+from core.connector import (api as connector_api, apps, door, held, limits, network, notices, policy,  # noqa: E402
+                            record, slow, state, tools as core_tools)
 from core.db import get_db_connection  # noqa: E402
 from cli import main as cli_main  # noqa: E402
 
@@ -615,29 +615,39 @@ async def test_cloud_apps(c: TestClient) -> Dict[str, Any]:
     out["act"], out["act_id"] = body["token"], body["app"]["id"]
     check("a cloud app at level act is the user's choice", body["app"]["level"] == "act")
     refusals = {}
-    for name, extra in (("allowed", {"allowed": ["gate_open"], "level": "act"}),
+    # Cloud apps may act here: an allowed list follows a local app's rules (a tool that always asks is refused).
+    for name, extra in (("allowed", {"allowed": ["gate_send"], "level": "act"}),
                         ("expires_at", {"expires_at": (datetime.date.today() + datetime.timedelta(days=200)).isoformat()}),
                         ("kind", {"kind": "satellite"})):
         r = await c.post("/api/connector/apps", headers=robin,
                          json={"name": "X", "addons": ["gate"], "kind": "cloud", **extra})
         refusals[name] = (r.status, (await r.json()).get("field"))
-    check("POST a cloud app refuses: anything allowed, an end date past 180 days, an unknown kind",
+    check("POST a cloud app refuses: a tool that always asks allowed, an end date past 180 days, an unknown kind",
           refusals == {"allowed": (400, "allowed"), "expires_at": (400, "expires_at"), "kind": (400, "kind")},
           refusals)
     patches = {}
-    for name, change in (("allowed", {"allowed": ["gate_open"]}), ("no end", {"expires_at": None}),
+    for name, change in (("allowed", {"allowed": ["gate_send"]}), ("no end", {"expires_at": None}),
                          ("empty end", {"expires_at": ""}), ("kind", {"kind": "local"}),
                          ("far end", {"expires_at": (datetime.date.today() + datetime.timedelta(days=181)).isoformat()})):
         r = await c.patch(f"/api/connector/apps/{out['act_id']}", headers=robin, json=change)
         got = await r.json()
         patches[name] = (r.status, got.get("field"), got.get("detail", ""))
-    check("PATCH a cloud app refuses: allowed tools, losing its end date, a far end date, another kind (each a sentence)",
+    check("PATCH a cloud app refuses: a tool that always asks allowed, losing its end date, a far end date, another "
+          "kind (each a sentence)",
           [p[:2] for p in patches.values()] == [(400, "allowed"), (400, "expires_at"), (400, "expires_at"),
                                                 (400, "kind"), (400, "expires_at")]
-          and "asks you" in patches["allowed"][2], patches)
+          and "always asks first" in patches["allowed"][2], patches)
     r = await c.patch(f"/api/connector/apps/{out['act_id']}", headers=robin,
                       json={"expires_at": (datetime.date.today() + datetime.timedelta(days=30)).isoformat(), "allowed": []})
     check("PATCH a cloud app: a nearer end date and an empty allowed list are fine", r.status == 200)
+    r = await c.patch(f"/api/connector/apps/{out['act_id']}", headers=robin, json={"allowed": ["gate_open"]})
+    got = await r.json()
+    acting = apps.by_id(out["act_id"])
+    decided = policy.decide(acting, ROBIN, next(x for x in all_tools() if x.name == "gate_open"), {"which": "north"})
+    check("while cloud apps may act, a cloud app has an allowed list as a local one does: the tool runs without "
+          "asking, and the payload says tools may be allowed",
+          r.status == 200 and got["app"]["allowed"] == ["gate_open"] and got["app"]["may_allow"] is True
+          and acting.allowed == ("gate_open",) and decided.action == policy.RUN, (got, decided))
     # The CLI: --cloud, list shows the kind and the end date; it cannot allow anything either.
     out_cli = io.StringIO()
     status = cli_main.main(["connector", "add", ROBIN.id, "Claude on the phone", "--addons", "gate", "--cloud"],
@@ -654,7 +664,7 @@ async def test_cloud_apps(c: TestClient) -> Dict[str, Any]:
           (out_cli.getvalue(), row))
     cli_app = apps.by_id(out["cli_id"])
     try:
-        apps.update(ROBIN, cli_app, allowed=["gate_open"], level="act")
+        apps.update(ROBIN, cli_app, allowed=["gate_send"], level="act")
         sneaked = True
     except Exception:
         sneaked = False
@@ -663,7 +673,7 @@ async def test_cloud_apps(c: TestClient) -> Dict[str, Any]:
         unended = True
     except Exception:
         unended = False
-    check("the rules hold below the API too: a cloud app gets no allowed tool and keeps its end date",
+    check("the rules hold below the API too: a cloud app gets no tool that always asks allowed and keeps its end date",
           not sneaked and not unended and apps.by_id(out["cli_id"]).allowed == ()
           and apps.by_id(out["cli_id"]).expires_at)
     r = await c.post("/api/connector/apps", headers=robin, json={"name": "Claude Code", "addons": ["gate"]})
@@ -680,7 +690,8 @@ async def test_cloud_apps(c: TestClient) -> Dict[str, Any]:
           "limits (a cloud app's held calls a day 15, a local app's 40) and today's use",
           listed["kinds"] == ["local", "cloud"] and listed["cloud"]["available"] is True
           and listed["cloud"]["url"] == "https://connect.example.com/mcp" and listed["cloud"]["default_days"] == 90
-          and listed["cloud"]["max_days"] == 180 and listed["paused"] is False and one["kind"] == "cloud"
+          and listed["cloud"]["max_days"] == 180 and listed["cloud"]["may_allow"] is True
+          and listed["cloud"]["allowed_why"] is None and listed["paused"] is False and one["kind"] == "cloud"
           and one["limits"] == {"calls_per_minute": 60, "result_chars_per_day": 2_000_000, "held_per_day": 15,
                                 "sends_per_day": 20, "asks_per_day": 50, "model_calls_per_day": 100,
                                 "model_steps_per_day": 300}
@@ -715,15 +726,30 @@ async def test_cloud_reads_only(c: TestClient, t: Dict[str, Any]) -> None:
     check("reads only: a cloud app at act is refused when made or changed (400 invalid on level, the sentence)",
           r.status == 400 and made.get("field") == "level" and made.get("detail") == apps.CLOUD_READS_ONLY
           and r2.status == 400 and patched.get("field") == "level", (made, patched))
+    r = await c.post("/api/connector/apps", headers=robin,
+                     json={"name": "Allows", "addons": ["gate"], "kind": "cloud", "allowed": ["gate_open"]})
+    made = await r.json()
+    r2 = await c.patch(f"/api/connector/apps/{acting.id}", headers=robin, json={"allowed": ["gate_open"]})
+    patched = await r2.json()
+    check("reads only: a cloud app with anything allowed is refused when made or changed (400 invalid on allowed, "
+          "the sentence)",
+          r.status == 400 and made.get("field") == "allowed" and made.get("detail") == apps.NO_ALLOWED
+          and r2.status == 400 and patched.get("field") == "allowed", (made, patched))
     r = await c.patch(f"/api/connector/apps/{acting.id}", headers=robin, json={"name": "Claude acts"})
-    check("reads only: changing anything else keeps the level the user chose",
-          r.status == 200 and apps.by_id(acting.id).stored_level == "act")
+    kept = apps.by_id(acting.id)
+    check("reads only: changing anything else keeps the level and the allowed list the user chose; the allowed list "
+          "is not in effect",
+          r.status == 200 and kept.stored_level == "act" and kept.own_allowed == ("gate_open",)
+          and kept.allowed == ())
     listed = await (await c.get("/api/connector/apps", headers=robin)).json()
     CAPTURED["reads_only"] = listed
     one = next(a for a in listed["apps"] if a["id"] == acting.id)
     check("reads only: the payload says it (cloud.levels, levels_why; the app's level in effect, stored_level, "
           "level_note)",
           listed["cloud"]["levels"] == ["read"] and listed["cloud"]["levels_why"] == apps.CLOUD_READS_ONLY
+          and listed["cloud"]["may_allow"] is False and listed["cloud"]["allowed_why"] == apps.NO_ALLOWED
+          and one["allowed"] == [] and one["may_allow"] is False
+          and next(a for a in listed["apps"] if a["id"] == t["local_id"])["may_allow"] is True
           and one["level"] == "read" and one["stored_level"] == "act" and one["level_note"] == apps.READS_FOR_NOW
           and next(a for a in listed["apps"] if a["id"] == t["local_id"])["level_note"] is None, one)
     app = apps.by_id(acting.id)
@@ -742,6 +768,11 @@ async def test_cloud_reads_only(c: TestClient, t: Dict[str, Any]) -> None:
     paths = {
         "a direct call (policy.judge)": (await policy.judge(app, ROBIN, gate_note_tool, {"text": "x"})).action
         == policy.REFUSE,
+        "a tool it allowed (policy.judge: its allowed list is not in effect)":
+            (await policy.judge(app, ROBIN, next(x for x in all_tools() if x.name == "gate_open"),
+                                {"which": "north"})).action == policy.REFUSE,
+        "what it is told runs without asking (get_user_context)":
+            core_tools._context(app, ROBIN, {})["approval"]["runs_without_asking"] == [],
         "its tools (tools/list: no change, no ask_dana)": "gate_read" in names and "gate_note" not in names
         and "ask_dana" not in names,
         "ask_dana (not offered: an unknown tool)": asked is None or asked.error,
@@ -764,17 +795,30 @@ async def test_cloud_reads_only(c: TestClient, t: Dict[str, Any]) -> None:
                            stdout=io.StringIO(), stderr=err)
     listing = io.StringIO()
     cli_main.main(["connector", "list"], stdout=listing)
+    err_allowed = io.StringIO()
+    status_allowed = cli_main.main(["connector", "add", ROBIN.id, "Allows", "--addons", "gate", "--cloud",
+                                    "--allowed", "gate_open"], stdout=io.StringIO(), stderr=err_allowed)
     check("reads only: the CLI refuses --cloud --level act with the same sentence, and list says it",
           status == 1 and apps.CLOUD_READS_ONLY in err.getvalue()
+          and status_allowed == 1 and apps.NO_ALLOWED in err_allowed.getvalue()
           and "Cloud apps only read" in listing.getvalue() and "read (chosen: act)" in listing.getvalue(),
           (err.getvalue(), listing.getvalue()))
     set_env()
     back = apps.by_id(acting.id)
-    check("reads only: turning the setting on gives the app its own level back (and its held call)",
-          back.level == "act" and back.level_note is None and held.blocked(ROBIN, held.get(ROBIN, waiting[0]["id"]))
+    check("reads only: turning the setting on gives the app its own level and allowed list back (and its held call)",
+          back.level == "act" and back.level_note is None and back.allowed == ("gate_open",) and held.blocked(ROBIN, held.get(ROBIN, waiting[0]["id"]))
           is None and scope.acting_app(ROBIN, back.id) is not None)
     if waiting:
         await c.post(f"/api/connector/held/{waiting[0]['id']}", headers=robin, json={"action": "deny"})
+    out = io.StringIO()
+    status = cli_main.main(["connector", "add", ROBIN.id, "Allows", "--addons", "gate", "--cloud", "--level", "act",
+                            "--allowed", "gate_open"], stdout=out, stderr=io.StringIO())
+    made_id = out.getvalue().split()[2] if status == 0 else ""
+    made_app = apps.by_id(made_id) if made_id else None
+    check("the CLI: add --cloud --level act --allowed makes it while cloud apps may act",
+          status == 0 and made_app is not None and made_app.allowed == ("gate_open",), out.getvalue())
+    if made_app is not None:
+        apps.remove(ROBIN, made_app)
 
 
 async def mcp_list(app: apps.App) -> List[Dict[str, Any]]:

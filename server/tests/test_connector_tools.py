@@ -11,7 +11,9 @@ puts connector names in) name no tool of Dana's that the connector does not offe
 none of the Dana-only things Dana's agent reads about (its prompt's lists, the chat
 context, ``use_tools``). Home Assistant: with ``control_home_device`` in Robin's app's allowed list, a
 light runs, while a lock, an alarm, a garage cover, a cover Dana has not read, a call
-aimed at an area and an entity id that is not one are held; without it, all are held. Every marked
+aimed at an area and an entity id that is not one are held; without it, all are held. An app over the
+internet has the same list under the same rules while CONNECTOR_CLOUD_ACTS is on, and none in effect while
+it is off. Every marked
 tool's result goes out framed as others' text (``untrusted_result`` or ``Connector(others_text=True)``)
 unless it is on the reviewed list of tools that return only what the user wrote or Dana computed.
 Over the connector ``update_person`` is held when it changes how a person is reached or named, and
@@ -319,6 +321,61 @@ def test_home_assistant_asks() -> None:
     check("the domains and cover classes are the add-on's settings", got == ("hold", "run", "hold", "run"), got)
     check("Dana's own agent is not changed: call_ha_service has no confirm rule",
           not tool.confirm and catalog.allowable(tool))
+
+
+def test_cloud_home_device() -> None:
+    """An app over the internet (kind cloud) with control_home_device allowed: while CONNECTOR_CLOUD_ACTS is off it
+    may not be given the list and a stored one is not in effect; on, it is a local app's list under the same
+    rules (a light runs; a lock, and a cover whose class is not in connector_cover_classes, still ask)."""
+    robin = users.first_admin()
+    assert robin is not None
+    store.update(robin, "homeassistant", settings={"connector_domains": "light, cover",
+                                                   "connector_cover_classes": "blind"})
+    tool = find_tool("call_ha_service")
+    light = {"domain": "light", "service": "turn_on", "entity_id": "light.kitchen"}
+    lock = {"domain": "lock", "service": "unlock", "entity_id": "lock.front_door"}
+    garage = {"domain": "cover", "service": "open_cover", "entity_id": "cover.garage"}
+    blinds = {"domain": "cover", "service": "open_cover", "entity_id": "cover.blinds"}
+    os.environ.update({"CONNECTOR_PORT": "18999", "CONNECTOR_PUBLIC_URL": "https://connect.example.com/mcp",
+                       "CONNECTOR_CLOUD_ACTS": "off"})
+    try:
+        try:
+            apps.create(robin, "Claude", ["homeassistant"], allowed=["control_home_device"], kind=apps.CLOUD)
+            refused = ""
+        except catalog.Invalid as e:
+            refused = e.field
+        os.environ["CONNECTOR_CLOUD_ACTS"] = "on"
+        _, cloud = apps.create(robin, "Claude over the internet", ["homeassistant"], level="act",
+                               allowed=["control_home_device"], kind=apps.CLOUD)
+        on = {what: policy.decide(apps.by_id(cloud.id), robin, tool, args).action
+              for what, args in (("a light", light), ("a blind", blinds), ("a lock", lock),
+                                 ("a garage cover", garage))}
+        check("cloud acts on: a cloud app with control_home_device allowed runs a light (and a blind of an allowed "
+              "class) without asking; a lock and a cover of a class not allowed still ask",
+              cloud.allowed == ("control_home_device",)
+              and on == {"a light": "run", "a blind": "run", "a lock": "hold", "a garage cover": "hold"}, on)
+        os.environ["CONNECTOR_CLOUD_ACTS"] = "off"
+        stored = apps.by_id(cloud.id)
+        off = policy.decide(stored, robin, tool, light).action
+        check("cloud acts off: an allowed list is refused for a cloud app, and a stored one is not in effect (the "
+              "light no longer runs without asking)",
+              refused == "allowed" and stored.allowed == () and stored.own_allowed == ("control_home_device",)
+              and off != "run", (refused, stored, off))
+        try:
+            apps.update(robin, stored, allowed=["control_home_device"])
+            changed = True
+        except catalog.Invalid:
+            changed = False
+        renamed = apps.update(robin, stored, name="Claude, renamed")
+        check("cloud acts off: the list cannot be set, and a change of anything else keeps the one the user chose",
+              not changed and renamed.own_allowed == ("control_home_device",) and renamed.allowed == ())
+        os.environ["CONNECTOR_CLOUD_ACTS"] = "on"
+        check("cloud acts on again: the list is back", apps.by_id(cloud.id).allowed == ("control_home_device",)
+              and policy.decide(apps.by_id(cloud.id), robin, tool, light).action == "run")
+        apps.remove(robin, cloud)
+    finally:
+        for name in ("CONNECTOR_PORT", "CONNECTOR_PUBLIC_URL", "CONNECTOR_CLOUD_ACTS"):
+            os.environ.pop(name, None)
 
 
 # Marked tools whose results are only what the user wrote or Dana computed (reviewed): nothing else may go
@@ -663,6 +720,7 @@ test_about()
 test_names_and_titles()
 test_words()
 test_home_assistant_asks()
+test_cloud_home_device()
 test_others_text()
 test_people_and_suggestions()
 test_watches_ask()

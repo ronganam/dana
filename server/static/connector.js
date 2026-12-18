@@ -18,7 +18,8 @@
  * the apps), and opening an app shows its view in place (the header names it, the back arrow returns to the list):
  * its notes (paused, ending, at a limit), its record, what it may do (core's own tools, then by add-on, each with
  * the server's line on what it touches; the "without asking" switch on the tools whose payload says `allowable`,
- * never on an app used over the internet), its settings, Pause / Resume, Renew, Remove. An app is one of two kinds,
+ * on an app whose payload says `may_allow`: one used over the internet only while the server lets such apps act),
+ * its settings, Pause / Resume, Renew, Remove. An app is one of two kinds,
  * named by where the other assistant runs: "On your network" (Claude Code, a script: payload kind `local`) or "Over
  * the internet" (Claude's own apps, which call from Anthropic's servers: kind `cloud`). Add is a dialog that asks
  * that first, then shows the new key once with the steps for that kind; closing it drops the key. The waiting
@@ -53,6 +54,9 @@
   ];
   const kindOf = (id) => KINDS.find((k) => k.id === id) || KINDS[1];
   const isCloud = (app) => Boolean(app) && app.kind === "cloud";
+  /** Tools may be allowed to run without asking for it now (the server's `may_allow`: one used over the internet
+   *  only while the server lets such apps act). */
+  const mayAllow = (app) => Boolean(app) && Boolean(app.may_allow);
   /** The sentence shown instead of the level's choice for an app over the internet when the server lets such apps
    *  only read (`cloud.levels` without "act": `cloud.levels_why`), else "" (the choice is offered). */
   const readsOnlyWords = (cloud) => (cloud && Array.isArray(cloud.levels) && !cloud.levels.includes("act")
@@ -259,18 +263,19 @@
 
   /** What a tool does, in words: reads; changes, with Undo; asks you first (it may be allowed without asking);
    *  always asks you first (it sends, deletes, or must ask every time: never allowed). Core's one tool that acts
-   *  (asking Dana) runs Dana with the app's own tools only, and what it would do outside Dana asks you first. */
-  function classWords(tool, core, cloud) {
+   *  (asking Dana) runs Dana with the app's own tools only, and what it would do outside Dana asks you first.
+   *  `fixed`: nothing may be allowed for the app (`may_allow` false), so an allowable tool asks every time. */
+  function classWords(tool, core, fixed) {
     if (tool.class === "read") return "Reads";
     if (tool.class === "change") return "Changes, with Undo";
     if (tool.class === "outside" && core) return "Dana answers with this app's tools only; anything outside Dana asks you first";
-    if (tool.class === "outside" && tool.allowable) return cloud ? "Asks you first, every time" : "Asks you first";
+    if (tool.class === "outside" && tool.allowable) return fixed ? "Asks you first, every time" : "Asks you first";
     return "Always asks you first";
   }
 
   /** What the app may do: core's own tools, then its add-ons', each [{addon, core, title, about, tools: [{name,
    *  title, words, switch, allowed}]}]. At level `read` only the reading tools exist for it. The switch only on an
-   *  allowable tool at level `act` of an app on your network: one used over the internet always asks. */
+   *  allowable tool at level `act` of an app that may have tools allowed (`may_allow`). */
   function toolsView(app, choices) {
     const allowed = new Set(app.allowed || []);
     const groups = [...coreChoices(choices),
@@ -278,8 +283,8 @@
     return groups.map((c) => ({
       addon: c.addon, core: Boolean(c.core), title: c.title, about: c.about || "",
       tools: (c.tools || []).filter((t) => app.level === "act" || t.class === "read").map((t) => ({
-        name: t.name, title: t.title, words: classWords(t, c.core, isCloud(app)),
-        switch: !c.core && !isCloud(app) && app.level === "act" && t.class === "outside" && Boolean(t.allowable),
+        name: t.name, title: t.title, words: classWords(t, c.core, !mayAllow(app)),
+        switch: !c.core && mayAllow(app) && app.level === "act" && t.class === "outside" && Boolean(t.allowable),
         allowed: allowed.has(t.name),
       })),
     }));
@@ -521,7 +526,7 @@
     const groups = toolsView(app, choices);
     const any = groups.some((g) => g.tools.some((t) => t.switch));
     const none = !groups.some((g) => !g.core);
-    const asks = isCloud(app) && app.level === "act" && groups.some((g) => !g.core && g.tools.some((t) => t.words.endsWith("every time")));
+    const asks = !mayAllow(app) && app.level === "act" && groups.some((g) => !g.core && g.tools.some((t) => t.words.endsWith("every time")));
     const body = groups.map((g) => `<div class="cn-tools"><h3 class="cn-tools-title">${esc(g.title)}</h3>${g.about ? `<p class="dn-support cn-support">${esc(g.about)}</p>` : ""}<div class="dn-group">${g.tools.map((t) => `
       <div class="dn-item cn-tool"><span class="dn-item-text"><span class="dn-item-title">${esc(t.title)}</span>
         <span class="dn-item-sub">${esc(t.words)}${t.switch && t.allowed ? " · runs without asking" : ""}</span></span>
@@ -529,7 +534,9 @@
       </div>`).join("")}</div></div>`).join("");
     const support = none ? "It sees none of your add-ons."
       : asks ? "It reaches Dana over the internet, so anything that acts outside Dana asks you first, every time."
-      : any ? "Without asking: the app may do that whenever it wants, without your OK each time. Leave it off and each call waits for you here and on your phone." : "";
+      : any ? "Without asking: the app may do that whenever it wants, without your OK each time. Leave it off and each call waits for you here and on your phone."
+        + (isCloud(app) ? " Over the internet that call runs from Claude's side with no card for you: its key is all that stands between whoever holds it and that call." : "")
+      : "";
     return section("What it may do", body, { support });
   }
 
@@ -598,7 +605,7 @@
 
   /** The once-said line, for an app used over the internet, of what adding it means. */
   const CLOUD_MEANS = "Claude's servers will be able to read the add-ons you pick, and what they read travels through Anthropic. "
-    + "Anything that sends, deletes or acts outside Dana asks you first, every time.";
+    + "Anything that sends or deletes asks you first, every time; anything else that acts outside Dana asks you first unless you let it run without asking.";
 
   /** The rest of the Add dialog once where it runs is chosen: the name, the add-ons, the level, and for one used
    *  over the internet its end date and what it means (said once). */
