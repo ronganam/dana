@@ -13,13 +13,14 @@ import datetime
 import json
 import logging
 import os
+import re
 import time
 import uuid
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from core import clock
 from core.text import HIDDEN, secret_key
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 
 logger = logging.getLogger(__name__)
@@ -63,17 +64,30 @@ def clipped(args: Mapping[str, Any]) -> str:
     return text if len(text) <= ARGS_MAX else text[:ARGS_MAX - 1] + "…"
 
 
+def storable(text: str, what: str = "text") -> str:
+    """``text`` as the database can keep it: a lone surrogate (which no UTF-8 holds, so SQLite refuses the whole
+    row) becomes U+FFFD, and the log says so loudly. The connector's parser refuses such text before a call runs
+    (core/connector/api.py), so this is the last line: a call that ran is never left out of the record."""
+    try:
+        text.encode("utf-8")
+        return text
+    except UnicodeEncodeError:
+        logger.error(f"Connector record: {what} held characters that are not Unicode text; kept with them replaced")
+        return re.sub("[\ud800-\udfff]", "\ufffd", text)
+
+
 def add(user: User, app_id: str, tool: str, cls: str, args: Mapping[str, Any], outcome: str, *,
         result_chars: int = 0, client: str = "", held_id: Optional[str] = None) -> str:
     """Record one call of ``user``'s app ``app_id``; returns the row's id."""
     if outcome not in OUTCOMES:
         raise ValueError(f"outcome must be one of {', '.join(OUTCOMES)}")
     call_id = uuid.uuid4().hex
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("INSERT INTO connector_calls (id, user_id, app_id, at, tool, class, arguments, outcome, "
                      "result_chars, client, held_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                     (call_id, user.id, app_id, _utc(), str(tool)[:80], cls, clipped(args), outcome,
-                      int(result_chars), (client or "")[:64], held_id))
+                     (call_id, user.id, app_id, _utc(), storable(str(tool)[:80], "a tool name"), cls,
+                      storable(clipped(args), "the arguments"), outcome, int(result_chars),
+                      storable((client or "")[:64], "the client"), held_id))
         conn.commit()
     _maybe_prune()
     return call_id
@@ -83,7 +97,7 @@ def settle(user: User, held_id: str, outcome: str, result_chars: int = 0) -> int
     """Set the outcome of ``user``'s calls that are waiting on held call ``held_id``; returns how many."""
     if outcome not in OUTCOMES:
         raise ValueError(f"outcome must be one of {', '.join(OUTCOMES)}")
-    with get_db_connection() as conn:
+    with connection() as conn:
         changed = conn.execute("UPDATE connector_calls SET outcome = ?, result_chars = ? "
                                "WHERE user_id = ? AND held_id = ? AND outcome = 'held'",
                                (outcome, int(result_chars), user.id, held_id)).rowcount
@@ -120,7 +134,7 @@ def calls(user: User, app_id: str, *, before: str = "", limit: int = 50) -> Tupl
         where.append("(at < ? OR (at = ? AND id < ?))")
         params += [at, at, call_id]
     limit = max(1, min(PAGE_MAX, int(limit)))
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: where starts with user_id = ?
         rows = conn.execute(f"SELECT * FROM connector_calls WHERE {' AND '.join(where)} ORDER BY at DESC, id DESC "
                             "LIMIT ?", (*params, limit + 1)).fetchall()
@@ -138,7 +152,7 @@ def counts(user: User, app_ids: Iterable[str]) -> Dict[str, Tuple[int, int]]:
     today = _utc(local.replace(hour=0, minute=0, second=0, microsecond=0))
     week = _utc(local - datetime.timedelta(days=7))
     marks = ",".join("?" * len(ids))
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute(f"SELECT app_id, SUM(at >= ?) AS today, SUM(at >= ?) AS week FROM connector_calls "
                             f"WHERE user_id = ? AND app_id IN ({marks}) AND at >= ? GROUP BY app_id",
                             (today, week, user.id, *ids, min(today, week))).fetchall()
@@ -161,7 +175,7 @@ def prune() -> int:
     global _last_prune
     _last_prune = time.monotonic()
     cutoff = _utc(datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=retention_days()))
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: server-wide retention of everyone's old rows
         gone = conn.execute("DELETE FROM connector_calls WHERE at < ?", (cutoff,)).rowcount
         conn.commit()

@@ -26,7 +26,7 @@ import time
 from typing import Dict, Optional, Tuple
 
 from core import server_settings
-from core.db import get_db_connection
+from core.db import connection
 
 logger = logging.getLogger(__name__)
 
@@ -105,7 +105,7 @@ def flush() -> int:
     if not pending:
         return 0
     try:
-        with get_db_connection() as conn:
+        with connection() as conn:
             for (hour, reason), n in pending.items():
                 conn.execute("INSERT INTO connector_refusals (hour, reason, count) VALUES (?, ?, ?) "
                              "ON CONFLICT(hour, reason) DO UPDATE SET count = count + excluded.count", (hour, reason, n))
@@ -124,7 +124,7 @@ def refused(days: int = 7) -> Dict[str, object]:
     (``week`` is the whole span, ``by_reason`` over it, every reason named)."""
     now = datetime.datetime.now(datetime.timezone.utc)
     since, today = _hour(now - datetime.timedelta(days=days)), _hour(now.replace(hour=0))
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT hour, reason, count FROM connector_refusals WHERE hour >= ?", (since,)).fetchall()
     found = [(r["hour"], r["reason"], int(r["count"])) for r in rows]
     with _lock:
@@ -139,7 +139,7 @@ def refused(days: int = 7) -> Dict[str, object]:
 def prune(days: int) -> int:
     """Delete the counts older than ``days`` days; returns how many rows."""
     cutoff = _hour(datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days))
-    with get_db_connection() as conn:
+    with connection() as conn:
         gone = conn.execute("DELETE FROM connector_refusals WHERE hour < ?", (cutoff,)).rowcount
         conn.commit()
     return gone

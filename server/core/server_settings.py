@@ -11,14 +11,14 @@ import json
 import sqlite3
 from typing import Any, Optional
 
-from core.db import get_db_connection
+from core.db import connection
 
 
 def get(key: str, default: Any = None) -> Any:
     """The value stored under ``key`` (``default`` when none, and before the
     database is migrated: the clock may be asked that early)."""
     try:
-        with get_db_connection() as conn:
+        with connection() as conn:
             row = conn.execute("SELECT value FROM server_settings WHERE key = ?", (key,)).fetchone()
     except sqlite3.OperationalError:
         return default
@@ -33,7 +33,7 @@ def get(key: str, default: Any = None) -> Any:
 def put(key: str, value: Any, *, by: Optional[str] = None) -> None:
     """Store ``value`` (JSON-serialisable) under ``key``; ``by``: the user id who changed it."""
     now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("INSERT INTO server_settings (key, value, changed_by, changed_at) VALUES (?, ?, ?, ?) "
                      "ON CONFLICT(key) DO UPDATE SET value = excluded.value, changed_by = excluded.changed_by, "
                      "changed_at = excluded.changed_at", (key, json.dumps(value), by, now))
@@ -42,6 +42,6 @@ def put(key: str, value: Any, *, by: Optional[str] = None) -> None:
 
 def delete(key: str) -> None:
     """Remove the value stored under ``key`` (nothing when there is none)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("DELETE FROM server_settings WHERE key = ?", (key,))
         conn.commit()

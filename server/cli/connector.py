@@ -133,7 +133,8 @@ def register(sub: Any) -> None:
                    help="read: read tools only; act: changes too, under the approval rules (default: act for a "
                         "local app, read for a cloud one)")
     p.add_argument("--cloud", action="store_true",
-                   help="served only on the connector listener, for Claude's apps (needs CONNECTOR_PORT)")
+                   help="served only on the connector listener, for Claude's apps (needs CONNECTOR_SOCKET or "
+                        "CONNECTOR_PORT)")
     p.add_argument("--expires", default=None, help="its end date (YYYY-MM-DD); a cloud app's default is 90 days, "
                                                    "at most 180")
     p.set_defaults(func=cmd_add)

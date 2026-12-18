@@ -1,6 +1,7 @@
 """Limits on wrong guesses at short secrets (pairing codes, the setup code), the count of wrong
 keys on the connector listener (core/connector/door.py, which never refuses a right key for it),
-and the connector listener's ceiling on requests a second (:class:`Ceiling`).
+the connector listener's ceiling on requests a second without a cloud app's key (:class:`Ceiling`) and
+each cloud app's own bucket (:class:`Bucket`).
 
 A :class:`FailureLimit` counts failures in a sliding window, per client
 (:func:`client_key`) and for the whole server: past either limit every
@@ -150,6 +151,28 @@ class Ceiling:
         """Forget this second's counts (tests)."""
         self._second, self._all = -1, 0
         self._by_client.clear()
+
+
+class Bucket:
+    """A token bucket: at most ``burst`` requests at once, refilled at ``rate`` a second (so at most ``rate`` a
+    second sustained, measured continuously, not in whole seconds). :meth:`take` is arithmetic, never I/O."""
+
+    def __init__(self, rate: float, burst: float, *, clock: Clock = time.monotonic) -> None:
+        self.rate = float(rate)
+        self.burst = float(burst)
+        self._clock = clock
+        self._tokens = self.burst
+        self._at = clock()
+
+    def take(self) -> bool:
+        """Spend one request; False when the bucket is empty (it is then not served, and costs nothing)."""
+        now = self._clock()
+        self._tokens = min(self.burst, self._tokens + (now - self._at) * self.rate)
+        self._at = now
+        if self._tokens < 1.0:
+            return False
+        self._tokens -= 1.0
+        return True
 
 
 def too_many(retry_after: int) -> web.Response:

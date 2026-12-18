@@ -33,6 +33,7 @@ import datetime
 import hashlib
 import json
 import logging
+import math
 import os
 import uuid
 from dataclasses import dataclass
@@ -100,9 +101,11 @@ class Held:
 def hold_seconds() -> float:
     """How long a held MCP call waits for the answer before it returns (``CONNECTOR_HOLD_SECONDS``, 25)."""
     try:
-        return max(0.0, float(os.getenv("CONNECTOR_HOLD_SECONDS") or DEFAULT_HOLD_SECONDS))
+        value = float(os.getenv("CONNECTOR_HOLD_SECONDS") or DEFAULT_HOLD_SECONDS)
     except ValueError:
         return DEFAULT_HOLD_SECONDS
+    # nan and inf are not a wait (the connector listener refuses to start with them: core/connector/network.py)
+    return max(0.0, value) if math.isfinite(value) else DEFAULT_HOLD_SECONDS
 
 
 def hold_minutes() -> int:
