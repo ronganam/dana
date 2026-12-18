@@ -31,6 +31,7 @@ sentence (:class:`ConfigError`) the log, the API and the CLI show as it is.
   (10; 1 to 100; its bucket holds twice that), never counted against the ceiling.
 - Any other ``CONNECTOR_*`` name (:data:`SETTINGS` lists them all): a misspelled setting, which would be
   ignored without a word, so the listener does not start; with no listener wanted it is logged at start.
+  Except the names a Kubernetes service link or a Docker link injected (:func:`service_link`): ignored.
 
 The tests start the listener on loopback by passing a :class:`Config` of their own
 (``dataclasses.replace``) to ``door.runner``: no setting lets a production listener admit a
@@ -39,13 +40,17 @@ private or loopback source.
 
 import difflib
 import ipaddress
+import logging
 import math
 import os
+import re
 from dataclasses import dataclass, field
 from typing import List, Optional, Sequence, Tuple, Union
 from urllib.parse import urlsplit
 
 from core import users
+
+logger = logging.getLogger(__name__)
 
 Network = Union[ipaddress.IPv4Network, ipaddress.IPv6Network]
 Address = Union[ipaddress.IPv4Address, ipaddress.IPv6Address]
@@ -288,9 +293,63 @@ def config() -> Config:
                   edge_secret=_edge_secret())
 
 
+# The suffixes of the names Kubernetes' service links (a Service ``connector-tunnel`` in Dana's namespace gives
+# ``CONNECTOR_TUNNEL_SERVICE_HOST``, ``CONNECTOR_TUNNEL_PORT_443_TCP_ADDR``…) and Docker's container links inject.
+_LINK_SUFFIX = re.compile(r"SERVICE_HOST|SERVICE_PORT(?:_[A-Z0-9_]+)?|PORT(?:_(\d{1,5})_(TCP|UDP|SCTP)(?:_(PROTO|PORT|ADDR))?)?")
+_LINK_URL = re.compile(r"(tcp|udp|sctp)://(\[[0-9A-Fa-f:.]+\]|[0-9.]+):(\d{1,5})")
+
+
+def _ip(text: str) -> bool:
+    try:
+        ipaddress.ip_address(text.strip("[]"))
+        return True
+    except ValueError:
+        return False
+
+
+def service_link(name: str, env: Optional[dict] = None) -> bool:
+    """``name`` is one a Kubernetes service link or a Docker link injected, not a setting nor a typo of one: its form
+    (``<SERVICE>_SERVICE_HOST``, ``_SERVICE_PORT``, ``_SERVICE_PORT_<NAME>``, ``_PORT``, ``_PORT_<n>_<TCP|UDP|SCTP>``
+    and that with ``_PROTO``, ``_PORT`` or ``_ADDR``) with the evidence those inject beside it: the service's
+    ``<SERVICE>_SERVICE_HOST`` holding an IP address, or the value itself the shape a link writes (``tcp://<ip>:<port>``
+    for ``_PORT`` and ``_PORT_<n>_TCP`` with the same port, an IP address for ``_ADDR``, ``<n>`` for ``_PORT``, the
+    protocol for ``_PROTO``). A setting's name (:data:`SETTINGS`) never is one, and a typo with a value a person would
+    write (``CONNECTOR_TUNNEL_PORT=8443``) is not either: it still stops the listener."""
+    env = os.environ if env is None else env
+    upper = name.upper()
+    if upper in SETTINGS or not upper.startswith("CONNECTOR"):
+        return False
+    value = str(env.get(name, "")).strip()
+    for at in [i for i, c in enumerate(upper) if c == "_"]:
+        service, suffix = upper[:at], upper[at + 1:]
+        found = _LINK_SUFFIX.fullmatch(suffix)
+        if found is None:
+            continue
+        if _ip(str(env.get(service + "_SERVICE_HOST", "")).strip()):
+            return True  # a Kubernetes service: every one of its names comes with its host
+        port, proto, part = found.groups()
+        if suffix == "PORT" or (port and not part):
+            link = _LINK_URL.fullmatch(value)
+            if link and _ip(link.group(2)) and (not port or (link.group(3) == port and link.group(1) == proto.lower())):
+                return True
+        elif part == "ADDR" and _ip(value):
+            return True
+        elif part == "PORT" and value == port:
+            return True
+        elif part == "PROTO" and value.lower() == proto.lower():
+            return True
+    return False
+
+
 def unknown() -> List[str]:
-    """The ``CONNECTOR_*`` names in the environment that are no setting (:data:`SETTINGS`), sorted."""
-    return sorted(name for name in os.environ if name.upper().startswith("CONNECTOR_") and name not in SETTINGS)
+    """The ``CONNECTOR_*`` names in the environment that are no setting (:data:`SETTINGS`), sorted. Names a service
+    link injected (:func:`service_link`) are not settings and not typos: left out, with one debug line."""
+    names = [name for name in os.environ if name.upper().startswith("CONNECTOR_") and name not in SETTINGS]
+    links = sorted(name for name in names if service_link(name))
+    if links:
+        logger.debug(f"Connector settings: ignored {len(links)} names a service link injected ({', '.join(links[:8])}"
+                     f"{', …' if len(links) > 8 else ''})")
+    return sorted(set(names) - set(links))
 
 
 def nearest(name: str) -> Optional[str]:
