@@ -45,7 +45,6 @@ from typing import Any, Dict, List, Optional, Sequence, TextIO
 
 import addons  # noqa: F401 — first: registers every addon (and the sharing item types)
 from core import access, db, user_locale, user_rows, users
-from core.auth import APP_LABELS
 from core.addons import sharing, state
 from core.db import get_db_connection
 from core.paths import APP_ICONS_DIR, IMAGES_DIR, RECORDINGS_DIR
@@ -362,9 +361,9 @@ def cmd_remove(args: argparse.Namespace, out: TextIO, stdin: TextIO) -> None:
 
 def cmd_tokens_issue(args: argparse.Namespace, out: TextIO, stdin: TextIO) -> None:
     user = find_user(args.user)
-    if (args.label or "").strip() in APP_LABELS:
-        raise CliError(f"A token labelled {args.label.strip()} is a connected app's: a token labelled mcp opens only /mcp, and /mcp takes only a connected app's token: make one "
-                       "with bin/dana connector add USER NAME --addons a,b")
+    if users.reserved_label(args.label or ""):
+        raise CliError(f"The label {args.label.strip()} is a connected app's, and /mcp takes only a connected app's "
+                       "token: make one with bin/dana connector add USER NAME --addons a,b")
     raw, token = users.issue_token(user.id, args.label or "")
     print(f"Token {token.id} for {user.name}{f' ({token.label})' if token.label else ''}:", file=out)
     print(raw, file=out)

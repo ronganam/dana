@@ -94,7 +94,8 @@ def _set_state(args: argparse.Namespace, out: TextIO, wanted: str) -> None:
         raise CliError("Name one app (its id from bin/dana connector list) or --all.")
     if args.all:
         state.set_paused(wanted == "paused")
-        print("Every connected app is paused: the public door answers 404 and /mcp refuses them, until "
+        print("Every connected app is paused (a running server sees it within a second): the public door answers "
+              "404 and /mcp refuses them, until "
               "bin/dana connector resume --all." if wanted == "paused" else
               "Connected apps are on again (each one paused on its own stays paused).", file=out)
         return

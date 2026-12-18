@@ -105,10 +105,16 @@ class Token:
 @dataclass(frozen=True)
 class Identity:
     """Who a credential belongs to: the user and the stored token it matched
-    (None for ``API_TOKEN``, which is not stored) with that token's label."""
+    (None for ``API_TOKEN``, which is not stored) with that token's label, and
+    ``app_kind``: what the token is for, from the ``connected_apps`` row that
+    names it ("local" or "cloud": a connected app's), never from the label
+    alone; "" for any other token. A token labelled as an app's
+    (:data:`APP_LABELS`) without such a row is :data:`ORPHAN_APP`: a label can
+    only take access away, never give it."""
     user: User
     token_id: Optional[str]
     label: str = ""
+    app_kind: str = ""
 
 
 @dataclass
@@ -117,6 +123,7 @@ class _Snapshot:
     first_admin_id: Optional[str]
     token_by_hash: Dict[str, Tuple[str, str]]  # token_hash -> (token id, user id)
     token_labels: Dict[str, str]  # token id -> its label
+    token_apps: Dict[str, str]  # token id -> the kind of the connected app it is (core/connector/apps.py)
     token_by_session: Dict[str, Tuple[str, str]]  # session_hash -> (token id, user id)
     by_telegram: Dict[int, str]  # telegram user id -> user id
     demo_ids: FrozenSet[str] = frozenset()
@@ -175,16 +182,34 @@ def _load() -> _Snapshot:
                                   demo=r["id"] in demo_ids)
             if first_admin_id is None and r["access"] == access.ADMIN and r["id"] not in demo_ids:
                 first_admin_id = r["id"]
-        tokens = conn.execute("SELECT id, user_id, label, token_hash, session_hash FROM user_tokens").fetchall()
+        tokens = conn.execute("SELECT t.id, t.user_id, t.label, t.token_hash, t.session_hash, a.kind AS app_kind "
+                              "FROM user_tokens t LEFT JOIN connected_apps a ON a.token_id = t.id").fetchall()
     return _Snapshot(
         users=users,
         first_admin_id=first_admin_id,
         token_by_hash={t["token_hash"]: (t["id"], t["user_id"]) for t in tokens},
         token_labels={t["id"]: t["label"] or "" for t in tokens},
+        token_apps={t["id"]: _app_kind(t["app_kind"]) for t in tokens
+                    if t["app_kind"] or reserved_label(t["label"] or "")},
         token_by_session={t["session_hash"]: (t["id"], t["user_id"]) for t in tokens},
         by_telegram={int(r["telegram_user_id"]): r["user_id"] for r in tg_rows},
         demo_ids=frozenset(demo_ids & set(users)),
     )
+
+
+# The labels of connected apps' tokens (core/connector/apps.py; core/auth.py MCP_LABEL, CLOUD_LABEL): no other
+# token may take one (a device's name, a script's label), and one with such a label but no app is ORPHAN_APP.
+APP_LABELS = frozenset({"mcp", "mcp-cloud"})
+ORPHAN_APP = "orphan"
+
+
+def reserved_label(label: str) -> bool:
+    """``label`` is a connected app's (whatever its case and spacing): no device or script token may have it."""
+    return " ".join((label or "").split()).lower() in APP_LABELS
+
+
+def _app_kind(kind: Optional[str]) -> str:
+    return kind if kind in ("local", "cloud") else ORPHAN_APP
 
 
 def _read_demo_ids(conn: sqlite3.Connection) -> FrozenSet[str]:
@@ -305,7 +330,8 @@ def _resolve_token(hit: Optional[Tuple[str, str]]) -> Optional[Identity]:
     if user is None:
         return None
     _touch(token_id)
-    return Identity(user, token_id, _current().token_labels.get(token_id, ""))
+    snap = _current()
+    return Identity(user, token_id, snap.token_labels.get(token_id, ""), snap.token_apps.get(token_id, ""))
 
 
 def telegram_unlinked() -> bool:
@@ -539,9 +565,12 @@ def issue_token(user_id: str, label: str = "") -> Tuple[str, Token]:
 
     Raises:
         LookupError: no such user.
+        ValueError: ``label`` is a connected app's (:func:`reserved_label`).
     """
     if get(user_id) is None:
         raise LookupError(f"No user {user_id!r}")
+    if reserved_label(label):
+        raise ValueError(f"The label {label!r} is a connected app's; choose another.")
     with get_db_connection() as conn:
         result = insert_token(conn, user_id, label)
         conn.commit()

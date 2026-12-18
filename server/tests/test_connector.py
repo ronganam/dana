@@ -351,9 +351,18 @@ def test_connector_rules() -> None:
               "knowledge", "watches", "essentials", "lab", "attic"})
 
 
+def _old_mcp_token(user_id: str) -> Any:
+    """A token labelled mcp as Dana made them before connected apps (no script or device may take that label now)."""
+    with get_db_connection() as conn:
+        made = users.insert_token(conn, user_id, "mcp")
+        conn.commit()
+    users.invalidate()
+    return made
+
+
 def test_migration() -> None:
-    robin_old, robin_tok = users.issue_token(ROBIN.id, "mcp")
-    maya_old, maya_tok = users.issue_token(MAYA.id, "mcp")
+    robin_old, robin_tok = _old_mcp_token(ROBIN.id)
+    maya_old, maya_tok = _old_mcp_token(MAYA.id)
     migration = importlib.import_module("core.db.migrations.m0018_connector")
     conn = get_db_connection()
     for statement in ("DROP TRIGGER connected_apps_addon_off", "DROP TABLE connector_asks", "DROP TABLE connector_calls",
