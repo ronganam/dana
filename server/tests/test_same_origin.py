@@ -24,12 +24,13 @@ import aiohttp  # noqa: E402
 from aiohttp import web  # noqa: E402
 from aiohttp.test_utils import TestClient, TestServer, make_mocked_request  # noqa: E402
 
-from core import access, db, same_origin, users  # noqa: E402
+from core import access, auth, db, same_origin, users  # noqa: E402
 from core.auth import SESSION_COOKIE, setup_auth  # noqa: E402
 
 db.migrate()
 users.bootstrap()
 import addons  # noqa: E402,F401  (the official addons: their declared webhooks are inbound)
+from core import server  # noqa: E402
 
 ROBIN = users.first_admin() or users.create("Robin", access.ADMIN)
 TOKEN = users.issue_token(ROBIN.id, "phone")[0]
@@ -76,9 +77,14 @@ async def webhook(request: web.Request) -> web.Response:
     return web.json_response({"ok": True})
 
 
+async def whoami(request: web.Request) -> web.Response:
+    return web.json_response({"user": request["user"].id if request.get("user") else None})
+
+
 def build() -> web.Application:
     app = web.Application()
     setup_auth(app)
+    app.router.add_get("/api/whoami", whoami)
     app.router.add_post("/api/connector/held/{id}", approve)
     app.router.add_put("/api/connector/state", approve)
     app.router.add_post("/api/calls/upload", upload)
@@ -221,6 +227,48 @@ async def main() -> None:
         r = await c.post("/login", data={"token": TOKEN, "next": "/"}, allow_redirects=False,
                          headers={"Origin": mine, "Sec-Fetch-Site": "same-origin"})
         check("…and the login page's own form", r.status == 302, r.status)
+
+        # --- Local development's credential-less admin and DNS rebinding (third review, finding 1) ------------
+        # A page at http://evil.example:PORT whose name now resolves to 127.0.0.1: same-origin with itself, so
+        # Origin equals Host and a GET's answer is readable by the page.
+        evil = {"Host": f"evil.example:{c.port}", "Origin": f"http://evil.example:{c.port}",
+                "Sec-Fetch-Site": "same-origin", **json_type}
+        DONE.clear()
+        with mock.patch.dict(os.environ, {"DANA_INSECURE_DEV": "1"}):
+            rebound = {"POST": await post(c, "/api/connector/held/h1", evil),
+                       "GET": (await c.get("/api/whoami", headers={"Host": f"evil.example:{c.port}"})).status,
+                       "a webhook": await post(c, "/webhook/whatsapp/waha", evil),
+                       "no Host": auth.dev_host_refused(make_mocked_request("GET", "/api/whoami")).status}
+            body = await (await c.get("/api/whoami", headers={"Host": f"evil.example:{c.port}"})).json()
+            local = {h: await (await c.get("/api/whoami", headers={"Host": h})).json()
+                     for h in (f"localhost:{c.port}", f"127.0.0.1:{c.port}", f"[::1]:{c.port}", "LOCALHOST")}
+            emulator_before = (await c.get("/api/whoami", headers={"Host": f"10.0.2.2:{c.port}"})).status
+            with mock.patch.dict(os.environ, {"DANA_DEV_HOSTS": "10.0.2.2"}):
+                emulator = await (await c.get("/api/whoami", headers={"Host": f"10.0.2.2:{c.port}"})).json()
+                still = (await c.get("/api/whoami", headers={"Host": f"evil.example:{c.port}"})).status
+            with mock.patch.dict(os.environ, {"DANA_DEV_HOSTS": "dev.example.com"}):
+                try:
+                    auth.dev_hosts()
+                    named = "taken"
+                except ValueError as e:
+                    named = str(e)
+            try:
+                await server.start_webhook_listener(port=0, host="0.0.0.0")
+                wide = "listened"
+            except RuntimeError as e:
+                wide = str(e)
+        check("DANA_INSECURE_DEV: a request named for another host (DNS rebinding), any method, a webhook, or with "
+              "no Host is refused (421) before anything runs: the page neither acts as the admin nor reads",
+              set(rebound.values()) == {421} and not DONE and "user" not in body, (rebound, body, DONE))
+        check("…localhost, 127.0.0.1 and [::1] (any port, any case) are still the credential-less admin",
+              all(v == {"user": ROBIN.id} for v in local.values()), local)
+        check("…the emulator's 10.0.2.2 only when DANA_DEV_HOSTS names it, and DANA_DEV_HOSTS takes addresses only "
+              "(a name could be rebound)", emulator_before == 421 and emulator == {"user": ROBIN.id} and still == 421
+              and "is not an IP address" in named, (emulator_before, emulator, still, named))
+        check("…and the server refuses to listen beyond loopback in that mode", "127.0.0.1 only" in wide, wide)
+        outside_dev = (await c.get("/api/whoami", headers={**COOKIE, "Host": f"dana.example.com:{c.port}"})).status
+        check("…outside local development, Host is not restricted (a cookie or a token decides)", outside_dev == 200,
+              outside_dev)
 
     # --- The origin as the server sees it -----------------------------------------------------------------
     def own(headers: Dict[str, str], origin: str, secure: bool = False) -> bool:

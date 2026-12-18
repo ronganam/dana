@@ -46,7 +46,14 @@ An admin viewing the demo household (core/demo.py) has the demo user as
 The handler runs with that user current (:func:`core.users.acting_as`), so
 undo entries, usage records and tools inside the request know whose they
 are. ``DANA_INSECURE_DEV=1`` without ``API_TOKEN`` (local development): a
-request without credentials is the first admin.
+request without credentials is the first admin. That mode listens on 127.0.0.1
+only (:func:`bind_host`; ``core.server`` refuses any other address) and answers
+only a request whose ``Host`` is this machine by a name no other site can take
+(``localhost``, ``127.0.0.1``, ``[::1]``, any port, and the IP addresses in
+``DANA_DEV_HOSTS``: ``10.0.2.2`` for the Android emulator): any other ``Host``,
+every method, is refused with 421 before anything else, so a page that
+rebinds its own name to 127.0.0.1 (DNS rebinding) can neither act as the
+admin nor read an answer (:func:`dev_host_refused`).
 
 Access (docs/access.md, "Enforcement"): endpoints about the whole server are
 wrapped in :func:`requires` (403 ``{"error": "forbidden", "needs": <capability>}``
@@ -57,7 +64,9 @@ that needed an addon the user has not connected
 """
 
 import functools
+import ipaddress
 import logging
+import os
 from pathlib import Path
 from typing import Awaitable, Callable, Optional, Tuple
 
@@ -120,6 +129,53 @@ ACTION_TOKEN_PATHS = frozenset({"/api/followup/reply", "/api/followup/answer"})
 
 # Paths answered with 401 rather than a redirect to the login page.
 _API_PREFIXES = ("/api/", "/webhook", "/media/")
+
+
+# Local development's credential-less admin answers only requests addressed to these (any port): a page on
+# another name that resolves to 127.0.0.1 (DNS rebinding) is same-origin with itself, not with Dana.
+DEV_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+# More addresses local development answers on, IP literals only (a name could be rebound): ``10.0.2.2``, the
+# Android emulator's address for this machine.
+DEV_HOSTS_ENV = "DANA_DEV_HOSTS"
+MISDIRECTED = {"error": "misdirected", "detail": "DANA_INSECURE_DEV answers only localhost, 127.0.0.1, [::1] and "
+                                                 "DANA_DEV_HOSTS."}
+
+
+def dev_hosts() -> frozenset:
+    """The hosts local development's credential-less admin answers (:data:`DEV_HOSTS` and ``DANA_DEV_HOSTS``).
+
+    Raises:
+        ValueError: ``DANA_DEV_HOSTS`` names something that is not an IP address (a name could be rebound to
+            127.0.0.1 by anyone who controls its DNS, which is the attack this guards against).
+    """
+    extra = set()
+    for part in (p.strip() for p in os.getenv(DEV_HOSTS_ENV, "").split(",")):
+        if not part:
+            continue
+        try:
+            extra.add(str(ipaddress.ip_address(part.strip("[]"))))
+        except ValueError:
+            raise ValueError(f"{DEV_HOSTS_ENV}: {part[:64]!r} is not an IP address; only addresses are taken (a name "
+                             "could be pointed at this machine by another site: DNS rebinding).") from None
+    return DEV_HOSTS | extra
+
+
+def dev_host_refused(request: web.BaseRequest) -> Optional[web.Response]:
+    """In local development (``DANA_INSECURE_DEV``, where a request without credentials is the first admin), the
+    refusal of a request whose ``Host`` is not one of :func:`dev_hosts`; None otherwise. Every method: a GET's
+    answer is readable by a page that rebound its own name to this machine."""
+    if not users.insecure_dev():
+        return None
+    found = same_origin.host_port(request.headers.get("Host", ""))
+    try:
+        allowed = dev_hosts()
+    except ValueError:
+        allowed = DEV_HOSTS
+    if found is not None and found[0] in allowed:
+        return None
+    logger.warning(f"Refused {request.method} {request.path}: DANA_INSECURE_DEV answers only this machine's own names "
+                   f"(localhost, 127.0.0.1, [::1], {DEV_HOSTS_ENV}), not the Host this request named")
+    return web.json_response(MISDIRECTED, status=421)
 
 
 def bind_host() -> str:
@@ -274,6 +330,9 @@ def _cross_origin(request: web.Request) -> Optional[web.Response]:
 
 @web.middleware
 async def auth_middleware(request: web.Request, handler: Handler) -> web.StreamResponse:
+    misdirected = dev_host_refused(request)  # local development only: no other name reaches its credential-less admin
+    if misdirected is not None:
+        return misdirected
     if webhooks.is_inbound(request.path) and not setup.required():
         return await handler(request)  # the sender proves itself (core/addons/webhooks.py)
     # Another origin's page: refused before anything, the login and setup forms included (no login CSRF).
@@ -372,5 +431,7 @@ def setup_auth(app: web.Application) -> None:
     app.router.add_get("/login", login_page)
     app.router.add_post("/login", login_submit)
     if users.insecure_dev():
+        hosts = dev_hosts()  # a DANA_DEV_HOSTS that is not addresses stops the start (ValueError)
         logger.warning("!!! DANA_INSECURE_DEV=1 without API_TOKEN: every request without credentials is the "
-                       "first admin. Local development only (listening on 127.0.0.1). !!!")
+                       "first admin. Local development only (listening on 127.0.0.1, answering only Host "
+                       f"{', '.join(sorted(hosts))}). !!!")

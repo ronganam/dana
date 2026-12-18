@@ -78,7 +78,15 @@ first user's values), tables from migrations `m0002_users` and
   `setup_required`. Once the first admin exists, requests need a DB token
   (a device's) or its cookie. For local development only, `DANA_INSECURE_DEV=1`
   skips both: every request is the first admin, the server listens on
-  `127.0.0.1` only (`auth.bind_host()`) and the start logs a warning. Without
+  `127.0.0.1` only (`auth.bind_host()`; `core/server.py` refuses any other
+  address in that mode) and the start logs a warning. It answers only a
+  request whose `Host` is `localhost`, `127.0.0.1` or `[::1]` (any port) or an
+  IP address in `DANA_DEV_HOSTS` (`10.0.2.2`, the Android emulator's address
+  for the machine; names are refused at start): any other `Host`, every
+  method, webhooks included, is 421 `{"error": "misdirected"}` before
+  anything else (`auth.dev_host_refused`). A page whose own name an attacker
+  points at 127.0.0.1 (DNS rebinding) is same-origin with itself, so the
+  same-origin rule cannot see it; the `Host` it must send can. Without
   either (a test app that skips `main.py`), every request is refused (401).
 - **Telegram** (`core/telegram_bot.py::AuthMiddleware`): the sender's Telegram
   id resolves to a user, passed to handlers as `user` in the handler data, and
