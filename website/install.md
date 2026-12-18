@@ -123,8 +123,9 @@ docker compose up -d     # after changing .env: recreates the container with the
   Keep it reachable only from networks they trust, or put authentication in front. The proxy must
   keep the `Host` header (Caddy and Traefik do; nginx needs `proxy_set_header Host $host;`), or
   `PUBLIC_URL` must be the address browsers use: otherwise the web UI's buttons are refused as another
-  site's (`server/docs/operations.md`, "Behind a reverse proxy"). Dana reads `X-Forwarded-Proto` from
-  the proxy.
+  site's (`server/docs/operations.md`, "Behind a reverse proxy": a complete example for each). Dana
+  reads `X-Forwarded-For` (each browser's own count of wrong pairing codes) and `X-Forwarded-Proto`
+  from the proxy (nginx sets neither by itself); reached without a proxy, set `TRUSTED_PROXIES=none`.
 - **LAN discovery** (optional): the apps can find the server on the home network when something
   advertises `_dana._tcp` (`server/docs/devices.md`, "Finding the server on the home network": an
   Avahi example). It only fills the address field; pairing still needs the code.

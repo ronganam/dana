@@ -31,6 +31,7 @@ sentence (:class:`ConfigError`) the log, the API and the CLI show as it is.
   (10; 1 to 100; its bucket holds twice that), never counted against the ceiling.
 - Any other ``CONNECTOR_*`` name (:data:`SETTINGS` lists them all): a misspelled setting, which would be
   ignored without a word, so the listener does not start; with no listener wanted it is logged at start.
+  Except the names a Kubernetes service link or a Docker link injected (:func:`service_link`): ignored.
 
 The tests start the listener on loopback by passing a :class:`Config` of their own
 (``dataclasses.replace``) to ``door.runner``: no setting lets a production listener admit a
@@ -39,13 +40,17 @@ private or loopback source.
 
 import difflib
 import ipaddress
+import logging
 import math
 import os
+import re
 from dataclasses import dataclass, field
 from typing import List, Optional, Sequence, Tuple, Union
 from urllib.parse import urlsplit
 
 from core import users
+
+logger = logging.getLogger(__name__)
 
 Network = Union[ipaddress.IPv4Network, ipaddress.IPv6Network]
 Address = Union[ipaddress.IPv4Address, ipaddress.IPv6Address]
@@ -102,8 +107,21 @@ MIN_EDGE_SECRET = 32
 SOCKET_MODES = {"600": 0o600, "660": 0o660}
 # How the mode may be written: 600 or 660, with a leading 0 or 0o.
 SOCKET_MODE_SPELLINGS = {f"{p}{m}": m for m in SOCKET_MODES for p in ("", "0", "0o")}
-# The fewest different characters an edge secret may have (``openssl rand -hex 32`` has 16 of 16).
-MIN_EDGE_DISTINCT = 8
+# How strong an edge secret must be (:func:`edge_secret_weakness`): its length times log2 of the smallest usual
+# alphabet holding all its characters (digits, hex, letters, letters and digits, base64, visible ASCII) at least
+# EDGE_BITS bits (``openssl rand -hex 32``: 256; 32 hex characters: 128); at least EDGE_PIECES of its
+# 4-character pieces different from each other (a random one's nearly all are: a word or a block written again is
+# not); and at most EDGE_RUNS of its neighbours next to each other in order (``abcd``, ``1234``, ``aabb``).
+EDGE_BITS = 128
+EDGE_PIECES = 0.8
+EDGE_RUNS = 0.5
+_ALPHABETS = ("0123456789", "0123456789abcdef", "0123456789ABCDEF", "abcdefghijklmnopqrstuvwxyz",
+              "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "0123456789abcdefghijklmnopqrstuvwxyz",
+              "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+              "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
+              "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ+/=",
+              "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_=",
+              "".join(chr(c) for c in range(33, 127)))
 # Every ``CONNECTOR_*`` setting there is: the door's (this module), the connected apps' limits
 # (core/connector/limits.py), held calls (core/connector/held.py), the record (core/connector/record.py), and
 # the tunnel's token Compose's connector-tunnel service reads from the same .env. Any other ``CONNECTOR_*`` name
@@ -288,9 +306,63 @@ def config() -> Config:
                   edge_secret=_edge_secret())
 
 
+# The suffixes of the names Kubernetes' service links (a Service ``connector-tunnel`` in Dana's namespace gives
+# ``CONNECTOR_TUNNEL_SERVICE_HOST``, ``CONNECTOR_TUNNEL_PORT_443_TCP_ADDR``…) and Docker's container links inject.
+_LINK_SUFFIX = re.compile(r"SERVICE_HOST|SERVICE_PORT(?:_[A-Z0-9_]+)?|PORT(?:_(\d{1,5})_(TCP|UDP|SCTP)(?:_(PROTO|PORT|ADDR))?)?")
+_LINK_URL = re.compile(r"(tcp|udp|sctp)://(\[[0-9A-Fa-f:.]+\]|[0-9.]+):(\d{1,5})")
+
+
+def _ip(text: str) -> bool:
+    try:
+        ipaddress.ip_address(text.strip("[]"))
+        return True
+    except ValueError:
+        return False
+
+
+def service_link(name: str, env: Optional[dict] = None) -> bool:
+    """``name`` is one a Kubernetes service link or a Docker link injected, not a setting nor a typo of one: its form
+    (``<SERVICE>_SERVICE_HOST``, ``_SERVICE_PORT``, ``_SERVICE_PORT_<NAME>``, ``_PORT``, ``_PORT_<n>_<TCP|UDP|SCTP>``
+    and that with ``_PROTO``, ``_PORT`` or ``_ADDR``) with the evidence those inject beside it: the service's
+    ``<SERVICE>_SERVICE_HOST`` holding an IP address, or the value itself the shape a link writes (``tcp://<ip>:<port>``
+    for ``_PORT`` and ``_PORT_<n>_TCP`` with the same port, an IP address for ``_ADDR``, ``<n>`` for ``_PORT``, the
+    protocol for ``_PROTO``). A setting's name (:data:`SETTINGS`) never is one, and a typo with a value a person would
+    write (``CONNECTOR_TUNNEL_PORT=8443``) is not either: it still stops the listener."""
+    env = os.environ if env is None else env
+    upper = name.upper()
+    if upper in SETTINGS or not upper.startswith("CONNECTOR"):
+        return False
+    value = str(env.get(name, "")).strip()
+    for at in [i for i, c in enumerate(upper) if c == "_"]:
+        service, suffix = upper[:at], upper[at + 1:]
+        found = _LINK_SUFFIX.fullmatch(suffix)
+        if found is None:
+            continue
+        if _ip(str(env.get(service + "_SERVICE_HOST", "")).strip()):
+            return True  # a Kubernetes service: every one of its names comes with its host
+        port, proto, part = found.groups()
+        if suffix == "PORT" or (port and not part):
+            link = _LINK_URL.fullmatch(value)
+            if link and _ip(link.group(2)) and (not port or (link.group(3) == port and link.group(1) == proto.lower())):
+                return True
+        elif part == "ADDR" and _ip(value):
+            return True
+        elif part == "PORT" and value == port:
+            return True
+        elif part == "PROTO" and value.lower() == proto.lower():
+            return True
+    return False
+
+
 def unknown() -> List[str]:
-    """The ``CONNECTOR_*`` names in the environment that are no setting (:data:`SETTINGS`), sorted."""
-    return sorted(name for name in os.environ if name.upper().startswith("CONNECTOR_") and name not in SETTINGS)
+    """The ``CONNECTOR_*`` names in the environment that are no setting (:data:`SETTINGS`), sorted. Names a service
+    link injected (:func:`service_link`) are not settings and not typos: left out, with one debug line."""
+    names = [name for name in os.environ if name.upper().startswith("CONNECTOR_") and name not in SETTINGS]
+    links = sorted(name for name in names if service_link(name))
+    if links:
+        logger.debug(f"Connector settings: ignored {len(links)} names a service link injected ({', '.join(links[:8])}"
+                     f"{', …' if len(links) > 8 else ''})")
+    return sorted(set(names) - set(links))
 
 
 def nearest(name: str) -> Optional[str]:
@@ -408,16 +480,29 @@ def _edge_secret() -> Optional[str]:
     if len(raw) < MIN_EDGE_SECRET:
         raise ConfigError(f"CONNECTOR_EDGE_SECRET: {len(raw)} characters; at least {MIN_EDGE_SECRET} (make one with: "
                           "openssl rand -hex 32).")
-    if len(set(raw)) < MIN_EDGE_DISTINCT or _repeats(raw):
-        raise ConfigError(f"CONNECTOR_EDGE_SECRET: too easy to guess (at least {MIN_EDGE_SECRET} characters, at least "
-                          f"{MIN_EDGE_DISTINCT} different ones, and not one piece repeated; make one with: "
-                          "openssl rand -hex 32).")
+    weakness = edge_secret_weakness(raw)
+    if weakness:
+        raise ConfigError(f"CONNECTOR_EDGE_SECRET: too easy to guess ({weakness}). A secret is taken when its length "
+                          f"times log2 of its alphabet (digits 10, hex 16, letters and digits 62, base64 64, any "
+                          f"visible character 94) is at least {EDGE_BITS} bits, at least {EDGE_PIECES:.0%} of its "
+                          f"4-character pieces differ, and at most {EDGE_RUNS:.0%} of its neighbours are next in order "
+                          "(abcd, 1234, aabb). Make one with: openssl rand -hex 32 (a random one passes).")
     return raw
 
 
-def _repeats(text: str) -> bool:
-    """``text`` is one shorter piece written again and again (``abcabcabc``)."""
-    return text in (text + text)[1:-1]
+def edge_secret_weakness(text: str) -> str:
+    """Why ``text`` (visible ASCII) is too easy to guess as an edge secret, in a few words; "" when it is not. Three
+    rules a random secret passes and a patterned one does not (see :data:`EDGE_BITS`)."""
+    alphabet = min((len(a) for a in _ALPHABETS if set(text) <= set(a)), default=94)
+    if len(text) * math.log2(alphabet) < EDGE_BITS:
+        return f"about {len(text) * math.log2(alphabet):.0f} bits, at least {EDGE_BITS}"
+    pieces = [text[i:i + 4] for i in range(len(text) - 3)]
+    if pieces and len(set(pieces)) < EDGE_PIECES * len(pieces):
+        return f"a piece written again: {len(set(pieces))} of its {len(pieces)} 4-character pieces differ"
+    near = sum(1 for a, b in zip(text, text[1:]) if abs(ord(a) - ord(b)) <= 1)
+    if near > EDGE_RUNS * (len(text) - 1):
+        return f"runs: {near} of its {len(text) - 1} neighbours are next in order or the same"
+    return ""
 
 
 def _collapsed(nets: Sequence[Network]) -> Tuple[Network, ...]:

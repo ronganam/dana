@@ -20,7 +20,8 @@ numbers".
 
 Whatever the words around them, secret keys and tokens of known shapes (``ghp_…``, ``sk-…``, ``xoxb-…``, AWS
 keys, JWTs, private keys) become :data:`SECRET_HIDDEN`, and a card number (13 to 19 digits, spaces, dashes, dots,
-slashes or underscores between groups, passing the Luhn check) is cut to its last four digits, in every result.
+slashes or underscores between groups, passing the Luhn check, not glued to a Latin letter) is cut to its last four
+digits, in every result.
 
 Only what goes to a connected app passes through here: ``registry.execute`` inside an app's work (a direct
 call, a held call once approved, an ``ask_dana`` run, a watch the app made), every step's prompt of Dana's agent
@@ -142,8 +143,10 @@ _SECRET = re.compile(
     r"|ya29\.[0-9A-Za-z_\-]{20,}|npm_[A-Za-z0-9]{36}|hf_[A-Za-z0-9]{30,}|SG\.[\w-]{16,}\.[\w-]{16,}"
     r"|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})"
     r"|-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)", re.S)
-# A card number: groups of digits, one or two spaces or a dash, dot, slash or underscore between them.
-_CARD = re.compile(r"(?<![\d.,/])\d+(?:(?: {1,2}|\s?[\-./_]\s?)\d+)*(?![.,/]?\d)")
+# A card number: groups of digits, one or two spaces or a dash, dot, slash or underscore between them; never digits
+# glued to a Latin letter (part of an identifier: an action id, a message id, a hash, whose digits pass Luhn about
+# one time in ten and must reach the app whole).
+_CARD = re.compile(r"(?<![\dA-Za-z.,/])\d+(?:(?: {1,2}|\s?[\-./_]\s?)\d+)*(?![.,/]?\d)(?![A-Za-z])")
 _CARD_SEP = re.compile(r"( {1,2}|\s?[\-./_]\s?)")
 
 

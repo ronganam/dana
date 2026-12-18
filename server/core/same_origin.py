@@ -13,9 +13,10 @@ Dana's own pages:
   ``same-origin`` or ``none`` (the user's own navigation: an app's WebView signing in with ``postUrl``)
   pass; ``same-site`` and ``cross-site`` are refused.
 - Without it, ``Origin`` decides: absent passes; present, its host and port must be the request's own
-  (``Host``, which a proxy in front keeps) or ``PUBLIC_URL``'s. Its scheme is compared only when the
-  server knows its own (TLS on this socket): behind a proxy that ends TLS the request arrives as http.
-  ``X-Forwarded-*`` are not believed. ``Origin: null`` (a sandboxed frame, a redirect across origins) is
+  (``Host``, which a proxy in front keeps) or ``PUBLIC_URL``'s. Its scheme is compared when the server
+  knows the browser used HTTPS (core/proxies.py ``https``: TLS on this socket, a trusted proxy's
+  ``X-Forwarded-Proto``, or ``PUBLIC_URL``'s scheme for its own host): an ``http`` origin is then foreign.
+  ``X-Forwarded-Host`` is never believed. ``Origin: null`` (a sandboxed frame, a redirect across origins) is
   foreign.
 
 What passes without either header: a client that is not a browser (it holds the cookie itself, so
@@ -30,12 +31,13 @@ is not checked; nor are inbound webhooks, which prove their sender themselves.
 
 import json
 import logging
+import unicodedata
 from typing import Any, Optional, Tuple
 
 from aiohttp import web
 from yarl import URL
 
-from core import public_url
+from core import proxies, public_url
 
 logger = logging.getLogger(__name__)
 
@@ -89,7 +91,7 @@ def _default_port(scheme: str) -> int:
 
 def own_origin(request: web.BaseRequest, origin: str) -> bool:
     """``origin`` is the request's own: the host and port the browser addressed (``Host``), or ``PUBLIC_URL``'s;
-    the scheme too when this socket is TLS (the server then knows its own)."""
+    the scheme too when the browser used HTTPS (core/proxies.py ``https``)."""
     found = _origin(origin)
     if found is None:
         return False
@@ -102,7 +104,7 @@ def own_origin(request: web.BaseRequest, origin: str) -> bool:
     hp = host_port(request.headers.get("Host", ""))
     if hp is None or hp[0] != host:
         return False
-    if request.secure and scheme != "https":
+    if proxies.https(request) and scheme != "https":
         return False
     # A browser leaves the port out of both when it is its scheme's default.
     return (hp[1] if hp[1] is not None else _default_port(scheme)) == port
@@ -132,6 +134,47 @@ def refused(request: web.BaseRequest, why: str) -> web.Response:
     hint = PROXY_HINT if why == ORIGIN_REFUSED and not public_url.configured() else ""
     logger.warning(f"Refused {request.method} {request.path} from another origin ({why}){hint}")
     return web.json_response(REFUSED, status=403)
+
+
+# The longest path :func:`local_path` takes.
+LOCAL_PATH_MAX = 2048
+
+
+def local_path(value: Any, limit: int = LOCAL_PATH_MAX) -> Optional[str]:
+    """``value`` when it is a path on this server (``/money``, ``/dashboard?zoom=98``), else None: the one rule for
+    every target a caller gives Dana to send a browser or an app to (``next`` of ``/login`` and ``/login/device``,
+    a live activity's or an answer's ``open``, a push message's link). Refused:
+
+    - anything but a string of at most ``limit`` characters starting with one ``/`` (``//host`` is another site);
+    - any character at or below the space, DEL, a backslash (browsers read ``\\`` as ``/``), and any Unicode space,
+      control or format character: URL parsers drop a tab, CR or LF, so ``/\\t/evil.example`` would leave as
+      ``//evil.example``;
+    - a ``.`` or ``..`` segment, spelt out or percent-encoded (``%2e``: a browser reads it as a dot);
+    - what the check cannot vouch for as written: parsed the way a ``Location`` header is written (yarl), it must
+      have no scheme, no host and no user, and what it writes must start with ``/`` and not ``//``.
+
+    Percent-encoded characters stay encoded (``/%2F/x`` is one path segment to a browser), and other Unicode
+    letters are kept (written percent-encoded)."""
+    if not isinstance(value, str) or not value or len(value) > limit:
+        return None
+    if not value.startswith("/") or value.startswith("//"):
+        return None
+    for c in value:
+        if ord(c) <= 0x20 or ord(c) == 0x7F or c == "\\" or (
+                ord(c) > 0x7F and unicodedata.category(c)[0] in ("Z", "C")):
+            return None
+    path = value.split("?", 1)[0].split("#", 1)[0]
+    if any(segment.lower().replace("%2e", ".") in (".", "..") for segment in path.split("/")):
+        return None
+    try:
+        url = URL(value)
+        written = str(url)
+    except (ValueError, TypeError):
+        return None
+    if url.scheme or url.host or url.user or url.is_absolute() or not written.startswith("/") \
+            or written.startswith("//"):
+        return None
+    return value
 
 
 class NotJSON(json.JSONDecodeError):
