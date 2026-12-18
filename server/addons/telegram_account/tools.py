@@ -13,7 +13,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from core import llm, user_profile
 from core.text import untrusted
-from core.addons import Approval, Connection, Connector, isolate, store
+from core.addons import Approval, Connection, Connector, isolate, registry, shown_to_app, store
+from core import text_guard
 from core.addons.hooks import one_line
 from core.users import User
 from addons.telegram_account import client as tg
@@ -136,6 +137,11 @@ async def read_telegram_chat(conn: Connection, chat: str, limit: int = 20, unrea
     what = ("unread " if unread_only else "") + "messages" + (f" containing '{search}'" if search else "")
     if not msgs:
         return f"No {what} in {tg.describe_chat(found)}."
+    if found.id == text_guard.TELEGRAM_SERVICE_ID and registry.acting_for() is not None:
+        # Telegram's own account sends login codes and new-login warnings: a connected app never reads them.
+        msgs = [tg.Message(m.id, m.when, m.sender, text_guard.HIDDEN) for m in msgs]
+    else:
+        msgs = [tg.Message(m.id, m.when, m.sender, shown_to_app(m.text)) for m in msgs]
     lines = [tg.format_message(m) for m in msgs]
     while len(lines) > 1 and sum(len(x) + 1 for x in lines) > READ_MAX_CHARS:
         lines.pop(0)  # the oldest go first: the newest are what was asked for

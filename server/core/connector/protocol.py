@@ -18,7 +18,7 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from core import action_log, budget, tool_failure, users
+from core import action_log, budget, text_guard, tool_failure, users
 from core.addons import registry
 from core.addons.addon import Tool
 import json
@@ -131,6 +131,20 @@ def over_limit(app: apps.App, user: User, reached: limits.Reached) -> Reply:
 
 
 async def call(app: apps.App, user: User, name: str, args: Dict[str, Any], *, client: str = "") -> Optional[Reply]:
+    """:func:`_call`, its reply as an app may read it: the one way out of every call (``core.text_guard``:
+    inside frames of others' text, verification and login messages hidden; card numbers cut to their last
+    four everywhere)."""
+    reply = await _call(app, user, name, args, client=client)
+    return None if reply is None else _for_app(reply)
+
+
+def _for_app(reply: Reply) -> Reply:
+    return Reply([text_guard.framed_for_app(t) for t in reply.texts],
+                 text_guard.value_for_app(reply.structured, False) if reply.structured is not None else None,
+                 error=reply.error)
+
+
+async def _call(app: apps.App, user: User, name: str, args: Dict[str, Any], *, client: str = "") -> Optional[Reply]:
     """Run ``app``'s call of tool ``name`` for ``user``; None when the app sees no such tool
     (recorded as refused). The whole call is work done for the app (``scope.acting_for``); the
     policy judges it (``policy.judge``: the arguments checked, loose targets pinned, then decided);

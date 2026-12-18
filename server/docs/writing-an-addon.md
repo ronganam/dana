@@ -270,6 +270,8 @@ from core.addons import may_see
 counts = tasks_service.project_task_counts(user, ids) if may_see("tasks") else {}
 ```
 
+A tool that lists messages other people wrote passes each one through `shown_to_app(message, sender=None)` (from `core.addons`; `sender` an SMS's sender when known): for Dana's own work it returns the message as it is, for a connected app's it replaces a verification or login message by one line and cuts card numbers to their last four (docs/connector.md, "Codes and card numbers"). The whole result is guarded again where it runs, by line, so a message spread over lines is still caught; per message is finer and knows the sender.
+
 ### Datasets
 
 A tool whose answer is a series, a list or one thing's details can also offer it as data, so the model may answer with UI under its reply (`show()`: a chart, a list, a table, facts; `docs/answer-ui.md`). Its text result stays as it was; Dana adds the dataset's note line after it for the model (after the frame of an `untrusted_result` tool), keeps the rows on the chat run and formats every value itself (the user's currency symbol, thousands, "Jul" for a month):

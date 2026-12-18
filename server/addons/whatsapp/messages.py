@@ -25,7 +25,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import httpx
 
 from core import clock, llm
-from core.addons import Connection
+from core.addons import Connection, shown_to_app
 from addons.whatsapp import client as waha
 
 logger = logging.getLogger(__name__)
@@ -210,7 +210,7 @@ async def format_message(conn: Connection, msg: Dict[str, Any], names: Dict[str,
     if isinstance(mid, dict):  # some engines nest it
         mid = mid.get("_serialized") or mid.get("id")
     suffix = f" (id: `{mid}`)" if mid else ""
-    return f"{_time(msg)}**{sender}**: {content}{suffix}"
+    return f"{_time(msg)}**{sender}**: {shown_to_app(content)}{suffix}"
 
 
 def _plain_media(conn: Connection, msg: Dict[str, Any], mid: str) -> str:
