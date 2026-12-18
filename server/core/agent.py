@@ -9,7 +9,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 import litellm
 from core.runs import emit, add_undos, current_run
 from core.models import ModelProfile, escalation, resolve_profile
-from core import answer_ui, authorship, budget, clock, llm, tool_failure, undo, usage, user_locale, user_profile, users
+from core import answer_ui, authorship, budget, clock, llm, text_guard, tool_failure, undo, usage, user_locale, user_profile, users
 from core.text import carries_untrusted, untrusted, wholly_framed_here
 from core.users import User
 from core.addons import registry
@@ -573,6 +573,11 @@ class AgentOrchestrator:
             "num_retries": 2,
             "litellm_metadata": usage.meta(purpose),
         }
+        if registry.acting_for() is not None:
+            # Work done for a connected app: whatever its prompt holds (an event that fired its watch, the
+            # earlier fires, a context, the history) passes the verification net here, the one place every
+            # step's prompt is assembled (docs/connector.md, "Codes and card numbers").
+            kwargs["messages"] = text_guard.messages_for_app(kwargs["messages"])
         if tools_schemas:
             kwargs["tools"] = llm.cacheable_tools(tools_schemas, profile.model, prefix)
             kwargs["tool_choice"] = "auto"
