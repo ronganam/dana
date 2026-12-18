@@ -83,8 +83,12 @@ class CarAskScreen(carContext: CarContext) : Screen(carContext) {
             // The question naming the target as the header (whole in the body when the header would cut it),
             // the exact words below, then the server's words: "Send" (only when the words fit) and "Don't send".
             val w = s.words
-            val words = if (w.checkable) w.message
-            else short(w.message, 120) + "\n" + carContext.getString(R.string.car_approval_too_long)
+            val words = when {
+                w.checkable -> w.message
+                // A connected app asks: approved only on its card in the app (its no stays here).
+                w.byApp -> short(w.message, 120) + "\n" + carContext.getString(R.string.car_card_only)
+                else -> short(w.message, 120) + "\n" + carContext.getString(R.string.car_approval_too_long)
+            }
             val shown = if (w.title.length > HEADER_MAX && words != w.title) w.title + "\n" + words else words
             val b = CarUi.applyHeader(carContext, MessageTemplate.Builder(shown), short(w.title, HEADER_MAX))
             if (w.checkable) {

@@ -12,6 +12,10 @@ import io.github.ronganam.dana.data.watches.SourceKind
 import io.github.ronganam.dana.data.watches.TraceRow
 import io.github.ronganam.dana.data.watches.Watch
 import io.github.ronganam.dana.data.watches.WatchActionSpec
+import io.github.ronganam.dana.data.watches.WatchApp
+import io.github.ronganam.dana.data.watches.rowWords
+import io.github.ronganam.dana.data.watches.saidLabel
+import io.github.ronganam.dana.data.watches.takeOverWords
 import io.github.ronganam.dana.data.watches.WatchCondition
 import io.github.ronganam.dana.data.watches.WatchSpec
 import io.github.ronganam.dana.data.watches.WatchTrace
@@ -66,6 +70,34 @@ class WatchesViewTest {
 
         val trace = ApiJson.decodeFromJsonElement(WatchTrace.serializer(), f.getValue("trace"))
         assertEquals(listOf("fired"), trace.trace.map { it.outcome })
+    }
+
+    @Test fun aWatchWhoseConnectedAppCannotActStaysPausedWithNoSwitch() {
+        // The server's payload (`app` {id, name, usable}): a watch an app made stays that app's for good, and while
+        // the app cannot act the server refuses to turn it on (400 service.ORPHAN), so the page offers no switch.
+        val list = ApiJson.decodeFromJsonElement(io.github.ronganam.dana.data.watches.WatchList.serializer(), fixture().getValue("list")).watches
+        val stuck = list.single { it.app != null }
+        assertEquals("Notes app", stuck.app!!.name)
+        assertFalse(stuck.app!!.usable)
+        assertTrue(stuck.isPaused && stuck.cannotResume && !stuck.switchable)
+        assertEquals("“\u2068Notes app\u2069” made this watch and can no longer act for you, so it stays paused: what it does was " +
+            "written by that app. Delete it, or ask for a watch of your own.", takeOverWords(stuck))
+        assertEquals("Asked by \u2068Notes app\u2069, a connected app", saidLabel(stuck))
+        assertEquals("Stays paused · \u2068Notes app\u2069 can no longer act for you", rowWords(stuck, now))
+        // Removed: no name. Still running when the app stopped (until its next fire pauses it): it can be paused.
+        val gone = stuck.copy(app = WatchApp(id = "x", name = "", usable = false))
+        assertTrue(takeOverWords(gone)!!.startsWith("A connected app that was removed made this watch"))
+        assertEquals("Asked by a connected app that was removed", saidLabel(gone))
+        assertTrue(stuck.copy(status = "active").switchable)
+        // The app can act again (resumed): the watch is resumed as before, still the app's.
+        val back = stuck.copy(app = stuck.app!!.copy(usable = true))
+        assertTrue(back.switchable && !back.cannotResume)
+        assertNull(takeOverWords(back))
+        assertEquals("Asked by \u2068Notes app\u2069, a connected app", saidLabel(back))
+        // The user's own watches: unchanged.
+        list.filter { it.app == null }.forEach { w ->
+            assertNull(takeOverWords(w)); assertEquals("You said", saidLabel(w)); assertEquals(!w.isClosed, w.switchable)
+        }
     }
 
     @Test fun messageAppsAndBooleanConditionsReadAsWords() {

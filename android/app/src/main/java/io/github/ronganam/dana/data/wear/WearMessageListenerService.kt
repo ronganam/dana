@@ -54,7 +54,7 @@ import java.util.concurrent.TimeUnit
 
 class WearMessageListenerService : WearableListenerService() {
 
-    private companion object {
+    internal companion object {
         const val TAG = "WearMessageListener"
 
         /** Wearable data-layer messages cap at 4 KB; keep tool names bounded. */
@@ -110,32 +110,33 @@ class WearMessageListenerService : WearableListenerService() {
          * dropped), and destroying one must not end the turn.
          */
         @Volatile private var voiceTurn: VoiceTurn? = null
-    }
 
-    /** Truncate to a character budget without splitting surrogate pairs. */
-    private fun clamp(text: String, maxChars: Int): String =
-        if (text.length <= maxChars) text else text.take(maxChars - 1) + "…"
+        /** Truncate to a character budget without splitting surrogate pairs. */
+        private fun clamp(text: String, maxChars: Int): String =
+            if (text.length <= maxChars) text else text.take(maxChars - 1) + "…"
+
+        /**
+         * The waiting call with its approval card in words (server `docs/agent-actions.md` → "The approval card"), the
+         * same words as every surface. A body too long for the watch is cut and marked, so the watch offers only "no";
+         * so is a connected app's request (its card's `asker`, also on a chat session's pending approval), which is
+         * approved only on its card on the phone (the server refuses an approve of it from the watch too): the watch
+         * shows who asks ([WearApprovalPrompt.asker]), its no and Open on phone.
+         */
+        internal fun approvalFor(toolName: String, callId: String, card: ApprovalWords?): WearApprovalPrompt {
+            val body = card?.body.orEmpty()
+            val cut = body.length > MAX_APPROVAL_BODY_CHARS || body.endsWith("…") || card?.byApp == true
+            return WearApprovalPrompt(
+                toolName = toolName, toolCallId = callId,
+                title = clamp(card?.title.orEmpty(), MAX_OPTION_CHARS * 2), bodyLabel = clamp(card?.bodyLabel.orEmpty(), MAX_OPTION_CHARS),
+                body = clamp(body, MAX_APPROVAL_BODY_CHARS), yes = clamp(card?.yes.orEmpty(), 24), no = clamp(card?.no.orEmpty(), 24),
+                cut = cut, asker = clamp(card?.asker?.trim().orEmpty(), MAX_OPTION_CHARS),
+            )
+        }
+    }
 
     /** Bound the selection list so a verbose prompt cannot blow the payload. */
     private fun clampOptions(options: List<SelectionOption>): List<WearOption> =
         options.take(MAX_SELECTION_OPTIONS).map { WearOption(clamp(it.label, MAX_OPTION_CHARS), clamp(it.value, MAX_OPTION_CHARS)) }
-
-    /**
-     * The waiting call with its approval card in words (server `docs/agent-actions.md` → "The approval card"), the
-     * same words as every surface. A body too long for the watch is cut and marked, so the watch offers only "no";
-     * so is a connected app's request (its card says who asks), which is approved only on its card on the phone (the
-     * server refuses an approve of it from the watch too).
-     */
-    private fun approvalFor(toolName: String, callId: String, card: ApprovalWords?): WearApprovalPrompt {
-        val body = card?.body.orEmpty()
-        val cut = body.length > MAX_APPROVAL_BODY_CHARS || body.endsWith("…") || card?.byApp == true
-        return WearApprovalPrompt(
-            toolName = toolName, toolCallId = callId,
-            title = clamp(card?.title.orEmpty(), MAX_OPTION_CHARS * 2), bodyLabel = clamp(card?.bodyLabel.orEmpty(), MAX_OPTION_CHARS),
-            body = clamp(body, MAX_APPROVAL_BODY_CHARS), yes = clamp(card?.yes.orEmpty(), 24), no = clamp(card?.no.orEmpty(), 24),
-            cut = cut,
-        )
-    }
 
     /**
      * The pick the run waits for; a connected app's names the app ([WearSelection.asker]): it is picked only on

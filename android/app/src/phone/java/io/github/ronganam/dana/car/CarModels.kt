@@ -126,9 +126,10 @@ object CarNow {
  * (`docs/design.md`, "Approval card"; [approvalView]): [title] the question naming the target
  * ("Send a WhatsApp to Gal?"), [message] the exact words it would send and its facts, [yes] /
  * [no] the server's button words ("Send" / "Don't send"). [checkable] false when the words are
- * too long to read whole on a car screen (or the server cut them): only [no] is offered.
+ * too long to read whole on a car screen (or the server cut them), or [byApp]: only [no] is offered.
+ * [byApp]: a connected app asks (the card's `asker`): approved only on its card in the app, never here.
  */
-data class CarApproval(val title: String, val message: String, val yes: String, val no: String, val checkable: Boolean) {
+data class CarApproval(val title: String, val message: String, val yes: String, val no: String, val checkable: Boolean, val byApp: Boolean = false) {
     /** What the car says aloud: the question, then the words. */
     val spoken: String get() = if (message == title) title else "$title $message"
 }
@@ -140,7 +141,8 @@ object CarApprovals {
         val message = listOfNotNull(view.body?.trim()?.takeIf { it.isNotEmpty() }, facts.takeIf { it.isNotBlank() })
             .joinToString("\n").ifEmpty { view.title }
         val cut = message.length > CarLive.MAX_COMMAND || view.body?.trimEnd()?.endsWith("…") == true || message.trimEnd().endsWith("…")
-        return CarApproval(view.title, message, view.yes, view.no, checkable = !cut)
+        val byApp = card?.byApp == true
+        return CarApproval(view.title, message, view.yes, view.no, checkable = !cut && !byApp, byApp = byApp)
     }
 }
 
