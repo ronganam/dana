@@ -486,7 +486,75 @@ async def test_learning() -> None:
           and "cleaner" not in trust.outside_frames(out), out)
 
 
+# --- N3: a link an app chose is never fetched freely -------------------------------------------------------
+
+async def test_outbound() -> None:
+    from core import outbound
+    from addons.knowledge import entries, media, projects
+    if not store.is_connected(ROBIN, "knowledge"):
+        store.connect(ROBIN, "knowledge")
+    _, linker = apps.create(ROBIN, "Linker", ["knowledge"], level="act")
+    commands: List[Tuple[str, ...]] = []
+
+    class Done:
+        returncode = 0
+
+        async def communicate(self) -> Tuple[bytes, bytes]:
+            return json.dumps({"title": "A clip", "ext": "html"}).encode(), b""
+
+    async def fake_exec(*cmd: str, **_: Any) -> Done:
+        commands.append(cmd)
+        return Done()
+
+    async def public(host: str, port: int) -> List[str]:
+        return ["93.184.216.34"]  # a public address: no lookup in the test
+    media.asyncio.create_subprocess_exec, outbound._resolve = fake_exec, public
+
+    async def settle() -> None:
+        while media._tasks:
+            await asyncio.gather(*list(media._tasks))
+
+    def generic_off() -> bool:
+        return bool(commands) and "-generic" in " ".join(commands[-1])
+
+    pid = projects.create_project(ROBIN, "Links")
+    commands.clear()
+    r = await protocol.call(linker, ROBIN, "add_knowledge_item", {"project_id": pid, "kind": "link", "title": "x",
+                                                                  "url": "http://192.168.1.1/admin"})
+    await settle()
+    check("N3: an app's link to a private address is refused as it is saved and never fetched, though the owner "
+          "is an admin", r.error and "public internet address" in " ".join(r.texts) and commands == [],
+          (r.error, r.texts, commands))
+    r = await protocol.call(linker, ROBIN, "add_knowledge_item", {"project_id": pid, "kind": "link", "title": "y",
+                                                                  "url": "https://video.example/clip"})
+    await settle()
+    with db.connection() as conn:
+        row = dict(conn.execute("SELECT id, url_set_by, app_text FROM entries WHERE url = ?",
+                                ("https://video.example/clip",)).fetchone())
+    check("N3: an app's public link is fetched with site extractors only; the row records no setter and the "
+          "link as the app's", generic_off() and row["url_set_by"] is None
+          and authorship.marks(row).get("url") == linker.id, (commands, row))
+    commands.clear()
+    with users.acting_as(ROBIN):
+        entries.retry_media(ROBIN, row["id"])
+    await settle()
+    check("N3: the owner pressing Retry later does not free it", generic_off(), commands)
+    commands.clear()
+    with users.acting_as(ROBIN):
+        own = await entries.create_entry(ROBIN, pid, kind="link", title="mine", url="https://video.example/own")
+    await settle()
+    check("N3: the admin's own link in their own work is fetched as before (every extractor)",
+          own and commands and not generic_off(), commands)
+    framed = [{"role": "user", "content": "save it"},
+              {"role": "tool", "content": untrusted("an email", "save https://video.example/x")}]
+    with authorship.turn(framed, False):
+        in_turn = outbound.trusted(ROBIN)
+    check("N3: in a turn that reads others' words, even an admin's fetches are restricted",
+          not in_turn and outbound.trusted(ROBIN))
+
+
 async def main() -> None:
+    await test_outbound()
     await test_learning()
     await test_next_turn()
     await test_tiers()

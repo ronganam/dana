@@ -371,6 +371,21 @@ for addon, module, table, columns in (("tasks", "m0005_app_text", "tasks", ("tit
           "previous schema",
           got == {"a": ({columns[0]: "app1"}, "app1"), "b": ({}, ""), "c": ({}, "")}, got)
 
+# knowledge m0006: a row an app has words in gives it its link, tags, summary and transcript too, and its link
+# is never downloaded freely again (url_set_by emptied); the user's own rows keep everything.
+import importlib  # noqa: E402
+mem = sqlite3.connect(":memory:")
+mem.execute("CREATE TABLE entries (id TEXT, title TEXT, tags TEXT, url TEXT, summary TEXT, transcript TEXT, "
+            "url_set_by TEXT, written_by_app TEXT NOT NULL DEFAULT '', app_text TEXT NOT NULL DEFAULT '')")
+mem.execute("INSERT INTO entries VALUES ('a', 'x', '[\"t\"]', 'https://v.example/1', 's', '', 'u1', 'app1', "
+            "'{\"title\": \"app1\"}')")
+mem.execute("INSERT INTO entries VALUES ('b', 'y', '[]', 'https://v.example/2', 's', 't', 'u1', '', '')")
+importlib.import_module("addons.knowledge.migrations.m0006_link_marks").up(mem)
+got = {r[0]: (json.loads(r[1]) if r[1] else {}, r[2]) for r in mem.execute("SELECT id, app_text, url_set_by FROM entries")}
+check("knowledge m0006: an app's row marks its link, tags and summary as the app's and forgets who set the link; "
+      "the user's row is unchanged",
+      got == {"a": ({"title": "app1", "tags": "app1", "url": "app1", "summary": "app1"}, None), "b": ({}, "u1")}, got)
+
 failed = [n for n, ok in results if not ok]
 print(f"\n{len(results) - len(failed)}/{len(results)} passed")
 sys.exit(1 if failed else 0)

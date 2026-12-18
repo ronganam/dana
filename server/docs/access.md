@@ -400,7 +400,24 @@ model in [`SECURITY.md`](../../SECURITY.md). Tests: `bin/test test_security`
   it is set (`core/outbound.check_url_form`: http(s), a host, no literal
   non-public address, no `localhost`; names are judged at download time) and
   refused with 400 `{"error": "invalid", "field": "url"}` / a tool error.
-  Admins' own links: unchanged.
+  Admins' own links: unchanged. **Work that is not the user's own** counts
+  as restricted whoever the user is (`outbound.untrusted_work`, asked by
+  `outbound.trusted`, the one place every caller asks): work done for a
+  connected app (`registry.acting_for`) and a turn of Dana's agent that reads
+  others' words anywhere in its conversation (core/trust.py). A link set there
+  is checked as it is set, stored with no setter (`url_set_by` empty) and
+  marked as the app's (`app_text`'s `url`), so it stays restricted for good,
+  whoever presses Retry (knowledge migration `m0006_link_marks` does the same
+  for the links of rows an app has words in). What cannot be checked from
+  Dana: yt-dlp's own second lookup of the name (DNS rebinding) and the
+  redirects it follows; with site extractors only, the hosts it reaches are
+  the sites' own. Today the knowledge add-on's link download is the only
+  fetch of a URL a user or a model chooses: the browser runs in its own
+  worker and is not offered to apps (`browse` asks in an untrusted turn), a
+  TV or Home Assistant fetches what it plays itself (`open_on_tv` and
+  `call_ha_service` with a media URL ask in a turn that read others' words),
+  MCP servers are an admin's (their own public check), and web search fetches
+  only its engine.
 - **The WAHA webhook** (`/webhook/waha`) is accepted only when WAHA signed
   the raw body with `WAHA_WEBHOOK_SECRET` (`X-Webhook-Hmac`: hex HMAC-SHA512,
   compared in constant time; `X-Webhook-Hmac-Algorithm` must be `sha512`), or
