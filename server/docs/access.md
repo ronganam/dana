@@ -300,8 +300,11 @@ model in [`SECURITY.md`](../../SECURITY.md). Tests: `bin/test test_security`
   browser sends it (`same-site` and `cross-site` are refused); without it,
   no `Origin`, or one whose host and port are the request's `Host` (kept by
   the proxy in front: nginx's `proxy_pass` rewrites it unless told to keep
-  it, `operations.md`, "Behind a reverse proxy") or `PUBLIC_URL`'s, and its scheme too when the socket
-  itself is TLS (`X-Forwarded-*` are not believed; `Origin: null` is
+  it, `operations.md`, "Behind a reverse proxy") or `PUBLIC_URL`'s, and its scheme too when the browser
+  used HTTPS (`proxies.https`: the socket's TLS, a trusted proxy's
+  `X-Forwarded-Proto`, or `PUBLIC_URL`'s scheme for its own host; the same
+  answer sets the cookie's `Secure` flag and closes the older tablet's
+  exception below; `X-Forwarded-Host` is never believed; `Origin: null` is
   foreign). Refused: 403 `{"error": "cross_origin", detail}` and one line in
   the log. A request with neither header passes: a client that is not a
   browser holds the cookie itself, and no browser can send a cross-origin
@@ -334,6 +337,17 @@ model in [`SECURITY.md`](../../SECURITY.md). Tests: `bin/test test_security`
   and could at most sign a victim's browser in as that tablet's user (what
   the victim then does is seen by that user). Refusing it instead would
   leave every older wall tablet and TV on a plain-HTTP LAN signed out.
+- **Where Dana sends a browser or an app.** Every target a caller names is
+  a path on this server, checked by one function (`same_origin.local_path`):
+  `next` of `POST /login` and `GET /login/device`, a live activity's `open`
+  (or an `https://` address), an answer's `open`, a push message's link
+  (`webpush.dana_path`). It starts with one `/`; it has no character at or
+  below the space, no DEL, no backslash, no Unicode space, control or format
+  character (URL parsers drop a tab, CR or LF, so `/<TAB>/evil.example` would
+  leave as `//evil.example`), no `.` or `..` segment (spelt or `%2e`); and
+  as yarl writes it (a `Location` header) it has no scheme, host or user and
+  starts with `/`, not `//`. Anything else: `/` (or refused). Other
+  redirects name fixed places (`/login`, an OAuth provider's own pages).
 - **Push registrations.** A push registration (an FCM token or a UnifiedPush
   endpoint) belongs to the device that sent it; there is one per address, so
   the same address from another device moves it. Endpoints are https only

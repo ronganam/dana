@@ -382,6 +382,12 @@ def test_settings() -> None:
         "an edge secret of 32 identical characters": {"CONNECTOR_EDGE_SECRET": "a" * 32},
         "an edge secret of seven different characters": {"CONNECTOR_EDGE_SECRET": "a" * 26 + "bcdefg"},
         "an edge secret of one piece repeated": {"CONNECTOR_EDGE_SECRET": "0123456789abcdef" * 2},
+        # The fourth review (finding 5): patterned secrets the rule of eight different characters took.
+        "an edge secret of a block written again": {"CONNECTOR_EDGE_SECRET": "abcdefgh" * 4 + "i"},
+        "an edge secret of a word written again": {"CONNECTOR_EDGE_SECRET": "password" * 3 + "12345678x"},
+        "an edge secret that is a run": {"CONNECTOR_EDGE_SECRET": "0123456789abcdefghijklmnopqrstuvwxyz"},
+        "an edge secret of doubled letters": {"CONNECTOR_EDGE_SECRET": "aabbccddeeffgghhiijjkkllmmnnoopp"},
+        "an edge secret of few digits": {"CONNECTOR_EDGE_SECRET": "1111222233334444555566667777888899"},
         "a socket mode with letters stripped": {"CONNECTOR_PORT": "", "CONNECTOR_SOCKET": "/run/dana/c/door.sock",
                                                 "CONNECTOR_CLIENT_IP_HEADER": "CF-Connecting-IP",
                                                 "CONNECTOR_SOCKET_MODE": "o0o660"},
@@ -410,9 +416,20 @@ def test_settings() -> None:
           in refused["a misspelled edge secret"]
           and "did you mean CONNECTOR_CALLS_PER_MINUTE?" in refused["a misspelled limit"]
           and "connector_edge_secret" in refused["a misspelled setting in lower case"]
-          and "too easy to guess" in refused["an edge secret of 32 identical characters"],
+          and "too easy to guess" in refused["an edge secret of 32 identical characters"]
+          and all("too easy to guess" in (refused[k] or "") and "openssl rand -hex 32" in (refused[k] or "")
+                  for k in refused if k.startswith("an edge secret of") or k.startswith("an edge secret that")),
           {k: refused[k] for k in ("a misspelled edge secret", "a misspelled limit",
                                    "an edge secret of 32 identical characters")})
+    import secrets as _secrets, base64 as _base64, string as _string
+    randoms = ([_secrets.token_hex(32) for _ in range(300)] + [_secrets.token_hex(16) for _ in range(300)]
+               + [_base64.b64encode(_secrets.token_bytes(32)).decode() for _ in range(300)]
+               + [_secrets.token_urlsafe(32) for _ in range(300)]
+               + ["".join(_secrets.choice(_string.ascii_letters + _string.digits) for _ in range(32)) for _ in range(300)])
+    weak = [r for r in randoms if network.edge_secret_weakness(r)]
+    check("…while random secrets pass the edge secret's rule: openssl rand -hex 32 and -hex 16, base64 of 32 bytes, "
+          "url-safe, 32 letters and digits (1,500 drawn; about 1 in 30,000 of the shortest is refused, and the "
+          "error says to draw another)", len(weak) <= 1, weak)
     check("…60,000 ranges are refused by their count, before any is parsed", "at most" in refused["60,000 allowed /32s"]
           and took["60,000 allowed /32s"] < 2.0, (refused["60,000 allowed /32s"], took["60,000 allowed /32s"]))
     fine = {"every interface with its own TLS": {"CONNECTOR_HOST": "0.0.0.0", "CONNECTOR_TLS_CERT": __file__,
@@ -442,6 +459,52 @@ def test_settings() -> None:
           and taken["a socket"].socket == "/run/dana/connector/door.sock" and taken["a socket"].port is None
           and taken["a socket"].socket_mode == 0o660 and taken["an edge secret"].edge_secret == EDGE_SECRET
           and EDGE_SECRET not in repr(taken["an edge secret"]), taken)
+    # The fourth review's finding 3: a Service named connector-… in Dana's namespace makes Kubernetes inject
+    # CONNECTOR_…_SERVICE_HOST and the like, and every such name stopped the listener as a typo.
+    tunnel = {"CONNECTOR_TUNNEL_SERVICE_HOST": "10.96.0.12", "CONNECTOR_TUNNEL_SERVICE_PORT": "443",
+              "CONNECTOR_TUNNEL_SERVICE_PORT_HTTPS": "443", "CONNECTOR_TUNNEL_PORT": "tcp://10.96.0.12:443",
+              "CONNECTOR_TUNNEL_PORT_443_TCP": "tcp://10.96.0.12:443", "CONNECTOR_TUNNEL_PORT_443_TCP_PROTO": "tcp",
+              "CONNECTOR_TUNNEL_PORT_443_TCP_PORT": "443", "CONNECTOR_TUNNEL_PORT_443_TCP_ADDR": "10.96.0.12"}
+    named_connector = {"CONNECTOR_SERVICE_HOST": "fd00::12", "CONNECTOR_SERVICE_PORT": "2000",
+                       "CONNECTOR_PORT_2000_UDP": "udp://[fd00::12]:2000", "CONNECTOR_PORT_2000_UDP_ADDR": "fd00::12",
+                       "CONNECTOR_PORT_2000_UDP_PORT": "2000", "CONNECTOR_PORT_2000_UDP_PROTO": "udp"}
+    docker = {"CONNECTOR_DB_PORT": "tcp://172.17.0.5:5432", "CONNECTOR_DB_PORT_5432_TCP": "tcp://172.17.0.5:5432",
+              "CONNECTOR_DB_PORT_5432_TCP_ADDR": "172.17.0.5", "CONNECTOR_DB_PORT_5432_TCP_PORT": "5432",
+              "CONNECTOR_DB_PORT_5432_TCP_PROTO": "tcp"}
+    typos = {"CONNECTOR_TUNNEL_PORT": "8443", "CONNECTOR_SOCKET_PORT": "/run/dana/c/door.sock",
+             "CONNECTOR_SOCKET_SERVICE_PORT": "443", "CONNECTOR_EDGE_SECRET_PORT_443_TCP_PORT": "8443",
+             "CONNECTOR_TUNNEL_PORT_443_TCP": "tcp://10.96.0.12:8443", "CONNECTOR_PORTS": "443",
+             "CONNECTOR_HOST_PORT": "tcp://dana.example.com:443", "CONNECTOR_SERVICE_HOST": "dana.example.com"}
+    linked, mistaken = {}, {}
+    for label, values in (("a Service connector-tunnel", tunnel), ("a Service connector", named_connector),
+                          ("a Docker link connector_db", docker)):
+        set_env(**values)
+        since = len(LOGGED.records)
+        try:
+            linked[label] = network.config()
+        except network.ConfigError as e:
+            linked[label] = str(e)
+        linked[label + " (logged)"] = "ignored" in LOGGED.text(since) and "service link" in LOGGED.text(since)
+        for name in values:
+            os.environ.pop(name, None)
+    for name, value in typos.items():
+        set_env(**{name: value})
+        try:
+            network.config()
+            mistaken[name] = None
+        except network.ConfigError as e:
+            mistaken[name] = str(e)
+        os.environ.pop(name, None)
+    check("settings: the names Kubernetes' service links and Docker's links inject (CONNECTOR_TUNNEL_SERVICE_HOST, "
+          "…_PORT_443_TCP_ADDR, a Service named connector, a link connector_db) are ignored with a debug line",
+          all(v is True or isinstance(v, network.Config) for v in linked.values()), linked)
+    check("…while a name of that form without what a link injects with it (no …_SERVICE_HOST address beside it, a "
+          "value a person would write, a port that does not match) is still a typo that stops the listener",
+          all(v and "not a setting Dana knows" in v for v in mistaken.values()), mistaken)
+    check("…and a setting's own name is never taken for a link (CONNECTOR_PORT stays the port)",
+          not network.service_link("CONNECTOR_PORT", {"CONNECTOR_PORT": "tcp://10.96.0.1:443",
+                                                      "CONNECTOR_SERVICE_HOST": "10.96.0.1"})
+          and network.service_link("CONNECTOR_PORT_443_TCP", {"CONNECTOR_PORT_443_TCP": "tcp://10.96.0.1:443"}))
     set_env(CONNECTOR_CLIENT_IP_HEADER="cf-connecting-ip", CONNECTOR_TRUSTED_PROXIES="127.0.0.1/32,10.1.0.0/16,fd00::/48")
     cfg = network.config()
     check("settings: a proxy next to Dana (loopback, a private /16, unique-local) with CF-Connecting-IP; the ceiling's "
@@ -925,12 +988,14 @@ async def test_transport(inside: Door, outside: Door, t: Dict[str, Any]) -> None
     door.HEAD_SECONDS = 0.3
     try:
         reader, writer = await asyncio.open_connection("127.0.0.1", outside.port)
-        started, closed = time.monotonic(), False
+        started, closed, told = time.monotonic(), False, b""
         for b in b"POST /mcp HTTP/1.1\r\nHost: x\r\n" + b"X-a: b\r\n" * 50:
             try:
                 writer.write(bytes([b]))
                 await writer.drain()
-                if await asyncio.wait_for(reader.read(1), 0.1) == b"":
+                got = await asyncio.wait_for(reader.read(256), 0.1)
+                told += got
+                if got == b"":
                     closed = True
                     break
             except asyncio.TimeoutError:
@@ -947,8 +1012,9 @@ async def test_transport(inside: Door, outside: Door, t: Dict[str, Any]) -> None
         idle_writer.close()
     finally:
         door.HEAD_SECONDS = old_head
-    check("headers sent a byte at a time, or nothing at all: the connection is closed after HEAD_SECONDS",
-          closed and took < 1.5 and idle_closed, (closed, took))
+    check("headers sent a byte at a time, or nothing at all: the connection is closed after HEAD_SECONDS; the "
+          "request started is told (408, Connection: close), the idle one is closed without a word",
+          closed and took < 1.5 and idle_closed and told == door.LATE_HEADERS, (closed, took, told))
 
 
 async def test_connection(t: Dict[str, Any]) -> None:
@@ -995,9 +1061,12 @@ async def test_connection(t: Dict[str, Any]) -> None:
             check("a request and the start of the next in one packet, the rest a byte at a time: the first is "
                   "answered, the connection closed within the header deadline (not the old 75 s idle wait)",
                   got.startswith(b"HTTP/1.1 200 ") and took < 2.0, (round(took, 2), got[:40]))
+            told = got.endswith(door.LATE_HEADERS) and got.count(b"HTTP/1.1 ") == 2
             took, got = await lifetime(request(), b"POST /mcp HTTP/1.1\r\n" + b"X-a: b\r\n" * 200)
-            check("…and the next request's start sent after the answer, a byte at a time: closed within the deadline",
-                  got.startswith(b"HTTP/1.1 200 ") and took < 2.0, (round(took, 2), got[:40]))
+            check("…and the next request's start sent after the answer, a byte at a time: closed within the deadline; "
+                  "both times the started request is told (408, Connection: close)",
+                  got.startswith(b"HTTP/1.1 200 ") and took < 2.0 and told and got.endswith(door.LATE_HEADERS),
+                  (round(took, 2), got[-200:]))
             reader, writer = await asyncio.open_connection("127.0.0.1", inside.port)
             writer.write(request())
             await writer.drain()
@@ -1058,6 +1127,96 @@ async def test_connection(t: Dict[str, Any]) -> None:
     check("the three numbers hold: cloudflared's keepAliveTimeout (as operations.md tells it, every place) under "
           "Dana's idle wait, which is the header deadline (10 s)",
           told == {f"{door.CLIENT_KEEPALIVE_SECONDS:g}"} and door.CLIENT_KEEPALIVE_SECONDS < old[0] == 10.0, told)
+
+
+async def test_slow_answer(t: Dict[str, Any]) -> None:
+    """The fourth review's finding 1: a body sent in a later packet than its headers (as Go's client, cloudflared,
+    sends every POST) started the header deadline, which then closed the connection right after an answer slower
+    than HEAD_SECONDS, without Connection: close: the tunnel client could pick it from its pool for the next call
+    (a 502). Now no answer is ever followed by a close it did not announce."""
+    old = (door.HEAD_SECONDS, door.MAX_AGE_SECONDS)
+    door.HEAD_SECONDS = 0.3
+    body = json.dumps(rpc_body("tools/call", {"name": "gate_note", "arguments": {"text": "split"}})).encode()
+    head = (f"POST /mcp HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {t['act']}\r\n"
+            f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n").encode()
+    ping = json.dumps(rpc_body("ping")).encode()
+    again = (f"POST /mcp HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {t['act']}\r\n"
+             f"Content-Type: application/json\r\nContent-Length: {len(ping)}\r\n\r\n").encode() + ping
+
+    async def answer(reader: asyncio.StreamReader) -> bytes:
+        """One whole answer (headers and the body its Content-Length gives), or what came before the close."""
+        got = b""
+        while b"\r\n\r\n" not in got:
+            chunk = await asyncio.wait_for(reader.read(65536), 10)
+            if not chunk:
+                return got
+            got += chunk
+        top, rest = got.split(b"\r\n\r\n", 1)
+        length = int(re.search(rb"(?i)content-length: (\d+)", top).group(1))
+        while len(rest) < length:
+            chunk = await asyncio.wait_for(reader.read(65536), 10)
+            if not chunk:
+                break
+            rest += chunk
+        return top + b"\r\n\r\n" + rest
+
+    async def split_call(port: int) -> Tuple[asyncio.StreamReader, asyncio.StreamWriter, bytes, float]:
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        writer.write(head)
+        await writer.drain()
+        await asyncio.sleep(0.05)
+        writer.write(body)
+        await writer.drain()
+        got = await answer(reader)
+        return reader, writer, got, time.monotonic()
+
+    ran = RAN.get("gate_note", 0)
+    try:
+        async with Door(allowed="127.0.0.1/32", deadline=30.0) as patient:
+            reader, writer, first, answered = await split_call(patient.port)
+            await asyncio.sleep(door.HEAD_SECONDS / 3)  # the tunnel client picks the pooled connection for a call
+            writer.write(again)
+            await writer.drain()
+            second = await answer(reader)
+            closed = await asyncio.wait_for(reader.read(1), 5) == b""
+            idle = time.monotonic() - answered
+            writer.close()
+            check("a body after its headers, an answer slower than HEAD_SECONDS: answered, without Connection: close, "
+                  "and the connection still serves the next call sent on it at once; then it waits the idle wait",
+                  first.startswith(b"HTTP/1.1 200 ") and b"Noted split." in first
+                  and b"connection: close" not in first.lower() and second.startswith(b"HTTP/1.1 200 ")
+                  and closed and idle >= door.HEAD_SECONDS, (first[:300], second[:200], round(idle, 2)))
+            reader, writer, first, answered = await split_call(patient.port)
+            closed = await asyncio.wait_for(reader.read(1), 5) == b""
+            idle = time.monotonic() - answered
+            writer.close()
+            check("…left idle after that answer, it closes only after the idle wait (HEAD_SECONDS), never at once",
+                  first.startswith(b"HTTP/1.1 200 ") and closed and door.HEAD_SECONDS * 0.8 <= idle < 3.0,
+                  round(idle, 2))
+        door.MAX_AGE_SECONDS = 0.5  # reached while the call runs: the connection is marked, and its answer says so
+        async with Door(allowed="127.0.0.1/32", deadline=30.0) as patient:
+            reader, writer, first, answered = await split_call(patient.port)
+            closed = await asyncio.wait_for(reader.read(1), 5) == b""
+            writer.close()
+            check("…a connection marked while its call ran: the answer says Connection: close, then it closes",
+                  first.startswith(b"HTTP/1.1 200 ") and b"connection: close" in first.lower() and closed, first[:300])
+            # Refused before its body came (the body never comes): the answer says Connection: close.
+            reader, writer = await asyncio.open_connection("127.0.0.1", patient.port)
+            writer.write(head.replace(t["act"].encode(), b"not-a-key"))
+            await writer.drain()
+            refused = await answer(reader)
+            started = time.monotonic()
+            closed = await asyncio.wait_for(reader.read(1), connector_api.BODY_SECONDS + 5) == b""
+            lingered = time.monotonic() - started
+            writer.close()
+            check("…an answer given before its body came (a refusal) says Connection: close (the connection then "
+                  "waits for the body at most api.BODY_SECONDS, so the client can read the answer, and closes)",
+                  refused.startswith(b"HTTP/1.1 401 ") and b"connection: close" in refused.lower() and closed
+                  and lingered < connector_api.BODY_SECONDS + 2, (refused[:300], round(lingered, 2)))
+    finally:
+        door.HEAD_SECONDS, door.MAX_AGE_SECONDS = old
+        RAN["gate_note"] = ran  # test_deadline counts its own
+        NOTED.clear()
 
 
 async def test_text(inside: Door, c: TestClient, t: Dict[str, Any]) -> None:
@@ -1342,7 +1501,7 @@ async def test_socket(t: Dict[str, Any]) -> None:
     folder only Dana's user may enter (its peer is the tunnel client), and can require the edge's secret."""
     root = tempfile.mkdtemp(prefix="door-sock-")
     path = os.path.join(root, "connector", "door.sock")
-    secret = "s" * 24 + "ecret-of-the-edge-0123456789"
+    secret = "e7c41a9d3f0b28c65e1d94a7f3b0c82d5a9e13c7b04f68d2a1e7c39f5b08d46e"  # made up, like openssl rand -hex 32
     set_env(CONNECTOR_PORT="", CONNECTOR_SOCKET=path, CONNECTOR_CLIENT_IP_HEADER="CF-Connecting-IP",
             CONNECTOR_EDGE_SECRET=secret)
     since = len(LOGGED.records)
@@ -1400,6 +1559,45 @@ async def test_socket(t: Dict[str, Any]) -> None:
         await second.cleanup()
     await runner.cleanup()
     check("…the socket is removed when the listener stops", not os.path.exists(path))
+    # The fourth review (finding 5): a start that failed after taking the socket's lock (the runner's setup, the
+    # site's start) kept it until the process ended: no later start in this process could take the socket.
+    import fcntl
+
+    def lock_free() -> bool:
+        fd = os.open(path + ".lock", os.O_RDWR)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except BlockingIOError:
+            return False
+        finally:
+            os.close(fd)
+
+    class _Broken(web.ServerRunner):
+        async def setup(self) -> None:
+            raise RuntimeError("setup failed")
+
+    async def _broken_start(self: Any) -> None:
+        raise RuntimeError("start failed")
+
+    real_runner, real_start = door.runner, door._UnixSite.start
+    failed = {}
+    since = len(LOGGED.records)
+    try:
+        door.runner = lambda cfg: _Broken(door.server(cfg))
+        failed["the runner's setup"] = (await door.start(), lock_free())
+        door.runner = real_runner
+        door._UnixSite.start = _broken_start
+        failed["the site's start"] = (await door.start(), lock_free())
+    finally:
+        door.runner, door._UnixSite.start = real_runner, real_start
+    again = await door.start()
+    check("a start that fails after taking the socket's lock (the runner's setup, the site's start, any error) lets "
+          "go of it and says why; the next start takes the socket",
+          failed == {"the runner's setup": (None, True), "the site's start": (None, True)} and again is not None
+          and LOGGED.text(since).count("NOT started") == 2, (failed, LOGGED.text(since)[-600:]))
+    if again is not None:
+        await again.cleanup()
     # A listener that holds no lock (another program, an older Dana) but answers on the socket: not stale either.
     other = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     other.bind(path)
@@ -1796,6 +1994,7 @@ async def main() -> None:
             await test_labels(s, inside, c, t)
             await test_transport(inside, outside, t)
             await test_connection(t)
+            await test_slow_answer(t)
             await test_bytes(inside, c, t)
             await test_text(inside, c, t)
             await test_descriptors(inside)

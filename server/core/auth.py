@@ -73,7 +73,7 @@ from typing import Awaitable, Callable, Optional, Tuple
 from aiohttp import web
 from yarl import URL
 
-from core import devices, ratelimit, same_origin, setup, users
+from core import devices, proxies, ratelimit, same_origin, setup, users
 from core.access import CAPABILITIES
 from core.devices import Device, PairingError
 from core.users import Identity, User
@@ -204,10 +204,8 @@ def _request_identity(request: web.Request) -> Tuple[Optional[Identity], bool]:
 
 
 def _safe_next(target: str) -> str:
-    """Only allow same-origin relative redirects."""
-    if target.startswith("/") and not target.startswith("//") and "\\" not in target:
-        return target
-    return "/"
+    """``target`` when it is a path on this server (``same_origin.local_path``: the one rule), else ``/``."""
+    return same_origin.local_path(target) or "/"
 
 
 def request_user(request: web.Request) -> User:
@@ -324,7 +322,8 @@ WEBVIEW_KINDS = devices.ROLE_KINDS
 
 
 def _secure(request: web.BaseRequest) -> bool:
-    return request.secure or request.headers.get("X-Forwarded-Proto", "").strip().lower() == "https"
+    """The browser used HTTPS (core/proxies.py ``https``: the one answer)."""
+    return proxies.https(request)
 
 
 def legacy_webview_login(request: web.BaseRequest) -> bool:
@@ -406,7 +405,7 @@ def set_session_cookie(request: web.Request, response: web.StreamResponse, token
         max_age=SESSION_MAX_AGE,
         httponly=True,
         samesite="Lax",
-        secure=request.secure or request.headers.get("X-Forwarded-Proto") == "https",
+        secure=proxies.https(request),
         path="/",
     )
 

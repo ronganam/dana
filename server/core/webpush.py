@@ -57,7 +57,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from core import approval_text, public_url, server_settings
+from core import approval_text, public_url, same_origin, server_settings
 from core.addons import crypto
 from core.db import get_db_connection
 from core.users import INSECURE_DEV_ENV, User
@@ -334,12 +334,10 @@ def _clip(value: Any, n: int) -> str:
 
 
 def dana_path(value: Any) -> Optional[str]:
-    """``value`` when it is a safe path inside Dana (``/jobs/12``): relative, starting with one
-    ``/``, no scheme, no backslash or whitespace; else None."""
-    s = str(value or "")
-    if not s.startswith("/") or s.startswith("//") or len(s) > 300:
-        return None
-    if "\\" in s or ":" in s.split("?", 1)[0] or any(c.isspace() or ord(c) < 32 for c in s):
+    """``value`` when it is a safe path inside Dana (``/jobs/12``; ``same_origin.local_path``, the one rule, at most
+    300 characters, and no ``:`` before its query); else None."""
+    s = same_origin.local_path(value, 300)
+    if s is None or ":" in s.split("?", 1)[0]:
         return None
     return s
 
