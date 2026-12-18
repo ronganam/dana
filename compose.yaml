@@ -38,14 +38,15 @@ services:
       # Only this machine can reach Dana. To reach it from elsewhere, put it behind a reverse proxy
       # with TLS (Caddy, Traefik, nginx…) on the same host, or a VPN such as Tailscale.
       - "127.0.0.1:8080:8080"
-      # The connector listener for cloud connected apps (CONNECTOR_PORT=8443 in the .env), the only part
-      # of Dana meant for the internet. With the tunnel client below (recommended) publish nothing: it
-      # reaches the listener on 127.0.0.1. Only with the server's own TLS on a forwarded 443 publish
-      # "8443:8443" (server/docs/operations.md, "Putting the connector on the internet").
+      # The connector listener for cloud connected apps, the only part of Dana meant for the internet.
+      # With the tunnel client below (recommended) it is a Unix socket and nothing is published. Only
+      # with the server's own TLS on a forwarded 443 (CONNECTOR_PORT=8443, CONNECTOR_HOST=0.0.0.0)
+      # publish "8443:8443" (server/docs/operations.md, "Putting the connector on the internet").
       # - "8443:8443"
     volumes:
       - data:/app/db
       - backups:/backups
+      # - connector:/run/dana          # with connector-tunnel below: the socket's folder, shared with it only
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/health"]
       interval: 30s
@@ -85,18 +86,25 @@ services:
     restart: unless-stopped
 
   # Optional: the tunnel for cloud connected apps (server/docs/operations.md, "Putting the connector on the
-  # internet", (A)). cloudflared shares Dana's network namespace, so it reaches the connector listener on
-  # 127.0.0.1 and nothing else can. In the .env: CONNECTOR_PORT=8443, CONNECTOR_HOST=127.0.0.1,
+  # internet", (A)). cloudflared reaches the connector listener on a Unix socket in the connector volume,
+  # which only Dana and it mount, as Dana's user (1001), so nothing else reaches the listener: not the
+  # browser worker, which shares Dana's network. In the .env: CONNECTOR_SOCKET=/run/dana/connector/door.sock,
   # CONNECTOR_PUBLIC_URL=https://connect.example.com/mcp, CONNECTOR_CLIENT_IP_HEADER=CF-Connecting-IP,
-  # CONNECTOR_TRUSTED_PROXIES=127.0.0.1/32, and CONNECTOR_TUNNEL_TOKEN (a tunnel of its own whose only
-  # public hostname is the connector's, to http://127.0.0.1:8443). Pin the cloudflared release you checked.
+  # optionally CONNECTOR_EDGE_SECRET, and CONNECTOR_TUNNEL_TOKEN (a tunnel of its own whose only public
+  # hostname is the connector's, to unix:/run/dana/connector/door.sock; as secret as the keys). Uncomment
+  # the dana service's connector volume and the one at the end too. Pin the cloudflared release you checked.
   # connector-tunnel:
   #   image: cloudflare/cloudflared:<version>
   #   command: ["tunnel", "--no-autoupdate", "run"]
+  #   user: "1001"
   #   environment:
   #     TUNNEL_TOKEN: ${CONNECTOR_TUNNEL_TOKEN:?set CONNECTOR_TUNNEL_TOKEN in .env}
-  #   network_mode: "service:dana"
-  #   depends_on: [dana]
+  #   volumes:
+  #     - connector:/run/dana
+  #   read_only: true
+  #   cap_drop: [ALL]
+  #   security_opt: ["no-new-privileges:true"]
+  #   depends_on: [dana]               # Dana first: the new volume takes the owner of Dana's /run/dana
   #   restart: unless-stopped
 
   # Optional: speech-to-text on this machine (an OpenAI-compatible /v1/audio/transcriptions).
@@ -114,3 +122,4 @@ volumes:
   data:
   backups:
   whisper-models:
+  # connector:

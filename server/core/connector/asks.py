@@ -19,7 +19,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from core import approval_text
 from core.text import untrusted
 from core.connector import held, record
-from core.db import get_db_connection
+from core.db import connection
 from core.runs import Run, runs
 from core.session import APP_SESSION_PREFIX, get_pending
 from core.users import User
@@ -60,7 +60,7 @@ def start(user: User, app_id: str, action_id: str) -> None:
     now = _now()
     cutoff = (datetime.datetime.now(datetime.timezone.utc)
               - datetime.timedelta(days=record.retention_days())).isoformat(timespec="microseconds")
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("UPDATE connector_asks SET status = ?, updated_at = ? WHERE user_id = ? AND app_id = ? "
                      "AND status IN (?, ?)", (SUPERSEDED, now, user.id, app_id, *OPEN))
         conn.execute("DELETE FROM connector_asks WHERE user_id = ? AND app_id = ? AND created_at < ?",
@@ -72,21 +72,21 @@ def start(user: User, app_id: str, action_id: str) -> None:
 
 def get(user: User, app_id: str, action_id: str) -> Optional[Ask]:
     """The ask ``action_id`` of ``app_id``, or None."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT * FROM connector_asks WHERE id = ? AND user_id = ? AND app_id = ?",
                            (action_id, user.id, app_id)).fetchone()
     return _ask(row) if row else None
 
 
 def _latest_open(user: User, app_id: str) -> Optional[Ask]:
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT * FROM connector_asks WHERE user_id = ? AND app_id = ? AND status IN (?, ?) "
                            "ORDER BY created_at DESC LIMIT 1", (user.id, app_id, *OPEN)).fetchone()
     return _ask(row) if row else None
 
 
 def _set(user: User, action_id: str, status: str, reply: str) -> None:
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("UPDATE connector_asks SET status = ?, reply = ?, updated_at = ? WHERE id = ? AND user_id = ?",
                      (status, reply, _now(), action_id, user.id))
         conn.commit()

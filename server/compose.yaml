@@ -28,11 +28,11 @@ services:
       # with TLS (Caddy, Traefik, nginx…) on the same host, or change this to "8080:8080" on a network
       # you trust (docs/operations.md, "Running it"); set PUBLIC_URL to the address phones use.
       - "127.0.0.1:8080:8080"
-      # The connector listener for cloud connected apps (CONNECTOR_PORT=8443 in .env), the only part
-      # of Dana meant for the internet. Behind a tunnel client in Dana's network namespace (recommended;
-      # the commented connector-tunnel service in ../compose.yaml) publish nothing; only with the server's
-      # own TLS on a forwarded 443 publish "8443:8443" (docs/operations.md, "Putting the connector on the
-      # internet").
+      # The connector listener for cloud connected apps, the only part of Dana meant for the internet.
+      # Behind a tunnel client on a shared Unix socket (recommended; the commented connector-tunnel
+      # service and connector volume in ../compose.yaml) publish nothing; only with the server's own TLS
+      # on a forwarded 443 (CONNECTOR_PORT=8443, CONNECTOR_HOST=0.0.0.0) publish "8443:8443"
+      # (docs/operations.md, "Putting the connector on the internet").
       # - "8443:8443"
     volumes:
       - data:/app/db

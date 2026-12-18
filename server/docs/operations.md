@@ -18,54 +18,91 @@
 
 ## Putting the connector on the internet
 
-Claude (claude.ai and its apps) calls a connector from Anthropic's servers, so a **cloud** connected app needs Dana's connector listener on public HTTPS, port 443 (`docs/connector.md`, "The public door"). Only that listener goes out: it knows `/mcp` and nothing else, and the rest of Dana (the web UI, `/api`, the main `/mcp`) stays on the LAN or VPN. Until `CONNECTOR_PORT` is set nothing listens, and cloud apps cannot be made. Keep your own hostnames, addresses and tunnel ids in your site, not here.
+Claude (claude.ai and its apps) calls a connector from Anthropic's servers, so a **cloud** connected app needs Dana's connector listener on public HTTPS, port 443 (`docs/connector.md`, "The public door"). Only that listener goes out: it knows `/mcp` and nothing else, and the rest of Dana (the web UI, `/api`, the main `/mcp`) stays on the LAN or VPN. Until `CONNECTOR_SOCKET` or `CONNECTOR_PORT` is set nothing listens, and cloud apps cannot be made. Keep your own hostnames, addresses and tunnel ids in your site, not here.
 
-The listener checks the source address itself, so what decides its safety is **who can reach it, and whose `CF-Connecting-IP` it believes**. A gateway or ingress controller that other things share does not strip a header it does not know: anyone who can send to it can add `CF-Connecting-IP: 160.79.104.1`. Hence the recommended path below, where nothing but the tunnel's own client can reach the listener.
+**What each layer proves, and what it does not.**
 
-### (A) Recommended: a tunnel client next to Dana
+- **The key** is the only thing that tells the owner's Claude from anyone else: Anthropic's source ranges are shared by every Anthropic customer, so a request "from Anthropic" can be anybody's connector. The ranges (at the edge and again in Dana) keep the rest of the internet out; they authenticate nobody.
+- **`CF-Connecting-IP`** names the client only as well as nothing but Cloudflare can send it. Dana believes it from the tunnel client on its socket (or from the proxy ranges you name on a port): anything else that reaches the listener can claim any address.
+- **The tunnel's token** (and its credentials file) is as secret as the keys: whoever holds it runs a tunnel for your hostname, and its requests carry whatever `CF-Connecting-IP` they like. Keep it in your secret store, never in a file that is committed or shared.
+- **The edge's secret** (`CONNECTOR_EDGE_SECRET`, optional) proves a request came through your Cloudflare zone, not through someone else's account pointed at your tunnel or a process that reached the socket or port. It is as secret as the keys too, and it proves nothing about who the caller is.
 
-`cloudflared` runs **beside Dana, in its network namespace**: a sidecar container in Dana's pod, or a Compose service with `network_mode: "service:dana"` (`compose.yaml` has one, commented out). It reaches the listener on `127.0.0.1`, and nothing else can: the listener binds loopback only.
+### (A) Recommended: cloudflared beside Dana, on a Unix socket
 
-1. **A tunnel of its own** (its own token), not the one that serves the apps' hostname, with **one ingress rule**: the connector hostname (`connect.example.com`, never the one the apps use) to `http://127.0.0.1:<CONNECTOR_PORT>`, then a final `http_status:404`. In a locally managed `config.yml`:
+`cloudflared` runs **beside Dana** (a sidecar container in Dana's pod, or Compose's `connector-tunnel` service) and reaches the listener on a **Unix socket in a folder only the two of them mount**. Not on loopback: every container of a pod shares `127.0.0.1` (a browser worker, a bank worker, anything you add later), and any of them could send `CF-Connecting-IP: 160.79.104.1` to a loopback port. A socket in a volume no other container mounts is reached by Dana's tunnel client and nothing else.
+
+1. **A tunnel of its own** (its own token), not the one that serves the apps' hostname, with **one ingress rule**: the connector hostname (`connect.example.com`, never the one the apps use) to the socket, then a final `http_status:404`. In a locally managed `config.yml`:
 
    ```yaml
    ingress:
      - hostname: connect.example.com
-       service: http://127.0.0.1:8443
+       service: unix:/run/dana/connector/door.sock
        originRequest:
          connectTimeout: 10s
-         keepAliveTimeout: 60s      # under Dana's 75 s idle close, so cloudflared never reuses a connection Dana just closed
+         keepAliveTimeout: 5s       # under Dana's 10 s wait between requests, so cloudflared never reuses a connection Dana just closed
      - service: http_status:404
    ```
 
-   A dashboard-managed tunnel (`cloudflared tunnel run --token …`): the same public hostname and service, and nothing else on that tunnel.
-2. **At the edge** (the zone's WAF), on that hostname:
-   - a custom rule that **blocks every source outside Anthropic's ranges**: `(http.host eq "connect.example.com" and not ip.src in {160.79.104.0/21 153.61.216.0/21})` → Block. No Access (sign-in) policy: Claude cannot sign in to one.
-   - a **rate-limiting rule**: requests per source IP to that hostname, blocking past about 200 in 10 seconds (Dana's own ceiling is 20 a second per address, `CONNECTOR_REQUESTS_PER_SECOND_PER_ADDRESS`; the edge's keeps a flood off the tunnel altogether).
+   A dashboard-managed tunnel (`cloudflared tunnel run --token …`): the same public hostname with the service `unix:/run/dana/connector/door.sock`, and nothing else on that tunnel.
+2. **At the edge** (the zone's rules), on that hostname:
+   - a WAF custom rule that **blocks every source outside Anthropic's ranges**: `(http.host eq "connect.example.com" and not ip.src in {160.79.104.0/21 153.61.216.0/21})` → Block. No Access (sign-in) policy: Claude cannot sign in to one.
+   - optionally, a **Transform Rule** (Modify Request Header) for the same hostname that **sets** `X-Dana-Edge-Secret` to the value of `CONNECTOR_EDGE_SECRET` (`openssl rand -hex 32`). Set, never add: the edge's value replaces one a client sent.
+   - **No per-address rate-limiting rule.** Every Anthropic customer's connectors call from the same addresses, so a rule that blocks an address past a rate lets any of them (or anyone running a connector at you) get the owner's Claude blocked at the edge. Dana sheds floods itself before they cost anything (a ceiling for requests without a cloud app's key, a bucket of its own for each cloud app's key: `docs/connector.md`, "The checks, in order"). Cloudflare's own DDoS protection still applies.
 3. **Dana's settings**:
 
    ```bash
-   CONNECTOR_PORT=8443
-   CONNECTOR_HOST=127.0.0.1                     # only what shares Dana's network namespace reaches it
+   CONNECTOR_SOCKET=/run/dana/connector/door.sock   # Dana makes connector/ (0700) in the shared folder
    CONNECTOR_PUBLIC_URL=https://connect.example.com/mcp
-   CONNECTOR_CLIENT_IP_HEADER=CF-Connecting-IP  # Cloudflare sets it on every request and overwrites one a client sent
-   CONNECTOR_TRUSTED_PROXIES=127.0.0.1/32       # cloudflared, beside Dana
+   CONNECTOR_CLIENT_IP_HEADER=CF-Connecting-IP      # required on a socket: Cloudflare sets it and overwrites one a client sent
+   CONNECTOR_EDGE_SECRET=<openssl rand -hex 32>     # optional, with the Transform Rule above; from your secret store
    ```
 
-   Do not publish the port (no `ports:` line for 8443, no Service for it): the tunnel needs none.
-4. **Timeouts on every hop.** Dana answers every call within `CONNECTOR_DEADLINE_SECONDS` (30; a held call answers at `CONNECTOR_HOLD_SECONDS`, 25, inside it), plus up to 10 seconds to read a body. Every hop between Claude and the listener must wait longer than that with a margin, and Cloudflare's edge ends a proxied request at 100 seconds: so each hop's request (response) timeout is **at least 45 seconds and under 100**. `cloudflared` has no response timeout of its own (it waits for Dana); its `connectTimeout` (10 s) and `keepAliveTimeout` (60 s) are the ones above. A hop that cuts sooner loses the very answer that carries a slow call's `action_id`, while Dana carries on. Raising `CONNECTOR_DEADLINE_SECONDS` (at most 90) means raising every hop with it.
+   No port, no Service, no Ingress, nothing published: the tunnel needs none. `CONNECTOR_TRUSTED_PROXIES`, `CONNECTOR_HOST` and the TLS settings are refused with a socket (its peer is the tunnel client).
+4. **Timeouts on every hop.** Dana answers every call within `CONNECTOR_DEADLINE_SECONDS` (30; a held call answers at `CONNECTOR_HOLD_SECONDS`, 25, inside it), plus up to 10 seconds to read a body. Every hop between Claude and the listener must wait longer than that with a margin, and Cloudflare's edge ends a proxied request at 100 seconds: so each hop's request (response) timeout is **at least 45 seconds and under 100**. `cloudflared` has no response timeout of its own (it waits for Dana); its `connectTimeout` and `keepAliveTimeout` are the ones above. A hop that cuts sooner loses the very answer that carries a slow call's `action_id`, while Dana carries on. Raising `CONNECTOR_DEADLINE_SECONDS` (at most 90) means raising every hop with it.
 
-**Kubernetes**: the sidecar in Dana's pod (`cloudflared tunnel --no-autoupdate run`, its token from a Secret as `TUNNEL_TOKEN`; or `--config` with a mounted `config.yml` and credentials file). No Service, no Ingress, no port for the connector listener: the sidecar reaches it on `127.0.0.1`.
+**Kubernetes: what the pod must have.**
 
-**Docker Compose**: the `connector-tunnel` service in `compose.yaml` (commented out): `network_mode: "service:dana"`, its token as `CONNECTOR_TUNNEL_TOKEN` in the `.env`.
+- An `emptyDir` volume (`medium: Memory` is fine) mounted at `/run/dana` in **Dana's container and the cloudflared sidecar only**: no other container of the pod mounts it. Dana makes `/run/dana/connector` itself, refuses one it does not own or that others may write to, replaces a socket left by a crash (and nothing else at that path), and removes the socket at shutdown.
+- **Who may open the socket**, one of:
+  - cloudflared runs **as Dana's user**: `securityContext.runAsUser: 1001` and `runAsGroup: 1001` on the sidecar (Dana's image runs as 1001), and the default `CONNECTOR_SOCKET_MODE=600`;
+  - or as its own user, with a pod `securityContext.fsGroup` (say `1001`): the emptyDir is then that group's, the folder Dana makes inherits it, and `CONNECTOR_SOCKET_MODE=660` gives the group read and write on the socket (the folder becomes 0750). Only containers in that group that mount the volume can reach it, so keep the volume out of every other container.
+- Both containers: `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, `capabilities: {drop: [ALL]}`; the sidecar also `readOnlyRootFilesystem: true`.
+- The sidecar: `cloudflared tunnel --no-autoupdate run`, its token from a Secret as `TUNNEL_TOKEN` (or `--config` with a mounted `config.yml` and credentials file, both from Secrets).
+
+```yaml
+spec:
+  securityContext: {runAsNonRoot: true}
+  volumes:
+    - name: connector
+      emptyDir: {medium: Memory, sizeLimit: 1Mi}
+  containers:
+    - name: dana
+      env:
+        - {name: CONNECTOR_SOCKET, value: /run/dana/connector/door.sock}
+      volumeMounts: [{name: connector, mountPath: /run/dana}]
+      securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+    - name: connector-tunnel
+      image: cloudflare/cloudflared:<the release you checked>
+      args: [tunnel, --no-autoupdate, run]
+      env:
+        - name: TUNNEL_TOKEN
+          valueFrom: {secretKeyRef: {name: connector-tunnel, key: token}}
+      volumeMounts: [{name: connector, mountPath: /run/dana}]
+      securityContext: {runAsUser: 1001, runAsGroup: 1001, allowPrivilegeEscalation: false,
+                        readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+```
+
+**Docker Compose**: the `connector-tunnel` service and the `connector` volume in `compose.yaml` (commented out): the volume at `/run/dana` in Dana and the tunnel client only, the tunnel client as `user: "1001"`, its token as `CONNECTOR_TUNNEL_TOKEN` in the `.env`. Dana's image owns `/run/dana`, so the new volume is Dana's (the tunnel client starts after Dana).
+
+**The fallback: a port on loopback.** Where a socket cannot be shared (a platform that cannot mount one volume into two containers), the listener can take a port instead: `CONNECTOR_PORT=8443`, `CONNECTOR_HOST=127.0.0.1` (the default), `CONNECTOR_CLIENT_IP_HEADER=CF-Connecting-IP`, `CONNECTOR_TRUSTED_PROXIES=127.0.0.1/32`, and the ingress `service: http://127.0.0.1:8443`. Then **every process that shares Dana's network namespace** (every container in its pod, Compose services with `network_mode: "service:dana"` such as the browser worker) can reach the listener and name any client in the header; only the key then stands between them and an app. Use it only when nothing else runs beside Dana, and set `CONNECTOR_EDGE_SECRET` so that such a process also needs a secret it does not have.
 
 ### A shared gateway (only with these conditions)
 
 If the tunnel or a cloud load balancer must end at a gateway that other services share (an ingress controller, a mesh gateway), the source check is only as good as these, and each is a **requirement**, not advice:
 
-- The gateway **removes `CF-Connecting-IP` from every request on every other listener and host**, and sets it on the connector's only from the tunnel or the edge (a request header policy that the gateway enforces, tested from inside the cluster).
-- A **network policy that the network actually enforces** (a CNI that implements NetworkPolicy, or a firewall) lets only the gateway reach Dana's `CONNECTOR_PORT`, and only the tunnel or the edge reach the gateway's connector listener.
-- `CONNECTOR_TRUSTED_PROXIES` names **the gateway's own addresses**, a /16 at most (Dana refuses a public range, a larger one, or one overlapping the allowed ranges), never the pods' whole network.
+- The gateway **removes `CF-Connecting-IP` (and `X-Dana-Edge-Secret`) from every request on every other listener and host**, and sets it on the connector's only from the tunnel or the edge (a request header policy that the gateway enforces, tested from inside the cluster).
+- A **network policy that the network actually enforces** (a CNI that implements NetworkPolicy, or a firewall) lets only the gateway reach Dana's `CONNECTOR_PORT` (with `CONNECTOR_HOST=0.0.0.0`), and only the tunnel or the edge reach the gateway's connector listener.
+- `CONNECTOR_TRUSTED_PROXIES` names **the gateway's own addresses**, a /16 at most each and two of those in all (Dana refuses a public range, a larger one, or one overlapping the allowed ranges), never the pods' whole network.
 - The gateway's request timeout is at least 45 seconds and under 100 (Envoy's default is 15 s: too short).
 
 Without them, anyone who can send to the gateway names any client address and reaches the key check from "Anthropic's ranges".
@@ -80,6 +117,7 @@ No third party in the path, but the home address is in DNS and a flood reaches D
 
    ```bash
    CONNECTOR_PORT=8443
+   CONNECTOR_HOST=0.0.0.0                       # allowed only with the listener's own TLS (or a trusted proxy)
    CONNECTOR_PUBLIC_URL=https://connect.example.com/mcp
    CONNECTOR_TLS_CERT=/certs/fullchain.pem
    CONNECTOR_TLS_KEY=/certs/privkey.pem
@@ -87,18 +125,20 @@ No third party in the path, but the home address is in DNS and a flood reaches D
 
    No client header: the socket's peer is the client, so the source address must arrive unchanged (Docker's published ports keep it for outside traffic; a NAT or proxy that rewrites it makes every request 404). Publish `8443:8443`.
 
-Dana bounds a slow sender itself here: a TLS handshake must finish within 60 seconds (asyncio's default), a request's line and headers within 10 seconds of their first byte (`door.HEAD_SECONDS`), a body within 10 seconds, and an idle connection is closed after 75. What it cannot do is shed a flood before Python sees it: every connection still costs a TLS handshake. With a firewall that admits only Anthropic's ranges that is a small population; without one, use (A).
+Dana bounds a slow sender itself here: a TLS handshake must finish within 10 seconds, every request's line and headers within 10 seconds of their first byte (`door.HEAD_SECONDS`; between requests a connection waits as long, idle or not), a body within 10 seconds, and a connection serves at most 100 requests and lives at most 5 minutes. What it cannot do is shed a flood before Python sees it: every connection still costs a TLS handshake. With a firewall that admits only Anthropic's ranges that is a small population; without one, use (A).
 
 ### The checklist
 
 From outside, before giving Claude the address:
 
-- [ ] `bin/dana connector list` says "Cloud apps: served at https://connect.example.com/mcp" (else the sentence says what is wrong), and the server's log at start has "Connector listener on …" and no line saying why it did not start.
+- [ ] `bin/dana connector list` says "Cloud apps: served at https://connect.example.com/mcp" (else the sentence says what is wrong), and the server's log at start has "Connector listener on …" (the socket's path or the port, and whether the edge's secret is required) and no line saying why it did not start.
 - [ ] From a network that is not Anthropic's: `curl -si https://connect.example.com/mcp` and `curl -si https://connect.example.com/` are refused by the edge (A: the WAF's block page; B: no connection), or at worst an empty 404. Never Dana's login page, `/api/health` or anything with a body.
 - [ ] The app hostname is not reachable through the connector's: `https://connect.example.com/login`, `/api/health`, `/static/` are the same refusal.
 - [ ] The main listener is not on the internet: the app hostname from outside the LAN / VPN gets nothing.
-- [ ] **From a host inside the cluster or the LAN, a forged header does not reach the door**: `curl -si -X POST -H 'CF-Connecting-IP: 160.79.104.1' -H 'Content-Type: application/json' -d '{}' http://<Dana's address>:8443/mcp` gets no connection (A: the listener is on loopback), or, through a shared gateway, the gateway's refusal or Dana's empty 404, never Dana's 401. `GET /api/connector/state` must not count it as `token`.
-- [ ] Make the cloud app (`bin/dana connector add <user> Claude --addons <a,b> --cloud`, level read), add it in Claude (Settings → Connectors → Add custom connector, the address, sign-in "API key"), and ask Claude something that calls Dana. The app's record on the Connected apps page shows the calls, each from an address in Anthropic's ranges. Claude failing to connect with nothing in the record: `GET /api/connector/state` counts the refusals by reason; `address` means the source Dana saw was not in the ranges, so the header is not believed (A: `CONNECTOR_TRUSTED_PROXIES` is not where the tunnel client connects from) or the address is rewritten on the way (B); `busy` means the ceiling.
+- [ ] **From another container of Dana's pod (or a host on the LAN), a forged header does not reach the door**: `curl -si -X POST -H 'CF-Connecting-IP: 160.79.104.1' -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:8443/mcp` (and Dana's own address) gets no connection (A: nothing listens on a port), or, through a shared gateway, the gateway's refusal or Dana's empty 404, never Dana's 401; and `ls /run/dana` from that container finds nothing (the volume is not mounted there). `GET /api/connector/state` must not count it as `token`.
+- [ ] With `CONNECTOR_EDGE_SECRET`: a request through the edge reaches Dana (the record shows it), and one sent with the right header but no secret, from where the socket or port is reachable, is the empty 404 (`address`).
+- [ ] The tunnel's token and the edge's secret are in your secret store only (not in a committed file, a shell history, a ticket).
+- [ ] Make the cloud app (`bin/dana connector add <user> Claude --addons <a,b> --cloud`, level read), add it in Claude (Settings → Connectors → Add custom connector, the address, sign-in "API key"), and ask Claude something that calls Dana. The app's record on the Connected apps page shows the calls, each from an address in Anthropic's ranges. Claude failing to connect with nothing in the record: `GET /api/connector/state` counts the refusals by reason; `address` means the source Dana saw was not in the ranges, so the header is missing or not believed (A: the tunnel does not reach the socket, or the edge's secret differs; the fallback: `CONNECTOR_TRUSTED_PROXIES` is not where the tunnel client connects from) or the address is rewritten on the way (B); `busy` means the ceiling or the app's bucket.
 - [ ] `bin/dana connector pause --all`: Claude's next call fails (within a second, from the CLI); `resume --all` brings it back.
 
 ## Dependencies

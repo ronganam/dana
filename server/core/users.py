@@ -49,7 +49,7 @@ from dataclasses import dataclass
 from typing import Dict, FrozenSet, Iterable, Iterator, List, Optional, Sequence, Tuple
 
 from core import access, paths, user_rows
-from core.db import ChangeWatch, get_db_connection
+from core.db import ChangeWatch, connection
 
 logger = logging.getLogger(__name__)
 
@@ -165,7 +165,7 @@ _now_iso = user_rows.now_iso
 # --- Cache ------------------------------------------------------------------------
 
 def _load() -> _Snapshot:
-    with get_db_connection() as conn:
+    with connection() as conn:
         tg_rows = conn.execute("SELECT telegram_user_id, user_id FROM user_telegram ORDER BY telegram_user_id").fetchall()
         tg_by_user: Dict[str, List[int]] = {}
         for r in tg_rows:
@@ -255,7 +255,7 @@ def _touch(token_id: str) -> None:
         return
     _touched[token_id] = now
     try:
-        with get_db_connection() as conn:
+        with connection() as conn:
             # scoped: the token that just resolved a request
             conn.execute("UPDATE user_tokens SET last_used_at = ? WHERE id = ?", (_now_iso(), token_id))
             conn.commit()
@@ -289,7 +289,7 @@ def identify_token(token: str) -> Optional[Identity]:
     """Who an API token belongs to: ``API_TOKEN`` is the first admin's (no
     stored token), any other is looked up by its hash."""
     token = (token or "").strip()
-    if not token:
+    if not token or not token.isascii():  # every token is ASCII; other bytes are a wrong token, never an error
         return None
     env = env_token()
     if env and hmac.compare_digest(token, env):
@@ -301,7 +301,7 @@ def identify_token(token: str) -> Optional[Identity]:
 def identify_session_cookie(value: str) -> Optional[Identity]:
     """Who a web session cookie was made for (see :func:`session_cookie_value`)."""
     value = (value or "").strip()
-    if not value:
+    if not value or not value.isascii():
         return None
     env = env_token()
     if env and hmac.compare_digest(value, session_cookie_value(env)):
@@ -348,7 +348,7 @@ def by_telegram_id(telegram_user_id: int) -> Optional[User]:
 
 
 def list_tokens(user_id: str) -> List[Token]:
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT id, user_id, label, created_at, last_used_at FROM user_tokens "
                             "WHERE user_id = ? ORDER BY created_at, rowid", (user_id,)).fetchall()
     return [Token(id=r["id"], user_id=r["user_id"], label=r["label"], created_at=r["created_at"],
@@ -399,7 +399,7 @@ def create(name: str, access_level: str = access.MEMBER, *, telegram_ids: Iterab
     if demo and access_level != access.MEMBER:
         raise ValueError("A demo user is a member.")
     try:
-        with get_db_connection() as conn:
+        with connection() as conn:
             user_id = user_rows.insert_user(conn, name, access_level, telegram_ids, telegram_chat_id)
             user_rows.write_profile(conn, user_id, profile or user_rows.Profile())
             if demo:
@@ -451,7 +451,7 @@ def update(user_id: str, *, name: Optional[str] = None, access_level: Optional[s
         currency=user.currency if currency is None else currency)
     chat = user.telegram_chat_id if telegram_chat_id is _UNSET else telegram_chat_id
     try:
-        with get_db_connection() as conn:
+        with connection() as conn:
             conn.execute("UPDATE users SET name = ?, access = ?, telegram_chat_id = ? WHERE id = ?",
                          ((name or user.name).strip(), access_level or user.access,
                           None if chat is None else int(chat), user_id))  # type: ignore[call-overload]
@@ -484,7 +484,7 @@ def remove(user_id: str) -> None:
     if user.is_admin and _admin_count() <= 1:
         raise ValueError(f"{user.name} is the last admin and cannot be removed.")
     try:
-        with get_db_connection() as conn:
+        with connection() as conn:
             conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
             conn.commit()
     finally:
@@ -502,7 +502,7 @@ def add_telegram_id(user_id: str, telegram_user_id: int) -> None:
     if get(user_id) is None:
         raise LookupError(f"No user {user_id!r}")
     try:
-        with get_db_connection() as conn:
+        with connection() as conn:
             conn.execute("INSERT INTO user_telegram (telegram_user_id, user_id, created_at) VALUES (?, ?, ?)",
                          (int(telegram_user_id), user_id, _now_iso()))
             conn.commit()
@@ -521,7 +521,7 @@ def move_telegram_id(telegram_user_id: int, user_id: str) -> None:
     if get(user_id) is None:
         raise LookupError(f"No user {user_id!r}")
     try:
-        with get_db_connection() as conn:
+        with connection() as conn:
             cur = conn.execute("UPDATE user_telegram SET user_id = ? WHERE telegram_user_id = ?",
                                (user_id, int(telegram_user_id)))
             conn.commit()
@@ -536,7 +536,7 @@ def remove_telegram_id(telegram_user_id: int) -> bool:
     False when nobody had it. With no id left the bot refuses everyone
     (see :func:`telegram_unlinked`)."""
     try:
-        with get_db_connection() as conn:
+        with connection() as conn:
             # scoped: telegram_user_id is the unique PK (admin unlink)
             cur = conn.execute("DELETE FROM user_telegram WHERE telegram_user_id = ?", (int(telegram_user_id),))
             conn.commit()
@@ -571,7 +571,7 @@ def issue_token(user_id: str, label: str = "") -> Tuple[str, Token]:
         raise LookupError(f"No user {user_id!r}")
     if reserved_label(label):
         raise ValueError(f"The label {label!r} is a connected app's; choose another.")
-    with get_db_connection() as conn:
+    with connection() as conn:
         result = insert_token(conn, user_id, label)
         conn.commit()
     invalidate()
@@ -582,7 +582,7 @@ def revoke_token(token_id: str) -> bool:
     """Delete a stored token (its Bearer header and web logins stop working;
     a device paired with it goes with it: core/devices.py). Returns False
     when there was no such token."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: the admin CLI revokes a token by its id (bin/dana)
         cur = conn.execute("DELETE FROM user_tokens WHERE id = ?", (token_id,))
         conn.commit()
@@ -603,7 +603,7 @@ def bootstrap() -> Optional[User]:
     Returns the user when it was created, None when users already existed.
     Logs who may use the Telegram bot."""
     created: Optional[User] = None
-    with get_db_connection() as conn:
+    with connection() as conn:
         count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
     if not count:
         spec = user_rows.first_user_from_env()

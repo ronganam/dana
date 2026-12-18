@@ -11,7 +11,8 @@ connected apps.
 - :mod:`.asks` — what each ``ask_dana`` call came to.
 - :mod:`.protocol` — MCP's JSON-RPC.
 - :mod:`.api` — ``/mcp`` and the ``/api/connector/*`` routes.
-- :mod:`.door` — the connector listener: the public door for cloud apps (``CONNECTOR_PORT``).
+- :mod:`.door` — the connector listener: the public door for cloud apps (``CONNECTOR_SOCKET`` or
+  ``CONNECTOR_PORT``).
 - :mod:`.network` — its settings and the source-address rules.
 - :mod:`.limits` — each app's limits.
 - :mod:`.slow` — the listener's deadline: slow calls answer ``working`` and finish on their own.
