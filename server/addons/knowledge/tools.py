@@ -11,7 +11,7 @@ from core import authorship, outbound, undoable
 from core.db import get_db_connection
 from core.text import escape_markdown
 from core.users import User
-from core.addons import Approval, Connection, Connector, quoted, sharing
+from core.addons import Approval, Color, Connection, Connector, Emoji, quoted, sharing
 from core.addons.hooks import clean
 from addons.knowledge import entries, files, keep, keeper, links, projects, sections
 from addons.knowledge.entries import ENTRY_COLUMNS
@@ -145,7 +145,7 @@ def _value_text(field: dict, currency: str) -> str:
 # --- Agent tools ---
 
 @addon.tool(stores={"title": "projects.title", "description": "projects.description", "tags": "projects.tags"}, is_write=True)
-async def create_project(conn: Connection, title: str, description: str = "", icon: str = "📁", color: str = "#6366f1",
+async def create_project(conn: Connection, title: str, description: str = "", icon: Emoji = "📁", color: Color = "#6366f1",
                          tags: Optional[list] = None, target_date: Optional[str] = None,
                          budget: Optional[float] = None) -> str:
     """Create a new project/topic that groups related sections, entries and tasks (e.g. wedding, trip, flat hunt).
@@ -157,8 +157,8 @@ async def create_project(conn: Connection, title: str, description: str = "", ic
     Args:
         title: The name of the project (e.g. "Paris Trip 2026").
         description: Optional one-line details about the project.
-        icon: Optional emoji icon for the project (e.g. "💍" for a wedding).
-        color: Optional accent color as a hex value (e.g. "#e11d48").
+        icon: Optional emoji icon for the project, one emoji (e.g. "💍" for a wedding).
+        color: Optional accent color as a hex value (e.g. "#e11d48"), or a color's name.
         tags: Optional list of short labels for the project.
         target_date: Optional ISO date the project points at (the wedding day, the flight), shown as a countdown.
         budget: Optional total budget in the user's currency; chosen options' prices are counted against it.
@@ -378,7 +378,7 @@ async def get_knowledge_item(conn: Connection, item_id: str) -> str:
 
 
 @addon.tool(is_write=True, connector=Connector(
-    "add_knowledge_item", "Add a knowledge entry", stores={"title": "entries.title", "body": "entries.body", "fields": "entries.fields", "tags": "entries.tags", "url": "entries.url", "section": "", "decision": "entries.fields"}, gives="saving entries, and links Dana's server then downloads (a video, a recording, a page)", model=True,
+    "add_knowledge_item", "Add a knowledge entry", stores={"title": "entries.title", "body": "entries.body", "fields": "entries.fields", "tags": "entries.tags", "url": "entries.url", "section": "", "decision": "entries.fields", "priority": ""}, gives="saving entries, and links Dana's server then downloads (a video, a recording, a page)", model=True,
     description=("Save an entry into a project of the user's knowledge base and return its ID: a note (free text), a "
                  "record (structured, with fields) or a link (a URL Dana turns into a transcript, summary and media). "
                  "list_knowledge_entries shows what a project already holds. In an 'options' section the entry is "
@@ -483,8 +483,8 @@ async def search_knowledge(conn: Connection, query: str, project_id: Optional[st
 
 @addon.tool(stores={"title": "projects.title", "description": "projects.description", "tags": "projects.tags"}, is_write=True)
 async def update_project(conn: Connection, project_id: str, title: Optional[str] = None, description: Optional[str] = None,
-                         status: Optional[str] = None, icon: Optional[str] = None,
-                         color: Optional[str] = None, tags: Optional[list] = None,
+                         status: Optional[str] = None, icon: Optional[Emoji] = None,
+                         color: Optional[Color] = None, tags: Optional[list] = None,
                          target_date: Optional[str] = None, budget: Optional[float] = None) -> str:
     """Update a project's metadata (partial update: only provided arguments change). Entries and tasks
     are not touched here — use update_knowledge_item for entries. Rename the topic, change its icon/
@@ -495,8 +495,8 @@ async def update_project(conn: Connection, project_id: str, title: Optional[str]
         title: Optional new title.
         description: Optional new description.
         status: Optional new status ('active' or 'archived').
-        icon: Optional new emoji icon.
-        color: Optional new accent color (hex).
+        icon: Optional new emoji icon, one emoji.
+        color: Optional new accent color (hex, or a color's name).
         tags: Optional new list of labels.
         target_date: Optional ISO date the project points at (e.g. the wedding day), or "" to clear.
         budget: Optional total budget in the user's currency.
@@ -592,7 +592,7 @@ CHANGE_WORDS = {"title": "title", "body": "body", "kind": "kind", "fields": "fie
                 "section_id": "section", "decision": "decision"}
 
 
-@addon.tool(is_write=True, connector=Connector("update_knowledge_item", "Update a knowledge entry", stores={"title": "entries.title", "body": "entries.body", "body_edits": "entries.body", "fields": "entries.fields", "tags": "entries.tags", "url": "entries.url", "section": "", "decision": "entries.fields"}, gives="changing entries, and a new link Dana's server then downloads", model=True))
+@addon.tool(is_write=True, connector=Connector("update_knowledge_item", "Update a knowledge entry", stores={"title": "entries.title", "body": "entries.body", "body_edits": "entries.body", "fields": "entries.fields", "tags": "entries.tags", "url": "entries.url", "section": "", "decision": "entries.fields", "priority": "", "project": ""}, gives="changing entries, and a new link Dana's server then downloads", model=True))
 async def update_knowledge_item(conn: Connection, item_id: str, title: Optional[str] = None, body: Optional[str] = None,
                                 body_edits: Optional[list] = None, kind: Optional[str] = None,
                                 fields: Optional[list] = None, tags: Optional[list] = None,
@@ -717,7 +717,7 @@ def _describe_update_file(user: Optional[User], a: Dict[str, Any]) -> Approval:
     return Approval(title, "Remove file", "❌", title + "?", yes="Remove", no="Keep it")
 
 
-@addon.tool(stores={"name": "entry_files.name", "note": "entry_files.note"}, is_write=True, confirm=lambda a: bool(a.get("remove")), describe=_describe_update_file)
+@addon.tool(stores={"name": "entry_files.name", "note": "entry_files.note", "file": ""}, is_write=True, confirm=lambda a: bool(a.get("remove")), describe=_describe_update_file)
 async def update_entry_file(conn: Connection, item_id: str, file: str, name: Optional[str] = None,
                             note: Optional[str] = None, remove: bool = False) -> str:
     """Rename a file kept on an entry, change its note, or remove it (remove=true).
@@ -755,7 +755,7 @@ async def update_entry_file(conn: Connection, item_id: str, file: str, name: Opt
 
 @addon.tool(stores={"title": "project_sections.title", "columns": "project_sections.columns", "summary": "project_sections.summary"}, is_write=True)
 async def create_section(conn: Connection, project_id: str, title: str, kind: str = "notes",
-                         columns: Optional[list] = None, icon: str = "", summary: str = "") -> str:
+                         columns: Optional[list] = None, icon: Emoji = "", summary: str = "") -> str:
     """Add a section to a project. Use kind='options' for a decision among alternatives (photographers,
     venues, flats, flights): the options are entries in it that share the section's `columns`, and the
     user compares them side by side and marks one chosen. Use kind='notes' for free items (ideas,
@@ -770,7 +770,7 @@ async def create_section(conn: Connection, project_id: str, title: str, kind: st
             type: text, number, money, phone, checkbox, date, url, select, rating. role "price" marks the
             column counted toward the project's budget once an option is chosen. best: "low"/"high" marks
             which value wins a comparison (money defaults to low, rating to high). 3-8 columns.
-        icon: Optional emoji (e.g. "📸").
+        icon: Optional emoji, one (e.g. "📸").
         summary: Optional Markdown write-up of the section (the TL;DR / recommendation).
     """
     try:
@@ -805,7 +805,7 @@ async def create_section(conn: Connection, project_id: str, title: str, kind: st
 @addon.tool(stores={"title": "project_sections.title", "columns": "project_sections.columns", "summary": "project_sections.summary"}, is_write=True)
 async def update_section(conn: Connection, section_id: str, title: Optional[str] = None,
                          columns: Optional[list] = None, summary: Optional[str] = None,
-                         icon: Optional[str] = None, kind: Optional[str] = None) -> str:
+                         icon: Optional[Emoji] = None, kind: Optional[str] = None) -> str:
     """Change a section (partial update). Use `summary` to write or refresh the section's Markdown
     write-up — for an options section: a short TL;DR comparison table, the recommendation, and what
     is still open — after options are added or change. `columns` are merged into the existing ones
@@ -817,7 +817,7 @@ async def update_section(conn: Connection, section_id: str, title: Optional[str]
         title: Optional new title.
         columns: Optional columns to change, add or remove (see `create_section`).
         summary: Optional new Markdown summary ("" clears it).
-        icon: Optional new emoji.
+        icon: Optional new emoji, one.
         kind: Optional 'options' or 'notes'.
     """
     try:
@@ -1010,7 +1010,7 @@ async def keep_chat_images(conn: Connection, project: Optional[str] = None, item
     return f"Kept {kept} photo(s) on “{escape_markdown(entry.get('title') or 'Photo')}” (`{target}`)."
 
 
-@addon.tool(stores={"project": "", "note": "entries.body, entry_files.note"}, is_write=True, needs=("money",))
+@addon.tool(stores={"project": "", "note": "entries.body, entry_files.note", "warranty_until": ""}, is_write=True, needs=("money",))
 async def keep_receipt(conn: Connection, transaction_id: str, project: Optional[str] = None,
                        warranty_until: Optional[str] = None, note: str = "", photo_from_chat: bool = False) -> str:
     """Keep a receipt / warranty for a purchase: an entry with the amount, date, merchant and warranty

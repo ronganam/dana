@@ -26,6 +26,7 @@ from core.addons.hooks import (Approval, BriefingContext, Card, Check, Connector
                                credential, hmac_signature, hours, isolate, minutes, quoted, server_setting, shared_secret,
                                url_token)
 from core.addons.store import Connection, Forbidden, NotConnected
+from core.addons.shapes import Color, Emoji
 from core.addons.registry import may_see, shown_to_app
 
 
@@ -37,8 +38,8 @@ def framed(row, column: str, what: str, text=None) -> str:
     from core.authorship import for_prompt
     return for_prompt(row, column, what, text)
 
-__all__ = ["ADDRESS", "Approval", "BriefingContext", "Card", "Check", "Connection", "Connector", "ContextRequest", "DayItem", "DemoContext",
-           "EventType", "Field", "Fix", "Forbidden", "Addon", "Hit", "InvalidValue", "LearnItem", "LlmJob", "NAME", "Nav", "Need", "NotConnected",
+__all__ = ["ADDRESS", "Approval", "BriefingContext", "Card", "Check", "Color", "Connection", "Connector", "ContextRequest", "DayItem", "DemoContext",
+           "Emoji", "EventType", "Field", "Fix", "Forbidden", "Addon", "Hit", "InvalidValue", "LearnItem", "LlmJob", "NAME", "Nav", "Need", "NotConnected",
            "NowContext", "Page", "PromptPart", "Section", "SessionOwner", "TELEGRAM_CHAT", "TEXT", "Tool", "Touches", "UserTable",
            "WidgetContext", "Worker", "credential", "framed", "hmac_signature", "hours", "isolate", "may_see", "shown_to_app", "minutes", "quoted", "server_setting",
            "shared_secret", "url_token"]

@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from core import users
 from core.db import get_db_connection
 from core.users import User
-from core.addons import sharing, store
+from core.addons import shapes, sharing, store
 
 DEFAULT_GROUP_KEY = "general"
 ITEM_TYPE = "task_list"
@@ -212,17 +212,19 @@ def create_group(user: User, name: str, emoji: str = "📁", color: str = "#6366
     """Add a list owned by ``user``. Returns its id.
 
     Raises:
-        ValueError: empty name.
+        ValueError: empty name; an emoji that is not one emoji, a color that is not a color
+            (``core.addons.shapes``).
         sqlite3.IntegrityError: ``user`` already has a list by that name (or id).
     """
     slug = name.strip().lower().replace(" ", "_")
     if not slug:
         raise ValueError("Group name cannot be empty.")
+    emoji, color = shapes.emoji(emoji, "📁"), shapes.color(color, "#6366f1")
     with get_db_connection() as conn:
         group_id = _id_prefix(conn, user) + slug
         conn.execute("INSERT INTO task_groups (id, user_id, name, emoji, color, description, sort_order) "
                      "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                     (group_id, user.id, name.strip(), emoji.strip(), color.strip(), description.strip(), sort_order))
+                     (group_id, user.id, name.strip(), emoji, color, description.strip(), sort_order))
         conn.commit()
     return group_id
 
@@ -233,12 +235,22 @@ def update_group(user: User, group_id: str, changes: Dict[str, Any]) -> bool:
 
     Raises:
         sharing.NotOwner: it is shared with them, not theirs.
+        ValueError: an emoji that is not one emoji, a color that is not a color (``core.addons.shapes``).
     """
     level = access(user, group_id)
     if level is None:
         return False
     if level != sharing.OWNER:
         raise sharing.NotOwner("Only the owner of the list can change it.")
+    changes = dict(changes)
+    with get_db_connection() as conn:
+        # scoped: the user owns the list (access == OWNER, above)
+        now = conn.execute("SELECT emoji, color FROM task_groups WHERE id = ?", (group_id,)).fetchone()
+    # A value kept as it is passes (a list made before values were checked); a new one must have the shape.
+    if "emoji" in changes and (now is None or changes["emoji"] != now["emoji"]):
+        changes["emoji"] = shapes.emoji(changes["emoji"], "📁")
+    if "color" in changes and (now is None or changes["color"] != now["color"]):
+        changes["color"] = shapes.color(changes["color"], "#6366f1")
     cols = [c for c in ("name", "emoji", "color", "description") if c in changes]
     if cols:
         with get_db_connection() as conn:

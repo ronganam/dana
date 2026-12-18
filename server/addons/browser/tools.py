@@ -76,7 +76,7 @@ def _strictest(user: User) -> str:
 
 
 # wary: it asks in any conversation that read others' or an app's words, even earlier (finding A4).
-@addon.tool(stores={"task": "", "tasks": ""}, acts_outside=True, wary=True, untrusted_result=True,
+@addon.tool(stores={"task": "", "tasks": "", "session": "", "ask": ""}, acts_outside=True, wary=True, untrusted_result=True,
             describe=_describe_browse)
 async def browse(conn: Connection, task: str = "", tasks: Optional[List[str]] = None, session: str = "",
                  ask: str = "") -> str:
@@ -141,7 +141,7 @@ def _describe(user: Optional[User], args: Dict[str, Any]) -> Approval:
 
 
 # wary: more to do in an open browser (maybe signed in) asks in a conversation that read others' words (A4).
-@addon.tool(stores={"note": ""}, confirm=_confirm, describe=_describe, untrusted_result=True,
+@addon.tool(stores={"note": "", "ask": ""}, confirm=_confirm, describe=_describe, untrusted_result=True,
             wary=lambda a: bool(str(a.get("note") or "").strip()))
 async def browser_continue(conn: Connection, task_id: str, approve: Optional[bool] = None, note: str = "",
                            ask: str = "") -> str:

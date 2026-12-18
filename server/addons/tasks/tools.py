@@ -15,7 +15,7 @@ import sqlite3
 from typing import Any, Dict, List, Literal, Optional, Tuple
 
 from core import answer_ui, authorship, clock, undoable, users, zones
-from core.addons import Connection, Connector, sharing
+from core.addons import Color, Connection, Connector, Emoji, sharing
 from core.db import get_db_connection
 from core.text import untrusted
 from core.users import User
@@ -88,13 +88,17 @@ def _parse_relative_time(text: str) -> Optional[str]:
 
 def _time_trigger(text: str) -> str:
     """A time trigger as stored ('YYYY-MM-DD HH:MM'): relative words resolved,
-    a time already past moved to the next day."""
+    a time already past moved to the next day.
+
+    Raises:
+        ValueError: not a time (only a time is kept: ``stores=`` lists it as kept nowhere as text).
+    """
     final = (_parse_relative_time(text) or text).strip()
     now = clock.now()
     try:
         when = datetime.datetime.strptime(final, "%Y-%m-%d %H:%M").replace(tzinfo=now.tzinfo)
     except ValueError:
-        return final
+        raise ValueError(f"time_trigger {text!r}: use 'YYYY-MM-DD HH:MM'") from None
     if when <= now:
         final = (when + datetime.timedelta(days=1)).strftime("%Y-%m-%d %H:%M")
         logger.info(f"Time trigger '{text}' was in the past, advanced to tomorrow: {final}")
@@ -193,7 +197,7 @@ async def _nothing() -> None:
 
 
 @addon.tool(is_write=True, describe=approvals.add_task, connector=Connector(
-    "add_task", "Add a task", stores={"title": "tasks.title", "description": "tasks.description", "group": "", "location": "", "remind": ""}, gives="adding tasks and reminders, also for a time or a place", model=True,
+    "add_task", "Add a task", stores={"title": "tasks.title", "description": "tasks.description", "group": "", "location": "", "remind": "", "time_trigger": ""}, gives="adding tasks and reminders, also for a time or a place", model=True,
     description=("Add a task to the user's task list in Dana; a time, place, car or wake-up trigger makes it a "
                  "reminder on their phone. With no trigger and no due date Dana picks the next natural moment from "
                  "the user's habits (getting home, leaving a place, this evening, waking up) and names it in the "
@@ -295,7 +299,7 @@ async def add_task(
 
 
 @addon.tool(is_write=True, describe=approvals.update_task, connector=Connector(
-    "update_task", "Update a task", stores={"summary": "tasks.title", "description": "tasks.description", "group": "", "location": ""}, gives="changing and completing your tasks", others_text=True, model=True,
+    "update_task", "Update a task", stores={"summary": "tasks.title", "description": "tasks.description", "group": "", "location": "", "item": "", "time_trigger": "", "car_trigger": "", "priority": ""}, gives="changing and completing your tasks", others_text=True, model=True,
     description=("Change one of the user's tasks in Dana: complete or reopen it, rename it, or change its details, "
                  "group or reminders. Only what you pass changes; '' removes a field.")))
 async def update_task(
@@ -424,7 +428,7 @@ def _pin_task(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
 
 
 @addon.tool(is_write=True, confirm=True, describe=approvals.delete_task, connector=Connector(
-    "delete_task", "Delete a task", stores={}, gives="deleting a task", pin=_pin_task, others_text=True,
+    "delete_task", "Delete a task", stores={"item": ""}, gives="deleting a task", pin=_pin_task, others_text=True,
     description=("Delete one of the user's tasks for good; the user approves it in the Dana app first. A finished "
                  "task is completed with update_task instead.")))
 async def delete_task(conn: Connection, item: str) -> str:
@@ -575,13 +579,13 @@ async def list_task_groups(conn: Connection) -> str:
 
 
 @addon.tool(stores={"name": "task_groups.name", "description": "task_groups.description"}, is_write=True)
-async def add_task_group(conn: Connection, name: str, emoji: str = "📁", color: str = "#6366f1", description: str = "") -> str:
+async def add_task_group(conn: Connection, name: str, emoji: Emoji = "📁", color: Color = "#6366f1", description: str = "") -> str:
     """Add a new task group for organizing tasks.
 
     Args:
         name: The display name for the group (e.g. 'Fitness', 'Finance').
-        emoji: An emoji icon for the group (e.g. '💪', '💰').
-        color: A hex color for the group (e.g. '#ff6b6b').
+        emoji: One emoji for the group (e.g. '💪', '💰').
+        color: A hex color for the group (e.g. '#ff6b6b'), or a color's name.
         description: Optional description of what this group is for.
     """
     user = conn.user
@@ -616,7 +620,7 @@ async def add_task_group(conn: Connection, name: str, emoji: str = "📁", color
     return f"Added task group '{emoji} {name.strip()}'."
 
 
-@addon.tool(stores={}, is_write=True, confirm=True, describe=approvals.remove_task_group)
+@addon.tool(stores={"name": ""}, is_write=True, confirm=True, describe=approvals.remove_task_group)
 async def remove_task_group(conn: Connection, name: str) -> str:
     """Remove a task group (the user is asked first). Its tasks move to 'General'.
 

@@ -191,7 +191,8 @@ SEND = "send_telegram_message"
 
 def test_kind() -> None:
     k = addon_mod._addons[ADDON]
-    check("kind: chat only (no voice), signed in by its own page", not k.realtime and k.connect_url == "/telegram/connect"
+    check("kind: chat only (no voice) but its send, which voice hands to the chat; signed in by its own page",
+          not k.realtime and [t.name for t in k.tools if t.in_voice] == [SEND] and k.connect_url == "/telegram/connect"
           and k.connect_label == "Connect Telegram")
     check("kind: every reading tool reads only and returns others' text",
           all(not registry.is_write_tool(n) and registry.returns_untrusted(n) for n in TOOLS))

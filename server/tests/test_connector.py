@@ -1697,6 +1697,52 @@ ORDINARY_MESSAGES = [
  "Order code 7712 at the counter",
 ]
 
+def test_cards_and_ids() -> None:
+    """Release review, finding 1: a card number glued to a Latin letter is still cut; only what is an identifier
+    by its shape (lowercase hex of 20 or more, a uuid, ``call-<hex>``, digits before ``@`` of a chat id) and an id
+    field of a structured result are left whole."""
+    import random
+    import re
+    import uuid
+    from core import text_guard
+    pan = "4580123412341232"   # made up, passes Luhn
+    glued = {f"Visa{pan}": "Visa•••• 1232", f"x{pan}": "x•••• 1232", f"ID{pan}": "ID•••• 1232",
+             f"{pan}USD": "•••• 1232USD", "Card4580 1234 1234 1232": "Card•••• 1232",
+             "4580 1234 1234 1232x": "•••• 1232x", "Visa4580-1234-1234-1232": "Visa•••• 1232",
+             f"ref{pan}ok": "ref•••• 1232ok", f"n{pan}": "n•••• 1232", f"{pan}eur": "•••• 1232eur"}
+    got = {k: text_guard.mask_cards(k) for k in glued}
+    check("cards: a card number glued to a Latin letter (a brand, a currency, a word) is cut to its last four",
+          got == glued, got)
+    rng = random.Random(7)
+    ids = [uuid.UUID(int=rng.getrandbits(128), version=4) for _ in range(2000)]
+    forms = [u.hex for u in ids] + [str(u) for u in ids] + ["call-" + u.hex for u in ids]
+    lucky = [f for f in forms if text_guard._CARD.search(f) and text_guard._card_in(
+        text_guard._CARD.search(f).group(0)) != text_guard._CARD.search(f).group(0)]
+    cut = [f for f in forms if text_guard.mask_cards(f) != f
+           or text_guard.mask_cards(f'{{"status": "working", "action_id": "{f}"}}') != f'{{"status": "working", "action_id": "{f}"}}']
+    check(f"cards: 2,000 random uuid4s (hex, dashed, call-<hex>; {len(lucky)} of them hold a run that passes Luhn) "
+          "and the action ids they make reach the app whole", not cut and lucky, cut[:5])
+    chats = {"120363041234123412@g.us": "120363041234123412@g.us", "false_4580123412341232@lid_3EB0": None}
+    check("cards: a WhatsApp chat or message id (digits right before @) is left whole",
+          all(text_guard.mask_cards(k) == k for k in chats))
+    structured = text_guard.value_for_app({"action_id": "4580123412341232", "id": pan, "note": f"Visa{pan}",
+                                           "items": [{"chat_id": pan, "text": pan}]}, False)
+    check("cards: an id field of a structured result is an identifier, not text: left whole; text beside it is cut",
+          structured == {"action_id": pan, "id": pan, "note": "Visa•••• 1232",
+                         "items": [{"chat_id": pan, "text": "•••• 1232"}]}, structured)
+    # What the mask did before the change that skipped digits glued to letters (1a693ada): IBANs, phone numbers
+    # and long order numbers come out exactly as they did then.
+    before = re.compile(r"(?<![\d.,/])\d+(?:(?: {1,2}|\s?[\-./_]\s?)\d+)*(?![.,/]?\d)")
+    others = ["IL620108000000099999999", "IL62 0108 0000 0009 9999 999", "GB82WEST12345698765432",
+              "DE89 3704 0044 0532 0130 00", "+972-50-123-4567", "+1 (555) 010-4477", "050-1234567", "+15550104477",
+              "Order #1234567890123456", "order 112-4580123-1234567", "Booking ref 4580123412341232000",
+              "Tracking LX123456789012IL", "Invoice 2026/000123456789", "INV4580123412341232"]
+    then = {o: before.sub(lambda m: text_guard._card_in(m.group(0)), o) for o in others}
+    now = {o: text_guard.mask_cards(o) for o in others}
+    check("cards: IBANs, phone numbers and long order numbers come out as they did before the change", now == then,
+          {o: (then[o], now[o]) for o in others if then[o] != now[o]})
+
+
 def test_codes() -> None:
     """Finding 4: a connected app never reads a verification or login message, or a whole card number."""
     from addons.phone import notification_tools
@@ -1736,6 +1782,7 @@ def test_codes() -> None:
     check("codes: card numbers (Luhn; spaces, dashes, dots, slashes or underscores between) cut to their last four; "
           "other numbers kept",
           got == cards, got)
+    test_cards_and_ids()
 
     @lab.tool(untrusted_result=True, connector=Connector("lab_inbox", "Read the lab inbox"))
     def lab_inbox(conn: Any) -> str:

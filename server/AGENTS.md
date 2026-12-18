@@ -122,7 +122,7 @@ No linter/formatter/typecheck — only `pyrightconfig.json` (points to `.venv`).
 | `docs/knowledge.md` | Projects and entries: per user, sharing, FTS search, link media processing and the `/media/` files |
 | `docs/local-testing.md` | The local test environment (`bin/local-env.sh`: the real image + stubs, upgrade from 8.1.0, end-to-end rehearsal `tests/local_env/e2e.py`) |
 | `docs/contacts.md` | Google Contacts: the per-user copy and its sync, the tools, how people and caller names are filled from it |
-| `docs/gmail.md` | Gmail: the tools, approval and undo, the untrusted-content rules, why it is not offered in voice |
+| `docs/gmail.md` | Gmail: the tools, approval and undo, the untrusted-content rules, why only its sends are offered in voice |
 | `docs/telegram-account.md` | The user's own Telegram account: the server's app, the QR sign-in, reading without marking read, the tools and the summary |
 | `docs/money.md` | The money addon: providers extension point (companies, statements and push words, rates, price checks, savings rules), statement import, sources, sync and SMS codes, investment accounts, meal cards, schedule, ingest, categories, API, check, insights, dashboards and balance forecast, plan (pay cycles, Flow, payday, afford, bills), alerts, savings, Dana's money tools, the web Money tab |
 | `docs/mcp.md` | The mcp add-on: connecting external MCP servers (streamable HTTP / admin stdio) as per-user Dana tools |

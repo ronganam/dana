@@ -1,7 +1,8 @@
 """A connector call's arguments checked against the tool's input schema before anything decides
 about the call (docs/connector.md, "What a call may do"): the arguments it takes, the required
-ones, each value's JSON type, an ``enum``'s values, ``anyOf`` (an optional value), an array's
-items, an object's own properties; a local ``$ref`` (``#/$defs/…``) is resolved wherever it stands.
+ones, each value's JSON type, an ``enum``'s values, a ``format`` the framework checks (one emoji, a
+color, a date: ``core.addons.shapes``), ``anyOf`` (an optional value), an array's items, an object's own
+properties; a local ``$ref`` (``#/$defs/…``) is resolved wherever it stands.
 A call that does not fit is refused with one sentence naming the argument; the tool's code never
 sees it. The schemas are the tools' own (Pydantic's JSON Schema of their type hints,
 or core's written by hand): this reads the subset they use and lets anything else through, except
@@ -14,6 +15,9 @@ from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Tuple
 # A JSON type in words, for the sentence.
 _WORDS = {"string": "text", "integer": "a whole number", "number": "a number", "boolean": "true or false",
           "array": "a list", "object": "an object", "null": "null"}
+# The formats checked (core.addons.shapes.FORMATS), in words.
+_FORMAT_WORDS = {"emoji": "one emoji", "color": "a hex color (#6366f1) or a color's name",
+                 "date": "a date, YYYY-MM-DD", "date-time": "a date and time, YYYY-MM-DDTHH:MM"}
 
 
 def _is(kind: str, value: Any) -> bool:
@@ -66,6 +70,8 @@ def _expected(schema: Mapping[str, Any], root: Mapping[str, Any] = {}, seen: Fro
         return "something else"
     if "enum" in schema:
         return "one of " + ", ".join(str(v) for v in schema["enum"])
+    if schema.get("format") in _FORMAT_WORDS:
+        return _FORMAT_WORDS[schema["format"]]
     options = schema.get("anyOf") or schema.get("oneOf")
     if isinstance(options, list):
         return " or ".join(_expected(o, root, seen) for o in options if isinstance(o, Mapping))
@@ -93,6 +99,10 @@ def _fits(schema: Any, value: Any, root: Mapping[str, Any] = {}, depth: int = 0,
         return False
     if "const" in schema and value != schema["const"]:
         return False
+    if isinstance(value, str) and value.strip() and schema.get("format") in _FORMAT_WORDS:
+        from core.addons import shapes
+        if not shapes.fits(schema["format"], value):
+            return False
     kinds = schema.get("type")
     if isinstance(kinds, str) and not _is(kinds, value):
         return False

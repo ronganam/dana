@@ -525,7 +525,7 @@ async def test_realtime():
     mock = await realtime_session(MEMBER_TOKEN, "rt_member", calls)
     sent = [t["name"] for t in (mock.session_update or {}).get("session", {}).get("tools", [])]
     check("realtime: the member's session tool list is their own (every tool: nothing to load; no show())",
-          sent == [t.name for t in registry.tools_for(MEMBER) if t.name != registry.LOAD_TOOL and t.realtime]
+          sent == [t.name for t in registry.tools_for(MEMBER) if t.name != registry.LOAD_TOOL and t.in_voice]
           and "run_kubectl" not in sent, str(sent)[:200])
     hidden = json.loads(mock.outputs.get("c_hidden", "{}"))
     made_up = json.loads(mock.outputs.get("c_made_up", "{}"))
@@ -537,19 +537,24 @@ async def test_realtime():
           f"{hidden} / {made_up}")
 
     before = called("run_kubectl", ADMIN.id)
-    mail_call = ("c_mail", "send_email", {"to": "x@example.test", "subject": "s", "body": "b"})
+    mail_call = ("c_mail", "search_emails", {"query": "invoice"})
+    send_call = ("c_send", "send_email", {"to": "x@example.test", "subject": "s", "body": "b"})
     mock = await realtime_session(ADMIN_TOKEN, "rt_admin", [("c_admin", "run_kubectl", HIDDEN["run_kubectl"]), mail_call,
-                                                            ("c_made_up", "zz_no_such_tool", {})])
+                                                            ("c_made_up", "zz_no_such_tool", {}), send_call])
     sent = [t["name"] for t in (mock.session_update or {}).get("session", {}).get("tools", [])]
-    voice = [n for n in admin_tools() if get_addon(find_tool(n).addon).realtime and find_tool(n).realtime]
+    voice = [n for n in admin_tools() if find_tool(n).in_voice]
     check("realtime: the admin's session has every tool of their addons offered in voice and runs them as today",
           sent == voice and called("run_kubectl", ADMIN.id) == before + 1
           and mock.outputs.get("c_admin") == "run_kubectl ran.", str(mock.outputs))
     mail, made_up = json.loads(mock.outputs.get("c_mail", "{}")), json.loads(mock.outputs.get("c_made_up", "{}"))
-    check("realtime: a Gmail tool (kept out of voice: no Approve card there) is refused like a made-up name",
+    check("realtime: a Gmail reading tool (kept out of voice: mail is read on a screen) is refused like a made-up name",
           mail.get("status") == "failed"
-          and mail["error"].replace("send_email", "<t>") == made_up["error"].replace("zz_no_such_tool", "<t>"),
+          and mail["error"].replace("search_emails", "<t>") == made_up["error"].replace("zz_no_such_tool", "<t>"),
           f"{mail} / {made_up}")
+    send = json.loads(mock.outputs.get("c_send", "{}"))
+    check("realtime: Gmail's send is offered in voice but never runs there: it needs the approval card (handed to "
+          "the chat)", "send_email" in sent and send.get("status") == "needs_approval" and called("send_email") == 0,
+          f"{send}")
 
 
 # --- 7. Telegram /memory without `about` ----------------------------------------------------------

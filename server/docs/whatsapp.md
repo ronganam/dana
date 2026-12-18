@@ -36,7 +36,7 @@ the About addon's one-time import; the addon reads only its own table.
 message through `messages.format_message`: `[time] **sender**: content (id:
 `…`)`. The id (WAHA's serialized id, `false_<chat>_<id>`) is the handle for
 `forward_whatsapp_message`, `edit_whatsapp_message`,
-`delete_whatsapp_message` and `send_whatsapp_message(reply_to=)` (the sends, `send_whatsapp_file`, the forward, edit and delete are chat only, `@addon.tool(realtime=False)`: a voice call never sends a message, as Gmail's and Telegram's; reading stays in voice). Media is
+`delete_whatsapp_message` and `send_whatsapp_message(reply_to=)` (the sends, `send_whatsapp_file`, the forward, edit and delete are offered in voice but never run there: the voice gate hands the request to the chat for the card, as Gmail's and Telegram's; agent-actions.md, "Realtime voice"). Media is
 described, and a caption is kept after it: a voice note transcribed, any
 other file as `[File: <name> (<mimetype>)]` (`Image` / `Video` / `Audio` for
 those). WAHA is asked to download only `audio/` (`downloadMediaMimetypes`);

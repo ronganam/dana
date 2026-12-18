@@ -1086,10 +1086,13 @@ async def test_untrusted_turn() -> None:
 def test_voice_and_prompt() -> None:
     chat = {s["function"]["name"] for s in registry.tool_schemas(ADMIN)}
     voice = {s["name"] for s in registry.realtime_tool_schemas(ADMIN)}
-    check("voice: Gmail tools are in the chat list and not in the realtime voice list (no Approve card there)",
-          set(GMAIL_TOOLS) <= chat and not set(GMAIL_TOOLS) & voice and "get_current_time" in voice, sorted(voice))
-    check("voice: a Gmail call in a voice session is refused, other tools are not",
-          not registry.in_realtime(ADMIN, "send_email") and not registry.in_realtime(ADMIN, "read_email")
+    sends = {"send_email", "reply_to_email"}
+    check("voice: Gmail tools are in the chat list and not in the realtime voice list, but its sends (which the voice "
+          "gate hands to the chat for the card)",
+          set(GMAIL_TOOLS) <= chat and set(GMAIL_TOOLS) & voice == sends and "get_current_time" in voice, sorted(voice))
+    check("voice: a Gmail reading call in a voice session is refused, its send is offered (and handed), other tools "
+          "are offered",
+          registry.in_realtime(ADMIN, "send_email") and not registry.in_realtime(ADMIN, "read_email")
           and registry.in_realtime(ADMIN, "get_current_time") and not registry.in_realtime(CARL, "read_email")
           and not registry.in_realtime(None, "get_current_time"))
     with_mail, without = agent_mod.instructions(ADMIN), agent_mod.instructions(CARL)

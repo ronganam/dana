@@ -3,7 +3,9 @@ docs/connector.md, "Whose words").
 
 Every tool that writes (a change or more) says in ``@addon.tool(stores=...)`` (or its ``Connector(stores=...)``) which
 of its arguments are free text and where that text is stored (``{"name": "showcase_plants.name"}``; ``""`` kept
-nowhere; ``"untrusted"`` read back as others' words), or that it stores none (``stores={}``). In a turn holding
+nowhere; ``"untrusted"`` read back as others' words), or that it stores none (``stores={}``). An argument it does
+not list counts as text kept where no mark follows it, unless its schema makes it no free text (an enum, a format
+``core.addons.shapes`` checks) or its key names an id, a kind or a time (:func:`unlisted`). In a turn holding
 others' or an app's words, a call keeping text where no mark follows (:func:`unmarked_texts`) asks first
 (``registry.needs_confirmation``). The framework then does the rest wherever it can:
 
@@ -107,8 +109,16 @@ def problem(tool: Any) -> Optional[str]:
 def undeclared_write(tool: Any) -> Optional[str]:
     """Why a write tool that does not say where its free text goes asks first in a turn that read others' or a
     connected app's words (None: it says, or it changes nothing): ``bin/dana addons check`` warns."""
-    if not writes(tool) or stores_of(tool) is not None:
+    if not writes(tool):
         return None
+    if stores_of(tool) is not None:
+        missing = unlisted(tool)
+        if not missing:
+            return None
+        return (f"Tool {tool.name}: stores= does not list {', '.join(missing)}, which can hold free text: list "
+                "where each is kept (\"\" when nowhere), or give it a shape the framework checks (a Literal, "
+                "core.addons.Emoji / Color); until then it counts as text kept with no mark, and in a conversation "
+                "that read others' or a connected app's words a call passing it asks first")
     return (f"Tool {tool.name} changes something but does not say which arguments are free text and where they "
             "are kept (@addon.tool(stores={\"arg\": \"table.column\"}), or stores={} when it keeps none): in a "
             "conversation that read others' or a connected app's words it always asks first")
@@ -172,6 +182,101 @@ def _free_texts(value: Any, key: str = "") -> List[str]:
     return [t for t in written.texts(value, key) if t.strip()]
 
 
+def _properties(tool: Any) -> Tuple[Dict[str, Any], Mapping[str, Any]]:
+    """``tool``'s parameters' schemas, and the whole schema (for a ``$ref``)."""
+    root = ((getattr(tool, "schema", None) or {}).get("function") or {}).get("parameters") or {}
+    return dict(root.get("properties") or {}), root
+
+
+def _shaped(schema: Any, value: Any, root: Mapping[str, Any]) -> bool:
+    """``value`` (a string) is no free text by ``schema``: one of its ``enum`` / ``const``, or of a ``format``
+    the framework checks (``core.addons.shapes``)."""
+    from core.addons import shapes
+    from core.connector.arguments import _resolve
+    schema, _ = _resolve(schema, root)
+    if not isinstance(schema, Mapping):
+        return False
+    options = schema.get("anyOf") or schema.get("oneOf")
+    if isinstance(options, list) and any(_shaped(o, value, root) for o in options if isinstance(o, Mapping)):
+        return True
+    if "enum" in schema and value in schema["enum"] or "const" in schema and value == schema["const"]:
+        return True
+    return shapes.fits(schema.get("format"), value)
+
+
+def _unlisted_texts(schema: Any, value: Any, key: str, root: Mapping[str, Any], depth: int = 0) -> List[str]:
+    """The free texts in ``value`` (an argument ``stores=`` does not list, its schema ``schema``): every string
+    but those under keys that name ids, kinds and times (``written._NOT_TEXT``) and those its schema makes no
+    free text (:func:`_shaped`); a list's items and an object's fields alike."""
+    from core.connector import written
+    from core.connector.arguments import _resolve
+    if depth > 32:
+        return _free_texts(value, key)
+    schema, _ = _resolve(schema, root)
+    schema = schema if isinstance(schema, Mapping) else {}
+    if isinstance(value, str):
+        if not value.strip() or written._NOT_TEXT.search(key) or _shaped(schema, value, root):
+            return []
+        return [value]
+    # The parts of the schema a list's items or an object's fields follow: its own and its options'.
+    parts = [schema] + [_resolve(o, root)[0] for o in (schema.get("anyOf") or schema.get("oneOf") or [])
+                        if isinstance(o, Mapping)]
+    parts = [p for p in parts if isinstance(p, Mapping)]
+    if isinstance(value, list):
+        items = next((p["items"] for p in parts if isinstance(p.get("items"), Mapping)), {})
+        return [t for v in value for t in _unlisted_texts(items, v, key, root, depth + 1)]
+    if isinstance(value, dict):
+        props: Dict[str, Any] = {}
+        extra: Any = {}
+        for p in parts:
+            props.update(p.get("properties") or {})
+            if isinstance(p.get("additionalProperties"), Mapping):
+                extra = p["additionalProperties"]
+        return [t for k, v in value.items()
+                for t in _unlisted_texts(props.get(k, extra), v, str(k), root, depth + 1)]
+    return []
+
+
+def _free_schema(schema: Any, key: str, root: Mapping[str, Any], depth: int = 0) -> bool:
+    """A parameter of schema ``schema`` (named ``key``) can hold free text: a string with no ``enum``, ``const``
+    or checked ``format``, anywhere in it (a list's items, an object's fields), but under keys that name ids,
+    kinds and times."""
+    from core.addons import shapes
+    from core.connector import written
+    from core.connector.arguments import _resolve
+    schema, _ = _resolve(schema, root)
+    if depth > 8 or not isinstance(schema, Mapping):
+        return False
+    options = [o for o in (schema.get("anyOf") or schema.get("oneOf") or []) if isinstance(o, Mapping)]
+    if options:
+        return any(_free_schema(o, key, root, depth + 1) for o in options)
+    if "enum" in schema or "const" in schema or schema.get("format") in shapes.FORMATS:
+        return False
+    kinds = schema.get("type")
+    kinds = kinds if isinstance(kinds, list) else [kinds] if isinstance(kinds, str) else []
+    if not kinds or "string" in kinds:  # a string, or anything (no type said)
+        return not written._NOT_TEXT.search(key)
+    if "array" in kinds and _free_schema(schema.get("items") or {}, key, root, depth + 1):
+        return True
+    if "object" in kinds:
+        extra = schema.get("additionalProperties")
+        if isinstance(extra, Mapping) and _free_schema(extra, key, root, depth + 1) \
+                or extra is True or "properties" not in schema and extra is None:
+            return not written._NOT_TEXT.search(key)
+        return any(_free_schema(v, str(k), root, depth + 1) for k, v in (schema.get("properties") or {}).items())
+    return False
+
+
+def unlisted(tool: Any) -> List[str]:
+    """The parameters of a write ``tool`` that declares ``stores=`` which can hold free text yet ``stores=``
+    does not list (``bin/dana addons check`` warns; each is treated as text kept where no mark follows it)."""
+    declared = stores_of(tool) if writes(tool) else None
+    if declared is None:
+        return []
+    props, root = _properties(tool)
+    return [k for k, v in props.items() if k not in declared and _free_schema(v, k, root)]
+
+
 def unmarked_texts(tool: Any, arguments: Optional[Mapping[str, Any]]) -> List[str]:
     """The free texts of a call of ``tool`` that would be kept where no mark follows them (an undeclared write
     tool: every free text of its arguments), leaving out what the user typed in this turn
@@ -188,7 +293,8 @@ def unmarked_texts(tool: Any, arguments: Optional[Mapping[str, Any]]) -> List[st
     if arguments is None:
         if parsed is None:
             return ["…"]
-        return ["…"] if any(places and not all(marked(t, c) for t, c in places) for places in parsed.values()) else []
+        return ["…"] if any(places and not all(marked(t, c) for t, c in places) for places in parsed.values()) \
+            or unlisted(tool) else []
     if parsed is None:
         found = _free_texts(dict(arguments))
     else:
@@ -196,6 +302,13 @@ def unmarked_texts(tool: Any, arguments: Optional[Mapping[str, Any]]) -> List[st
         for arg, places in parsed.items():
             if places and not all(marked(t, c) for t, c in places) and arg in arguments:
                 found.extend(_free_texts(arguments[arg], arg))
+        # An argument stores= does not list is text kept where no mark follows it, unless its schema makes it
+        # no free text (an enum, a checked format) or its key names an id, a kind or a time.
+        # An argument the tool does not take is kept nowhere (the call fails).
+        props, root = _properties(tool)
+        for arg, value in arguments.items():
+            if arg not in parsed and arg in props:
+                found.extend(_unlisted_texts(props[arg], value, str(arg), root))
     from core import authorship
     return [t for t in found if not authorship.owners_words(t)]
 
