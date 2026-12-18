@@ -196,8 +196,10 @@ async def _pin_send(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
     found, candidates = _resolve(chats, str(args.get("chat") or ""))
     if found is None:
         if candidates:
-            raise ValueError(f"Several Telegram chats match '{args.get('chat')}': "
-                             + "; ".join(f"{c.name} (id {c.id})" for c in candidates) + ". Pass the id of the one meant.")
+            # The names are what people called themselves, their groups and channels: framed.
+            raise ValueError("Several Telegram chats match: pass the id of the one meant. "
+                             + untrusted("the Telegram chats that match",
+                                         "\n".join(f"{c.name} (id {c.id})" for c in candidates)))
         raise ValueError(f"No Telegram chat matches '{args.get('chat')}'.")
     return {**args, "chat": f"{EXACT_ID}{found.id}"}
 

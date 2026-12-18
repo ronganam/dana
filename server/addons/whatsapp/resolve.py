@@ -11,7 +11,7 @@ import httpx
 
 from core import clock, llm
 from core.addons import Connection
-from core.text import transliterate_he_to_en
+from core.text import transliterate_he_to_en, untrusted
 from addons.whatsapp import contacts as saved_contacts
 from addons.whatsapp.client import api_url, config, get_chat_id_to_name_map, normalize_to_international
 
@@ -259,8 +259,10 @@ async def exact_chat(conn: Connection, chat_id_or_name: str) -> tuple[str, str]:
     if len(partial) == 1:
         return partial[0]["id"], partial[0]["name"]
     if partial:
-        listed = "; ".join(f"{c['name']} ({c['id']})" for c in partial[:10])
-        raise ValueError(f"Several WhatsApp chats match '{value}': {listed}. Pass the chat id of the one meant.")
+        listed = "\n".join(f"{c['name']} ({c['id']})" for c in partial[:10])
+        # The names are what people called themselves or their groups: framed, Dana's own sentence outside.
+        raise ValueError(f"Several WhatsApp chats match: pass the chat id of the one meant. "
+                         f"{untrusted('the WhatsApp chats that match', listed)}")
     raise ValueError(f"No WhatsApp chat matches '{value}'. Pass a chat id (from list_whatsapp_chats or "
                      "search_whatsapp_chats).")
 

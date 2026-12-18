@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
 from core import approval_text
+from core.text import untrusted
 from core.connector import held, record
 from core.db import get_db_connection
 from core.runs import Run, runs
@@ -116,10 +117,12 @@ def waits_for_user(user: User, session_id: str) -> Optional[str]:
     status = pending.get("status")
     if status in ("pending_approval", "tool_call") and pending.get("tool_name"):
         card = approval_text.describe(str(pending["tool_name"]), pending.get("tool_args"), user)
-        return (f"Dana is waiting for the user's approval in the Dana app: {card['title']}. "
-                "Ask them to approve or deny it there.")
+        # The card's title and a pick's prompt can quote what others wrote: framed (docs/connector.md, "Results").
+        return ("Dana is waiting for the user's approval in the Dana app. Ask them to approve or deny it there. "
+                + untrusted("the approval's title", str(card["title"])))
     if status == "awaiting_selection":
-        return f"Dana asks the user to choose, in the Dana app: {pending.get('prompt') or ''}"
+        return ("Dana asks the user to choose, in the Dana app. "
+                + untrusted("what Dana asks the user to choose", str(pending.get("prompt") or "")))
     if status == "iterations_exceeded":
         return "Dana stopped after many steps; the user can continue in the app."
     return None
