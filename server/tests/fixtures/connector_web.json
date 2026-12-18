@@ -11,6 +11,7 @@
         "stored_level": "act",
         "level_note": null,
         "allowed": [],
+        "may_allow": true,
         "state": "on",
         "expired": false,
         "expires_at": null,
@@ -50,6 +51,7 @@
         "stored_level": "read",
         "level_note": null,
         "allowed": [],
+        "may_allow": true,
         "state": "on",
         "expired": false,
         "expires_at": null,
@@ -93,6 +95,7 @@
           "lab_switch",
           "lab_door"
         ],
+        "may_allow": true,
         "state": "on",
         "expired": false,
         "expires_at": null,
@@ -319,6 +322,8 @@
         "read"
       ],
       "levels_why": "Apps over the internet only read: they can look things up in the add-ons you pick, but they can't change, send or switch anything. An app on your network can do more.",
+      "may_allow": false,
+      "allowed_why": "Apps over the internet only read here, so nothing can be allowed to run without asking for one: anything that acts outside Dana asks you first, every time.",
       "default_days": 90,
       "max_days": 180,
       "default_expires_at": "2026-12-17T09:30:00+02:00"
@@ -340,6 +345,7 @@
         "lab_switch",
         "lab_door"
       ],
+      "may_allow": true,
       "state": "on",
       "expired": false,
       "expires_at": null,

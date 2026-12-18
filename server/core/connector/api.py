@@ -87,10 +87,11 @@ def app_payload(app: apps.App, counts: Optional[Dict[str, Any]] = None) -> Dict[
     """One connected app as the API gives it: with its kind, its limits and what it used of them."""
     today, week = (counts or {}).get(app.id, (0, 0))
     # level: what it may do now; stored_level: what the user chose (they differ for an app over the internet
-    # while such apps only read: level_note says so).
+    # while such apps only read: level_note says so). allowed: what runs without asking now; may_allow: whether
+    # tools may be allowed for it now (a cloud app only while cloud apps may act: apps.may_allow).
     return {"id": app.id, "name": app.name, "addons": list(app.addons), "level": app.level,
             "stored_level": app.own_level, "level_note": app.level_note,
-            "allowed": list(app.allowed), "state": app.state, "expired": app.expired(),
+            "allowed": list(app.allowed), "may_allow": apps.may_allow(app.kind), "state": app.state, "expired": app.expired(),
             "expires_at": record.wire_time(app.expires_at), "created_at": record.wire_time(app.created_at),
             "last_used_at": record.wire_time(app.last_used_at), "last_client": app.last_client,
             "calls_today": today, "calls_7d": week, "kind": app.kind, "ends_soon": app.ends_soon(),
@@ -104,9 +105,12 @@ def cloud_payload() -> Dict[str, Any]:
     why = network.unavailable()
     # set_up: the listener is wanted (CONNECTOR_SOCKET or CONNECTOR_PORT): unavailable then means a setting is wrong, not "not set up".
     # levels: what a cloud app may be given now; levels_why: the page's sentence when that is reads only.
+    # may_allow: whether a cloud app may have tools that run without asking now (allowed_why: else why).
     levels = list(apps.cloud_levels())
+    may_allow = apps.may_allow(apps.CLOUD)
     return {"available": why is None, "why": why, "set_up": network.configured(), "url": network.public_url(),
             "levels": levels, "levels_why": None if "act" in levels else apps.CLOUD_READS_ONLY,
+            "may_allow": may_allow, "allowed_why": None if may_allow else apps.NO_ALLOWED,
             "default_days": apps.CLOUD_DAYS, "max_days": apps.CLOUD_MAX_DAYS,
             "default_expires_at": record.wire_time(apps.default_cloud_expiry())}
 

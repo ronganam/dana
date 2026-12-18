@@ -7,7 +7,7 @@ change on its next lookup. Commands (``bin/dana connector <command> --help`` for
     connector list                                    every user's apps: kind, add-ons, level, state, end date,
                                                       last use; whether all are paused, and whether
                                                       cloud apps can be made (else why)
-    connector add USER NAME --addons a,b [--level read|act] [--cloud] [--expires DATE]
+    connector add USER NAME --addons a,b [--level read|act] [--allowed t1,t2] [--cloud] [--expires DATE]
                                                       prints the app's token once (and, for a cloud app, the
                                                       address Claude is given)
     connector pause APP_ID | --all                    its calls are refused (401) until resumed; --all: every
@@ -20,9 +20,10 @@ its user's add-ons that have tools for connected apps (``bin/dana connector list
 them). A ``--cloud`` app is served only on the connector listener (it can be made only when
 that is configured), reads only unless ``--level act`` (refused while ``CONNECTOR_CLOUD_ACTS`` is off, the
 default: apps over the internet only read), ends after 90 days unless
-``--expires`` says otherwise (at most 180) and never runs anything without asking.
-``allowed`` tools (local apps) and later end dates are set on the Connected apps page or
-with ``PATCH /api/connector/apps/{id}``.
+``--expires`` says otherwise (at most 180), and may have ``--allowed`` tools (run without asking)
+only while ``CONNECTOR_CLOUD_ACTS`` is on, under a local app's rules. ``--allowed`` names connector
+tools (e.g. ``control_home_device``); later changes and end dates are set on the Connected apps
+page or with ``PATCH /api/connector/apps/{id}``.
 """
 
 from __future__ import annotations
@@ -61,8 +62,11 @@ def cmd_list(args: argparse.Namespace, out: TextIO, stdin: TextIO) -> None:
         shown = "expired" if app.expired() else app.state
         ends = f"ends {app.expires_at[:10]}" if app.expires_at else "no end date"
         level = app.level if app.level == app.own_level else f"{app.level} (chosen: {app.own_level})"
+        allowed = ", ".join(app.allowed) or "none"
+        if app.own_allowed != app.allowed:
+            allowed += f" (chosen: {', '.join(app.own_allowed)})"
         print(f"{app.id}  {owner.name if owner else app.user_id}  {app.name!r}  {app.kind}  {level}  {shown}  "
-              f"{ends}  add-ons: {', '.join(app.addons) or 'none'}  allowed: {', '.join(app.allowed) or 'none'}  "
+              f"{ends}  add-ons: {', '.join(app.addons) or 'none'}  allowed: {allowed}  "
               f"last used {(app.last_used_at or 'never')[:19]}{f' from {app.last_client}' if app.last_client else ''}",
               file=out)
     if not found:
@@ -79,14 +83,17 @@ def cmd_list(args: argparse.Namespace, out: TextIO, stdin: TextIO) -> None:
 def cmd_add(args: argparse.Namespace, out: TextIO, stdin: TextIO) -> None:
     user = find_user(args.user)
     picked = [a.strip() for a in (args.addons or "").split(",") if a.strip()]
+    allowed = [a.strip() for a in (args.allowed or "").split(",") if a.strip()]
     kind = apps.CLOUD if args.cloud else apps.LOCAL
     try:
-        token, app = apps.create(user, args.name, picked, level=args.level, kind=kind, expires_at=args.expires)
+        token, app = apps.create(user, args.name, picked, level=args.level, allowed=allowed, kind=kind,
+                                 expires_at=args.expires)
     except Invalid as e:
         raise CliError(f"{e.field}: {e.detail}") from e
     ends = f", ends {app.expires_at[:10]}" if app.expires_at else ""
+    without = f", runs without asking: {', '.join(app.allowed)}" if app.allowed else ""
     print(f"Connected app {app.id} ({app.name!r}, {app.kind}, {app.level}{ends}) for {user.name}, add-ons: "
-          f"{', '.join(app.addons) or 'none'}. Its token:", file=out)
+          f"{', '.join(app.addons) or 'none'}{without}. Its token:", file=out)
     print(token, file=out)
     where = network.public_url() if app.kind == apps.CLOUD else MCP_PATH
     print(f"It is shown only now; it is stored hashed. Send it as 'Authorization: Bearer <token>' to {where}. "
@@ -136,6 +143,9 @@ def register(sub: Any) -> None:
     p.add_argument("--level", choices=list(catalog.LEVELS), default=None,
                    help="read: read tools only; act: changes too, under the approval rules (default: act for a "
                         "local app, read for a cloud one)")
+    p.add_argument("--allowed", default=None,
+                   help="comma-separated connector tools it may run without asking (level act; a cloud app only "
+                        "while CONNECTOR_CLOUD_ACTS is on)")
     p.add_argument("--cloud", action="store_true",
                    help="served only on the connector listener, for Claude's apps (needs CONNECTOR_SOCKET or "
                         "CONNECTOR_PORT)")
