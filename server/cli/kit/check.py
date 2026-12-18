@@ -239,6 +239,11 @@ def check_loaded(report: Report, found: Dict[str, Any], migrations_ok: bool = Tr
             report.add(WARNING, t["connector_problem"] + ".",
                        f"Add stores={{\"<argument>\": \"<table>.<column>\"}} (or stores={{}}) to {t['name']}'s "
                        "Connector(...) (docs/writing-an-addon.md, \"Text a connected app writes\").", *where)
+        if t.get("stores_problem") and not t.get("connector_problem"):
+            report.add(WARNING, t["stores_problem"] + ".",
+                       f"Add stores={{\"<argument>\": \"<table>.<column>\"}} (\"\" kept nowhere; or stores={{}}) to "
+                       f"{t['name']}'s @addon.tool(...) (docs/writing-an-addon.md, \"Text a connected app writes\").",
+                       *where)
         if t["acts_outside"] and not touches.get("acts_outside"):
             report.add(ERROR, f"Tool {t['name']} is acts_outside=True but touches= does not say acts_outside=True.",
                        "Add acts_outside=True to touches=Touches(...) in addon.py.", *where)

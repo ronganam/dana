@@ -1,9 +1,11 @@
 """A connected app's words in an add-on's own tables (docs/writing-an-addon.md, "Text a connected app writes";
 docs/connector.md, "Whose words").
 
-Every tool marked for the connector that writes (a change or more) says in ``Connector(stores=...)`` which of its
-arguments are free text and where that text is stored (``{"name": "showcase_plants.name"}``), or that it stores
-none (``stores={}``). The framework then does the rest wherever it can:
+Every tool that writes (a change or more) says in ``@addon.tool(stores=...)`` (or its ``Connector(stores=...)``) which
+of its arguments are free text and where that text is stored (``{"name": "showcase_plants.name"}``; ``""`` kept
+nowhere; ``"untrusted"`` read back as others' words), or that it stores none (``stores={}``). In a turn holding
+others' or an app's words, a call keeping text where no mark follows (:func:`unmarked_texts`) asks first
+(``registry.needs_confirmation``). The framework then does the rest wherever it can:
 
 - **Marking**: a :class:`~core.addons.data.UserTable` over a declared table records, per row and text column,
   which connected app wrote it (:func:`write`, table ``addon_text_marks``, core migration ``m0022``): the same
@@ -37,25 +39,36 @@ _version: Dict[str, int] = {}
 _cache: Dict[Tuple[str, str], Tuple[int, List[Tuple[str, str]]]] = {}
 
 
+# A place outside Dana's tables that every tool reading it back returns as others' words (``untrusted_result``:
+# an email draft, a file in a chat): ``stores={"body": "untrusted"}``.
+UNTRUSTED = "untrusted"
+
+
 def parse_stores(tool_name: str, stores: Any) -> Dict[str, List[Tuple[str, str]]]:
-    """``Connector(stores=)`` as ``{argument: [(table, column), ...]}``.
+    """``stores=`` (of ``@addon.tool`` or ``Connector``) as ``{argument: [(table, column), ...]}`` (``untrusted``:
+    ``(UNTRUSTED, "")``).
 
     Raises:
         ValueError: not a mapping of argument names to ``"table.column"`` places (several separated by commas;
-            ``""``: the argument is free text kept nowhere).
+            ``""``: the argument is free text kept nowhere; ``"untrusted"``: kept where it is read back as
+            others' words).
     """
     if not isinstance(stores, Mapping):
-        raise ValueError(f"Connector({tool_name!r}): stores maps each free-text argument to where it is stored "
+        raise ValueError(f"Tool {tool_name!r}: stores maps each free-text argument to where it is stored "
                          "(\"table.column\"), or is {} when the tool stores no free text")
     out: Dict[str, List[Tuple[str, str]]] = {}
     for arg, where in stores.items():
         if not isinstance(arg, str) or not isinstance(where, str):
-            raise ValueError(f"Connector({tool_name!r}): stores maps argument names to \"table.column\" strings")
+            raise ValueError(f"Tool {tool_name!r}: stores maps argument names to \"table.column\" strings")
         places = []
         for place in (p.strip() for p in where.split(",") if p.strip()):
+            if place == UNTRUSTED:
+                places.append((UNTRUSTED, ""))
+                continue
             table, _, column = place.partition(".")
             if not _IDENT.match(table) or not _IDENT.match(column):
-                raise ValueError(f"Connector({tool_name!r}): stores[{arg!r}] must be \"table.column\", not {place!r}")
+                raise ValueError(f"Tool {tool_name!r}: stores[{arg!r}] must be \"table.column\" or \"untrusted\", "
+                                 f"not {place!r}")
             places.append((table, column))
         out[arg] = places
     return out
@@ -66,18 +79,123 @@ def writes(tool: Any) -> bool:
     return bool(tool.is_write or tool.confirm or tool.acts_outside)
 
 
+def stores_of(tool: Any) -> Optional[Mapping[str, str]]:
+    """What ``tool`` declares it stores: ``@addon.tool(stores=)``, else its ``Connector(stores=)``; None when
+    neither says."""
+    own = getattr(tool, "stores", None)
+    if own is not None:
+        return own
+    return getattr(tool.connector, "stores", None) if getattr(tool, "connector", None) is not None else None
+
+
 def undeclared(tool: Any) -> bool:
     """``tool`` is marked for the connector and writes, but does not say what free text it stores."""
-    return tool.connector is not None and writes(tool) and getattr(tool.connector, "stores", None) is None
+    return tool.connector is not None and writes(tool) and stores_of(tool) is None
 
 
 def problem(tool: Any) -> Optional[str]:
     """Why ``tool`` is not offered to connected apps (None: it is, or it is not marked)."""
     if not undeclared(tool):
         return None
-    return (f"Tool {tool.name} is marked for connected apps and changes something, but its Connector(...) does not "
-            "say which arguments are free text and where they are stored (stores={\"arg\": \"table.column\"}, or "
+    return (f"Tool {tool.name} is marked for connected apps and changes something, but it does not say which "
+            "arguments are free text and where they are stored (stores={\"arg\": \"table.column\"}, or "
             "stores={} when it stores none): connected apps are not offered it")
+
+
+def undeclared_write(tool: Any) -> Optional[str]:
+    """Why a write tool that does not say where its free text goes asks first in a turn that read others' or a
+    connected app's words (None: it says, or it changes nothing): ``bin/dana addons check`` warns."""
+    if not writes(tool) or stores_of(tool) is not None:
+        return None
+    return (f"Tool {tool.name} changes something but does not say which arguments are free text and where they "
+            "are kept (@addon.tool(stores={\"arg\": \"table.column\"}), or stores={} when it keeps none): in a "
+            "conversation that read others' or a connected app's words it always asks first")
+
+
+# --- Where free text is kept with its mark (docs/writing-an-addon.md, "Text a connected app writes") -------
+
+# Tables whose add-on keeps the marks of these columns itself (core.authorship.writes: the official add-ons).
+_own: Dict[str, Set[str]] = {}
+# Tables read and written through a core.addons.UserTable (it marks every declared text column).
+_user_tables: Set[str] = set()
+
+
+def own(table: str, columns: Iterable[str]) -> None:
+    """``table``'s add-on marks whose words ``columns`` are itself (``core.authorship.writes`` with each write)."""
+    _own.setdefault(table, set()).update(columns)
+
+
+def user_table(table: str) -> None:
+    """``table`` is a UserTable's (core/addons/data.py): its declared text columns carry marks."""
+    _user_tables.add(table)
+
+
+def marked(table: str, column: str) -> bool:
+    """Text kept at ``table.column`` keeps whose words it is (framed when read), or is read back as others'
+    words (:data:`UNTRUSTED`)."""
+    return table == UNTRUSTED or column in _own.get(table, ()) or table in _user_tables
+
+
+def live_texts(app_id: str) -> List[str]:
+    """Every text ``app_id`` (an app, or ``core.authorship.OTHERS``) wrote that is still stored in a marked row:
+    a UserTable's (``addon_text_marks``) and the tables whose add-on marks its own (:func:`own`). The net never
+    drops their windows (core/connector/written.py)."""
+    import json
+    from core.db import connection
+    out: List[str] = []
+    try:
+        with connection() as conn:
+            out += [str(r[0]) for r in conn.execute(f"SELECT value FROM {TABLE} WHERE app_id = ?", (app_id,))]
+            for table, columns in sorted(_own.items()):
+                cols = sorted(columns)
+                try:
+                    rows = conn.execute(f"SELECT app_text, {', '.join(cols)} FROM {table} WHERE app_text LIKE ?",
+                                        (f'%"{app_id}"%',)).fetchall()
+                except sqlite3.Error:
+                    continue
+                for r in rows:
+                    try:
+                        found = json.loads(r[0] or "{}")
+                    except ValueError:
+                        found = {}
+                    out += [str(r[i + 1]) for i, c in enumerate(cols)
+                            if isinstance(found, dict) and found.get(c) == app_id and r[i + 1]]
+    except Exception:
+        logger.exception("Could not read the texts an app still has in marked rows")
+    return out
+
+
+def _free_texts(value: Any, key: str = "") -> List[str]:
+    from core.connector import written
+    return [t for t in written.texts(value, key) if t.strip()]
+
+
+def unmarked_texts(tool: Any, arguments: Optional[Mapping[str, Any]]) -> List[str]:
+    """The free texts of a call of ``tool`` that would be kept where no mark follows them (an undeclared write
+    tool: every free text of its arguments), leaving out what the user typed in this turn
+    (``core.authorship.owners_words``). ``arguments`` None: whether any call could have one (``["…"]``)."""
+    if not writes(tool):
+        return []
+    declared = stores_of(tool)
+    parsed: Optional[Dict[str, List[Tuple[str, str]]]] = None
+    if declared is not None:
+        try:
+            parsed = parse_stores(tool.name, declared)
+        except ValueError:
+            parsed = None
+    if arguments is None:
+        if parsed is None:
+            return ["…"]
+        return ["…"] if any(places and not all(marked(t, c) for t, c in places) for places in parsed.values()) else []
+    if parsed is None:
+        found = _free_texts(dict(arguments))
+    else:
+        found = []
+        for arg, places in parsed.items():
+            if places and not all(marked(t, c) for t, c in places) and arg in arguments:
+                found.extend(_free_texts(arguments[arg], arg))
+    from core import authorship
+    return [t for t in found if not authorship.owners_words(t)]
 
 
 def offered(tool: Any) -> bool:
@@ -114,10 +232,15 @@ def declared_columns(table: str) -> Set[str]:
     if _declared[0] != version():
         found: Dict[str, Set[str]] = {}
         for t in all_tools():
-            stores = getattr(t.connector, "stores", None) if t.connector is not None else None
-            for places in (parse_stores(t.name, stores).values() if stores else ()):
+            stores = stores_of(t)
+            try:
+                parsed = parse_stores(t.name, stores) if stores else {}
+            except ValueError:
+                parsed = {}
+            for places in parsed.values():
                 for tb, c in places:
-                    found.setdefault(tb, set()).add(c)
+                    if tb != UNTRUSTED:
+                        found.setdefault(tb, set()).add(c)
         _declared = (version(), found)
     return set(_declared[1].get(table, set()))
 
@@ -127,10 +250,15 @@ def tables_of(addon_name: str) -> Set[str]:
     from core.addons.addon import all_tools
     found: Set[str] = set()
     for t in all_tools():
-        if t.addon != addon_name or t.connector is None or not getattr(t.connector, "stores", None):
+        stores = stores_of(t) if t.addon == addon_name else None
+        if not stores:
             continue
-        for places in parse_stores(t.name, t.connector.stores).values():
-            found.update(tb for tb, _ in places)
+        try:
+            parsed = parse_stores(t.name, stores)
+        except ValueError:
+            continue
+        for places in parsed.values():
+            found.update(tb for tb, _ in places if tb != UNTRUSTED)
     return found
 
 
@@ -232,6 +360,19 @@ def _values(user_id: str, addon_name: str) -> List[Tuple[str, str]]:
     return found
 
 
+def _normal(text: Any) -> str:
+    """``text`` as its words, compared as the net compares them (core/connector/written.py ``words``: NFKC, case,
+    format characters, punctuation, markdown escapes and spacing ignored), padded with spaces."""
+    from core.connector import written
+    return " " + " ".join(written.words(text)) + " "
+
+
+def _holds(normal: str, value: str) -> bool:
+    """``normal`` (:func:`_normal` of a text) holds the words of ``value`` in a row."""
+    found = _normal(value)
+    return bool(found.strip()) and found in normal
+
+
 def frame_unmarked(addon_name: str, user: Any, text: Any, what: str) -> Any:
     """``text`` (what ``addon_name`` put into a prompt: its prompt section, a context, a tool's result) framed
     whole as a connected app's words when it holds, outside any frame, a value an app wrote in the add-on's
@@ -247,8 +388,8 @@ def frame_unmarked(addon_name: str, user: Any, text: Any, what: str) -> Any:
         framed = frame_unmarked(addon_name, user, shown, what) if shown.strip() else shown
         return text if framed == shown else framed
     from core import authorship, trust
-    outside = trust.outside_frames(text).casefold()
-    hit = next((app for app, value in values if value.strip().casefold() in outside), None)
+    outside = _normal(trust.outside_frames(text))
+    hit = next((app for app, value in values if _holds(outside, value)), None)
     if hit is None:
         return text
     logger.info(f"Add-on {addon_name}: {what} held a connected app's words outside a frame; framed whole")
@@ -268,8 +409,8 @@ def mark_section(addon_name: str, user: Any, section: Any) -> Any:
     from core import authorship
 
     def app_in(text: Any) -> str:
-        low = str(text or "").casefold()
-        return next((app for app, value in values if value.strip().casefold() in low), "") if low else ""
+        low = _normal(text)
+        return next((app for app, value in values if _holds(low, value)), "") if low.strip() else ""
 
     def walk(v: Any, key: str = "") -> Any:
         if isinstance(v, str):

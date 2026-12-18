@@ -6,6 +6,8 @@ import re
 import uuid
 from typing import Any, Dict, List, Optional
 
+from core.addons import marks as text_marks
+
 # Kinds are rendering hints only; the entry schema is identical for all of them.
 KINDS = ("note", "record", "link")
 STATUSES = ("open", "in_progress", "done", "archived")
@@ -28,6 +30,7 @@ OWNER_COLUMNS = ("user_id", "created_by", "url_set_by", "written_by_app", "app_t
 # The columns whose text a connected app may have written (core/authorship.py): what it sets, and what the media
 # pipeline fills from a link it set (summary, transcript, the media's tags and title).
 TEXT_COLUMNS = ("title", "body", "fields", "tags", "url", "summary", "transcript")
+text_marks.own("entries", TEXT_COLUMNS)  # its writes keep whose words these are (core.authorship.writes)
 
 
 def clean_str(value: Any, default: str = "") -> str:

@@ -243,7 +243,7 @@ async def update_person(conn: Connection, person: str, relation: Optional[str] =
         return f"Error: {e}"
 
 
-@addon.tool(is_write=True, needs=("tasks",))
+@addon.tool(stores={"person": ""}, is_write=True, needs=("tasks",))
 async def link_task_to_person(conn: Connection, task_id: str, person: str) -> str:
     """Attach a task to a person so it shows on their page and on the card when they call.
 

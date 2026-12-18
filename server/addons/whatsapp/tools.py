@@ -624,7 +624,7 @@ async def check_whatsapp_number(conn: Connection, phone: str) -> str:
             return f"Error connecting to WAHA API: {err_msg}"
 
 
-@addon.tool(is_write=True, confirm=True, describe=_describe_file, realtime=False)
+@addon.tool(stores={"caption": "", "filename": ""}, is_write=True, confirm=True, describe=_describe_file, realtime=False)
 async def send_whatsapp_file(conn: Connection, chat_id: str, file: str, caption: Optional[str] = None,
                              filename: Optional[str] = None, mimetype: Optional[str] = None) -> str:
     """Send a file to a WhatsApp chat: a file Dana holds (a call recording, a file on a project entry, an image sent in chat) or one at a public http(s) URL. The user approves it with the file's name and size shown.
@@ -688,7 +688,7 @@ async def send_whatsapp_file(conn: Connection, chat_id: str, file: str, caption:
             return f"Error connecting to WAHA API: {err_msg}"
 
 
-@addon.tool(is_write=True, confirm=True, describe=_describe_forward, realtime=False)
+@addon.tool(stores={}, is_write=True, confirm=True, describe=_describe_forward, realtime=False)
 async def forward_whatsapp_message(conn: Connection, chat_id: str, message_id: str,
                                    what: Optional[str] = None) -> str:
     """Forward a WhatsApp message to another chat exactly as it is: a file (PDF, document),
@@ -737,7 +737,7 @@ async def forward_whatsapp_message(conn: Connection, chat_id: str, message_id: s
             return f"Error connecting to WAHA API: {err_msg}"
 
 
-@addon.tool(is_write=True, confirm=True, describe=_describe_edit, realtime=False)
+@addon.tool(stores={"new_text": ""}, is_write=True, confirm=True, describe=_describe_edit, realtime=False)
 async def edit_whatsapp_message(conn: Connection, chat_id: str, message_id: str, new_text: str) -> str:
     """Edit a WhatsApp text message previously sent.
 
@@ -779,7 +779,7 @@ async def edit_whatsapp_message(conn: Connection, chat_id: str, message_id: str,
             return f"Error connecting to WAHA API: {err_msg}"
 
 
-@addon.tool(is_write=True, confirm=True, describe=_describe_delete, realtime=False)
+@addon.tool(stores={}, is_write=True, confirm=True, describe=_describe_delete, realtime=False)
 async def delete_whatsapp_message(conn: Connection, chat_id: str, message_id: str) -> str:
     """Delete (revoke) a sent message from a WhatsApp chat.
 
@@ -896,7 +896,7 @@ async def read_whatsapp_file(conn: Connection, chat_id: str, message_id: str) ->
 
 
 # The result names the file as its sender named it.
-@addon.tool(is_write=True, untrusted_result=True)
+@addon.tool(stores={"note": "entry_files.note"}, is_write=True, untrusted_result=True)
 async def save_whatsapp_file(conn: Connection, chat_id: str, message_id: str, item_id: str,
                              note: Optional[str] = None) -> str:
     """Keep a file someone sent on WhatsApp (a price quote PDF, a voice note, a video, a photo) on a

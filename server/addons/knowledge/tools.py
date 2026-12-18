@@ -144,7 +144,7 @@ def _value_text(field: dict, currency: str) -> str:
 
 # --- Agent tools ---
 
-@addon.tool(is_write=True)
+@addon.tool(stores={"title": "projects.title", "description": "projects.description", "tags": "projects.tags"}, is_write=True)
 async def create_project(conn: Connection, title: str, description: str = "", icon: str = "📁", color: str = "#6366f1",
                          tags: Optional[list] = None, target_date: Optional[str] = None,
                          budget: Optional[float] = None) -> str:
@@ -378,7 +378,7 @@ async def get_knowledge_item(conn: Connection, item_id: str) -> str:
 
 
 @addon.tool(is_write=True, connector=Connector(
-    "add_knowledge_item", "Add a knowledge entry", stores={"title": "entries.title", "body": "entries.body", "fields": "entries.fields", "tags": "entries.tags", "url": "entries.url", "section": "entries.section", "decision": "entries.fields"}, gives="saving entries, and links Dana's server then downloads (a video, a recording, a page)", model=True,
+    "add_knowledge_item", "Add a knowledge entry", stores={"title": "entries.title", "body": "entries.body", "fields": "entries.fields", "tags": "entries.tags", "url": "entries.url", "section": "", "decision": "entries.fields"}, gives="saving entries, and links Dana's server then downloads (a video, a recording, a page)", model=True,
     description=("Save an entry into a project of the user's knowledge base and return its ID: a note (free text), a "
                  "record (structured, with fields) or a link (a URL Dana turns into a transcript, summary and media). "
                  "list_knowledge_entries shows what a project already holds. In an 'options' section the entry is "
@@ -481,7 +481,7 @@ async def search_knowledge(conn: Connection, query: str, project_id: Optional[st
         return f"Error searching knowledge: {e}"
 
 
-@addon.tool(is_write=True)
+@addon.tool(stores={"title": "projects.title", "description": "projects.description", "tags": "projects.tags"}, is_write=True)
 async def update_project(conn: Connection, project_id: str, title: Optional[str] = None, description: Optional[str] = None,
                          status: Optional[str] = None, icon: Optional[str] = None,
                          color: Optional[str] = None, tags: Optional[list] = None,
@@ -529,7 +529,7 @@ def _describe_delete_project(user: Optional[User], a: Dict[str, Any]) -> Approva
     return Approval(title, "Delete project", "❌", title + "?", yes="Delete", no="Keep it")
 
 
-@addon.tool(is_write=True, confirm=True, describe=_describe_delete_project)
+@addon.tool(stores={}, is_write=True, confirm=True, describe=_describe_delete_project)
 async def delete_project(conn: Connection, project_id: str) -> str:
     """Delete a project and its associated entries and tasks.
 
@@ -592,7 +592,7 @@ CHANGE_WORDS = {"title": "title", "body": "body", "kind": "kind", "fields": "fie
                 "section_id": "section", "decision": "decision"}
 
 
-@addon.tool(is_write=True, connector=Connector("update_knowledge_item", "Update a knowledge entry", stores={"title": "entries.title", "body": "entries.body", "body_edits": "entries.body", "fields": "entries.fields", "tags": "entries.tags", "url": "entries.url", "section": "entries.section", "decision": "entries.fields"}, gives="changing entries, and a new link Dana's server then downloads", model=True))
+@addon.tool(is_write=True, connector=Connector("update_knowledge_item", "Update a knowledge entry", stores={"title": "entries.title", "body": "entries.body", "body_edits": "entries.body", "fields": "entries.fields", "tags": "entries.tags", "url": "entries.url", "section": "", "decision": "entries.fields"}, gives="changing entries, and a new link Dana's server then downloads", model=True))
 async def update_knowledge_item(conn: Connection, item_id: str, title: Optional[str] = None, body: Optional[str] = None,
                                 body_edits: Optional[list] = None, kind: Optional[str] = None,
                                 fields: Optional[list] = None, tags: Optional[list] = None,
@@ -692,7 +692,7 @@ def _describe_delete_item(user: Optional[User], a: Dict[str, Any]) -> Approval:
     return Approval(title, "Delete note", "❌", title + "?", yes="Delete", no="Keep it")
 
 
-@addon.tool(is_write=True, confirm=True, describe=_describe_delete_item)
+@addon.tool(stores={}, is_write=True, confirm=True, describe=_describe_delete_item)
 async def delete_knowledge_item(conn: Connection, item_id: str) -> str:
     """Delete a specific knowledge entry.
 
@@ -717,7 +717,7 @@ def _describe_update_file(user: Optional[User], a: Dict[str, Any]) -> Approval:
     return Approval(title, "Remove file", "❌", title + "?", yes="Remove", no="Keep it")
 
 
-@addon.tool(is_write=True, confirm=lambda a: bool(a.get("remove")), describe=_describe_update_file)
+@addon.tool(stores={"name": "entry_files.name", "note": "entry_files.note"}, is_write=True, confirm=lambda a: bool(a.get("remove")), describe=_describe_update_file)
 async def update_entry_file(conn: Connection, item_id: str, file: str, name: Optional[str] = None,
                             note: Optional[str] = None, remove: bool = False) -> str:
     """Rename a file kept on an entry, change its note, or remove it (remove=true).
@@ -753,7 +753,7 @@ async def update_entry_file(conn: Connection, item_id: str, file: str, name: Opt
 
 # --- Sections ---
 
-@addon.tool(is_write=True)
+@addon.tool(stores={"title": "project_sections.title", "columns": "project_sections.columns", "summary": "project_sections.summary"}, is_write=True)
 async def create_section(conn: Connection, project_id: str, title: str, kind: str = "notes",
                          columns: Optional[list] = None, icon: str = "", summary: str = "") -> str:
     """Add a section to a project. Use kind='options' for a decision among alternatives (photographers,
@@ -802,7 +802,7 @@ async def create_section(conn: Connection, project_id: str, title: str, kind: st
         return f"Error creating section: {e}"
 
 
-@addon.tool(is_write=True)
+@addon.tool(stores={"title": "project_sections.title", "columns": "project_sections.columns", "summary": "project_sections.summary"}, is_write=True)
 async def update_section(conn: Connection, section_id: str, title: Optional[str] = None,
                          columns: Optional[list] = None, summary: Optional[str] = None,
                          icon: Optional[str] = None, kind: Optional[str] = None) -> str:
@@ -849,7 +849,7 @@ def _describe_delete_section(user: Optional[User], a: Dict[str, Any]) -> Approva
     return Approval(title, "Delete section", "❌", title + "?", yes="Delete", no="Keep it")
 
 
-@addon.tool(is_write=True, confirm=True, describe=_describe_delete_section)
+@addon.tool(stores={}, is_write=True, confirm=True, describe=_describe_delete_section)
 async def delete_section(conn: Connection, section_id: str, with_entries: bool = False) -> str:
     """Delete a section. Its entries stay in the project without a section, unless with_entries is true.
 
@@ -935,7 +935,7 @@ async def get_project_overview(conn: Connection, project: str) -> str:
         return _error(e)
 
 
-@addon.tool(is_write=True, untrusted_result=True)
+@addon.tool(stores={"project": ""}, is_write=True, untrusted_result=True)
 async def update_project_from_calls(conn: Connection, project: str) -> str:
     """Compile a project from its calls in one step: every call tagged with the project is read
     (no model) and each change it implies to the project's options — a new option for a caller who
@@ -961,7 +961,7 @@ async def update_project_from_calls(conn: Connection, project: str) -> str:
                       "the user asks, with accept_call_suggestion."])
 
 
-@addon.tool(is_write=True, needs=("money",))
+@addon.tool(stores={"project": ""}, is_write=True, needs=("money",))
 async def link_transaction_to_project(conn: Connection, transaction_id: str, project: str) -> str:
     """Count a money transaction as a payment toward a project (its budget's "paid").
 
@@ -978,7 +978,7 @@ async def link_transaction_to_project(conn: Connection, transaction_id: str, pro
     return f"Already linked to “{title}”." if res["already"] else f"Linked the payment to “{title}”."
 
 
-@addon.tool(is_write=True)
+@addon.tool(stores={"project": "", "section": "", "title": "entries.title", "note": "entry_files.note"}, is_write=True)
 async def keep_chat_images(conn: Connection, project: Optional[str] = None, item_id: Optional[str] = None,
                            section: Optional[str] = None, title: str = "", note: str = "", count: int = 1) -> str:
     """Keep the photo(s) the user just sent in this chat in a project: on an existing entry
@@ -1010,7 +1010,7 @@ async def keep_chat_images(conn: Connection, project: Optional[str] = None, item
     return f"Kept {kept} photo(s) on “{escape_markdown(entry.get('title') or 'Photo')}” (`{target}`)."
 
 
-@addon.tool(is_write=True, needs=("money",))
+@addon.tool(stores={"project": "", "note": "entries.body, entry_files.note"}, is_write=True, needs=("money",))
 async def keep_receipt(conn: Connection, transaction_id: str, project: Optional[str] = None,
                        warranty_until: Optional[str] = None, note: str = "", photo_from_chat: bool = False) -> str:
     """Keep a receipt / warranty for a purchase: an entry with the amount, date, merchant and warranty

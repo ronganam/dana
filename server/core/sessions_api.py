@@ -89,7 +89,9 @@ def _with_card(pending: Any, user: Optional[User] = None, session_id: Optional[s
         from core.connector import scope as connector_scope
         return {**pending, "card": connector_scope.pending_card(user, session_id, pending)}
     from core import approval_text
-    return {**pending, "card": approval_text.describe(str(pending["tool_name"]), pending.get("tool_args"), user)}
+    return {**pending, "card": approval_text.with_why(approval_text.describe(str(pending["tool_name"]),
+                                                                             pending.get("tool_args"), user),
+                                                      pending.get("approval_why"))}
 
 
 def _fresh_context(user: User, ctx: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:

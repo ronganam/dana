@@ -138,7 +138,7 @@ def _describe_kubectl(user: Optional[User], a: Dict[str, Any]) -> Approval:
                     body_label="Command", body=a.get("command"), facts=[("Namespace", a.get("namespace"))])
 
 
-@addon.tool(acts_outside=True, describe=_describe_kubectl)
+@addon.tool(stores={"command": ""}, acts_outside=True, describe=_describe_kubectl)
 async def run_kubectl(conn: Connection, command: str, namespace: Optional[str] = None) -> str:
     """Read the Kubernetes cluster with a kubectl-style command (read-only: get, describe, logs, top; no writes, no secret values).
 
@@ -551,7 +551,7 @@ def _describe_python(user: Optional[User], a: Dict[str, Any]) -> Approval:
                     no="Don't run", body_label="Code", body=a.get("code"))
 
 
-@addon.tool(confirm=True, acts_outside=True, describe=_describe_python)
+@addon.tool(stores={"code": ""}, confirm=True, acts_outside=True, describe=_describe_python)
 async def run_python(conn: Connection, code: str, timeout: Optional[int] = None) -> str:
     """Run Python code on the server (asks the user first) and return what it prints: calculations, data or text processing, format conversion. Prefer a dedicated tool when one fits.
 

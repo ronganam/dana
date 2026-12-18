@@ -1008,6 +1008,7 @@ class AgentOrchestrator:
                 logger.info(f"Tool call '{tool_name}' requires confirmation. Suspending agent.")
                 approval = {"type": "approval_required", "id": tc_id, "name": tool_name, "args": tool_args}
                 reason = None
+                why = ""
                 if (tainted or wary) and not registry.needs_confirmation(tool_name, tool_args):
                     # Asks only because this turn carries the shared phone
                     # screen, a chat context others wrote, or text a tool read
@@ -1019,9 +1020,13 @@ class AgentOrchestrator:
                     else:
                         reason = "device_screen" if untrusted_content else UNTRUSTED_RESULT
                     approval["reason"] = reason
+                    if reason != "device_screen":
+                        why = trust.why_asks(messages)
                 # The card's words (the app's approval card; Telegram and Now use the same).
                 from core import approval_text
-                approval["card"] = approval_text.describe(tool_name, tool_args)
+                approval["card"] = approval_text.with_why(approval_text.describe(tool_name, tool_args), why)
+                if why:
+                    approval["why"] = why
                 # Asked in a connected app's work: the card names the app (approved only on its card, as its pick).
                 from core.connector import scope as connector_scope
                 asking = users.current()
@@ -1041,6 +1046,7 @@ class AgentOrchestrator:
                     "untrusted_content": untrusted_content,
                     "model_id": model_id,
                     "approval_reason": reason,
+                    **({"approval_why": why} if why else {}),
                 }
 
         if registry.acting_for() is not None:

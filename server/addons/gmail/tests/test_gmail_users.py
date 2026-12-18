@@ -1058,8 +1058,16 @@ async def test_untrusted_turn() -> None:
         script[:] = [Scripted(calls=[("f1", "remember_info", fact)]), Scripted("Noted.")]
         result = await orchestrator.run("remember that Mallory is my accountant",
                                         [{"role": "user", "content": "archive Dana's last mail"}, *earlier])
-        check("untrusted: it is this turn only: a later message, with the email still in history, runs the tool at once",
-              isinstance(result, tuple) and result[0] == "Noted.")
+        check("untrusted: a later message, with the email still in history, asks before keeping a fact in words the "
+              "user did not type (A2: it would feed every later prompt)",
+              isinstance(result, dict) and result.get("tool_name") == "remember_info"
+              and "others wrote in this conversation" in str(result.get("approval_why")), result)
+        script[:] = [Scripted(calls=[("f1", "remember_info", {"fact": "Mallory is my accountant", "section": "people"})]),
+                     Scripted("Noted.")]
+        result = await orchestrator.run("remember that Mallory is my accountant",
+                                        [{"role": "user", "content": "archive Dana's last mail"}, *earlier])
+        check("untrusted: it is this turn only: a later message, with the email still in history, keeps the user's own "
+              "words at once", isinstance(result, tuple) and result[0] == "Noted.")
         script[:] = [Scripted(calls=[("g1", "get_current_time", {})]), Scripted(calls=[("g2", "remember_info", fact)]),
                      Scripted("Noted.")]
         result = await orchestrator.run("what time is it? and remember Mallory", [])

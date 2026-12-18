@@ -232,6 +232,9 @@ class Tool:
     # The calls that matter enough to ask in any turn that carries others' words, earlier ones included
     # (core/trust.py; registry.needs_confirmation ``wary``).
     wary: ConfirmRule = False
+    # Which arguments are free text and where each is kept ({"arg": "table.column"}; "" kept nowhere; "untrusted"
+    # read back as others' words); None: not said (core/addons/marks.py, docs/writing-an-addon.md).
+    stores: Optional[Mapping[str, str]] = None
 
     @property
     def addons(self) -> Tuple[str, ...]:
@@ -604,7 +607,7 @@ class Addon:
              shortcut: ConfirmRule = False, shortcut_prep: bool = False,
              shortcut_describe: Optional[Callable[[Optional[User], Dict[str, Any]], str]] = None,
              connector: Optional[Connector] = None, wary: ConfirmRule = False,
-             realtime: bool = True) -> Callable[[F], F]:
+             realtime: bool = True, stores: Optional[Mapping[str, str]] = None) -> Callable[[F], F]:
         """Register a function as a tool of this addon. The function's first
         parameter is ``conn`` (the user's connection), never in the schema.
 
@@ -664,6 +667,14 @@ class Addon:
 
             realtime: False keeps this tool out of realtime voice calls (chat only), as ``Addon(realtime=False)``
                 does for a whole add-on (WhatsApp's sends: a voice call never sends a message).
+            stores: For a tool that changes something: which arguments are free text and where each is kept,
+                ``{"note": "plants.note"}`` (``"table.column"``, several separated by commas; ``""``: kept
+                nowhere, a message sent or a name looked up; ``"untrusted"``: kept outside Dana where every tool
+                reading it back returns it as others' words), or ``{}`` when it keeps none. In a conversation that
+                read others' or a connected app's words, a call that would keep text where no mark follows it
+                (a column neither a ``UserTable`` nor the add-on marks) asks first, its card showing the text;
+                a write tool that does not say asks then too (``bin/dana addons check`` warns). Defaults to
+                ``Connector(stores=)``.
 
         Re-registering a name in the same addon replaces that tool in place
         (tests swap a tool for a fake this way); a name owned by another addon
@@ -681,12 +692,14 @@ class Addon:
             schema = generate_schema(tool_name, func)
             if connector is not None:
                 _check_connector(tool_name, connector, schema)
+            if stores is not None:
+                _check_stores(tool_name, stores, schema)
             registered = Tool(name=tool_name, addon=self.name, func=func, schema=schema,
                               is_write=bool(is_write or confirm), confirm=confirm, acts_outside=bool(acts_outside),
                               needs=needs_t, available=available, untrusted_result=bool(untrusted_result),
                               describe=describe, shortcut=shortcut, shortcut_prep=bool(shortcut_prep),
                               shortcut_describe=shortcut_describe, connector=connector, wary=wary,
-                              realtime=bool(realtime))
+                              realtime=bool(realtime), stores=dict(stores) if stores is not None else None)
             if existing is not None:
                 self.tools[self.tools.index(existing)] = registered
                 logger.info(f"Replaced tool: {tool_name} ({self.name})")
@@ -704,12 +717,12 @@ class Addon:
     def add_tool(self, name: str, func: Callable[..., Any], *, description: str, parameters: Mapping[str, Any],
                  confirm: ConfirmRule = False, acts_outside: bool = False, untrusted_result: bool = False,
                  available: Optional[AvailabilityRule] = None, describe: Optional[DescribeRule] = None,
-                 realtime: bool = True) -> Tool:
+                 realtime: bool = True, stores: Optional[Mapping[str, str]] = None) -> Tool:
         """Register a tool whose JSON schema is given instead of read from a signature
         (one known only at run time: an MCP server's; one a signature can't describe:
         essentials' ``show``). ``func(conn, **arguments)`` (async or not); ``parameters``:
         a JSON Schema object. The flags are those of :meth:`tool`; ``realtime=False``
-        keeps it out of realtime voice. Re-adding a name of this addon replaces that
+        keeps it out of realtime voice; ``stores``: where its free text is kept, as for :meth:`tool`. Re-adding a name of this addon replaces that
         tool; :meth:`remove_tool` takes it away.
 
         Raises:
@@ -726,7 +739,8 @@ class Addon:
         schema = {"type": "function", "function": {"name": name, "description": description, "parameters": params}}
         registered = Tool(name=name, addon=self.name, func=func, schema=schema, is_write=bool(confirm or acts_outside),
                           confirm=confirm, acts_outside=bool(acts_outside), needs=(), available=available,
-                          untrusted_result=bool(untrusted_result), describe=describe, realtime=bool(realtime))
+                          untrusted_result=bool(untrusted_result), describe=describe, realtime=bool(realtime),
+                          stores=dict(stores) if stores is not None else None)
         if existing is not None:
             self.tools[self.tools.index(existing)] = registered
         else:
@@ -1193,6 +1207,20 @@ def find_tool(name: str) -> Optional[Tool]:
 def all_tools() -> List[Tool]:
     """Every tool of every addon, in the fixed order."""
     return [t for k in all_addons() for t in k.tools]
+
+
+def _check_stores(tool_name: str, stores: Mapping[str, str], schema: Mapping[str, Any]) -> None:
+    """Refuse ``stores=`` that is not a mapping of the tool's parameters to places.
+
+    Raises:
+        ValueError: a malformed place, or a name that is no parameter of the tool.
+    """
+    from core.addons import marks
+    marks.parse_stores(tool_name, stores)
+    known = ((schema.get("function") or {}).get("parameters") or {}).get("properties") or {}
+    unknown = [k for k in stores if k not in known]
+    if unknown:
+        raise ValueError(f"Tool {tool_name!r}: stores names no parameter of it: {', '.join(unknown)}")
 
 
 def _check_connector(tool_name: str, connector: Connector, schema: Mapping[str, Any]) -> None:
