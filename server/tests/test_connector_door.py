@@ -442,6 +442,52 @@ def test_settings() -> None:
           and taken["a socket"].socket == "/run/dana/connector/door.sock" and taken["a socket"].port is None
           and taken["a socket"].socket_mode == 0o660 and taken["an edge secret"].edge_secret == EDGE_SECRET
           and EDGE_SECRET not in repr(taken["an edge secret"]), taken)
+    # The fourth review's finding 3: a Service named connector-… in Dana's namespace makes Kubernetes inject
+    # CONNECTOR_…_SERVICE_HOST and the like, and every such name stopped the listener as a typo.
+    tunnel = {"CONNECTOR_TUNNEL_SERVICE_HOST": "10.96.0.12", "CONNECTOR_TUNNEL_SERVICE_PORT": "443",
+              "CONNECTOR_TUNNEL_SERVICE_PORT_HTTPS": "443", "CONNECTOR_TUNNEL_PORT": "tcp://10.96.0.12:443",
+              "CONNECTOR_TUNNEL_PORT_443_TCP": "tcp://10.96.0.12:443", "CONNECTOR_TUNNEL_PORT_443_TCP_PROTO": "tcp",
+              "CONNECTOR_TUNNEL_PORT_443_TCP_PORT": "443", "CONNECTOR_TUNNEL_PORT_443_TCP_ADDR": "10.96.0.12"}
+    named_connector = {"CONNECTOR_SERVICE_HOST": "fd00::12", "CONNECTOR_SERVICE_PORT": "2000",
+                       "CONNECTOR_PORT_2000_UDP": "udp://[fd00::12]:2000", "CONNECTOR_PORT_2000_UDP_ADDR": "fd00::12",
+                       "CONNECTOR_PORT_2000_UDP_PORT": "2000", "CONNECTOR_PORT_2000_UDP_PROTO": "udp"}
+    docker = {"CONNECTOR_DB_PORT": "tcp://172.17.0.5:5432", "CONNECTOR_DB_PORT_5432_TCP": "tcp://172.17.0.5:5432",
+              "CONNECTOR_DB_PORT_5432_TCP_ADDR": "172.17.0.5", "CONNECTOR_DB_PORT_5432_TCP_PORT": "5432",
+              "CONNECTOR_DB_PORT_5432_TCP_PROTO": "tcp"}
+    typos = {"CONNECTOR_TUNNEL_PORT": "8443", "CONNECTOR_SOCKET_PORT": "/run/dana/c/door.sock",
+             "CONNECTOR_SOCKET_SERVICE_PORT": "443", "CONNECTOR_EDGE_SECRET_PORT_443_TCP_PORT": "8443",
+             "CONNECTOR_TUNNEL_PORT_443_TCP": "tcp://10.96.0.12:8443", "CONNECTOR_PORTS": "443",
+             "CONNECTOR_HOST_PORT": "tcp://dana.example.com:443", "CONNECTOR_SERVICE_HOST": "dana.example.com"}
+    linked, mistaken = {}, {}
+    for label, values in (("a Service connector-tunnel", tunnel), ("a Service connector", named_connector),
+                          ("a Docker link connector_db", docker)):
+        set_env(**values)
+        since = len(LOGGED.records)
+        try:
+            linked[label] = network.config()
+        except network.ConfigError as e:
+            linked[label] = str(e)
+        linked[label + " (logged)"] = "ignored" in LOGGED.text(since) and "service link" in LOGGED.text(since)
+        for name in values:
+            os.environ.pop(name, None)
+    for name, value in typos.items():
+        set_env(**{name: value})
+        try:
+            network.config()
+            mistaken[name] = None
+        except network.ConfigError as e:
+            mistaken[name] = str(e)
+        os.environ.pop(name, None)
+    check("settings: the names Kubernetes' service links and Docker's links inject (CONNECTOR_TUNNEL_SERVICE_HOST, "
+          "…_PORT_443_TCP_ADDR, a Service named connector, a link connector_db) are ignored with a debug line",
+          all(v is True or isinstance(v, network.Config) for v in linked.values()), linked)
+    check("…while a name of that form without what a link injects with it (no …_SERVICE_HOST address beside it, a "
+          "value a person would write, a port that does not match) is still a typo that stops the listener",
+          all(v and "not a setting Dana knows" in v for v in mistaken.values()), mistaken)
+    check("…and a setting's own name is never taken for a link (CONNECTOR_PORT stays the port)",
+          not network.service_link("CONNECTOR_PORT", {"CONNECTOR_PORT": "tcp://10.96.0.1:443",
+                                                      "CONNECTOR_SERVICE_HOST": "10.96.0.1"})
+          and network.service_link("CONNECTOR_PORT_443_TCP", {"CONNECTOR_PORT_443_TCP": "tcp://10.96.0.1:443"}))
     set_env(CONNECTOR_CLIENT_IP_HEADER="cf-connecting-ip", CONNECTOR_TRUSTED_PROXIES="127.0.0.1/32,10.1.0.0/16,fd00::/48")
     cfg = network.config()
     check("settings: a proxy next to Dana (loopback, a private /16, unique-local) with CF-Connecting-IP; the ceiling's "

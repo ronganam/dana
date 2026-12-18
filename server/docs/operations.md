@@ -99,9 +99,11 @@ Claude (claude.ai and its apps) calls a connector from Anthropic's servers, so a
 - **The pod does not share its process namespace** (`shareProcessNamespace` unset or `false`; Compose: no `pid: "service:dana"` or `pid: host`). With a shared one, any container running as Dana's user (the browser worker's image runs as 1001 too) can open the socket through `/proc/<Dana's pid>/root/run/dana/connector/door.sock` without mounting the volume.
 - Both containers: `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, `capabilities: {drop: [ALL]}`; the sidecar also `readOnlyRootFilesystem: true`.
 - The sidecar: `cloudflared tunnel --no-autoupdate run`, its token from a Secret as `TUNNEL_TOKEN` (or `--config` with a mounted `config.yml` and credentials file, both from Secrets).
+- `enableServiceLinks: false` on the pod (tidy, not required): Kubernetes otherwise gives every container an environment variable per Service in the namespace, and a Service named `connector-…` adds `CONNECTOR_…` names. Dana ignores those (`configuration.md`, the connector's settings), but a Service named exactly `connector` sets `CONNECTOR_PORT`, which is a setting: do not name one so.
 
 ```yaml
 spec:
+  enableServiceLinks: false
   securityContext: {runAsNonRoot: true}
   volumes:
     - name: connector
