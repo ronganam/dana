@@ -11,8 +11,9 @@ parse with an empty 400 and counts it (a sample in the log, never a byte of it);
 ``Server`` header (:class:`_Request`); there is no access log; every request's headers on a
 connection must arrive within :data:`HEAD_SECONDS` (pipelined ones included: between requests a
 connection waits that long and no longer, idle or not), a connection serves at most :data:`MAX_REQUESTS`
-requests and lives at most :data:`MAX_AGE_SECONDS`; with its own TLS a handshake must finish within
-:data:`HEAD_SECONDS` too.
+requests and is retired after :data:`MAX_AGE_SECONDS` (its next answer says ``Connection: close``: an idle
+connection is never closed under a client that may be sending on it, see :data:`CLIENT_KEEPALIVE_SECONDS`);
+with its own TLS a handshake must finish within :data:`HEAD_SECONDS` too.
 
 In this order, each refusal costing as little as it can:
 
@@ -86,10 +87,20 @@ TLS_CHECK_SECONDS = 3600.0
 # the next request's headers: aiohttp's parser does not say whether it holds the start of a request that
 # came in the same packet as the end of the one before, so the idle wait is the deadline for those bytes.
 HEAD_SECONDS = 10.0
-# A connection serves at most this many requests and lives at most this long; the answer that reaches
-# either says ``Connection: close`` (a connection waiting for a request is closed at once).
+# A connection serves at most this many requests and is retired after this long: the answer that reaches either
+# says ``Connection: close``. An idle connection past either is only marked, never closed then: the client (the
+# tunnel client's pool) may be sending its next request on it at that very moment, and Go does not retry a POST
+# on a connection the server closed (a 502 for one of the owner's calls). It closes when that answer is written,
+# or after the idle wait, whichever comes first.
 MAX_REQUESTS = 100
 MAX_AGE_SECONDS = 300.0
+# The tunnel client's keep-alive (cloudflared's ``keepAliveTimeout``, server/docs/operations.md): how long it keeps
+# an idle connection to Dana in its pool. It must be shorter than Dana's idle wait between requests (HEAD_SECONDS,
+# which cannot be longer than the header deadline: the parser does not say whether it holds the start of a
+# request), so the client always closes an idle connection first and never sends on one Dana closed. Three
+# numbers: a started request's headers within 10 s; Dana waits 10 s between requests; cloudflared 5 s.
+CLIENT_KEEPALIVE_SECONDS = 5.0
+assert CLIENT_KEEPALIVE_SECONDS < HEAD_SECONDS
 # Requests that could not be read: the first of a burst is logged, then one line a minute with the count.
 UNREADABLE_LOG_SECONDS = 60.0
 # The most cloud apps' buckets kept (one per app whose key was used).
@@ -151,10 +162,10 @@ class _Protocol(RequestHandler):
         return self._old or self.answered >= MAX_REQUESTS
 
     def _aged(self) -> None:
+        # Only marked: the next answer says Connection: close. Closing an idle connection here would race the
+        # client picking it from its pool for a request (the idle wait, longer than the client's, closes it).
         self._age_timer = None
         self._old = True
-        if self._waiter is not None and not self._waiter.done() and not self._messages:
-            self.force_close()  # between requests: nothing to finish
 
     def data_received(self, data: bytes) -> None:
         before = self._request_count

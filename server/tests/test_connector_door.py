@@ -1014,20 +1014,49 @@ async def test_connection(t: Dict[str, Any]) -> None:
                   "close, the rest are never read",
                   [int(code) for code, _ in heads] == [200] * 3 and b"connection: close" in heads[-1][1].lower()
                   and b"connection: close" not in heads[0][1].lower(), answers[:600])
-        door.MAX_AGE_SECONDS = 0.5
+        # The third review's finding 6: an idle connection was closed the moment it reached MAX_AGE_SECONDS, racing
+        # the tunnel client picking it from its pool for a POST (Go does not retry one: a 502 for the owner's call).
+        door.MAX_AGE_SECONDS, door.HEAD_SECONDS = 0.5, 2.0
         async with Door(allowed="127.0.0.1/32") as inside:
+            reader, writer = await asyncio.open_connection("127.0.0.1", inside.port)
+            writer.write(request())
+            await writer.drain()
+            first = await asyncio.wait_for(reader.read(65536), 5)
+            await asyncio.sleep(1.0)  # past the age, within the idle wait: a pooled connection the client reuses now
+            second = b""
+            try:
+                writer.write(request())
+                await writer.drain()
+                while not second.endswith(body):
+                    chunk = await asyncio.wait_for(reader.read(65536), 5)
+                    if not chunk:
+                        break
+                    second += chunk
+                closed = await asyncio.wait_for(reader.read(1), 5) == b""
+            except (ConnectionError, asyncio.TimeoutError):
+                closed = True
+            writer.close()
+            check("past MAX_AGE_SECONDS an idle connection is only marked: the request the client sends on it then is "
+                  "answered, with Connection: close, and the connection closes after that answer",
+                  first.startswith(b"HTTP/1.1 200 ") and second.startswith(b"HTTP/1.1 200 ")
+                  and b"connection: close" in second.lower() and closed, (first[:40], second[:300]))
             reader, writer = await asyncio.open_connection("127.0.0.1", inside.port)
             writer.write(request())
             await writer.drain()
             started = time.monotonic()
             first = await asyncio.wait_for(reader.read(65536), 5)
-            closed = await asyncio.wait_for(reader.read(1), 5) == b""
-            aged = time.monotonic() - started
+            closed = await asyncio.wait_for(reader.read(1), 6) == b""
+            idle = time.monotonic() - started
             writer.close()
-            check("past MAX_AGE_SECONDS a connection waiting for a request is closed (not after the idle wait)",
-                  first.startswith(b"HTTP/1.1 200 ") and closed and aged < 2.0, (round(aged, 2), first[:40]))
+            check("…and an aged connection left idle closes after the idle wait (HEAD_SECONDS), never before",
+                  first.startswith(b"HTTP/1.1 200 ") and closed and 1.8 <= idle < 4.0, round(idle, 2))
     finally:
         door.HEAD_SECONDS, door.MAX_REQUESTS, door.MAX_AGE_SECONDS = old
+    ops = (Path(__file__).resolve().parent.parent / "docs" / "operations.md").read_text()
+    told = set(re.findall(r"keepAliveTimeout:? `?(\d+)s", ops))
+    check("the three numbers hold: cloudflared's keepAliveTimeout (as operations.md tells it, every place) under "
+          "Dana's idle wait, which is the header deadline (10 s)",
+          told == {f"{door.CLIENT_KEEPALIVE_SECONDS:g}"} and door.CLIENT_KEEPALIVE_SECONDS < old[0] == 10.0, told)
 
 
 async def test_text(inside: Door, c: TestClient, t: Dict[str, Any]) -> None:
