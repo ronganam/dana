@@ -437,7 +437,9 @@ def shape(value: Any) -> Any:
     if isinstance(value, dict):
         return {k: shape(v) for k, v in sorted(value.items())}
     if isinstance(value, list):
-        return [shape(v) for v in value]
+        # The kinds of item in it, not which place holds which: the week's days carry today's events,
+        # so their places move with the weekday the test runs on.
+        return sorted({json.dumps(shape(v), sort_keys=True) for v in value})
     return type(value).__name__ if value is not None else None
 
 
