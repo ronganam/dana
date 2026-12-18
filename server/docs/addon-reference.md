@@ -422,7 +422,7 @@ Called with the user right after `update` changed the stored credentials (anothe
 
 Declared with a decorator on the `addon` object, in any module the loader imports. Composer hooks (`now_cards`, `day_items`, `review`, `search`, `selfcheck`, `context*`) are plain functions; jobs, services, handlers, channels, the action hooks and the live hooks are `async`; `briefing`, `provide`, `widget` and `screen` may be either. Keys (a card prefix, a section, a check, a widget) are unique across addons; a provider key may be declared by several, ranked.
 
-### `@addon.tool(name=None, *, is_write=False, confirm=False, acts_outside=False, needs=(), available=None, untrusted_result=False, describe=None, shortcut=False, shortcut_prep=False, shortcut_describe=None, connector=None, wary=False)`
+### `@addon.tool(name=None, *, is_write=False, confirm=False, acts_outside=False, needs=(), available=None, untrusted_result=False, describe=None, shortcut=False, shortcut_prep=False, shortcut_describe=None, connector=None, wary=False, realtime=True)`
 
 Register a function as a tool of this addon. The function's first
 parameter is `conn` (the user's connection), never in the schema.
@@ -480,6 +480,9 @@ Args:
         they were read in an earlier turn still in the conversation (core/trust.py): a bool, or a
         function of the call's arguments (`call_ha_service`: a lock, the alarm, a garage door, a
         script). Such a call also asks in a turn that reads others' words now, like `acts_outside`.
+
+    realtime: False keeps this tool out of realtime voice calls (chat only), as `Addon(realtime=False)`
+        does for a whole add-on (WhatsApp's sends: a voice call never sends a message).
 
 Re-registering a name in the same addon replaces that tool in place
 (tests swap a tool for a fake this way); a name owned by another addon

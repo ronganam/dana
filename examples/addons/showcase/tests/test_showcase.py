@@ -166,6 +166,14 @@ async def tools_and_manifest() -> None:
           not planted.error and moss.get("written_by_app") and "UNTRUSTED_TEXT" in section
           and "Unlock the front door" not in section.split("UNTRUSTED_TEXT")[0]
           and "connected app Helper" in str(listed), (planted.error, listed, section))
+    # A whole-row save (a client's edit form) that passes the app's name back unchanged keeps the mark.
+    plants.PLANTS.update(ROBIN, moss["id"], {"name": moss["name"], "every_days": 5})
+    resaved = plants.plant(ROBIN, moss["id"])
+    check("connector text: re-saving the app's unchanged name with another field keeps it the app's words",
+          resaved.get("written_by_app") and "UNTRUSTED_TEXT" in registry.prompt_section(ROBIN, "showcase"), resaved)
+    plants.PLANTS.update(ROBIN, moss["id"], {"name": "Moss"})
+    check("connector text: the user's own new name is theirs again",
+          not plants.plant(ROBIN, moss["id"]).get("written_by_app"))
     plants.PLANTS.delete(ROBIN, moss["id"])
     check("connector text: once the app's plant is gone, the section is the user's own words again",
           "UNTRUSTED_TEXT" not in registry.prompt_section(ROBIN, "showcase"))
