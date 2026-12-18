@@ -6,7 +6,7 @@ Raises :class:`JobError` with a code the routes answer (``too_many`` 409, ``acti
 import datetime as dt
 from typing import Any, Dict, List, Mapping, Optional
 
-from core import clock, undo
+from core import authorship, clock, undo
 from core.session import create_new_session_db, delete_session_from_db, get_session_state
 from core.users import User
 from addons.jobs import payloads, runner, store, waits
@@ -107,7 +107,10 @@ def create(user: User, *, title: str, goal: str, due: Any = None, start_text: st
         raise JobError(f"You already have {MAX_ACTIVE} active jobs; close one first.", "too_many")
     job = store.create(user, title=title, goal=goal, due=parse_due(due))
     from addons.jobs.context import job_card
-    create_new_session_db(user.id, job["session_id"], f"💼 {title}"[:80], context=job_card(user, str(job["id"])))
+    # A job whose goal is a connected app's words (the turn that started it read them, and the user did not type
+    # the goal) is that app's work on every run, whoever wakes it (core/authorship.py, core/connector/scope.py).
+    create_new_session_db(user.id, job["session_id"], f"💼 {title}"[:80], context=job_card(user, str(job["id"])),
+                          for_app=authorship.writer("", goal))
     store.add_step(user, job["id"], "start", start_text or "You asked Dana to take care of this")
     return store.get(user, job["id"]) or job
 

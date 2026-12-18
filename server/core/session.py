@@ -281,8 +281,10 @@ def _load_json(raw):
 
 
 def create_new_session_db(user_id: str, session_id: str, title: str = "New Chat",
-                          context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """Creates a new session for the user (no-op if it already exists)."""
+                          context: Optional[Dict[str, Any]] = None, for_app: str = "") -> Dict[str, Any]:
+    """Creates a new session for the user (no-op if it already exists). Made in work done for a connected app,
+    or with ``for_app`` (a job started from an app's words: ``core.authorship.writer``), it is that app's for
+    good (``sessions.for_app``): every run in it is the app's work (core/connector/scope.py)."""
     if _is_thread(session_id):
         title, context = thread.THREAD_TITLE, None
     with get_db_connection() as conn:
@@ -292,10 +294,12 @@ def create_new_session_db(user_id: str, session_id: str, title: str = "New Chat"
             (user_id, session_id, title, json.dumps(context, ensure_ascii=False) if context else None)
         )
         app = registry.acting_for()
-        if app is not None and app.user_id == str(user_id) and not _is_thread(session_id):
-            # Made in work done for a connected app (a watch it made, a job it started): the app's for good.
+        owner_app = app.app_id if app is not None and app.user_id == str(user_id) else for_app
+        if owner_app and not _is_thread(session_id):
+            # Made in work done for a connected app (a watch it made, a job it started), or from its words: the
+            # app's for good.
             conn.execute("UPDATE sessions SET for_app = ? WHERE user_id = ? AND session_id = ? AND for_app IS NULL",
-                         (app.app_id, user_id, session_id))
+                         (owner_app, user_id, session_id))
         conn.commit()
     state = get_session_state(user_id, session_id)
     assert state is not None
