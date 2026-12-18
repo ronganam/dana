@@ -39,7 +39,7 @@ async def _compile_first(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
 
 
 @addon.tool(is_write=True, acts_outside=True, describe=words.describe, connector=Connector(
-    "add_watch_rule", "Add a watch rule", ask=True, pin=_compile_first, others_text=True,
+    "add_watch_rule", "Add a watch rule", ask=True, pin=_compile_first, others_text=True, model=True,
     description=("Set up a watch from the user's own words: a standing instruction Dana follows when something happens "
                  "or by a deadline ('make sure the transfer from Maya arrives by tomorrow', 'when the dishwasher "
                  "finishes ask Gal to empty it', 'remind me at 20:30 or when I get in the car'). A reminder also "

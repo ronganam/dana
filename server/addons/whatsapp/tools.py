@@ -447,7 +447,7 @@ MAX_READ = 200  # messages one read_chat_messages call returns at most
 
 
 @addon.tool(untrusted_result=True, connector=Connector(
-    "read_whatsapp_chat", "Read a WhatsApp chat",
+    "read_whatsapp_chat", "Read a WhatsApp chat", model=True,
     description=("Read messages from one WhatsApp chat, by contact or group name (Hebrew and English spellings of a "
                  "name match each other) or chat ID: the latest ones, those of a day or range (after / before), or "
                  "those containing a word (query); a name that matches several chats returns the candidates. Voice "
@@ -511,7 +511,7 @@ async def read_chat_messages(conn: Connection, chat_id: str, limit: int = 20, af
 
 
 @addon.tool(is_write=True, confirm=True, describe=_describe_send, connector=Connector(
-    "send_whatsapp_message", "Send a WhatsApp message", pin=_pin_send, others_text=True,
+    "send_whatsapp_message", "Send a WhatsApp message", pin=_pin_send, others_text=True, model=True,
     description=("Send a WhatsApp text message from the user's account to a chat, by contact or group name or chat ID "
                  "(ends in @c.us for a person, @g.us for a group; a bare phone number is not one); a name must match "
                  "exactly one chat. The text is sent exactly as given. The user approves every message "
@@ -860,7 +860,7 @@ FILE_TEXT_CHARS = 10_000
 
 
 @addon.tool(untrusted_result=True, connector=Connector(
-    "read_whatsapp_file", "Read a WhatsApp file",
+    "read_whatsapp_file", "Read a WhatsApp file", model=True,
     description=("Read a file someone sent on WhatsApp: a PDF's or document's text (a quote, a contract), what a photo "
                  "shows and its text, or a voice note's transcript. The message id is the one read_whatsapp_chat or "
                  "read_latest_whatsapp_messages shows (`id: ...`).")))

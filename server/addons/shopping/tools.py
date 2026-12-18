@@ -72,7 +72,7 @@ async def get_shopping_list(conn: Connection) -> str:
     return "\n".join(lines)
 
 
-@addon.tool(is_write=True, connector=Connector("add_shopping_items", "Add to the shopping list"))
+@addon.tool(is_write=True, connector=Connector("add_shopping_items", "Add to the shopping list", model=True))
 async def add_shopping_items(conn: Connection, items: ItemList) -> str:
     """Add groceries and supermarket products to the shopping list, each with its own quantity and note when the user gave them. A product already on the list is not added twice (a quantity or note given now replaces the old one); one bought before comes back to buy.
 

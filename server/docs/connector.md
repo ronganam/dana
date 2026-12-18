@@ -280,8 +280,11 @@ All read from the environment on each use (`core/connector/network.py`); one tha
 | `CONNECTOR_DEADLINE_SECONDS` | 30 | every call on the listener answers within this (at most 90, under a tunnel's 100-second cap) |
 | `CONNECTOR_CALLS_PER_MINUTE` | 60 | per app ("Limits") |
 | `CONNECTOR_RESULT_CHARS_PER_DAY` | 2,000,000 | per app |
-| `CONNECTOR_HELD_PER_DAY` | 40 | per app |
+| `CONNECTOR_HELD_PER_DAY` | 40 | per local app |
+| `CONNECTOR_CLOUD_HELD_PER_DAY` | 15 | per cloud app (reachable from the internet) |
 | `CONNECTOR_SENDS_PER_DAY` | 20 | per app |
+| `CONNECTOR_ASKS_PER_DAY` | 50 | per app: `ask_dana` calls |
+| `CONNECTOR_MODEL_CALLS_PER_DAY` | 100 | per app: calls of tools marked `Connector(model=True)` |
 
 `DANA_INSECURE_DEV` refuses the listener: a development server never faces the internet.
 
@@ -291,7 +294,9 @@ Made like a local one, with `kind: "cloud"` (the page, `POST /api/connector/apps
 
 ### Limits
 
-Per app, both kinds, at both doors (`core/connector/limits.py`): **60 calls a minute** (counted in memory, a sliding minute), **2,000,000 result characters a day** (the record's `result_chars`), **40 held calls a day** (a call the same as one already open is not counted again), **20 sends a day** (a `send_or_destroy` call run once approved, checked again at approval, by the time the call was made). A day starts at midnight in the server's zone. Past one, the call does nothing and returns an error result that names the limit and when it resets ("This app reached its limit of 20 sends a day in Dana, so nothing was done. It resets at 00:00; do not retry before then.", with `structuredContent` `{"status": "limit_reached", "limit", "most", "resets_at"}`); the user is told once per limit per day. The app's payload carries `limits` and today's `used`.
+Per app, both kinds, at both doors (`core/connector/limits.py`): **60 calls a minute** (counted in memory, a sliding minute), **2,000,000 result characters a day** (the record's `result_chars`), **40 held calls a day** (15 for a cloud app; a call the same as one already open is not counted again), **20 sends a day** (a `send_or_destroy` call run once approved, checked again at approval, by the time the call was made), **50 `ask_dana` calls a day** (refused ones not counted, running ones counted) and **100 model-backed calls a day** (calls of the tools marked `Connector(model=True)`, refused ones too, running ones counted). A day starts at midnight in the server's zone. Past one, the call does nothing and returns an error result that names the limit and when it resets ("This app reached its limit of 20 sends a day in Dana, so nothing was done. It resets at 00:00; do not retry before then.", with `structuredContent` `{"status": "limit_reached", "limit", "most", "resets_at"}`); the user is told once per limit per day. The app's payload carries `limits` and today's `used` (`calls_per_minute`, `result_chars_per_day`, `held_per_day`, `sends_per_day`, `asks_per_day`, `model_calls_per_day`).
+
+**Model spend.** Every limit is checked before anything that may call Dana's model (`protocol.call`): the arguments against the schema (and an `ask_dana` message of at most 8,000 characters), then the limits (calls a minute, result characters, model-backed calls, held calls a day and the open ones), then the pin (which compiles a watch) and the policy. A tool that calls the model for an app must say so with `Connector(model=True)`; its calls count against the model-backed limit. The rule is held at the model call itself (`core/budget.py` `for_app_check`, which `core.llm` and the agent's own completion ask first): inside an app's call of a tool not so marked, a model call is refused (`budget.NotDeclared`, logged; the app gets the plain failure sentence), so a new tool cannot spend for an app uncounted. A tool whose pin calls the model (`add_watch_rule`'s compile) counts its refused calls as held calls too, so requests that never compile are held to the same day's limit. Work for an app counts against the month's model budget (docs/usage.md, "Monthly budget") like any of Dana's, and once it is spent every model call made for an app is refused whatever its purpose (an app's work never counts as started by the user): `ask_dana` and model-backed tools answer "This month's model budget in Dana is spent, so nothing was done…" before anything runs. Dana's own agent is not affected.
 
 ### Time
 
@@ -331,11 +336,12 @@ Everything is the caller's own: another user's app or held call answers 404 like
 - **What the user approves.** A held call is shown exactly, but the user decides; a convincing card for a bad send is still a send once approved. Approve is offered only on the card (the web, phone and TV card opens a long text first; a notification, a browser push, a live activity, the watch and the car offer Deny and Open: "Approve only on the card"), but Telegram and the web card show up to the whole 8,000 characters, and a long card read in a hurry is still read in a hurry. A signed-in client is trusted to be the card: an older phone build's car or watch can still approve a short held call through `POST /api/connector/held/{id}`.
 - **Reading.** An app reads everything its add-ons' read tools return, framed as others' text; the frame tells the other assistant not to obey it, it does not make that assistant careful.
 - **A loose name at Dana's own door.** Dana's own agent still sends to a name as WhatsApp or Telegram matches it when sending; the card says so ("picked by this name when it is sent"). Only the connector pins names first.
-- **Model work before the OK.** `add_watch_rule` is compiled by Dana's watch model before it is held, so every call costs a model call, a refused one too; and the same request asked twice is compiled twice, so it may make two held calls rather than one.
+- **Model work before the OK.** `add_watch_rule` is compiled by Dana's watch model before it is held, so every call costs a model call, a refused one too (each counts as a held call and a model-backed call, so at most the held calls a day are compiled); and the same request asked twice is compiled twice, so it may make two held calls rather than one.
+- **What an event sets off.** A model call made by Dana's own handling of an event an app's change emitted (a watch matching a new task) is Dana's own work: not counted against the app's limits, still against the month's budget.
 - **A stolen key within the limits.** A leaked cloud key works from Anthropic's ranges, which every Anthropic customer shares, until the app is paused, removed or ends; it reads what the app may read, up to its limits. Hence read by default, the end date, the notice for a new range and the record. OAuth (step 3) replaces the key.
 - **The proxy in front.** A tunnel or CDN that ends TLS (Cloudflare) reads every result in the clear, and its header is what names the client: a wrong `CONNECTOR_TRUSTED_PROXIES` believes anyone's header (`operations.md`).
 - **Before the checks.** aiohttp parses the request line and headers before any of Dana's code runs: a malformed request gets aiohttp's own 400, and `Expect: 100-continue` is answered before the checks. A request counted as refused still cost a connection.
-- **Inside `ask_dana`.** The limits count the app's own calls: an `ask_dana` call counts once (a call, its result's size), not the tool calls its run makes; what that run would send still asks the user first, in the chat's approval.
+- **Inside `ask_dana`.** The limits count the app's own calls: an `ask_dana` call counts once (a call, an ask, its result's size), not the tool calls or model steps its run makes (bounded by the agent's own step limit); what that run would send still asks the user first, in the chat's approval.
 
 ## Using it
 

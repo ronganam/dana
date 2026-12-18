@@ -23,13 +23,17 @@
           "calls_per_minute": 60,
           "result_chars_per_day": 2000000,
           "held_per_day": 40,
-          "sends_per_day": 20
+          "sends_per_day": 20,
+          "asks_per_day": 50,
+          "model_calls_per_day": 100
         },
         "used": {
           "calls_per_minute": 1,
           "result_chars_per_day": 0,
           "held_per_day": 0,
-          "sends_per_day": 0
+          "sends_per_day": 0,
+          "asks_per_day": 0,
+          "model_calls_per_day": 0
         }
       },
       {
@@ -53,14 +57,18 @@
         "limits": {
           "calls_per_minute": 60,
           "result_chars_per_day": 2000000,
-          "held_per_day": 40,
-          "sends_per_day": 20
+          "held_per_day": 15,
+          "sends_per_day": 20,
+          "asks_per_day": 50,
+          "model_calls_per_day": 100
         },
         "used": {
           "calls_per_minute": 1,
           "result_chars_per_day": 0,
           "held_per_day": 0,
-          "sends_per_day": 0
+          "sends_per_day": 0,
+          "asks_per_day": 0,
+          "model_calls_per_day": 0
         }
       },
       {
@@ -84,14 +92,18 @@
         "limits": {
           "calls_per_minute": 60,
           "result_chars_per_day": 2000000,
-          "held_per_day": 40,
-          "sends_per_day": 20
+          "held_per_day": 15,
+          "sends_per_day": 20,
+          "asks_per_day": 50,
+          "model_calls_per_day": 100
         },
         "used": {
           "calls_per_minute": 1,
           "result_chars_per_day": 0,
           "held_per_day": 0,
-          "sends_per_day": 0
+          "sends_per_day": 0,
+          "asks_per_day": 0,
+          "model_calls_per_day": 0
         }
       },
       {
@@ -115,14 +127,18 @@
         "limits": {
           "calls_per_minute": 60,
           "result_chars_per_day": 2000000,
-          "held_per_day": 40,
-          "sends_per_day": 20
+          "held_per_day": 15,
+          "sends_per_day": 20,
+          "asks_per_day": 50,
+          "model_calls_per_day": 100
         },
         "used": {
           "calls_per_minute": 1,
           "result_chars_per_day": 0,
           "held_per_day": 0,
-          "sends_per_day": 0
+          "sends_per_day": 0,
+          "asks_per_day": 0,
+          "model_calls_per_day": 0
         }
       }
     ],
@@ -275,14 +291,18 @@
       "limits": {
         "calls_per_minute": 60,
         "result_chars_per_day": 2000000,
-        "held_per_day": 40,
-        "sends_per_day": 20
+        "held_per_day": 15,
+        "sends_per_day": 20,
+        "asks_per_day": 50,
+        "model_calls_per_day": 100
       },
       "used": {
         "calls_per_minute": 1,
         "result_chars_per_day": 0,
         "held_per_day": 0,
-        "sends_per_day": 0
+        "sends_per_day": 0,
+        "asks_per_day": 0,
+        "model_calls_per_day": 0
       }
     },
     "token": "token-5",

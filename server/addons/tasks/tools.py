@@ -192,7 +192,7 @@ async def _nothing() -> None:
 
 
 @addon.tool(is_write=True, describe=approvals.add_task, connector=Connector(
-    "add_task", "Add a task",
+    "add_task", "Add a task", model=True,
     description=("Add a task to the user's task list in Dana; a time, place, car or wake-up trigger makes it a "
                  "reminder on their phone. With no trigger and no due date Dana picks the next natural moment from "
                  "the user's habits (getting home, leaving a place, this evening, waking up) and names it in the "
@@ -294,7 +294,7 @@ async def add_task(
 
 
 @addon.tool(is_write=True, describe=approvals.update_task, connector=Connector(
-    "update_task", "Update a task", others_text=True,
+    "update_task", "Update a task", others_text=True, model=True,
     description=("Change one of the user's tasks in Dana: complete or reopen it, rename it, or change its details, "
                  "group or reminders. Only what you pass changes; '' removes a field.")))
 async def update_task(

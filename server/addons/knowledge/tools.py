@@ -371,7 +371,7 @@ async def get_knowledge_item(conn: Connection, item_id: str) -> str:
 
 
 @addon.tool(is_write=True, connector=Connector(
-    "add_knowledge_item", "Add a knowledge entry",
+    "add_knowledge_item", "Add a knowledge entry", model=True,
     description=("Save an entry into a project of the user's knowledge base and return its ID: a note (free text), a "
                  "record (structured, with fields) or a link (a URL Dana turns into a transcript, summary and media). "
                  "list_knowledge_entries shows what a project already holds. In an 'options' section the entry is "
@@ -584,7 +584,7 @@ CHANGE_WORDS = {"title": "title", "body": "body", "kind": "kind", "fields": "fie
                 "section_id": "section", "decision": "decision"}
 
 
-@addon.tool(is_write=True, connector=Connector("update_knowledge_item", "Update a knowledge entry"))
+@addon.tool(is_write=True, connector=Connector("update_knowledge_item", "Update a knowledge entry", model=True))
 async def update_knowledge_item(conn: Connection, item_id: str, title: Optional[str] = None, body: Optional[str] = None,
                                 body_edits: Optional[list] = None, kind: Optional[str] = None,
                                 fields: Optional[list] = None, tags: Optional[list] = None,
