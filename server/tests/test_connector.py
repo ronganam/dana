@@ -437,10 +437,11 @@ async def test_apps_api(c: TestClient) -> Dict[str, Any]:
           and all(t["title"] and t["class"] for t in core_choice["tools"]), core_choice)
     tasks_choice = next((x for x in body["choices"] if x["addon"] == "tasks"), {})
     essentials_about = next(x for x in body["choices"] if x["addon"] == "essentials")["about"]
-    check("GET apps: each add-on's line says what an app would get in words: its description, then what its tools "
-          "may do by class (never the hosts it reaches)",
-          tasks_choice.get("about") == "Task lists, reminders and their triggers. Reads; add a task and update a task "
-          "run at once, with Undo; delete a task always asks you first."
+    check("GET apps: each add-on's line says what an app would get in words: what its marked tools give, then what "
+          "they may do by class (never the hosts it reaches)",
+          "your tasks and reminders: titles, notes, due dates" in tasks_choice.get("about", "")
+          and tasks_choice["about"].endswith(". Reads; add a task and update a task run at once, with Undo; delete a "
+                                              "task always asks you first.")
           and essentials_about.endswith(". Read only.") and "open-meteo" not in essentials_about
           and "Reaches" not in essentials_about, body["choices"])
     check("GET apps: the choices: essentials, tasks and lab, each tool's class and whether it may be allowed",

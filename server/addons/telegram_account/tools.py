@@ -43,7 +43,8 @@ def _unread(chats: List[tg.Chat], types: Optional[set], include_muted: bool, inc
             and (include_muted or not c.muted) and (include_archived or not c.archived)]
 
 
-@addon.tool(untrusted_result=True, connector=Connector("list_unread_telegram_chats", "List unread Telegram chats"))
+@addon.tool(untrusted_result=True, connector=Connector("list_unread_telegram_chats", "List unread Telegram chats",
+            gives="your unread Telegram chats and channels"))
 async def list_telegram_unread(conn: Connection, chat_type: str = "all", include_muted: bool = False,
                                include_archived: bool = False, limit: int = 30) -> str:
     """List the user's own Telegram chats and channels that have unread messages (their personal
@@ -108,7 +109,8 @@ def _resolve(chats: List[tg.Chat], query: str) -> Tuple[Optional[tg.Chat], List[
     return None, partial[:10]
 
 
-@addon.tool(untrusted_result=True, connector=Connector("read_telegram_chat", "Read a Telegram chat"))
+@addon.tool(untrusted_result=True, connector=Connector("read_telegram_chat", "Read a Telegram chat",
+            gives="every message of a Telegram chat or channel, both sides (codes hidden)"))
 async def read_telegram_chat(conn: Connection, chat: str, limit: int = 20, unread_only: bool = False,
                              search: Optional[str] = None) -> str:
     """Read messages from one of the user's own Telegram chats, groups or channels, newest last.
@@ -205,7 +207,7 @@ async def _pin_send(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
 
 
 @addon.tool(is_write=True, confirm=True, describe=_describe_send,
-            connector=Connector("send_telegram_message", "Send a Telegram message", pin=_pin_send,
+            connector=Connector("send_telegram_message", "Send a Telegram message", gives="sending Telegram messages as you", pin=_pin_send,
                                 others_text=True))
 async def send_telegram_message(conn: Connection, chat: str, text: str) -> str:
     """Send a Telegram message as the user (from their own account, not Dana's bot) to one of their

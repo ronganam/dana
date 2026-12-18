@@ -165,7 +165,7 @@
       {
         "addon": "essentials",
         "title": "Essentials",
-        "about": "The time, what's going on, asking you to pick, web search, the weather at Home, Python in a sandbox, your dashboards. Read only.",
+        "about": "The current time and your time zone; the weather at your Home zone (so, roughly where home is). Read only.",
         "tools": [
           {
             "name": "get_current_time",
@@ -186,7 +186,7 @@
       {
         "addon": "tasks",
         "title": "Tasks",
-        "about": "Task lists, reminders and their triggers. Reads; add a task and update a task run at once, with Undo; delete a task always asks you first.",
+        "about": "The names of your saved places (Home, work…); your tasks and reminders: titles, notes, due dates, lists, and their time and place triggers; your task lists; adding tasks and reminders, also for a time or a place; changing and completing your tasks; deleting a task. Reads; add a task and update a task run at once, with Undo; delete a task always asks you first.",
         "tools": [
           {
             "name": "add_task",
@@ -235,7 +235,7 @@
       {
         "addon": "lab",
         "title": "Lab",
-        "about": "Connector test add-on. Reads; switch the lab light and open a lab door ask you first; send a lab message and plan a lab session always ask you first.",
+        "about": "Read the lab notes; Read a framed note; Fail; Switch the lab light; Open a lab door; Send a lab message; Plan a lab session. Reads; switch the lab light and open a lab door ask you first; send a lab message and plan a lab session always ask you first.",
         "tools": [
           {
             "name": "lab_read",
