@@ -28,7 +28,7 @@ data class ConnectedApp(
     val name: String,
     /** `local` (the main listener) or `cloud` (Claude's apps, through the public door). */
     val kind: String,
-    /** `read` or `act`. */
+    /** `read` or `act`: what it may do now (an app over the internet reads only while the server lets such apps only read). */
     val level: String,
     /** `on` or `paused` (the app's own state; the switch is apart). */
     val state: String,
@@ -38,12 +38,17 @@ data class ConnectedApp(
     val callsToday: Int,
     /** Ends within a week. */
     val endsSoon: Boolean,
+    /** Why [level] is not the level the user chose (the server's sentence), or null when it is. */
+    val levelNote: String? = null,
 ) {
     val cloud: Boolean get() = kind == "cloud"
 }
 
-/** `GET /api/connector/apps`, the part the phone shows: the apps and whether the switch is on. */
-data class ConnectedApps(val apps: List<ConnectedApp>, val paused: Boolean)
+/**
+ * `GET /api/connector/apps`, the part the phone shows: the apps, whether the switch is on and, when the server lets
+ * apps over the internet only read, its sentence saying so (`cloud.levels_why`).
+ */
+data class ConnectedApps(val apps: List<ConnectedApp>, val paused: Boolean, val cloudReadsOnly: String? = null)
 
 /** `GET /api/connector/state` (admins): the switch, who changed it last and when, and what the public door refused. */
 data class ConnectorState(
@@ -95,7 +100,11 @@ object ConnectorWords {
      * call; "ends tomorrow 23:59" within its last week).
      */
     fun appLine(app: ConnectedApp, now: ZonedDateTime): String {
-        val level = if (app.level == "act") "Reads and acts" else "Reads only"
+        val level = when {
+            app.level == "act" -> "Reads and acts"
+            app.levelNote != null -> "Reads only for now"
+            else -> "Reads only"
+        }
         val where = if (app.cloud) "over the internet" else "on your network"
         val used = epochMs(app.lastUsedAt)?.let { "used ${agoWords(it, now)}" } ?: "never used"
         val ends = if (app.endsSoon && !app.expired) epochMs(app.expiresAt)?.let { "ends ${dayTimeWords(Instant.ofEpochMilli(it).atZone(now.zone), now)}" } else null
@@ -126,6 +135,7 @@ private data class ConnectedAppWire(
     val name: OptString = null,
     val kind: OptString = null,
     val level: OptString = null,
+    val levelNote: OptString = null,
     val state: OptString = null,
     val expired: Boolean = false,
     val expiresAt: OptString = null,
@@ -136,14 +146,21 @@ private data class ConnectedAppWire(
     fun toModel(): ConnectedApp? {
         val id = id ?: return null
         return ConnectedApp(
-            id = id, name = name ?: "An app", kind = kind ?: "local", level = level ?: "read", state = state ?: "on",
+            id = id, name = name ?: "An app", kind = kind ?: "local", level = level ?: "read", levelNote = levelNote, state = state ?: "on",
             expired = expired, expiresAt = expiresAt, lastUsedAt = lastUsedAt, callsToday = callsToday, endsSoon = endsSoon,
         )
     }
 }
 
 @Serializable
-private data class ConnectedAppsWire(val apps: LenientList<ConnectedAppWire> = emptyList(), val paused: Boolean = false)
+private data class CloudWire(val levels: List<String>? = null, val levelsWhy: OptString = null)
+
+@Serializable
+private data class ConnectedAppsWire(
+    val apps: LenientList<ConnectedAppWire> = emptyList(),
+    val paused: Boolean = false,
+    val cloud: CloudWire? = null,
+)
 
 @Serializable
 private data class RefusedWire(val week: Int = 0, val today: Int = 0)
@@ -185,7 +202,8 @@ class ConnectorApi(private val http: ApiClient) {
     companion object {
         fun parseApps(json: JsonObject): ConnectedApps {
             val w = ApiJson.decodeFromJsonElement(ConnectedAppsWire.serializer(), json)
-            return ConnectedApps(w.apps.mapNotNull { it.toModel() }, w.paused)
+            val readsOnly = w.cloud?.takeIf { c -> c.levels != null && "act" !in c.levels }?.let { it.levelsWhy ?: "Apps over the internet only read." }
+            return ConnectedApps(w.apps.mapNotNull { it.toModel() }, w.paused, readsOnly)
         }
 
         fun parseState(json: JsonObject): ConnectorState {

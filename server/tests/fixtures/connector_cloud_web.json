@@ -8,6 +8,8 @@
           "gate"
         ],
         "level": "act",
+        "stored_level": "act",
+        "level_note": null,
         "allowed": [],
         "state": "on",
         "expired": false,
@@ -45,6 +47,8 @@
           "gate"
         ],
         "level": "read",
+        "stored_level": "read",
+        "level_note": null,
         "allowed": [],
         "state": "on",
         "expired": false,
@@ -82,6 +86,8 @@
           "gate"
         ],
         "level": "act",
+        "stored_level": "act",
+        "level_note": null,
         "allowed": [],
         "state": "on",
         "expired": false,
@@ -119,6 +125,8 @@
           "gate"
         ],
         "level": "read",
+        "stored_level": "read",
+        "level_note": null,
         "allowed": [],
         "state": "on",
         "expired": false,
@@ -272,6 +280,11 @@
       "why": null,
       "set_up": true,
       "url": "https://connect.example.com/mcp",
+      "levels": [
+        "read",
+        "act"
+      ],
+      "levels_why": null,
       "default_days": 90,
       "max_days": 180,
       "default_expires_at": "2026-12-17T09:30:00+02:00"
@@ -286,6 +299,8 @@
         "gate"
       ],
       "level": "read",
+      "stored_level": "read",
+      "level_note": null,
       "allowed": [],
       "state": "on",
       "expired": false,
@@ -373,6 +388,11 @@
       "why": null,
       "set_up": true,
       "url": "https://connect.example.com/mcp",
+      "levels": [
+        "read",
+        "act"
+      ],
+      "levels_why": null,
       "default_days": 90,
       "max_days": 180,
       "default_expires_at": "2026-12-17T09:30:00+02:00"
@@ -427,5 +447,336 @@
       "status": "working",
       "action_id": "action_id-7"
     }
+  },
+  "reads_only": {
+    "apps": [
+      {
+        "id": "id-1",
+        "name": "Claude Code",
+        "addons": [
+          "gate"
+        ],
+        "level": "act",
+        "stored_level": "act",
+        "level_note": null,
+        "allowed": [],
+        "state": "on",
+        "expired": false,
+        "expires_at": null,
+        "created_at": "2026-12-17T09:30:00+02:00",
+        "last_used_at": null,
+        "last_client": "",
+        "calls_today": 0,
+        "calls_7d": 0,
+        "kind": "local",
+        "ends_soon": false,
+        "limits": {
+          "calls_per_minute": 60,
+          "result_chars_per_day": 2000000,
+          "held_per_day": 40,
+          "sends_per_day": 20,
+          "asks_per_day": 50,
+          "model_calls_per_day": 100,
+          "model_steps_per_day": 300
+        },
+        "used": {
+          "calls_per_minute": 1,
+          "result_chars_per_day": 0,
+          "held_per_day": 0,
+          "sends_per_day": 0,
+          "asks_per_day": 0,
+          "model_calls_per_day": 0,
+          "model_steps_per_day": 0
+        }
+      },
+      {
+        "id": "id-2",
+        "name": "Claude on the phone",
+        "addons": [
+          "gate"
+        ],
+        "level": "read",
+        "stored_level": "read",
+        "level_note": null,
+        "allowed": [],
+        "state": "on",
+        "expired": false,
+        "expires_at": "2026-12-17T09:30:00+02:00",
+        "created_at": "2026-12-17T09:30:00+02:00",
+        "last_used_at": null,
+        "last_client": "",
+        "calls_today": 0,
+        "calls_7d": 0,
+        "kind": "cloud",
+        "ends_soon": false,
+        "limits": {
+          "calls_per_minute": 60,
+          "result_chars_per_day": 2000000,
+          "held_per_day": 15,
+          "sends_per_day": 20,
+          "asks_per_day": 50,
+          "model_calls_per_day": 100,
+          "model_steps_per_day": 300
+        },
+        "used": {
+          "calls_per_minute": 1,
+          "result_chars_per_day": 0,
+          "held_per_day": 0,
+          "sends_per_day": 0,
+          "asks_per_day": 0,
+          "model_calls_per_day": 0,
+          "model_steps_per_day": 0
+        }
+      },
+      {
+        "id": "id-3",
+        "name": "Claude acts",
+        "addons": [
+          "gate"
+        ],
+        "level": "read",
+        "stored_level": "act",
+        "level_note": "You chose Reads and acts for it, but apps over the internet only read here, so for now it only reads. It gets its level back if that changes.",
+        "allowed": [],
+        "state": "on",
+        "expired": false,
+        "expires_at": "2026-12-17T09:30:00+02:00",
+        "created_at": "2026-12-17T09:30:00+02:00",
+        "last_used_at": null,
+        "last_client": "",
+        "calls_today": 1,
+        "calls_7d": 1,
+        "kind": "cloud",
+        "ends_soon": false,
+        "limits": {
+          "calls_per_minute": 60,
+          "result_chars_per_day": 2000000,
+          "held_per_day": 15,
+          "sends_per_day": 20,
+          "asks_per_day": 50,
+          "model_calls_per_day": 100,
+          "model_steps_per_day": 300
+        },
+        "used": {
+          "calls_per_minute": 1,
+          "result_chars_per_day": 0,
+          "held_per_day": 1,
+          "sends_per_day": 0,
+          "asks_per_day": 0,
+          "model_calls_per_day": 0,
+          "model_steps_per_day": 0
+        }
+      },
+      {
+        "id": "id-4",
+        "name": "Claude",
+        "addons": [
+          "gate"
+        ],
+        "level": "read",
+        "stored_level": "read",
+        "level_note": null,
+        "allowed": [],
+        "state": "on",
+        "expired": false,
+        "expires_at": "2026-12-17T09:30:00+02:00",
+        "created_at": "2026-12-17T09:30:00+02:00",
+        "last_used_at": null,
+        "last_client": "",
+        "calls_today": 0,
+        "calls_7d": 0,
+        "kind": "cloud",
+        "ends_soon": false,
+        "limits": {
+          "calls_per_minute": 60,
+          "result_chars_per_day": 2000000,
+          "held_per_day": 15,
+          "sends_per_day": 20,
+          "asks_per_day": 50,
+          "model_calls_per_day": 100,
+          "model_steps_per_day": 300
+        },
+        "used": {
+          "calls_per_minute": 1,
+          "result_chars_per_day": 0,
+          "held_per_day": 0,
+          "sends_per_day": 0,
+          "asks_per_day": 0,
+          "model_calls_per_day": 0,
+          "model_steps_per_day": 0
+        }
+      }
+    ],
+    "choices": [
+      {
+        "addon": "",
+        "core": true,
+        "title": "Dana",
+        "about": "Every connected app has these. Search, today's overview and live activities reach only the add-ons it sees; asking Dana runs Dana with this app's own tools, nothing more.",
+        "tools": [
+          {
+            "name": "get_user_context",
+            "tool": "get_user_context",
+            "title": "Get context about you",
+            "class": "read",
+            "allowable": false
+          },
+          {
+            "name": "search",
+            "tool": "search",
+            "title": "Search Dana",
+            "class": "read",
+            "allowable": false
+          },
+          {
+            "name": "get_today_overview",
+            "tool": "get_today_overview",
+            "title": "Get today's overview",
+            "class": "read",
+            "allowable": false
+          },
+          {
+            "name": "list_live_activities",
+            "tool": "list_live_activities",
+            "title": "List live activities",
+            "class": "read",
+            "allowable": false
+          },
+          {
+            "name": "get_action_status",
+            "tool": "get_action_status",
+            "title": "Get an action's status",
+            "class": "read",
+            "allowable": false
+          },
+          {
+            "name": "ask_dana",
+            "tool": "ask_dana",
+            "title": "Ask Dana",
+            "class": "outside",
+            "allowable": false
+          }
+        ]
+      },
+      {
+        "addon": "essentials",
+        "title": "Essentials",
+        "about": "The current time and your time zone; the weather at your Home zone (so, roughly where home is). Read only.",
+        "tools": [
+          {
+            "name": "get_current_time",
+            "tool": "get_current_time",
+            "title": "Get the current time",
+            "class": "read",
+            "allowable": false
+          },
+          {
+            "name": "get_weather",
+            "tool": "get_weather",
+            "title": "Get the weather",
+            "class": "read",
+            "allowable": false
+          }
+        ]
+      },
+      {
+        "addon": "gate",
+        "title": "Gate",
+        "about": "Read the gate log; Write a slow note; Open the gate; Send a gate message. Reads; write a slow note runs at once, with Undo; open the gate asks you first; send a gate message always asks you first.",
+        "tools": [
+          {
+            "name": "gate_read",
+            "tool": "gate_read",
+            "title": "Read the gate log",
+            "class": "read",
+            "allowable": false
+          },
+          {
+            "name": "gate_note",
+            "tool": "gate_note",
+            "title": "Write a slow note",
+            "class": "change",
+            "allowable": false
+          },
+          {
+            "name": "gate_open",
+            "tool": "gate_open",
+            "title": "Open the gate",
+            "class": "outside",
+            "allowable": true
+          },
+          {
+            "name": "gate_send",
+            "tool": "gate_send",
+            "title": "Send a gate message",
+            "class": "send_or_destroy",
+            "allowable": false
+          }
+        ]
+      }
+    ],
+    "levels": [
+      "read",
+      "act"
+    ],
+    "path": "/mcp",
+    "kinds": [
+      "local",
+      "cloud"
+    ],
+    "cloud": {
+      "available": true,
+      "why": null,
+      "set_up": true,
+      "url": "https://connect.example.com/mcp",
+      "levels": [
+        "read"
+      ],
+      "levels_why": "Apps over the internet only read: they can look things up in the add-ons you pick, but they can't change, send or switch anything. An app on your network can do more.",
+      "default_days": 90,
+      "max_days": 180,
+      "default_expires_at": "2026-12-17T09:30:00+02:00"
+    },
+    "paused": false
+  },
+  "held_reads_only": {
+    "held": [
+      {
+        "id": "id-8",
+        "app": {
+          "id": "id-3",
+          "name": "Claude acts"
+        },
+        "tool": "gate_send",
+        "class": "send_or_destroy",
+        "card": {
+          "title": "⁨Claude acts⁩ asks to gate send",
+          "heading": "Action",
+          "emoji": "⚠️",
+          "body_label": "",
+          "body": "",
+          "facts": [
+            [
+              "To",
+              "Gal"
+            ],
+            [
+              "Text",
+              "The gate is open"
+            ]
+          ],
+          "question": "Let ⁨Claude acts⁩ gate send?",
+          "yes": "Approve",
+          "no": "Deny",
+          "action": "Gate send",
+          "asker": "Claude acts"
+        },
+        "status": "waiting",
+        "asked_at": "2026-12-17T09:30:00+02:00",
+        "expires_at": "2026-12-17T09:30:00+02:00",
+        "blocked": "This app reaches Dana over the internet, and such apps only read now, so this can't be approved. Nothing was done: deny it, or let it expire."
+      }
+    ],
+    "paused": false
   }
 }

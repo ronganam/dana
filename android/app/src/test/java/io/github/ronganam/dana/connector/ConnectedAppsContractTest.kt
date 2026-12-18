@@ -54,6 +54,21 @@ class ConnectedAppsContractTest {
         assertTrue(ConnectorWords.appLine(used, now).startsWith("Reads and acts · on your network · used "))
     }
 
+    @Test fun appsOverTheInternetReadOnlyAsTheServerSays() {
+        val root = fixture("connector_cloud_web.json")
+        // While the server lets them act, there is nothing to say.
+        assertNull(ConnectorApi.parseApps(root.getValue("apps").jsonObject).cloudReadsOnly)
+        val apps = ConnectorApi.parseApps(root.getValue("reads_only").jsonObject)
+        assertTrue(apps.cloudReadsOnly!!.startsWith("Apps over the internet only read"))
+        val chosen = apps.apps.first { it.name == "Claude acts" }
+        assertEquals("read", chosen.level)
+        assertTrue(chosen.levelNote!!.isNotBlank())
+        assertTrue(ConnectorWords.appLine(chosen, now).startsWith("Reads only for now · over the internet · "))
+        val local = apps.apps.first { it.kind == "local" }
+        assertNull(local.levelNote)
+        assertTrue(ConnectorWords.appLine(local, now).startsWith("Reads and acts · on your network"))
+    }
+
     @Test fun theSwitchDecodesAndSaysWhoPausedIt() {
         val state = ConnectorApi.parseState(fixture("connector_cloud_web.json").getValue("state").jsonObject)
         assertFalse(state.paused)
