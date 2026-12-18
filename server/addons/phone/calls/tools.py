@@ -5,7 +5,7 @@ import logging
 import re
 import json
 from typing import Any, Dict, List, Literal, Optional
-from core import undo as undo_registry, undoable
+from core import authorship, undo as undo_registry, undoable
 from core.db import get_db_connection
 from core.undoable import safe_record
 from core.addons import Approval, Connection, Connector, may_see, quoted
@@ -194,7 +194,8 @@ def _call_extras(user: User, call_id: str, analysis_raw) -> str:
         out += "\n".join(f"- {s['id']}: {suggestion_line(s)}" for s in pending) + "\n\n"
     tasks = tasks_service.tasks_for_call(user, call_id) if may_see("tasks") else []
     if tasks:
-        out += "#### Tasks from this call:\n" + "\n".join(f"- {t['title']} ({t['status']}, ID: {t['id']})" for t in tasks) + "\n\n"
+        out += "#### Tasks from this call:\n" + "\n".join(
+            f"- {authorship.for_prompt(t, 'title', 'a task title')} ({t['status']}, ID: {t['id']})" for t in tasks) + "\n\n"
     return out
 
 

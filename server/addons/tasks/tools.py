@@ -146,7 +146,7 @@ def _task_or_error(user: User, item: str) -> Tuple[Optional[Dict[str, Any]], str
     if task:
         return task, ""
     if candidates:
-        listed = "; ".join(f"{c['title']} (ID: {c['id']})" for c in candidates[:8])
+        listed = "; ".join(f"{authorship.for_prompt(c, 'title', 'a task title')} (ID: {c['id']})" for c in candidates[:8])
         return None, f"Error: '{item}' matches several open tasks: {listed}. Call again with the ID."
     return None, f"Error: no task matches '{item}'. Use list_tasks to find it."
 
@@ -177,7 +177,7 @@ def _add_to_listed(user: User, task: Dict[str, Any], description: Optional[str],
         fields["due_date"] = _due(due_date)
     if triggers and (task.get("triggers") or "{}").strip() in ("", "{}"):
         fields["triggers"] = json.dumps(triggers)
-    head = f"Already on the list: '{task['title']}' (ID: {task['id']})."
+    head = f"Already on the list: '{authorship.for_prompt(task, 'title', 'a task title')}' (ID: {task['id']})."
     if not fields:
         return f"{head} There was nothing new to add. {SEPARATE_HINT}"
     before = service.save_task(user, task["id"], fields)
@@ -386,7 +386,8 @@ async def update_task(
         new = {k: v for k, v in new.items() if undoable.norm(v) != undoable.norm(before.get(k))}
         title = new.get("title", before["title"])
         if not new:
-            return f"Nothing to change: '{title}' (ID: {task_id}) is already like that."
+            return (f"Nothing to change: '{authorship.for_prompt(before, 'title', 'a task title')}' (ID: {task_id}) "
+                    "is already like that.")
         service.save_task(user, task_id, new)
     except (LookupError, ValueError, service.ReadOnly) as e:
         return f"Error: {e}"
@@ -404,7 +405,8 @@ async def update_task(
     if after:
         service.record_change_undo(user, label, task_id, before, after, "update_task")
     changed = ", ".join({"group_id": "group", "title": "title"}.get(k, k) for k in new)
-    return f"Updated task '{title}' (ID: {task_id}): {changed}."
+    shown = title if "title" in new else authorship.for_prompt(before, "title", "a task title")
+    return f"Updated task '{shown}' (ID: {task_id}): {changed}."
 
 
 def _pin_task(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
@@ -436,7 +438,7 @@ async def delete_task(conn: Connection, item: str) -> str:
         if task is None:
             return error
         deleted = service.delete_task(conn.user, task["id"])
-        return f"Deleted task '{deleted['title']}' (ID: {deleted['id']})."
+        return f"Deleted task '{authorship.for_prompt(deleted, 'title', 'a task title')}' (ID: {deleted['id']})."
     except (LookupError, service.ReadOnly) as e:
         return f"Error: {e}"
     except Exception as e:
@@ -498,7 +500,7 @@ async def list_tasks(conn: Connection, completed: bool = False, group: Optional[
             rows = db.execute(
                 f"""
                 SELECT t.id, t.title, t.description, t.priority, t.due_date, t.triggers, t.group_id, t.user_id,
-                       t.written_by_app, tg.name AS group_name
+                       t.written_by_app, t.app_text, tg.name AS group_name
                 FROM tasks t LEFT JOIN task_groups tg ON t.group_id = tg.id
                 WHERE t.status = ? AND {where}
                 ORDER BY {'t.updated_at' if completed else 't.created_at'} DESC, t.rowid DESC LIMIT ?
@@ -535,7 +537,7 @@ async def list_tasks(conn: Connection, completed: bool = False, group: Optional[
         if len(desc) > DESCRIPTION_SHOWN:
             desc = desc[:DESCRIPTION_SHOWN] + "… (cut)"
         # A task a connected app wrote: its words framed, naming the app (core/authorship.py).
-        title, desc = authorship.framed(r, r["title"], "a task's title"), authorship.framed(r, desc, "a task's note")
+        title, desc = authorship.for_prompt(r, "title", "a task's title"), authorship.for_prompt(r, "description", "a task's note", desc)
         lines.append(f"- {title} [{place}]" + (f" ({' · '.join(bits)})" if bits else "")
                      + (f" — {desc}" if desc else "") + f" (ID: {r['id']})")
     if total > len(rows):

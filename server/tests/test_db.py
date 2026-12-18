@@ -344,12 +344,12 @@ def test_convert_9_0():
           and all(r[-1] == ("'" + r[6][len("'session:"):] if r[6].startswith("'session:") else "''")
                   for r in usage_rows), str(usage_rows[:2]))
     expected["usage_events"] = usage_rows
-    # tasks m0003: no task was marked done by Dana (two columns), and nothing was noticed yet; tasks m0004: no
-    # task's text was written by a connected app (the last column).
+    # tasks m0003: no task was marked done by Dana (two columns), and nothing was noticed yet; tasks m0004 and
+    # m0005: no task's text was written by a connected app (the last two columns).
     task_rows = after.get("tasks", [])
     check("9.0: every task kept, none marked done by Dana, none written by an app, no evidence yet",
-          sorted(r[:-3] for r in task_rows) == sorted(expected.get("tasks", []))
-          and all(list(r[-3:]) == ["''", "''", "''"] for r in task_rows) and not after.get("task_evidence"),
+          sorted(r[:-4] for r in task_rows) == sorted(expected.get("tasks", []))
+          and all(list(r[-4:]) == ["''", "''", "''", "''"] for r in task_rows) and not after.get("task_evidence"),
           str(task_rows[:1]))
     expected["tasks"], expected["task_evidence"] = task_rows, after.get("task_evidence", [])
     # core m0020: no session holds a connected app's words (the fixture has no app sessions).
@@ -358,11 +358,13 @@ def test_convert_9_0():
           sorted(r[:-1] for r in session_rows) == sorted(expected.get("sessions", []))
           and all(r[-1] == "None" for r in session_rows), str(session_rows[:1]))
     expected["sessions"] = session_rows
-    # shopping m0002, people m0004, knowledge m0004: every row kept, none written by a connected app (last column).
+    # shopping m0002 / m0003, people and knowledge m0004 / m0005: every row kept, none written by a connected
+    # app (the last two columns).
     for table in ("shopping_items", "people", "entries"):
         rows = after.get(table, [])
         check(f"9.0: every row of {table} kept, none written by a connected app",
-              sorted(r[:-1] for r in rows) == sorted(expected.get(table, [])) and all(r[-1] == "''" for r in rows),
+              sorted(r[:-2] for r in rows) == sorted(expected.get(table, []))
+              and all(list(r[-2:]) == ["''", "''"] for r in rows),
               str(rows[:1]))
         expected[table] = rows
     changed = sorted(t for t in set(expected) | set(after) if expected.get(t) != after.get(t))

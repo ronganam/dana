@@ -9,8 +9,8 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 import litellm
 from core.runs import emit, add_undos, current_run
 from core.models import ModelProfile, escalation, resolve_profile
-from core import answer_ui, budget, clock, llm, tool_failure, undo, usage, user_locale, user_profile, users
-from core.text import carries_untrusted, framed_here, untrusted
+from core import answer_ui, authorship, budget, clock, llm, tool_failure, undo, usage, user_locale, user_profile, users
+from core.text import carries_untrusted, untrusted, wholly_framed_here
 from core.users import User
 from core.addons import registry
 
@@ -89,9 +89,10 @@ def limit_tool_output(text: str, limit: int = MAX_TOOL_RESULT_CHARS) -> str:
 def for_model(tool_name: str, result: str) -> str:
     """A tool's result as the model reads it and history keeps it: the result of an
     ``untrusted_result`` tool framed as text other people wrote (``core.text.untrusted``), unless
-    the tool framed it itself (a frame made here, not text that only looks like one); every other
-    result as is."""
-    if not registry.returns_untrusted(tool_name) or framed_here(result):
+    the tool framed all of it itself (one frame made here, not text that only looks like one: a result that
+    frames only a part, a person's notes an app wrote among the calls and messages, is framed whole); every
+    other result as is."""
+    if not registry.returns_untrusted(tool_name) or wholly_framed_here(result):
         return result
     return untrusted(f"what the {tool_name} tool returned", result)
 
@@ -752,6 +753,24 @@ class AgentOrchestrator:
     # --- Loop ---------------------------------------------------------------
 
     async def _run_loop(
+        self,
+        messages: List[Dict[str, Any]],
+        new_entries: List[Dict[str, Any]],
+        iteration: int,
+        max_iterations: int,
+        pending_tool_calls: Optional[List[Any]] = None,
+        model_id: Optional[str] = None,
+        untrusted_content: Union[bool, str] = False,
+        purpose: str = "chat",
+    ) -> Any:
+        """:meth:`_loop` with the turn known to the tools it runs: whose words a text they write is
+        (core/authorship.py: an app's whose framed words the turn read, or the column's app in a turn
+        carrying others' text)."""
+        with authorship.turn(messages, untrusted_content):
+            return await self._loop(messages, new_entries, iteration, max_iterations, pending_tool_calls,
+                                    model_id=model_id, untrusted_content=untrusted_content, purpose=purpose)
+
+    async def _loop(
         self,
         messages: List[Dict[str, Any]],
         new_entries: List[Dict[str, Any]],

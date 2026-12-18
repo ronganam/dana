@@ -139,11 +139,13 @@ def context_prompt(user: User, person_id: str) -> Optional[str]:
     if b.get("points") or b.get("open") or calls or msgs:
         heard = untrusted("their calls and messages (and the brief written from them)", heard)
     return (
-        f"## Opened from a person: {p['name']}\n"
-        f"Person id {p['id']}; relation: {p['relation'] or '-'}; phones: {', '.join(p['phones']) or '-'}; "
-        f"birthday: {p['birthday'] or '-'}; notes: {authorship.framed(p, p['notes'], 'notes about this person') or '-'}.\n"
+        f"## Opened from a person: {authorship.for_prompt(p, 'name', 'a person name')}\n"
+        f"Person id {p['id']}; relation: {authorship.for_prompt(p, 'relation', 'who this person is to the user') or '-'}; "
+        f"phones: {', '.join(p['phones']) or '-'}; "
+        f"birthday: {p['birthday'] or '-'}; notes: {authorship.for_prompt(p, 'notes', 'notes about this person') or '-'}.\n"
         f"Last contact {p['stats']['last_contact_ago'] or 'unknown'}; typical gap {p['stats']['typical_gap_days'] or '?'} days.\n"
-        + heard + "\nOpen tasks:\n" + ("\n".join(f"- {t['title']} ({t['id']})" for t in p["tasks"]) or "- none")
+        + heard + "\nOpen tasks:\n" + ("\n".join(f"- {authorship.for_prompt(t, 'title', 'a task title')} ({t['id']})"
+                                                   for t in p["tasks"]) or "- none")
         + "\nFor full call transcripts use the call tools; to change their details use update_person; "
           "link new tasks with link_task_to_person."
     )

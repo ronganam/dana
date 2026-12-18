@@ -14,7 +14,7 @@ import json
 import logging
 from typing import Any, Dict, List, Optional
 
-from core import clock, user_profile, zones
+from core import authorship, clock, user_profile, zones
 from core.db import get_db_connection
 from core.users import User
 from core.addons import store
@@ -49,9 +49,10 @@ def open_tasks(user: Optional[User]) -> List[Dict[str, str]]:
         where, args = tasks_service.visible_sql(user, "")
         with get_db_connection() as conn:
             rows = conn.execute(
-                f"SELECT id, title FROM tasks WHERE status != 'completed' AND {where} ORDER BY created_at DESC LIMIT 60",
-                args).fetchall()
-        return [{"id": r["id"], "title": r["title"]} for r in rows]
+                f"SELECT id, title, written_by_app, app_text FROM tasks WHERE status != 'completed' AND {where} "
+                "ORDER BY created_at DESC LIMIT 60", args).fetchall()
+        # a title a connected app wrote says so: the prompts frame it (core/authorship.py)
+        return [authorship.item_of(r, {"id": r["id"], "title": r["title"]}, tasks_service.TEXT_COLUMNS) for r in rows]
     except Exception:
         return []
 
@@ -83,7 +84,7 @@ def known_refs(tasks: List[Dict[str, str]], pending: List[Dict[str, str]]) -> Di
     """Short numbers for what the user already has, as the prompts list it: ``t1``… their open
     tasks, ``s1``… their pending suggestions → ``{type, id, title}``. An extracted item about one
     of them names its number (``about``; addons/phone/known.py takes it from there)."""
-    refs = {f"t{i + 1}": {"type": "task", "id": t["id"], "title": t["title"]} for i, t in enumerate(tasks)}
+    refs = {f"t{i + 1}": {**t, "type": "task", "id": t["id"], "title": t["title"]} for i, t in enumerate(tasks)}
     refs.update({f"s{i + 1}": {"type": "suggestion", "id": s["id"], "title": s["title"]}
                  for i, s in enumerate(pending)})
     return refs
@@ -97,7 +98,8 @@ def refs_of(ctx: Dict[str, Any]) -> Dict[str, Dict[str, str]]:
 def known_block(ctx: Dict[str, Any]) -> str:
     """The prompts' numbered list of what the user already has (:func:`known_refs`)."""
     refs = refs_of(ctx)
-    tasks = [f"- {k}: {v['title'][:100]}" for k, v in refs.items() if v["type"] == "task"]
+    tasks = [f"- {k}: {authorship.for_prompt(v, 'title', 'a task title', v['title'][:100])}"
+             for k, v in refs.items() if v["type"] == "task"]
     sugg = [f"- {k}: {v['title'][:100]}" for k, v in refs.items() if v["type"] == "suggestion"]
     return ("Open tasks:\n" + ("\n".join(tasks) or "- (none)") + "\nSuggestions waiting for an answer:\n"
             + ("\n".join(sugg) or "- (none)"))

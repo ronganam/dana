@@ -30,6 +30,10 @@ from addons.tasks import links as task_links
 
 # --- Scope -----------------------------------------------------------------------------
 
+
+# The columns whose text an app may write (core/authorship.py): each keeps which app wrote it.
+TEXT_COLUMNS = ("name", "aliases", "relation", "notes")
+
 def has_people(user: Optional[User]) -> bool:
     return user is not None and connections.is_connected(user, ADDON)
 
@@ -91,7 +95,9 @@ def to_api(r: sqlite3.Row, conn: Optional[sqlite3.Connection] = None, *,
     return {
         "id": r["id"], "name": r["name"], "aliases": loads(r["aliases"], []),
         "phones": phones, "relation": r["relation"] or "", "notes": r["notes"] or "",
-        "added_by_app": authorship.app_name(r["written_by_app"] if "written_by_app" in r.keys() else ""),
+        "added_by_app": authorship.app_name(authorship.any_app(r, TEXT_COLUMNS)),
+        # which of the text an app wrote, {column: app id} (core/authorship.py: prompts frame those columns)
+        authorship.MARKS: authorship.marks(r, TEXT_COLUMNS),
         "birthday": r["birthday"] or "", "emails": loads(r["emails"], []),
         "pinned": bool(r["pinned"]), "hidden": bool(r["hidden"]),
         "source": r["source"], "initials": initials(r["name"]),
@@ -148,6 +154,22 @@ def add_phone(conn: sqlite3.Connection, user: User, person_id: str, phone: str) 
     return True
 
 
+# A name a connected app gives a person travels further than the person (a call's or a message's party, an open
+# loop's "who"), where no frame says whose words it is: from an app it must look like a name.
+_NAME_SHAPE = re.compile(r"^[^\W\d_][\w.'’״׳ -]{0,59}$")
+
+
+def _app_name_shape(names: Iterable[str]) -> None:
+    """ValueError when the connected app the current work is for gives a name that does not look like one."""
+    from core.addons import registry  # read at call time: core.addons imports the add-ons' layer
+    if registry.acting_for() is None:
+        return
+    for name in names:
+        name = re.sub(r"\s+", " ", str(name or "")).strip()
+        if name and (not _NAME_SHAPE.match(name) or len(name.split()) > 5):
+            raise ValueError("a name from a connected app is a name: letters, up to 5 words and 60 characters")
+
+
 def create_person(user: User, name: str, *, phones: Iterable[str] = (), aliases: Iterable[str] = (),
                   relation: str = "", notes: str = "", birthday: str = "", pinned: bool = False,
                   hidden: bool = False, source: str = "manual", conn: Optional[sqlite3.Connection] = None,
@@ -156,18 +178,23 @@ def create_person(user: User, name: str, *, phones: Iterable[str] = (), aliases:
     name = re.sub(r"\s+", " ", name or "").strip()[:120]
     if not name:
         raise ValueError("name is required")
+    _app_name_shape([name, *aliases])
     pid = str(uuid.uuid4())
     now = now_iso()
+    relation, notes = (relation or "").strip()[:80], (notes or "").strip()[:4000]
+    # A person an app's work creates (update_person naming nobody known) is the app's words (core/authorship.py).
+    marks = authorship.writes(None, [c for c, v in (("name", name), ("relation", relation), ("notes", notes)) if v])
     own = conn is None
     conn = conn or get_db_connection()
     try:
         conn.execute(
             "INSERT INTO people (id, user_id, name, aliases, relation, notes, birthday, pinned, hidden, source, "
-            "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "created_at, updated_at, written_by_app, app_text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (pid, user.id, name,
              json.dumps([a for a in clean_list(aliases) if norm_name(a) != norm_name(name)], ensure_ascii=False),
-             (relation or "").strip()[:80], (notes or "").strip()[:4000], valid_birthday(birthday),
-             1 if pinned else 0, 1 if hidden else 0, source, now, now))
+             relation, notes, valid_birthday(birthday),
+             1 if pinned else 0, 1 if hidden else 0, source, now, now, marks[authorship.SUMMARY],
+             marks[authorship.MARKS]))
         for p in phones or []:
             add_phone(conn, user, pid, p)
         if recheck:
@@ -198,6 +225,8 @@ def update_person(user: User, person_id: str, changes: Dict[str, Any]) -> Dict[s
             aliases = clean_list(changes["aliases"])
         if changes.get("add_alias"):
             aliases = clean_list([*aliases, changes["add_alias"]])
+        _app_name_shape([sets.get("name", ""), changes.get("add_alias") or "",
+                         *(changes["aliases"] if isinstance(changes.get("aliases"), list) else [])])
         name = sets.get("name", r["name"])
         if "aliases" in changes or changes.get("add_alias") or "name" in sets:
             if "name" in sets and norm_name(r["name"]) != norm_name(name):
@@ -224,8 +253,19 @@ def update_person(user: User, person_id: str, changes: Dict[str, Any]) -> Dict[s
         if changes.get("add_phone"):
             if not add_phone(conn, user, person_id, str(changes["add_phone"])):
                 raise ValueError("not a phone number")
-        if any(f in sets for f in ("name", "relation", "notes")):  # an app's words, or the user's own once they change them
-            sets["written_by_app"] = authorship.writing_app()
+        written = [f for f in TEXT_COLUMNS if f in sets and (sets[f] or "") != (r[f] or "")]
+        if authorship.MARKS in changes:  # an undo: each column back to whoever wrote it
+            sets.update(authorship.restored({authorship.MARKS: changes[authorship.MARKS]}, r,
+                                            [f for f in TEXT_COLUMNS if f in sets], TEXT_COLUMNS))
+        elif written:  # each column written: an app's words, or the user's own once they write that column
+            # A renamed person keeps the old name as an alias: when an app wrote that name, the aliases carry it.
+            old_name = authorship.marks(r, TEXT_COLUMNS).get("name", "") if "name" in written else ""
+            if old_name and "aliases" in written:
+                written.remove("aliases")
+                with authorship.carrying(old_name):
+                    carried = authorship.writes(r, ["aliases"], TEXT_COLUMNS, sets)
+                r = {**dict(r), **carried}
+            sets.update(authorship.writes(r, written, TEXT_COLUMNS, sets))
         if sets:
             sets["updated_at"] = now_iso()
             # scoped: row(conn, user, person_id) checked above

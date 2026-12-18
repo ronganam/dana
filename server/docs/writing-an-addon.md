@@ -270,7 +270,7 @@ from core.addons import may_see
 counts = tasks_service.project_task_counts(user, ids) if may_see("tasks") else {}
 ```
 
-A marked tool that writes free text Dana later reads (a title, a note) keeps who wrote it: a `written_by_app` column set to `core.authorship.writing_app()` whenever the text is written (the app's id in an app's work, `''` for the user's own), shown in payloads as `added_by_app` (`authorship.app_name`) and read by Dana's agent through `authorship.framed(row, text, "a task's title")` (docs/connector.md, "Whose words").
+A marked tool that writes free text Dana later reads (a title, a note) keeps who wrote it, per column: an `app_text` column (`{column: app id}`) and `written_by_app` (an app with words still in the row), set by `core.authorship.writes(before, changed_columns, TEXT_COLUMNS, values)` on every write and `authorship.restored(...)` on an undo; payloads show `added_by_app` (`authorship.app_name(authorship.any_app(row, TEXT_COLUMNS))`), and every prompt reads such a column through `authorship.for_prompt(row, "title", "a task's title")` (docs/connector.md, "Rows an app wrote").
 
 A tool that lists messages other people wrote passes each one through `shown_to_app(message, sender=None)` (from `core.addons`; `sender` an SMS's sender when known): for Dana's own work it returns the message as it is, for a connected app's it replaces a verification or login message by one line and cuts card numbers to their last four (docs/connector.md, "Codes and card numbers"). The whole result is guarded again where it runs, by line, so a message spread over lines is still caught; per message is finer and knows the sender.
 
