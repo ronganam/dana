@@ -294,7 +294,7 @@ fun ThreadPane(viewModel: MainViewModel, onClose: (() -> Unit)?, modifier: Modif
                 item(key = "selection_request_card") {
                     SelectionCard(
                         request = sel,
-                        onSelect = { indices -> chat.sendSelection(indices) },
+                        onSelect = { picked -> chat.sendSelection(picked) },
                         onCancel = { chat.cancelSelection() },
                         modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)
                     )

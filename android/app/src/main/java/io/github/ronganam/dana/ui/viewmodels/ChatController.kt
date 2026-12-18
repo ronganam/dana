@@ -31,6 +31,7 @@ import io.github.ronganam.dana.data.network.SessionBusyException
 import io.github.ronganam.dana.data.network.SessionItem
 import io.github.ronganam.dana.data.network.SessionState
 import io.github.ronganam.dana.data.network.TapRefusedException
+import io.github.ronganam.dana.data.network.AnswerRefusedException
 import io.github.ronganam.dana.data.screen.OutgoingScreen
 import io.github.ronganam.dana.data.screen.ScreenAttachments
 import kotlinx.coroutines.CancellationException
@@ -594,7 +595,11 @@ class ChatController(
                 renderer.thinking(texts.get(R.string.chat_reconnecting))
             }
 
-            override fun onFailed(e: Exception) = if (e is TapRefusedException) refuseTap(e, sent) else reportStreamFailure(e)
+            override fun onFailed(e: Exception) = when (e) {
+                is TapRefusedException -> refuseTap(e, sent)
+                is AnswerRefusedException -> refuseAnswer(e)
+                else -> reportStreamFailure(e)
+            }
 
             override fun onCancelled() = transcript.removeThinking()
 
@@ -628,6 +633,18 @@ class ChatController(
                 }
             )
         )
+    }
+
+    /**
+     * The server refused an answer to a connected app's request (`read_first`, `card_only`,
+     * `not_offered`): nothing ran, Dana says the server's sentence, and the session is read again
+     * so what still waits shows again.
+     */
+    private fun refuseAnswer(e: AnswerRefusedException) {
+        transcript.removeThinking()
+        _chatStatusText.value = ""
+        assistantLine(e.sentence.ifBlank { texts.get(R.string.chat_answer_refused) })
+        followBusyRun = true
     }
 
     private fun reportStreamFailure(e: Exception) {
@@ -917,14 +934,32 @@ class ChatController(
         )
     }
 
-    fun sendSelection(indices: List<Int>) {
+    /**
+     * A pick on the pick card: [picked] is the card's proof it showed the prompt and every option
+     * whole (only the card makes one: [ApprovalReading.Picked]); it goes as `"read": true`, which
+     * the server needs for a connected app's pick (server docs/connector.md, "Picks and more steps").
+     */
+    fun sendSelection(picked: ApprovalReading.Picked) = answerSelection(picked.indices, picked)
+
+    /**
+     * A pick of Dana's own made where not every option was drawn (the TV's panel holds six): it
+     * goes without a proof, which Dana's own pick doesn't need; a connected app's is never offered
+     * there (the server would refuse it: `read_first`).
+     */
+    fun sendOwnSelection(indices: List<Int>) {
+        if (indices.isEmpty() || prompts.selection.value?.byApp != false) return
+        answerSelection(indices, null)
+    }
+
+    /** Cancel the pick (an empty pick): like a deny, it always works. */
+    fun cancelSelection() = answerSelection(emptyList(), null)
+
+    private fun answerSelection(indices: List<Int>, picked: ApprovalReading.Picked?) {
         if (!prompts.hasSelection()) return
         if (!ensureCanReachServer(R.string.chat_selection_not_sent)) return
         prompts.takeSelection()
-        streamAction(texts.get(if (indices.isEmpty()) R.string.chat_cancelling else R.string.chat_submitting_selection), "select", selection = indices)
+        streamAction(texts.get(if (indices.isEmpty()) R.string.chat_cancelling else R.string.chat_submitting_selection), "select", selection = indices, read = picked)
     }
-
-    fun cancelSelection() = sendSelection(emptyList())
 
     /** Grant more iterations to a run that hit the step limit. */
     fun extendIterations() {
@@ -942,7 +977,7 @@ class ChatController(
         streamAction(texts.get(R.string.chat_wrapping_up), "decline_iterations")
     }
 
-    private fun streamAction(statusText: String, action: String, toolCallId: String? = null, selection: List<Int>? = null, read: ApprovalReading.Read? = null) {
+    private fun streamAction(statusText: String, action: String, toolCallId: String? = null, selection: List<Int>? = null, read: ApprovalReading.Proof? = null) {
         val payload = RunAction(sessionId, action, deviceParam(), toolCallId, selection)
         runAssistantStream(statusText) { onEvent -> ctx.api.chat.act(payload, read, onEvent) }
     }

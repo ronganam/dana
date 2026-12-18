@@ -35,7 +35,12 @@ data class Task(
      */
     val moment: OptString = null,
     /** Where the task came from / what it relates to (calls, chats…). */
-    val links: LenientList<TaskLink> = emptyList()
+    val links: LenientList<TaskLink> = emptyList(),
+    /**
+     * The connected app that wrote some of its text (server `added_by_app`; null for the user's
+     * own): the editor says "Added by ‹app›" ([AppAuthorship]).
+     */
+    val addedByApp: OptString = null
 )
 
 /** A task ↔ item relation (`task_links`); call links carry the call's title/contact. */
@@ -191,8 +196,16 @@ data class SelectionOption(
 data class SelectionRequest(
     val prompt: String,
     val options: List<SelectionOption>,
-    val multiple: Boolean = false
-)
+    val multiple: Boolean = false,
+    /**
+     * The connected app it was asked for (server `asker`; "" for Dana's own): picked only on its
+     * card, which shows it whole ([io.github.ronganam.dana.data.chat.ApprovalReading.Picked]),
+     * never from the watch or the car (server docs/connector.md, "Picks and more steps").
+     */
+    val asker: String = ""
+) {
+    val byApp: Boolean get() = asker.isNotBlank()
+}
 
 /**
  * The agent ran out of iteration budget mid-task. The user decides whether to

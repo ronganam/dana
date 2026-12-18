@@ -75,6 +75,7 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import io.github.ronganam.dana.data.chat.ApprovalReading
+import io.github.ronganam.dana.data.models.SelectionRequest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -218,8 +219,9 @@ fun TvAssistantOverlay(vm: MainViewModel, onListen: () -> Unit) {
                 )
             }
             selection?.let { sel ->
-                SelectionRows(sel.prompt, sel.options.map { it.label }, multiple = sel.multiple,
-                    onPick = { vm.chatController.sendSelection(listOf(it)) },
+                SelectionRows(sel,
+                    onPick = { picked -> vm.chatController.sendSelection(picked) },
+                    onPickOwn = { vm.chatController.sendOwnSelection(listOf(it)) },
                     onCancel = { vm.chatController.cancelSelection() })
             }
         }
@@ -396,17 +398,38 @@ internal fun ApprovalRow(view: io.github.ronganam.dana.data.chat.ApprovalView, o
     }
 }
 
-/** Dana asks to choose: the options as rows (the first has focus), then Cancel. */
+/**
+ * Dana asks to choose: the options as rows (the first has focus), then Cancel. A pick carries the
+ * card's proof ([ApprovalReading.Picked]) when the rows drew every option, each label whole; a
+ * connected app's pick ([SelectionRequest.asker]) with more options than the panel holds
+ * ([TV_OPTIONS]) is not picked here ("Open Dana on your phone to pick"; Cancel still works).
+ */
 @Composable
-private fun SelectionRows(prompt: String, options: List<String>, multiple: Boolean, onPick: (Int) -> Unit, onCancel: () -> Unit) {
+private fun SelectionRows(request: SelectionRequest, onPick: (ApprovalReading.Picked) -> Unit, onPickOwn: (Int) -> Unit, onCancel: () -> Unit) {
     val first = remember { FocusRequester() }
+    val options = request.options.map { it.label }
     LaunchedEffect(options) { runCatching { first.requestFocus() } }
+    val drawn = minOf(options.size, TV_OPTIONS)
+    val offered = !request.byApp || drawn == options.size
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (prompt.isNotBlank()) Text(prompt, style = TvType.body, color = MaterialTheme.colorScheme.onSurface)
-        options.take(6).forEachIndexed { i, label ->
-            TvRow(label, focusRequester = if (i == 0) first else null) { onPick(i) }
+        if (request.byApp) Text("${request.asker} asks", style = TvType.small, color = MaterialTheme.colorScheme.outline)
+        if (request.prompt.isNotBlank()) Text(request.prompt, style = TvType.body, color = MaterialTheme.colorScheme.onSurface)
+        if (offered) {
+            options.take(drawn).forEachIndexed { i, label ->
+                TvRow(label, focusRequester = if (i == 0) first else null, titleLines = Int.MAX_VALUE) {
+                    // Every option drawn whole: the proof. Dana's own pick with more options than the panel holds goes without
+                    // one (it needs none); an app's is not offered then (above).
+                    val picked = ApprovalReading.Picked.of(request, listOf(i), drawn = drawn)
+                    if (picked != null) onPick(picked) else onPickOwn(i)
+                }
+            }
+            if (request.multiple) Text("Pick one here; say more to choose several.", style = TvType.small, color = MaterialTheme.colorScheme.outline)
+        } else {
+            Text("Open Dana on your phone to pick: it has more options than fit here.", style = TvType.small, color = MaterialTheme.colorScheme.outline)
         }
-        if (multiple) Text("Pick one here; say more to choose several.", style = TvType.small, color = MaterialTheme.colorScheme.outline)
-        TvButton("Cancel", onClick = onCancel)
+        TvButton("Cancel", onClick = onCancel, focusRequester = if (offered) null else first)
     }
 }
+
+/** The most options the TV's panel draws as rows. */
+private const val TV_OPTIONS = 6

@@ -106,6 +106,9 @@ class WearPayloadsTest {
         assertNull("a live frame is not final", partial.status ?: partial.response ?: partial.messages)
         val noPrompt = WearReply.decode("""{"status": "waiting_selection", "selection_request": {"options": [{"label": "A"}]}}""")!!
         assertNull(noPrompt.selection!!.prompt)
+        assertEquals("Dana's own pick (or an older phone's) names no app", "", noPrompt.selection!!.asker)
+        val appPick = WearReply(selection = WearSelection(prompt = "Which list?", options = listOf(WearOption("Groceries")), asker = "Claude"))
+        assertEquals("a connected app's pick names it: the watch offers Cancel and Open on phone", "Claude", WearReply.decode(appPick.encode())!!.selection!!.asker)
         assertEquals("", noPrompt.selection!!.options.single().value)
         assertNull(WearReply.decode("[]"))
         val older = WearReply.decode("""{"tool_calls": [{"tool_name": "add_task"}], "pending_approval": {"tool_name": "send_email", "tool_call_id": "c1"}}""")!!

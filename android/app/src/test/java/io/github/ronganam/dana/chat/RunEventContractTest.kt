@@ -87,4 +87,16 @@ class RunEventContractTest {
             listOf(0.8412, 0.004, 12.5, 1234.4).map(ConversationCost::usd)
         )
     }
+
+    /** A pick asked in a connected app's work names the app (`asker`, server `scope.asker`): in the event and in the state. */
+    @Test
+    fun aPickNamesTheAppThatAsks() {
+        val event = ChatApi.parseEvent("""{"type": "selection_required", "id": "c1", "prompt": "Which list?", "options": [{"label": "Groceries"}, {"label": "Hardware"}], "multiple": false, "asker": "Claude"}""")!!
+        assertEquals("Claude", event.selection?.asker)
+        assertTrue(event.selection!!.byApp)
+        val own = ChatApi.parseEvent("""{"type": "selection_required", "id": "c1", "prompt": "Which?", "options": [{"label": "A"}]}""")!!
+        assertFalse(own.selection!!.byApp)
+        val state = ChatApi.parseEvent("""{"type": "state", "state": {"session_id": "watch-1", "status": "awaiting_selection", "messages": [], "selection_request": {"prompt": "Which list?", "options": [{"label": "Groceries"}], "multiple": false, "asker": "Claude"}}}""")!!.state!!
+        assertEquals("Claude", state.selection?.asker)
+    }
 }
