@@ -4,6 +4,8 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import io.github.ronganam.dana.ui.components.AddedByApp
+import io.github.ronganam.dana.data.models.AppAuthorship
 import io.github.ronganam.dana.ui.components.circuit.PageHeader
 import android.content.Intent
 import androidx.compose.foundation.background
@@ -111,6 +113,8 @@ fun PersonPage(
             }
             val head: LazyListScope.() -> Unit = {
                 item(key = "hero") { Hero(p, actions = if (onBack == null) ({ personActions(p) }) else null, showName = onBack == null) }
+                // A connected app wrote some of their text: one quiet line (server docs/connector.md, "Whose words").
+                if (AppAuthorship.line(p.addedByApp) != null) item(key = "by_app") { AddedByApp(p.addedByApp, Modifier.padding(bottom = 8.dp)) }
                 item(key = "actions") {
                     QuickActions(phone = p.phones.firstOrNull(), askLabel = "Ask Dana", onCall = onCall, onWhatsApp = whatsApp, onAsk = { onAsk(p.id) })
                 }

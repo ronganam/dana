@@ -35,7 +35,12 @@ data class Task(
      */
     val moment: OptString = null,
     /** Where the task came from / what it relates to (calls, chats…). */
-    val links: LenientList<TaskLink> = emptyList()
+    val links: LenientList<TaskLink> = emptyList(),
+    /**
+     * The connected app that wrote some of its text (server `added_by_app`; null for the user's
+     * own): the editor says "Added by ‹app›" ([AppAuthorship]).
+     */
+    val addedByApp: OptString = null
 )
 
 /** A task ↔ item relation (`task_links`); call links carry the call's title/contact. */

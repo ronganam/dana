@@ -44,7 +44,14 @@ data class ShoppingItem(
     val addedBy: Who? = null,
     val createdAt: String? = null,
     /** Shown before the server has it (an add on its way or queued). Never sent. */
-    val pending: Boolean = false
+    val pending: Boolean = false,
+    /**
+     * The connected app that wrote some of its text (server `added_by_app`: the app's name while
+     * any of its text is still the app's; "a connected app" once removed), null for the user's own.
+     */
+    val addedByApp: String? = null,
+    /** Which of its text an app wrote (`app_text`: column → app id, "" for none). */
+    val appText: Map<String, String> = emptyMap()
 )
 
 data class Usual(val name: String, val category: String, val times: Int)
@@ -104,10 +111,11 @@ private data class ListWire(
 private data class ItemWire(
     val id: String = "", val name: String = "", val quantity: String = "", val note: String = "", val category: String = "",
     val checked: Boolean = false, val checkedAt: OptString = null, val checkedBy: WhoWire? = null, val addedBy: WhoWire? = null,
-    val createdAt: OptString = null
+    val createdAt: OptString = null, val addedByApp: OptString = null, val appText: kotlinx.serialization.json.JsonElement? = null
 ) {
     fun toModel() = ShoppingItem(
-        id, name, quantity, note, category.ifEmpty { "other" }, checked, checkedAt, checkedBy?.toModel(), addedBy?.toModel(), createdAt
+        id, name, quantity, note, category.ifEmpty { "other" }, checked, checkedAt, checkedBy?.toModel(), addedBy?.toModel(), createdAt,
+        addedByApp = addedByApp?.trim()?.takeIf { it.isNotEmpty() }, appText = io.github.ronganam.dana.data.models.AppAuthorship.columns(appText)
     )
 }
 
