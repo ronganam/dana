@@ -17,11 +17,12 @@ from aiohttp import web
 
 from core import devices, notify, public_url, webpush
 from core.auth import request_user
+from core.same_origin import json_body
 
 
 async def _json(request: web.Request) -> Dict[str, Any]:
     try:
-        body = await request.json() if request.can_read_body else {}
+        body = await json_body(request) if request.can_read_body else {}
     except Exception:
         body = {}
     return body if isinstance(body, dict) else {}

@@ -59,9 +59,11 @@ COPY cli/ ./cli/
 COPY docs/addon-reference.md ./docs/addon-reference.md
 ENV PATH="/app/bin:${PATH}"
 
-# Ensure all files are owned by the non-root user; /app/db is where the data volume goes and
-# /backups the backups' (a new Docker volume takes this folder's owner; docs/backups.md)
-RUN mkdir -p /app/db /backups && chown -R appuser:appgroup /app /backups
+# Ensure all files are owned by the non-root user; /app/db is where the data volume goes,
+# /backups the backups' and /run/dana the folder Dana shares with the connector's tunnel client
+# (CONNECTOR_SOCKET; a new Docker volume takes this folder's owner; docs/backups.md,
+# docs/operations.md "Putting the connector on the internet")
+RUN mkdir -p /app/db /backups /run/dana && chown -R appuser:appgroup /app /backups /run/dana
 
 # Switch to the non-root user
 USER appuser

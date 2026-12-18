@@ -26,6 +26,7 @@ from aiohttp import web
 from core import clock, user_locale, users, wizard, zones
 from core.auth import request_user
 from core.users import User
+from core.same_origin import json_body
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +58,7 @@ async def mark_step_api(request: web.Request) -> web.Response:
     if step not in wizard.STEPS:
         return web.json_response({"error": "not_found"}, status=404)
     try:
-        body = await request.json()
+        body = await json_body(request)
     except (json.JSONDecodeError, ValueError):
         body = None
     status = body.get("status") if isinstance(body, dict) else None
@@ -80,7 +81,7 @@ async def home_api(request: web.Request) -> web.Response:
     """PUT /api/wizard/home"""
     user = request_user(request)
     try:
-        body = await request.json()
+        body = await json_body(request)
     except (json.JSONDecodeError, ValueError):
         body = None
     if not isinstance(body, dict):

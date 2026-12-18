@@ -22,7 +22,7 @@ from typing import Any, List, Optional, Set, Tuple
 
 from core import clock, notify, users
 from core.connector import apps, limits, network, record, state
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 
 logger = logging.getLogger(__name__)
@@ -35,6 +35,9 @@ _tasks: Set["asyncio.Task[Any]"] = set()
 _burst: Optional[Tuple[float, int, datetime.datetime]] = None  # (monotonic start, wrong keys before it, when)
 _wrong = 0  # unknown keys refused on the connector listener since start
 _last_expiry_check = 0.0
+# Notices known to be marked in connector_notices (app id, key): at most MARKED_MAX remembered.
+_marked: Set[Tuple[str, str]] = set()
+MARKED_MAX = 10_000
 
 
 def _now_iso() -> str:
@@ -42,16 +45,22 @@ def _now_iso() -> str:
 
 
 def once(app: apps.App, key: str) -> bool:
-    """Mark notice ``key`` of ``app`` as sent; True the first time only (also across restarts)."""
+    """Mark notice ``key`` of ``app`` as sent; True the first time only (also across restarts). A mark this
+    process wrote or found is remembered, so a notice already sent costs no database write the next time (an
+    app past a limit, refused again and again)."""
+    if (app.id, key) in _marked:
+        return False
     try:
-        with get_db_connection() as conn:
+        with connection() as conn:
             done = conn.execute("INSERT OR IGNORE INTO connector_notices (app_id, user_id, key, at) VALUES (?, ?, ?, ?)",
                                 (app.id, app.user_id, key, _now_iso())).rowcount == 1
-            conn.commit()
-        return done
     except Exception as e:
         logger.warning(f"Connector notice {key} of app {app.id} not marked: {e}")
         return False
+    if len(_marked) >= MARKED_MAX:
+        _marked.clear()
+    _marked.add((app.id, key))
+    return done
 
 
 def message(text: str, tag: str) -> notify.Message:
@@ -212,7 +221,7 @@ def prune(days: int) -> int:
     date stays marked as long as its app exists. Returns how many."""
     cutoff = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)).isoformat(
         timespec="microseconds")
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: server-wide retention of every user's day-bound notice marks
         gone = conn.execute("DELETE FROM connector_notices WHERE key LIKE 'limit:%' AND at < ?", (cutoff,)).rowcount
         conn.commit()
@@ -235,3 +244,4 @@ def reset() -> None:
     """Forget the in-memory marks (tests)."""
     global _burst, _wrong, _last_expiry_check
     _burst, _wrong, _last_expiry_check = None, 0, 0.0
+    _marked.clear()

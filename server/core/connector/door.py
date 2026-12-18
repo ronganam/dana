@@ -1,54 +1,67 @@
 """The connector listener: Dana's public door for cloud connected apps (server/docs/connector.md, "The
 public door"; docs/connector.md, "The network").
 
-Its own low-level aiohttp server on ``CONNECTOR_PORT`` (core/connector/network.py), not an
+Its own low-level aiohttp server, on a Unix socket (``CONNECTOR_SOCKET``: the tunnel client beside Dana,
+the recommended way) or a port (``CONNECTOR_PORT``; core/connector/network.py), not an
 ``Application`` and not the main one with routes removed: nothing of the rest of Dana is reached
 from here (no static files, no ``/api``, no ``/login``, no webhooks, no health page, no cookie is
 read, no CORS header is ever sent). One handler (:func:`handle`) sees every request, ``CONNECT``
 and ``OPTIONS *`` included. Its own protocol (:class:`_Protocol`) answers a request aiohttp cannot
-parse with an empty 400 and logs one line without a byte of it; no answer carries a ``Server``
-header (:class:`_Request`); there is no access log; a connection must deliver each request's
-headers within :data:`HEAD_SECONDS` and is closed after :data:`IDLE_SECONDS` idle.
+parse with an empty 400 and counts it (a sample in the log, never a byte of it); no answer carries a
+``Server`` header (:class:`_Request`); there is no access log; every request's headers on a
+connection must arrive within :data:`HEAD_SECONDS` (pipelined ones included: between requests a
+connection waits that long and no longer, idle or not), a connection serves at most :data:`MAX_REQUESTS`
+requests and lives at most :data:`MAX_AGE_SECONDS`; with its own TLS a handshake must finish within
+:data:`HEAD_SECONDS` too.
 
 In this order, each refusal costing as little as it can:
 
-1. **The source address** (``network.client``: the socket's peer, or the trusted proxy's header)
-   outside ``CONNECTOR_ALLOWED_CIDRS`` → 404, empty. Arithmetic only: no database, no file.
+1. **The source address** (``network.client``: the socket's peer; the trusted proxy's header; on a
+   Unix socket, the tunnel client's header, required) outside ``CONNECTOR_ALLOWED_CIDRS``, or, when
+   ``CONNECTOR_EDGE_SECRET`` is set, without that secret in ``X-Dana-Edge-Secret`` (once, compared in
+   constant time) → 404, empty. Arithmetic only: no database, no file.
 2. **The switch**: every connected app paused (core/connector/state.py, read from memory) → 404, empty.
-3. **The ceiling**: more than ``CONNECTOR_REQUESTS_PER_SECOND_PER_ADDRESS`` from this address or
-   ``CONNECTOR_REQUESTS_PER_SECOND`` in all in this second → 429, empty, ``Retry-After: 1``.
-4. **The path**: anything but ``/mcp`` → 404, empty.
-5. **Method and shape**: not POST → 405 (``Allow: POST``: the transport's answer for a server that
+3. **Whose request**: the key (``Authorization: Bearer``, or the same key alone in ``Authorization``,
+   ``X-Api-Key`` or ``X-Auth-Token``; two different keys are none) looked up, by its hash, in the
+   in-memory copy of every cloud app's key (:class:`Keys`: no database).
+4. **The rate**: a cloud app's key → its own bucket, every method counting (``CONNECTOR_APP_REQUESTS_PER_
+   SECOND`` a second, twice that at once); anything else → the ceiling (``CONNECTOR_REQUESTS_PER_SECOND_
+   PER_ADDRESS`` from this address, ``CONNECTOR_REQUESTS_PER_SECOND`` in all, in this second). Past
+   either → 429, empty, ``Retry-After: 1``. Requests without a cloud app's key never count against an
+   app, so strangers cannot hold the owner's Claude at 429.
+5. **The path**: anything but ``/mcp`` → 404, empty.
+6. **Method and shape**: not POST → 405 (``Allow: POST``: the transport's answer for a server that
    keeps no stream and no session); a browser's ``Origin`` → 403; not ``application/json`` → 415;
    a declared length over 256 KB → 413. All empty.
-6. **The key** (``Authorization: Bearer``, or the same key alone in ``Authorization``,
-   ``X-Api-Key`` or ``X-Auth-Token``; two different keys are none): only a cloud app's, on, not
-   paused, not expired → else the main listener's 401 ``{"error": "Unauthorized"}``, whatever was
-   wrong. No key: no lookup at all. A key: the in-memory token table, then (only for a stored
-   token) one indexed lookup of its connected app; the app's row says it is a cloud app, never the
-   token's label. Unknown keys count against :data:`TOKEN_FAILURES` per address and overall (past
-   it the answer stays the same 401 and a right key is still served: see :func:`_failed`); a key
-   of the user's own app that is paused or expired is counted apart (``inactive``) and is not a
-   wrong key.
-7. Then ``Expect: 100-continue`` is answered, the body read (capped, within ``api.BODY_SECONDS``),
-   one JSON-RPC message, answered by the same protocol, policy, held calls and record as the main
-   listener's ``/mcp`` (``api.serve``), within ``CONNECTOR_DEADLINE_SECONDS`` (core/connector/slow.py).
-   If the switch was turned on while it ran, its answer is not given: the caller gets the paused
-   door's 404.
+7. **The key**: no cloud app's (none, unknown, a device's, a local app's) → 401 without a lookup,
+   counted against :data:`TOKEN_FAILURES` per address and overall (past it the answer stays the same
+   401 and a right key is still served: see :func:`_failed`). A cloud app's → checked against the
+   database every time (the token table, then one indexed lookup of its app; the app's row says it is a
+   cloud app, never the token's label): on, not paused, not expired, its user still there, else the
+   same 401; a paused or expired key of the user's own app is counted apart (``inactive``) and is not a
+   wrong key. Every 401 is the main listener's ``{"error": "Unauthorized"}``, whatever was wrong.
+8. Then ``Expect: 100-continue`` is answered, the body read (capped, within ``api.BODY_SECONDS``),
+   one JSON-RPC message (a method that takes no arguments in at most ``api.SMALL_BODY``), answered by
+   the same protocol, policy, held calls and record as the main listener's ``/mcp`` (``api.serve``),
+   within ``CONNECTOR_DEADLINE_SECONDS`` (core/connector/slow.py). If the switch was turned on while it
+   ran, its answer is not given: the caller gets the paused door's 404.
 
 Refusals before an app are counted per hour and reason (``state.count``), never stored one by
-one, never logged one by one. :func:`start` starts it when ``CONNECTOR_PORT`` is set and its
-settings hold (else it says why in the log and starts nothing: no public surface, and cloud apps
-cannot be made).
+one, never logged one by one. :func:`start` starts it when ``CONNECTOR_SOCKET`` or ``CONNECTOR_PORT``
+is set and its settings hold (else it says why in the log and starts nothing: no public surface, and
+cloud apps cannot be made).
 """
 
 import asyncio
+import hashlib
+import hmac
 import json
 import logging
 import os
 import ssl
+import stat
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 from aiohttp import web
 from aiohttp.http import HttpVersion11
@@ -56,6 +69,7 @@ from aiohttp.web_protocol import RequestHandler
 
 from core import ratelimit, users
 from core.auth import UNAUTHORIZED
+from core.db import ChangeWatch
 from core.connector import api, apps, network, notices, state
 
 logger = logging.getLogger(__name__)
@@ -66,9 +80,18 @@ TOKEN_HEADERS = ("X-Api-Key", "X-Auth-Token")
 TOKEN_FAILURES = ratelimit.FailureLimit(per_client=20, overall=200, window=600.0)
 TLS_CHECK_SECONDS = 3600.0
 # A connection must deliver a request's headers within this many seconds of their first byte (or of the
-# connection's start), and is closed after this many seconds idle between requests.
+# connection's start). Between requests it waits as long and no longer, whether idle or partway through
+# the next request's headers: aiohttp's parser does not say whether it holds the start of a request that
+# came in the same packet as the end of the one before, so the idle wait is the deadline for those bytes.
 HEAD_SECONDS = 10.0
-IDLE_SECONDS = 75.0
+# A connection serves at most this many requests and lives at most this long; the answer that reaches
+# either says ``Connection: close`` (a connection waiting for a request is closed at once).
+MAX_REQUESTS = 100
+MAX_AGE_SECONDS = 300.0
+# Requests that could not be read: the first of a burst is logged, then one line a minute with the count.
+UNREADABLE_LOG_SECONDS = 60.0
+# The most cloud apps' buckets kept (one per app whose key was used).
+MAX_BUCKETS = 1000
 
 
 # --- The transport ------------------------------------------------------------------------------
@@ -91,9 +114,8 @@ class _Protocol(RequestHandler):
     def handle_error(self, request: web.BaseRequest, status: int = 500, exc: Optional[BaseException] = None,
                      message: Optional[str] = None) -> web.StreamResponse:
         # aiohttp's own answer echoes the offending bytes (a key in a folded header among them) and logs a
-        # traceback holding them: here, one line naming only the kind of error, and an empty answer.
-        logger.info(f"Connector listener: refused a request it could not read ({status}, "
-                    f"{type(exc).__name__ if exc is not None else 'error'})")
+        # traceback holding them: here, a sample naming only the kind of error, and an empty answer.
+        UNREADABLE.seen(status, type(exc).__name__ if exc is not None else "error")
         state.count(state.SHAPE)
         if request.writer.output_size > 0:
             raise ConnectionError("the answer had started")
@@ -106,13 +128,31 @@ class _Protocol(RequestHandler):
         logger.warning(f"Connector listener: {args[0] if args else 'an error'}"
                        f"{f' ({type(exc).__name__})' if isinstance(exc, BaseException) else ''}")
 
+    _age_timer: Optional[asyncio.TimerHandle] = None
+    _old = False
+    answered = 0
+
     def connection_made(self, transport: asyncio.BaseTransport) -> None:
         super().connection_made(transport)
         self._arm_head()
+        self._age_timer = self._loop.call_later(MAX_AGE_SECONDS, self._aged)
 
     def connection_lost(self, exc: Optional[BaseException]) -> None:
         self._disarm_head()
+        if self._age_timer is not None:
+            self._age_timer.cancel()
+            self._age_timer = None
         super().connection_lost(exc)
+
+    def spent(self) -> bool:
+        """True when this connection's next answer is its last: :data:`MAX_REQUESTS` or :data:`MAX_AGE_SECONDS`."""
+        return self._old or self.answered >= MAX_REQUESTS
+
+    def _aged(self) -> None:
+        self._age_timer = None
+        self._old = True
+        if self._waiter is not None and not self._waiter.done() and not self._messages:
+            self.force_close()  # between requests: nothing to finish
 
     def data_received(self, data: bytes) -> None:
         before = self._request_count
@@ -134,9 +174,55 @@ class _Protocol(RequestHandler):
 
     def _head_late(self) -> None:
         self._head_timer = None
-        waiting = self._waiter is not None and not self._waiter.done() and not self._messages
-        if self._request_count == self._head_count and waiting:
-            self.force_close()  # still no whole request line and headers: a slow sender is not waited for
+        if self._request_count != self._head_count:
+            return
+        # Still no whole request line and headers: a slow sender is not waited for. Bytes that came while
+        # a request was being answered count too: the connection closes once that answer is written.
+        if self._waiter is not None and not self._waiter.done() and not self._messages:
+            self.force_close()
+        else:
+            self.close()
+
+
+class _Unreadable:
+    """The log of requests the door could not read: the first of a burst, then one line a minute with the
+    count while they keep coming (a flood of malformed requests writes a line a minute, not one each)."""
+
+    def __init__(self, clock: Any = time.monotonic) -> None:
+        self.clock = clock
+        self.since: Optional[float] = None  # the start of this minute of the burst
+        self.count = 0  # not logged yet
+        self.last = ""
+        self.timer: Optional[asyncio.TimerHandle] = None
+
+    def seen(self, status: int, kind: str) -> None:
+        now = self.clock()
+        self.last = f"{status}, {kind}"
+        if self.since is None or (now - self.since >= UNREADABLE_LOG_SECONDS and self.timer is None):
+            logger.info(f"Connector listener: refused a request it could not read ({self.last})")
+            self.since, self.count = now, 0
+            return
+        self.count += 1
+        if self.timer is None:
+            self.timer = asyncio.get_running_loop().call_later(
+                max(0.0, self.since + UNREADABLE_LOG_SECONDS - now), self.flush)
+
+    def flush(self) -> None:
+        self.timer = None
+        if not self.count:
+            self.since = None
+            return
+        logger.info(f"Connector listener: refused {self.count} more requests it could not read in the last "
+                    f"minute (the last: {self.last})")
+        self.since, self.count = self.clock(), 0
+
+    def reset(self) -> None:
+        if self.timer is not None:
+            self.timer.cancel()
+        self.__init__(self.clock)  # type: ignore[misc]
+
+
+UNREADABLE = _Unreadable()
 
 
 class _Server(web.Server):
@@ -189,6 +275,18 @@ def client_of(request: web.BaseRequest, cfg: network.Config) -> Optional[network
     return network.client(host, values, cfg)
 
 
+def edge_passed(request: web.BaseRequest, cfg: network.Config) -> bool:
+    """The request carries the edge's secret (``CONNECTOR_EDGE_SECRET`` in :data:`network.EDGE_HEADER`, once),
+    compared in constant time; True when none is required. Proof that it came through the owner's own edge
+    configuration (and its allow-list rule), not merely from something that can reach the listener."""
+    if cfg.edge_secret is None:
+        return True
+    values = request.headers.getall(network.EDGE_HEADER, [])
+    if len(values) != 1:
+        return False
+    return hmac.compare_digest(values[0].encode("utf-8", "surrogateescape"), cfg.edge_secret.encode())
+
+
 def _failed(client: str) -> None:
     """Count an unknown key from ``client``. Every key is 256 random bits, so guessing is pointless at any
     rate; refusing a right key after a stranger's failures would only let any of Anthropic's customers
@@ -203,16 +301,77 @@ def _failed(client: str) -> None:
         notices.token_burst()  # tells only when a burst starts (and its total an hour later)
 
 
+# --- The cloud apps' keys -----------------------------------------------------------------------
+
+KEYS_SECONDS = 1.0
+
+
+class Keys:
+    """Every cloud app's key, as the hash the database keeps (SHA-256, hex) → its app's id, in memory: what
+    tells a request that may be the owner's Claude (its app's own bucket, then the full check against the
+    database) from one that cannot be (the shared ceiling, the wrong-key count, 401, and no database read).
+
+    It is a filter, never the authority: a key found here is still checked against the database on every
+    request (removed, paused, expired, another kind: refused at once), and the copy holds every cloud app's key
+    whatever its state, so a paused or expired key of the owner's stays the owner's (``inactive``). Read again
+    when this process made, changed or removed an app (``apps.generation``), and when the database changed
+    (another process: ``bin/dana``), looked at no more than once in :data:`KEYS_SECONDS`.
+
+    Looking a key up is hashing it and one dictionary lookup of the hash, as ``users.identify_token`` does
+    for every request on the main listener: how long it takes depends on the SHA-256 of what was sent, which
+    tells nothing about any stored key (finding a key from its hash, or a hash from timing, means inverting
+    SHA-256), so the lookup needs no constant-time comparison."""
+
+    def __init__(self, clock: Any = time.monotonic) -> None:
+        self._clock = clock
+        self._watch = ChangeWatch()
+        self._by_hash: Dict[str, str] = {}
+        self._generation: Optional[int] = None
+        self._looked = 0.0
+
+    def _fresh(self) -> Dict[str, str]:
+        generation, now = apps.generation(), self._clock()
+        if generation == self._generation and now - self._looked < KEYS_SECONDS:
+            return self._by_hash
+        self._looked = now
+        if self._watch.changed() or generation != self._generation:
+            self._by_hash, self._generation = apps.cloud_keys(), generation
+        return self._by_hash
+
+    def app_of(self, token: str) -> Optional[str]:
+        """The id of the cloud app whose key ``token`` is (None: no cloud app's, or nothing that could be a key)."""
+        if not token or not token.isascii():
+            return None
+        return self._fresh().get(hashlib.sha256(token.encode()).hexdigest())
+
+    def forget(self) -> None:
+        """Read the keys again at the next look (tests)."""
+        self._generation = None
+
+
+KEYS = Keys()
+
+
 class Door:
     """The connector listener's request handler for one :class:`network.Config`."""
 
     def __init__(self, cfg: network.Config) -> None:
         self.cfg = cfg
         self.ceiling = ratelimit.Ceiling(per_client=cfg.per_address, overall=cfg.per_second)
+        self.buckets: Dict[str, ratelimit.Bucket] = {}
+
+    def bucket(self, app_id: str) -> ratelimit.Bucket:
+        """``app_id``'s own bucket (every method counts): ``per_app`` a second, twice that at once."""
+        found = self.buckets.get(app_id)
+        if found is None:
+            if len(self.buckets) >= MAX_BUCKETS:
+                self.buckets.clear()  # only after that many apps' keys were used: a fresh start is fair
+            found = self.buckets[app_id] = ratelimit.Bucket(self.cfg.per_app, 2 * self.cfg.per_app)
+        return found
 
     async def __call__(self, request: web.BaseRequest) -> web.StreamResponse:
         try:
-            return await self.handle(request)
+            response = await self.handle(request)
         except asyncio.CancelledError:
             raise
         except Exception as e:
@@ -222,13 +381,19 @@ class Door:
                 tb = tb.tb_next
             where = f"{os.path.basename(tb.tb_frame.f_code.co_filename)}:{tb.tb_lineno}" if tb is not None else "?"
             logger.error(f"Connector listener: a request failed ({type(e).__name__} at {where})")
-            return nothing(500)
+            response = nothing(500)
+        protocol = request.protocol
+        if isinstance(protocol, _Protocol):
+            protocol.answered += 1
+            if protocol.spent():
+                response.force_close()  # Connection: close, and nothing more is read on this connection
+        return response
 
     async def handle(self, request: web.BaseRequest) -> web.StreamResponse:
         """One request (the checks in this module's docstring, in order)."""
         cfg = self.cfg
         found = client_of(request, cfg)
-        if not network.within(found, cfg.allowed):
+        if not network.within(found, cfg.allowed) or not edge_passed(request, cfg):
             state.count(state.ADDRESS)
             return nothing()
         assert found is not None
@@ -236,7 +401,11 @@ class Door:
             state.count(state.PAUSED)
             return nothing()
         client = str(found)
-        if not self.ceiling.admit(client):
+        token = presented_token(request)
+        app_id = KEYS.app_of(token) if token else None
+        # A cloud app's key is held to its own bucket and never to the ceiling, so requests without one (anyone
+        # Anthropic's servers call for) cannot hold the owner's Claude at 429.
+        if not (self.bucket(app_id).take() if app_id is not None else self.ceiling.admit(client)):
             state.count(state.BUSY)
             return nothing(429, {"Retry-After": "1"})
         if request.path != network.PATH or request.raw_path.split("?", 1)[0] != network.PATH:
@@ -254,9 +423,9 @@ class Door:
         if request.content_length is not None and request.content_length > api.MAX_BODY:
             state.count(state.SHAPE)
             return nothing(413)
-        token = presented_token(request)
-        identity = users.identify_token(token) if token else None
-        # Only a stored token can be a cloud app's: its app's row (one indexed lookup) says what it is.
+        # No key, or one no cloud app has: refused without a lookup. A cloud app's: checked against the database
+        # (its token, then its app's row: one indexed lookup), so a removed, paused or expired app is refused at once.
+        identity = users.identify_token(token) if app_id is not None else None
         app = apps.by_token(identity.token_id) if identity is not None and identity.token_id else None
         user = users.get(app.user_id) if app is not None else None
         if app is None or user is None or app.kind != apps.CLOUD or app.user_id != identity.user.id:
@@ -290,7 +459,7 @@ def server(cfg: network.Config) -> web.Server:
     """The connector listener's server for ``cfg`` (needs a running loop): one handler for every request,
     its own protocol, no access log."""
     return _Server(Door(cfg), request_factory=_make_request, access_log=None, logger=logger,
-                   keepalive_timeout=IDLE_SECONDS, lingering_time=api.BODY_SECONDS)
+                   keepalive_timeout=HEAD_SECONDS, lingering_time=api.BODY_SECONDS)
 
 
 def runner(cfg: network.Config) -> web.ServerRunner:
@@ -328,26 +497,120 @@ async def _reload_tls(cfg: network.Config, context: ssl.SSLContext) -> None:
 _background: Dict[str, "asyncio.Task[Any]"] = {}
 
 
+class _TCPSite(web.TCPSite):
+    """aiohttp's TCP site with a TLS handshake deadline of :data:`HEAD_SECONDS` (asyncio's default is 60)."""
+
+    async def start(self) -> None:
+        await web.BaseSite.start(self)
+        server = self._runner.server
+        assert server is not None
+        self._server = await asyncio.get_running_loop().create_server(
+            server, self._host, self._port, ssl=self._ssl_context, backlog=self._backlog,
+            reuse_address=self._reuse_address, reuse_port=self._reuse_port,
+            ssl_handshake_timeout=HEAD_SECONDS if self._ssl_context is not None else None)
+        self._bound_port = self._server.sockets[0].getsockname()[1] if self._server.sockets else self._port
+
+
+class _UnixSite(web.UnixSite):
+    """aiohttp's Unix site, its socket file given ``mode`` and removed when it stops (only while it is still the
+    one it made: a socket another start put there stays)."""
+
+    def __init__(self, runner: web.BaseRunner, path: str, mode: int) -> None:
+        super().__init__(runner, path)
+        self._mode = mode
+        self._inode: Optional[Tuple[int, int]] = None
+
+    async def start(self) -> None:
+        await super().start()
+        os.chmod(self._path, self._mode)
+        os.chown(self._path, -1, os.stat(os.path.dirname(str(self._path))).st_gid)  # the folder's group decides
+        st = os.lstat(self._path)
+        self._inode = (st.st_dev, st.st_ino)
+
+    async def stop(self) -> None:
+        await super().stop()
+        try:
+            st = os.lstat(self._path)
+            if self._inode == (st.st_dev, st.st_ino) and stat.S_ISSOCK(st.st_mode):
+                os.unlink(self._path)
+        except FileNotFoundError:
+            pass
+
+
+class SocketError(Exception):
+    """The socket's folder or file is not safe to listen in: one sentence that says why."""
+
+
+def prepare_socket(cfg: network.Config) -> None:
+    """Make ``CONNECTOR_SOCKET``'s folder safe to listen in, or refuse: created when missing (mode 0700, or 0750
+    with ``CONNECTOR_SOCKET_MODE=660``), a real folder (not a link) owned by Dana's user that no one else may write
+    to; a stale socket there is removed, anything else in its place refuses.
+
+    Raises:
+        SocketError: why the socket cannot be made safely.
+    """
+    assert cfg.socket
+    folder = os.path.dirname(cfg.socket)
+    if not os.path.isdir(os.path.dirname(folder)):
+        raise SocketError(f"CONNECTOR_SOCKET: {os.path.dirname(folder)} does not exist (the volume shared with the "
+                          "tunnel client is mounted there).")
+    wanted = 0o750 if cfg.socket_mode & 0o070 else 0o700
+    try:
+        os.mkdir(folder, wanted)
+    except FileExistsError:
+        pass
+    st = os.lstat(folder)
+    if not stat.S_ISDIR(st.st_mode):
+        raise SocketError(f"CONNECTOR_SOCKET: {folder} is not a folder (a link or a file).")
+    if st.st_uid != os.geteuid():
+        raise SocketError(f"CONNECTOR_SOCKET: {folder} belongs to another user ({st.st_uid}); Dana makes that folder "
+                          "itself: remove it, or name a folder that does not exist yet.")
+    if st.st_mode & 0o022:
+        raise SocketError(f"CONNECTOR_SOCKET: {folder} can be written by others (mode {stat.S_IMODE(st.st_mode):o}); "
+                          "only Dana's user may write to it.")
+    os.chmod(folder, wanted)  # its own folder: entered by its group only with CONNECTOR_SOCKET_MODE=660
+    try:
+        found = os.lstat(cfg.socket)
+    except FileNotFoundError:
+        return
+    if not stat.S_ISSOCK(found.st_mode):
+        raise SocketError(f"CONNECTOR_SOCKET: {cfg.socket} exists and is not a socket.")
+    os.unlink(cfg.socket)  # a stale one, left by a stop that did not run
+
+
 async def start() -> Optional[web.BaseRunner]:
-    """Start the connector listener when ``CONNECTOR_PORT`` is set and every setting holds; None (and one
-    line in the log saying why) otherwise."""
+    """Start the connector listener when ``CONNECTOR_SOCKET`` or ``CONNECTOR_PORT`` is set and every setting holds;
+    None (and one line in the log saying why) otherwise."""
     if not network.configured():
-        logger.info("Connector listener: off (CONNECTOR_PORT is not set; cloud connected apps cannot be made)")
+        logger.info("Connector listener: off (neither CONNECTOR_SOCKET nor CONNECTOR_PORT is set; cloud connected "
+                    "apps cannot be made)")
         return None
     try:
         cfg = network.config()
         context = tls_context(cfg)
-    except (network.ConfigError, OSError, ssl.SSLError) as e:
+        if cfg.socket:
+            prepare_socket(cfg)
+    except (network.ConfigError, SocketError, OSError, ssl.SSLError) as e:
         logger.error(f"Connector listener NOT started, and cloud connected apps cannot be made: {e}")
         return None
     started = runner(cfg)
     await started.setup()
-    await web.TCPSite(started, cfg.host, cfg.port, ssl_context=context).start()
+    site: web.BaseSite = (_UnixSite(started, cfg.socket, cfg.socket_mode) if cfg.socket
+                          else _TCPSite(started, cfg.host, cfg.port, ssl_context=context))
+    try:
+        await site.start()
+    except OSError as e:
+        await started.cleanup()
+        logger.error(f"Connector listener NOT started, and cloud connected apps cannot be made: {e}")
+        return None
     if context is not None:
         _background["tls"] = asyncio.create_task(_reload_tls(cfg, context))
-    logger.info(f"Connector listener on {'https' if context else 'http'}://{cfg.host}:{cfg.port}{network.PATH} "
+    logger.info(f"Connector listener on {'https' if context else 'http'}://{cfg.where}{network.PATH} "
                 f"for {cfg.public_url}; sources: {', '.join(str(n) for n in cfg.allowed)}"
-                + (f"; client address from {cfg.header} of {', '.join(str(n) for n in cfg.trusted)}"
+                + ("; client address from the tunnel client's " + str(cfg.header) if cfg.socket else
+                   f"; client address from {cfg.header} of {', '.join(str(n) for n in cfg.trusted)}"
                    if cfg.header else "; client address: the socket's peer")
-                + f"; at most {cfg.per_address} requests a second per address, {cfg.per_second} in all")
+                + ("; the edge's secret required" if cfg.edge_secret else "")
+                + f"; without a cloud app's key at most {cfg.per_address} requests a second per address, "
+                  f"{cfg.per_second} in all; {cfg.per_app} a second per cloud app")
     return started

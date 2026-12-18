@@ -29,6 +29,7 @@ from aiohttp import web
 from core.addons import store
 from core.auth import request_device, request_token_id
 from core.addons.store import NotConnected
+from core.same_origin import json_body
 from addons.phone.access import phone_user
 from addons.phone.calls import api as calls_api
 from addons.phone.notifications import api as notifications_api
@@ -58,7 +59,7 @@ async def bulk_suggestions_api(request: web.Request) -> web.Response:
     """POST /api/suggestions/bulk {ids: [...], action: "dismiss"} → {dismissed}"""
     user = phone_user(request)
     try:
-        data = await request.json()
+        data = await json_body(request)
     except Exception:
         return web.json_response({"error": "Invalid JSON"}, status=400)
     if (data or {}).get("action") != "dismiss":
@@ -73,7 +74,7 @@ async def accept_suggestion_api(request: web.Request) -> web.Response:
     user = phone_user(request)
     sid = request.match_info.get("id")
     try:
-        overrides = await request.json() if request.can_read_body else {}
+        overrides = await json_body(request) if request.can_read_body else {}
     except Exception:
         overrides = {}
     try:
@@ -95,7 +96,7 @@ async def update_suggestion_api(request: web.Request) -> web.Response:
     user = phone_user(request)
     sid = request.match_info.get("id")
     try:
-        changes = await request.json()
+        changes = await json_body(request)
     except Exception:
         return web.json_response({"error": "Invalid JSON"}, status=400)
     updated = suggestion_actions.update_suggestion_payload(user, sid, changes if isinstance(changes, dict) else {})
@@ -137,7 +138,7 @@ async def phone_register_api(request: web.Request) -> web.Response:
         return web.json_response({"error": "device_required",
                                   "detail": "Register for push from a paired device (its own token)."}, status=400)
     try:
-        data = await request.json()
+        data = await json_body(request)
     except Exception:
         return web.json_response({"error": "Invalid JSON"}, status=400)
     if not isinstance(data, dict):
@@ -209,7 +210,7 @@ async def post_signals_api(request: web.Request) -> web.Response:
     rejected: [{index, error}]}``; a body that is not ``{"events": [...]}`` → 400."""
     user = phone_user(request)
     try:
-        data = await request.json()
+        data = await json_body(request)
     except Exception:
         return web.json_response({"error": "invalid", "detail": "a JSON object is expected"}, status=400)
     events = data.get("events") if isinstance(data, dict) else None
@@ -246,7 +247,7 @@ async def agent_session_hook_api(request: web.Request) -> web.Response:
     the background (``agent_sessions.sync``)."""
     user = phone_user(request)
     try:
-        event = await request.json()
+        event = await json_body(request)
     except Exception:
         return web.json_response({"error": "Invalid JSON"}, status=400)
     if not isinstance(event, dict):
@@ -274,7 +275,7 @@ async def agent_permission_api(request: web.Request) -> web.Response:
     ``{"id", "wait"}``; 400 for anything but a PermissionRequest or too many open."""
     user = phone_user(request)
     try:
-        event = await request.json()
+        event = await json_body(request)
     except Exception:
         return web.json_response({"error": "Invalid JSON"}, status=400)
     if not isinstance(event, dict):

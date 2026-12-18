@@ -25,7 +25,10 @@ sentence (:class:`ConfigError`) the log, the API and the CLI show as it is.
 - ``CONNECTOR_DEADLINE_SECONDS``: every call on the listener answers within this (30; at least 5,
   at most 90, under a proxy's 100-second cap, and more than ``CONNECTOR_HOLD_SECONDS``).
 - ``CONNECTOR_REQUESTS_PER_SECOND`` / ``CONNECTOR_REQUESTS_PER_SECOND_PER_ADDRESS``: the door's
-  ceiling, overall (50; 1 to 1000) and per source address (20; 1 to the overall one).
+  ceiling on requests without a cloud app's key, overall (50; 1 to 1000) and per source address
+  (20; 1 to the overall one).
+- ``CONNECTOR_APP_REQUESTS_PER_SECOND``: each cloud app's own requests a second, every method
+  (10; 1 to 100; its bucket holds twice that), never counted against the ceiling.
 
 The tests start the listener on loopback by passing a :class:`Config` of their own
 (``dataclasses.replace``) to ``door.runner``: no setting lets a production listener admit a
@@ -35,7 +38,7 @@ private or loopback source.
 import ipaddress
 import math
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import List, Optional, Sequence, Tuple, Union
 from urllib.parse import urlsplit
 
@@ -46,12 +49,14 @@ Address = Union[ipaddress.IPv4Address, ipaddress.IPv6Address]
 
 # Anthropic's published source ranges for connectors (https://platform.claude.com/docs/en/api/ip-addresses).
 DEFAULT_ALLOWED = "160.79.104.0/21,153.61.216.0/21"
-DEFAULT_HOST = "0.0.0.0"
+DEFAULT_HOST = "127.0.0.1"
 DEFAULT_DEADLINE = 30.0
 MIN_DEADLINE, MAX_DEADLINE = 5.0, 90.0
 DEFAULT_HOLD_SECONDS = 25.0  # core/connector/held.py's default for CONNECTOR_HOLD_SECONDS
 DEFAULT_PER_SECOND, MAX_PER_SECOND = 50, 1000
 DEFAULT_PER_ADDRESS = 20
+# Each cloud app's own requests a second (its bucket holds twice as many: a conversation's first burst).
+DEFAULT_PER_APP, MAX_PER_APP = 10, 100
 PATH = "/mcp"
 # The headers an edge sets to the one client address and overwrites when a client sent one (lower case -> as
 # written). A standard request header, or one a proxy only appends to, never names the client.
@@ -68,11 +73,30 @@ def _nets(*texts: str) -> Tuple["Network", ...]:
 # Where a trusted proxy may be: loopback, RFC 1918, CGNAT, link-local, IPv6 loopback, unique-local, link-local.
 PROXY_RANGES = _nets("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10",
                      "169.254.0.0/16", "::1/128", "fc00::/7", "fe80::/10")
-# Never an allowed source: the proxy ranges, and what is not a host on the internet (this network, multicast,
-# reserved, IPv4-mapped IPv6).
-NOT_PUBLIC = PROXY_RANGES + _nets("0.0.0.0/8", "224.0.0.0/4", "240.0.0.0/4", "::/128", "::ffff:0:0/96",
-                                  "ff00::/8")
+# Never an allowed source: the proxy ranges, and every prefix of IANA's IPv4 and IPv6 special-purpose address
+# registries (RFC 6890 and its updates), multicast, and the translation and tunnelling prefixes, under which one
+# allowed range would stand for other addresses (NAT64 64:ff9b::/96 is all of IPv4 again; 6to4 2002::/16 and
+# Teredo 2001::/32 carry IPv4 addresses inside). IPv6 must also be global unicast (2000::/3); an IPv4-mapped
+# address (::ffff:0:0/96) is compared as its IPv4 one (:func:`address`), never allowed as such.
+SPECIAL_V4 = _nets("0.0.0.0/8", "192.0.0.0/24", "192.0.2.0/24", "192.31.196.0/24", "192.52.193.0/24",
+                   "192.88.99.0/24", "192.175.48.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24",
+                   "224.0.0.0/4", "240.0.0.0/4", "255.255.255.255/32")
+SPECIAL_V6 = _nets("::/8", "::ffff:0:0/96", "64:ff9b::/96", "64:ff9b:1::/48", "100::/64", "100:0:0:1::/64",
+                   "2001::/23", "2001:db8::/32", "2002::/16", "2620:4f:8000::/48", "3fff::/20", "5f00::/16",
+                   "ff00::/8")
+NOT_PUBLIC = PROXY_RANGES + SPECIAL_V4 + SPECIAL_V6
+GLOBAL_V6 = ipaddress.ip_network("2000::/3")
 MAX_PROXY_PREFIX = {4: 16, 6: 48}
+# The most addresses the trusted proxies may hold together: two /16s of IPv4, two /48s of IPv6 (a gateway's network
+# and loopback fit; 256 private /16s do not).
+MAX_PROXIES = {4: 2 ** 17, 6: 2 ** 81}
+# The most entries a list of ranges may have (Anthropic publishes two): parsing and every lookup stay small.
+MAX_ENTRIES = 32
+# The edge secret: the header the edge adds to every request, and the shortest value taken.
+EDGE_HEADER = "X-Dana-Edge-Secret"
+MIN_EDGE_SECRET = 32
+# The Unix socket's file mode: only Dana's own user (cloudflared run as the same user), or its group too.
+SOCKET_MODES = {"600": 0o600, "660": 0o660}
 
 
 class ConfigError(Exception):
@@ -81,8 +105,8 @@ class ConfigError(Exception):
 
 @dataclass(frozen=True)
 class Config:
-    """The connector listener's settings, parsed and checked."""
-    port: int
+    """The connector listener's settings, parsed and checked (``port`` or ``socket``, never both)."""
+    port: Optional[int]
     host: str
     public_url: str
     allowed: Tuple[Network, ...]
@@ -93,6 +117,16 @@ class Config:
     deadline: float
     per_second: int = DEFAULT_PER_SECOND
     per_address: int = DEFAULT_PER_ADDRESS
+    per_app: int = DEFAULT_PER_APP
+    socket: Optional[str] = None
+    socket_mode: int = 0o600
+    # The value the edge adds in EDGE_HEADER (None: not required); never shown (repr) nor logged.
+    edge_secret: Optional[str] = field(default=None, repr=False)
+
+    @property
+    def where(self) -> str:
+        """Where it listens, as the log says it."""
+        return f"unix:{self.socket}" if self.socket else f"{self.host}:{self.port}"
 
 
 def _env(name: str) -> str:
@@ -106,9 +140,10 @@ def networks(text: str, setting: str) -> Tuple[Network, ...]:
         ConfigError: an entry that is not a network, one with host bits set, or the whole internet.
     """
     out: List[Network] = []
-    for part in (p.strip() for p in text.split(",")):
-        if not part:
-            continue
+    parts = [p.strip() for p in text.split(",") if p.strip()]
+    if len(parts) > MAX_ENTRIES:
+        raise ConfigError(f"{setting}: {len(parts):,} entries; at most {MAX_ENTRIES} (Anthropic publishes two ranges).")
+    for part in parts:
         try:
             net = ipaddress.ip_network(part, strict=True)
         except ValueError:
@@ -120,8 +155,9 @@ def networks(text: str, setting: str) -> Tuple[Network, ...]:
 
 
 def configured() -> bool:
-    """``CONNECTOR_PORT`` is set: the listener is wanted (whether its settings hold is :func:`config`'s)."""
-    return bool(_env("CONNECTOR_PORT"))
+    """``CONNECTOR_PORT`` or ``CONNECTOR_SOCKET`` is set: the listener is wanted (whether its settings hold is
+    :func:`config`'s)."""
+    return bool(_env("CONNECTOR_PORT") or _env("CONNECTOR_SOCKET"))
 
 
 def config() -> Config:
@@ -130,19 +166,26 @@ def config() -> Config:
     Raises:
         ConfigError: unset (``CONNECTOR_PORT``), or a setting that does not hold.
     """
-    raw_port = _env("CONNECTOR_PORT")
-    if not raw_port:
-        raise ConfigError("This Dana has no public address for connected apps: CONNECTOR_PORT and "
-                          "CONNECTOR_PUBLIC_URL are not set (server/docs/operations.md, \"Putting the connector on "
+    raw_port, sock = _env("CONNECTOR_PORT"), _env("CONNECTOR_SOCKET") or None
+    if not raw_port and not sock:
+        raise ConfigError("This Dana has no public address for connected apps: CONNECTOR_SOCKET (or CONNECTOR_PORT) "
+                          "and CONNECTOR_PUBLIC_URL are not set (server/docs/operations.md, \"Putting the connector on "
                           "the internet\").")
-    try:
-        port = int(raw_port)
-    except ValueError:
-        raise ConfigError(f"CONNECTOR_PORT: {raw_port!r} is not a port number.") from None
-    if not 1 <= port <= 65535:
-        raise ConfigError(f"CONNECTOR_PORT: {port} is not a port number.")
-    if str(port) == (_env("PORT") or "8080"):
-        raise ConfigError(f"CONNECTOR_PORT: {port} is the main listener's port; the connector needs its own.")
+    if raw_port and sock:
+        raise ConfigError("CONNECTOR_PORT and CONNECTOR_SOCKET: set one, not both (the socket for a tunnel client "
+                          "beside Dana, the port otherwise).")
+    port: Optional[int] = None
+    if raw_port:
+        try:
+            port = int(raw_port)
+        except ValueError:
+            raise ConfigError(f"CONNECTOR_PORT: {raw_port[:32]!r} is not a port number.") from None
+        if not 1 <= port <= 65535:
+            raise ConfigError(f"CONNECTOR_PORT: {port} is not a port number.")
+        if port == _main_port():
+            raise ConfigError(f"CONNECTOR_PORT: {port} is the main listener's port; the connector needs its own.")
+    if sock is not None:
+        _check_socket_path(sock)
     if users.insecure_dev():
         raise ConfigError("The connector listener does not start with DANA_INSECURE_DEV=1 (local development).")
     public = _env("CONNECTOR_PUBLIC_URL")
@@ -158,6 +201,7 @@ def config() -> Config:
         raise ConfigError(f"CONNECTOR_PUBLIC_URL: the address must end in {PATH} (like https://connect.example.com/mcp).")
     allowed = networks(_env("CONNECTOR_ALLOWED_CIDRS") or DEFAULT_ALLOWED, "CONNECTOR_ALLOWED_CIDRS")
     _check_allowed(allowed)
+    allowed = _collapsed(allowed)
     header = _env("CONNECTOR_CLIENT_IP_HEADER") or None
     trusted: Tuple[Network, ...] = ()
     if header is not None:
@@ -167,11 +211,22 @@ def config() -> Config:
                               f"client address and overwrites; Dana takes only {', '.join(CLIENT_IP_HEADERS.values())}"
                               " (server/docs/operations.md, \"Putting the connector on the internet\").")
         header = known
+    if sock is not None:
+        # The socket's peer is the tunnel client itself: its header is the client, and it must be there.
+        if header is None:
+            raise ConfigError("CONNECTOR_SOCKET needs CONNECTOR_CLIENT_IP_HEADER=CF-Connecting-IP: the tunnel client "
+                              "on the socket says who the client is.")
+        for setting in ("CONNECTOR_TRUSTED_PROXIES", "CONNECTOR_HOST", "CONNECTOR_TLS_CERT", "CONNECTOR_TLS_KEY"):
+            if _env(setting):
+                raise ConfigError(f"{setting} does not apply to CONNECTOR_SOCKET (its peer is the tunnel client beside "
+                                  "Dana, over plain HTTP): leave it unset.")
+    elif header is not None:
         trusted = networks(_env("CONNECTOR_TRUSTED_PROXIES"), "CONNECTOR_TRUSTED_PROXIES")
         if not trusted:
             raise ConfigError("CONNECTOR_CLIENT_IP_HEADER is set but CONNECTOR_TRUSTED_PROXIES is not: name the "
                               "proxies whose header Dana may believe.")
         _check_trusted(trusted, allowed)
+        trusted = _collapsed(trusted)
     elif _env("CONNECTOR_TRUSTED_PROXIES"):
         raise ConfigError("CONNECTOR_TRUSTED_PROXIES is set without CONNECTOR_CLIENT_IP_HEADER: name the header "
                           "those proxies put the client's address in.")
@@ -181,18 +236,102 @@ def config() -> Config:
     for setting, path in (("CONNECTOR_TLS_CERT", cert), ("CONNECTOR_TLS_KEY", key)):
         if path and not os.path.isfile(path):
             raise ConfigError(f"{setting}: no file at {path}.")
+    host = _host(sock is not None, bool(cert), header is not None)
     deadline = _seconds("CONNECTOR_DEADLINE_SECONDS", DEFAULT_DEADLINE)
     if not MIN_DEADLINE <= deadline <= MAX_DEADLINE:
         raise ConfigError(f"CONNECTOR_DEADLINE_SECONDS must be at least {MIN_DEADLINE:g} and at most {MAX_DEADLINE:g}.")
     hold = _seconds("CONNECTOR_HOLD_SECONDS", DEFAULT_HOLD_SECONDS)
-    if hold >= deadline:
-        raise ConfigError(f"CONNECTOR_DEADLINE_SECONDS ({deadline:g}) must be more than CONNECTOR_HOLD_SECONDS "
-                          f"({hold:g}): a held call answers before the deadline.")
+    if not 0 < hold < deadline:
+        raise ConfigError(f"CONNECTOR_HOLD_SECONDS ({hold:g}) must be more than 0 and less than "
+                          f"CONNECTOR_DEADLINE_SECONDS ({deadline:g}): a held call answers before the deadline.")
     overall = _count("CONNECTOR_REQUESTS_PER_SECOND", DEFAULT_PER_SECOND, MAX_PER_SECOND)
     per_address = _count("CONNECTOR_REQUESTS_PER_SECOND_PER_ADDRESS", min(DEFAULT_PER_ADDRESS, overall), overall)
-    return Config(port=port, host=_env("CONNECTOR_HOST") or DEFAULT_HOST, public_url=public, allowed=allowed,
+    per_app = _count("CONNECTOR_APP_REQUESTS_PER_SECOND", DEFAULT_PER_APP, MAX_PER_APP)
+    raw_mode = _env("CONNECTOR_SOCKET_MODE")
+    if raw_mode and sock is None:
+        raise ConfigError("CONNECTOR_SOCKET_MODE is set without CONNECTOR_SOCKET.")
+    if raw_mode and raw_mode.lstrip("0o") not in SOCKET_MODES:
+        raise ConfigError(f"CONNECTOR_SOCKET_MODE: {raw_mode[:8]!r} is not 600 (Dana's user only: the tunnel client "
+                          "runs as the same user) or 660 (its group too).")
+    return Config(port=port, host=host, public_url=public, allowed=allowed,
                   header=header, trusted=trusted, tls_cert=cert, tls_key=key, deadline=deadline,
-                  per_second=overall, per_address=per_address)
+                  per_second=overall, per_address=per_address, per_app=per_app, socket=sock,
+                  socket_mode=SOCKET_MODES[raw_mode.lstrip("0o") if raw_mode else "600"],
+                  edge_secret=_edge_secret())
+
+
+def _main_port() -> int:
+    try:
+        return int(_env("PORT") or "8080")
+    except ValueError:
+        return 8080
+
+
+def _check_socket_path(path: str) -> None:
+    """``CONNECTOR_SOCKET`` names a socket file in a folder of its own (its folder's checks: door.py at start).
+
+    Raises:
+        ConfigError: a relative path, one too long for a socket, or one at the file system's root.
+    """
+    if not os.path.isabs(path) or os.path.normpath(path) != path:
+        raise ConfigError(f"CONNECTOR_SOCKET: {path[:120]!r} is not an absolute path (like "
+                          "/run/dana/connector/door.sock).")
+    if len(os.fsencode(path)) > 100:
+        raise ConfigError("CONNECTOR_SOCKET: the path is longer than a Unix socket's (100 bytes).")
+    if os.path.dirname(path) == "/":
+        raise ConfigError("CONNECTOR_SOCKET: the socket needs a folder of its own (like "
+                          "/run/dana/connector/door.sock, the volume at /run/dana).")
+
+
+def _host(socket_: bool, tls: bool, proxied: bool) -> str:
+    """``CONNECTOR_HOST`` checked: an address (not a name), and loopback unless something on the way can be
+    trusted: the listener's own TLS, or a trusted proxy that names the client.
+
+    Raises:
+        ConfigError: a name or garbage; a non-loopback address with plain HTTP and no trusted proxy.
+    """
+    raw = _env("CONNECTOR_HOST")
+    if socket_:
+        return ""
+    if not raw:
+        return DEFAULT_HOST
+    try:
+        found = ipaddress.ip_address(raw)
+    except ValueError:
+        raise ConfigError(f"CONNECTOR_HOST: {raw[:64]!r} is not an IP address (like 127.0.0.1, or 0.0.0.0 for every "
+                          "interface).") from None
+    if not found.is_loopback and not tls and not proxied:
+        raise ConfigError(f"CONNECTOR_HOST: {raw} listens beyond this machine with plain HTTP and no trusted proxy. "
+                          "Claude calls over https, so whatever ends TLS in front is a proxy Dana must know "
+                          "(CONNECTOR_CLIENT_IP_HEADER, CONNECTOR_TRUSTED_PROXIES); or give the listener its own TLS "
+                          "(CONNECTOR_TLS_CERT), or use 127.0.0.1 or CONNECTOR_SOCKET.")
+    return raw
+
+
+def _edge_secret() -> Optional[str]:
+    """``CONNECTOR_EDGE_SECRET`` checked (None: not set).
+
+    Raises:
+        ConfigError: shorter than :data:`MIN_EDGE_SECRET` characters, or not a header value (visible ASCII only).
+    """
+    raw = os.getenv("CONNECTOR_EDGE_SECRET") or ""
+    if not raw:
+        return None
+    if not all(33 <= ord(c) <= 126 for c in raw):
+        raise ConfigError("CONNECTOR_EDGE_SECRET: only visible ASCII characters, no spaces (it travels in a header; "
+                          "make one with: openssl rand -hex 32).")
+    if len(raw) < MIN_EDGE_SECRET:
+        raise ConfigError(f"CONNECTOR_EDGE_SECRET: {len(raw)} characters; at least {MIN_EDGE_SECRET} (make one with: "
+                          "openssl rand -hex 32).")
+    return raw
+
+
+def _collapsed(nets: Sequence[Network]) -> Tuple[Network, ...]:
+    """``nets`` collapsed per version (overlaps and neighbours merged): what every lookup scans."""
+    out: List[Network] = []
+    for version in (4, 6):
+        out.extend(ipaddress.collapse_addresses([n for n in nets if n.version == version]))  # type: ignore[type-var]
+    return tuple(out)
 
 
 def _seconds(setting: str, default: float) -> float:
@@ -227,10 +366,13 @@ def _check_allowed(allowed: Sequence[Network]) -> None:
         raise ConfigError("CONNECTOR_ALLOWED_CIDRS names no range.")
     for net in allowed:
         bad = next((n for n in NOT_PUBLIC if n.version == net.version and net.overlaps(n)), None)  # type: ignore[arg-type]
+        if bad is None and net.version == 6 and not net.subnet_of(GLOBAL_V6):  # type: ignore[arg-type]
+            bad = GLOBAL_V6
         if bad is not None:
-            raise ConfigError(f"CONNECTOR_ALLOWED_CIDRS: {net} reaches {bad}, which is not on the internet (private, "
-                              "loopback, link-local, CGNAT or reserved); the allowed ranges are Anthropic's published "
-                              "ones.")
+            raise ConfigError(f"CONNECTOR_ALLOWED_CIDRS: {net} reaches {bad}, which is not a host on the internet "
+                              "(private, loopback, link-local, CGNAT, documentation, translation or tunnelling, "
+                              "multicast or reserved: IANA's special-purpose registries); the allowed ranges are "
+                              "Anthropic's published ones.")
     for version, most in MAX_ALLOWED.items():
         total = sum(n.num_addresses for n in ipaddress.collapse_addresses(  # type: ignore[type-var]
             [n for n in allowed if n.version == version]))
@@ -257,6 +399,13 @@ def _check_trusted(trusted: Sequence[Network], allowed: Sequence[Network]) -> No
         hit = next((a for a in allowed if a.version == net.version and net.overlaps(a)), None)  # type: ignore[arg-type]
         if hit is not None:
             raise ConfigError(f"CONNECTOR_TRUSTED_PROXIES: {net} overlaps the allowed range {hit}.")
+    for version, most in MAX_PROXIES.items():
+        total = sum(n.num_addresses for n in ipaddress.collapse_addresses(  # type: ignore[type-var]
+            [n for n in trusted if n.version == version]))
+        if total > most:
+            size = "two /16s" if version == 4 else "two /48s"
+            raise ConfigError(f"CONNECTOR_TRUSTED_PROXIES: the IPv{version} ranges hold {total:,} addresses together, "
+                              f"more than {size}' worth; name the proxy's own address or its small network.")
 
 
 def unavailable() -> Optional[str]:
@@ -292,15 +441,19 @@ def address(text: str) -> Optional[Address]:
 
 
 def within(found: Optional[Address], nets: Sequence[Network]) -> bool:
-    """``found`` is in one of ``nets`` (never for no address)."""
+    """``found`` is in one of ``nets`` (never for no address). ``nets`` is collapsed and at most
+    :data:`MAX_ENTRIES` long, so the scan is short."""
     return found is not None and any(found.version == n.version and found in n for n in nets)
 
 
 def client(peer: Optional[str], header_values: Sequence[str], cfg: Config) -> Optional[Address]:
-    """The client's address by the rules (None: refuse). Without a configured header, the socket's
-    peer. With one, the header is believed only from a trusted proxy, and then it must be there,
-    once, holding exactly one address; from any other peer the header is ignored and the peer
+    """The client's address by the rules (None: refuse). On a Unix socket (``CONNECTOR_SOCKET``) the peer is
+    the tunnel client: the header must be there, once, holding exactly one address. Without a configured
+    header, the socket's peer. With one, the header is believed only from a trusted proxy, and then it must
+    be there, once, holding exactly one address; from any other peer the header is ignored and the peer
     decides."""
+    if cfg.socket:
+        return address(header_values[0]) if len(header_values) == 1 else None
     found = address(peer or "")
     if found is None:
         return None

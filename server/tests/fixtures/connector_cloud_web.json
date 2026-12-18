@@ -313,7 +313,7 @@
   "refused_kind": {
     "error": "invalid",
     "field": "kind",
-    "detail": "This Dana has no public address for connected apps: CONNECTOR_PORT and CONNECTOR_PUBLIC_URL are not set (server/docs/operations.md, \"Putting the connector on the internet\")."
+    "detail": "This Dana has no public address for connected apps: CONNECTOR_SOCKET (or CONNECTOR_PORT) and CONNECTOR_PUBLIC_URL are not set (server/docs/operations.md, \"Putting the connector on the internet\")."
   },
   "paused": {
     "error": "paused",

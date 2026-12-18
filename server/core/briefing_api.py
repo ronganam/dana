@@ -17,13 +17,14 @@ from aiohttp import web
 
 from core import briefing, weekly_review
 from core.auth import request_user
+from core.same_origin import json_body
 
 logger = logging.getLogger(__name__)
 
 
 async def _json(request: web.Request) -> dict:
     try:
-        data = await request.json()
+        data = await json_body(request)
         return data if isinstance(data, dict) else {}
     except Exception:
         return {}

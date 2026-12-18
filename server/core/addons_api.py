@@ -150,6 +150,7 @@ from core.users import User
 from core.addons import catalog, crypto, install, loader, state, store, webhooks
 from core.addons.addon import Addon, Field, InvalidValue, get_addon, all_addons
 from core.addons.hooks import Touches
+from core.same_origin import json_body
 
 logger = logging.getLogger(__name__)
 
@@ -511,7 +512,7 @@ async def welcome_api(request: web.Request) -> web.Response:
     """POST /api/addons/welcome {dismissed: bool}: hide the caller's first-run welcome for good, or bring it back."""
     user = request_user(request)
     try:
-        body = await request.json()
+        body = await json_body(request)
     except Exception:
         body = None
     if not isinstance(body, dict) or not isinstance(body.get("dismissed"), bool):
@@ -552,7 +553,7 @@ async def put_addon_api(request: web.Request) -> web.Response:
         return resolved
     target, addon = resolved
     try:
-        body = await request.json()
+        body = await json_body(request)
     except Exception:
         return _invalid(Invalid("body", "The body must be JSON."))
     connecting = not store.is_connected(target, addon.name)
@@ -690,7 +691,7 @@ async def server_settings_api(request: web.Request) -> web.Response:
     if isinstance(addon, web.Response):
         return addon
     try:
-        body = await request.json()
+        body = await json_body(request)
     except Exception:
         return _invalid(Invalid("body", "The body must be JSON."))
     values = body.get("values") if isinstance(body, dict) else None
@@ -854,7 +855,7 @@ async def install_api(request: web.Request) -> web.Response:
     if request.content_type == "multipart/form-data":
         return await _upload_install(request, caller)
     try:
-        body = await request.json()
+        body = await json_body(request)
     except Exception:
         body = None
     if not isinstance(body, dict):

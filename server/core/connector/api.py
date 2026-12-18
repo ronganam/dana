@@ -38,6 +38,7 @@ import asyncio
 import json
 import logging
 import math
+import re
 from typing import Any, Dict, Optional, Tuple, Union
 
 from aiohttp import web
@@ -48,11 +49,15 @@ from core.connector import (apps, catalog, held as held_calls, limits, network, 
                             tools)
 from core.connector.catalog import Invalid
 from core.users import User
+from core.same_origin import json_body
 
 logger = logging.getLogger(__name__)
 
 # The most a POST /mcp body may hold, and how deeply its JSON may nest.
 MAX_BODY = 256 * 1024
+# The most the body of any method but tools/call may hold (ping, initialize, tools/list, notifications: a few
+# hundred bytes in practice).
+SMALL_BODY = 16 * 1024
 MAX_DEPTH = 64
 # How long reading a body may take on the connector listener.
 BODY_SECONDS = 10.0
@@ -70,7 +75,7 @@ def _not_found() -> web.Response:
 
 async def _body(request: web.Request) -> Union[Dict[str, Any], web.Response]:
     try:
-        body = await request.json()
+        body = await json_body(request)
     except (json.JSONDecodeError, ValueError):
         body = None
     if not isinstance(body, dict):
@@ -94,7 +99,7 @@ def cloud_payload() -> Dict[str, Any]:
     ``why``, one sentence; ``set_up``: whether the listener is wanted at all, so a page can tell "not set up" from
     "a setting is wrong"), the address Claude is given (``url``) and the end-date rules (days)."""
     why = network.unavailable()
-    # set_up: the listener is wanted (CONNECTOR_PORT): unavailable then means a setting is wrong, not "not set up".
+    # set_up: the listener is wanted (CONNECTOR_SOCKET or CONNECTOR_PORT): unavailable then means a setting is wrong, not "not set up".
     return {"available": why is None, "why": why, "set_up": network.configured(), "url": network.public_url(),
             "default_days": apps.CLOUD_DAYS, "max_days": apps.CLOUD_MAX_DAYS,
             "default_expires_at": record.wire_time(apps.default_cloud_expiry())}
@@ -117,16 +122,28 @@ def _finite(text: str) -> float:
     return value
 
 
-def _too_deep(value: Any, limit: int = MAX_DEPTH) -> bool:
-    """``value`` (parsed JSON) nests lists and objects more than ``limit`` deep (walked without recursion)."""
+_SURROGATE = re.compile("[\ud800-\udfff]")
+
+
+def _unfit(value: Any, limit: int = MAX_DEPTH) -> Optional[str]:
+    """Why ``value`` (parsed JSON) cannot be taken, or None: it nests lists and objects more than ``limit`` deep,
+    or a text in it (a key or a value) holds a lone surrogate (``"\\ud800"`` parses, but it is not Unicode text:
+    no tool, record or database can keep it). Walked without recursion."""
     stack = [(value, 1)]
     while stack:
         item, depth = stack.pop()
-        if isinstance(item, (dict, list)):
+        if isinstance(item, str):
+            if _SURROGATE.search(item):
+                return "a lone surrogate"
+        elif isinstance(item, (dict, list)):
             if depth > limit:
-                return True
-            stack.extend((v, depth + 1) for v in (item.values() if isinstance(item, dict) else item))
-    return False
+                return "nesting too deep"
+            if isinstance(item, dict):
+                stack.extend((k, depth) for k in item)
+                stack.extend((v, depth + 1) for v in item.values())
+            else:
+                stack.extend((v, depth + 1) for v in item)
+    return None
 
 
 async def _read_at_most(request: web.Request, limit: int) -> Optional[bytes]:
@@ -159,11 +176,14 @@ async def serve(request: web.Request, app: apps.App, user: User, client: str, *,
         return 413, protocol.error(None, protocol.INVALID_REQUEST, "The request is too large"), {}
     try:
         message = json.loads(raw, parse_constant=_no_constant, parse_float=_finite)  # NaN, Infinity: not JSON
-        deep = _too_deep(message)
     except (ValueError, RecursionError):  # RecursionError: JSON nested deeper than Python parses
-        message, deep = None, True
-    if deep:
-        logger.info(f"POST /mcp from connected app {app.id}: a body that does not parse as JSON (or nests too deep)")
+        message, unfit = None, "not JSON"
+    else:
+        if len(raw) > SMALL_BODY and not (isinstance(message, dict) and message.get("method") == "tools/call"):
+            return 413, protocol.error(None, protocol.INVALID_REQUEST, "The request is too large for its method"), {}
+        unfit = _unfit(message)
+    if unfit:
+        logger.info(f"POST /mcp from connected app {app.id}: a body that does not parse ({unfit})")
         return 400, protocol.error(None, protocol.PARSE_ERROR, "Parse error"), {}
     if isinstance(message, list):
         return 400, protocol.error(None, protocol.INVALID_REQUEST, "Batches are not supported"), {}

@@ -59,12 +59,12 @@ that needed an addon the user has not connected
 import functools
 import logging
 from pathlib import Path
-from typing import Awaitable, Callable, Optional
+from typing import Awaitable, Callable, Optional, Tuple
 
 from aiohttp import web
 from yarl import URL
 
-from core import devices, ratelimit, setup, users
+from core import devices, ratelimit, same_origin, setup, users
 from core.access import CAPABILITIES
 from core.devices import Device, PairingError
 from core.users import Identity, User
@@ -132,17 +132,18 @@ def _is_public(path: str) -> bool:
     return path in _PUBLIC_PATHS or path.startswith(_PUBLIC_PREFIXES)
 
 
-def _request_identity(request: web.Request) -> Optional[Identity]:
+def _request_identity(request: web.Request) -> Tuple[Optional[Identity], bool]:
     """Who the request's credentials (Bearer token or session cookie; only
-    the token on ``/mcp``) belong to."""
+    the token on ``/mcp``) belong to, and whether it was the Bearer token
+    (not a browser's ambient credential: core/same_origin.py)."""
     auth = request.headers.get("Authorization", "")
     if auth.startswith("Bearer "):
         found = users.identify_token(auth[7:])
         if found:
-            return found
+            return found, True
     if request.path == MCP_PATH:
-        return None
-    return users.identify_session_cookie(request.cookies.get(SESSION_COOKIE, ""))
+        return None, False
+    return users.identify_session_cookie(request.cookies.get(SESSION_COOKIE, "")), False
 
 
 def _safe_next(target: str) -> str:
@@ -261,15 +262,31 @@ def setup_required_response(request: web.Request) -> web.Response:
     return web.json_response({"error": "setup_required"}, status=503)
 
 
+def _cross_origin(request: web.Request) -> Optional[web.Response]:
+    """The refusal of a request another origin's page made a browser send (core/same_origin.py), or None. Only
+    a request that could change something, and never one a Bearer token authenticated (``/mcp`` takes nothing
+    else: no cookie, no credential-less admin, so a page can make a browser send it nothing that counts)."""
+    if request.path == MCP_PATH or not same_origin.guarded(request) or _request_identity(request)[1]:
+        return None
+    why = same_origin.foreign(request)
+    return same_origin.refused(request, why) if why else None
+
+
 @web.middleware
 async def auth_middleware(request: web.Request, handler: Handler) -> web.StreamResponse:
+    if webhooks.is_inbound(request.path) and not setup.required():
+        return await handler(request)  # the sender proves itself (core/addons/webhooks.py)
+    # Another origin's page: refused before anything, the login and setup forms included (no login CSRF).
+    foreign = _cross_origin(request)
+    if foreign is not None:
+        return foreign
     if setup.required():
         if request.path in _SETUP_PATHS or request.path.startswith("/static/"):
             return await handler(request)
         return setup_required_response(request)
-    if _is_public(request.path) or webhooks.is_inbound(request.path):
+    if _is_public(request.path):
         return await handler(request)
-    identity = _request_identity(request)
+    identity, _ = _request_identity(request)
     # A cloud app's token (and an app-labelled token of no app) is a wrong token here, on every path.
     if identity and identity.app_kind not in ("", "local"):
         return web.json_response(UNAUTHORIZED, status=401)
