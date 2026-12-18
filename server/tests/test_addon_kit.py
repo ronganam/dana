@@ -105,6 +105,19 @@ def tides_ring(conn: Connection, room: str, loud: bool = False) -> str:
         room: Where.
     \"\"\"
     return os.environ.get("TIDES_BELL_TOKEN", "") + os.environ["TIDES_MODE"] + room
+
+
+from core.addons import Connector
+
+
+@addon.tool(is_write=True, connector=Connector("tides_note", "Note a tide"))
+def tides_note(conn: Connection, text: str) -> str:
+    \"\"\"Note something about the tides.
+
+    Args:
+        text: The note.
+    \"\"\"
+    return text
 """)
 (BAD / "addon.py").write_text((BAD / "addon.py").read_text().replace(
     'Touches(hosts=("api.example.com",))', 'Touches(hosts=("api.example.com", "unused.example.org"))'))
@@ -192,6 +205,9 @@ check("mismatch: a tool parameter the docstring does not describe, fix: Args:",
 outside = found(report, "error", "tides_ring", "acts_outside=True")
 check("mismatch: an acts_outside tool while touches= does not say so",
       "Add acts_outside=True to touches=Touches(...)" in outside.get("fix", ""), outside)
+stores = found(report, "warning", "tides_note", "connected apps are not offered it")
+check("mismatch: a marked write tool that does not say what free text it stores is a warning, fix: stores=",
+      "stores={" in stores.get("fix", ""), stores)
 unused = found(report, "warning", "unused.example.org")
 check("mismatch: a declared host the code never names is a warning, not an error", unused.get("fix", "").startswith(
     "Fine when the address comes from the user"), unused)

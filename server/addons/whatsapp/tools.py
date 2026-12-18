@@ -513,7 +513,7 @@ async def read_chat_messages(conn: Connection, chat_id: str, limit: int = 20, af
 
 
 @addon.tool(is_write=True, confirm=True, describe=_describe_send, connector=Connector(
-    "send_whatsapp_message", "Send a WhatsApp message", gives="sending WhatsApp messages as you", pin=_pin_send, others_text=True, model=True,
+    "send_whatsapp_message", "Send a WhatsApp message", stores={"text": ""}, gives="sending WhatsApp messages as you", pin=_pin_send, others_text=True, model=True,
     description=("Send a WhatsApp text message from the user's account to a chat, by contact or group name or chat ID "
                  "(ends in @c.us for a person, @g.us for a group; a bare phone number is not one); a name must match "
                  "exactly one chat. The text is sent exactly as given. The user approves every message "

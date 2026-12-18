@@ -368,7 +368,7 @@ def matters(args: Dict[str, Any]) -> bool:
 
 @addon.tool(acts_outside=True, describe=_describe_ha_service, shortcut=True, shortcut_describe=_shortcut_ha_service,
             wary=matters, connector=Connector(
-                "control_home_device", "Control a home device", gives="switching devices: lights and plugs, climate, and also locks, the garage and the alarm", ask=always_asks, pin=pin_service, others_text=True,
+                "control_home_device", "Control a home device", stores={}, gives="switching devices: lights and plugs, climate, and also locks, the garage and the alarm", ask=always_asks, pin=pin_service, others_text=True,
                 description=("Call a Home Assistant service on one device: turn a light or switch on or off, set the "
                              "AC's temperature or mode, open or close a cover, play or pause media, run a script or "
                              "scene (e.g. light / turn_on with brightness 0-255, climate / set_temperature, cover / "
@@ -601,7 +601,7 @@ def opens_link(args: Dict[str, Any]) -> bool:
 
 
 @addon.tool(acts_outside=True, describe=_describe_open, shortcut=True, shortcut_describe=_shortcut_open,
-            wary=opens_link, connector=Connector("open_on_tv", "Open something on the TV", gives="opening an app or a link on a TV", others_text=True, ask=opens_unknown,
+            wary=opens_link, connector=Connector("open_on_tv", "Open something on the TV", stores={}, gives="opening an app or a link on a TV", others_text=True, ask=opens_unknown,
                                 pin=pin_open, params={
                 "what": ("The app, source, link or title, as the user said it (names as list_media_players "
                          "gives them).")}))
@@ -666,7 +666,7 @@ def _describe_volume(user: Optional[User], a: Dict[str, Any]) -> Approval:
 
 
 @addon.tool(acts_outside=True, describe=_describe_volume, shortcut=True, shortcut_describe=_shortcut_volume,
-            connector=Connector("set_tv_volume", "Set the TV volume",
+            connector=Connector("set_tv_volume", "Set the TV volume", stores={},
             gives="a TV's volume"))
 async def tv_volume(conn: Connection, target_player: Optional[str] = None, level: Optional[int] = None,
                     change: Optional[int] = None, mute: Optional[bool] = None) -> str:

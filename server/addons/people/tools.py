@@ -186,7 +186,7 @@ def _person_card(user: Optional[User], args: Dict[str, Any]) -> Approval:
 
 
 @addon.tool(is_write=True, describe=_person_card, connector=Connector(
-    "update_person", "Update a person", gives="changing a person's details and notes, and adding people", ask=_changes_who, pin=_pin_person, others_text=True))
+    "update_person", "Update a person", stores={"person": "people.name", "relation": "people.relation", "notes": "people.notes", "append_note": "people.notes", "add_alias": "people.aliases", "rename_to": "people.name"}, gives="changing a person's details and notes, and adding people", ask=_changes_who, pin=_pin_person, others_text=True))
 async def update_person(conn: Connection, person: str, relation: Optional[str] = None, notes: Optional[str] = None,
                         append_note: Optional[str] = None, birthday: Optional[str] = None,
                         add_alias: Optional[str] = None, add_phone: Optional[str] = None,

@@ -8,7 +8,7 @@ from core.addons import UserTable
 from core.users import User
 
 # --- reference: data ---
-PLANTS = UserTable("showcase_plants")
+PLANTS = UserTable("showcase_plants", texts=("name",))  # a connected app may name a plant: its words are marked
 INBOX = UserTable("showcase_inbox")
 
 

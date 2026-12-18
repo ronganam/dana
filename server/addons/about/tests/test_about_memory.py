@@ -266,7 +266,7 @@ async def test_recall(client):
     body = await r.json()
     check("GET /api/about/recall: the same findings as JSON",
           r.status == 200 and set(body) == {"query", "facts", "older_notes", "conversations", "messages", "items"}
-          and body["conversations"] and set(body["conversations"][0]) == {"id", "started_at", "ended_at", "ts", "summary"}
+          and body["conversations"] and set(body["conversations"][0]) == {"id", "started_at", "ended_at", "ts", "summary", "read"}
           and body["messages"] and {"where", "seq", "at", "ts", "role", "device", "snippet"} <= set(body["messages"][0])
           and any("dentist" in i["title"] for i in body["items"]), json.dumps(body)[:800])
     r = await client.get("/api/about/recall?q=dentist", headers=auth(GAL))

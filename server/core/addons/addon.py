@@ -689,6 +689,8 @@ class Addon:
                 self.tools.append(registered)
             _tools[tool_name] = registered
             _bump()
+            from core.addons import marks
+            marks.offered(registered)  # logs, once, a marked write tool that does not say what it stores
             logger.debug(f"Registered tool: {tool_name} ({self.name}, is_write={registered.is_write}, "
                          f"confirm={bool(confirm)})")
             return func
@@ -1197,8 +1199,10 @@ def _check_connector(tool_name: str, connector: Connector, schema: Mapping[str, 
     """
     known = ((schema.get("function") or {}).get("parameters") or {}).get("properties") or {}
     unknown = [k for k in connector.params or {} if k not in known]
+    unknown += [k for k in connector.stores or {} if k not in known]
     if unknown:
-        raise ValueError(f"Tool {tool_name!r}: Connector params names no parameter of it: {', '.join(unknown)}")
+        raise ValueError(f"Tool {tool_name!r}: Connector params or stores names no parameter of it: "
+                         f"{', '.join(unknown)}")
     if connector.name in CONNECTOR_CORE_TOOLS:
         raise ValueError(f"Tool {tool_name!r}: connector name {connector.name!r} is one of core's own connector tools")
     for other in _tools.values():

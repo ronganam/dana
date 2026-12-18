@@ -56,7 +56,8 @@ def _block(user: Optional[User], kind: str, ref_id: str) -> str:
     if hook is None:
         return ""
     try:
-        return str(hook.func(user, ref_id) or "")
+        from core.addons import marks  # a connected app's words left unframed are framed whole
+        return str(marks.frame_unmarked(hook.addon, user, str(hook.func(user, ref_id) or ""), f"a {kind}") or "")
     except Exception:
         return ""
 
@@ -92,7 +93,9 @@ def context_prompt(user: Optional[User], ctx: Optional[Dict[str, Any]]) -> Optio
         except store.NotConnected:
             return None
         if hook is not None:
-            return hook.func(user, ref, ContextRequest(block=lambda k, rid: _block(user, k, rid)))
+            from core.addons import marks  # a connected app's words the add-on left unframed are framed whole
+            return marks.frame_unmarked(hook.addon, user, hook.func(user, ref, ContextRequest(
+                block=lambda k, rid: _block(user, k, rid))), f"the {kind} this chat is about")
     except Exception as e:
         logger.warning(f"context for {(ctx or {}).get('kind')} {(ctx or {}).get('ref_id')} failed: {e}")
     return None
