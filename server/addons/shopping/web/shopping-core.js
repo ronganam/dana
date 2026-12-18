@@ -261,7 +261,8 @@
       const by = it.added_by && shared && (!me || it.added_by.id !== me.id) ? it.added_by : null;
       return { id: it.id, name: it.name, quantity: it.quantity || "", note: it.note || "", category: it.category,
                checked: Boolean(it.checked), pending: Boolean(it.pending), lingering: linger.has(it.id),
-               by: by ? { name: by.name, initials: initials(by.name) } : null };
+               by: by ? { name: by.name, initials: initials(by.name) } : null,
+               app: it.added_by_app || "" };  // a connected app wrote it: said quietly
     };
     const showInPlace = (it) => !it.checked || linger.has(it.id);
     const groups = [];
@@ -403,7 +404,8 @@
     const label = `${r.name}${r.quantity ? `, ${r.quantity}` : ""}${r.note ? `, ${r.note}` : ""}`;
     const by = r.by ? `<span class="shp-by hue-${hueOf(r.by.name)}" title="Added by ${esc(r.by.name)}" aria-label="Added by ${esc(r.by.name)}">${esc(r.by.initials)}</span>` : "";
     const inner = `<span class="shp-text dn-item-text"><span class="shp-name" dir="auto">${esc(r.name)}</span>`
-      + (r.note ? `<span class="shp-note" dir="auto">${esc(r.note)}</span>` : "") + `</span>`
+      + (r.note ? `<span class="shp-note" dir="auto">${esc(r.note)}</span>` : "")
+      + (r.app ? `<span class="shp-note shp-app" dir="auto">added by ${esc(r.app)}</span>` : "") + `</span>`
       + (r.quantity ? `<span class="shp-qty" dir="auto">${esc(r.quantity)}</span>` : "") + by;
     const cls = `shp-row${r.checked ? " is-checked" : ""}${r.pending ? " is-pending" : ""}`;
     const ring = `<span class="shp-ring">${icon("check")}</span>`;

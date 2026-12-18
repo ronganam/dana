@@ -29,7 +29,7 @@ import sqlite3
 import uuid
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from core import clock, events, undoable, users, zones
+from core import authorship, clock, events, undoable, users, zones
 from core.db import get_db_connection
 from core.undoable import UndoConflict
 from core.users import User
@@ -42,8 +42,10 @@ ADDON = "tasks"
 # Columns a person edits; an undo only goes ahead while these still hold what
 # the tool wrote (so it never overwrites a newer change).
 TASK_COLUMNS = ("title", "description", "priority", "due_date", "status", "triggers", "group_id")
-# Columns that never leave the server.
-OWNER_COLUMNS = ("user_id", "created_by")
+# Columns that never leave the server (``written_by_app`` leaves as ``added_by_app``, the app's name).
+OWNER_COLUMNS = ("user_id", "created_by", "written_by_app")
+# The columns whose text an app may write (core/authorship.py): writing them sets or clears written_by_app.
+TEXT_COLUMNS = ("title", "description")
 # Who marked a task done ('' the user, 'dana') and Dana's few words why; empty on an open task.
 DONE_COLUMNS = ("done_by", "done_why")
 # An undo refused because the user lost write access.
@@ -169,6 +171,7 @@ def public_task(user: User, task: Dict[str, Any]) -> Dict[str, Any]:
     ``done_why`` only when Dana marked it done; ``shared_by`` / ``access``
     when it is seen through a share."""
     out = {k: v for k, v in task.items() if k not in OWNER_COLUMNS and (k not in DONE_COLUMNS or v)}
+    out["added_by_app"] = authorship.app_name(task.get("written_by_app"))
     level = level_of(user, task)
     if level in (sharing.READ, sharing.EDIT):
         owner = users.get(task.get("user_id") or "")
@@ -311,11 +314,11 @@ def create_task(user: User, *, title: str, description: Optional[str] = None, pr
         db.execute(
             """
             INSERT INTO tasks (id, title, description, priority, due_date, status, triggers, group_id, created_at,
-                               updated_at, user_id, created_by)
-            VALUES (?, ?, ?, ?, ?, 'needs_action', ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?, ?)
+                               updated_at, user_id, created_by, written_by_app)
+            VALUES (?, ?, ?, ?, ?, 'needs_action', ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?, ?, ?)
             """,
             (task_id, title, description, priority, due_date, triggers, gid,
-             owner, user.id))
+             owner, user.id, authorship.writing_app()))
         for ref_type, ref_id, role in task_links:
             links.link_task(task_id, ref_type, ref_id, role, conn=db)
         if conn is None:
@@ -341,6 +344,9 @@ def save_task(user: User, task_id: str, fields: Dict[str, Any]) -> Dict[str, Any
     """
     before = writable_task(user, task_id)
     sets = dict(fields)
+    if "written_by_app" not in sets and any(c in sets and (sets[c] or "") != (before.get(c) or "")
+                                            for c in TEXT_COLUMNS):
+        sets["written_by_app"] = authorship.writing_app()  # an app's text, or the user's own once they change it
     if "group_id" in sets and sets["group_id"] != before.get("group_id"):
         sets["group_id"], sets["user_id"] = _target_group(user, sets["group_id"])
     if not sets:
@@ -383,7 +389,10 @@ def restore_task(user: User, task_id: str, before: Dict[str, Any], after: Dict[s
     if not undoable.same(current, after, changed):
         raise UndoConflict("It was changed again since, so it was left as it is.")
     try:
-        save_task(user, task_id, {c: before.get(c) for c in changed})
+        back = {c: before.get(c) for c in changed}
+        if any(c in back for c in TEXT_COLUMNS):  # the text goes back to whoever wrote it
+            back["written_by_app"] = before.get("written_by_app") or ""
+        save_task(user, task_id, back)
     except (LookupError, ReadOnly):
         raise UndoConflict(NO_LONGER) from None
 

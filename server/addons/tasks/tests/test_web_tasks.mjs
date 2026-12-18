@@ -110,6 +110,9 @@ check("row line: several moments joined with or, the section's own moment left o
   && C.rowLine({ triggers: { wake: true } }, NOW, "Home") === "On waking · Home"
   && C.rowLine({ triggers: { time: "2026-11-19T09:00", location: { location: "office", event: "leave" } }, snooze_count: 3 }, NOW, "Work", "places")
     === "Tomorrow 09:00 or leaving Office · Work · snoozed 3×");
+check("row line: a task a connected app wrote says so at the end",
+  C.rowLine({ added_by_app: "Claude" }, NOW, "Home") === "Home · added by Claude"
+  && C.rowLine({ added_by_app: null }, NOW, "Home") === "Home");
 check("row line: the older place trigger form", C.rowLine({ triggers: { location_arrive: "zone.home" } }, NOW, "Home") === "Arriving at Home · Home");
 
 check("hue: stored list colours map to the named hues; none or grey → amber",

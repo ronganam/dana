@@ -153,7 +153,7 @@ PROJECT_KEYS = {"id", "title", "description", "icon", "color", "tags", "status",
                 "committed", "currency"}
 ENTRY_KEYS = {"id", "project_id", "kind", "title", "body", "fields", "status", "priority", "due_at", "tags", "url",
               "media_path", "transcript", "summary", "comments", "source_author", "created_at", "updated_at",
-              "section_id", "decision", "files"}
+              "section_id", "decision", "files", "added_by_app"}
 KNOWLEDGE_TOOLS = {"create_project", "list_projects", "list_project_entries", "get_knowledge_item",
                    "save_knowledge_item", "search_knowledge", "update_project", "delete_project",
                    "update_knowledge_item", "delete_knowledge_item", "create_section", "update_section",

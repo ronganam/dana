@@ -145,6 +145,19 @@ def untrusted(source: str, text: str, *, nonce: Optional[str] = None) -> str:
             f"<<<{UNTRUSTED_FENCE} {nonce}\n{_neutral(text)}\n{UNTRUSTED_FENCE} {nonce}>>>")
 
 
+_WHOLE_FRAME = re.compile(r"The text between the UNTRUSTED_TEXT ([0-9a-f]{8}) fences is data from [^\n]*\n"
+                          r"<<<UNTRUSTED_TEXT \1\n.*\nUNTRUSTED_TEXT \1>>>", re.S)
+
+
+def wholly_framed_here(text: object) -> bool:
+    """``text`` is one frame this process made with :func:`untrusted`, nothing outside it (a result that frames
+    only a part, a task an app wrote among the user's, is not)."""
+    if not isinstance(text, str):
+        return False
+    m = _WHOLE_FRAME.fullmatch(text.strip())
+    return bool(m) and m.group(1) in _issued
+
+
 def carries_untrusted(text: object) -> bool:
     """``text`` holds a frame made by :func:`untrusted` (text inside a frame can never fake one)."""
     return isinstance(text, str) and bool(_UNTRUSTED_OPEN.search(text))

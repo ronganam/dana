@@ -376,3 +376,5 @@ or several items, is reported back with the candidates.
 - No Telegram shopping group. In Telegram, people add items by telling Dana in
   their own chat.
 - No "undo last" command and no operations log; Undo belongs to each change.
+
+**Written by a connected app** (`shopping_items.written_by_app`, shopping m0002; `core/authorship.py`): an item an app added (or whose name or note it changed) is the app's until a person changes it; `get_shopping_list` shows it to Dana's agent framed, naming the app; item payloads carry `added_by_app` (the app's name or `null`), and the list's row says "added by ‹app›".
