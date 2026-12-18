@@ -54,19 +54,27 @@ SSE_HEARTBEAT_SECONDS = 5.0
 SSE_MAX_STREAM_SECONDS = 1800.0
 
 
-def _selection_request_for(state: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """Derive the client-facing selection prompt payload for a session state.
+def _selection_request_for(state: Dict[str, Any], user: Optional[User] = None) -> Optional[Dict[str, Any]]:
+    """Derive the client-facing selection prompt payload for a session state; ``asker`` names the connected
+    app it was asked for (its session, or ``for_app``), whose pick is made only on its card (docs/connector.md,
+    "Approve only on the card").
 
     Returns None when the session is not awaiting a user selection.
     """
     if not state or state["status"] != "awaiting_selection" or not state.get("pending_approval"):
         return None
     pending = state["pending_approval"]
-    return {
+    out: Dict[str, Any] = {
         "prompt": pending.get("prompt", ""),
         "options": pending.get("options", []),
         "multiple": bool(pending.get("multiple", False)),
     }
+    if user is not None:
+        from core.connector import scope as connector_scope
+        who = connector_scope.asker(user, state.get("session_id"), pending)
+        if who:
+            out["asker"] = who
+    return out
 
 
 def _with_card(pending: Any, user: Optional[User] = None) -> Any:
@@ -137,7 +145,7 @@ def build_state_payload(user: User, session_id: str, transcription: Optional[str
         "status": status,
         "title": state["title"],
         "pending_approval": _with_card(state["pending_approval"], user),
-        "selection_request": _selection_request_for(state),
+        "selection_request": _selection_request_for(state, user),
         "messages": format_session_history(state["history"], pending_call_id=pending_call_id),
         # What the chat was opened from (call suggestion / call / task), or None.
         "context": _fresh_context(user, state.get("context")),

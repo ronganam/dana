@@ -33,7 +33,7 @@ from core.agent import AgentOrchestrator  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
 from core.db import get_db_connection  # noqa: E402
 from core.runs import runs  # noqa: E402
-from core.session import create_new_session_db, get_history, get_pending, pop_pending, set_pending  # noqa: E402
+from core.session import create_new_session_db, get_history, get_pending, pop_pending, set_pending, set_session_status  # noqa: E402
 from addons.essentials.addon import addon as essentials_addon  # noqa: E402
 
 results: List[Tuple[str, bool]] = []
@@ -546,6 +546,10 @@ async def test_app_prompt_pick_and_steps(c: TestClient) -> None:
             set_pending(GAL.id, sid, {"status": "awaiting_selection", "prompt": "Which list?", "tool_call_id": "call_pick",
                                       "options": [{"label": "Groceries"}, {"label": "Hardware"}], "asked_at": time.time(),
                                       **extra})
+            set_session_status(GAL.id, sid, "awaiting_selection")
+            shown = sessions_api.build_state_payload(GAL, sid).get("selection_request") or {}
+            check(f"app pick ({kind}): the session's pick names the app that asks (its card only)",
+                  shown.get("asker") == "Picker", shown)
             run = type("R", (), {"user": GAL, "session_id": sid, "run_id": "r_pick", "events": [], "status": "done"})()
             data = followup.payload(run) or {}
             check(f"app pick ({kind}): its push offers no select (the tap opens the card)",
@@ -587,6 +591,9 @@ async def test_app_prompt_pick_and_steps(c: TestClient) -> None:
             pop_pending(GAL.id, sid)
         set_pending(GAL.id, "main", {"status": "awaiting_selection", "prompt": "Which?", "tool_call_id": "call_own_pick",
                                      "options": [{"label": "A"}, {"label": "B"}]})
+        set_session_status(GAL.id, "main", "awaiting_selection")
+        own = sessions_api.build_state_payload(GAL, "main").get("selection_request") or {"asker": 1}
+        check("Dana's own pick names no app", "asker" not in own, own)
         await c.post("/api/assistant/approve", headers=AUTH[GAL.id],
                      json={"session_id": "main", "action": "select", "selection": [0], "device": "watch"})
         set_pending(GAL.id, "main", {"status": "iterations_exceeded", "max_iterations": 10})
@@ -597,6 +604,7 @@ async def test_app_prompt_pick_and_steps(c: TestClient) -> None:
     finally:
         assistant_api.start_resume_task, assistant_api.start_resume_selection_task, followup.start_resume_selection_task = real
         pop_pending(GAL.id, "main")
+        set_session_status(GAL.id, "main", "idle")
 
 
 def test_fixture(answer: Dict[str, Any], approval: Dict[str, Any], held: Dict[str, Any]) -> None:
