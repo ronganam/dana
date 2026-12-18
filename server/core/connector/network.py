@@ -107,8 +107,21 @@ MIN_EDGE_SECRET = 32
 SOCKET_MODES = {"600": 0o600, "660": 0o660}
 # How the mode may be written: 600 or 660, with a leading 0 or 0o.
 SOCKET_MODE_SPELLINGS = {f"{p}{m}": m for m in SOCKET_MODES for p in ("", "0", "0o")}
-# The fewest different characters an edge secret may have (``openssl rand -hex 32`` has 16 of 16).
-MIN_EDGE_DISTINCT = 8
+# How strong an edge secret must be (:func:`edge_secret_weakness`): its length times log2 of the smallest usual
+# alphabet holding all its characters (digits, hex, letters, letters and digits, base64, visible ASCII) at least
+# EDGE_BITS bits (``openssl rand -hex 32``: 256; 32 hex characters: 128); at least EDGE_PIECES of its
+# 4-character pieces different from each other (a random one's nearly all are: a word or a block written again is
+# not); and at most EDGE_RUNS of its neighbours next to each other in order (``abcd``, ``1234``, ``aabb``).
+EDGE_BITS = 128
+EDGE_PIECES = 0.8
+EDGE_RUNS = 0.5
+_ALPHABETS = ("0123456789", "0123456789abcdef", "0123456789ABCDEF", "abcdefghijklmnopqrstuvwxyz",
+              "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "0123456789abcdefghijklmnopqrstuvwxyz",
+              "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+              "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
+              "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ+/=",
+              "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_=",
+              "".join(chr(c) for c in range(33, 127)))
 # Every ``CONNECTOR_*`` setting there is: the door's (this module), the connected apps' limits
 # (core/connector/limits.py), held calls (core/connector/held.py), the record (core/connector/record.py), and
 # the tunnel's token Compose's connector-tunnel service reads from the same .env. Any other ``CONNECTOR_*`` name
@@ -467,16 +480,29 @@ def _edge_secret() -> Optional[str]:
     if len(raw) < MIN_EDGE_SECRET:
         raise ConfigError(f"CONNECTOR_EDGE_SECRET: {len(raw)} characters; at least {MIN_EDGE_SECRET} (make one with: "
                           "openssl rand -hex 32).")
-    if len(set(raw)) < MIN_EDGE_DISTINCT or _repeats(raw):
-        raise ConfigError(f"CONNECTOR_EDGE_SECRET: too easy to guess (at least {MIN_EDGE_SECRET} characters, at least "
-                          f"{MIN_EDGE_DISTINCT} different ones, and not one piece repeated; make one with: "
-                          "openssl rand -hex 32).")
+    weakness = edge_secret_weakness(raw)
+    if weakness:
+        raise ConfigError(f"CONNECTOR_EDGE_SECRET: too easy to guess ({weakness}). A secret is taken when its length "
+                          f"times log2 of its alphabet (digits 10, hex 16, letters and digits 62, base64 64, any "
+                          f"visible character 94) is at least {EDGE_BITS} bits, at least {EDGE_PIECES:.0%} of its "
+                          f"4-character pieces differ, and at most {EDGE_RUNS:.0%} of its neighbours are next in order "
+                          "(abcd, 1234, aabb). Make one with: openssl rand -hex 32 (a random one passes).")
     return raw
 
 
-def _repeats(text: str) -> bool:
-    """``text`` is one shorter piece written again and again (``abcabcabc``)."""
-    return text in (text + text)[1:-1]
+def edge_secret_weakness(text: str) -> str:
+    """Why ``text`` (visible ASCII) is too easy to guess as an edge secret, in a few words; "" when it is not. Three
+    rules a random secret passes and a patterned one does not (see :data:`EDGE_BITS`)."""
+    alphabet = min((len(a) for a in _ALPHABETS if set(text) <= set(a)), default=94)
+    if len(text) * math.log2(alphabet) < EDGE_BITS:
+        return f"about {len(text) * math.log2(alphabet):.0f} bits, at least {EDGE_BITS}"
+    pieces = [text[i:i + 4] for i in range(len(text) - 3)]
+    if pieces and len(set(pieces)) < EDGE_PIECES * len(pieces):
+        return f"a piece written again: {len(set(pieces))} of its {len(pieces)} 4-character pieces differ"
+    near = sum(1 for a, b in zip(text, text[1:]) if abs(ord(a) - ord(b)) <= 1)
+    if near > EDGE_RUNS * (len(text) - 1):
+        return f"runs: {near} of its {len(text) - 1} neighbours are next in order or the same"
+    return ""
 
 
 def _collapsed(nets: Sequence[Network]) -> Tuple[Network, ...]:

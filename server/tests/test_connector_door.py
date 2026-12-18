@@ -382,6 +382,12 @@ def test_settings() -> None:
         "an edge secret of 32 identical characters": {"CONNECTOR_EDGE_SECRET": "a" * 32},
         "an edge secret of seven different characters": {"CONNECTOR_EDGE_SECRET": "a" * 26 + "bcdefg"},
         "an edge secret of one piece repeated": {"CONNECTOR_EDGE_SECRET": "0123456789abcdef" * 2},
+        # The fourth review (finding 5): patterned secrets the rule of eight different characters took.
+        "an edge secret of a block written again": {"CONNECTOR_EDGE_SECRET": "abcdefgh" * 4 + "i"},
+        "an edge secret of a word written again": {"CONNECTOR_EDGE_SECRET": "password" * 3 + "12345678x"},
+        "an edge secret that is a run": {"CONNECTOR_EDGE_SECRET": "0123456789abcdefghijklmnopqrstuvwxyz"},
+        "an edge secret of doubled letters": {"CONNECTOR_EDGE_SECRET": "aabbccddeeffgghhiijjkkllmmnnoopp"},
+        "an edge secret of few digits": {"CONNECTOR_EDGE_SECRET": "1111222233334444555566667777888899"},
         "a socket mode with letters stripped": {"CONNECTOR_PORT": "", "CONNECTOR_SOCKET": "/run/dana/c/door.sock",
                                                 "CONNECTOR_CLIENT_IP_HEADER": "CF-Connecting-IP",
                                                 "CONNECTOR_SOCKET_MODE": "o0o660"},
@@ -410,9 +416,20 @@ def test_settings() -> None:
           in refused["a misspelled edge secret"]
           and "did you mean CONNECTOR_CALLS_PER_MINUTE?" in refused["a misspelled limit"]
           and "connector_edge_secret" in refused["a misspelled setting in lower case"]
-          and "too easy to guess" in refused["an edge secret of 32 identical characters"],
+          and "too easy to guess" in refused["an edge secret of 32 identical characters"]
+          and all("too easy to guess" in (refused[k] or "") and "openssl rand -hex 32" in (refused[k] or "")
+                  for k in refused if k.startswith("an edge secret of") or k.startswith("an edge secret that")),
           {k: refused[k] for k in ("a misspelled edge secret", "a misspelled limit",
                                    "an edge secret of 32 identical characters")})
+    import secrets as _secrets, base64 as _base64, string as _string
+    randoms = ([_secrets.token_hex(32) for _ in range(300)] + [_secrets.token_hex(16) for _ in range(300)]
+               + [_base64.b64encode(_secrets.token_bytes(32)).decode() for _ in range(300)]
+               + [_secrets.token_urlsafe(32) for _ in range(300)]
+               + ["".join(_secrets.choice(_string.ascii_letters + _string.digits) for _ in range(32)) for _ in range(300)])
+    weak = [r for r in randoms if network.edge_secret_weakness(r)]
+    check("…while random secrets pass the edge secret's rule: openssl rand -hex 32 and -hex 16, base64 of 32 bytes, "
+          "url-safe, 32 letters and digits (1,500 drawn; about 1 in 30,000 of the shortest is refused, and the "
+          "error says to draw another)", len(weak) <= 1, weak)
     check("…60,000 ranges are refused by their count, before any is parsed", "at most" in refused["60,000 allowed /32s"]
           and took["60,000 allowed /32s"] < 2.0, (refused["60,000 allowed /32s"], took["60,000 allowed /32s"]))
     fine = {"every interface with its own TLS": {"CONNECTOR_HOST": "0.0.0.0", "CONNECTOR_TLS_CERT": __file__,
@@ -1484,7 +1501,7 @@ async def test_socket(t: Dict[str, Any]) -> None:
     folder only Dana's user may enter (its peer is the tunnel client), and can require the edge's secret."""
     root = tempfile.mkdtemp(prefix="door-sock-")
     path = os.path.join(root, "connector", "door.sock")
-    secret = "s" * 24 + "ecret-of-the-edge-0123456789"
+    secret = "e7c41a9d3f0b28c65e1d94a7f3b0c82d5a9e13c7b04f68d2a1e7c39f5b08d46e"  # made up, like openssl rand -hex 32
     set_env(CONNECTOR_PORT="", CONNECTOR_SOCKET=path, CONNECTOR_CLIENT_IP_HEADER="CF-Connecting-IP",
             CONNECTOR_EDGE_SECRET=secret)
     since = len(LOGGED.records)
