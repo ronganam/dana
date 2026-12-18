@@ -1726,7 +1726,12 @@ def test_codes() -> None:
              "IBAN-ish 123456789012345678": "IBAN-ish 123456789012345678", "Call 050-1234567": "Call 050-1234567",
              "4111 1111 1111 1111 2026": "•••• 1111 2026", "4111.1111.1111.1111": "•••• 1111",
              "4111/1111/1111/1111": "•••• 1111", "4111_1111_1111_1111": "•••• 1111",
-             "4111  1111  1111  1111 paid": "•••• 1111 paid", "on 18.12.2026 at 10:30": "on 18.12.2026 at 10:30"}
+             "4111  1111  1111  1111 paid": "•••• 1111 paid", "on 18.12.2026 at 10:30": "on 18.12.2026 at 10:30",
+             # Identifiers (an action id, a message id, a hash) are no card: digits glued to letters, whose digits
+             # pass Luhn now and then. A held call's id cut so was the one-off KeyError 'held' (fourth review).
+             "call-e51ba4111111111111111f44d": "call-e51ba4111111111111111f44d",
+             "a1b2c34111111111111111": "a1b2c34111111111111111", "card:4111111111111111": "card:•••• 1111",
+             "כרטיס4111111111111111": "כרטיס•••• 1111"}
     got = {k: text_guard.mask_cards(k) for k in cards}
     check("codes: card numbers (Luhn; spaces, dashes, dots, slashes or underscores between) cut to their last four; "
           "other numbers kept",
