@@ -321,11 +321,6 @@ def setup_required_response(request: web.Request) -> web.Response:
 WEBVIEW_KINDS = devices.ROLE_KINDS
 
 
-def _secure(request: web.BaseRequest) -> bool:
-    """The browser used HTTPS (core/proxies.py ``https``: the one answer)."""
-    return proxies.https(request)
-
-
 def legacy_webview_login(request: web.BaseRequest) -> bool:
     """``request`` has the shape of an installed tablet's or TV's app signing its WebView in with ``postUrl`` on
     plain HTTP: ``POST /login``, ``Origin: null`` and no ``Sec-Fetch-Site`` (a browser sends no fetch metadata to
@@ -333,7 +328,7 @@ def legacy_webview_login(request: web.BaseRequest) -> bool:
     sandboxed frame on another plain-HTTP page can send, so :func:`login_submit` then takes only a paired tablet's
     or TV's own token (docs/access.md, "Security rules"). Over HTTPS the WebView says ``Sec-Fetch-Site: none``."""
     return (request.method == "POST" and request.path == "/login" and "Sec-Fetch-Site" not in request.headers
-            and request.headers.get("Origin", "").strip() == "null" and not _secure(request))
+            and request.headers.get("Origin", "").strip() == "null" and proxies.plain_http(request))
 
 
 def _cross_origin(request: web.Request) -> Optional[web.Response]:

@@ -302,9 +302,10 @@ model in [`SECURITY.md`](../../SECURITY.md). Tests: `bin/test test_security`
   the proxy in front: nginx's `proxy_pass` rewrites it unless told to keep
   it, `operations.md`, "Behind a reverse proxy") or `PUBLIC_URL`'s, and its scheme too when the browser
   used HTTPS (`proxies.https`: the socket's TLS, a trusted proxy's
-  `X-Forwarded-Proto`, or `PUBLIC_URL`'s scheme for its own host; the same
-  answer sets the cookie's `Secure` flag and closes the older tablet's
-  exception below; `X-Forwarded-Host` is never believed; `Origin: null` is
+  `X-Forwarded-Proto`, or `PUBLIC_URL`'s https for its own host and port
+  from a loopback peer, a tunnel on this machine; the same answer sets the
+  cookie's `Secure` flag, and the older tablet's exception below needs plain
+  HTTP for certain, `proxies.plain_http`; `X-Forwarded-Host` is never believed; `Origin: null` is
   foreign). Refused: 403 `{"error": "cross_origin", detail}` and one line in
   the log. A request with neither header passes: a client that is not a
   browser holds the cookie itself, and no browser can send a cross-origin
@@ -329,7 +330,7 @@ model in [`SECURITY.md`](../../SECURITY.md). Tests: `bin/test test_security`
   accepted as before); on plain HTTP (a LAN address, which a browser does
   not trust) with `Origin: null` and no fetch metadata at all. That second
   shape (`auth.legacy_webview_login`: POST `/login`, `Origin: null`, no
-  `Sec-Fetch-Site`, not HTTPS) is also what a sandboxed frame on another
+  `Sec-Fetch-Site`, certainly plain HTTP: `proxies.plain_http`) is also what a sandboxed frame on another
   plain-HTTP page can send, so it is accepted only with a paired tablet's or
   TV's own token (refused as another origin's with any other valid token;
   never a pairing code). Login CSRF through it needs a valid tablet or TV
