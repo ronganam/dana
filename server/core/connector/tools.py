@@ -89,12 +89,24 @@ def framed(source: str, text: str) -> str:
     return text if framed_here(text) else untrusted(source, text)
 
 
+def failed_sentence(tool_name: str, content: Any) -> str:
+    """Why a tool failed, as an app reads it (``tool_failure.sentence``): the tool's own first sentence is
+    framed as others' text, since it can quote what the tool read (a chat's name, a task's title); Dana's
+    plain sentences ("WhatsApp didn't answer.") are not."""
+    said = tool_failure.sentence(tool_name, content)
+    tool = find_tool(tool_name)
+    if tool is not None and tool_failure.own_words(tool_name, content):
+        name = tool.connector.name if tool.connector is not None else tool_name
+        return framed(f"why the {name} tool failed", said)
+    return said
+
+
 def result_reply(tool_name: str, value: Any) -> Reply:
     """A tool's result as the caller gets it: capped as Dana's agent caps it, framed as others'
     text when the tool's result carries it (``catalog.frames_result``)."""
     text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
     if tool_failure.looks_failed(text):
-        return failure(tool_failure.sentence(tool_name, text))
+        return failure(failed_sentence(tool_name, text))
     text = limit_tool_output(text)
     tool = find_tool(tool_name)
     if tool is not None and catalog.frames_result(tool):
@@ -120,7 +132,7 @@ def held_reply(held: held_calls.Held, *, first: bool) -> Reply:
         return Reply([json.dumps(structured), *ran.texts], structured)
     if held.status == "failed":
         structured = {"status": "failed", **status}
-        return Reply([json.dumps(structured), tool_failure.sentence(held.tool, held.result or "Error")], structured,
+        return Reply([json.dumps(structured), failed_sentence(held.tool, held.result or "Error")], structured,
                      error=True)
     sentence = ("The user said no in the Dana app; do not try it again." if held.status == "denied"
                 else "Nobody answered in time, so nothing was done.")

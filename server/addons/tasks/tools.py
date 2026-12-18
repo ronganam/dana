@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Literal, Optional, Tuple
 from core import answer_ui, clock, undoable, users, zones
 from core.addons import Connection, Connector, sharing
 from core.db import get_db_connection
+from core.text import untrusted
 from core.users import User
 from addons.tasks import approvals, groups, matching, moments as task_moments, service
 from addons.tasks import titles as task_titles
@@ -409,8 +410,13 @@ async def update_task(
 def _pin_task(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
     """``delete_task``'s arguments with the task pinned to its id (``Connector(pin=)``): the card and the run
     name the same task, even when tasks are renamed in between (several or none: an error, never a guess)."""
-    task, error = _task_or_error(user, str(args.get("item") or ""))
+    item = str(args.get("item") or "")
+    task, error = _task_or_error(user, item)
     if task is None:
+        candidates = service.find_task(user, item)[1] if item.strip() else []
+        if candidates:  # titles anyone with the list (or an app) may have written: framed
+            raise ValueError("Several open tasks match: call again with the ID of the one meant. " + untrusted(
+                "the tasks that match", "\n".join(f"{c['title']} (ID: {c['id']})" for c in candidates[:8])))
         raise ValueError(error.removeprefix("Error: "))
     return {**args, "item": task["id"]}
 
