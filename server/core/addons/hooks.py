@@ -22,6 +22,8 @@ What the framework keeps per hook registration: :class:`Job`,
 """
 
 import base64
+import contextlib
+import contextvars
 import datetime
 import hashlib
 import hmac
@@ -29,7 +31,7 @@ import json
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple, Union
 
 # --- Manifest values ----------------------------------------------------------------
 
@@ -722,12 +724,34 @@ def one_line(value: Any) -> str:
     return " ".join(kept.split())
 
 
+# The values :func:`isolate` cut while an approval card was being made (``core.approval_text.describe``
+# collects them and shows each whole on the card: a card's title is never cut silently).
+_cuts: "contextvars.ContextVar[Optional[List[str]]]" = contextvars.ContextVar("approval_cuts", default=None)
+
+
+@contextlib.contextmanager
+def collect_cuts() -> Iterator[List[str]]:
+    """Inside, every value :func:`isolate` (and :func:`quoted`) cuts is kept whole in the list yielded."""
+    found: List[str] = []
+    token = _cuts.set(found)
+    try:
+        yield found
+    finally:
+        _cuts.reset(token)
+
+
 def isolate(text: Any, limit: int = 80) -> str:
     """``text`` on one line (:func:`one_line`: no newline, control or bidi character can bend the
     sentence around it), cut at ``limit``, wrapped in FSI…PDI, so a Hebrew name or title inside
     an English sentence keeps its own direction and the punctuation around it lands where it
-    belongs ("" for nothing)."""
-    s = clean(one_line(text), limit)
+    belongs ("" for nothing). A value cut while an approval card is made is shown whole on the card
+    (:func:`collect_cuts`)."""
+    line = one_line(text)
+    s = clean(line, limit)
+    if s != line:
+        found = _cuts.get()
+        if found is not None and line not in found:
+            found.append(line)
     return f"{FSI}{s}{PDI}" if s else ""
 
 
@@ -764,10 +788,12 @@ class Approval:
 
     def to_json(self) -> Dict[str, Any]:
         """The card: the body and each fact whole up to :data:`CARD_MAX` characters (a longer one
-        is cut one character past it, so ``approval_text.too_long`` tells it was cut)."""
+        is cut one character past it, so ``approval_text.too_long`` tells it was cut); each fact on one
+        line (:func:`one_line`)."""
         return {"title": self.title, "heading": self.heading, "emoji": self.emoji,
                 "body_label": self.body_label if self.body else "", "body": clean(self.body, CARD_MAX + 1),
-                "facts": [(k, clean(v, CARD_MAX + 1)) for k, v in self.facts if clean(v)],
+                # Each fact one line (no newline or control character can draw what looks like more of the card).
+                "facts": [(one_line(k), clean(one_line(v), CARD_MAX + 1)) for k, v in self.facts if one_line(v)],
                 "question": self.question, "yes": self.yes or "Approve", "no": self.no or "Deny"}
 
 

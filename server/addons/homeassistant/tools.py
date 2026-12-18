@@ -236,17 +236,26 @@ def device_label(user: Optional[User], entity: str) -> Tuple[str, bool]:
 
 def _describe_ha_service(user: Optional[User], a: Dict[str, Any]) -> Approval:
     """The card names the device in words (its name and room); its id is a fact only when those words could
-    be another device or Dana has no name for it. The call runs on the exact entity id either way."""
+    be another device or Dana has no name for it. The call runs on the exact entity id either way. The service
+    that runs is a fact, exactly (``domain.service``); a service of another domain than the device's says so in
+    the title ("Run homeassistant.restart on …")."""
     entity = str(a.get("entity_id") or "")
+    called = str(a.get("domain") or "").lower()
     words = str(a.get("service") or "use").lower().split("_")
-    domain = entity.split(".", 1)[0].lower() if "." in entity else str(a.get("domain") or "").lower()
+    domain = entity.split(".", 1)[0].lower() if "." in entity else called
     if len(words) > 1 and domain in words:  # "open cover" of a cover reads "open"
         words.remove(domain)
     service = " ".join(w for w in words if w) or "use"
+    exact = f"{called}.{str(a.get('service') or '').lower()}"
     label, unique = device_label(user, entity) if entity else ("", False)
-    title = f"{service[:1].upper()}{service[1:]} {isolate(label) if label else 'a device'}"
-    return Approval(title, "Home", "🏠", title + "?", yes=service[:1].upper() + service[1:], no="Don't",
-                    facts=[("Device", "" if unique else entity), *_setting_facts(a.get("service_data"))])
+    device = isolate(label) if label else "a device"
+    if called and called != domain:
+        title, yes = f"Run {exact} on {device}", "Run it"
+    else:
+        title, yes = f"{service[:1].upper()}{service[1:]} {device}", service[:1].upper() + service[1:]
+    return Approval(title, "Home", "🏠", title + "?", yes=yes, no="Don't",
+                    facts=[("Device", "" if unique else entity), ("Service", exact),
+                           *_setting_facts(a.get("service_data"))])
 
 
 def _setting_facts(data: Any) -> List[Tuple[str, Any]]:
@@ -289,8 +298,7 @@ APP_SERVICES: Dict[str, FrozenSet[str]] = {
 def runs_without_asking(user: User, args: Dict[str, Any]) -> bool:
     """A call_ha_service a connected app allowed to control the home may make without the user's OK
     (an allow list; Dana's own agent is not changed): its one entity's domain is in the connection's
-    ``connector_domains``, the service is that domain's (or ``homeassistant.turn_on`` / ``turn_off`` /
-    ``toggle``, judged by the entity's domain) and one of its ordinary state services
+    ``connector_domains``, the service is that domain's and one of its ordinary state services
     (:data:`APP_SERVICES`), ``service_data`` names no other target, and a cover is one Dana has read
     with a device class in ``connector_cover_classes``."""
     conn = store.get(user, ADDON)
@@ -302,7 +310,7 @@ def runs_without_asking(user: User, args: Dict[str, Any]) -> bool:
         return False
     kind = entity.split(".", 1)[0].lower()
     domain, service = str(args.get("domain") or "").lower(), str(args.get("service") or "").lower()
-    if domain != kind and not (domain == "homeassistant" and service in _SWITCHING):
+    if domain != kind:
         return False
     if kind not in _names(setting(conn, APP_DOMAINS), DEFAULT_APP_DOMAINS) or service not in APP_SERVICES.get(kind, ()):
         return False
@@ -312,6 +320,37 @@ def runs_without_asking(user: User, args: Dict[str, Any]) -> bool:
     return known is not None and known.device_class.lower() in _names(setting(conn, APP_COVERS), DEFAULT_APP_COVERS)
 
 
+def pin_service(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
+    """``Connector(pin=)`` of control_home_device: for a connected app, exactly one entity and the service of
+    that entity's own domain, nothing else (refused, never held: a ``homeassistant.restart``, a ``hassio`` or a
+    ``script`` call named on a light cannot even be asked for), and no other target in ``service_data``
+    (``entity_id``, ``area_id``, ``device_id``, ``floor_id``, ``label_id``). What the card shows is then what
+    runs. Dana's own agent is not changed.
+
+    Raises:
+        ValueError: the call does not name one device and a service of its own domain (the sentence says why).
+    """
+    entity = str(args.get("entity_id") or "").strip()
+    if not ha_api.valid_entity_id(entity) or "," in entity:
+        raise ValueError("entity_id must be exactly one entity id (domain.object_id) from list_home_devices.")
+    kind = entity.split(".", 1)[0].lower()
+    domain = str(args.get("domain") or "").strip().lower()
+    service = str(args.get("service") or "").strip().lower()
+    if domain != kind:
+        raise ValueError(f"The service's domain must be the device's own ({kind}): call {kind}.<service> on "
+                         f"{entity}, nothing else.")
+    if not re.fullmatch(r"[a-z0-9_]+", service):
+        raise ValueError("service must be the name of one service of the device's domain (turn_on, set_temperature…).")
+    data = args.get("service_data")
+    if data is not None and not isinstance(data, dict):
+        raise ValueError("service_data must be an object of the service's settings.")
+    targets = sorted(str(k) for k in (data or {}) if str(k).lower() in _MORE_TARGETS)
+    if targets:
+        raise ValueError(f"service_data may not name another target ({', '.join(targets)}): one call acts on "
+                         "entity_id alone.")
+    return {**args, "entity_id": entity, "domain": domain, "service": service}
+
+
 def always_asks(user: User, args: Dict[str, Any]) -> bool:
     """``Connector(ask=)`` of control_home_device: every call but those :func:`runs_without_asking`."""
     return not runs_without_asking(user, args)
@@ -319,11 +358,12 @@ def always_asks(user: User, args: Dict[str, Any]) -> bool:
 
 @addon.tool(acts_outside=True, describe=_describe_ha_service, shortcut=True, shortcut_describe=_shortcut_ha_service,
             connector=Connector(
-                "control_home_device", "Control a home device", ask=always_asks, others_text=True,
+                "control_home_device", "Control a home device", ask=always_asks, pin=pin_service, others_text=True,
                 description=("Call a Home Assistant service on one device: turn a light or switch on or off, set the "
                              "AC's temperature or mode, open or close a cover, play or pause media, run a script or "
                              "scene (e.g. light / turn_on with brightness 0-255, climate / set_temperature, cover / "
-                             "set_cover_position with position 0-100). The entity id comes from list_home_devices. "
+                             "set_cover_position with position 0-100). The entity id comes from list_home_devices; "
+                             "the domain is always the entity's own and service_data names no other target. "
                              "The user approves the call in the Dana app unless they let this app control the home "
                              "without asking, and even then only switching, setting and playing lights, switches, "
                              "fans, climate, media players and blinds run at once; anything else always asks."),
@@ -502,8 +542,10 @@ def _shortcut_open(user: Optional[User], args: Dict[str, Any]) -> str:
 
 
 def _describe_open(user: Optional[User], a: Dict[str, Any]) -> Approval:
+    """What opens, whole (a link's every character: what plays is all of it), in which app and on which player."""
     title = f"Open {quoted(a.get('what') or '')} on the TV" + (f" in {isolate(a['app'], 40)}" if a.get("app") else "")
-    return Approval(title, "TV", "📺", title + "?", yes="Open", no="Don't", facts=[("Player", a.get("target_player"))])
+    return Approval(title, "TV", "📺", title + "?", yes="Open", no="Don't",
+                    facts=[("Opens", a.get("what")), ("In app", a.get("app")), ("Player", a.get("target_player"))])
 
 
 # A link or an app's deep link: a scheme ("https://…", "netflix://…", "intent:…") or a bare "www." address.
@@ -520,6 +562,21 @@ def _known_player(user: User, target: Optional[str]) -> bool:
                for entity_id, e in ha_states.known_entities(user).items())
 
 
+def pin_open(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
+    """``Connector(pin=)`` of open_on_tv: for a connected app a link is a web link (``http`` or ``https``, or a
+    bare ``www.`` address); an app's deep link or any other scheme (``intent:``, ``netflix://``, ``file:``) in
+    ``what`` or ``app`` is refused, never held. Dana's own agent is not changed.
+
+    Raises:
+        ValueError: a link of another scheme.
+    """
+    for key in ("what", "app"):
+        m = _LINK_RE.match(str(args.get(key) or ""))
+        if m and m.group(1).lower() != "www." and m.group(1).split(":", 1)[0].lower() not in ("http", "https"):
+            raise ValueError(f"{key}: only a web link (http or https) can be opened on the TV from a connected app.")
+    return args
+
+
 def opens_unknown(user: User, args: Dict[str, Any]) -> bool:
     """``Connector(ask=)`` of open_on_tv: a link or a deep link plays whatever it points at (``play_media``, which
     control_home_device never allows without asking), and a player Dana does not know is not the user's TV."""
@@ -528,7 +585,8 @@ def opens_unknown(user: User, args: Dict[str, Any]) -> bool:
 
 
 @addon.tool(acts_outside=True, describe=_describe_open, shortcut=True, shortcut_describe=_shortcut_open,
-            connector=Connector("open_on_tv", "Open something on the TV", others_text=True, ask=opens_unknown, params={
+            connector=Connector("open_on_tv", "Open something on the TV", others_text=True, ask=opens_unknown,
+                                pin=pin_open, params={
                 "what": ("The app, source, link or title, as the user said it (names as list_media_players "
                          "gives them).")}))
 async def tv_open(conn: Connection, what: str, target_player: Optional[str] = None, app: Optional[str] = None) -> str:
@@ -579,7 +637,15 @@ def _shortcut_volume(user: Optional[User], args: Dict[str, Any]) -> str:
 
 
 def _describe_volume(user: Optional[User], a: Dict[str, Any]) -> Approval:
-    title = _shortcut_volume(user, a)
+    """Every change the call makes (mute, a level, a step), not only the first."""
+    did = []
+    if a.get("mute") is not None:
+        did.append("mute" if a["mute"] else "unmute")
+    if a.get("level") is not None:
+        did.append(f"volume {a['level']}%")
+    elif a.get("change"):
+        did.append(f"volume {int(a['change']):+d}")
+    title = "TV: " + (" and ".join(did) or "volume")
     return Approval(title, "TV", "📺", title + "?", yes="Go ahead", no="Don't", facts=[("Player", a.get("target_player"))])
 
 
