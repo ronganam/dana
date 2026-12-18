@@ -264,6 +264,10 @@ def writer(previous: str = "", value: Any = None) -> str:
         return found.app_id
     if _carried.get():
         return _carried.get()
+    from core.addons import marks
+    read = marks.read_app()
+    if read and not owners_words(value):  # the tool or hook writing read that app's marked rows (finding A5)
+        return read
     current = _turn.get()
     if current is not None and not owners_words(value):
         read = current.apps_read()
