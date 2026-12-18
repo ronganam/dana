@@ -1647,8 +1647,11 @@ async def main() -> None:
             await test_header(s, c, t)
             await test_socket(t)
             await test_tls_handshake()
-            await test_switch(s, inside, c, t)
-            await test_forgery(s, inside, c, t)
+            # Held calls wait CONNECTOR_HOLD_SECONDS before they answer: on a door with a long deadline, or a busy
+            # machine turns the answer into "working" (the short deadline is test_deadline's own subject).
+            async with Door(allowed="127.0.0.1/32", deadline=30.0) as patient:
+                await test_switch(s, patient, c, t)
+                await test_forgery(s, patient, c, t)
             await test_limits(s, c)
             await test_deadline(s, inside, t)
             await test_notices_and_counts(s, c)
