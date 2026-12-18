@@ -285,6 +285,8 @@ def test_convert_9_0():
     # core m0019: no notice sent, no request refused yet.
     for table in ("connector_notices", "connector_refusals"):
         expected[table] = []
+    # core m0021: no model step of an app's work counted yet.
+    expected["connector_steps"] = []
     # core m0016: no transitions kept, no review item snoozed, no evening edition set; each briefing the morning's;
     # watches m0003: no offer made yet.
     for table in ("signal_history", "review_snoozes", "briefing_settings", "watch_offers"):

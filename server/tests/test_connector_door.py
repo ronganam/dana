@@ -32,6 +32,8 @@ os.environ["TIMEZONE"] = "Asia/Jerusalem"
 os.environ["CONNECTOR_HOLD_SECONDS"] = "0.3"
 for _name in [k for k in os.environ if k.startswith("CONNECTOR_") and k != "CONNECTOR_HOLD_SECONDS"]:
     del os.environ[_name]
+os.environ["CONNECTOR_USER_LIMIT_TIMES"] = "1000"  # Robin makes many apps here, each tested on its own limits
+os.environ["CONNECTOR_MAX_APPS"] = "1000"
 from cryptography.fernet import Fernet  # noqa: E402
 os.environ["CREDENTIALS_KEY"] = Fernet.generate_key().decode()
 
@@ -467,7 +469,8 @@ async def test_cloud_apps(c: TestClient) -> Dict[str, Any]:
           and listed["cloud"]["url"] == "https://connect.example.com/mcp" and listed["cloud"]["default_days"] == 90
           and listed["cloud"]["max_days"] == 180 and listed["paused"] is False and one["kind"] == "cloud"
           and one["limits"] == {"calls_per_minute": 60, "result_chars_per_day": 2_000_000, "held_per_day": 15,
-                                "sends_per_day": 20, "asks_per_day": 50, "model_calls_per_day": 100}
+                                "sends_per_day": 20, "asks_per_day": 50, "model_calls_per_day": 100,
+                                "model_steps_per_day": 300}
           and next(a for a in listed["apps"] if a["id"] == out["local_id"])["limits"]["held_per_day"] == 40
           and set(one["used"]) == set(one["limits"]) and one["ends_soon"] is False, listed["cloud"])
     return out

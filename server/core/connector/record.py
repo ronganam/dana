@@ -64,16 +64,17 @@ def clipped(args: Mapping[str, Any]) -> str:
 
 
 def add(user: User, app_id: str, tool: str, cls: str, args: Mapping[str, Any], outcome: str, *,
-        result_chars: int = 0, client: str = "", held_id: Optional[str] = None) -> str:
-    """Record one call of ``user``'s app ``app_id``; returns the row's id."""
+        result_chars: int = 0, client: str = "", held_id: Optional[str] = None, via: str = "") -> str:
+    """Record one call of ``user``'s app ``app_id``; returns the row's id. ``via``: ``run`` for a tool call Dana's
+    agent made in work done for the app (``limits.VIA_RUN``), ``''`` for the app's own call."""
     if outcome not in OUTCOMES:
         raise ValueError(f"outcome must be one of {', '.join(OUTCOMES)}")
     call_id = uuid.uuid4().hex
     with get_db_connection() as conn:
         conn.execute("INSERT INTO connector_calls (id, user_id, app_id, at, tool, class, arguments, outcome, "
-                     "result_chars, client, held_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     "result_chars, client, held_id, via) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                      (call_id, user.id, app_id, _utc(), str(tool)[:80], cls, clipped(args), outcome,
-                      int(result_chars), (client or "")[:64], held_id))
+                      int(result_chars), (client or "")[:64], held_id, via))
         conn.commit()
     _maybe_prune()
     return call_id
@@ -102,7 +103,25 @@ def to_wire(row: Mapping[str, Any]) -> Dict[str, Any]:
                            "client": row["client"]}
     if row["held_id"]:
         out["held_id"] = row["held_id"]
+    if row["via"]:
+        out["via"] = row["via"]  # "run": Dana's agent called it in work done for the app (ask_dana, its watch)
     return out
+
+
+def settle_run(user: User, app_id: str, tool: str, outcome: str, result_chars: int = 0) -> int:
+    """Settle the latest prompt that ``user``'s app's run asked for ``tool`` (``via`` ``run``, outcome ``held``)
+    with the user's answer; returns how many rows changed (0 or 1)."""
+    if outcome not in OUTCOMES:
+        raise ValueError(f"outcome must be one of {', '.join(OUTCOMES)}")
+    with get_db_connection() as conn:
+        row = conn.execute("SELECT id FROM connector_calls WHERE user_id = ? AND app_id = ? AND tool = ? AND via = 'run' "
+                           "AND outcome = 'held' ORDER BY at DESC LIMIT 1", (user.id, app_id, str(tool)[:80])).fetchone()
+        if row is None:
+            return 0
+        conn.execute("UPDATE connector_calls SET outcome = ?, result_chars = ? WHERE id = ?",
+                     (outcome, int(result_chars), row["id"]))
+        conn.commit()
+    return 1
 
 
 def calls(user: User, app_id: str, *, before: str = "", limit: int = 50) -> Tuple[List[Dict[str, Any]], Optional[str]]:

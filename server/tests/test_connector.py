@@ -32,6 +32,8 @@ import testenv  # first: clean env, temp DB removed at exit, no .env (see testen
 testenv.isolate("connector_test")
 os.environ["TIMEZONE"] = "Asia/Jerusalem"
 os.environ["CONNECTOR_HOLD_SECONDS"] = "0.3"
+# Robin has many apps here, each tested on its own limits: the ceiling of all of them together is tested alone.
+os.environ["CONNECTOR_USER_LIMIT_TIMES"] = "1000"
 from cryptography.fernet import Fernet  # noqa: E402
 os.environ["CREDENTIALS_KEY"] = Fernet.generate_key().decode()
 
@@ -371,6 +373,7 @@ def test_migration() -> None:
         conn.execute(statement)
     migration.up(conn)
     conn.execute("ALTER TABLE connected_apps ADD COLUMN kind TEXT NOT NULL DEFAULT 'local'")  # m0019, as it follows
+    conn.execute("ALTER TABLE connector_calls ADD COLUMN via TEXT NOT NULL DEFAULT ''")  # m0021
     conn.commit()
     rows = {r["user_id"]: dict(r) for r in conn.execute("SELECT * FROM connected_apps")}
     conn.close()
@@ -1474,6 +1477,103 @@ def test_spend() -> None:
     apps.remove(ROBIN, app)
 
 
+def test_run_limits() -> None:
+    """Second review, finding 5: an app's limits hold on every path: the tool calls of its ask_dana runs and its
+    watches (result characters, model-backed calls, prompts held for the user's OK, sends approved there), the
+    steps of Dana's model in its work, all the user's apps together, and how many apps a user may have."""
+    from core import budget
+    from core.connector import limits, notices, policy as connector_policy, record as connector_record
+    told: List[Any] = []
+    real_notice = notices.limit_reached
+    notices.limit_reached = lambda user, app, reached: told.append(reached.limit) or True
+    _, app = apps.create(ROBIN, "Runner", ["lab"], level="act")
+    _, other = apps.create(ROBIN, "Runner two", ["lab"], level="act")
+
+    @lab.tool(connector=Connector("lab_think", "Think about the lab", model=True))
+    def lab_think(conn: Any) -> str:
+        return "thought"
+
+    def judged(name: str, args: Dict[str, Any], who: Any = None) -> Any:
+        who = who or app
+        with users.acting_as(ROBIN), scope.acting_for(ROBIN, who.id):
+            return asyncio.run(connector_policy.judge_in_run(ROBIN, who.id, name, args))
+    saved = {k: os.environ.get(k) for k in ("CONNECTOR_HELD_PER_DAY", "CONNECTOR_SENDS_PER_DAY",
+                                             "CONNECTOR_MODEL_CALLS_PER_DAY", "CONNECTOR_RESULT_CHARS_PER_DAY",
+                                             "CONNECTOR_MODEL_STEPS_PER_DAY", "CONNECTOR_USER_LIMIT_TIMES",
+                                             "CONNECTOR_MAX_APPS")}
+    try:
+        limits.clear()
+        os.environ["CONNECTOR_HELD_PER_DAY"] = "2"
+        verdicts = [judged("lab_send", {"to": f"Friend {i}", "text": "Hi"}).action for i in range(3)]
+        third = judged("lab_send", {"to": "Friend 9", "text": "Hi"})
+        check("limits in a run: the prompts an ask_dana run (or the app's watch) holds for the user's OK count in its "
+              "held calls a day; past it the call is refused with the limit's sentence and the user is told",
+              verdicts[:2] == [connector_policy.HOLD] * 2 and verdicts[2] == connector_policy.REFUSE
+              and "requests for your OK" in third.sentence and limits.HELD in told, (verdicts, third))
+        os.environ["CONNECTOR_HELD_PER_DAY"] = "40"
+        os.environ["CONNECTOR_SENDS_PER_DAY"] = "1"
+        connector_policy.answered_in_run(ROBIN, app.id, "lab_send", "approved", "Sent.")
+        over = connector_policy.before_approved_run(ROBIN, app.id, "lab_send", {"to": "Friend 1", "text": "Hi"})
+        rows = [r for r in connector_record.calls(ROBIN, app.id)[0] if r.get("via") == "run"]
+        check("limits in a run: a send the user approved in a run counts in the app's sends a day (its record says "
+              "approved, via run); past the limit an approved send does not run",
+              limits.sends_today(ROBIN.id, app.id) == 1 and over is not None and "sends a day" in over
+              and any(r["outcome"] == "approved" for r in rows), (over, rows))
+        os.environ["CONNECTOR_MODEL_CALLS_PER_DAY"] = "1"
+        first = judged("lab_think", {})
+        connector_policy.ran_in_run(ROBIN, app.id, "lab_think", {}, True, "thought")
+        second = judged("lab_think", {})
+        check("limits in a run: a tool marked Connector(model=True) that a run calls counts in the app's model-backed "
+              "calls a day", first.action == connector_policy.RUN and second.action == connector_policy.REFUSE
+              and "Dana's model" in second.sentence, (first, second))
+        os.environ["CONNECTOR_RESULT_CHARS_PER_DAY"] = "1000"
+        connector_policy.ran_in_run(ROBIN, app.id, "lab_read", {}, True, "x" * 1200)
+        read = judged("lab_read", {})
+        check("limits in a run: what a run's tools read counts in the app's result characters a day",
+              read.action == connector_policy.REFUSE and "characters of results" in read.sentence, read)
+        os.environ["CONNECTOR_RESULT_CHARS_PER_DAY"] = "2000000"
+        os.environ["CONNECTOR_MODEL_STEPS_PER_DAY"] = "2"
+        steps: List[str] = []
+        with users.acting_as(ROBIN), scope.acting_for(ROBIN, app.id):
+            for _ in range(3):
+                try:
+                    budget.for_app_check()
+                    steps.append("ran")
+                except budget.LimitReached as e:
+                    steps.append(str(e))
+        check("limits in a run: every step of Dana's model in the app's work counts in its model steps a day; past "
+              "it the step is refused", steps[:2] == ["ran", "ran"] and "steps of Dana's model" in steps[2], steps)
+        os.environ["CONNECTOR_MODEL_STEPS_PER_DAY"] = "3"
+        os.environ["CONNECTOR_USER_LIMIT_TIMES"] = "1"
+        with users.acting_as(ROBIN), scope.acting_for(ROBIN, other.id):
+            try:
+                budget.for_app_check()
+                everyone = "ran"
+            except budget.LimitReached as e:
+                everyone = str(e)
+        check("limits: all of a user's apps together get at most CONNECTOR_USER_LIMIT_TIMES times one app's day "
+              "(another app of Robin's is refused once the first used the user's share)",
+              "connected apps together" in everyone, everyone)
+        os.environ["CONNECTOR_MAX_APPS"] = "1"
+        try:
+            apps.create(ROBIN, "One too many", ["lab"])
+            refused = ""
+        except catalog.Invalid as e:
+            refused = e.detail
+        check("limits: a user may have at most CONNECTOR_MAX_APPS connected apps", "Remove one" in refused, refused)
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        notices.limit_reached = real_notice
+        lab.remove_tool("lab_think")
+        apps.remove(ROBIN, app)
+        apps.remove(ROBIN, other)
+        limits.clear()
+
+
 # A table of made-up messages, many languages and wordings: each verification or login message hidden whole …
 CODE_MESSAGES = [
  # English
@@ -1720,6 +1820,7 @@ def test_written_by_app() -> None:
 
 test_whose_words()
 test_spend()
+test_run_limits()
 test_codes()
 test_app_watch_prompt()
 test_written_by_app()

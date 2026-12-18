@@ -184,14 +184,22 @@ class NotDeclared(Paused):
     code = "model_not_declared"
 
 
+class LimitReached(Paused):
+    """A model call in a connected app's work past the app's model steps a day, or all the user's apps'
+    (core/connector/limits.py)."""
+    code = "connector_limit"
+
+
 def for_app_check() -> None:
     """Refuse a model call made in work done for a connected app (``registry.acting_for``) while the month's
-    budget is spent, whatever its purpose (an app's work never counts as started by the user), and one made
-    inside an app's call of a tool not marked ``Connector(model=True)`` (``registry.running_tool``).
+    budget is spent, whatever its purpose (an app's work never counts as started by the user), one made
+    inside an app's call of a tool not marked ``Connector(model=True)`` (``registry.running_tool``), and one past
+    the app's model steps a day (each step of its runs and each model call of its tools counts).
 
     Raises:
         Paused: the budget is spent.
         NotDeclared: the tool running for the app is not marked as using the model.
+        LimitReached: the app's model steps a day, or all the user's apps', are used up.
     """
     from core.addons import registry  # core.addons imports this module's neighbours: read it at call time
     if registry.acting_for() is None:
@@ -203,6 +211,17 @@ def for_app_check() -> None:
         raise NotDeclared(f"{running.name} is not marked as using Dana's model for connected apps")
     if paused():
         raise Paused("This month's model budget is spent: work for connected apps waits until it resets")
+    from core.connector import limits  # imports nothing of the connector but the database
+    found = registry.acting_for()
+    reached = limits.take_step(found.user_id, found.app_id)
+    if reached is not None:
+        from core import users
+        from core.connector import apps, notices
+        user = users.get(found.user_id)
+        app = apps.get(user, found.app_id) if user is not None else None
+        if app is not None:
+            notices.limit_reached(user, app, reached)
+        raise LimitReached(reached.sentence)
 
 
 def check(purpose: str) -> None:
