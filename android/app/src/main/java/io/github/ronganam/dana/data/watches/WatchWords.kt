@@ -175,9 +175,15 @@ fun outcomeWords(a: WatchActionSpec?): String {
 /**
  * A watch's one line in the list: where it listens, the AI check when it has
  * one, what it does, and when it last fired: "Money · tells you · 2 h ago",
- * "WhatsApp · AI check · asks you first", "Every day at 22:45 · tells you".
+ * "WhatsApp · AI check · asks you first", "Every day at 22:45 · tells you"; a watch whose connected app can no
+ * longer act: "Stays paused · Notes app can no longer act for you".
  */
 fun rowWords(w: Watch, now: ZonedDateTime): String {
+    // Made by a connected app that can no longer act: no switch on its row, so the row says why.
+    if (w.cannotResume && !w.isActive) {
+        val who = w.app?.name?.takeIf(String::isNotBlank)?.let { "\u2068$it\u2069" } ?: "Its app"
+        return "Stays paused · $who can no longer act for you"
+    }
     val spec = w.parsed
     val ai = spec.triggers.any { !it.semantic.isNullOrBlank() }
     val acts = spec.onMatch.map(::outcomeWords).distinct()
@@ -209,6 +215,23 @@ fun statusWords(w: Watch, now: ZonedDateTime): String {
         w.lastFiredMs?.let { "last ${agoWords(it, now)}" },
         next,
     ).joinToString(" · ")
+}
+
+/**
+ * Why a watch cannot be turned on (the web's `takeOverWords`): the connected app that made it can no longer act,
+ * so it stays paused; null otherwise. The server's `service.ORPHAN` says the same when a stale screen asks.
+ */
+fun takeOverWords(w: Watch): String? {
+    if (!w.cannotResume) return null
+    val who = w.app?.name?.takeIf(String::isNotBlank)?.let { "“\u2068$it\u2069”" } ?: "A connected app that was removed"
+    return "$who made this watch and can no longer act for you, so it stays paused: what it does was written by that app. " +
+        "Delete it, or ask for a watch of your own."
+}
+
+/** Who asked for a watch, over its request (the web's `saidWords`): "You said", or the connected app that made it. */
+fun saidLabel(w: Watch): String {
+    val app = w.app ?: return "You said"
+    return if (app.name.isNotBlank()) "Asked by \u2068${app.name}\u2069, a connected app" else "Asked by a connected app that was removed"
 }
 
 /** A noisy watch in words (the web's `noiseWords`): "Checked 680 times, fired 3", what it is narrowed to, the suggestion. */

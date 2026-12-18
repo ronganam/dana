@@ -77,11 +77,17 @@ def _selection_request_for(state: Dict[str, Any], user: Optional[User] = None) -
     return out
 
 
-def _with_card(pending: Any, user: Optional[User] = None) -> Any:
+def _with_card(pending: Any, user: Optional[User] = None, session_id: Optional[str] = None) -> Any:
     """A waiting approval with its words for the app's card (``card``: core/approval_text.py's
-    ``describe``, the same as Telegram's and Now's); other states as they are."""
+    ``describe``, the same as Telegram's and Now's); other states as they are. Asked in work done for a
+    connected app (its session, or ``for_app``: a watch the app made), the card names the app (``asker``,
+    ``approval_text.asked_by``: ``scope.pending_card``, as Now's card does), so a client offers its approve
+    only on the card (docs/connector.md, "Approve only on the card")."""
     if not isinstance(pending, dict) or pending.get("status") != "pending_approval" or not pending.get("tool_name"):
         return pending
+    if user is not None and session_id:
+        from core.connector import scope as connector_scope
+        return {**pending, "card": connector_scope.pending_card(user, session_id, pending)}
     from core import approval_text
     return {**pending, "card": approval_text.describe(str(pending["tool_name"]), pending.get("tool_args"), user)}
 
@@ -144,7 +150,7 @@ def build_state_payload(user: User, session_id: str, transcription: Optional[str
         "session_id": state["session_id"],
         "status": status,
         "title": state["title"],
-        "pending_approval": _with_card(state["pending_approval"], user),
+        "pending_approval": _with_card(state["pending_approval"], user, session_id),
         "selection_request": _selection_request_for(state, user),
         "messages": format_session_history(state["history"], pending_call_id=pending_call_id),
         # What the chat was opened from (call suggestion / call / task), or None.

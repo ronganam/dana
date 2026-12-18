@@ -1022,6 +1022,12 @@ class AgentOrchestrator:
                 # The card's words (the app's approval card; Telegram and Now use the same).
                 from core import approval_text
                 approval["card"] = approval_text.describe(tool_name, tool_args)
+                # Asked in a connected app's work: the card names the app (approved only on its card, as its pick).
+                from core.connector import scope as connector_scope
+                asking = users.current()
+                who = connector_scope.asker_now(asking) if asking is not None else ""
+                if who:
+                    approval["card"] = approval_text.asked_by(approval["card"], who)
                 emit(approval)
                 return {
                     "status": "pending_approval",

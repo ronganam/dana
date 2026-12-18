@@ -295,6 +295,12 @@ class CarModelsTest {
         assertFalse(CarApprovals.from("send_whatsapp", "{}", card.copy(body = "x".repeat(300))).checkable)
         assertFalse(CarApprovals.from("send_whatsapp", "{}", card.copy(body = "See you at…")).checkable)
 
+        // A connected app asks (the card's asker, also on a chat session's pending approval): no only, however short.
+        val byApp = CarApprovals.from("send_whatsapp", "{}", card.copy(question = "Let Helper send a WhatsApp to Gal?", asker = "Helper"))
+        assertTrue(byApp.byApp)
+        assertFalse(byApp.checkable)
+        assertFalse(a.byApp)
+
         // An older server without a card: words from the tool's name and arguments.
         val old = CarApprovals.from("delete_reminder", "{}", null)
         assertEquals("Delete" to "Keep it", old.yes to old.no)

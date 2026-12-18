@@ -275,7 +275,8 @@ private fun Bubble(msg: WearChatMessage, onOpenOnPhone: () -> Unit) {
 
 /**
  * The approval the run waits on: the card in the server's words (the title naming the target, the exact words),
- * then the filled yes and the text no. Cut words offer only the no, and the phone.
+ * then the filled yes and the text no. Cut words, or a connected app's request (who asks, as its pick shows),
+ * offer only the no, and the phone.
  */
 @Composable
 private fun ApprovalPrompt(approval: WearToolApproval, onAnswer: (Boolean) -> Unit, onOpenOnPhone: () -> Unit) {
@@ -285,11 +286,15 @@ private fun ApprovalPrompt(approval: WearToolApproval, onAnswer: (Boolean) -> Un
             title = title,
             bodyLabel = approval.bodyLabel,
             body = approval.body,
-            note = if (approval.cut) stringResource(R.string.waiting_cut) else ""
+            note = when {
+                approval.asker.isNotBlank() -> stringResource(R.string.waiting_app, approval.asker)
+                approval.cut -> stringResource(R.string.waiting_cut)
+                else -> ""
+            }
         )
-        if (!approval.cut) FilledButton(approval.yes.ifBlank { stringResource(R.string.approve) }, onClick = { onAnswer(true) })
+        if (!approval.phoneOnly) FilledButton(approval.yes.ifBlank { stringResource(R.string.approve) }, onClick = { onAnswer(true) })
         TextButton(approval.no.ifBlank { stringResource(R.string.deny) }, onClick = { onAnswer(false) })
-        if (approval.cut) TonalButton(stringResource(R.string.open_on_phone), onClick = onOpenOnPhone)
+        if (approval.phoneOnly) TonalButton(stringResource(R.string.open_on_phone), onClick = onOpenOnPhone)
     }
 }
 
