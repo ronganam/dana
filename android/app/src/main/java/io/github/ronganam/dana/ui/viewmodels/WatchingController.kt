@@ -12,6 +12,7 @@ import io.github.ronganam.dana.data.watches.WatchInvalid
 import io.github.ronganam.dana.data.watches.WatchRun
 import io.github.ronganam.dana.data.watches.draftOf
 import io.github.ronganam.dana.data.watches.runSteps
+import io.github.ronganam.dana.data.watches.takeOverWords
 import io.github.ronganam.dana.data.watches.todays
 import io.github.ronganam.dana.data.watches.watchRuns
 import kotlinx.coroutines.CancellationException
@@ -234,15 +235,24 @@ class WatchingController(private val ctx: ControllerContext) {
         if (t != null) _trace.value = t
     }
 
-    /** Pause or turn on a watch: the switch moves at once, and back when the server refuses. */
+    /**
+     * Pause or turn on a watch: the switch moves at once, and back when the server refuses. A watch whose
+     * connected app can no longer act is never turned on (it stays that app's: [takeOverWords]); when a stale
+     * screen asks anyway, the server's 400 sentence is shown as it is and the watch is read again.
+     */
     fun setPaused(id: String, paused: Boolean) {
         val before = _watches.value.firstOrNull { it.id == id } ?: return
+        if (!paused && !before.isActive) takeOverWords(before)?.let { ctx.messages.post(it); return }
         replace(before.copy(status = if (paused) "paused" else "active"))
         ctx.scope.launch {
             try {
                 replace(ctx.api.watches.setStatus(id, paused))
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: WatchInvalid) {
+                replace(before)
+                ctx.messages.post(e.errors.joinToString(" "))
+                ctx.load(TAG) { ctx.api.watches.get(id) }?.let { replace(it.watch) }
             } catch (e: Exception) {
                 replace(before)
                 ctx.messages.post("${if (paused) "Couldn't pause it" else "Couldn't turn it on"}: ${ctx.texts.reason(e)}")

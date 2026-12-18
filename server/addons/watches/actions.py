@@ -548,10 +548,11 @@ async def _pause_orphan(user: User, watch: Dict[str, Any], event_type: str = "")
     who = app.name if app is not None else "a connected app that was removed"
     if event_type:
         text = (f"Paused the watch “{watch['title']}”: it was made by {who}, and it fired on something from an "
-                "add-on that app may not see, so nothing was done. Resuming it in Watches makes it yours.")
+                "add-on that app may not see, so nothing was done. It stays that app's: delete it in Watches, or ask for a "
+                "watch of your own.")
     else:
-        text = (f"Paused the watch “{watch['title']}”: it was made by {who}, which can no longer act for you. "
-                "Resuming it in Watches makes it yours.")
+        text = (f"Paused the watch “{watch['title']}”: it was made by {who}, which can no longer act for you, so it "
+                "stays paused. Delete it in Watches, or ask for a watch of your own.")
     logger.info(f"Watch {watch['id']} of user {user.id} paused: "
                 + (f"{event_type} is outside its connected app" if event_type else "its connected app is not usable"))
     await notify.send(user, notify.Message(f"👀 {text}", kind="notify",

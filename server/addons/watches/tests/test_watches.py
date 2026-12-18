@@ -1010,6 +1010,13 @@ async def test_web_fixture(client: TestClient) -> None:
                                       on_match=[{"type": "agent", "instructions": "Ask Gal on WhatsApp to empty the dishwasher",
                                                  "autonomy": "ask_first"}]),
                      "when the dishwasher finishes ask Gal on WhatsApp to empty it")
+    # A watch a connected app made, whose app can no longer act (paused): `app` {id, name, usable: false}.
+    _, notes_app = connector_apps.create(BOB, "Notes app", ["watches"])
+    with connector_scope.acting_for(BOB, notes_app.id):
+        by_app = await make(BOB, watch_spec([{"id": "t", "kind": "time", "at": at(60 * 48)}], title="Weekly notes"),
+                            request="every Friday remind me to tidy my notes")
+    connector_apps.update(BOB, notes_app, state="paused")
+    store.update(BOB, by_app["id"], status=store.PAUSED)
     MATCH_RULE["rule"] = lambda p: question_ids(p)
     await emit(BOB, "phone.notification.received", **notif(app="Bank", title="Transfer received",
                                                           text="2,000 ILS from Maya Cohen", amount=2000.0))
@@ -1028,6 +1035,11 @@ async def test_web_fixture(client: TestClient) -> None:
     }
     check("fixture: the reminder fired its early time", any(f["trigger_id"] == "before"
                                                            for f in fires(BOB, remind["id"])))
+    shown = next(w for w in captured["list"]["watches"] if w["id"] == by_app["id"])
+    check("fixture: a watch whose connected app can no longer act shows that app, not usable",
+          shown["app"] == {"id": notes_app.id, "name": "Notes app", "usable": False} and shown["status"] == "paused",
+          shown["app"])
+    connector_apps.remove(BOB, notes_app)
     text = json.dumps(captured, ensure_ascii=False, indent=1)
     if os.getenv("WRITE_WEB_FIXTURE"):
         with open(WEB_FIXTURE, "w", encoding="utf-8") as f:

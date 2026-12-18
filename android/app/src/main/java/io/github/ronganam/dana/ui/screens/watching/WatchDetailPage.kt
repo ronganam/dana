@@ -61,6 +61,8 @@ import io.github.ronganam.dana.data.watches.didRows
 import io.github.ronganam.dana.data.watches.fireOf
 import io.github.ronganam.dana.data.watches.limitWords
 import io.github.ronganam.dana.data.watches.noiseWords
+import io.github.ronganam.dana.data.watches.saidLabel
+import io.github.ronganam.dana.data.watches.takeOverWords
 import io.github.ronganam.dana.data.watches.statusWords
 import io.github.ronganam.dana.data.watches.watchSteps
 import io.github.ronganam.dana.ui.components.circuit.GroupedSection
@@ -78,7 +80,8 @@ import java.time.ZonedDateTime
 
 /**
  * One watch (the web's watch page): its name with ⋯ (Rename, Delete), what
- * you said, its status with the switch, a run waiting or going on, **What it
+ * you said (or the connected app that asked), its status with the switch (a
+ * watch whose app can no longer act: "Stays paused", why, and Delete), a run waiting or going on, **What it
  * does** as labelled rows (When, Rule, AI check, Then) with its limits under
  * them, **Change it in words**, and **What it did** (fires, failures and the
  * latest misses, each in words with its time).
@@ -119,7 +122,8 @@ fun WatchDetailPage(
         ) {
             Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = Space.screen)) {
                 if (watch.request.isNotBlank()) {
-                    Text("You said", style = MaterialTheme.typography.bodyMedium, color = c.mute, modifier = Modifier.padding(start = 4.dp))
+                    // "You said", or the connected app that asked for it (its words, not the user's).
+                    Text(saidLabel(watch), style = MaterialTheme.typography.bodyMedium, color = c.mute, modifier = Modifier.padding(start = 4.dp))
                     Text(
                         watch.request,
                         style = MaterialTheme.typography.bodyLarge.content(),
@@ -127,16 +131,27 @@ fun WatchDetailPage(
                         modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 2.dp)
                     )
                 }
+                val stuck = takeOverWords(watch)?.takeIf { !watch.isActive }
                 GroupedSection(Modifier.padding(top = 16.dp)) {
                     item {
                         PlaceRow(
-                            title = when { watch.isPaused -> "Paused"; watch.isClosed -> if (watch.status == "done") "Done" else "Ended"; else -> "Watching" },
+                            title = when {
+                                stuck != null -> "Stays paused"
+                                watch.isPaused -> "Paused"
+                                watch.isClosed -> if (watch.status == "done") "Done" else "Ended"
+                                else -> "Watching"
+                            },
                             // Active, the whole line ("Watching since 5 Dec · …"); else what follows the state word.
                             supporting = statusWords(watch, now).let { full -> if (watch.isActive) full else full.substringAfter(" · ", "").ifEmpty { null } },
-                            trailing = { WatchSwitch(on = watch.isActive, title = watch.title) { on -> controller.setPaused(watch.id, !on) } },
+                            // A watch whose connected app can no longer act cannot be turned on: Delete instead of the switch.
+                            trailing = {
+                                if (stuck != null) TextButton(onClick = { controller.delete(watch.id) }) { Text("Delete") }
+                                else WatchSwitch(on = watch.isActive, title = watch.title) { on -> controller.setPaused(watch.id, !on) }
+                            },
                         )
                     }
                 }
+                if (stuck != null) Text(stuck, style = MaterialTheme.typography.bodyMedium, color = c.inkSoft, modifier = Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp))
                 // A noisy watch: checked often, fired rarely; what it is narrowed to, and the choice (nothing is deleted).
                 noiseWords(watch)?.let { nz ->
                     GroupedSection(Modifier.padding(top = 12.dp)) {
