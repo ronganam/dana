@@ -19,7 +19,7 @@ from typing import Any, Dict, Optional
 
 from aiohttp import web
 
-from core import demo, users
+from core import demo, proxies, users
 from core.auth import DEMO_VIEW_COOKIE, SESSION_MAX_AGE, requires
 from core.same_origin import json_body
 
@@ -37,7 +37,7 @@ def _payload(st: demo.Status, request: web.Request, viewing: Optional[str] = Non
 
 def _set_view(request: web.Request, response: web.StreamResponse, user_id: str) -> None:
     response.set_cookie(DEMO_VIEW_COOKIE, user_id, max_age=SESSION_MAX_AGE, httponly=True, samesite="Lax",
-                        secure=request.secure or request.headers.get("X-Forwarded-Proto") == "https", path="/")
+                        secure=proxies.https(request), path="/")
 
 
 @requires("manage_users")

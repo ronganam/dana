@@ -13,9 +13,10 @@ Dana's own pages:
   ``same-origin`` or ``none`` (the user's own navigation: an app's WebView signing in with ``postUrl``)
   pass; ``same-site`` and ``cross-site`` are refused.
 - Without it, ``Origin`` decides: absent passes; present, its host and port must be the request's own
-  (``Host``, which a proxy in front keeps) or ``PUBLIC_URL``'s. Its scheme is compared only when the
-  server knows its own (TLS on this socket): behind a proxy that ends TLS the request arrives as http.
-  ``X-Forwarded-*`` are not believed. ``Origin: null`` (a sandboxed frame, a redirect across origins) is
+  (``Host``, which a proxy in front keeps) or ``PUBLIC_URL``'s. Its scheme is compared when the server
+  knows the browser used HTTPS (core/proxies.py ``https``: TLS on this socket, a trusted proxy's
+  ``X-Forwarded-Proto``, or ``PUBLIC_URL``'s scheme for its own host): an ``http`` origin is then foreign.
+  ``X-Forwarded-Host`` is never believed. ``Origin: null`` (a sandboxed frame, a redirect across origins) is
   foreign.
 
 What passes without either header: a client that is not a browser (it holds the cookie itself, so
@@ -36,7 +37,7 @@ from typing import Any, Optional, Tuple
 from aiohttp import web
 from yarl import URL
 
-from core import public_url
+from core import proxies, public_url
 
 logger = logging.getLogger(__name__)
 
@@ -90,7 +91,7 @@ def _default_port(scheme: str) -> int:
 
 def own_origin(request: web.BaseRequest, origin: str) -> bool:
     """``origin`` is the request's own: the host and port the browser addressed (``Host``), or ``PUBLIC_URL``'s;
-    the scheme too when this socket is TLS (the server then knows its own)."""
+    the scheme too when the browser used HTTPS (core/proxies.py ``https``)."""
     found = _origin(origin)
     if found is None:
         return False
@@ -103,7 +104,7 @@ def own_origin(request: web.BaseRequest, origin: str) -> bool:
     hp = host_port(request.headers.get("Host", ""))
     if hp is None or hp[0] != host:
         return False
-    if request.secure and scheme != "https":
+    if proxies.https(request) and scheme != "https":
         return False
     # A browser leaves the port out of both when it is its scheme's default.
     return (hp[1] if hp[1] is not None else _default_port(scheme)) == port
