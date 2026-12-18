@@ -8,12 +8,14 @@ from here (no static files, no ``/api``, no ``/login``, no webhooks, no health p
 read, no CORS header is ever sent). One handler (:func:`handle`) sees every request, ``CONNECT``
 and ``OPTIONS *`` included. Its own protocol (:class:`_Protocol`) answers a request aiohttp cannot
 parse with an empty 400 and counts it (a sample in the log, never a byte of it); no answer carries a
-``Server`` header (:class:`_Request`); there is no access log; every request's headers on a
-connection must arrive within :data:`HEAD_SECONDS` (pipelined ones included: between requests a
-connection waits that long and no longer, idle or not), a connection serves at most :data:`MAX_REQUESTS`
-requests and is retired after :data:`MAX_AGE_SECONDS` (its next answer says ``Connection: close``: an idle
-connection is never closed under a client that may be sending on it, see :data:`CLIENT_KEEPALIVE_SECONDS`);
-with its own TLS a handshake must finish within :data:`HEAD_SECONDS` too.
+``Server`` header (:class:`_Request`); there is no access log; a connection waits :data:`HEAD_SECONDS` from
+its start and from the end of each answer for the next request's headers and no longer (idle: closed without a
+word; partway through them: ``408``, ``Connection: close``), never while a request is answered; a connection
+serves at most :data:`MAX_REQUESTS` requests and is retired after :data:`MAX_AGE_SECONDS` (its next answer says
+``Connection: close``: an idle connection is never closed under a client that may be sending on it, see
+:data:`CLIENT_KEEPALIVE_SECONDS`); an answer given before its request's body came whole says ``Connection:
+close`` too. Dana closes a connection in no other way (a client that sends what cannot be parsed gets a ``400``
+that says so). With its own TLS a handshake must finish within :data:`HEAD_SECONDS` too.
 
 In this order, each refusal costing as little as it can:
 
@@ -82,11 +84,14 @@ TOKEN_HEADERS = ("X-Api-Key", "X-Auth-Token")
 # answer stays the same 401 and the admins are told; a right key is still served.
 TOKEN_FAILURES = ratelimit.FailureLimit(per_client=20, overall=200, window=600.0)
 TLS_CHECK_SECONDS = 3600.0
-# A connection must deliver a request's headers within this many seconds of their first byte (or of the
-# connection's start). Between requests it waits as long and no longer, whether idle or partway through
-# the next request's headers: aiohttp's parser does not say whether it holds the start of a request that
-# came in the same packet as the end of the one before, so the idle wait is the deadline for those bytes.
+# A connection must deliver a request's headers within this many seconds of its start or of the end of the answer
+# before; that is also how long it waits idle between requests: aiohttp's parser does not say whether it holds the
+# start of a request that came in the same packet as the end of the one before, so the two cannot differ. It never
+# runs while a request is answered (:meth:`_Protocol._head_late`).
 HEAD_SECONDS = 10.0
+# The answer to a request whose line and headers did not come within HEAD_SECONDS (a refusal: the client is told,
+# and the connection closes after it).
+LATE_HEADERS = b"HTTP/1.1 408 Request Timeout\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
 # A connection serves at most this many requests and is retired after this long: the answer that reaches either
 # says ``Connection: close``. An idle connection past either is only marked, never closed then: the client (the
 # tunnel client's pool) may be sending its next request on it at that very moment, and Go does not retry a POST
@@ -167,13 +172,36 @@ class _Protocol(RequestHandler):
         self._age_timer = None
         self._old = True
 
+    # The header timer (:meth:`_arm_head`) measures two things and nothing else: the idle wait between requests
+    # (from the connection's start, and from the end of each answer), and the deadline of a request's line and
+    # headers, which is the same wait (their first byte cannot be told from the end of the request before it when
+    # both came in one packet: aiohttp's parser does not say). It never runs while a request is being answered,
+    # and bytes of a body whose headers were whole never start it (the body has its own limit, api.BODY_SECONDS):
+    # Go's HTTP client (cloudflared) sends a body in a later packet than its headers, so a call slower than the
+    # deadline would otherwise have been closed right after its answer, without Connection: close (a 502).
+    _early = False  # bytes of a request whose headers are not whole yet came (closing it is a refusal: 408)
+    _body: Any = None  # the payload of the newest request whose headers were whole
+
     def data_received(self, data: bytes) -> None:
+        body = self._body
+        in_body = body is not None and not body.is_eof()
         before = self._request_count
         super().data_received(data)
         if self._request_count != before:
             self._disarm_head()
-        elif data and self._head_timer is None:
+            self._early = False
+            self._body = self._messages[-1][1] if self._messages else None
+        elif data and not in_body:
+            self._early = True
+
+    async def finish_response(self, request: web.BaseRequest, resp: web.StreamResponse,
+                              start_time: Optional[float]) -> Tuple[web.StreamResponse, bool]:
+        done = await super().finish_response(request, resp, start_time)
+        # The idle wait starts when the answer is written; not while the next request, whole, is queued (its own
+        # answer starts it), and not on a connection that closes now (its answer said so).
+        if not done[1] and resp.keep_alive and not self._messages and not (self._close or self._force_close):
             self._arm_head()
+        return done
 
     def _arm_head(self) -> None:
         self._disarm_head()
@@ -189,12 +217,17 @@ class _Protocol(RequestHandler):
         self._head_timer = None
         if self._request_count != self._head_count:
             return
-        # Still no whole request line and headers: a slow sender is not waited for. Bytes that came while
-        # a request was being answered count too: the connection closes once that answer is written.
         if self._waiter is not None and not self._waiter.done() and not self._messages:
+            # No request is being answered: idle (closed without a word: no byte of a request came, and the
+            # tunnel client's own keep-alive is shorter, so it never sends on it), or partway through a request's
+            # line and headers (a refusal, which says so: 408 with Connection: close).
+            if self._early and self.transport is not None:
+                self.transport.write(LATE_HEADERS)
             self.force_close()
         else:
-            self.close()
+            # A request is being answered (unreachable as the timer is armed; kept as the rule): never closed
+            # under it, its answer says Connection: close.
+            self._old = True
 
 
 class _Unreadable:
@@ -400,6 +433,10 @@ class Door:
             protocol.answered += 1
             if protocol.spent():
                 response.force_close()  # Connection: close, and nothing more is read on this connection
+        if not request.content.is_eof():
+            # Answered before its body came whole (a refusal, a body too slow): the connection cannot be used again
+            # until the rest is read, which may never come, so the answer says Connection: close.
+            response.force_close()
         return response
 
     async def handle(self, request: web.BaseRequest) -> web.StreamResponse:
@@ -471,8 +508,9 @@ class Door:
 def server(cfg: network.Config) -> web.Server:
     """The connector listener's server for ``cfg`` (needs a running loop): one handler for every request,
     its own protocol, no access log."""
+    # aiohttp's own idle wait is only a backstop, a second later than the protocol's (:meth:`_Protocol._head_late`).
     return _Server(Door(cfg), request_factory=_make_request, access_log=None, logger=logger,
-                   keepalive_timeout=HEAD_SECONDS, lingering_time=api.BODY_SECONDS)
+                   keepalive_timeout=HEAD_SECONDS + 1.0, lingering_time=api.BODY_SECONDS)
 
 
 def runner(cfg: network.Config) -> web.ServerRunner:
