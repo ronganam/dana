@@ -316,6 +316,7 @@ def _pin_suggestion(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
 
 @addon.tool(is_write=True, needs=("tasks",), describe=_describe_accept, connector=Connector(
     "accept_call_suggestion", "Accept a suggestion", ask=_not_a_task, pin=_pin_suggestion, others_text=True,
+    model=True,
     description=("Create the task or calendar event that a suggestion from a call or a phone notification describes "
                  "(list_call_suggestions), optionally with changes; it is linked to its source and can be undone in "
                  "Dana. Pass only the fields that change: everything else comes from the suggestion."),

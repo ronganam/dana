@@ -81,7 +81,7 @@ def app_payload(app: apps.App, counts: Optional[Dict[str, Any]] = None) -> Dict[
             "expires_at": record.wire_time(app.expires_at), "created_at": record.wire_time(app.created_at),
             "last_used_at": record.wire_time(app.last_used_at), "last_client": app.last_client,
             "calls_today": today, "calls_7d": week, "kind": app.kind, "ends_soon": app.ends_soon(),
-            "limits": limits.all_most(), "used": limits.used(app.user_id, app.id)}
+            "limits": limits.all_most(app.kind), "used": limits.used(app.user_id, app.id, catalog.model_names())}
 
 
 def cloud_payload() -> Dict[str, Any]:

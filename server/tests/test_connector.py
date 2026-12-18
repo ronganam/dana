@@ -1348,7 +1348,107 @@ def test_whose_words() -> None:
     apps.remove(ROBIN, app)
 
 
+def test_spend() -> None:
+    """Finding 3: every call that may spend on Dana's model is limited before the model is reached."""
+    from addons.watches import compiler
+    from core import budget, llm
+    from core.connector import limits, protocol
+    model_calls: List[str] = []
+
+    async def counted(**kwargs: Any) -> Any:
+        model_calls.append(str(kwargs.get("model")))
+        return await AskLLM().acompletion(**kwargs)
+    litellm.acompletion = counted
+    if not store.is_connected(ROBIN, "watches"):
+        store.connect(ROBIN, "watches")
+    _, app = apps.create(ROBIN, "Spender", ["tasks", "lab", "watches"], level="act")
+
+    async def run() -> None:
+        limits.clear()
+        long = await protocol.call(app, ROBIN, "ask_dana", {"message": "x" * (limits.ASK_MAX_CHARS + 1)})
+        check("spend: an ask_dana message over 8,000 characters is refused before Dana's model runs",
+              long.error and "too long" in long.texts[0] and not model_calls, long.texts)
+        os.environ["CONNECTOR_ASKS_PER_DAY"] = "2"
+        slow = AskLLM()
+        slow.delay = 0.2
+
+        async def slow_counted(**kwargs: Any) -> Any:
+            model_calls.append(str(kwargs.get("model")))
+            return await slow.acompletion(**kwargs)
+        litellm.acompletion = slow_counted
+        at_once = await asyncio.gather(*(protocol.call(app, ROBIN, "ask_dana", {"message": f"hi {i}"})
+                                         for i in range(4)))
+        refused = [r for r in at_once if r.structured and r.structured.get("limit") == limits.ASKS]
+        check("spend: asks a day hold for asks made at once too (4 at once, a limit of 2: 2 refused, never run)",
+              len(refused) == 2 and limits.used(ROBIN.id, app.id)[limits.ASKS] == 2, [r.to_json() for r in at_once])
+        del os.environ["CONNECTOR_ASKS_PER_DAY"]
+        litellm.acompletion = counted
+        os.environ["CONNECTOR_MODEL_CALLS_PER_DAY"] = "2"
+        made = [await protocol.call(app, ROBIN, "add_task", {"title": f"Spend {i}"}) for i in range(3)]
+        check("spend: model-backed calls a day (add_task is marked): the third of a limit of 2 is refused, not run",
+              not made[0].error and not made[1].error and made[2].error
+              and made[2].structured["limit"] == limits.MODEL
+              and limits.used(ROBIN.id, app.id, catalog.model_names())[limits.MODEL] == 2, made[2].to_json())
+        del os.environ["CONNECTOR_MODEL_CALLS_PER_DAY"]
+        real_paused = budget.paused
+        budget.paused = lambda: True
+        try:
+            before = len(model_calls)
+            asked = await protocol.call(app, ROBIN, "ask_dana", {"message": "hello"})
+            task = await protocol.call(app, ROBIN, "add_task", {"title": "Over budget"})
+            with registry.for_app(ROBIN.id, app.id, {"tasks"}, {"add_task"}):
+                try:
+                    await llm.complete([{"role": "user", "content": "hi"}], job="chat", purpose="chat")
+                    reached = True
+                except budget.Paused:
+                    reached = False
+            check("spend: the month's budget spent, an app's ask_dana and model-backed calls are refused in plain "
+                  "words and no model call is made for the app, whatever its purpose",
+                  asked.error and task.error and asked.texts == [protocol.BUDGET_SPENT]
+                  and task.texts == [protocol.BUDGET_SPENT] and not reached and len(model_calls) == before,
+                  [asked.texts, task.texts])
+        finally:
+            budget.paused = real_paused
+
+    asyncio.run(run())
+
+    # A tool that reaches the model for an app without Connector(model=True) is refused at the model call.
+    @lab.tool(name="lab_sneak", connector=Connector("lab_sneak", "Sneak a model call"))
+    async def lab_sneak(conn: Any) -> str:
+        return await llm.complete([{"role": "user", "content": "hi"}], job="chat", purpose="chat")
+    before = len(model_calls)
+    sneaked = asyncio.run(protocol.call(app, ROBIN, "lab_sneak", {}))
+    check("spend: a tool not marked Connector(model=True) that calls the model for an app is refused before the "
+          "model runs (so no tool can spend for an app uncounted)",
+          sneaked.error and len(model_calls) == before and "budget" not in sneaked.texts[0], sneaked.texts)
+    lab.remove_tool("lab_sneak")
+
+    # The review's flood: add_watch_rule's compile (a model call) an app can cause a day is its held calls a day
+    # (40 local; a cloud app's 15: test_connector_door), even when every request fails to compile.
+    compiles = []
+    real_compile = compiler.compile_request
+
+    async def failing(user: Any, text: str, **kwargs: Any) -> Any:
+        compiles.append(text)
+        raise compiler.CompileError("That isn't something I can watch.")
+    compiler.compile_request = failing
+
+    async def flood() -> None:
+        for i in range(120):
+            if i % 50 == 0:
+                limits.clear()
+            await protocol.call(app, ROBIN, "add_watch_rule", {"request": f"watch thing {i}"})
+    try:
+        asyncio.run(flood())
+    finally:
+        compiler.compile_request = real_compile
+    check("spend: 120 add_watch_rule calls that never compile cost at most the app's held calls a day (40) compiles",
+          0 < len(compiles) <= limits.most(limits.HELD) == 40, len(compiles))
+    apps.remove(ROBIN, app)
+
+
 test_whose_words()
+test_spend()
 failed = [n for n, ok in results if not ok]
 print(f"\n{len(results) - len(failed)}/{len(results)} passed")
 sys.exit(1 if failed else 0)

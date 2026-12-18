@@ -107,6 +107,33 @@ def acting_for() -> Optional[ForApp]:
     return _for.get()
 
 
+@dataclass(frozen=True)
+class RunningTool:
+    """A marked tool a connected app called (directly, or a held call once approved): its name and whether it is
+    marked as using Dana's model (``Connector(model=True)``)."""
+    name: str
+    model: bool
+
+
+_running: "contextvars.ContextVar[Optional[RunningTool]]" = contextvars.ContextVar("registry_running_tool", default=None)
+
+
+@contextlib.contextmanager
+def running(tool: Tool) -> Iterator[None]:
+    """Inside, a connected app's call of ``tool`` runs: a model call there is refused unless the tool is marked
+    ``Connector(model=True)`` (core/budget.py ``for_app_check``). Tasks started inside keep it."""
+    token = _running.set(RunningTool(tool.name, bool(tool.connector is not None and tool.connector.model)))
+    try:
+        yield
+    finally:
+        _running.reset(token)
+
+
+def running_tool() -> Optional[RunningTool]:
+    """The marked tool a connected app's call runs now (:func:`running`), or None."""
+    return _running.get()
+
+
 def may_see(addon: str) -> bool:
     """May the current work see add-on ``addon``'s data? Always yes for Dana's own work; for work
     done for a connected app (:func:`for_app`), only the add-ons that app may see. A tool that joins

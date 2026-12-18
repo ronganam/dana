@@ -64,7 +64,7 @@ class Verdict:
     sentence: str = ""
 
 
-def _schema_of(tool: Tool) -> Dict[str, Any]:
+def schema_of(tool: Tool) -> Dict[str, Any]:
     return (tool.schema.get("function") or {}).get("parameters") or {}
 
 
@@ -74,7 +74,7 @@ async def judge(app: apps.App, user: User, tool: Tool, args: Dict[str, Any]) -> 
     call that would be held but whose approval card would be cut (``approval_text.too_long``) is
     refused: nobody approves what they could not read in full."""
     name = tool.connector.name if tool.connector is not None else tool.name
-    bad = arguments.problem(name, _schema_of(tool), args)
+    bad = arguments.problem(name, schema_of(tool), args)
     if bad is not None:
         return Verdict(REFUSE, args, bad)
     try:

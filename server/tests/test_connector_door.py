@@ -385,12 +385,13 @@ async def test_cloud_apps(c: TestClient) -> Dict[str, Any]:
     CAPTURED["apps"] = listed
     one = next(a for a in listed["apps"] if a["id"] == out["cloud_id"])
     check("GET apps: kinds, the cloud offer (available, the address, 90 / 180 days), not paused; each app its kind, "
-          "limits and today's use",
+          "limits (a cloud app's held calls a day 15, a local app's 40) and today's use",
           listed["kinds"] == ["local", "cloud"] and listed["cloud"]["available"] is True
           and listed["cloud"]["url"] == "https://connect.example.com/mcp" and listed["cloud"]["default_days"] == 90
           and listed["cloud"]["max_days"] == 180 and listed["paused"] is False and one["kind"] == "cloud"
-          and one["limits"] == {"calls_per_minute": 60, "result_chars_per_day": 2_000_000, "held_per_day": 40,
-                                "sends_per_day": 20}
+          and one["limits"] == {"calls_per_minute": 60, "result_chars_per_day": 2_000_000, "held_per_day": 15,
+                                "sends_per_day": 20, "asks_per_day": 50, "model_calls_per_day": 100}
+          and next(a for a in listed["apps"] if a["id"] == out["local_id"])["limits"]["held_per_day"] == 40
           and set(one["used"]) == set(one["limits"]) and one["ends_soon"] is False, listed["cloud"])
     return out
 
@@ -672,7 +673,7 @@ async def test_limits(s: aiohttp.ClientSession, inside: Door, c: TestClient) -> 
           and limits.used(ROBIN.id, app_id)["sends_per_day"] == 1 and len(notices_with("limit of 1 sends a day")) == 1,
           refused)
     del os.environ["CONNECTOR_SENDS_PER_DAY"]
-    os.environ["CONNECTOR_HELD_PER_DAY"] = "1"
+    os.environ["CONNECTOR_CLOUD_HELD_PER_DAY"] = "1"
     token, app_id = await fresh("Held", "act")
     held_one = await call(s, inside.url, token, "gate_open", {"which": "north"})
     same = await call(s, inside.url, token, "gate_open", {"which": "north"})
@@ -681,7 +682,7 @@ async def test_limits(s: aiohttp.ClientSession, inside: Door, c: TestClient) -> 
           held_one["structuredContent"]["status"] == "waiting_for_approval"
           and same["structuredContent"].get("action_id") == held_one["structuredContent"]["action_id"]
           and held_two["isError"] and held_two["structuredContent"]["limit"] == "held_per_day", held_two)
-    del os.environ["CONNECTOR_HELD_PER_DAY"]
+    del os.environ["CONNECTOR_CLOUD_HELD_PER_DAY"]
     check("nothing past a limit ran", RAN.get("gate_send", 0) == sent_once and RAN.get("gate_open", 0) == 0)
 
 

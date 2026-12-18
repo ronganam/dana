@@ -1297,8 +1297,12 @@ with exact ids before its approval card is made and it is held, so what the user
 approves is what runs (a chat's name → its chat id); it raises `ValueError` with a
 sentence for arguments that name no one target. `others_text` frames the tool's
 result over the connector as text other people wrote (a device's or a list's names)
-when the tool is not `untrusted_result` for Dana's own agent. The input schema is
-otherwise the tool's own; what a call may do follows its flags.
+when the tool is not `untrusted_result` for Dana's own agent. `model` says a call
+may use Dana's model (a compile, a file read, a task's emoji, a voice note's transcript,
+work it starts in the background): such calls count against the app's model-backed calls a
+day and are refused once it is reached or the month's budget is spent; a model call in an
+app's call of a tool not marked is refused. The input schema is otherwise the tool's own;
+what a call may do follows its flags.
 
 | Field | Type | Default |
 |---|---|---|
@@ -1309,6 +1313,7 @@ otherwise the tool's own; what a call may do follows its flags.
 | `params` | dict of str → str or None | `None` |
 | `pin` | function | `None` |
 | `others_text` | bool | `False` |
+| `model` | bool | `False` |
 
 ### WidgetContext
 

@@ -831,8 +831,12 @@ class Connector:
     approves is what runs (a chat's name → its chat id); it raises ``ValueError`` with a
     sentence for arguments that name no one target. ``others_text`` frames the tool's
     result over the connector as text other people wrote (a device's or a list's names)
-    when the tool is not ``untrusted_result`` for Dana's own agent. The input schema is
-    otherwise the tool's own; what a call may do follows its flags."""
+    when the tool is not ``untrusted_result`` for Dana's own agent. ``model`` says a call
+    may use Dana's model (a compile, a file read, a task's emoji, a voice note's transcript,
+    work it starts in the background): such calls count against the app's model-backed calls a
+    day and are refused once it is reached or the month's budget is spent; a model call in an
+    app's call of a tool not marked is refused. The input schema is otherwise the tool's own;
+    what a call may do follows its flags."""
     name: str
     title: str
     description: Optional[str] = None
@@ -840,6 +844,7 @@ class Connector:
     params: Optional[Mapping[str, str]] = field(default=None, hash=False)
     pin: Optional[ConnectorPin] = None
     others_text: bool = False
+    model: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not CONNECTOR_NAME.match(self.name) \
@@ -857,6 +862,8 @@ class Connector:
             raise ValueError(f"Connector({self.name!r}): pin must be a function of (user, args)")
         if not isinstance(self.others_text, bool):
             raise ValueError(f"Connector({self.name!r}): others_text must be True or False")
+        if not isinstance(self.model, bool):
+            raise ValueError(f"Connector({self.name!r}): model must be True or False")
         if self.params is not None and (not isinstance(self.params, Mapping) or any(
                 not isinstance(k, str) or not isinstance(v, str) or not v.strip()
                 or len(v) > MAX_CONNECTOR_DESCRIPTION for k, v in self.params.items())):
