@@ -110,8 +110,13 @@ class WearPayloadsTest {
         val appPick = WearReply(selection = WearSelection(prompt = "Which list?", options = listOf(WearOption("Groceries")), asker = "Claude"))
         assertEquals("a connected app's pick names it: the watch offers Cancel and Open on phone", "Claude", WearReply.decode(appPick.encode())!!.selection!!.asker)
         assertEquals("", noPrompt.selection!!.options.single().value)
+        val appAsks = WearReply(pendingApproval = WearApprovalPrompt(toolName = "send_note", toolCallId = "c2", title = "Helper asks to send a note",
+            no = "Don't send", cut = true, asker = "Helper"))
+        assertEquals("a connected app's approval names it: the watch offers its no and Open on phone", "Helper",
+            WearReply.decode(appAsks.encode())!!.pendingApproval!!.asker)
         assertNull(WearReply.decode("[]"))
         val older = WearReply.decode("""{"tool_calls": [{"tool_name": "add_task"}], "pending_approval": {"tool_name": "send_email", "tool_call_id": "c1"}}""")!!
+        assertEquals("an older phone's approval names no app", "", older.pendingApproval!!.asker)
         assertEquals(WearToolCall("add_task"), older.toolCalls!!.single())
         assertEquals("an older phone sends no card", "", older.pendingApproval!!.title + older.pendingApproval!!.yes)
 

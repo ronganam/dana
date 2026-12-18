@@ -124,6 +124,9 @@ data class WearToolCall(
  * `docs/agent-actions.md` → "The approval card"; all empty from an older phone): [title] names the target,
  * [body] is the exact text it would send (under [bodyLabel]), [yes] the outcome verb, [no] the words that keep
  * things as they are. [cut]: [body] was too long for the watch, so it offers only [no] (answer it on the phone).
+ * [asker]: the connected app it was asked for ("" for Dana's own, or from an older phone), approved only on its
+ * card on the phone (the server refuses an approve of it from the watch: `card_only`), so the watch shows who
+ * asks, its no and Open on phone, never its yes (as a [WearSelection] with an asker).
  */
 @Serializable
 data class WearApprovalPrompt(
@@ -135,6 +138,7 @@ data class WearApprovalPrompt(
     val yes: String = "",
     val no: String = "",
     val cut: Boolean = false,
+    val asker: String = "",
 )
 
 @Serializable

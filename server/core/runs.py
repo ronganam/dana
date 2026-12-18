@@ -35,7 +35,8 @@ so a client can attach at any time, replay what it missed and keep following:
     error              {message}
     approval_required  {id, name, args, card, reason?} card: the call in words (core/approval_text.py
                                                       ``describe``: title, question, body, facts,
-                                                      yes / no button words…;
+                                                      yes / no button words…; asker: the connected
+                                                      app it was asked for, approved only on its card;
                                                       also on GET /api/sessions/{id}'s
                                                       pending_approval)
                                                       reason: "device_screen" when the call asks

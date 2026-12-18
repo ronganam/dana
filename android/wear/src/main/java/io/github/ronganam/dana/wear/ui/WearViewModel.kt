@@ -50,7 +50,12 @@ data class WearToolApproval(
     val yes: String = "",
     val no: String = "",
     val cut: Boolean = false,
-)
+    /** The connected app it was asked for: approved only on its card on the phone (its no and Open on phone here). */
+    val asker: String = "",
+) {
+    /** No yes on the watch: the words were cut, or a connected app asks. */
+    val phoneOnly: Boolean get() = cut || asker.isNotBlank()
+}
 
 /** A line of the thread; a tool step ([isToolCall]) carries its step words in [text], [failed] and why ([error]). */
 data class WearChatMessage(
@@ -612,6 +617,8 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
     }
 
     fun approveAction(approved: Boolean) {
+        // A connected app's request (or cut words) is approved only on its card on the phone: never send that yes.
+        if (approved && _pendingApproval.value?.phoneOnly == true) return
         _statusText.value = if (approved) str(R.string.status_executing) else str(R.string.status_denying)
         _pendingApproval.value = null
         awaitingReply = true
@@ -762,7 +769,7 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
 
         // The phone bridge forwards prompts the run is blocked on; tool cards carry no approval.
         _pendingApproval.value = reply.pendingApproval?.let {
-            WearToolApproval(it.toolName ?: str(R.string.action), it.title, it.bodyLabel, it.body, it.yes, it.no, it.cut)
+            WearToolApproval(it.toolName ?: str(R.string.action), it.title, it.bodyLabel, it.body, it.yes, it.no, it.cut, it.asker)
         }
         reply.selection?.let { sel ->
             _pendingSelection.value = WearSelectionRequest(

@@ -444,6 +444,10 @@ async def test_app_prompt_card_only(c: TestClient) -> None:
             set_pending(GAL.id, sid, {"status": "pending_approval", "tool_name": "zz_fu_send", "tool_args": {"text": "hi"},
                                       "tool_call_id": "call_app", "asked_at": time.time(), **extra})
             check(f"app prompt ({sid.split('-')[0]}): followup.app_asks", followup.app_asks(GAL, sid))
+            card = (sessions_api.build_state_payload(GAL, sid).get("pending_approval") or {}).get("card") or {}
+            check(f"app prompt ({sid.split('-')[0]}): the session's pending approval names the app that asks "
+                  "(its card only: the watch and the car offer no yes)",
+                  card.get("asker") == "Claude" and card.get("question", "").startswith("Let ⁨Claude⁩"), card)
             run = type("R", (), {"user": GAL, "session_id": sid, "run_id": "r_app", "events": [], "status": "done"})()
             data = followup.payload(run) or {}
             check(f"app prompt ({sid.split('-')[0]}): its push offers no approve; its card says who asks",
@@ -509,6 +513,8 @@ async def test_app_prompt_card_only(c: TestClient) -> None:
         # Dana's own prompt keeps its rule: approved from the notification route.
         set_pending(GAL.id, "main", {"status": "pending_approval", "tool_name": "zz_fu_send", "tool_args": {"text": "x"},
                                      "tool_call_id": "call_own"})
+        own = (sessions_api.build_state_payload(GAL, "main").get("pending_approval") or {}).get("card") or {"asker": 1}
+        check("Dana's own prompt: the session's card names no app", "asker" not in own, own)
         try:
             followup.answer(GAL, "main", "approve", "call_own")
         except followup.Gone:
@@ -524,6 +530,28 @@ async def test_app_prompt_card_only(c: TestClient) -> None:
     finally:
         followup.start_resume_task = real_resume
         pop_pending(GAL.id, "main")
+
+
+async def test_app_run_approval_event() -> None:
+    """A run done for a connected app that stops for an approval says which app asks in its ``approval_required``
+    event's card (``asker``), as the session's pending approval does: a client offers its yes only on the card."""
+    _, app = connector_apps.create(GAL, "Helper", ["essentials"])
+    sid = f"connector-{app.id}"
+    try:
+        create_new_session_db(GAL.id, sid)
+        fake.load([tool_chunk("call_ev", "zz_fu_held", {"text": "hello"})], [text_chunk("Sent.")])
+        session_runner.start_agent_task(GAL, sid, "tell Noa hello")
+        await settle(GAL, sid)
+        run = runs.latest(GAL.id, sid)
+        asked = [e for e in (run.events if run else []) if e.get("type") == "approval_required"]
+        card = asked[0].get("card") if asked else {}
+        check("app run: its approval_required event's card names the app that asks (its card only)",
+              len(asked) == 1 and card.get("asker") == "Helper" and card.get("action"), asked)
+        shown = (sessions_api.build_state_payload(GAL, sid).get("pending_approval") or {}).get("card") or {}
+        check("app run: the session's pending approval says the same", shown.get("asker") == "Helper", shown)
+    finally:
+        pop_pending(GAL.id, sid)
+        connector_apps.remove(GAL, app)
 
 
 async def test_app_prompt_pick_and_steps(c: TestClient) -> None:
@@ -641,6 +669,7 @@ async def main() -> None:
         held = await test_held_push(c)
         await test_app_prompt_card_only(c)
         await test_app_prompt_pick_and_steps(c)
+        await test_app_run_approval_event()
         test_fixture(answer, approval, held)
 
 
