@@ -603,7 +603,8 @@ class Addon:
              untrusted_result: bool = False, describe: Optional[DescribeRule] = None,
              shortcut: ConfirmRule = False, shortcut_prep: bool = False,
              shortcut_describe: Optional[Callable[[Optional[User], Dict[str, Any]], str]] = None,
-             connector: Optional[Connector] = None, wary: ConfirmRule = False) -> Callable[[F], F]:
+             connector: Optional[Connector] = None, wary: ConfirmRule = False,
+             realtime: bool = True) -> Callable[[F], F]:
         """Register a function as a tool of this addon. The function's first
         parameter is ``conn`` (the user's connection), never in the schema.
 
@@ -661,6 +662,9 @@ class Addon:
                 function of the call's arguments (``call_ha_service``: a lock, the alarm, a garage door, a
                 script). Such a call also asks in a turn that reads others' words now, like ``acts_outside``.
 
+            realtime: False keeps this tool out of realtime voice calls (chat only), as ``Addon(realtime=False)``
+                does for a whole add-on (WhatsApp's sends: a voice call never sends a message).
+
         Re-registering a name in the same addon replaces that tool in place
         (tests swap a tool for a fake this way); a name owned by another addon
         is refused.
@@ -681,7 +685,8 @@ class Addon:
                               is_write=bool(is_write or confirm), confirm=confirm, acts_outside=bool(acts_outside),
                               needs=needs_t, available=available, untrusted_result=bool(untrusted_result),
                               describe=describe, shortcut=shortcut, shortcut_prep=bool(shortcut_prep),
-                              shortcut_describe=shortcut_describe, connector=connector, wary=wary)
+                              shortcut_describe=shortcut_describe, connector=connector, wary=wary,
+                              realtime=bool(realtime))
             if existing is not None:
                 self.tools[self.tools.index(existing)] = registered
                 logger.info(f"Replaced tool: {tool_name} ({self.name})")

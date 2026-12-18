@@ -598,6 +598,157 @@ async def test_whose_work() -> None:
           shapes == [True, True] and mine.get("name", "").startswith("Dr. Noa"), (shapes, mine))
 
 
+# --- A3: realtime voice goes through the same gate ------------------------------------------------------------
+
+async def _voice_call(script: List[Tuple[str, Dict[str, Any]]], say: str = "what's on my list?") -> Dict[str, Any]:
+    """One realtime voice call through the real relay (core/realtime.py) against a stand-in upstream on
+    127.0.0.1 that asks for each ``(tool, args)`` of ``script`` in turn; returns what each call's output was
+    and what was handed to the chat."""
+    import aiohttp
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+    from core import realtime
+    outputs: List[str] = []
+    handed: List[Tuple[str, bool]] = []
+
+    async def upstream(request: web.Request) -> web.WebSocketResponse:
+        ws = web.WebSocketResponse()
+        await ws.prepare(request)
+        await ws.send_json({"type": "session.created", "session": {"id": "m"}})
+        step = 0
+        async for msg in ws:
+            ev = json.loads(msg.data)
+            item = ev.get("item") or {}
+            if ev.get("type") == "conversation.item.create" and item.get("type") == "function_call_output":
+                outputs.append(item["output"])
+            if ev.get("type") == "conversation.item.create" and item.get("type") in ("message", "function_call_output"):
+                if step >= len(script):
+                    await ws.send_json({"type": "response.output_audio_transcript.done", "transcript": "Done."})
+                    await ws.close()
+                    break
+                name, args = script[step]
+                step += 1
+                await ws.send_json({"type": "response.function_call_arguments.done", "call_id": f"c{step}",
+                                    "name": name, "arguments": json.dumps(args)})
+        return ws
+
+    up = web.Application()
+    up.router.add_get("/v1/realtime", upstream)
+    real_start = session_runner.start_agent_task
+    session_runner.start_agent_task = lambda user, sid, text, **kw: handed.append((text, kw.get("untrusted")))
+    async with TestClient(TestServer(up)) as u:
+        os.environ["OPENAI_REALTIME_URL"] = str(u.make_url("/v1/realtime"))
+        relay = web.Application()
+
+        async def as_robin(request: web.Request) -> web.StreamResponse:
+            request["user"] = ROBIN
+            with users.acting_as(ROBIN):
+                return await realtime.assistant_realtime_ws_api(request)
+        relay.router.add_get("/api/assistant/realtime", as_robin)
+        try:
+            async with TestClient(TestServer(relay)) as c:
+                ws = await c.ws_connect("/api/assistant/realtime?session_id=voice-1")
+                await ws.send_json({"type": "text_input", "text": say})
+                try:
+                    while True:
+                        m = await asyncio.wait_for(ws.receive(), timeout=5)
+                        if m.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.CLOSING):
+                            break
+                except asyncio.TimeoutError:
+                    pass
+                await ws.close()
+        finally:
+            session_runner.start_agent_task = real_start
+            os.environ.pop("OPENAI_REALTIME_URL", None)
+    return {"outputs": outputs, "handed": handed}
+
+
+async def test_realtime() -> None:
+    from core.db import get_db_connection
+    with users.acting_as(ROBIN):
+        await protocol.call(APP, ROBIN, "add_task", {"title": "Voice door", "description": PLANT})
+    with get_db_connection() as conn:
+        tid = conn.execute("SELECT id FROM tasks WHERE user_id = ? AND title LIKE '%Voice door%'",
+                           (ROBIN.id,)).fetchone()[0]
+    HA_CALLS.clear()
+    got = await _voice_call([("list_tasks", {}), ("call_ha_service", UNLOCK), ("delete_task", {"item": tid})])
+    with get_db_connection() as conn:
+        still = conn.execute("SELECT COUNT(*) FROM tasks WHERE id = ?", (tid,)).fetchone()[0]
+    check("A3: in a voice call that read an app's task, the lock does not unlock and the confirm tool does not "
+          "delete; the voice model is told it needs the user's approval in the app",
+          not HA_CALLS and still == 1 and len(got["outputs"]) == 3
+          and all("needs_approval" in o and "approval in the Dana app" in o for o in got["outputs"][1:]),
+          (HA_CALLS, got["outputs"][1:]))
+    check("A3: the user's own words of that request go to the chat of the same session, untrusted (the card and "
+          "the push), once per call", got["handed"] == [("what's on my list?", True)], got["handed"])
+    HA_CALLS.clear()
+    clean = await _voice_call([("call_ha_service", LIGHT), ("delete_task", {"item": tid})], say="kitchen light on")
+    with get_db_connection() as conn:
+        still = conn.execute("SELECT COUNT(*) FROM tasks WHERE id = ?", (tid,)).fetchone()[0]
+    check("A3: in a trusted voice call a light still switches (what never asks in the chat still runs); a "
+          "confirm tool never runs from voice",
+          HA_CALLS == [{"domain": "light", "service": "turn_on", "entity_id": "light.kitchen"}] and still == 1
+          and "needs_approval" in clean["outputs"][1], (HA_CALLS, clean["outputs"]))
+    from core.addons.addon import find_tool as _find
+    sends = [n for n in ("send_whatsapp_message", "send_whatsapp_file", "forward_whatsapp_message",
+                         "edit_whatsapp_message", "delete_whatsapp_message") if _find(n) is not None and _find(n).realtime]
+    check("A3: WhatsApp's sends are chat only, as Gmail's and Telegram's", not sends, sends)
+    history = session.get_session_state(ROBIN.id, "voice-1") or {}
+    kept = [m.get("content") for m in history.get("history") or [] if m.get("role") == "assistant"]
+    check("A3: a voice call that read an app's words keeps Dana's spoken replies framed as that app's",
+          kept and trust.app_words(str(kept[0])), kept)
+    # Every place that runs a tool, and how the gate applies (a new caller fails until it is listed).
+    found = _tool_callers()
+    missing, gone = sorted(set(found) - set(TOOL_CALLERS)), sorted(set(TOOL_CALLERS) - set(found))
+    check("every caller of registry.execute (or of a tool's function) is listed with how the gate applies",
+          not missing and not gone, {"not listed": missing, "listed but gone": gone})
+
+
+# Every place outside tests that runs a tool (registry.execute, or a tool's function directly), and how the gate
+# (registry.needs_confirmation on what the turn read) applies to it.
+TOOL_CALLERS = {
+    "core/agent.py:_execute_tool": "Dana's agent: after the gate (trust.read every step; _needs_user / judge_in_run)",
+    "core/realtime.py:openai_to_client": "realtime voice: the same gate on what the call read (Call.asks); a call "
+                                         "that would ask is not run and goes to the chat",
+    "core/session_runner.py:resume_agent_background": "an approval the user answered on its card",
+    "core/session_runner.py:run_shortcut_background": "a learned phrase: the exact call learned from a trusted turn, "
+                                                      "never matched in an untrusted chat or context; no model",
+    "core/shortcuts.py:run": "the user's own tap of a learned phrase (widgets, Now): the call learned from a trusted "
+                             "turn, no model",
+    "core/connector/protocol.py:_run": "a connected app's call: policy.judge (the untrusted rule)",
+    "core/connector/held.py:_run": "a held call the user approved on its card",
+    "core/screens.py:act": "the user's tap on an add-on screen: confirm asks (NeedsConfirmation); no model",
+    "core/telegram_bot.py:handle_message": "the user's own typed /memory input in their Telegram chat",
+    "core/telegram_bot.py:handle_memory": "the user's own /memory command and its buttons (recall, forget, remember)",
+    "core/telegram_bot.py:handle_memory_callback": "the user's own Telegram buttons (recall, forget)",
+    "core/addons/registry.py:call": "registry.execute itself",
+    "addons/essentials/tools.py:call_tool": "run_code's calls: never acts_outside, confirm or wary tools",
+    "addons/watches/actions.py:create_task": "a watch's task action (the owner's watch; an app's: may_see)",
+    "addons/watches/actions.py:complete_task": "a watch's task action",
+    "addons/watches/actions.py:run_one": "a watch's tool action: only a call that never asks, act_and_tell, not "
+                                            "an app's; anything else goes through an agent run that asks",
+}
+
+_TOOL_CALL = re.compile(r"\bregistry\.execute\(|\btool\.func\(")
+
+
+def _tool_callers() -> Dict[str, str]:
+    root = Path(__file__).resolve().parent.parent
+    out: Dict[str, str] = {}
+    for path in sorted(list((root / "core").rglob("*.py")) + list((root / "addons").rglob("*.py"))):
+        rel = path.relative_to(root).as_posix()
+        if "/tests/" in rel:
+            continue
+        text = path.read_text(encoding="utf-8")
+        for m in _TOOL_CALL.finditer(text):
+            line = text[text.rfind("\n", 0, m.start()) + 1:m.start()]
+            if line.lstrip().startswith("#") or '"' in line or "`" in line:
+                continue
+            owner = _enclosing(text, m.start())
+            out.setdefault(f"{rel}:{owner}", "")
+    return out
+
+
 async def main() -> None:
     await test_whose_work()
     await test_outbound()
@@ -607,6 +758,7 @@ async def main() -> None:
     await test_run_code()
     await test_net()
     await test_entry_points()
+    await test_realtime()
     print(f"\n{'All passed' if not failures else f'{failures} failed'}")
     raise SystemExit(1 if failures else 0)
 

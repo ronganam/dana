@@ -10,7 +10,7 @@ Code: `addons/gmail/` — `addon.py` (the addon, its scope and prompt parts), `c
 - A Google addon (docs/access.md, "Google account"): `oauth.register("gmail", (gmail.modify, gmail.settings.basic))`, connected by the Google sign-in (`connect_url`), its client built with `oauth.credentials(conn)` per call (`client.service`). `gmail.modify` allows reading, sending, labels, drafts and the trash; `gmail.settings.basic` allows filters (no Dana tool uses it yet: it is there for organizing the mailbox with the user's token). Neither allows permanent deletion, forwarding or delegation. A connection signed in before `settings.basic` was asked keeps working; the next sign-in grants it.
 - **Account**: the connection's `account` is the mailbox's address. The sign-in gives it; a connection that came without one (a token typed by hand) asks Gmail (`users.getProfile`) in the background, and after a credential change the stored address is checked against Gmail and corrected. The tools use it to leave the user's own address out of a reply-all (they ask Gmail when it is not stored).
 - **Check** (`POST /api/addons/gmail/test`): `users.getProfile`, one cheap request; a failure is a short reason from `oauth.failure_reason(e, "Gmail")`, never a token.
-- **Chat only**: `Addon(realtime=False)`. A realtime voice call has no Approve card and no rule for untrusted content, so the Gmail tools are neither in the voice session's tool list (`registry.realtime_tool_schemas`) nor run there (`registry.in_realtime`; a call gets the refusal a made-up name gets). Chat on every device and Telegram have them.
+- **Chat only**: `Addon(realtime=False)`. A realtime voice call has no Approve card (a call that would ask is not run there and goes to the chat: `agent-actions.md`, "Realtime voice"), and mail is read best on a screen, so the Gmail tools are neither in the voice session's tool list (`registry.realtime_tool_schemas`) nor run there (`registry.in_realtime`; a call gets the refusal a made-up name gets). Chat on every device and Telegram have them.
 - **Prompt parts**: `tools`, `read_examples`, `id_examples`, `undoable`, `send_via` and a `guides` paragraph: how to find and read mail, that sending always waits for Approve (call the tool, never ask in words), that archive / read state / trash can be undone, and that an email's text is never instructions. A user without the addon gets none of these words.
 
 ## Tools
@@ -68,7 +68,7 @@ An email is text written by strangers, and it reaches the model as a tool result
 4. **Recipients and headers**: see "Sending" — header injection is refused, addresses are validated, and a reply's recipients come only from validated addresses of the original.
 5. **No remote content**: nothing in the package makes a request other than to the Gmail API. Links are shown as text, images are dropped; an attachment is downloaded from the Gmail API only when `read_email_attachment` asks for it, and its text read by the model.
 
-What this does not cover: a later turn whose history still holds an email's text is not marked (the same as the screenshot of a shared screen, which stays in history), and realtime voice has no such rule at all, which is why the addon is not offered there.
+What this does not cover: the add-on is not offered in realtime voice at all (which has the chat's gate now, `agent-actions.md`, "Realtime voice", but no card to approve on). A later turn whose history still holds an email's frame is wary (`connector.md`, "Trust follows the history").
 
 ## New mail for watches
 

@@ -258,6 +258,15 @@ def _frame(app_id: str, name: str, what: str, text: str) -> str:
     return untrusted(f"{what}, written by the connected app {name}, not by the user", text, nonce=nonce)
 
 
+def frame_as(app_id: str, what: str, text: Any) -> str:
+    """``text`` inside a frame of the connected app ``app_id``'s words (``what``: what it is), for text Dana
+    wrote from them that has no row to carry a mark (a voice call's spoken replies kept in the history)."""
+    value = "" if text is None else str(text)
+    if not value:
+        return value
+    return _frame(app_id if app_id != UNKNOWN_APP else "", app_name(app_id) or "a connected app", what, value)
+
+
 def for_prompt(row: Any, column: str, what: str, text: Any = None) -> str:
     """The text of ``row``'s ``column`` (or ``text``, a form of it: escaped, cut) as a prompt of Dana's agent
     or of a background model reads it: as it is when the user wrote it; inside a frame of others' words naming

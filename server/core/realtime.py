@@ -6,6 +6,17 @@ the client (Android app) and OpenAI's Realtime WebSocket API.
 A relay session belongs to the request's user: tools run with that user
 current (the auth middleware binds them; the relay's tasks copy the context),
 usage is recorded for them, and the transcript is saved to their session.
+
+**The gate** (docs/agent-actions.md, "Realtime voice"): a voice call is a turn of Dana's own agent like any
+other. Before a tool runs, :class:`Call` decides with the same rule as the chat
+(``registry.needs_confirmation``), on the trust of what the voice model has read in this call (``trust.read``
+over its instructions, the user's transcripts and every tool result): a call that would ask is **not run**;
+the voice model is told so in a sentence it can say ("that needs your approval in the app"), and once the
+call ends the user's own words of that request go to the chat of the same session (``start_agent_task``, as
+the car and the watch hand a request to the phone), where Dana asks with the approval card and the
+follow-up push. ``confirm`` tools never run from voice without that card. What Dana writes in a call that
+read others' or an app's words is theirs (``authorship.turn``), and the spoken replies kept in the history
+are framed the same way.
 """
 
 import asyncio
@@ -14,12 +25,13 @@ import json
 import logging
 import os
 import urllib.parse
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 import aiohttp
 from aiohttp import web
 
-from core import action_log, clock, session_runner
+from core import action_log, authorship, clock, session_runner, trust
+from core.text import untrusted
 from core.session import append_history, owned_by_someone_else
 from core import usage
 from core.agent import limit_tool_output, system_prompt
@@ -33,6 +45,60 @@ logger = logging.getLogger(__name__)
 
 # GA defaults per https://developers.openai.com/api/docs/guides/realtime
 DEFAULT_REALTIME_MODEL = "gpt-realtime"
+
+# What the voice model reads instead of a result when a call would ask (it is not run).
+NEEDS_APPROVAL = ("Not done: this needs the user's approval in the Dana app, and a voice call cannot show it. Tell "
+                  "them in one short sentence that it needs their approval in the app{handed}.")
+HANDED = ", where Dana will ask them once the call ends"
+# The most requests one call hands to the chat for approval (the rest: the user asks again in the app).
+MAX_HANDOFFS = 1
+
+
+class Call:
+    """What one voice call has read, and the gate every tool call passes (module docstring)."""
+
+    def __init__(self, user: User, instructions: str) -> None:
+        self.user = user
+        self.heard: List[Dict[str, Any]] = [{"role": "system", "content": instructions}]
+        self.handoffs: List[Tuple[str, bool]] = []  # (the user's own words, the call read others' words)
+
+    def heard_user(self, text: str) -> None:
+        if text:
+            self.heard.append({"role": "user", "content": text})
+
+    def heard_tool(self, name: str, output: str) -> None:
+        self.heard.append({"role": "tool", "name": name, "content": output})
+
+    def reading(self) -> trust.Reading:
+        return trust.read(self.heard, self.user.id)
+
+    def asks(self, name: str, args: Dict[str, Any]) -> bool:
+        """The chat would ask before this call in a turn that read what this call read (the same rule)."""
+        found = self.reading()
+        return registry.needs_confirmation(name, args or {}, untrusted=found.untrusted, wary=found.others_before)
+
+    def refuse(self) -> str:
+        """The voice model's result for a call that would ask; the user's last words are handed to the chat."""
+        found = self.reading()
+        words = next((m["content"] for m in reversed(self.heard) if m.get("role") == "user"), "")
+        handed = bool(words) and len(self.handoffs) < MAX_HANDOFFS and all(w != words for w, _ in self.handoffs)
+        if handed:
+            self.handoffs.append((words, found.untrusted or found.others_before))
+        return json.dumps({"status": "needs_approval", "done": False,
+                           "message": NEEDS_APPROVAL.format(handed=HANDED if handed or self.handoffs else "")})
+
+    def replies_for_history(self, replies: List[str]) -> List[str]:
+        """Dana's spoken replies as the history keeps them: framed as an app's words when the call read a
+        connected app's words (authorship), as others' when it read others' words, else as they are."""
+        found = self.reading()
+        if found.app:
+            apps_read = authorship._Turn(self.heard, True).apps_read()
+            app_id = apps_read[0] if apps_read else authorship.UNKNOWN_APP
+            return [authorship.frame_as(app_id, "Dana's spoken reply in a voice call that read it", r) for r in replies]
+        if found.untrusted or found.others_before:
+            return [untrusted("Dana's spoken reply in a voice call that read text other people wrote", r)
+                    for r in replies]
+        return replies
 
 
 def build_realtime_session_instructions(user: User) -> str:
@@ -149,6 +215,7 @@ async def assistant_realtime_ws_api(request: web.Request) -> web.WebSocketRespon
     }
 
     pending_tool_calls: Dict[str, str] = {}
+    call: Call = Call(user, "")
     user_transcripts: List[str] = []
     assistant_transcripts: List[str] = []
 
@@ -159,6 +226,7 @@ async def assistant_realtime_ws_api(request: web.Request) -> web.WebSocketRespon
 
                 # Send GA session.update with nested audio config, VAD, and voice instructions
                 instructions = build_realtime_session_instructions(user)
+                call = Call(user, instructions)
                 session_update = build_session_update_payload(user, instructions, voice=voice)
                 await openai_ws.send_json(session_update)
 
@@ -181,6 +249,7 @@ async def assistant_realtime_ws_api(request: web.Request) -> web.WebSocketRespon
                                         break
                                     elif event_type == "text_input":
                                         text = data.get("text", "")
+                                        call.heard_user(text)
                                         await openai_ws.send_json({
                                             "type": "conversation.item.create",
                                             "item": {
@@ -258,6 +327,7 @@ async def assistant_realtime_ws_api(request: web.Request) -> web.WebSocketRespon
                                         })
                                         if transcript:
                                             user_transcripts.append(transcript)
+                                            call.heard_user(transcript)
 
                                     elif event_type == "input_audio_buffer.speech_started":
                                         await client_ws.send_json({"type": "interrupted"})
@@ -283,13 +353,25 @@ async def assistant_realtime_ws_api(request: web.Request) -> web.WebSocketRespon
 
                                         try:
                                             parsed_args = json.loads(args_str) if isinstance(args_str, str) else args_str
+                                            if not isinstance(parsed_args, dict):
+                                                parsed_args = {}
                                             if not registry.in_realtime(user, tool_name):
                                                 raise registry.ToolNotAvailable(tool_name)  # not offered in a voice call
-                                            registry.count_call(user, tool_name)
-                                            with action_log.turn():  # the user's own voice turn
-                                                result = await registry.execute(user, tool_name, parsed_args)
-                                            output_str = limit_tool_output(json.dumps(result) if not isinstance(result, str) else result)
-                                            status = "completed"
+                                            if call.asks(tool_name, parsed_args):
+                                                # The chat would ask: not run here (the gate, module docstring).
+                                                logger.info(f"Realtime call of '{tool_name}' needs approval: not run")
+                                                output_str = call.refuse()
+                                                status = "needs_approval"
+                                            else:
+                                                registry.count_call(user, tool_name)
+                                                found = call.reading()
+                                                # The user's own voice turn; what it writes after reading others'
+                                                # or an app's words is theirs (core/authorship.py).
+                                                with action_log.turn(), authorship.turn(
+                                                        call.heard, found.untrusted or found.others_before):
+                                                    result = await registry.execute(user, tool_name, parsed_args)
+                                                output_str = limit_tool_output(json.dumps(result) if not isinstance(result, str) else result)
+                                                status = "completed"
                                         except registry.ToolNotAvailable as e:
                                             # Made up, or of an addon this user does not have: the same answer.
                                             logger.warning(f"Refused realtime tool call '{tool_name}': {e}")
@@ -300,6 +382,7 @@ async def assistant_realtime_ws_api(request: web.Request) -> web.WebSocketRespon
                                             output_str = json.dumps({"error": str(e), "status": "failed"})
                                             status = "failed"
 
+                                        call.heard_tool(tool_name, output_str)
                                         # Submit function call result back to OpenAI
                                         await openai_ws.send_json({
                                             "type": "conversation.item.create",
@@ -374,12 +457,22 @@ async def assistant_realtime_ws_api(request: web.Request) -> web.WebSocketRespon
         # Record the dialogue in the user's session (the thread: appended to it).
         if session_id and (user_transcripts or assistant_transcripts):
             try:
-                entries = [{"role": "user", "content": ut} for ut in user_transcripts]
-                entries += [{"role": "assistant", "content": at} for at in assistant_transcripts]
+                handed = {words for words, _ in call.handoffs}
+                entries = [{"role": "user", "content": ut} for ut in user_transcripts if ut not in handed]
+                entries += [{"role": "assistant", "content": at}
+                            for at in call.replies_for_history(assistant_transcripts)]
                 append_history(user.id, session_id, entries, prune=False)
                 logger.info(f"Recorded realtime dialogue to history for session {session_id}")
             except Exception as hist_err:
                 logger.warning(f"Could not persist realtime session history: {hist_err}")
+        # A request that needs the user's approval goes to the chat of this session in the user's own words, as
+        # the car and the watch hand one to the phone: Dana asks there, with the card and the follow-up push.
+        for words, others in call.handoffs:
+            try:
+                session_runner.start_agent_task(user, session_id, words, input="spoken", untrusted=others)
+                logger.info(f"Realtime: a request that needs approval was handed to the chat of {session_id}")
+            except Exception as hand_err:
+                logger.warning(f"Realtime: could not hand a request to the chat of {session_id}: {hand_err}")
 
         if not client_ws.closed:
             try:
