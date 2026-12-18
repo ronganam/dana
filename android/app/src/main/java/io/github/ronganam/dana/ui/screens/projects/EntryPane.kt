@@ -45,6 +45,7 @@ import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.Edit
+import io.github.ronganam.dana.ui.components.AddedByApp
 import io.github.ronganam.dana.ui.components.circuit.HeaderAction
 import io.github.ronganam.dana.ui.components.circuit.PageHeader
 import io.github.ronganam.dana.ui.components.isolate
@@ -81,6 +82,8 @@ internal fun EntryPane(c: ProjectsController, items: ProjectItems, e: Entry, ser
             }
         )
         Column(Modifier.padding(horizontal = 20.dp)) {
+        // A connected app wrote some of it: one quiet line (server docs/connector.md, "Whose words").
+        AddedByApp(e.addedByApp, Modifier.padding(top = 2.dp))
         if (editing == "title") {
             var draft by rememberSaveable(e.id) { mutableStateOf(e.title) }
             InkField(draft, { draft = it.take(120) }, Modifier.fillMaxWidth().padding(top = 6.dp), onDone = { c.rename(e, draft) })

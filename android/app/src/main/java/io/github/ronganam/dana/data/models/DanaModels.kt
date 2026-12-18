@@ -41,7 +41,14 @@ data class Person(
     val stats: PersonStats = PersonStats(),
     val openTasks: Int = 0,
     val birthdayInDays: Int? = null,
-)
+    /** The connected app that wrote some of their text (server `added_by_app`; null for the user's own): "Added by ‹app›" on the page. */
+    val addedByApp: OptString = null,
+    /** Which of their text an app wrote (`app_text`: column → app id, "" for none; read by [appColumns]). */
+    val appText: kotlinx.serialization.json.JsonElement? = null,
+) {
+    /** The columns of theirs an app wrote (`name`, `aliases`, `relation`, `notes`), each with its app's id. */
+    val appColumns: Map<String, String> get() = AppAuthorship.columns(appText)
+}
 
 /** One timeline entry: a call, or a day of messages in one chat. */
 @Serializable
@@ -52,7 +59,11 @@ data class PersonEvent(
 )
 
 @Serializable
-data class PersonTask(val id: String = "", val title: String = "", val dueDate: OptString = null)
+data class PersonTask(
+    val id: String = "", val title: String = "", val dueDate: OptString = null,
+    /** An open task a connected app wrote: its name, its id and which of the task's text it wrote (`title`, `description`). */
+    val addedByApp: OptString = null, val appId: OptString = null, val appColumns: TextList = emptyList(),
+)
 
 data class PersonDetail(
     val person: Person, val timeline: List<PersonEvent>, val tasks: List<PersonTask>,

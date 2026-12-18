@@ -70,11 +70,12 @@ internal data class EntryWire(
     val id: String = "", val projectId: String = "", val sectionId: OptString = null, val kind: OptString = null, val title: String = "",
     val body: OptString = null, val fields: LenientList<FieldWire> = emptyList(), val decision: OptString = null, val url: OptString = null,
     val summary: OptString = null, val transcript: OptString = null, val files: LenientList<FileWire> = emptyList(),
-    val sharedBy: OptString = null, val access: OptString = null, val createdAt: OptString = null
+    val sharedBy: OptString = null, val access: OptString = null, val createdAt: OptString = null, val addedByApp: OptString = null
 ) {
     fun toModel() = Entry(
         id, projectId, sectionId, kind ?: "note", title, body.orEmpty(), fields.map { it.toModel() }.filter { it.name.isNotBlank() },
-        decision.orEmpty(), url, summary, transcript, files.map { it.toModel() }, sharedBy, access, createdAt
+        decision.orEmpty(), url, summary, transcript, files.map { it.toModel() }, sharedBy, access, createdAt,
+        addedByApp?.trim()?.takeIf { it.isNotEmpty() }
     )
 }
 
