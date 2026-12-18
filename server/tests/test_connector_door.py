@@ -1559,6 +1559,45 @@ async def test_socket(t: Dict[str, Any]) -> None:
         await second.cleanup()
     await runner.cleanup()
     check("…the socket is removed when the listener stops", not os.path.exists(path))
+    # The fourth review (finding 5): a start that failed after taking the socket's lock (the runner's setup, the
+    # site's start) kept it until the process ended: no later start in this process could take the socket.
+    import fcntl
+
+    def lock_free() -> bool:
+        fd = os.open(path + ".lock", os.O_RDWR)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except BlockingIOError:
+            return False
+        finally:
+            os.close(fd)
+
+    class _Broken(web.ServerRunner):
+        async def setup(self) -> None:
+            raise RuntimeError("setup failed")
+
+    async def _broken_start(self: Any) -> None:
+        raise RuntimeError("start failed")
+
+    real_runner, real_start = door.runner, door._UnixSite.start
+    failed = {}
+    since = len(LOGGED.records)
+    try:
+        door.runner = lambda cfg: _Broken(door.server(cfg))
+        failed["the runner's setup"] = (await door.start(), lock_free())
+        door.runner = real_runner
+        door._UnixSite.start = _broken_start
+        failed["the site's start"] = (await door.start(), lock_free())
+    finally:
+        door.runner, door._UnixSite.start = real_runner, real_start
+    again = await door.start()
+    check("a start that fails after taking the socket's lock (the runner's setup, the site's start, any error) lets "
+          "go of it and says why; the next start takes the socket",
+          failed == {"the runner's setup": (None, True), "the site's start": (None, True)} and again is not None
+          and LOGGED.text(since).count("NOT started") == 2, (failed, LOGGED.text(since)[-600:]))
+    if again is not None:
+        await again.cleanup()
     # A listener that holds no lock (another program, an older Dana) but answers on the socket: not stale either.
     other = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     other.bind(path)
