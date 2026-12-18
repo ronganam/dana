@@ -20,6 +20,7 @@ from core import users
 from core.auth import request_user
 from core.users import User
 from core.addons import sharing, store
+from core.same_origin import json_body
 
 logger = logging.getLogger(__name__)
 
@@ -74,7 +75,7 @@ async def put_sharing_api(request: web.Request) -> web.Response:
     assert found is not None
     user, t, item_id = found
     try:
-        data = await request.json()
+        data = await json_body(request)
     except Exception:
         return web.json_response({"error": "Invalid JSON"}, status=400)
     if not isinstance(data, dict):

@@ -31,6 +31,7 @@ from core.addons import registry
 from core.addons import store as addon_store
 from core.auth import request_user
 from core.users import User
+from core.same_origin import json_body
 from addons.watches import compiler, engine, noise, offers, pipeline, service, store, suggest, trace
 from addons.watches import spec as S
 from addons.watches.addon import ADDON
@@ -62,7 +63,7 @@ def _not_found() -> web.Response:
 
 async def _body(request: web.Request) -> Dict[str, Any]:
     try:
-        body = await request.json()
+        body = await json_body(request)
     except (ValueError, json.JSONDecodeError):
         return {}
     return body if isinstance(body, dict) else {}

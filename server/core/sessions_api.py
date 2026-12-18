@@ -38,6 +38,7 @@ from core.session import (
     thread_state_fields,
 )
 from core.users import User
+from core.same_origin import json_body
 
 logger = logging.getLogger(__name__)
 
@@ -344,7 +345,7 @@ async def create_session_api(request: web.Request) -> web.Response:
     request_user(request)
     try:
         try:
-            data = await request.json()
+            data = await json_body(request)
         except Exception:
             data = {}
             
@@ -407,7 +408,7 @@ async def clear_thread_api(request: web.Request) -> web.Response:
         return web.json_response({"error": "Only the shared conversation can be cleared; start a new chat instead.",
                                   "code": "not_a_thread"}, status=400)
     try:
-        data = await request.json()
+        data = await json_body(request)
     except Exception:
         data = {}
     try:
@@ -426,7 +427,7 @@ async def start_context_chat_api(request: web.Request) -> web.Response:
     quick prompts.
     """
     try:
-        data = await request.json()
+        data = await json_body(request)
     except Exception:
         return web.json_response({"error": "Invalid JSON"}, status=400)
     try:

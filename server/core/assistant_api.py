@@ -50,6 +50,7 @@ from core.session_runner import (
 from core.sessions_api import SSE_HEARTBEAT_SECONDS, build_state_payload, not_found, relay_run, session_of
 from core.users import User
 from core.voice import create_wav_header
+from core.same_origin import json_body
 
 logger = logging.getLogger(__name__)
 
@@ -176,7 +177,7 @@ async def assistant_message_api(request: web.Request) -> web.StreamResponse:
     """
     request_user(request)
     try:
-        data = await request.json()
+        data = await json_body(request)
         message = (data.get("message") or "").strip()
         session_id = data.get("session_id") or "0"
         user = session_of(request, session_id)
@@ -416,7 +417,7 @@ async def assistant_approve_api(request: web.Request) -> web.StreamResponse:
     """
     request_user(request)
     try:
-        data = await request.json()
+        data = await json_body(request)
         session_id = data.get("session_id") or "0"
         action = data.get("action")
         user = session_of(request, session_id)
@@ -479,7 +480,7 @@ async def assistant_run_anyway_api(request: web.Request) -> web.StreamResponse:
     """
     request_user(request)
     try:
-        data = await request.json()
+        data = await json_body(request)
     except ValueError:
         data = None
     if not isinstance(data, dict):

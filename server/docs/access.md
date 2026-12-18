@@ -279,6 +279,31 @@ model in [`SECURITY.md`](../../SECURITY.md). Tests: `bin/test test_security`
 (each rule has its own section), plus the HTTP-reachable ones in
 `tests/local_env/e2e.py` ("security").
 
+- **Requests another origin's page makes a browser send** (cross-site
+  request forgery; `core/same_origin.py`, checked by `core/auth.py`'s
+  middleware before anything else, on every route). The session cookie is
+  `SameSite=Lax`, which keeps it off requests another *site* starts, not
+  ones from another origin of the same site (another subdomain, another port
+  on the same address). So a request that the cookie authenticates, or that
+  needs no credential from a browser (`/login`, the setup forms, the push
+  answers' action-token routes, `DANA_INSECURE_DEV`'s credential-less admin),
+  with a method other than GET, HEAD or OPTIONS, or a WebSocket handshake,
+  must be the page's own: `Sec-Fetch-Site` `same-origin` or `none` when the
+  browser sends it (`same-site` and `cross-site` are refused); without it,
+  no `Origin`, or one whose host and port are the request's `Host` (kept by
+  the proxy in front) or `PUBLIC_URL`'s, and its scheme too when the socket
+  itself is TLS (`X-Forwarded-*` are not believed; `Origin: null` is
+  foreign). Refused: 403 `{"error": "cross_origin", detail}` and one line in
+  the log. A request with neither header passes: a client that is not a
+  browser holds the cookie itself, and no browser can send a cross-origin
+  request with `Content-Type: application/json` without a CORS preflight
+  Dana never answers, while **every JSON route reads only a body whose type
+  is `application/json`** (or `+json`; `same_origin.json_body`, which every
+  core and official add-on route uses in place of `request.json()`: another
+  type is the route's bad-JSON answer). Not checked: requests authenticated
+  by a Bearer token (no page can make a browser add one), `/mcp` (a token
+  only), inbound webhooks (they prove their sender). Tests:
+  `bin/test test_same_origin`.
 - **Push registrations.** A push registration (an FCM token or a UnifiedPush
   endpoint) belongs to the device that sent it; there is one per address, so
   the same address from another device moves it. Endpoints are https only

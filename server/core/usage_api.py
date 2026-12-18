@@ -36,6 +36,7 @@ from aiohttp import web
 
 from core import budget, usage, users
 from core.auth import request_user, requires
+from core.same_origin import json_body
 
 logger = logging.getLogger(__name__)
 
@@ -102,7 +103,7 @@ async def usage_api(request: web.Request) -> web.Response:
 @requires("manage_server")
 async def budget_put_api(request: web.Request) -> web.Response:
     try:
-        body = await request.json()
+        body = await json_body(request)
     except Exception:
         return _err("expected a JSON body {limit}")
     if not isinstance(body, dict) or "limit" not in body:

@@ -36,6 +36,7 @@ from aiohttp import web
 from core import answer_ui, llm, llm_provider, tool_usage, web_search
 from core.addons import crypto
 from core.auth import request_user, requires
+from core.same_origin import json_body
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +67,7 @@ async def put_llm_api(request: web.Request) -> web.Response:
     """PUT /api/llm"""
     user = request_user(request)
     try:
-        body = await request.json()
+        body = await json_body(request)
     except (json.JSONDecodeError, ValueError):
         body = None
     if not isinstance(body, dict) or not all(isinstance(body.get(k) or "", str)
@@ -108,7 +109,7 @@ async def get_llm_tools_api(request: web.Request) -> web.Response:
 async def put_llm_tools_api(request: web.Request) -> web.Response:
     """PUT /api/llm/tools"""
     try:
-        body = await request.json()
+        body = await json_body(request)
     except (json.JSONDecodeError, ValueError):
         body = None
     mode = body.get("mode") if isinstance(body, dict) else None
@@ -129,7 +130,7 @@ async def get_llm_search_api(request: web.Request) -> web.Response:
 async def put_llm_search_api(request: web.Request) -> web.Response:
     """PUT /api/llm/search"""
     try:
-        body = await request.json()
+        body = await json_body(request)
     except (json.JSONDecodeError, ValueError):
         body = None
     value = body.get("choice") if isinstance(body, dict) else None
@@ -154,7 +155,7 @@ async def get_llm_answer_ui_api(request: web.Request) -> web.Response:
 async def put_llm_answer_ui_api(request: web.Request) -> web.Response:
     """PUT /api/llm/answer_ui"""
     try:
-        body = await request.json()
+        body = await json_body(request)
     except (json.JSONDecodeError, ValueError):
         body = None
     mode = body.get("mode") if isinstance(body, dict) else None

@@ -26,6 +26,7 @@ from core import action_log, shortcuts, undo
 from core.auth import request_user, requires
 from core.undoable import UndoConflict
 from core.addons.store import NotConnected
+from core.same_origin import json_body
 
 logger = logging.getLogger(__name__)
 
@@ -102,7 +103,7 @@ async def action_log_api(request: web.Request) -> web.Response:
 async def action_log_settings_api(request: web.Request) -> web.Response:
     """PUT /api/actions/log/settings {retention_days} → {retention_days} (server-wide)"""
     try:
-        data = await request.json()
+        data = await json_body(request)
     except Exception:
         return web.json_response({"error": "Invalid JSON"}, status=400)
     if not isinstance(data, dict):

@@ -23,6 +23,7 @@ from aiohttp import web
 
 from core import screens
 from core.auth import request_user
+from core.same_origin import json_body
 
 logger = logging.getLogger(__name__)
 NOT_FOUND = {"error": "not_found"}
@@ -53,7 +54,7 @@ async def screen_api(request: web.Request) -> web.Response:
 async def act_api(request: web.Request) -> web.Response:
     """POST /api/screens/{addon}/act"""
     try:
-        body: Any = await request.json()
+        body: Any = await json_body(request)
     except (json.JSONDecodeError, ValueError):
         body = None
     if not isinstance(body, dict):

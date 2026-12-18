@@ -27,13 +27,14 @@ from aiohttp import web
 from core import cards, checks, now, now_hidden, search
 from core.auth import request_user
 from core.addons.store import NotConnected
+from core.same_origin import json_body
 
 logger = logging.getLogger(__name__)
 
 
 async def _json(request: web.Request) -> dict:
     try:
-        data = await request.json() if request.can_read_body else {}
+        data = await json_body(request) if request.can_read_body else {}
     except Exception:
         raise web.HTTPBadRequest(text='{"error": "Invalid JSON"}', content_type="application/json")
     return data if isinstance(data, dict) else {}

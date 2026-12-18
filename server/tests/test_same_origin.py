@@ -1,0 +1,249 @@
+"""Cross-site request forgery, refused once for every route (core/same_origin.py, in core/auth.py's middleware):
+each client's real request shape still accepted, another origin's page refused (cross-site and same-site),
+WebSocket hijacking, login CSRF, and JSON routes that read only JSON.
+
+Run: bin/test test_same_origin
+
+The second security review of the connector's door (N1) approved a held call with only the owner's
+session cookie, ``Content-Type: text/plain`` and ``Origin: https://other.example.com``: aiohttp's
+``request.json()`` ignores the type, nothing compared the origin, and ``SameSite=Lax`` keeps the cookie
+off another *site*'s requests only. The routes here stand in for any of Dana's (the connector's own
+held-call route is attacked in tests/test_connector_door.py); the request shapes are the clients' own.
+"""
+
+import asyncio
+import os
+import ssl
+from typing import Any, Dict, Optional
+from unittest import mock
+
+import testenv  # first: clean env, temp DB removed at exit, no .env (see testenv.py)
+testenv.isolate("same_origin_test")
+
+import aiohttp  # noqa: E402
+from aiohttp import web  # noqa: E402
+from aiohttp.test_utils import TestClient, TestServer, make_mocked_request  # noqa: E402
+
+from core import access, db, same_origin, users  # noqa: E402
+from core.auth import SESSION_COOKIE, setup_auth  # noqa: E402
+
+db.migrate()
+users.bootstrap()
+import addons  # noqa: E402,F401  (the official addons: their declared webhooks are inbound)
+
+ROBIN = users.first_admin() or users.create("Robin", access.ADMIN)
+TOKEN = users.issue_token(ROBIN.id, "phone")[0]
+COOKIE = {"Cookie": f"{SESSION_COOKIE}={users.session_cookie_value(TOKEN)}"}
+BODY = b'{"action": "approve", "read": true}'
+DONE: Dict[str, int] = {}
+failures = 0
+
+
+def check(name: str, cond: Any, detail: Any = "") -> None:
+    global failures
+    print(f"[{'PASS' if cond else 'FAIL'}] {name}" + (f" — {detail}" if detail and not cond else ""))
+    failures += 0 if cond else 1
+
+
+async def approve(request: web.Request) -> web.Response:
+    """A JSON route that acts (a held call's approval stands in for every one)."""
+    try:
+        body = await same_origin.json_body(request)
+    except ValueError:
+        return web.json_response({"error": "invalid"}, status=400)
+    DONE["approve"] = DONE.get("approve", 0) + 1
+    return web.json_response({"ok": True, "body": body})
+
+
+async def upload(request: web.Request) -> web.Response:
+    reader = await request.multipart()
+    part = await reader.next()
+    data = await part.read() if part is not None else b""  # type: ignore[union-attr]
+    DONE["upload"] = DONE.get("upload", 0) + 1
+    return web.json_response({"bytes": len(data)})
+
+
+async def ws(request: web.Request) -> web.WebSocketResponse:
+    sock = web.WebSocketResponse()
+    await sock.prepare(request)
+    await sock.send_str(f"hello {request['user'].id}")
+    await sock.close()
+    return sock
+
+
+async def webhook(request: web.Request) -> web.Response:
+    DONE["webhook"] = DONE.get("webhook", 0) + 1
+    return web.json_response({"ok": True})
+
+
+def build() -> web.Application:
+    app = web.Application()
+    setup_auth(app)
+    app.router.add_post("/api/connector/held/{id}", approve)
+    app.router.add_put("/api/connector/state", approve)
+    app.router.add_post("/api/calls/upload", upload)
+    app.router.add_get("/api/assistant/realtime", ws)
+    app.router.add_post("/api/followup/answer", approve)
+    app.router.add_post("/webhook/whatsapp/waha", webhook)
+    return app
+
+
+async def post(c: TestClient, path: str, headers: Dict[str, str], data: Any = BODY, method: str = "POST") -> int:
+    r = await c.request(method, path, headers=headers, data=data, allow_redirects=False)
+    return r.status
+
+
+async def main() -> None:
+    async with TestClient(TestServer(build())) as c:
+        host = f"127.0.0.1:{c.port}"
+        mine = f"http://{host}"
+        json_type = {"Content-Type": "application/json"}
+
+        # --- The review's reproduction: the cookie, text/plain, another site's origin ---------------------------
+        DONE.clear()
+        reproduction = {
+            "text/plain, Origin of another site": {**COOKIE, "Content-Type": "text/plain",
+                                                   "Origin": "https://other.example.com"},
+            "form type, Origin of another site": {**COOKIE, "Content-Type": "application/x-www-form-urlencoded",
+                                                  "Origin": "https://other.example.com"},
+            "same-site (another subdomain): Sec-Fetch-Site same-site": {**COOKIE, **json_type,
+                                                                        "Origin": "https://other.example.com",
+                                                                        "Sec-Fetch-Site": "same-site"},
+            "cross-site, even as JSON": {**COOKIE, **json_type, "Sec-Fetch-Site": "cross-site"},
+            "another port on the same address (no fetch metadata)": {**COOKIE, **json_type,
+                                                                     "Origin": f"http://127.0.0.1:{c.port + 1}"},
+            "another host, same port": {**COOKIE, **json_type, "Origin": f"http://localhost:{c.port}"},
+            "Origin null (a sandboxed frame)": {**COOKIE, **json_type, "Origin": "null"},
+        }
+        seen = {name: await post(c, "/api/connector/held/h1", headers) for name, headers in reproduction.items()}
+        seen["PUT the switch, text/plain"] = await post(c, "/api/connector/state", {
+            **COOKIE, "Content-Type": "text/plain", "Origin": "https://other.example.com"}, data=b'{"paused":false}',
+            method="PUT")
+        check("the session cookie on a request another origin's page made (cross-site, same-site, another port, "
+              "another host, null): 403, and the route never runs", set(seen.values()) == {403}
+              and not DONE.get("approve"), seen)
+        r = await c.post("/api/connector/held/h1", headers={**COOKIE, "Content-Type": "text/plain",
+                                                            "Origin": "https://other.example.com"}, data=BODY)
+        check("…answered with a plain JSON error", (await r.json()) == same_origin.REFUSED)
+
+        # --- Every client's real request shape still passes ----------------------------------------------------
+        DONE.clear()
+        clients = {
+            "the web UI (fetch, same origin: the cookie, Origin, Sec-Fetch-Site, JSON)":
+                {**COOKIE, **json_type, "Origin": mine, "Sec-Fetch-Site": "same-origin"},
+            "an older browser (the cookie, its own Origin, no fetch metadata)": {**COOKIE, **json_type, "Origin": mine},
+            "the phone, the watch, the TV (OkHttp: the Bearer token, JSON, no Origin)":
+                {"Authorization": f"Bearer {TOKEN}", **json_type},
+            "Raycast, Omarchy, bin/dana, the coding-agent hook (Bearer, JSON)":
+                {"Authorization": f"Bearer {TOKEN}", **json_type, "Accept": "application/json"},
+            "a Bearer token is not a browser's ambient credential: a foreign Origin beside it changes nothing":
+                {"Authorization": f"Bearer {TOKEN}", **json_type, "Origin": "https://other.example.com"},
+            "no Origin and no fetch metadata with the cookie (a client that is not a browser: it holds the cookie)":
+                {**COOKIE, **json_type},
+            "a proxy that ends TLS (Host kept, the request arrives as http, Origin https)":
+                {**COOKIE, **json_type, "Host": "dana.example.com", "Origin": "https://dana.example.com"},
+            "the user's own navigation (an app's WebView postUrl: Sec-Fetch-Site none, Origin null)":
+                {**COOKIE, **json_type, "Sec-Fetch-Site": "none", "Origin": "null"},
+        }
+        seen = {name: await post(c, "/api/connector/held/h1", headers) for name, headers in clients.items()}
+        check("each client's request shape is served as before", set(seen.values()) == {200}
+              and DONE.get("approve") == len(clients), seen)
+        with mock.patch.dict(os.environ, {"PUBLIC_URL": "https://dana.example.com"}):
+            rewritten = await post(c, "/api/connector/held/h1", {**COOKIE, **json_type, "Host": "dana:8080",
+                                                                 "Origin": "https://dana.example.com"})
+            other = await post(c, "/api/connector/held/h1", {**COOKIE, **json_type, "Host": "dana:8080",
+                                                             "Origin": "https://other.example.com"})
+        check("a proxy that rewrites Host: PUBLIC_URL's origin is the server's own too (and no other)",
+              rewritten == 200 and other == 403, (rewritten, other))
+        sw = await post(c, "/api/followup/answer", {**json_type, "Sec-Fetch-Site": "same-origin", "Origin": mine})
+        sw_foreign = await post(c, "/api/followup/answer", {**json_type, "Sec-Fetch-Site": "cross-site"})
+        check("the service worker's push answer (no cookie needed, its action token in the body) is served; another "
+              "site's page sending one is refused", sw == 200 and sw_foreign == 403, (sw, sw_foreign))
+        form = aiohttp.FormData()
+        form.add_field("audio", b"x" * 100, filename="call.m4a", content_type="audio/mp4")
+        r = await c.post("/api/calls/upload", data=form, headers={**COOKIE, "Origin": mine,
+                                                                  "Sec-Fetch-Site": "same-origin"})
+        form2 = aiohttp.FormData()
+        form2.add_field("audio", b"x" * 100, filename="call.m4a", content_type="audio/mp4")
+        r2 = await c.post("/api/calls/upload", data=form2, headers={"Authorization": f"Bearer {TOKEN}"})
+        form3 = aiohttp.FormData()
+        form3.add_field("audio", b"x" * 100, filename="call.m4a", content_type="audio/mp4")
+        r3 = await c.post("/api/calls/upload", data=form3, headers={**COOKIE, "Origin": "https://other.example.com"})
+        check("a file upload (multipart): from the web UI and from the app served; from another site's page 403",
+              r.status == 200 and r2.status == 200 and r3.status == 403, (r.status, r2.status, r3.status))
+        hook = await post(c, "/webhook/whatsapp/waha", {**json_type, "Origin": "https://waha.example.com"})
+        check("an inbound webhook (it proves its sender itself) is not checked", hook == 200, hook)
+        got = await c.get("/api/connector/state-nothing", headers={**COOKIE, "Origin": "https://other.example.com",
+                                                                   "Sec-Fetch-Site": "cross-site"})
+        check("a GET is never refused for its origin (it changes nothing; reading it cross-origin needs CORS)",
+              got.status == 404, got.status)
+
+        # --- JSON routes read only JSON ------------------------------------------------------------------------
+        seen = {kind: await post(c, "/api/connector/held/h1", {"Authorization": f"Bearer {TOKEN}",
+                                                               "Content-Type": kind})
+                for kind in ("text/plain", "application/x-www-form-urlencoded", "multipart/form-data; boundary=x")}
+        seen["no type"] = (await c.post("/api/connector/held/h1", headers={"Authorization": f"Bearer {TOKEN}"},
+                                        data=BODY, skip_auto_headers=("Content-Type",))).status
+        plus = await post(c, "/api/connector/held/h1", {"Authorization": f"Bearer {TOKEN}",
+                                                        "Content-Type": "application/merge-patch+json"})
+        charset = await post(c, "/api/connector/held/h1", {"Authorization": f"Bearer {TOKEN}",
+                                                           "Content-Type": "application/json; charset=utf-8"})
+        check("a JSON route reads a body only when it says it is JSON: text/plain, a form, multipart or no type is "
+              "the route's bad-JSON answer (400); application/json (with a charset) and +json are read",
+              set(seen.values()) == {400} and plus == 200 and charset == 200, (seen, plus, charset))
+
+        # --- WebSockets ----------------------------------------------------------------------------------------
+        async def socket(headers: Dict[str, str]) -> Optional[str]:
+            try:
+                async with c.ws_connect("/api/assistant/realtime", headers=headers) as sock:
+                    msg = await sock.receive()
+                    return str(msg.data)
+            except aiohttp.WSServerHandshakeError as e:
+                return f"refused {e.status}"
+        own = await socket({**COOKIE, "Origin": mine, "Sec-Fetch-Site": "same-origin"})
+        hijack = await socket({**COOKIE, "Origin": "https://other.example.com"})
+        same_site = await socket({**COOKIE, "Origin": "https://other.example.com", "Sec-Fetch-Site": "same-site"})
+        app_ws = await socket({"Authorization": f"Bearer {TOKEN}"})
+        check("a WebSocket from Dana's own page opens; another origin's page cannot open one with the cookie "
+              "(cross-site WebSocket hijacking); the app's Bearer one opens",
+              own == f"hello {ROBIN.id}" and hijack == "refused 403" and same_site == "refused 403"
+              and app_ws == f"hello {ROBIN.id}", (own, hijack, same_site, app_ws))
+
+        # --- Login CSRF ----------------------------------------------------------------------------------------
+        r = await c.post("/login", data={"token": TOKEN, "next": "/"}, allow_redirects=False,
+                         headers={"Origin": "https://other.example.com", "Sec-Fetch-Site": "cross-site"})
+        check("login CSRF: another site's page cannot sign the browser in (to anyone's account): 403, no cookie",
+              r.status == 403 and "Set-Cookie" not in r.headers, (r.status, dict(r.headers)))
+        r = await c.post("/login", data={"token": TOKEN, "next": "/"}, allow_redirects=False,
+                         headers={"Origin": "null", "Sec-Fetch-Site": "none"})
+        check("…the kiosk's and the TV's WebView signing in (postUrl: Sec-Fetch-Site none) still gets its cookie",
+              r.status == 302 and SESSION_COOKIE in r.headers.get("Set-Cookie", ""), r.status)
+        r = await c.post("/login", data={"token": TOKEN, "next": "/"}, allow_redirects=False,
+                         headers={"Origin": mine, "Sec-Fetch-Site": "same-origin"})
+        check("…and the login page's own form", r.status == 302, r.status)
+
+    # --- The origin as the server sees it -----------------------------------------------------------------
+    def own(headers: Dict[str, str], origin: str, secure: bool = False) -> bool:
+        req = make_mocked_request("POST", "/x", headers=headers,
+                                  sslcontext=ssl.create_default_context() if secure else None)
+        return same_origin.own_origin(req, origin)
+    check("the origin compared: host and port (the default port left out on both sides), the scheme only on a TLS "
+          "socket; IPv6 hosts; never a path, a user or garbage",
+          own({"Host": "dana.example.com"}, "https://dana.example.com")
+          and own({"Host": "dana.example.com:8443"}, "https://dana.example.com:8443")
+          and not own({"Host": "dana.example.com:8443"}, "https://dana.example.com")
+          and own({"Host": "DANA.example.com"}, "https://dana.EXAMPLE.com")
+          and own({"Host": "[::1]:8080"}, "http://[::1]:8080")
+          and not own({"Host": "dana.example.com"}, "http://dana.example.com", secure=True)
+          and own({"Host": "dana.example.com"}, "https://dana.example.com", secure=True)
+          and not own({"Host": "dana.example.com"}, "https://dana.example.com/x")
+          and not own({"Host": "dana.example.com"}, "https://user@dana.example.com")
+          and not own({"Host": "dana.example.com"}, "garbage")
+          and not own({"Host": "dana.example.com"}, "https://dana.example.com.other.example.com")
+          and not own({}, "https://dana.example.com"))
+
+
+asyncio.run(main())
+if failures:
+    raise SystemExit(f"{failures} same-origin check(s) failed")
+print("\nAll same-origin checks passed")
