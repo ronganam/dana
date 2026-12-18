@@ -228,7 +228,8 @@ check("renewing: a new end date, the server's default from today (the same key)"
       && C.renewal({ ...soon, expires_at: "2027-05-01T23:59:59+02:00" }, cloudNext) === null);
 
 // Limits: only near or reached.
-const limited = (used) => ({ ...acts, used: { calls_per_minute: 1, result_chars_per_day: 0, held_per_day: 0, sends_per_day: 0, ...used } });
+const limited = (used) => ({ ...acts, limits: { ...acts.limits, held_per_day: 40 },
+                             used: { calls_per_minute: 1, result_chars_per_day: 0, held_per_day: 0, sends_per_day: 0, asks_per_day: 0, model_calls_per_day: 0, ...used } });
 check("limits: plain totals only, nothing about limits, when far from them", C.limitNotes(FC.apps.apps[0]).length === 0 && C.appRow(FC.apps.apps[0], cloudChoices, now).alert === "");
 const reached = C.limitNotes(limited({ sends_per_day: 20 }));
 check("limits: a reached one says so and when it resets; the list says it in a few words",
@@ -238,6 +239,11 @@ const near = C.limitNotes(limited({ held_per_day: 35, result_chars_per_day: 1_70
 check("limits: a nearly reached one of the day's (not on the list)", near.length === 2 && near.every(n => !n.reached)
       && near[0].text === "It has asked you 35 times today, of the 40 it may." && near[1].text === "It has read 85% of what it may read today."
       && C.appRow(limited({ held_per_day: 35 }), cloudChoices, now).alert === "");
+check("limits: questions to Dana and work that needs Dana's model, only when reached",
+      C.limitNotes(limited({ asks_per_day: 49, model_calls_per_day: 99 })).length === 0
+      && C.limitNotes(limited({ asks_per_day: 50 }))[0].text.startsWith("It reached its limit of 50 questions to Dana today")
+      && C.limitNotes(limited({ model_calls_per_day: 100 }))[0].text.includes("need Dana to think")
+      && C.appRow(limited({ asks_per_day: 50 }), cloudChoices, now).alert === "Reached its limit of questions to Dana today");
 check("limits: the minute's count only when at its limit", C.limitNotes(limited({ calls_per_minute: 50 })).length === 0
       && C.limitNotes(limited({ calls_per_minute: 60 }))[0].text.includes("60 calls a minute"));
 
