@@ -627,6 +627,30 @@ def test_about() -> None:
           find_tool("where_was_i").connector is None)
 
 
+
+# Every marked tool that reaches outside Dana (acts outside it, or sends), reviewed for Dana's own inbound channels:
+# a place where what the app sends would come back to Dana as the user's own words (second review, finding 6).
+INBOUND = {
+    "send_telegram_message": "refuses Dana's own bot and any group it is in (_dana_listens, in the pin and at the send)",
+    "send_whatsapp_message": "none: Dana listens on no WhatsApp chat as the user's commands (a watch's run frames "
+                             "every message, the user's own too)",
+    "call_ha_service": "none: devices of the domains the user lets apps use (no notify, script or rest_command by "
+                       "default)",
+    "tv_open": "none: opens an app or a link on a TV",
+    "tv_volume": "none: a TV's volume",
+    "create_watch": "none: a watch the app makes acts as the app (its fires are the app's work)",
+    "delete_task": "none: deletes, sends nothing",
+}
+
+
+def test_inbound_channels() -> None:
+    outside = {t.name for t in marked if t.acts_outside or catalog.tool_class(t) == catalog.SEND}
+    check("every marked tool that reaches outside Dana is reviewed for Dana's own inbound channels (a new one is "
+          "added to INBOUND with its verdict)", outside == set(INBOUND),
+          {"new": sorted(outside - set(INBOUND)), "stale": sorted(set(INBOUND) - outside)})
+
+
+test_inbound_channels()
 test_first_set()
 test_docs_tables()
 test_how()
