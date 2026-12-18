@@ -355,6 +355,30 @@ async def test_limits(client: TestClient, S: Dict[str, Any]) -> None:
     blocked = lim.retry_after("a") is not None
     time.sleep(0.25)
     check("limit: the window moves on", blocked and lim.retry_after("a") is None)
+    # The clients are chosen by the caller (an address, an X-Forwarded-For entry): memory stays bounded.
+    now = [1000.0]
+    lim = ratelimit.FailureLimit(per_client=10, overall=200, window=600.0, clock=lambda: now[0])
+    for i in range(100_000):
+        lim.fail(f"203.0.113.{i}")
+    capped = lim.clients()
+    now[0] += 601.0
+    lim.fail("198.51.100.1")
+    check("limit: 100,000 distinct clients are held at most max_clients at once, and forgotten once their "
+          "failures leave the window (not only when the same client comes back)",
+          capped == lim.max_clients and lim.clients() == 1, (capped, lim.clients()))
+    lim = ratelimit.FailureLimit(per_client=10, overall=50, window=600.0, max_clients=100, clock=lambda: now[0])
+    for i in range(200):
+        lim.fail(f"x{i}")
+    check("limit: past max_clients the oldest go, and the overall count still counts every failure",
+          lim.clients() == 100 and lim.retry_after("x0") is not None and lim.overall_count() == 50)
+    ceiling = ratelimit.Ceiling(per_client=3, overall=5, max_clients=2, clock=lambda: now[0])
+    first = [ceiling.admit("a") for _ in range(4)]
+    others = [ceiling.admit(k) for k in ("b", "c")]
+    over_all = ceiling.admit("d")
+    now[0] += 1.0
+    check("ceiling: per client and overall a second, at most max_clients counted, a new second starts again",
+          first == [True, True, True, False] and others == [True, False] and over_all is False
+          and ceiling.clients() == 2 and ceiling.admit("a") and ceiling.clients() == 1, (first, others))
 
 
 # --- 3. Devices: list, change, revoke, isolation -------------------------------------------------

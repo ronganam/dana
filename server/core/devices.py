@@ -159,8 +159,16 @@ def check_fields(kind: str, room: str = "", role: str = "") -> Tuple[str, str, s
 
 def clean_name(name: str, kind: str = "") -> str:
     """A device name on one line, at most :data:`NAME_MAX` characters (empty:
-    the kind's name)."""
+    the kind's name). A device's token carries its name as its label, so a
+    connected app's label (``mcp``, ``mcp-cloud``: ``users.reserved_label``)
+    is refused.
+
+    Raises:
+        ValueError: ``("name", sentence)`` for a connected app's label.
+    """
     name = " ".join((name or "").split())[:NAME_MAX]
+    if users.reserved_label(name):
+        raise ValueError("name", f"{name!r} is reserved for connected apps; choose another name")
     return name or KIND_NAMES.get(kind, "Device")
 
 
@@ -374,6 +382,8 @@ def start_pairing(user: User, kind: str, *, by: User, name: str = "", room: str 
         raise PermissionError("manage_users")
     kind, room, role = check_fields(kind, room, role)
     name = " ".join((name or "").split())[:NAME_MAX]
+    if name:
+        name = clean_name(name, kind)  # a connected app's label is refused here, before a code is given
     now = _now()
     expires = now + datetime.timedelta(seconds=PAIRING_TTL_SECONDS)
     with get_db_connection() as conn:
@@ -465,7 +475,8 @@ def redeem(code: str, *, kind: str, name: str = "") -> Tuple[str, Device, User]:
             user = users.get(row["user_id"])
             if user is None:
                 raise invalid
-            token, device = _insert(conn, user.id, row["kind"], clean_name(row["name"] or name, row["kind"]),
+            wanted_name = row["name"] or ("" if users.reserved_label(name) else name)
+            token, device = _insert(conn, user.id, row["kind"], clean_name(wanted_name, row["kind"]),
                                     row["room"], row["role"])
             # scoped: the pairing found by its code above
             conn.execute("UPDATE device_pairings SET used_at = ?, device_id = ? WHERE id = ? AND used_at IS NULL",

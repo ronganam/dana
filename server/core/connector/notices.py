@@ -5,8 +5,9 @@ words of the Connected apps page, each opening that page (``open``: :data:`PAGE`
 - a cloud app calling from a range (its /24) it never called from before (:func:`new_range`);
 - a limit reached, once per limit per day (:func:`limit_reached`);
 - an app's end date a week away, once per end date (:func:`expiry_soon`, from :func:`run_loop`);
-- a burst of wrong keys on the connector listener, to the admins, at most once an hour
-  (:func:`token_burst`).
+- a burst of wrong keys on the connector listener, to the admins: when it starts
+  (:func:`token_burst`, no count: it would be stale when read), and an hour later the number
+  refused in that hour (:func:`burst_over`, from :func:`tick`); a burst that goes on starts again.
 
 (A held call that expired unanswered is told by its outcome push: core/followup.py.) What must
 go only once is a row of ``connector_notices`` (:func:`once`), so a restart does not repeat it.
@@ -17,7 +18,7 @@ import asyncio
 import datetime
 import logging
 import time
-from typing import Any, Optional, Set
+from typing import Any, List, Optional, Set, Tuple
 
 from core import clock, notify, users
 from core.connector import apps, limits, network, record, state
@@ -31,7 +32,8 @@ LOOP_SECONDS = 60.0
 EXPIRY_CHECK_SECONDS = 3600.0
 BURST_EVERY_SECONDS = 3600.0
 _tasks: Set["asyncio.Task[Any]"] = set()
-_last_burst = 0.0
+_burst: Optional[Tuple[float, int, datetime.datetime]] = None  # (monotonic start, wrong keys before it, when)
+_wrong = 0  # unknown keys refused on the connector listener since start
 _last_expiry_check = 0.0
 
 
@@ -141,23 +143,54 @@ def expiry_soon() -> int:
     return told
 
 
-def burst_text(count: int) -> str:
-    return (f"Dana refused {count:,} requests with a wrong key on the connector's public address in the last ten "
-            "minutes. Nothing got in. Connected apps can pause every app at once.")
+def burst_text(since: datetime.datetime, total_at: datetime.datetime) -> str:
+    return (f"Dana is refusing a burst of requests with a wrong key on the connector's public address (since "
+            f"{since:%H:%M}). Nothing got in. You'll get the number refused in that hour at {total_at:%H:%M}. "
+            "Connected apps can pause every app at once.")
 
 
-def token_burst(count: int) -> bool:
-    """A burst of wrong keys on the connector listener (``count`` in the failure window): tell the admins,
-    at most once an hour. Returns whether they were told."""
-    global _last_burst
-    now = time.monotonic()
-    if _last_burst and now - _last_burst < BURST_EVERY_SECONDS:
+def burst_total_text(count: int, since: datetime.datetime, until: datetime.datetime) -> str:
+    return (f"From {since:%H:%M} to {until:%H:%M} Dana refused {count:,} request{'s' if count != 1 else ''} with a "
+            "wrong key on the connector's public address. Nothing got in. If it goes on you'll be told again.")
+
+
+def _admins() -> List[User]:
+    return [u for u in users.list_users() if u.level.allows("manage_server") and not u.demo]
+
+
+def wrong_key() -> None:
+    """Count one unknown key refused on the connector listener (for a burst's total)."""
+    global _wrong
+    _wrong += 1
+
+
+def token_burst() -> bool:
+    """A burst of wrong keys on the connector listener (one address or all past the failure limit): tell the
+    admins it started, unless a burst is already being counted. Returns whether they were told."""
+    global _burst
+    if _burst is not None:
         return False
-    _last_burst = now
-    for admin in users.list_users():
-        if admin.level.allows("manage_server") and not admin.demo:
-            send(admin, burst_text(count), "connector-burst")
-    logger.warning(f"Connector listener: {count} wrong keys in the failure window")
+    now = clock.now()
+    _burst = (time.monotonic(), _wrong - 1, now)
+    total_at = now + datetime.timedelta(seconds=BURST_EVERY_SECONDS)
+    for admin in _admins():
+        send(admin, burst_text(now, total_at), "connector-burst")
+    logger.warning("Connector listener: a burst of wrong keys started")
+    return True
+
+
+def burst_over(force: bool = False) -> bool:
+    """An hour after a burst started (``force``: now): tell the admins how many wrong keys were refused in it,
+    and close it. Returns whether they were told."""
+    global _burst
+    if _burst is None or (not force and time.monotonic() - _burst[0] < BURST_EVERY_SECONDS):
+        return False
+    _, before, since = _burst
+    _burst = None
+    count = _wrong - before
+    for admin in _admins():
+        send(admin, burst_total_text(count, since, clock.now()), "connector-burst")
+    logger.warning(f"Connector listener: {count} wrong keys in the burst that started at {since:%H:%M}")
     return True
 
 
@@ -165,6 +198,7 @@ def tick() -> None:
     """One pass: write the refused counts, and (hourly) tell about end dates and prune old counts."""
     global _last_expiry_check
     state.flush()
+    burst_over()
     now = time.monotonic()
     if not _last_expiry_check or now - _last_expiry_check >= EXPIRY_CHECK_SECONDS:
         _last_expiry_check = now
@@ -199,9 +233,5 @@ async def run_loop() -> None:
 
 def reset() -> None:
     """Forget the in-memory marks (tests)."""
-    global _last_burst, _last_expiry_check
-    _last_burst = _last_expiry_check = 0.0
-
-
-def last_burst() -> Optional[float]:
-    return _last_burst or None
+    global _burst, _wrong, _last_expiry_check
+    _burst, _wrong, _last_expiry_check = None, 0, 0.0

@@ -39,10 +39,10 @@ services:
       # with TLS (Caddy, Traefik, nginx…) on the same host, or a VPN such as Tailscale.
       - "127.0.0.1:8080:8080"
       # The connector listener for cloud connected apps (CONNECTOR_PORT=8443 in the .env), the only part
-      # of Dana meant for the internet: behind a tunnel on this host keep 127.0.0.1, with the server's
-      # own TLS on a forwarded 443 publish "8443:8443" (server/docs/operations.md, "Putting the connector on
-      # the internet").
-      # - "127.0.0.1:8443:8443"
+      # of Dana meant for the internet. With the tunnel client below (recommended) publish nothing: it
+      # reaches the listener on 127.0.0.1. Only with the server's own TLS on a forwarded 443 publish
+      # "8443:8443" (server/docs/operations.md, "Putting the connector on the internet").
+      # - "8443:8443"
     volumes:
       - data:/app/db
       - backups:/backups
@@ -83,6 +83,21 @@ services:
       browser-dir:
         condition: service_completed_successfully
     restart: unless-stopped
+
+  # Optional: the tunnel for cloud connected apps (server/docs/operations.md, "Putting the connector on the
+  # internet", (A)). cloudflared shares Dana's network namespace, so it reaches the connector listener on
+  # 127.0.0.1 and nothing else can. In the .env: CONNECTOR_PORT=8443, CONNECTOR_HOST=127.0.0.1,
+  # CONNECTOR_PUBLIC_URL=https://connect.example.com/mcp, CONNECTOR_CLIENT_IP_HEADER=CF-Connecting-IP,
+  # CONNECTOR_TRUSTED_PROXIES=127.0.0.1/32, and CONNECTOR_TUNNEL_TOKEN (a tunnel of its own whose only
+  # public hostname is the connector's, to http://127.0.0.1:8443). Pin the cloudflared release you checked.
+  # connector-tunnel:
+  #   image: cloudflare/cloudflared:<version>
+  #   command: ["tunnel", "--no-autoupdate", "run"]
+  #   environment:
+  #     TUNNEL_TOKEN: ${CONNECTOR_TUNNEL_TOKEN:?set CONNECTOR_TUNNEL_TOKEN in .env}
+  #   network_mode: "service:dana"
+  #   depends_on: [dana]
+  #   restart: unless-stopped
 
   # Optional: speech-to-text on this machine (an OpenAI-compatible /v1/audio/transcriptions).
   whisper:

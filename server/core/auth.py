@@ -17,14 +17,18 @@ Trust model
   credentials and without a user; the webhook route verifies the sender
   (an HMAC signature, a shared secret or a per-connection URL token) before
   the addon's handler runs. Every other path needs credentials.
-* **Connected apps' tokens** (label ``mcp``, core/connector/apps.py) are
-  given to other apps: they open ``/mcp`` and nothing else (403 elsewhere),
+* **Connected apps' tokens** (core/connector/apps.py) are given to other
+  apps. A token is an app's because a ``connected_apps`` row names it (its
+  ``kind``: ``Identity.app_kind``), never because of its label: no device
+  or script token may take an app's label (``users.reserved_label``), and a
+  token with such a label but no app opens nothing (401 everywhere). A
+  **local** app's token opens ``/mcp`` and nothing else (403 elsewhere),
   and ``/mcp`` takes no other credential; ``/mcp`` itself answers a token of
   no usable connected app (paused, expired) with 401. A **cloud** app's
-  token (label ``mcp-cloud``) opens nothing on this listener: every path
-  answers it as a wrong token (401, never 403, never a redirect), whether it
-  came as a Bearer token or as a cookie made from it; it is served only by
-  the connector listener (core/connector/door.py).
+  token opens nothing on this listener: every path answers it as a wrong
+  token (401, never 403, never a redirect), whether it came as a Bearer
+  token or as a cookie made from it; it is served only by the connector
+  listener (core/connector/door.py).
 * **Setup mode** (core/setup.py): no users and no ``API_TOKEN``: only the
   setup page, its API, ``/api/health`` and static files answer; everything
   else is 503 ``setup_required``.
@@ -104,8 +108,9 @@ MCP_PATH = "/mcp"
 MCP_LABEL = "mcp"
 # The label of a cloud connected app's token: served only by the connector listener (core/connector/door.py).
 CLOUD_LABEL = "mcp-cloud"
-# Labels a script's token may not take (bin/dana users tokens issue): they are connected apps'.
-APP_LABELS = frozenset({MCP_LABEL, CLOUD_LABEL})
+# Labels no device or script token may take (bin/dana users tokens issue, a device's name): connected apps'.
+APP_LABELS = users.APP_LABELS
+assert APP_LABELS == frozenset({MCP_LABEL, CLOUD_LABEL})
 # What every refusal of a credential says (on /mcp too, whatever the token was).
 UNAUTHORIZED = {"error": "Unauthorized"}
 
@@ -265,9 +270,10 @@ async def auth_middleware(request: web.Request, handler: Handler) -> web.StreamR
     if _is_public(request.path) or webhooks.is_inbound(request.path):
         return await handler(request)
     identity = _request_identity(request)
-    if identity and identity.label == CLOUD_LABEL:  # a cloud app's token is a wrong token here, on every path
+    # A cloud app's token (and an app-labelled token of no app) is a wrong token here, on every path.
+    if identity and identity.app_kind not in ("", "local"):
         return web.json_response(UNAUTHORIZED, status=401)
-    if identity and (identity.label == MCP_LABEL) != (request.path == MCP_PATH):
+    if identity and (identity.app_kind == "local") != (request.path == MCP_PATH):
         if request.path == MCP_PATH:  # the same 401 as a wrong token: a valid one of another kind is not told apart
             return web.json_response(UNAUTHORIZED, status=401)
         return web.json_response({"error": "forbidden", "detail": "an mcp token opens only /mcp"}, status=403)
@@ -332,7 +338,7 @@ async def login_submit(request: web.Request) -> web.StreamResponse:
             raise refused("1")
     else:
         found = users.identify_token(submitted)
-        if found is None or found.label in APP_LABELS:
+        if found is None or found.app_kind:
             logger.warning(f"Failed web login from {request.remote}")
             raise refused("1")
 
