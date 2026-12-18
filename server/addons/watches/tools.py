@@ -112,7 +112,10 @@ async def _status(conn: Connection, watch_id: str, status: str, verb: str) -> st
     row = store.get(user, watch_id)
     if row is None or not service.app_sees(user, row):  # a connected app changes only the watches it may see
         return f"Error: no watch {watch_id}."
-    after = service.set_status(user, row, status)
+    try:
+        after = service.set_status(user, row, status)
+    except service.Invalid as e:
+        return f"Error: {' '.join(e.errors)}"
     undo.record(f"{verb} watch “{row['title']}”",
                 lambda: store.update(user, watch_id, status=row["status"], closed_at=row["closed_at"],
                                      next_time=row["next_time"], app_id=row.get("app_id")),

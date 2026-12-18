@@ -31,6 +31,7 @@ Run: bin/test test_watches
 """
 
 import asyncio
+import contextlib
 import datetime as dt
 import json
 import os
@@ -793,17 +794,22 @@ async def test_app_scope() -> None:
     check("attack: an app lists its own watches and the user's it may see, not one on an add-on it may not see",
           "Notes reminder" in listed and "Make sure rent arrives" in listed and "“Dad”" not in listed, listed)
 
-    # Finding 6: the user resuming a watch whose app can no longer act takes it over; an app cannot.
+    # Finding 6, third review N4: a watch an app made stays that app's for good; while the app can no longer act
+    # nobody resumes it (not the user on the page or in Dana's chat, not another app), and app_id is kept.
     connector_apps.update(BOB, narrow, state="paused")
-    with connector_scope.acting_for(BOB, wide.id):
-        service.set_status(BOB, store.get(BOB, later["id"]), store.ACTIVE)
-    kept = store.get(BOB, later["id"])["app_id"]
-    service.set_status(BOB, store.get(BOB, later["id"]), store.PAUSED)
+    refused = []
+    for doing in (lambda: connector_scope.acting_for(BOB, wide.id), contextlib.nullcontext):
+        try:
+            with doing():
+                service.set_status(BOB, store.get(BOB, later["id"]), store.ACTIVE)
+            refused.append(False)
+        except service.Invalid as e:
+            refused.append(e.errors == [service.ORPHAN])
     shown = service.watch_json(BOB, store.get(BOB, later["id"]))["app"]
-    service.set_status(BOB, store.get(BOB, later["id"]), store.ACTIVE)
-    check("attack: the user resuming a watch whose app can no longer act makes it theirs (said first on the page); "
-          "resumed through an app it stays the app's", kept == narrow.id and shown["usable"] is False
-          and store.get(BOB, later["id"])["app_id"] is None, (kept, shown))
+    via_chat = await registry.execute(BOB, "resume_watch", {"watch_id": later["id"]})
+    check("attack: a watch whose app can no longer act is never resumed (another app, the user, Dana's chat) and "
+          "stays the app's", all(refused) and shown["usable"] is False and via_chat.startswith("Error:")
+          and store.get(BOB, later["id"])["app_id"] == narrow.id, (refused, shown, via_chat))
     with get_db_connection() as conn:
         old_id = conn.execute("SELECT id FROM watches WHERE user_id = ? AND title = 'Dad' AND app_id IS NULL",
                               (BOB.id,)).fetchone()["id"]

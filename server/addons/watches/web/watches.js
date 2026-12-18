@@ -348,9 +348,9 @@
   function autosize(ta) { if (!ta) return; ta.style.height = "auto"; ta.style.height = `${Math.min(ta.scrollHeight, 120)}px`; }
 
   async function setStatus(id, status) {
-    // A watch whose connected app can no longer act becomes the user's when they turn it on: say so first.
-    const takeOver = status === "active" ? C.takeOverWords(watchOf(id)) : "";
-    if (takeOver && !window.confirm(takeOver)) { renderList(); if (S.selected === id) renderDetail(); return; }
+    // A watch whose connected app can no longer act stays paused (it stays that app's): say why, change nothing.
+    const stuck = status === "active" ? C.takeOverWords(watchOf(id)) : "";
+    if (stuck) { toast(stuck); renderList(); if (S.selected === id) renderDetail(); return; }
     const r = await A.json("PATCH", `/api/watches/${encodeURIComponent(id)}`, { status });
     if (r.status === 200 && r.body && r.body.watch) {
       const wasFresh = S.fresh === id;

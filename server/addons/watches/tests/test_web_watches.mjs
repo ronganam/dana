@@ -415,15 +415,15 @@ check("checks grouped: fired, couldn't check, held back, didn't match (unknown o
 check("dry run in words", C.dryWords({ t1: { matches: 2 }, t2: { matches: 1 } }) === "Would have matched 3 times in the last 2 weeks"
   && C.dryWords({ t1: { matches: 1 } }) === "Would have matched once in the last 2 weeks"
   && C.dryWords({ t1: { matches: 0 } }) === "Wouldn't have matched anything in the last 2 weeks" && C.dryWords({}) === "");
-check("taking over: turning on a watch whose app can no longer act says it becomes the user's; otherwise nothing",
-  C.takeOverWords({ app: { id: "a1", name: "Helper", usable: false } }).includes("makes it yours")
+check("an app's watch: turning on one whose app can no longer act says it stays paused; otherwise nothing",
+  C.takeOverWords({ app: { id: "a1", name: "Helper", usable: false } }).includes("stays paused")
   && C.takeOverWords({ app: { id: "a1", name: "", usable: false } }).startsWith("A connected app that was removed")
   && C.takeOverWords({ app: { id: "a1", name: "Helper", usable: true } }) === "" && C.takeOverWords({ app: null }) === ""
   && page.includes("C.takeOverWords(watchOf(id))"));
 check("who asked: you, or the connected app by name (and, when it can no longer act, what turning it on means)",
   eq(C.saidWords({ app: null }), { label: "You said", note: "" })
   && eq(C.saidWords({ app: { id: "a1", name: "Helper", usable: true } }), { label: "Asked by Helper, a connected app", note: "" })
-  && C.saidWords({ app: { id: "a1", name: "Helper", usable: false } }).note.includes("makes it yours")
+  && C.saidWords({ app: { id: "a1", name: "Helper", usable: false } }).note.includes("stays paused")
   && C.saidWords({ app: { id: "a1", name: "", usable: false } }).label === "Asked by a connected app that was removed"
   && page.includes("C.saidWords(w)"));
 check("the page: no explainer pane, no chips on rows, a switch for On / Paused, a new watch stored paused first",

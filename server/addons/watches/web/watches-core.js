@@ -219,20 +219,20 @@
     }
   }
 
-  /** What turning a watch on means when the connected app that made it can no longer act (paused, expired or
-   *  removed: `app.usable` false): it becomes the user's own, acting with all their tools. "" otherwise. */
+  /** Why a watch cannot be turned on: the connected app that made it can no longer act (paused, expired or
+   *  removed: `app.usable` false). It stays that app's for good, so it stays paused. "" otherwise. */
   function takeOverWords(w) {
     if (!w || !w.app || w.app.usable !== false) return "";
     const who = w.app.name ? `“${w.app.name}”` : "A connected app that was removed";
-    return `${who} made this watch and can no longer act for you. Turning it on makes it yours: it will act with all your tools and add-ons. Turn it on?`;
+    return `${who} made this watch and can no longer act for you, so it stays paused: what it does was written by that app. Delete it, or ask for a watch of your own.`;
   }
 
   /** Who asked for a watch, over its request: {label ("You said" / "Asked by Helper, a connected app"), note (when
-   *  that app can no longer act: what turning it on means; else "")}. */
+   *  that app can no longer act: that the watch stays paused; else "")}. */
   function saidWords(w) {
     if (!w || !w.app) return { label: "You said", note: "" };
     const label = w.app.name ? `Asked by ${w.app.name}, a connected app` : "Asked by a connected app that was removed";
-    return { label, note: w.app.usable === false ? "It can no longer act for you. Turning the watch on makes it yours." : "" };
+    return { label, note: w.app.usable === false ? "It can no longer act for you, so the watch stays paused." : "" };
   }
 
   /** The list row's chips: triggers [{kind: "time"|"event", label, title, icon, hue, ai}] then actions. */
