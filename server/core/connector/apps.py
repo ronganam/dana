@@ -294,7 +294,7 @@ def create(user: User, name: Any, addons: Iterable[Any], *, level: Any = None, a
             may have (``CONNECTOR_MAX_APPS``, field ``name``).
     """
     from core.connector import limits  # limits imports nothing of the connector; read at call time all the same
-    with get_db_connection() as conn:
+    with connection() as conn:
         count = conn.execute("SELECT COUNT(*) FROM connected_apps WHERE user_id = ?", (user.id,)).fetchone()[0]
     if count >= limits.max_apps():
         raise Invalid("name", f"You have {count} connected apps, the most one person may have here. Remove one you "

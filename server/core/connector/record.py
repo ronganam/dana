@@ -127,7 +127,7 @@ def settle_run(user: User, app_id: str, tool: str, outcome: str, result_chars: i
     with the user's answer; returns how many rows changed (0 or 1)."""
     if outcome not in OUTCOMES:
         raise ValueError(f"outcome must be one of {', '.join(OUTCOMES)}")
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT id FROM connector_calls WHERE user_id = ? AND app_id = ? AND tool = ? AND via = 'run' "
                            "AND outcome = 'held' ORDER BY at DESC LIMIT 1", (user.id, app_id, str(tool)[:80])).fetchone()
         if row is None:
