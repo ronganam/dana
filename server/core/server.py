@@ -34,7 +34,7 @@ from aiohttp.web_urldispatcher import AbstractResource, DynamicResource, PlainRe
 from core import (actions_api, addons_api, app_updates, assistant_api, backups, backups_api, briefing, briefing_api,
                   dashboard_api, debug_api, demo_api, devices_api, events, followup_api, household_api, live, live_api,
                   llm_api, now_api, notify_api, pages_api, profile_api, screens_api,
-                  sessions_api, setup_api, sharing_api, signals_api, usage, usage_api, wake, weekly_review, wizard_api,
+                  sessions_api, setup_api, sharing_api, signals_api, usage, usage_api, users, wake, weekly_review, wizard_api,
                   zones_api)
 from core.connector import api as connector_api, held as connector_held, notices as connector_notices, \
     state as connector_state
@@ -174,7 +174,15 @@ def setup_routes(app: web.Application) -> None:
 
 async def start_webhook_listener(port: int = 8080, host: str = "0.0.0.0") -> web.AppRunner:
     """Initialize and start the webhook & Web UI server on ``host``:``port``
-    (127.0.0.1 in insecure local development: core/auth.py ``bind_host``)."""
+    (127.0.0.1 in insecure local development: core/auth.py ``bind_host``).
+
+    Raises:
+        RuntimeError: local development's credential-less admin (``DANA_INSECURE_DEV``) asked to listen on an
+            address other than loopback: it would be every reachable caller's admin.
+    """
+    if users.insecure_dev() and host not in ("127.0.0.1", "::1", "localhost"):
+        raise RuntimeError(f"DANA_INSECURE_DEV=1 without API_TOKEN makes every request without credentials the first "
+                           f"admin, so it listens on 127.0.0.1 only, never {host}.")
     # Setup in-memory log handler
     root_logger = logging.getLogger()
     log_handler = None

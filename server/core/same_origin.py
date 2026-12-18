@@ -53,7 +53,7 @@ def guarded(request: web.BaseRequest) -> bool:
     return request.method == "GET" and request.headers.get("Upgrade", "").strip().lower() == "websocket"
 
 
-def _host_port(host: str) -> Optional[Tuple[str, Optional[int]]]:
+def host_port(host: str) -> Optional[Tuple[str, Optional[int]]]:
     """``Host`` as (host in lower case, port or None)."""
     host = host.strip().lower()
     if not host:
@@ -98,7 +98,7 @@ def own_origin(request: web.BaseRequest, origin: str) -> bool:
         mine = _origin(configured)
         if mine is not None and mine == found:
             return True
-    hp = _host_port(request.headers.get("Host", ""))
+    hp = host_port(request.headers.get("Host", ""))
     if hp is None or hp[0] != host:
         return False
     if request.secure and scheme != "https":
