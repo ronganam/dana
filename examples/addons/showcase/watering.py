@@ -14,7 +14,7 @@ from addons.showcase import store
 from addons.showcase.addon import addon
 
 # --- reference: live ---
-@addon.tool(is_write=True)
+@addon.tool(is_write=True, stores={})
 async def showcase_water_now(conn: Connection, plant_id: int, minutes: int = 2) -> str:
     """Start watering a plant now: a timer on the user's phone until it is done.
 
