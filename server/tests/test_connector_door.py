@@ -194,6 +194,7 @@ DOOR_ENV = ("CONNECTOR_PORT", "CONNECTOR_PUBLIC_URL", "CONNECTOR_ALLOWED_CIDRS",
             "CONNECTOR_TRUSTED_PROXIES", "CONNECTOR_DEADLINE_SECONDS", "CONNECTOR_HOST", "CONNECTOR_REQUESTS_PER_SECOND",
             "CONNECTOR_REQUESTS_PER_SECOND_PER_ADDRESS", "CONNECTOR_APP_REQUESTS_PER_SECOND", "CONNECTOR_SOCKET",
             "CONNECTOR_SOCKET_MODE", "CONNECTOR_EDGE_SECRET", "CONNECTOR_TLS_CERT", "CONNECTOR_TLS_KEY")
+EDGE_SECRET = "9b1e4f0c7a2d58e3b6c1f9a4d7e02b5c8f3a6d1e4b7c0a9f2e5d8b1c4a7f0e3d"  # made up, shaped like openssl's
 BASE_ENV = {"CONNECTOR_PORT": "18999", "CONNECTOR_PUBLIC_URL": "https://connect.example.com/mcp"}
 DEADLINE = 0.6
 
@@ -373,6 +374,16 @@ def test_settings() -> None:
                                       "CONNECTOR_CLIENT_IP_HEADER": "CF-Connecting-IP", "CONNECTOR_SOCKET_MODE": "666"},
         "an edge secret too short": {"CONNECTOR_EDGE_SECRET": "x" * 31},
         "an edge secret with a space": {"CONNECTOR_EDGE_SECRET": "x" * 20 + " " + "x" * 20},
+        # The third review (finding 2): each of these started a listener, the first without requiring the secret.
+        "a misspelled edge secret": {"CONNECTOR_EDGE_SECRT": "3f9c2a71b5e8d04c6a1f7e2b9d3c8a50"},
+        "a misspelled setting in lower case": {"connector_edge_secret": "3f9c2a71b5e8d04c6a1f7e2b9d3c8a50"},
+        "a misspelled limit": {"CONNECTOR_CALLS_PER_MINUT": "5"},
+        "an edge secret of 32 identical characters": {"CONNECTOR_EDGE_SECRET": "a" * 32},
+        "an edge secret of seven different characters": {"CONNECTOR_EDGE_SECRET": "a" * 26 + "bcdefg"},
+        "an edge secret of one piece repeated": {"CONNECTOR_EDGE_SECRET": "0123456789abcdef" * 2},
+        "a socket mode with letters stripped": {"CONNECTOR_PORT": "", "CONNECTOR_SOCKET": "/run/dana/c/door.sock",
+                                                "CONNECTOR_CLIENT_IP_HEADER": "CF-Connecting-IP",
+                                                "CONNECTOR_SOCKET_MODE": "o0o660"},
     }
     refused = {}
     took = {}
@@ -386,10 +397,21 @@ def test_settings() -> None:
         except network.ConfigError as e:
             refused[name] = str(e)
         took[name] = time.monotonic() - started
+        for setting in values:
+            if setting not in DOOR_ENV:
+                os.environ.pop(setting, None)
         os.environ.pop("CONNECTOR_TLS_CERT", None)
         os.environ["CONNECTOR_HOLD_SECONDS"] = "0.3"
     check("settings that do not hold are refused, each with a sentence (never a fallback to allow)",
           all(refused.values()), {k: v for k, v in refused.items() if not v})
+    check("…a misspelled setting is named with the one it is closest to (and nothing starts)",
+          "CONNECTOR_EDGE_SECRT is not a setting Dana knows (did you mean CONNECTOR_EDGE_SECRET?)"
+          in refused["a misspelled edge secret"]
+          and "did you mean CONNECTOR_CALLS_PER_MINUTE?" in refused["a misspelled limit"]
+          and "connector_edge_secret" in refused["a misspelled setting in lower case"]
+          and "too easy to guess" in refused["an edge secret of 32 identical characters"],
+          {k: refused[k] for k in ("a misspelled edge secret", "a misspelled limit",
+                                   "an edge secret of 32 identical characters")})
     check("…60,000 ranges are refused by their count, before any is parsed", "at most" in refused["60,000 allowed /32s"]
           and took["60,000 allowed /32s"] < 2.0, (refused["60,000 allowed /32s"], took["60,000 allowed /32s"]))
     fine = {"every interface with its own TLS": {"CONNECTOR_HOST": "0.0.0.0", "CONNECTOR_TLS_CERT": __file__,
@@ -400,7 +422,7 @@ def test_settings() -> None:
             "loopback, plain": {"CONNECTOR_HOST": "::1"},
             "a socket": {"CONNECTOR_PORT": "", "CONNECTOR_SOCKET": "/run/dana/connector/door.sock",
                          "CONNECTOR_CLIENT_IP_HEADER": "CF-Connecting-IP", "CONNECTOR_SOCKET_MODE": "660"},
-            "an edge secret": {"CONNECTOR_EDGE_SECRET": "e" * 64},
+            "an edge secret": {"CONNECTOR_EDGE_SECRET": EDGE_SECRET},
             "a gateway's /16 and loopback as proxies": {"CONNECTOR_CLIENT_IP_HEADER": "CF-Connecting-IP",
                                                         "CONNECTOR_TRUSTED_PROXIES": "127.0.0.1/32,10.1.0.0/16"}}
     taken = {}
@@ -417,8 +439,8 @@ def test_settings() -> None:
           "edge secret (never shown); a gateway's /16 and loopback",
           all(isinstance(v, network.Config) for v in taken.values())
           and taken["a socket"].socket == "/run/dana/connector/door.sock" and taken["a socket"].port is None
-          and taken["a socket"].socket_mode == 0o660 and taken["an edge secret"].edge_secret == "e" * 64
-          and "e" * 64 not in repr(taken["an edge secret"]), taken)
+          and taken["a socket"].socket_mode == 0o660 and taken["an edge secret"].edge_secret == EDGE_SECRET
+          and EDGE_SECRET not in repr(taken["an edge secret"]), taken)
     set_env(CONNECTOR_CLIENT_IP_HEADER="cf-connecting-ip", CONNECTOR_TRUSTED_PROXIES="127.0.0.1/32,10.1.0.0/16,fd00::/48")
     cfg = network.config()
     check("settings: a proxy next to Dana (loopback, a private /16, unique-local) with CF-Connecting-IP; the ceiling's "
@@ -453,10 +475,33 @@ def test_settings() -> None:
           {v: network.address(v) for v in zoned})
 
 
+def test_setting_names() -> None:
+    """The third review's finding 2: one list of the CONNECTOR_* settings (``network.SETTINGS``), and the
+    configuration reference, .env.example and the code name exactly those."""
+    server = Path(__file__).resolve().parent.parent
+    table = set(re.findall(r"`(CONNECTOR_[A-Z_]+)`", "\n".join(
+        line for line in (server / "docs" / "configuration.md").read_text().splitlines() if line.startswith("| `CONNECTOR_"))))
+    example = set(re.findall(r"^# (CONNECTOR_[A-Z_]+)=", (server / ".env.example").read_text(), re.M))
+    read = set()
+    for path in (server / "core").rglob("*.py"):
+        read |= set(re.findall(r"[\"'](CONNECTOR_[A-Z_]+)[\"']", path.read_text()))
+    known = set(network.SETTINGS)
+    check("settings: configuration.md's table, .env.example and every name the code reads are network.SETTINGS",
+          table == known and example == known and read | {"CONNECTOR_TUNNEL_TOKEN"} == known
+          and len(known) == len(network.SETTINGS),
+          {"table": sorted(table ^ known), "example": sorted(example ^ known), "code": sorted(read ^ known)})
+
+
 async def test_unset(c: TestClient) -> None:
     for name in DOOR_ENV:
         os.environ.pop(name, None)
+    since = len(LOGGED.records)
+    os.environ["CONNECTOR_HELD_PER_DAYS"] = "3"
     runner = await door.start()
+    os.environ.pop("CONNECTOR_HELD_PER_DAYS")
+    loud = [r for r in LOGGED.records[since:] if r.levelno >= logging.ERROR and "CONNECTOR_HELD_PER_DAYS" in r.getMessage()]
+    check("no listener wanted, a misspelled CONNECTOR_* name: logged as an error at start, naming the nearest setting",
+          len(loud) == 1 and "did you mean CONNECTOR_HELD_PER_DAY?" in loud[0].getMessage(), LOGGED.text(since)[-600:])
     r = await c.post("/api/connector/apps", headers=h(DEVICE_TOKENS[ROBIN.id]),
                      json={"name": "Claude", "addons": ["gate"], "kind": "cloud"})
     body = await r.json()
@@ -1246,6 +1291,13 @@ async def test_socket(t: Dict[str, Any]) -> None:
           runner is not None and stat.S_IMODE(folder.st_mode) == 0o700 and folder.st_uid == os.geteuid()
           and stat.S_ISSOCK(sock.st_mode) and stat.S_IMODE(sock.st_mode) == 0o600,
           (runner, oct(folder.st_mode), oct(sock.st_mode)))
+    started_line = next((r.getMessage() for r in LOGGED.records[since:] if "Connector listener on" in r.getMessage()), "")
+    check("…its start line names each protection that is on, in words (the socket, the tunnel client's header, the "
+          "edge's secret, the ranges), and says nothing is off but its own TLS",
+          "On: a Unix socket (" in started_line and "the edge's secret, required in X-Dana-Edge-Secret" in started_line
+          and "from the tunnel client's CF-Connecting-IP, required" in started_line
+          and "(Anthropic's published ranges)" in started_line and "Off: its own TLS" in started_line
+          and secret not in started_line, started_line)
     state.flush()
     before = state.refused()["by_reason"]
     edge = {"CF-Connecting-IP": "160.79.104.10", network.EDGE_HEADER: secret}
@@ -1322,7 +1374,14 @@ async def test_socket(t: Dict[str, Any]) -> None:
     stale.bind(path)
     stale.close()
     os.environ["CONNECTOR_SOCKET_MODE"] = "660"
+    os.environ.pop("CONNECTOR_EDGE_SECRET")
+    since = len(LOGGED.records)
     runner = await door.start()
+    started_line = next((r.getMessage() for r in LOGGED.records[since:] if "Connector listener on" in r.getMessage()), "")
+    check("the start line says what is off in words, and warns of it: here the edge's secret (third review, "
+          "finding 2)", "the edge's secret (CONNECTOR_EDGE_SECRET unset" in started_line.partition(". Off: ")[2]
+          and any(r.levelno == logging.WARNING and "without the edge's secret" in r.getMessage()
+                  for r in LOGGED.records[since:]), started_line)
     group = (stat.S_IMODE(os.stat(os.path.dirname(path)).st_mode), stat.S_IMODE(os.stat(path).st_mode))
     check("a stale socket left by a stop that did not run is replaced; CONNECTOR_SOCKET_MODE=660: the socket 0660, "
           "its folder 0750 (the folder's group: the tunnel client's, through the pod's fsGroup)",
@@ -1664,6 +1723,7 @@ def test_fixture() -> None:
 
 async def main() -> None:
     test_settings()
+    test_setting_names()
     async with TestClient(TestServer(build_main())) as c:
         await test_unset(c)
         t = await test_cloud_apps(c)

@@ -131,7 +131,7 @@ Dana bounds a slow sender itself here: a TLS handshake must finish within 10 sec
 
 From outside, before giving Claude the address:
 
-- [ ] `bin/dana connector list` says "Cloud apps: served at https://connect.example.com/mcp" (else the sentence says what is wrong), and the server's log at start has "Connector listener on …" (the socket's path or the port, and whether the edge's secret is required) and no line saying why it did not start.
+- [ ] `bin/dana connector list` says "Cloud apps: served at https://connect.example.com/mcp" (else the sentence says what is wrong), and the server's log at start has "Connector listener on …", whose "On:" names every protection you meant to have (the socket, the tunnel client's header, "the edge's secret, required" when you set one, the ranges) and whose "Off:" names nothing you meant to have on (each thing off is also a warning line); and no line saying why it did not start, nor one saying a `CONNECTOR_*` name "is not a setting Dana knows".
 - [ ] From a network that is not Anthropic's: `curl -si https://connect.example.com/mcp` and `curl -si https://connect.example.com/` are refused by the edge (A: the WAF's block page; B: no connection), or at worst an empty 404. Never Dana's login page, `/api/health` or anything with a body.
 - [ ] The app hostname is not reachable through the connector's: `https://connect.example.com/login`, `/api/health`, `/static/` are the same refusal.
 - [ ] The main listener is not on the internet: the app hostname from outside the LAN / VPN gets nothing.

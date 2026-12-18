@@ -641,6 +641,9 @@ async def start() -> Optional[web.BaseRunner]:
     if not network.configured():
         logger.info("Connector listener: off (neither CONNECTOR_SOCKET nor CONNECTOR_PORT is set; cloud connected "
                     "apps cannot be made)")
+        # No public door to keep shut, but a misspelled limit of the connected apps is ignored: said loudly.
+        for sentence in network.unknown_sentences():
+            logger.error(f"!!! {sentence} It is ignored: fix or remove it. !!!")
         return None
     lock: Optional[int] = None
     try:
@@ -663,12 +666,9 @@ async def start() -> Optional[web.BaseRunner]:
         return None
     if context is not None:
         _background["tls"] = asyncio.create_task(_reload_tls(cfg, context))
-    logger.info(f"Connector listener on {'https' if context else 'http'}://{cfg.where}{network.PATH} "
-                f"for {cfg.public_url}; sources: {', '.join(str(n) for n in cfg.allowed)}"
-                + ("; client address from the tunnel client's " + str(cfg.header) if cfg.socket else
-                   f"; client address from {cfg.header} of {', '.join(str(n) for n in cfg.trusted)}"
-                   if cfg.header else "; client address: the socket's peer")
-                + ("; the edge's secret required" if cfg.edge_secret else "")
-                + f"; without a cloud app's key at most {cfg.per_address} requests a second per address, "
-                  f"{cfg.per_second} in all; {cfg.per_app} a second per cloud app")
+    on, off = network.protections(cfg)
+    logger.info(f"Connector listener on {'https' if context else 'http'}://{cfg.where}{network.PATH} for "
+                f"{cfg.public_url}. On: {'; '.join(on)}. Off: {'; '.join(off) if off else 'nothing'}.")
+    for item in off:
+        logger.warning(f"Connector listener: without {item}")
     return started

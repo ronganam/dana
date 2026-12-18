@@ -29,12 +29,15 @@ sentence (:class:`ConfigError`) the log, the API and the CLI show as it is.
   (20; 1 to the overall one).
 - ``CONNECTOR_APP_REQUESTS_PER_SECOND``: each cloud app's own requests a second, every method
   (10; 1 to 100; its bucket holds twice that), never counted against the ceiling.
+- Any other ``CONNECTOR_*`` name (:data:`SETTINGS` lists them all): a misspelled setting, which would be
+  ignored without a word, so the listener does not start; with no listener wanted it is logged at start.
 
 The tests start the listener on loopback by passing a :class:`Config` of their own
 (``dataclasses.replace``) to ``door.runner``: no setting lets a production listener admit a
 private or loopback source.
 """
 
+import difflib
 import ipaddress
 import math
 import os
@@ -97,6 +100,27 @@ EDGE_HEADER = "X-Dana-Edge-Secret"
 MIN_EDGE_SECRET = 32
 # The Unix socket's file mode: only Dana's own user (cloudflared run as the same user), or its group too.
 SOCKET_MODES = {"600": 0o600, "660": 0o660}
+# How the mode may be written: 600 or 660, with a leading 0 or 0o.
+SOCKET_MODE_SPELLINGS = {f"{p}{m}": m for m in SOCKET_MODES for p in ("", "0", "0o")}
+# The fewest different characters an edge secret may have (``openssl rand -hex 32`` has 16 of 16).
+MIN_EDGE_DISTINCT = 8
+# Every ``CONNECTOR_*`` setting there is: the door's (this module), the connected apps' limits
+# (core/connector/limits.py), held calls (core/connector/held.py), the record (core/connector/record.py), and
+# the tunnel's token Compose's connector-tunnel service reads from the same .env. Any other ``CONNECTOR_*`` name
+# in the environment is a mistake (``CONNECTOR_EDGE_SECRT`` would leave the secret unrequired without a word):
+# the listener does not start (:func:`config`), and without a listener it is logged (:func:`unknown`).
+# server/docs/configuration.md's table and .env.example name exactly these (tests/test_connector_door.py).
+SETTINGS = (
+    "CONNECTOR_SOCKET", "CONNECTOR_SOCKET_MODE", "CONNECTOR_PORT", "CONNECTOR_HOST", "CONNECTOR_PUBLIC_URL",
+    "CONNECTOR_ALLOWED_CIDRS", "CONNECTOR_CLIENT_IP_HEADER", "CONNECTOR_TRUSTED_PROXIES", "CONNECTOR_EDGE_SECRET",
+    "CONNECTOR_TLS_CERT", "CONNECTOR_TLS_KEY", "CONNECTOR_DEADLINE_SECONDS", "CONNECTOR_REQUESTS_PER_SECOND",
+    "CONNECTOR_REQUESTS_PER_SECOND_PER_ADDRESS", "CONNECTOR_APP_REQUESTS_PER_SECOND", "CONNECTOR_TUNNEL_TOKEN",
+    "CONNECTOR_HOLD_SECONDS", "CONNECTOR_HOLD_MINUTES", "CONNECTOR_LOG_DAYS",
+    "CONNECTOR_CALLS_PER_MINUTE", "CONNECTOR_RESULT_CHARS_PER_DAY", "CONNECTOR_HELD_PER_DAY",
+    "CONNECTOR_CLOUD_HELD_PER_DAY", "CONNECTOR_SENDS_PER_DAY", "CONNECTOR_ASKS_PER_DAY",
+    "CONNECTOR_MODEL_CALLS_PER_DAY", "CONNECTOR_MODEL_STEPS_PER_DAY", "CONNECTOR_USER_LIMIT_TIMES",
+    "CONNECTOR_MAX_APPS",
+)
 
 
 class ConfigError(Exception):
@@ -171,6 +195,10 @@ def config() -> Config:
         raise ConfigError("This Dana has no public address for connected apps: CONNECTOR_SOCKET (or CONNECTOR_PORT) "
                           "and CONNECTOR_PUBLIC_URL are not set (server/docs/operations.md, \"Putting the connector on "
                           "the internet\").")
+    mistakes = unknown()
+    if mistakes:
+        raise ConfigError(f"{_unknown_sentence(mistakes[0])} A misspelled setting would be ignored without a word, so "
+                          f"the listener does not start{f' ({len(mistakes) - 1} more such names)' if len(mistakes) > 1 else ''}.")
     if raw_port and sock:
         raise ConfigError("CONNECTOR_PORT and CONNECTOR_SOCKET: set one, not both (the socket for a tunnel client "
                           "beside Dana, the port otherwise).")
@@ -250,14 +278,71 @@ def config() -> Config:
     raw_mode = _env("CONNECTOR_SOCKET_MODE")
     if raw_mode and sock is None:
         raise ConfigError("CONNECTOR_SOCKET_MODE is set without CONNECTOR_SOCKET.")
-    if raw_mode and raw_mode.lstrip("0o") not in SOCKET_MODES:
+    if raw_mode and raw_mode not in SOCKET_MODE_SPELLINGS:
         raise ConfigError(f"CONNECTOR_SOCKET_MODE: {raw_mode[:8]!r} is not 600 (Dana's user only: the tunnel client "
                           "runs as the same user) or 660 (its group too).")
     return Config(port=port, host=host, public_url=public, allowed=allowed,
                   header=header, trusted=trusted, tls_cert=cert, tls_key=key, deadline=deadline,
                   per_second=overall, per_address=per_address, per_app=per_app, socket=sock,
-                  socket_mode=SOCKET_MODES[raw_mode.lstrip("0o") if raw_mode else "600"],
+                  socket_mode=SOCKET_MODES[SOCKET_MODE_SPELLINGS[raw_mode] if raw_mode else "600"],
                   edge_secret=_edge_secret())
+
+
+def unknown() -> List[str]:
+    """The ``CONNECTOR_*`` names in the environment that are no setting (:data:`SETTINGS`), sorted."""
+    return sorted(name for name in os.environ if name.upper().startswith("CONNECTOR_") and name not in SETTINGS)
+
+
+def nearest(name: str) -> Optional[str]:
+    """The known setting ``name`` most likely meant (a typo, another case), or None."""
+    found = difflib.get_close_matches(name.upper(), SETTINGS, n=1, cutoff=0.6)
+    return found[0] if found else None
+
+
+def _unknown_sentence(name: str) -> str:
+    near = nearest(name)
+    return f"{name[:64]} is not a setting Dana knows" + (f" (did you mean {near}?)." if near else
+                                                         " (server/docs/configuration.md lists them).")
+
+
+def unknown_sentences() -> List[str]:
+    """One sentence per ``CONNECTOR_*`` name in the environment that is no setting, naming the nearest one."""
+    return [_unknown_sentence(name) for name in unknown()]
+
+
+def protections(cfg: Config) -> Tuple[List[str], List[str]]:
+    """What guards the listener with ``cfg``, in words: (what is on, what is off), for its start line, so a
+    deployer reading the log sees what is missing."""
+    on: List[str] = []
+    off: List[str] = []
+    if cfg.socket:
+        on.append(f"a Unix socket ({cfg.socket}, mode {cfg.socket_mode:o}: "
+                  + ("Dana's user only" if cfg.socket_mode == 0o600 else "Dana's user and the folder's group") + ")")
+        on.append(f"the client's address from the tunnel client's {cfg.header}, required on every request")
+    else:
+        found = ipaddress.ip_address(cfg.host)
+        where = "loopback" if found.is_loopback else ("every interface" if found.is_unspecified else "this address")
+        off.append(f"a Unix socket: a TCP port ({cfg.host}:{cfg.port}, {where}), which every process sharing Dana's "
+                   "network can reach")
+        if cfg.header:
+            on.append(f"the client's address from {cfg.header}, believed only from "
+                      + ", ".join(str(n) for n in cfg.trusted))
+        else:
+            on.append("the client's address: the socket's peer (no proxy header believed)")
+    (on if cfg.tls_cert else off).append("its own TLS" if cfg.tls_cert else
+                                         "its own TLS (plain HTTP: whatever is in front ends TLS)")
+    if cfg.edge_secret:
+        on.append(f"the edge's secret, required in {EDGE_HEADER}")
+    else:
+        off.append("the edge's secret (CONNECTOR_EDGE_SECRET unset: a request need not come through your edge, "
+                   "only name an address in the ranges)")
+    defaults = _collapsed(networks(DEFAULT_ALLOWED, "default"))
+    on.append("sources: " + ", ".join(str(n) for n in cfg.allowed)
+              + (" (Anthropic's published ranges)" if tuple(cfg.allowed) == defaults else " (not the default ranges)"))
+    on.append(f"without a cloud app's key at most {cfg.per_address} requests a second per address, {cfg.per_second} "
+              f"in all; {cfg.per_app} a second per cloud app")
+    on.append(f"every call answered within {cfg.deadline:g} s")
+    return on, off
 
 
 def _main_port() -> int:
@@ -323,7 +408,16 @@ def _edge_secret() -> Optional[str]:
     if len(raw) < MIN_EDGE_SECRET:
         raise ConfigError(f"CONNECTOR_EDGE_SECRET: {len(raw)} characters; at least {MIN_EDGE_SECRET} (make one with: "
                           "openssl rand -hex 32).")
+    if len(set(raw)) < MIN_EDGE_DISTINCT or _repeats(raw):
+        raise ConfigError(f"CONNECTOR_EDGE_SECRET: too easy to guess (at least {MIN_EDGE_SECRET} characters, at least "
+                          f"{MIN_EDGE_DISTINCT} different ones, and not one piece repeated; make one with: "
+                          "openssl rand -hex 32).")
     return raw
+
+
+def _repeats(text: str) -> bool:
+    """``text`` is one shorter piece written again and again (``abcabcabc``)."""
+    return text in (text + text)[1:-1]
 
 
 def _collapsed(nets: Sequence[Network]) -> Tuple[Network, ...]:
