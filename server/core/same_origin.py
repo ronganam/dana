@@ -44,6 +44,7 @@ SAME = frozenset({"same-origin", "none"})
 REFUSED = {"error": "cross_origin", "detail": "This request came from another site's page; Dana's own pages "
                                               "only."}
 JSON_TYPES = ("application/json",)
+ORIGIN_REFUSED = "Origin of another host"
 
 
 def guarded(request: web.BaseRequest) -> bool:
@@ -53,7 +54,7 @@ def guarded(request: web.BaseRequest) -> bool:
     return request.method == "GET" and request.headers.get("Upgrade", "").strip().lower() == "websocket"
 
 
-def _host_port(host: str) -> Optional[Tuple[str, Optional[int]]]:
+def host_port(host: str) -> Optional[Tuple[str, Optional[int]]]:
     """``Host`` as (host in lower case, port or None)."""
     host = host.strip().lower()
     if not host:
@@ -98,7 +99,7 @@ def own_origin(request: web.BaseRequest, origin: str) -> bool:
         mine = _origin(configured)
         if mine is not None and mine == found:
             return True
-    hp = _host_port(request.headers.get("Host", ""))
+    hp = host_port(request.headers.get("Host", ""))
     if hp is None or hp[0] != host:
         return False
     if request.secure and scheme != "https":
@@ -116,12 +117,20 @@ def foreign(request: web.BaseRequest) -> Optional[str]:
     origin = request.headers.get("Origin")
     if origin is None:
         return None
-    return None if own_origin(request, origin) else "Origin of another host"
+    return None if own_origin(request, origin) else ORIGIN_REFUSED
+
+
+# What the refusal's log line adds when ``Origin`` decided and ``PUBLIC_URL`` is unset: the usual cause of Dana's own
+# pages being refused is a reverse proxy that rewrites ``Host`` (nginx's ``proxy_pass`` does by default).
+PROXY_HINT = ("; if this was Dana's own page behind a reverse proxy that rewrites Host (nginx's proxy_pass does), set "
+              "PUBLIC_URL to the address browsers use, or make the proxy keep Host (proxy_set_header Host $host): "
+              "server/docs/operations.md, \"Behind a reverse proxy\"")
 
 
 def refused(request: web.BaseRequest, why: str) -> web.Response:
     """The answer to a request refused as another origin's (one line in the log, never the header's value)."""
-    logger.warning(f"Refused {request.method} {request.path} from another origin ({why})")
+    hint = PROXY_HINT if why == ORIGIN_REFUSED and not public_url.configured() else ""
+    logger.warning(f"Refused {request.method} {request.path} from another origin ({why}){hint}")
     return web.json_response(REFUSED, status=403)
 
 

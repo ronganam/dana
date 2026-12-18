@@ -46,7 +46,14 @@ An admin viewing the demo household (core/demo.py) has the demo user as
 The handler runs with that user current (:func:`core.users.acting_as`), so
 undo entries, usage records and tools inside the request know whose they
 are. ``DANA_INSECURE_DEV=1`` without ``API_TOKEN`` (local development): a
-request without credentials is the first admin.
+request without credentials is the first admin. That mode listens on 127.0.0.1
+only (:func:`bind_host`; ``core.server`` refuses any other address) and answers
+only a request whose ``Host`` is this machine by a name no other site can take
+(``localhost``, ``127.0.0.1``, ``[::1]``, any port, and the IP addresses in
+``DANA_DEV_HOSTS``: ``10.0.2.2`` for the Android emulator): any other ``Host``,
+every method, is refused with 421 before anything else, so a page that
+rebinds its own name to 127.0.0.1 (DNS rebinding) can neither act as the
+admin nor read an answer (:func:`dev_host_refused`).
 
 Access (docs/access.md, "Enforcement"): endpoints about the whole server are
 wrapped in :func:`requires` (403 ``{"error": "forbidden", "needs": <capability>}``
@@ -57,7 +64,9 @@ that needed an addon the user has not connected
 """
 
 import functools
+import ipaddress
 import logging
+import os
 from pathlib import Path
 from typing import Awaitable, Callable, Optional, Tuple
 
@@ -89,6 +98,7 @@ _STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 # setup API prove themselves with a code (rate-limited).
 _PUBLIC_PATHS = frozenset({
     "/login",
+    "/login/device",
     "/api/health",
     "/api/app/version",
     "/api/app/upload",
@@ -120,6 +130,53 @@ ACTION_TOKEN_PATHS = frozenset({"/api/followup/reply", "/api/followup/answer"})
 
 # Paths answered with 401 rather than a redirect to the login page.
 _API_PREFIXES = ("/api/", "/webhook", "/media/")
+
+
+# Local development's credential-less admin answers only requests addressed to these (any port): a page on
+# another name that resolves to 127.0.0.1 (DNS rebinding) is same-origin with itself, not with Dana.
+DEV_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+# More addresses local development answers on, IP literals only (a name could be rebound): ``10.0.2.2``, the
+# Android emulator's address for this machine.
+DEV_HOSTS_ENV = "DANA_DEV_HOSTS"
+MISDIRECTED = {"error": "misdirected", "detail": "DANA_INSECURE_DEV answers only localhost, 127.0.0.1, [::1] and "
+                                                 "DANA_DEV_HOSTS."}
+
+
+def dev_hosts() -> frozenset:
+    """The hosts local development's credential-less admin answers (:data:`DEV_HOSTS` and ``DANA_DEV_HOSTS``).
+
+    Raises:
+        ValueError: ``DANA_DEV_HOSTS`` names something that is not an IP address (a name could be rebound to
+            127.0.0.1 by anyone who controls its DNS, which is the attack this guards against).
+    """
+    extra = set()
+    for part in (p.strip() for p in os.getenv(DEV_HOSTS_ENV, "").split(",")):
+        if not part:
+            continue
+        try:
+            extra.add(str(ipaddress.ip_address(part.strip("[]"))))
+        except ValueError:
+            raise ValueError(f"{DEV_HOSTS_ENV}: {part[:64]!r} is not an IP address; only addresses are taken (a name "
+                             "could be pointed at this machine by another site: DNS rebinding).") from None
+    return DEV_HOSTS | extra
+
+
+def dev_host_refused(request: web.BaseRequest) -> Optional[web.Response]:
+    """In local development (``DANA_INSECURE_DEV``, where a request without credentials is the first admin), the
+    refusal of a request whose ``Host`` is not one of :func:`dev_hosts`; None otherwise. Every method: a GET's
+    answer is readable by a page that rebound its own name to this machine."""
+    if not users.insecure_dev():
+        return None
+    found = same_origin.host_port(request.headers.get("Host", ""))
+    try:
+        allowed = dev_hosts()
+    except ValueError:
+        allowed = DEV_HOSTS
+    if found is not None and found[0] in allowed:
+        return None
+    logger.warning(f"Refused {request.method} {request.path}: DANA_INSECURE_DEV answers only this machine's own names "
+                   f"(localhost, 127.0.0.1, [::1], {DEV_HOSTS_ENV}), not the Host this request named")
+    return web.json_response(MISDIRECTED, status=421)
 
 
 def bind_host() -> str:
@@ -262,11 +319,33 @@ def setup_required_response(request: web.Request) -> web.Response:
     return web.json_response({"error": "setup_required"}, status=503)
 
 
+# Device kinds whose app signs a WebView in (the wall tablet's and the TV's dashboards).
+WEBVIEW_KINDS = devices.ROLE_KINDS
+
+
+def _secure(request: web.BaseRequest) -> bool:
+    return request.secure or request.headers.get("X-Forwarded-Proto", "").strip().lower() == "https"
+
+
+def legacy_webview_login(request: web.BaseRequest) -> bool:
+    """``request`` has the shape of an installed tablet's or TV's app signing its WebView in with ``postUrl`` on
+    plain HTTP: ``POST /login``, ``Origin: null`` and no ``Sec-Fetch-Site`` (a browser sends no fetch metadata to
+    an origin that is not potentially trustworthy, and a ``postUrl`` has no origin). The same shape is what a
+    sandboxed frame on another plain-HTTP page can send, so :func:`login_submit` then takes only a paired tablet's
+    or TV's own token (docs/access.md, "Security rules"). Over HTTPS the WebView says ``Sec-Fetch-Site: none``."""
+    return (request.method == "POST" and request.path == "/login" and "Sec-Fetch-Site" not in request.headers
+            and request.headers.get("Origin", "").strip() == "null" and not _secure(request))
+
+
 def _cross_origin(request: web.Request) -> Optional[web.Response]:
     """The refusal of a request another origin's page made a browser send (core/same_origin.py), or None. Only
     a request that could change something, and never one a Bearer token authenticated (``/mcp`` takes nothing
-    else: no cookie, no credential-less admin, so a page can make a browser send it nothing that counts)."""
+    else: no cookie, no credential-less admin, so a page can make a browser send it nothing that counts). An older
+    tablet's or TV's sign-in on plain HTTP is let through to :func:`login_submit`, marked, for its own check."""
     if request.path == MCP_PATH or not same_origin.guarded(request) or _request_identity(request)[1]:
+        return None
+    if legacy_webview_login(request):
+        request["webview_login"] = True
         return None
     why = same_origin.foreign(request)
     return same_origin.refused(request, why) if why else None
@@ -274,6 +353,9 @@ def _cross_origin(request: web.Request) -> Optional[web.Response]:
 
 @web.middleware
 async def auth_middleware(request: web.Request, handler: Handler) -> web.StreamResponse:
+    misdirected = dev_host_refused(request)  # local development only: no other name reaches its credential-less admin
+    if misdirected is not None:
+        return misdirected
     if webhooks.is_inbound(request.path) and not setup.required():
         return await handler(request)  # the sender proves itself (core/addons/webhooks.py)
     # Another origin's page: refused before anything, the login and setup forms included (no login CSRF).
@@ -331,7 +413,9 @@ def set_session_cookie(request: web.Request, response: web.StreamResponse, token
 
 async def login_submit(request: web.Request) -> web.StreamResponse:
     """POST /login — a pairing code (this browser becomes a device of the
-    code's user) or a valid token, exchanged for a session cookie."""
+    code's user) or a valid token, exchanged for a session cookie. Without an
+    origin on plain HTTP (:func:`legacy_webview_login`: an installed tablet's or
+    TV's app before ``/login/device``), only a paired tablet's or TV's own token."""
     form = await request.post()
     next_url = _safe_next(str(form.get("next") or request.query.get("next") or "/"))
     submitted = str(form.get("token") or "").strip()
@@ -340,7 +424,18 @@ async def login_submit(request: web.Request) -> web.StreamResponse:
         return web.HTTPFound(URL("/login").with_query(error=error, next=next_url))
 
     token = submitted
-    if devices.looks_like_code(submitted):
+    if request.get("webview_login"):
+        # No origin to check (an older tablet's or TV's postUrl on plain HTTP): only that device's own token.
+        # A token that opens nothing gets the usual answer (the app reads it as unpaired); a valid one of anything
+        # but a tablet or a TV is refused as another origin's request (login CSRF needs such a token).
+        found = users.identify_token(submitted)
+        if found is None or found.app_kind:
+            logger.warning(f"Failed web login from {request.remote}")
+            raise refused("1")
+        device = devices.by_token_id(found.token_id)
+        if device is None or device.kind not in WEBVIEW_KINDS or device.user_id != found.user.id:
+            return same_origin.refused(request, "Origin null: not a paired tablet's or TV's own token")
+    elif devices.looks_like_code(submitted):
         key = ratelimit.client_key(request)
         if ratelimit.PAIRING_FAILURES.retry_after(key):
             raise refused("limited")
@@ -364,6 +459,28 @@ async def login_submit(request: web.Request) -> web.StreamResponse:
     raise response
 
 
+def _bearer(request: web.BaseRequest) -> str:
+    auth = request.headers.get("Authorization", "")
+    return auth[7:].strip() if auth[:7].lower() == "bearer " else ""
+
+
+async def device_login(request: web.Request) -> web.StreamResponse:
+    """GET /login/device?next=<path> with ``Authorization: Bearer <token>``: an app's WebView (the tablet's and
+    the TV's dashboards) signed in with its own token, sent as a header (``WebView.loadUrl`` with headers), never
+    in a URL, a form or a page. The session cookie is set and the WebView sent on to ``next``. No other origin's
+    page can make a browser send that header, so there is nothing to forge (no form, no ``Origin`` to judge).
+    A token that opens nothing here: back to ``/login?error=1`` (what the apps read as "unpaired")."""
+    next_url = _safe_next(str(request.query.get("next") or "/"))
+    token = _bearer(request)
+    found = users.identify_token(token) if token else None
+    if found is None or found.app_kind:
+        logger.warning(f"Failed device sign-in from {request.remote}")
+        raise web.HTTPFound(URL("/login").with_query(error="1", next=next_url), headers={"Cache-Control": "no-store"})
+    response = web.HTTPFound(next_url, headers={"Cache-Control": "no-store"})
+    set_session_cookie(request, response, token)
+    raise response
+
+
 def setup_auth(app: web.Application) -> None:
     """Install the auth middleware (then the addon middleware, inside
     it) and the login routes on ``app``."""
@@ -371,6 +488,9 @@ def setup_auth(app: web.Application) -> None:
     app.middlewares.append(addon_middleware)
     app.router.add_get("/login", login_page)
     app.router.add_post("/login", login_submit)
+    app.router.add_get("/login/device", device_login)
     if users.insecure_dev():
+        hosts = dev_hosts()  # a DANA_DEV_HOSTS that is not addresses stops the start (ValueError)
         logger.warning("!!! DANA_INSECURE_DEV=1 without API_TOKEN: every request without credentials is the "
-                       "first admin. Local development only (listening on 127.0.0.1). !!!")
+                       "first admin. Local development only (listening on 127.0.0.1, answering only Host "
+                       f"{', '.join(sorted(hosts))}). !!!")

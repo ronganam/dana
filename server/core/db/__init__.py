@@ -76,9 +76,17 @@ def get_db_connection(path: Optional[PathLike] = None) -> sqlite3.Connection:
 @contextlib.contextmanager
 def connection(path: Optional[PathLike] = None) -> Iterator[sqlite3.Connection]:
     """:func:`get_db_connection` for one block: committed (or rolled back on an error) like ``with conn:``, and
-    closed when the block ends. ``with get_db_connection() as conn:`` leaves the connection (and its file
-    descriptors) to the garbage collector, which may keep it long after a flood of requests when a reference
-    cycle holds it; the request paths of the connector use this instead."""
+    closed when the block ends.
+
+    ``with get_db_connection() as conn:`` does not close the connection, and dropping the last reference does not
+    either: every ``sqlite3.Connection`` is in a reference cycle (CPython keeps its statement cache as a
+    ``functools.lru_cache`` wrapped around the connection itself), so it, its file descriptors (the database, its
+    journal) and its memory wait for the cyclic garbage collector, which runs only after enough other allocations.
+    A burst of requests that each open a few such connections piles up descriptors (the third review of the
+    connector's door: 19 to 145 over 350 calls). Every reader on a connected app's call path uses this
+    (tests/test_connector_door.py counts the descriptors); the hundreds of other ``with get_db_connection()``
+    blocks are each freed at the next collection (not changed here: some keep using the connection after the block,
+    so closing in ``__exit__`` would break them)."""
     conn = get_db_connection(path)
     try:
         with conn:

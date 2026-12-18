@@ -15,6 +15,7 @@ approved once, the notices and the counts of refused requests.
 import asyncio
 import dataclasses
 import datetime
+import gc
 import logging
 import socket
 import io
@@ -194,6 +195,7 @@ DOOR_ENV = ("CONNECTOR_PORT", "CONNECTOR_PUBLIC_URL", "CONNECTOR_ALLOWED_CIDRS",
             "CONNECTOR_TRUSTED_PROXIES", "CONNECTOR_DEADLINE_SECONDS", "CONNECTOR_HOST", "CONNECTOR_REQUESTS_PER_SECOND",
             "CONNECTOR_REQUESTS_PER_SECOND_PER_ADDRESS", "CONNECTOR_APP_REQUESTS_PER_SECOND", "CONNECTOR_SOCKET",
             "CONNECTOR_SOCKET_MODE", "CONNECTOR_EDGE_SECRET", "CONNECTOR_TLS_CERT", "CONNECTOR_TLS_KEY")
+EDGE_SECRET = "9b1e4f0c7a2d58e3b6c1f9a4d7e02b5c8f3a6d1e4b7c0a9f2e5d8b1c4a7f0e3d"  # made up, shaped like openssl's
 BASE_ENV = {"CONNECTOR_PORT": "18999", "CONNECTOR_PUBLIC_URL": "https://connect.example.com/mcp"}
 DEADLINE = 0.6
 
@@ -373,6 +375,16 @@ def test_settings() -> None:
                                       "CONNECTOR_CLIENT_IP_HEADER": "CF-Connecting-IP", "CONNECTOR_SOCKET_MODE": "666"},
         "an edge secret too short": {"CONNECTOR_EDGE_SECRET": "x" * 31},
         "an edge secret with a space": {"CONNECTOR_EDGE_SECRET": "x" * 20 + " " + "x" * 20},
+        # The third review (finding 2): each of these started a listener, the first without requiring the secret.
+        "a misspelled edge secret": {"CONNECTOR_EDGE_SECRT": "3f9c2a71b5e8d04c6a1f7e2b9d3c8a50"},
+        "a misspelled setting in lower case": {"connector_edge_secret": "3f9c2a71b5e8d04c6a1f7e2b9d3c8a50"},
+        "a misspelled limit": {"CONNECTOR_CALLS_PER_MINUT": "5"},
+        "an edge secret of 32 identical characters": {"CONNECTOR_EDGE_SECRET": "a" * 32},
+        "an edge secret of seven different characters": {"CONNECTOR_EDGE_SECRET": "a" * 26 + "bcdefg"},
+        "an edge secret of one piece repeated": {"CONNECTOR_EDGE_SECRET": "0123456789abcdef" * 2},
+        "a socket mode with letters stripped": {"CONNECTOR_PORT": "", "CONNECTOR_SOCKET": "/run/dana/c/door.sock",
+                                                "CONNECTOR_CLIENT_IP_HEADER": "CF-Connecting-IP",
+                                                "CONNECTOR_SOCKET_MODE": "o0o660"},
     }
     refused = {}
     took = {}
@@ -386,10 +398,21 @@ def test_settings() -> None:
         except network.ConfigError as e:
             refused[name] = str(e)
         took[name] = time.monotonic() - started
+        for setting in values:
+            if setting not in DOOR_ENV:
+                os.environ.pop(setting, None)
         os.environ.pop("CONNECTOR_TLS_CERT", None)
         os.environ["CONNECTOR_HOLD_SECONDS"] = "0.3"
     check("settings that do not hold are refused, each with a sentence (never a fallback to allow)",
           all(refused.values()), {k: v for k, v in refused.items() if not v})
+    check("…a misspelled setting is named with the one it is closest to (and nothing starts)",
+          "CONNECTOR_EDGE_SECRT is not a setting Dana knows (did you mean CONNECTOR_EDGE_SECRET?)"
+          in refused["a misspelled edge secret"]
+          and "did you mean CONNECTOR_CALLS_PER_MINUTE?" in refused["a misspelled limit"]
+          and "connector_edge_secret" in refused["a misspelled setting in lower case"]
+          and "too easy to guess" in refused["an edge secret of 32 identical characters"],
+          {k: refused[k] for k in ("a misspelled edge secret", "a misspelled limit",
+                                   "an edge secret of 32 identical characters")})
     check("…60,000 ranges are refused by their count, before any is parsed", "at most" in refused["60,000 allowed /32s"]
           and took["60,000 allowed /32s"] < 2.0, (refused["60,000 allowed /32s"], took["60,000 allowed /32s"]))
     fine = {"every interface with its own TLS": {"CONNECTOR_HOST": "0.0.0.0", "CONNECTOR_TLS_CERT": __file__,
@@ -400,7 +423,7 @@ def test_settings() -> None:
             "loopback, plain": {"CONNECTOR_HOST": "::1"},
             "a socket": {"CONNECTOR_PORT": "", "CONNECTOR_SOCKET": "/run/dana/connector/door.sock",
                          "CONNECTOR_CLIENT_IP_HEADER": "CF-Connecting-IP", "CONNECTOR_SOCKET_MODE": "660"},
-            "an edge secret": {"CONNECTOR_EDGE_SECRET": "e" * 64},
+            "an edge secret": {"CONNECTOR_EDGE_SECRET": EDGE_SECRET},
             "a gateway's /16 and loopback as proxies": {"CONNECTOR_CLIENT_IP_HEADER": "CF-Connecting-IP",
                                                         "CONNECTOR_TRUSTED_PROXIES": "127.0.0.1/32,10.1.0.0/16"}}
     taken = {}
@@ -417,8 +440,8 @@ def test_settings() -> None:
           "edge secret (never shown); a gateway's /16 and loopback",
           all(isinstance(v, network.Config) for v in taken.values())
           and taken["a socket"].socket == "/run/dana/connector/door.sock" and taken["a socket"].port is None
-          and taken["a socket"].socket_mode == 0o660 and taken["an edge secret"].edge_secret == "e" * 64
-          and "e" * 64 not in repr(taken["an edge secret"]), taken)
+          and taken["a socket"].socket_mode == 0o660 and taken["an edge secret"].edge_secret == EDGE_SECRET
+          and EDGE_SECRET not in repr(taken["an edge secret"]), taken)
     set_env(CONNECTOR_CLIENT_IP_HEADER="cf-connecting-ip", CONNECTOR_TRUSTED_PROXIES="127.0.0.1/32,10.1.0.0/16,fd00::/48")
     cfg = network.config()
     check("settings: a proxy next to Dana (loopback, a private /16, unique-local) with CF-Connecting-IP; the ceiling's "
@@ -439,12 +462,47 @@ def test_settings() -> None:
           and network.within(network.address("3ffe:0:1::1"), cfg.allowed)
           and all(network.address(v) is None for v in ("203.0.113.5, 203.0.113.6", "203.0.113.5:80", "unknown", "",
                                                        "[2001:db8::1]")))
+    # The third review's finding 5: a zone id was cut off (and garbage after it with it) for IPv4 too.
+    zoned = ("160.79.104.10%%%%ZZ", "160.79.104.10%eth0", "160.79.104.10%", "2001:db8::1%1", "fe80::1%eth0",
+             "%160.79.104.10")
+    check("addresses: a zone id (or a '%' anywhere) is no address in the client's header, for either family; only "
+          "the socket's IPv6 link-local peer carries its interface",
+          all(network.address(v) is None for v in zoned)
+          and all(network.client("127.0.0.1", [v], dataclasses.replace(cfg, header="CF-Connecting-IP",
+                                                                         trusted=network.networks("127.0.0.1/32", "t")))
+                  is None for v in zoned)
+          and network.client("fe80::1%eth0", [], cfg) == network.address("fe80::1")
+          and network.client("2001:db8::1%eth0", [], cfg) is None,
+          {v: network.address(v) for v in zoned})
+
+
+def test_setting_names() -> None:
+    """The third review's finding 2: one list of the CONNECTOR_* settings (``network.SETTINGS``), and the
+    configuration reference, .env.example and the code name exactly those."""
+    server = Path(__file__).resolve().parent.parent
+    table = set(re.findall(r"`(CONNECTOR_[A-Z_]+)`", "\n".join(
+        line for line in (server / "docs" / "configuration.md").read_text().splitlines() if line.startswith("| `CONNECTOR_"))))
+    example = set(re.findall(r"^# (CONNECTOR_[A-Z_]+)=", (server / ".env.example").read_text(), re.M))
+    read = set()
+    for path in (server / "core").rglob("*.py"):
+        read |= set(re.findall(r"[\"'](CONNECTOR_[A-Z_]+)[\"']", path.read_text()))
+    known = set(network.SETTINGS)
+    check("settings: configuration.md's table, .env.example and every name the code reads are network.SETTINGS",
+          table == known and example == known and read | {"CONNECTOR_TUNNEL_TOKEN"} == known
+          and len(known) == len(network.SETTINGS),
+          {"table": sorted(table ^ known), "example": sorted(example ^ known), "code": sorted(read ^ known)})
 
 
 async def test_unset(c: TestClient) -> None:
     for name in DOOR_ENV:
         os.environ.pop(name, None)
+    since = len(LOGGED.records)
+    os.environ["CONNECTOR_HELD_PER_DAYS"] = "3"
     runner = await door.start()
+    os.environ.pop("CONNECTOR_HELD_PER_DAYS")
+    loud = [r for r in LOGGED.records[since:] if r.levelno >= logging.ERROR and "CONNECTOR_HELD_PER_DAYS" in r.getMessage()]
+    check("no listener wanted, a misspelled CONNECTOR_* name: logged as an error at start, naming the nearest setting",
+          len(loud) == 1 and "did you mean CONNECTOR_HELD_PER_DAY?" in loud[0].getMessage(), LOGGED.text(since)[-600:])
     r = await c.post("/api/connector/apps", headers=h(DEVICE_TOKENS[ROBIN.id]),
                      json={"name": "Claude", "addons": ["gate"], "kind": "cloud"})
     body = await r.json()
@@ -957,20 +1015,49 @@ async def test_connection(t: Dict[str, Any]) -> None:
                   "close, the rest are never read",
                   [int(code) for code, _ in heads] == [200] * 3 and b"connection: close" in heads[-1][1].lower()
                   and b"connection: close" not in heads[0][1].lower(), answers[:600])
-        door.MAX_AGE_SECONDS = 0.5
+        # The third review's finding 6: an idle connection was closed the moment it reached MAX_AGE_SECONDS, racing
+        # the tunnel client picking it from its pool for a POST (Go does not retry one: a 502 for the owner's call).
+        door.MAX_AGE_SECONDS, door.HEAD_SECONDS = 0.5, 2.0
         async with Door(allowed="127.0.0.1/32") as inside:
+            reader, writer = await asyncio.open_connection("127.0.0.1", inside.port)
+            writer.write(request())
+            await writer.drain()
+            first = await asyncio.wait_for(reader.read(65536), 5)
+            await asyncio.sleep(1.0)  # past the age, within the idle wait: a pooled connection the client reuses now
+            second = b""
+            try:
+                writer.write(request())
+                await writer.drain()
+                while not second.endswith(body):
+                    chunk = await asyncio.wait_for(reader.read(65536), 5)
+                    if not chunk:
+                        break
+                    second += chunk
+                closed = await asyncio.wait_for(reader.read(1), 5) == b""
+            except (ConnectionError, asyncio.TimeoutError):
+                closed = True
+            writer.close()
+            check("past MAX_AGE_SECONDS an idle connection is only marked: the request the client sends on it then is "
+                  "answered, with Connection: close, and the connection closes after that answer",
+                  first.startswith(b"HTTP/1.1 200 ") and second.startswith(b"HTTP/1.1 200 ")
+                  and b"connection: close" in second.lower() and closed, (first[:40], second[:300]))
             reader, writer = await asyncio.open_connection("127.0.0.1", inside.port)
             writer.write(request())
             await writer.drain()
             started = time.monotonic()
             first = await asyncio.wait_for(reader.read(65536), 5)
-            closed = await asyncio.wait_for(reader.read(1), 5) == b""
-            aged = time.monotonic() - started
+            closed = await asyncio.wait_for(reader.read(1), 6) == b""
+            idle = time.monotonic() - started
             writer.close()
-            check("past MAX_AGE_SECONDS a connection waiting for a request is closed (not after the idle wait)",
-                  first.startswith(b"HTTP/1.1 200 ") and closed and aged < 2.0, (round(aged, 2), first[:40]))
+            check("…and an aged connection left idle closes after the idle wait (HEAD_SECONDS), never before",
+                  first.startswith(b"HTTP/1.1 200 ") and closed and 1.8 <= idle < 4.0, round(idle, 2))
     finally:
         door.HEAD_SECONDS, door.MAX_REQUESTS, door.MAX_AGE_SECONDS = old
+    ops = (Path(__file__).resolve().parent.parent / "docs" / "operations.md").read_text()
+    told = set(re.findall(r"keepAliveTimeout:? `?(\d+)s", ops))
+    check("the three numbers hold: cloudflared's keepAliveTimeout (as operations.md tells it, every place) under "
+          "Dana's idle wait, which is the header deadline (10 s)",
+          told == {f"{door.CLIENT_KEEPALIVE_SECONDS:g}"} and door.CLIENT_KEEPALIVE_SECONDS < old[0] == 10.0, told)
 
 
 async def test_text(inside: Door, c: TestClient, t: Dict[str, Any]) -> None:
@@ -1053,6 +1140,37 @@ async def test_bytes(inside: Door, c: TestClient, t: Dict[str, Any]) -> None:
           and " ERROR " not in logged and "a request failed" not in logged,
           ({k: v[:40] for k, v in seen.items()}, logged[-800:]))
     door.TOKEN_FAILURES.clear()
+
+
+async def test_descriptors(inside: Door) -> None:
+    """The third review's finding 4: about 350 keyed calls at 10 a second took the open descriptors from 19 to 145,
+    freed only by a garbage collection. A sqlite3.Connection is always in a reference cycle (its statement cache,
+    an lru_cache, wraps the connection itself), so one not closed waits for the collector: every reader on a keyed
+    call's path closes its connection (core.db.connection). Measured with the automatic collector off."""
+    if not os.path.isdir("/proc/self/fd"):
+        return
+    key, _ = apps.create(ROBIN, "Descriptors", ["gate"], kind="cloud")
+    methods = [("tools/call", {"name": "gate_read", "arguments": {"size": 3}}), ("tools/list", {}), ("ping", {}),
+               ("tools/call", {"name": "get_user_context", "arguments": {}}),
+               ("tools/call", {"name": "gate_read", "arguments": {"size": 2}})]
+    # A session of its own (one pooled connection, well under MAX_REQUESTS), so the other tests' connections keep
+    # their counts.
+    async with aiohttp.ClientSession() as s:
+        for method, params in methods:  # one of each first: the client's pooled connection, the caches
+            await mcp(s, inside.url, key, method, params)
+        gc.collect()
+        gc.disable()
+        try:
+            before = len(os.listdir("/proc/self/fd"))
+            statuses = set()
+            for i in range(40):
+                method, params = methods[i % len(methods)]
+                statuses.add((await mcp(s, inside.url, key, method, params))[0])
+            after = len(os.listdir("/proc/self/fd"))
+        finally:
+            gc.enable()
+    check("40 keyed calls (tool calls, lists, pings) leave no more open descriptors than before, without the garbage "
+          "collector", statuses == {200} and after <= before, (before, after, statuses))
 
 
 async def test_cost(s: aiohttp.ClientSession, inside: Door, outside: Door, t: Dict[str, Any]) -> None:
@@ -1234,6 +1352,13 @@ async def test_socket(t: Dict[str, Any]) -> None:
           runner is not None and stat.S_IMODE(folder.st_mode) == 0o700 and folder.st_uid == os.geteuid()
           and stat.S_ISSOCK(sock.st_mode) and stat.S_IMODE(sock.st_mode) == 0o600,
           (runner, oct(folder.st_mode), oct(sock.st_mode)))
+    started_line = next((r.getMessage() for r in LOGGED.records[since:] if "Connector listener on" in r.getMessage()), "")
+    check("…its start line names each protection that is on, in words (the socket, the tunnel client's header, the "
+          "edge's secret, the ranges), and says nothing is off but its own TLS",
+          "On: a Unix socket (" in started_line and "the edge's secret, required in X-Dana-Edge-Secret" in started_line
+          and "from the tunnel client's CF-Connecting-IP, required" in started_line
+          and "(Anthropic's published ranges)" in started_line and "Off: its own TLS" in started_line
+          and secret not in started_line, started_line)
     state.flush()
     before = state.refused()["by_reason"]
     edge = {"CF-Connecting-IP": "160.79.104.10", network.EDGE_HEADER: secret}
@@ -1263,12 +1388,36 @@ async def test_socket(t: Dict[str, Any]) -> None:
           (answers, before["address"], after["address"]))
     check("…and the edge's secret reaches no log line", secret not in LOGGED.text(since) and secret[:32] not in
           LOGGED.text(since))
+    # The third review's finding 3: a second start took any socket file for stale and removed the running one's.
+    since = len(LOGGED.records)
+    second = await door.start()
+    async with aiohttp.ClientSession(connector=aiohttp.UnixConnector(path=path)) as u:
+        still = (await mcp(u, "http://connect.example.com", t["cloud"], "ping", extra=edge))[0]
+    check("a second start on the same socket while the first runs: refused with a sentence, the running listener's "
+          "socket left in place and still served", second is None and still == 200
+          and "another connector listener is running" in LOGGED.text(since), (second, still, LOGGED.text(since)[-600:]))
+    if second is not None:
+        await second.cleanup()
     await runner.cleanup()
     check("…the socket is removed when the listener stops", not os.path.exists(path))
+    # A listener that holds no lock (another program, an older Dana) but answers on the socket: not stale either.
+    other = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    other.bind(path)
+    other.listen(1)
+    since = len(LOGGED.records)
+    refused_live = await door.start()
+    other.close()
+    check("…a socket something answers on (without the lock) is not taken for stale: the start is refused and the "
+          "socket stays", refused_live is None and os.path.exists(path)
+          and "another connector listener is running" in LOGGED.text(since), (refused_live, LOGGED.text(since)[-600:]))
+    if refused_live is not None:
+        await refused_live.cleanup()
+    os.unlink(path)
     # The folder's checks: Dana's own, not a link, no one else may write to it; only a stale socket is replaced.
     refused = {}
     os.chmod(os.path.dirname(path), 0o777)
     refused["a folder anyone may write to"] = await door.start()
+    os.unlink(path + ".lock")  # the lock the starts above left beside the socket (they held it only while running)
     os.rmdir(os.path.dirname(path))
     os.symlink(root, os.path.dirname(path))
     refused["a link in the folder's place"] = await door.start()
@@ -1286,7 +1435,14 @@ async def test_socket(t: Dict[str, Any]) -> None:
     stale.bind(path)
     stale.close()
     os.environ["CONNECTOR_SOCKET_MODE"] = "660"
+    os.environ.pop("CONNECTOR_EDGE_SECRET")
+    since = len(LOGGED.records)
     runner = await door.start()
+    started_line = next((r.getMessage() for r in LOGGED.records[since:] if "Connector listener on" in r.getMessage()), "")
+    check("the start line says what is off in words, and warns of it: here the edge's secret (third review, "
+          "finding 2)", "the edge's secret (CONNECTOR_EDGE_SECRET unset" in started_line.partition(". Off: ")[2]
+          and any(r.levelno == logging.WARNING and "without the edge's secret" in r.getMessage()
+                  for r in LOGGED.records[since:]), started_line)
     group = (stat.S_IMODE(os.stat(os.path.dirname(path)).st_mode), stat.S_IMODE(os.stat(path).st_mode))
     check("a stale socket left by a stop that did not run is replaced; CONNECTOR_SOCKET_MODE=660: the socket 0660, "
           "its folder 0750 (the folder's group: the tunnel client's, through the pod's fsGroup)",
@@ -1628,6 +1784,7 @@ def test_fixture() -> None:
 
 async def main() -> None:
     test_settings()
+    test_setting_names()
     async with TestClient(TestServer(build_main())) as c:
         await test_unset(c)
         t = await test_cloud_apps(c)
@@ -1641,6 +1798,7 @@ async def main() -> None:
             await test_connection(t)
             await test_bytes(inside, c, t)
             await test_text(inside, c, t)
+            await test_descriptors(inside)
             await test_cost(s, inside, outside, t)
             await test_failure_limit(s, inside, t)
             await test_crowd(s, c, t)

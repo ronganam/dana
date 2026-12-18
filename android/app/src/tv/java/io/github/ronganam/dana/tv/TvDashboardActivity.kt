@@ -64,8 +64,8 @@ import kotlinx.coroutines.launch
  * The TV's own device dashboard (server `docs/dashboard.md`: the preset and
  * widgets chosen on the web, Devices → the TV; Living room unless its role says
  * otherwise) full screen in a WebView, opened from the home screen's Dashboard
- * row. It signs in like the kiosk: the device token at `POST /login` for the
- * session cookie. The remote's D-pad moves between the page's focusable
+ * row. It signs in like the kiosk: the device token as a Bearer header at
+ * `GET /login/device` for the session cookie (`WebSignIn`). The remote's D-pad moves between the page's focusable
  * controls (or scrolls when there are none); Back returns to the home screen.
  *
  * The WebView goes through [TvWebProxy], so the server's name resolves like
@@ -162,6 +162,13 @@ class TvDashboardActivity : ComponentActivity() {
             }
 
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                val (server, token) = ServerConfig.load(this@TvDashboardActivity)
+                if (request.isForMainFrame && response.statusCode == 404 && WebSignIn.isDeviceSignIn(server, request.url.toString())) {
+                    // A server older than /login/device: the old sign-in form.
+                    val post = WebSignIn.fallback(server, token, PATH)
+                    view.post { view.postUrl(post.url, post.body.toByteArray()) }
+                    return
+                }
                 if (request.isForMainFrame && response.statusCode >= 500) {
                     Log.w(TAG, "Dashboard HTTP ${response.statusCode}")
                     fail(view, "Dana answered with an error (HTTP ${response.statusCode}).")
@@ -242,8 +249,10 @@ class TvDashboardActivity : ComponentActivity() {
         if (status !is Status.Ready) status = Status.Loading
         val (server, token) = ServerConfig.load(this)
         val load = WebSignIn.load(server, token, PATH, CookieManager.getInstance().getCookie(server))
-        lastLoadSignedIn = load is WebSignIn.Load.Post
+        lastLoadSignedIn = load !is WebSignIn.Load.Get
         when (load) {
+            // The device token as a Bearer header (never in the URL), for the dashboard's session cookie.
+            is WebSignIn.Load.SignIn -> view.loadUrl(load.url, load.headers)
             is WebSignIn.Load.Post -> view.postUrl(load.url, load.body.toByteArray())
             is WebSignIn.Load.Get -> view.loadUrl(load.url)
         }

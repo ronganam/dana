@@ -25,7 +25,7 @@ from types import MappingProxyType
 from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Set, Tuple
 
 from core import user_rows, users
-from core.db import ChangeWatch, get_db_connection
+from core.db import ChangeWatch, connection, get_db_connection
 from core.users import User
 from core.addons import addresses, crypto, state
 from core.addons.addon import (ADDRESS, NAME, TELEGRAM_CHAT, Addon, InvalidValue,
@@ -112,7 +112,7 @@ _watch = ChangeWatch()
 
 def _load(previous: Optional[_Snapshot]) -> _Snapshot:
     rows: Dict[str, Dict[str, _Row]] = {}
-    with get_db_connection() as db:
+    with connection() as db:  # read again whenever the database changed: closed at once (core.db.connection)
         for r in db.execute("SELECT * FROM connections ORDER BY user_id, addon"):
             rows.setdefault(r["user_id"], {})[r["addon"]] = _Row(
                 credentials=r["credentials"], settings=r["settings"], account=r["account"],
