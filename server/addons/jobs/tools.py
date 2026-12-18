@@ -58,7 +58,7 @@ def _line(user: User, job: Dict[str, Any], now: dt.datetime) -> str:
 
 # Not acts_outside: starting a job acts on nothing; every job turn counts as having read others' text (its goal
 # is framed so), so anything the job later does outside Dana asks first.
-@addon.tool(is_write=True)
+@addon.tool(is_write=True, wary=True)  # a job acts for days: asks in a turn carrying others' words (core/trust.py)
 async def start_job(conn: Connection, title: str, goal: str, due: str = "") -> str:
     """Hand Dana something to take care of over days until it is done ('get the dishwasher fixed', 'get the ₪89 back from the internet company', 'find Maya a gift and have it here by Thursday'). Dana works on it in the background, waits for people, looks again when it should and asks before it sends, pays or books anything.
 

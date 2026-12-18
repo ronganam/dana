@@ -29,7 +29,7 @@ from typing import Any, Dict, FrozenSet, Iterator, Optional
 from core import approval_text
 from core.addons import registry
 from core.connector import apps, asks
-from core.session import get_pending
+from core.session import app_of_session, get_pending
 from core.users import User
 
 
@@ -78,15 +78,21 @@ def current_app(user: User) -> Optional[apps.App]:
 
 
 def app_of_run(user: User, session_id: str) -> Optional[str]:
-    """The app a run starting in ``session_id`` is for: the app whose session it is, else the app the
-    work that starts it is for (a watch the app made; only when that work is ``user``'s: another
-    user's run is their own work), else the app the session's open prompt was asked for (a resume)."""
+    """The app a run starting in ``session_id`` is for, on every path (a typed message, a resume, a retry, a
+    follow-up's reply, a scheduled fire): the app whose session it is; else the app the work that starts it is
+    for (a watch the app made; only when that work is ``user``'s: another user's run is their own work); else
+    the app whose work made or wrote into the session (``sessions.for_app``: a watch's or a job's session,
+    never cleared, so the user typing there later is still the app's work); else the app the session's open
+    prompt was asked for (a resume)."""
     own = app_id_of(session_id)
     if own:
         return own
     found = registry.acting_for()
     if found is not None and found.user_id == user.id:
         return found.app_id
+    marked = app_of_session(user.id, session_id)
+    if marked:
+        return marked
     pending = get_pending(user.id, session_id) or {}
     return str(pending.get("for_app") or "") or None
 
