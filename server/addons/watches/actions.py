@@ -550,6 +550,11 @@ async def _pause_orphan(user: User, watch: Dict[str, Any], event_type: str = "")
         text = (f"Paused the watch “{watch['title']}”: it was made by {who}, and it fired on something from an "
                 "add-on that app may not see, so nothing was done. It stays that app's: delete it in Watches, or ask for a "
                 "watch of your own.")
+    elif app is not None and app.usable and not app.acts:  # it only reads now (an app over the internet: apps.level)
+        why = ("an app over the internet, and such apps only read now" if app.level_note
+               else "which only reads now")
+        text = (f"Paused the watch “{watch['title']}”: it was made by {who}, {why}, so it did nothing and stays "
+                "paused. Delete it in Watches, or ask for a watch of your own.")
     else:
         text = (f"Paused the watch “{watch['title']}”: it was made by {who}, which can no longer act for you, so it "
                 "stays paused. Delete it in Watches, or ask for a watch of your own.")
@@ -567,7 +572,7 @@ async def run_all(user: User, watch: Dict[str, Any], actions: List[Dict[str, Any
     without asking); when the app is paused, expired or removed, the watch is paused instead and nothing runs."""
     out: List[Dict[str, Any]] = []
     app_id = watch.get("app_id")
-    if app_id and connector_scope.usable_app(user, app_id) is None:
+    if app_id and connector_scope.acting_app(user, app_id) is None:
         await _pause_orphan(user, watch)
         out = [result(str(a.get("type") or ""), SKIPPED, "paused: the connected app that made it can no longer act")
                for a in actions]

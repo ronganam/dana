@@ -70,6 +70,18 @@ PAUSED = ("Every connected app is paused, so this can't be approved now. Resume 
 _waiters: Dict[str, asyncio.Event] = {}
 
 
+def blocked(user: User, held: "Held") -> Optional[Tuple[str, str]]:
+    """Why ``held`` cannot be approved now, ``(code, sentence)``, or None: every app is paused (``paused``), or its
+    app may only read now while the call acts (``reads_only``: an app over the internet once cloud apps only read).
+    It then waits as it is, and may be denied or expire."""
+    if state.paused():
+        return "paused", PAUSED
+    app = apps.get(user, held.app_id)
+    if app is not None and not app.acts and app.own_level == "act":
+        return "reads_only", apps.APPROVE_READS_ONLY
+    return None
+
+
 class TooMany(Exception):
     """The app already has :data:`MAX_OPEN` calls waiting for the user."""
 
@@ -294,9 +306,10 @@ async def answer(user: User, held_id: str, action: str, *, surface: str = "") ->
     held = get(user, held_id)
     if held is None or held.status != "waiting":
         return held, False
-    if action == "approve" and state.paused():
-        # Every connected app is paused: nothing of theirs runs; it waits (and expires) as it is.
-        logger.info(f"Held call {held.id}: approval refused while all connected apps are paused")
+    stop = blocked(user, held) if action == "approve" else None
+    if stop is not None:
+        # Every connected app is paused, or its app only reads now: nothing of it runs; it waits (and expires) as it is.
+        logger.info(f"Held call {held.id}: approval refused ({stop[0]})")
         return held, False
     claim = "running" if action == "approve" else "denied"
     with connection() as conn:
@@ -388,6 +401,9 @@ def to_wire(user: User, held: Held) -> Dict[str, Any]:
         out["decided_at"] = record.wire_time(held.decided_at)
     if held.surface:
         out["surface"] = held.surface
+    stop = blocked(user, held) if held.status == "waiting" else None
+    if stop is not None and stop[0] != "paused":
+        out["blocked"] = stop[1]  # why it cannot be approved now (the switch has its own flag, ``paused``)
     if held.result and held.status in ("approved", "failed"):
         out["result"] = held.result if len(held.result) <= WIRE_RESULT_MAX else held.result[:WIRE_RESULT_MAX - 1] + "…"
     return out

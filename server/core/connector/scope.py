@@ -50,6 +50,13 @@ def usable_app(user: User, app_id: Optional[str]) -> Optional[apps.App]:
     return app if app is not None and app.usable else None
 
 
+def acting_app(user: User, app_id: Optional[str]) -> Optional[apps.App]:
+    """:func:`usable_app` when it may also act now (level ``act`` in effect): what a watch it made needs to run.
+    An app over the internet only reads while cloud apps only read (``apps.cloud_acts``)."""
+    app = usable_app(user, app_id)
+    return app if app is not None and app.acts else None
+
+
 def tool_names(user: User, app_id: Optional[str]) -> FrozenSet[str]:
     """Dana's names of the tools work for the app may use: the tools the app sees and ``use_tools``
     (none when the app is gone or no longer usable)."""

@@ -18,7 +18,8 @@ change on its next lookup. Commands (``bin/dana connector <command> --help`` for
 ``USER`` is a user id or name (as for ``bin/dana users``). An app's add-ons are those of
 its user's add-ons that have tools for connected apps (``bin/dana connector list`` names
 them). A ``--cloud`` app is served only on the connector listener (it can be made only when
-that is configured), reads only unless ``--level act``, ends after 90 days unless
+that is configured), reads only unless ``--level act`` (refused while ``CONNECTOR_CLOUD_ACTS`` is off, the
+default: apps over the internet only read), ends after 90 days unless
 ``--expires`` says otherwise (at most 180) and never runs anything without asking.
 ``allowed`` tools (local apps) and later end dates are set on the Connected apps page or
 with ``PATCH /api/connector/apps/{id}``.
@@ -59,7 +60,8 @@ def cmd_list(args: argparse.Namespace, out: TextIO, stdin: TextIO) -> None:
         owner = users.get(app.user_id)
         shown = "expired" if app.expired() else app.state
         ends = f"ends {app.expires_at[:10]}" if app.expires_at else "no end date"
-        print(f"{app.id}  {owner.name if owner else app.user_id}  {app.name!r}  {app.kind}  {app.level}  {shown}  "
+        level = app.level if app.level == app.own_level else f"{app.level} (chosen: {app.own_level})"
+        print(f"{app.id}  {owner.name if owner else app.user_id}  {app.name!r}  {app.kind}  {level}  {shown}  "
               f"{ends}  add-ons: {', '.join(app.addons) or 'none'}  allowed: {', '.join(app.allowed) or 'none'}  "
               f"last used {(app.last_used_at or 'never')[:19]}{f' from {app.last_client}' if app.last_client else ''}",
               file=out)
@@ -67,6 +69,8 @@ def cmd_list(args: argparse.Namespace, out: TextIO, stdin: TextIO) -> None:
         print("No connected apps.", file=out)
     why = network.unavailable()
     print(f"Cloud apps: {why}" if why else f"Cloud apps: served at {network.public_url()}", file=out)
+    print("Cloud apps may act (CONNECTOR_CLOUD_ACTS is on)." if apps.cloud_acts()
+          else "Cloud apps only read (CONNECTOR_CLOUD_ACTS is off).", file=out)
     for u in users.list_users():
         offered = [c["addon"] for c in catalog.choices(u)]
         print(f"{u.name}: add-ons an app may see: {', '.join(offered) or 'none'}", file=out)
