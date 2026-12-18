@@ -47,7 +47,7 @@ def showcase_plants(conn: Connection) -> List[Dict[str, Any]]:
 # --- end ---
 
 
-@addon.tool(is_write=True)
+@addon.tool(is_write=True, stores={})  # it keeps no free text
 def showcase_water(conn: Connection, plant_id: int) -> str:
     """Mark a plant as watered now.
 
@@ -71,7 +71,7 @@ def describe_forget(user: User, args: Dict[str, Any]) -> Approval:
                     question="Forget it and its watering history?", yes="Forget", no="Keep it")
 
 
-@addon.tool(confirm=True, describe=describe_forget)
+@addon.tool(confirm=True, describe=describe_forget, stores={})
 def showcase_forget(conn: Connection, plant_id: int) -> str:
     """Forget a plant for good (asks the user first).
 

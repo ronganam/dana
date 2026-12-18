@@ -784,7 +784,7 @@ def _describe_tv(user: Optional[User], a: Dict[str, Any]) -> Approval:
     return Approval(title, "TV", "📺", title + "?", yes="Go ahead", no="Don't", facts=[("Device", a.get("entity_id"))])
 
 
-@addon.tool(acts_outside=True, describe=_describe_tv, shortcut=_shortcut_tv_allowed,
+@addon.tool(stores={}, acts_outside=True, describe=_describe_tv, shortcut=_shortcut_tv_allowed,
             shortcut_describe=_shortcut_tv_describe)
 async def control_android_tv(
     conn: Connection,

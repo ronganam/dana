@@ -15,7 +15,7 @@ Table `about_facts` (the addon's `migrations/m0001_baseline.py`):
 | `section` | `people` · `home` · `habits` · `other` (shown as People / Home / Habits / Other) |
 | `text` | one line, ≤ 280 chars |
 | `status` | `active` · `proposed` (learned from other people's words or a guess; waits for the owner's OK, not in the prompt) · `dismissed` (a proposal the owner turned down) · `forgotten` (the owner removed it, or pressed Undo on a save) · `dropped` (pushed out by the size cap) |
-| `source_kind` | learned: `chat`, or the `kind` of an add-on's learn source (`call`, …) · `told` (Dana saved it with `remember_info`) · `owner` (added on the page / old Memory screen) · `edited` (owner edited it, or accepted a proposal with changes) · `imported` (copied from the old `memories` table) |
+| `source_kind` | learned: `chat`, or the `kind` of an add-on's learn source (`call`, …) · `told` (Dana saved it with `remember_info`) · `told_others` (Dana saved it with `remember_info` in a conversation that read others' or a connected app's words, in words the user did not type: the user approved its card; framed as others' words in the prompt until the user edits it) · `owner` (added on the page / old Memory screen) · `edited` (owner edited it, or accepted a proposal with changes) · `imported` (copied from the old `memories` table) |
 | `source_ref` | session id / `main#<seq>` (the shared thread up to that message) / the add-on item's id (a call id) / old memory key |
 | `source_label` | display text, e.g. "a call with אמא"; else derived from the kind ("a chat", "you told Dana", "you added this", "you edited this", "your old Memory list") |
 | `created_at`, `updated_at`, `confirmed_at`, `inactive_at` | UTC ISO 8601 |
@@ -56,11 +56,11 @@ Text: `Key words: value` (e.g. `wife_phone` → "Wife phone: 0501234567"), or ju
 
 ## The model's tools (`addons/about/tools.py`)
 
-They work on the connection's user's own facts and memory. `remember_info` / `forget_info` run at once (registered without `is_write`, so no approval under any registry version; `remember_info` is `acts_outside`, so it asks in a turn carrying a shared phone screen or text others wrote) and record an undo (`core/undo.py`, the user's own), so the agent attaches the Undo button to the tool call.
+They work on the connection's user's own facts and memory. `remember_info` / `forget_info` run at once (registered without `is_write`, so no approval under any registry version; `remember_info` is `acts_outside`, so it asks in a turn carrying a shared phone screen or text others wrote, and `wary` for a fact not made of the user's own typed words, so it asks too when others' or an app's words were read earlier in the conversation: a fact feeds every later prompt) and record an undo (`core/undo.py`, the user's own), so the agent attaches the Undo button to the tool call.
 
 | tool | |
 |---|---|
-| `remember_info(fact, section?, replaces?)` | Stores a fact (`told`): the explicit write. The docstring tells the model to save durable facts on its own, one short sentence each, and never secrets / one-time details. `replaces` (id or text) rewrites an existing fact instead. Refuses duplicates ("Already known"), forgotten / dismissed facts and secrets. Undo → the fact becomes `forgotten`. |
+| `remember_info(fact, section?, replaces?)` | Stores a fact (`told`; `told_others` when the conversation read others' or an app's words and the fact is not the user's own typed words: the prompt block lists those last, inside one frame of others' words, "facts Dana noted in conversations that read others' messages", so a turn holding them is wary): the explicit write. The docstring tells the model to save durable facts on its own, one short sentence each, and never secrets / one-time details. `replaces` (id or text) rewrites an existing fact instead. Refuses duplicates ("Already known"), forgotten / dismissed facts and secrets. Undo → the fact becomes `forgotten`. |
 | `forget_info(fact)` | By id or text (ambiguous → the candidates with ids). Marks it `forgotten`; undo restores. An old `memories` key (the Telegram `/memory` picker still lists them to their owner) deletes that row, with undo — only for the owner of the old memories. |
 | `recall(query?, section?)` | One search over everything remembered for the user (below, "Recall"). An empty query lists every About fact by section, with ids (optionally one section). |
 

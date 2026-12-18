@@ -83,6 +83,14 @@ def describe(tool_name: str, tool_args: Optional[Dict[str, Any]],
     return _generic(t, a)
 
 
+def with_why(card: Dict[str, Any], why: Any) -> Dict[str, Any]:
+    """``card`` with one more fact, "Why": the line saying the call asks only because of what the conversation read
+    (``core.trust.why_asks``), on every client that shows the card; ``card`` itself when there is none."""
+    if not why or any(label == "Why" for label, _ in card.get("facts") or []):
+        return card
+    return {**card, "facts": [*(card.get("facts") or []), ("Why", clean(str(why), 400))]}
+
+
 def _whole(card: Dict[str, Any], cut: List[str]) -> Dict[str, Any]:
     """``card`` with every value its sentences cut (``isolate`` / ``quoted`` past their limit) shown whole as a
     fact ("In full"), unless the body or a fact already holds it whole: a title is never cut silently."""

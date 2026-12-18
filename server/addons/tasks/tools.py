@@ -574,7 +574,7 @@ async def list_task_groups(conn: Connection) -> str:
         return f"Error: Failed to list task groups: {e}"
 
 
-@addon.tool(is_write=True)
+@addon.tool(stores={"name": "task_groups.name", "description": "task_groups.description"}, is_write=True)
 async def add_task_group(conn: Connection, name: str, emoji: str = "📁", color: str = "#6366f1", description: str = "") -> str:
     """Add a new task group for organizing tasks.
 
@@ -616,7 +616,7 @@ async def add_task_group(conn: Connection, name: str, emoji: str = "📁", color
     return f"Added task group '{emoji} {name.strip()}'."
 
 
-@addon.tool(is_write=True, confirm=True, describe=approvals.remove_task_group)
+@addon.tool(stores={}, is_write=True, confirm=True, describe=approvals.remove_task_group)
 async def remove_task_group(conn: Connection, name: str) -> str:
     """Remove a task group (the user is asked first). Its tasks move to 'General'.
 

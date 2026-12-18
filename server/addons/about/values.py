@@ -40,6 +40,7 @@ SOURCE_LABELS = {
     "chat": "a chat",
     "call": "a call",
     "told": "you told Dana",
+    "told_others": "Dana noted it in a conversation with others' messages",
     "owner": "you added this",
     "edited": "you edited this",
     "imported": "your old Memory list",
@@ -47,6 +48,9 @@ SOURCE_LABELS = {
 # The kinds the user (or Dana, told by them) wrote; every other kind was learned
 # (``chat``, or the ``kind`` of an add-on's learn source: ``call``, …).
 OWN_KINDS = ("told", "owner", "edited", "imported")
+# The kinds the prompt frames as others' words (addons/about/prompt.py): a fact Dana saved in a conversation that read
+# others' or a connected app's words (the user approved its card; editing it makes it theirs).
+OTHERS_KINDS = ("told_others",)
 # Statuses: ``active`` (in the prompt), ``proposed`` (learned from other people's
 # words, waiting for the user's OK), ``dismissed`` (a proposal the user turned
 # down), ``forgotten`` (removed by the user), ``dropped`` (pushed out by the cap).

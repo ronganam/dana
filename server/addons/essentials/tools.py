@@ -50,7 +50,7 @@ async def whats_up(conn: Connection) -> str:
 # The agent loop shows this tool as a single- or multi-select prompt on channels
 # with a selection UI (Telegram / web / Android: core/agent.py, SELECTION_TOOL_NAME);
 # the body runs only where there is none (realtime voice).
-@addon.tool(is_write=True)
+@addon.tool(stores={}, is_write=True)
 async def request_user_selection(
     conn: Connection,
     prompt: str,
@@ -147,7 +147,7 @@ def _describe_share_item(user: Optional[User], a: Dict[str, Any]) -> Approval:
                     facts=[("They can", {"read": "see it", "edit": "see and change it"}.get(level, level))])
 
 
-@addon.tool(confirm=True, available=sharing.tool_available, describe=_describe_share_item)
+@addon.tool(stores={}, confirm=True, available=sharing.tool_available, describe=_describe_share_item)
 def share_item(conn: Connection, item_type: str, item: str, user: str, level: str) -> str:
     """Share one of the user's own items with another person who uses Dana, change what they may do with it, or stop sharing it.
 
@@ -202,15 +202,17 @@ def _code_refusal(user: User, name: str, arguments: Dict[str, Any]) -> Optional[
     undo; a tool that asks the user first or acts outside Dana stays with the agent."""
     if name in NOT_FROM_CODE or not registry.has_tool(user, name):
         return f"no tool '{name}' for scripts"
-    if (registry.acts_outside(name) or registry.needs_confirmation(name, arguments)
-            or registry.needs_confirmation(name, arguments, wary=True)):
+    from core import authorship
+    if (registry.acts_outside(name) or registry.needs_confirmation(name, arguments) or registry.wary_call(name, arguments)
+            or (authorship.taint() and registry.needs_confirmation(name, arguments, wary=True))):
         # A ``wary`` call (starting a job, resuming a watch, a lock) asks in a turn carrying others' words:
-        # the agent decides it, never a script.
+        # the agent decides it, never a script; so does, in such a turn, a write keeping text where no mark
+        # follows it.
         return f"{name} acts outside Dana or asks the user first: call it yourself, outside run_code"
     return None
 
 
-@addon.tool(is_write=True)
+@addon.tool(stores={"code": ""}, is_write=True)
 async def run_code(conn: Connection, code: str, timeout: Optional[int] = None) -> str:
     """Run Python 3 in a sandbox and get back what it prints. For calculations, parsing or reshaping data, many similar tool calls in a loop, and edge cases no tool covers. Prefer a dedicated tool when one fits.
 
@@ -333,7 +335,7 @@ async def get_dashboard(conn: Connection, device: str = "") -> str:
     return "\n".join(lines)
 
 
-@addon.tool(is_write=True)
+@addon.tool(stores={"widgets": "dashboards.widgets"}, is_write=True)
 async def set_dashboard(conn: Connection, widgets: List[Dict[str, Any]], device: str = "", preset: str = "") -> str:
     """Replace the dashboard of the user's tablet or TV with these widgets, in order (it shows the change within minutes). Call get_dashboard first and keep the widgets the user didn't ask to change.
 

@@ -264,9 +264,16 @@ async def test_each_source() -> None:
 
     result = await turn(ROBIN, Scripted(calls=[("r", "web_search", {"query": "x"})]),
                         Scripted(calls=[("w", "create_project", {"title": "Garden"})]), Scripted("Created."))
-    check("a reversible write still runs at once after an untrusted read", isinstance(result, tuple)
-          and result[0] == "Created." and any("Garden" in str(m.get("content")) for m in result[1] if m.get("role") == "tool"),
-          result)
+    check("A1: after an untrusted read, a write keeping words the user did not type where no mark follows them (a "
+          "project's title) asks, and its card says why in one line",
+          pending(result, "create_project", "untrusted_result")
+          and "others wrote in this conversation" in str(result.get("approval_why")), result)
+    result = await turn(ROBIN, Scripted(calls=[("r", "web_search", {"query": "x"})]),
+                        Scripted(calls=[("w", "create_project", {"title": "Garden"})]), Scripted("Created."),
+                        text="look it up, then make a project called garden")
+    check("the same write of the user's own typed words still runs at once after an untrusted read",
+          isinstance(result, tuple) and result[0] == "Created."
+          and any("Garden" in str(m.get("content")) for m in result[1] if m.get("role") == "tool"), result)
 
     result = await turn(ROBIN, Scripted(calls=[("o", "remember_info", FACT)]), untrusted_content=True)
     check("the shared phone screen taints from the first step (reason device_screen)",

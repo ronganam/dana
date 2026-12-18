@@ -54,6 +54,7 @@ class UserTable:
         self.id_col = _ident(id_col, "id column")
         self.user_col = _ident(user_col, "user column")
         self.texts = tuple(_ident(c, "text column") for c in texts)
+        marks.user_table(self.table)
 
     def text_columns(self) -> Set[str]:
         """The columns whose text a connected app may write: ``texts`` and those a tool declared in

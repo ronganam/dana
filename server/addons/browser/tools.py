@@ -61,7 +61,7 @@ def _describe_browse(user: Optional[User], args: Dict[str, Any]) -> Approval:
                     body_label="Task", body=texts[0] if texts else "", facts=(("In", where),), yes="Start", no="Don't")
 
 
-@addon.tool(acts_outside=True, untrusted_result=True, describe=_describe_browse)
+@addon.tool(stores={"task": "", "tasks": ""}, acts_outside=True, untrusted_result=True, describe=_describe_browse)
 async def browse(conn: Connection, task: str = "", tasks: Optional[List[str]] = None, session: str = "",
                  ask: str = "") -> str:
     """Do something in a real web browser: look something up on a site, compare, fill in a form,
@@ -118,7 +118,7 @@ def _describe(user: Optional[User], args: Dict[str, Any]) -> Approval:
                     body_label="On", body=(pending or {}).get("detail") or "", yes="Allow", no="Don't")
 
 
-@addon.tool(confirm=_confirm, describe=_describe, untrusted_result=True)
+@addon.tool(stores={"note": ""}, confirm=_confirm, describe=_describe, untrusted_result=True)
 async def browser_continue(conn: Connection, task_id: str, approve: Optional[bool] = None, note: str = "",
                            ask: str = "") -> str:
     """Answer or continue a browser task, then wait for it like browse. approve=true allows the
@@ -177,7 +177,7 @@ def browser_tasks(conn: Connection) -> str:
     return "\n\n".join(lines) or "No browser tasks and no open browsers."
 
 
-@addon.tool(is_write=True)
+@addon.tool(stores={}, is_write=True)
 async def browser_stop(conn: Connection, task_id: str = "", close: bool = False) -> str:
     """Stop a browser task, and close its browser when asked (a profile keeps its sign-ins).
 

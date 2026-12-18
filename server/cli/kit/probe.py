@@ -68,7 +68,7 @@ def probe(folder: Path) -> Dict[str, Any]:
                       "summary": doc.split("\n\n")[0].strip(), "params": [p.name for p in tool_parameters(t.func)],
                       "documented": sorted(args_section(doc)), "is_write": t.is_write, "confirm": bool(t.confirm),
                       "acts_outside": t.acts_outside, "schema": t.schema,
-                      "connector_problem": marks.problem(t)})
+                      "connector_problem": marks.problem(t), "stores_problem": marks.undeclared_write(t)})
     out.update(loaded=True, manifest=manifest_json(a), tools=tools,
                hooks=[{"kind": h.kind, "key": h.key} for h in a.hooks],
                jobs=[j.key for j in a.jobs], services=[s.key for s in a.services],

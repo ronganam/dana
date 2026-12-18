@@ -115,7 +115,8 @@ def pending_card(user: User, session_id: str, pending: Dict[str, Any]) -> Dict[s
     """The approval card of a session's open prompt (``core.approval_text.describe``), saying which connected
     app asks (``approval_text.asked_by``) when it was asked in work done for one (its session, or ``for_app``:
     a watch the app made)."""
-    card = approval_text.describe(str(pending.get("tool_name") or ""), pending.get("tool_args"), user)
+    card = approval_text.with_why(approval_text.describe(str(pending.get("tool_name") or ""), pending.get("tool_args"),
+                                                         user), pending.get("approval_why"))
     app_id = asking_app(session_id, pending)
     app = apps.get(user, app_id) if app_id else None
     return approval_text.asked_by(card, app.name) if app is not None else card
