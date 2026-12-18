@@ -16,6 +16,34 @@
 - **Data to back up**: the database directory (`DATABASE_PATH`'s folder: the database, `recordings/`, `media/`, `uploads/`…) including `credentials.key` when `CREDENTIALS_KEY` is not set (the generated key: without it the stored addon credentials are lost). Settings → Backups makes one archive of all of it on a schedule ("Backups" below).
 - **Kubernetes** (one replica: SQLite): the image (`Dockerfile`, `app` stage) runs as UID 1001 and keeps everything it writes in the directory holding the database (`DATABASE_PATH`, default `/app/db/db.sqlite3`; `core/paths.py`), so mount one volume there. Secrets come in as env vars (`docs/configuration.md`). Probes: TCP on 8080. An addon's worker runs as a sidecar in the same pod ("Workers" below; e.g. `money_il`'s on `127.0.0.1:8090`, mounting only `<data dir>/money`). Backups: "Backups" below.
 
+### Behind a reverse proxy
+
+Dana refuses a browser's request that changes something unless it comes from Dana's own page (`docs/access.md`, "Security rules"). A browser on HTTPS says so itself (`Sec-Fetch-Site`); on plain HTTP (a LAN address) it sends no such header, and Dana compares the page's `Origin` with the `Host` the request arrived with. So the proxy must **keep `Host`**, or `PUBLIC_URL` must name the address browsers use (`https://dana.example.com`): otherwise every button of the web UI on such a page is refused (403 `cross_origin`), and the log line of each refusal says to set one of them.
+
+- **Caddy** keeps `Host` and sets `X-Forwarded-Proto`: `dana.example.com { reverse_proxy 127.0.0.1:8080 }`.
+- **Traefik** keeps `Host` (`passHostHeader`, on by default).
+- **nginx** does not: `proxy_pass` sends the upstream's address as `Host` unless told otherwise. With the WebSocket upgrade (voice) and streamed answers (SSE) unbuffered:
+
+  ```nginx
+  map $http_upgrade $connection_upgrade { default upgrade; '' close; }
+  server {
+      listen 443 ssl;
+      server_name dana.example.com;
+      location / {
+          proxy_pass http://127.0.0.1:8080;
+          proxy_set_header Host $host;                 # required: Dana compares Origin with it
+          proxy_set_header X-Forwarded-Proto $scheme;  # the session cookie is Secure behind HTTPS
+          proxy_http_version 1.1;
+          proxy_set_header Upgrade $http_upgrade;
+          proxy_set_header Connection $connection_upgrade;
+          proxy_buffering off;                         # streamed answers (SSE)
+          proxy_read_timeout 1h;
+      }
+  }
+  ```
+
+`X-Forwarded-Host` is not believed for this check (any client can send it); `PUBLIC_URL` is the way to name an address the proxy does not pass on.
+
 ## Putting the connector on the internet
 
 Claude (claude.ai and its apps) calls a connector from Anthropic's servers, so a **cloud** connected app needs Dana's connector listener on public HTTPS, port 443 (`docs/connector.md`, "The public door"). Only that listener goes out: it knows `/mcp` and nothing else, and the rest of Dana (the web UI, `/api`, the main `/mcp`) stays on the LAN or VPN. Until `CONNECTOR_SOCKET` or `CONNECTOR_PORT` is set nothing listens, and cloud apps cannot be made. Keep your own hostnames, addresses and tunnel ids in your site, not here.
