@@ -69,7 +69,7 @@ characters. Removing the device removes its dashboard.
 
 ## Who reads and edits a dashboard
 
-- **The device itself** (a tablet or TV token, or the session cookie it got from it at `POST /login`) reads only
+- **The device itself** (a tablet or TV token, or the session cookie it got from it at `GET /login/device`) reads only
   its own dashboard; `device` may be left out. It cannot change it (403 `forbidden`).
 - **A user who may manage the device** (`devices.may_manage`: its owner, or an admin with `manage_users`) reads
   and edits it from any other credential.
@@ -187,7 +187,7 @@ is `/api/frigate/event/{id}/preview.gif|clip.mp4`.
 ## The kiosk and the TV
 
 - **Kiosk** (`io.github.ronganam.dana.kiosk`): pairs as a `tablet` (its role picks the preset), exchanges its
-  device token for the session cookie at `POST /login`, and loads `/dashboard?zoom=98`: with that cookie the page
+  device token (a Bearer header) for the session cookie at `GET /login/device`, and loads `/dashboard?zoom=98`: with that cookie the page
   shows the tablet's own dashboard, no `device` needed. It listens for "Hey Dana" and opens the native assistant
   sheet over the page (`/api/assistant/voice_stream`).
 - **TV** ("Dana TV"): can load the same page (`/dashboard`, its own cookie) or read `GET /api/dashboard` with its

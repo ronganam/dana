@@ -98,6 +98,7 @@ _STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 # setup API prove themselves with a code (rate-limited).
 _PUBLIC_PATHS = frozenset({
     "/login",
+    "/login/device",
     "/api/health",
     "/api/app/version",
     "/api/app/upload",
@@ -318,11 +319,33 @@ def setup_required_response(request: web.Request) -> web.Response:
     return web.json_response({"error": "setup_required"}, status=503)
 
 
+# Device kinds whose app signs a WebView in (the wall tablet's and the TV's dashboards).
+WEBVIEW_KINDS = devices.ROLE_KINDS
+
+
+def _secure(request: web.BaseRequest) -> bool:
+    return request.secure or request.headers.get("X-Forwarded-Proto", "").strip().lower() == "https"
+
+
+def legacy_webview_login(request: web.BaseRequest) -> bool:
+    """``request`` has the shape of an installed tablet's or TV's app signing its WebView in with ``postUrl`` on
+    plain HTTP: ``POST /login``, ``Origin: null`` and no ``Sec-Fetch-Site`` (a browser sends no fetch metadata to
+    an origin that is not potentially trustworthy, and a ``postUrl`` has no origin). The same shape is what a
+    sandboxed frame on another plain-HTTP page can send, so :func:`login_submit` then takes only a paired tablet's
+    or TV's own token (docs/access.md, "Security rules"). Over HTTPS the WebView says ``Sec-Fetch-Site: none``."""
+    return (request.method == "POST" and request.path == "/login" and "Sec-Fetch-Site" not in request.headers
+            and request.headers.get("Origin", "").strip() == "null" and not _secure(request))
+
+
 def _cross_origin(request: web.Request) -> Optional[web.Response]:
     """The refusal of a request another origin's page made a browser send (core/same_origin.py), or None. Only
     a request that could change something, and never one a Bearer token authenticated (``/mcp`` takes nothing
-    else: no cookie, no credential-less admin, so a page can make a browser send it nothing that counts)."""
+    else: no cookie, no credential-less admin, so a page can make a browser send it nothing that counts). An older
+    tablet's or TV's sign-in on plain HTTP is let through to :func:`login_submit`, marked, for its own check."""
     if request.path == MCP_PATH or not same_origin.guarded(request) or _request_identity(request)[1]:
+        return None
+    if legacy_webview_login(request):
+        request["webview_login"] = True
         return None
     why = same_origin.foreign(request)
     return same_origin.refused(request, why) if why else None
@@ -390,7 +413,9 @@ def set_session_cookie(request: web.Request, response: web.StreamResponse, token
 
 async def login_submit(request: web.Request) -> web.StreamResponse:
     """POST /login — a pairing code (this browser becomes a device of the
-    code's user) or a valid token, exchanged for a session cookie."""
+    code's user) or a valid token, exchanged for a session cookie. Without an
+    origin on plain HTTP (:func:`legacy_webview_login`: an installed tablet's or
+    TV's app before ``/login/device``), only a paired tablet's or TV's own token."""
     form = await request.post()
     next_url = _safe_next(str(form.get("next") or request.query.get("next") or "/"))
     submitted = str(form.get("token") or "").strip()
@@ -399,7 +424,18 @@ async def login_submit(request: web.Request) -> web.StreamResponse:
         return web.HTTPFound(URL("/login").with_query(error=error, next=next_url))
 
     token = submitted
-    if devices.looks_like_code(submitted):
+    if request.get("webview_login"):
+        # No origin to check (an older tablet's or TV's postUrl on plain HTTP): only that device's own token.
+        # A token that opens nothing gets the usual answer (the app reads it as unpaired); a valid one of anything
+        # but a tablet or a TV is refused as another origin's request (login CSRF needs such a token).
+        found = users.identify_token(submitted)
+        if found is None or found.app_kind:
+            logger.warning(f"Failed web login from {request.remote}")
+            raise refused("1")
+        device = devices.by_token_id(found.token_id)
+        if device is None or device.kind not in WEBVIEW_KINDS or device.user_id != found.user.id:
+            return same_origin.refused(request, "Origin null: not a paired tablet's or TV's own token")
+    elif devices.looks_like_code(submitted):
         key = ratelimit.client_key(request)
         if ratelimit.PAIRING_FAILURES.retry_after(key):
             raise refused("limited")
@@ -423,6 +459,28 @@ async def login_submit(request: web.Request) -> web.StreamResponse:
     raise response
 
 
+def _bearer(request: web.BaseRequest) -> str:
+    auth = request.headers.get("Authorization", "")
+    return auth[7:].strip() if auth[:7].lower() == "bearer " else ""
+
+
+async def device_login(request: web.Request) -> web.StreamResponse:
+    """GET /login/device?next=<path> with ``Authorization: Bearer <token>``: an app's WebView (the tablet's and
+    the TV's dashboards) signed in with its own token, sent as a header (``WebView.loadUrl`` with headers), never
+    in a URL, a form or a page. The session cookie is set and the WebView sent on to ``next``. No other origin's
+    page can make a browser send that header, so there is nothing to forge (no form, no ``Origin`` to judge).
+    A token that opens nothing here: back to ``/login?error=1`` (what the apps read as "unpaired")."""
+    next_url = _safe_next(str(request.query.get("next") or "/"))
+    token = _bearer(request)
+    found = users.identify_token(token) if token else None
+    if found is None or found.app_kind:
+        logger.warning(f"Failed device sign-in from {request.remote}")
+        raise web.HTTPFound(URL("/login").with_query(error="1", next=next_url), headers={"Cache-Control": "no-store"})
+    response = web.HTTPFound(next_url, headers={"Cache-Control": "no-store"})
+    set_session_cookie(request, response, token)
+    raise response
+
+
 def setup_auth(app: web.Application) -> None:
     """Install the auth middleware (then the addon middleware, inside
     it) and the login routes on ``app``."""
@@ -430,6 +488,7 @@ def setup_auth(app: web.Application) -> None:
     app.middlewares.append(addon_middleware)
     app.router.add_get("/login", login_page)
     app.router.add_post("/login", login_submit)
+    app.router.add_get("/login/device", device_login)
     if users.insecure_dev():
         hosts = dev_hosts()  # a DANA_DEV_HOSTS that is not addresses stops the start (ValueError)
         logger.warning("!!! DANA_INSECURE_DEV=1 without API_TOKEN: every request without credentials is the "

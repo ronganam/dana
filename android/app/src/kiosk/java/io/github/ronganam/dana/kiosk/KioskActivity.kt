@@ -352,6 +352,13 @@ class KioskActivity : ComponentActivity() {
             }
 
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                val (server, token) = ServerConfig.load(this@KioskActivity)
+                if (request.isForMainFrame && response.statusCode == 404 && WebSignIn.isDeviceSignIn(server, request.url.toString())) {
+                    // A server older than /login/device: the old sign-in form.
+                    val post = WebSignIn.fallback(server, token, KioskPrefs.dashboardPath(this@KioskActivity))
+                    view.post { view.postUrl(post.url, post.body.toByteArray()) }
+                    return
+                }
                 if (request.isForMainFrame && response.statusCode >= 500) {
                     Log.w(TAG, "Dashboard HTTP ${response.statusCode}")
                     scheduleReload(view)
@@ -427,9 +434,10 @@ class KioskActivity : ComponentActivity() {
     private fun loadDashboard(view: WebView) {
         val (server, token) = ServerConfig.load(this)
         val load = WebSignIn.load(server, token, KioskPrefs.dashboardPath(this), CookieManager.getInstance().getCookie(server))
-        lastLoadSignedIn = load is WebSignIn.Load.Post
+        lastLoadSignedIn = load !is WebSignIn.Load.Get
         when (load) {
-            // Exchange the device token for the dashboard's long-lived session cookie.
+            // Exchange the device token (a Bearer header, never in the URL) for the dashboard's session cookie.
+            is WebSignIn.Load.SignIn -> view.loadUrl(load.url, load.headers)
             is WebSignIn.Load.Post -> view.postUrl(load.url, load.body.toByteArray())
             is WebSignIn.Load.Get -> view.loadUrl(load.url)
         }
