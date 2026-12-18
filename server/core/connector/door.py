@@ -590,8 +590,12 @@ class _UnixSite(web.UnixSite):
             except FileNotFoundError:
                 pass
         finally:
-            release_socket(self._lock)
-            self._lock = None
+            self.let_go()
+
+    def let_go(self) -> None:
+        """Let go of the socket's lock, once (a second call does nothing: the descriptor is never closed twice)."""
+        lock, self._lock = self._lock, None
+        release_socket(lock)
 
 
 class SocketError(Exception):
@@ -704,14 +708,26 @@ async def start() -> Optional[web.BaseRunner]:
         logger.error(f"Connector listener NOT started, and cloud connected apps cannot be made: {e}")
         return None
     started = runner(cfg)
-    await started.setup()
-    site: web.BaseSite = (_UnixSite(started, cfg.socket, cfg.socket_mode, lock) if cfg.socket
-                          else _TCPSite(started, cfg.host, cfg.port, ssl_context=context))
+    site: Optional[web.BaseSite] = None
     try:
+        await started.setup()
+        site = (_UnixSite(started, cfg.socket, cfg.socket_mode, lock) if cfg.socket
+                else _TCPSite(started, cfg.host, cfg.port, ssl_context=context))
+        lock = None  # the site holds it now, and lets go of it when it stops
         await site.start()
-    except OSError as e:
-        await started.cleanup()  # stops the site: its socket's lock is let go
-        logger.error(f"Connector listener NOT started, and cloud connected apps cannot be made: {e}")
+    except BaseException as e:
+        # Whatever failed, the socket's lock is let go (else no later start in this process could take the socket).
+        try:
+            await started.cleanup()  # stops a site that started: it lets go of its lock
+        except Exception:
+            pass
+        if isinstance(site, _UnixSite):
+            site.let_go()  # a site that never got as far as stopping
+        release_socket(lock)
+        if not isinstance(e, Exception):
+            raise
+        logger.error(f"Connector listener NOT started, and cloud connected apps cannot be made: "
+                     f"{e if isinstance(e, OSError) else type(e).__name__}")
         return None
     if context is not None:
         _background["tls"] = asyncio.create_task(_reload_tls(cfg, context))
