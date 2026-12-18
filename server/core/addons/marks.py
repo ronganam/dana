@@ -22,12 +22,14 @@ others' or an app's words, a call keeping text where no mark follows (:func:`unm
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import datetime
 import logging
 import re
 import sqlite3
 import threading
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Set, Tuple
+from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Set, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -283,13 +285,63 @@ def row_marks(conn: sqlite3.Connection, user_id: str, table: str, row_ids: Itera
 
 def attach(conn: sqlite3.Connection, user_id: str, table: str, id_col: str, rows: List[Dict[str, Any]]) -> None:
     """Give each of ``rows`` (of ``user_id``'s ``table``) an app wrote text in its ``app_text`` /
-    ``written_by_app`` (``core.authorship``'s mark columns), so ``core.addons.framed`` frames that text."""
+    ``written_by_app`` (``core.authorship``'s mark columns), so ``core.addons.framed`` frames that text; and note,
+    for the scope reading them (:func:`watching`), whose words it read."""
     from core import authorship
     found = row_marks(conn, user_id, table, (r.get(id_col) for r in rows))
     for r in rows:
         marked = found.get(str(r.get(id_col)))
         if marked:
             r.update(authorship._stored(marked))
+            _noted(marked.values())
+
+
+# --- What a tool, a section or a hook read (finding A5) ---------------------------------------------------
+# Inside :func:`watching` (a tool's run, a prompt section, a context, a briefing section): the apps (or others'
+# words) whose marked rows it read. Whatever it then produces is theirs: its result is framed whole
+# (:func:`frame_read`), what it writes is marked as theirs (``core.authorship.writer``), and a background model it
+# asks is told so (``core.llm``), its answer then part of the same result.
+
+_reads: contextvars.ContextVar[Optional[List[str]]] = contextvars.ContextVar("marks_reads", default=None)
+
+
+@contextlib.contextmanager
+def watching() -> Iterator[List[str]]:
+    """A scope noting whose marked rows the code inside reads (the list it yields)."""
+    found: List[str] = []
+    token = _reads.set(found)
+    try:
+        yield found
+    finally:
+        _reads.reset(token)
+
+
+def _noted(apps: Iterable[str]) -> None:
+    found = _reads.get()
+    if found is not None:
+        for app in apps:
+            if app and app not in found:
+                found.append(app)
+
+
+def read_app() -> str:
+    """The first app (or ``core.authorship.OTHERS``) whose marked row the current scope read ('' none)."""
+    found = _reads.get()
+    return found[0] if found else ""
+
+
+def frame_read(read: List[str], text: Any, what: str) -> Any:
+    """``text`` (what a scope that read ``read``'s marked rows produced) framed whole as the first one's words,
+    unless it is one frame already; data (a list, a dict) as the model reads it. ``text`` itself when ``read``
+    is empty."""
+    if not read or text is None:
+        return text
+    from core import authorship
+    from core.text import wholly_framed_here
+    shown = text if isinstance(text, str) else str(text)
+    if not shown.strip() or wholly_framed_here(shown):
+        return text
+    return authorship._frame(read[0], authorship.app_name(read[0]) or "a connected app", what, shown)
 
 
 def write(conn: sqlite3.Connection, user_id: str, table: str, row_id: Any, columns: Iterable[str],
@@ -396,21 +448,26 @@ def frame_unmarked(addon_name: str, user: Any, text: Any, what: str) -> Any:
     return authorship._frame(hit, authorship.app_name(hit) or "a connected app", what, text)
 
 
-def mark_section(addon_name: str, user: Any, section: Any) -> Any:
+def mark_section(addon_name: str, user: Any, section: Any, read: Optional[List[str]] = None) -> Any:
     """An add-on's briefing or review ``section`` (``core.addons.Section``) with every text that holds a value
-    a connected app wrote in its declared tables marked as that app's, so the briefing's and the review's
+    a connected app wrote in its declared tables (every text, when the hook ``read`` an app's marked rows) marked as
+    that app's, so the briefing's and the review's
     prompts lift it into a frame (``core.authorship.lift``): a string in its data becomes ``{"text": ...,
     "added_by_app": ...}``, an item gets ``added_by_app`` / ``app_columns``, a point is framed whole."""
     if section is None or user is None:
         return section
     values = _values(str(getattr(user, "id", user)), addon_name)
-    if not values:
+    if not values and not read:
         return section
     from core import authorship
 
     def app_in(text: Any) -> str:
         low = _normal(text)
-        return next((app for app, value in values if _holds(low, value)), "") if low.strip() else ""
+        if not low.strip():
+            return ""
+        if read:  # the hook read an app's marked rows: all its text is that app's (finding A5)
+            return read[0]
+        return next((app for app, value in values if _holds(low, value)), "")
 
     def walk(v: Any, key: str = "") -> Any:
         if isinstance(v, str):

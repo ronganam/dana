@@ -383,10 +383,12 @@ async def execute(user: Optional[User], name: str, arguments: Mapping[str, Any])
             return await tool.func(conn, **arguments)
         return tool.func(conn, **arguments)
 
-    if tool.is_write:  # outside a chat turn it goes into "What Dana did" (core/action_log.py)
-        value = await action_log.logged(user, name, arguments, call)
-    else:
-        value = await call()
+    with marks.watching() as read:  # whose marked rows it reads (finding A5): its result and writes are theirs
+        if tool.is_write:  # outside a chat turn it goes into "What Dana did" (core/action_log.py)
+            value = await action_log.logged(user, name, arguments, call)
+        else:
+            value = await call()
+    value = marks.frame_read(read, value, f"what the {name} tool returned")
     if marks.writes(tool) and acting_for() is None:
         # What a turn that read an app's or others' words writes goes into the net as theirs (core/connector/written.py).
         from core.connector import written
@@ -414,7 +416,9 @@ def prompt_section(user: Optional[User], name: str) -> str:
     if addon.prompt_section is None or not store.is_connected(user, name):
         return ""
     try:
-        text = addon.prompt_section(user)
+        with marks.watching() as read:
+            text = addon.prompt_section(user)
+        text = marks.frame_read(read, text, f"the {addon.title} add-on's section") if isinstance(text, str) else text
     except Exception:
         logger.exception(f"prompt section of {name} failed for user {user.id}; continuing without it")
         return ""

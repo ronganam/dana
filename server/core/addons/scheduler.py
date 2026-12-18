@@ -41,7 +41,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from core import action_log, budget, clock, users
 from core.db import get_db_connection
 from core.users import User
-from core.addons import registry, state, store
+from core.addons import marks, registry, state, store
 from core.addons.hooks import Job, Service
 
 logger = logging.getLogger(__name__)
@@ -143,7 +143,8 @@ async def run_once(job: Job) -> Dict[str, Any]:
 
     async def one(user: User) -> Tuple[str, bool, Any]:
         try:
-            with users.acting_as(user), action_log.because("job", job.key, job.key):
+            # marks.watching: once the job read an app's marked rows, what it writes and asks a model is that app's
+            with users.acting_as(user), action_log.because("job", job.key, job.key), marks.watching():
                 return user.id, True, await asyncio.wait_for(job.func(user), timeout=job.timeout)
         except asyncio.TimeoutError:
             logger.error(f"Job {job.key} took longer than {job.timeout:.0f}s for user {user.id}; cancelled")
