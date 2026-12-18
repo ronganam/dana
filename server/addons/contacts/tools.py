@@ -201,7 +201,7 @@ def _describe_add_contact(user: Optional[User], a: Dict[str, Any]) -> Approval:
                            ("Organisation", a.get("organisation"))])
 
 
-@addon.tool(stores={"name": "google_contacts.name", "organisation": "google_contacts.organisation"}, is_write=True, confirm=True, describe=_describe_update_contact)
+@addon.tool(stores={"name": "google_contacts.name", "organisation": "google_contacts.organisation", "add_phone": "google_contacts.phones", "remove_phone": "", "add_email": "google_contacts.emails", "remove_email": "", "birthday": "google_contacts.birthday"}, is_write=True, confirm=True, describe=_describe_update_contact)
 async def update_contact(conn: Connection, contact_id: str, name: Optional[str] = None,
                          add_phone: Optional[str] = None, remove_phone: Optional[str] = None,
                          add_email: Optional[str] = None, remove_email: Optional[str] = None,
@@ -253,7 +253,7 @@ async def update_contact(conn: Connection, contact_id: str, name: Optional[str] 
     return f"Updated in Google Contacts:\n{_full(saved)}"
 
 
-@addon.tool(stores={"name": "google_contacts.name", "organisation": "google_contacts.organisation"}, is_write=True, confirm=True, describe=_describe_add_contact)
+@addon.tool(stores={"name": "google_contacts.name", "organisation": "google_contacts.organisation", "phone": "google_contacts.phones", "email": "google_contacts.emails", "birthday": "google_contacts.birthday"}, is_write=True, confirm=True, describe=_describe_add_contact)
 async def add_contact(conn: Connection, name: str, phone: Optional[str] = None, email: Optional[str] = None,
                       birthday: Optional[str] = None, organisation: Optional[str] = None) -> str:
     """Add a new contact to the user's Google Contacts (the user approves it first). Search first: change an existing contact with update_contact instead of adding a second one.

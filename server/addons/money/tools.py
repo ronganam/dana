@@ -763,7 +763,7 @@ async def saving_opportunities(conn: Connection) -> str:
     return "\n".join(lines)
 
 
-@addon.tool(stores={}, is_write=True, untrusted_result=True)
+@addon.tool(stores={"key": ""}, is_write=True, untrusted_result=True)
 async def update_saving(conn: Connection, key: str, status: Optional[SavingStatus] = None,
                         monthly_target: Optional[float] = None) -> str:
     """Record the user's choice about a way to save or a spending habit from saving_opportunities, or set a monthly spending target for a habit. Runs at once; the user gets an Undo button.

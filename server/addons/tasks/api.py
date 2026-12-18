@@ -266,6 +266,8 @@ async def create_task_group_api(request: web.Request) -> web.Response:
         group_id = task_groups.create_group(user, name, emoji, color, description)
 
         return web.json_response({"status": "created", "id": group_id, "name": name})
+    except ValueError as e:
+        return web.json_response({"error": str(e)}, status=400)
     except Exception as e:
         logger.error(f"API Error creating task group: {e}", exc_info=True)
         return web.json_response({"error": str(e)}, status=500)

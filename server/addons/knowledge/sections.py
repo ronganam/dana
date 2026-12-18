@@ -16,6 +16,7 @@ import json
 import uuid
 from typing import Any, Dict, List, Optional
 
+from core.addons import shapes
 from core.db import get_db_connection
 from core.users import User
 from addons.knowledge import projects
@@ -84,7 +85,9 @@ def create_section(user: User, project_id: str, title: str, *, kind: str = "note
 
     Raises:
         projects.ReadOnly: the project is shared with them read-only.
+        ValueError: an icon that is not one emoji (``core.addons.shapes``).
     """
+    icon = shapes.emoji(clean_str(icon), "")
     try:
         projects.writable_project(user, project_id)
     except LookupError:
@@ -102,7 +105,7 @@ def create_section(user: User, project_id: str, title: str, *, kind: str = "note
         conn.execute(
             "INSERT INTO project_sections (id, project_id, title, icon, kind, columns, summary, position) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (section_id, project_id, title, clean_str(icon), kind,
+            (section_id, project_id, title, icon, kind,
              json.dumps(clean_columns(columns) if kind == "options" else [], ensure_ascii=False),
              summary or "", int(position)),
         )
@@ -137,6 +140,7 @@ def update_section(user: User, section_id: str, *, title: Optional[str] = None, 
 
     Raises:
         projects.ReadOnly: its project is shared with them read-only.
+        ValueError: a new icon that is not one emoji (``core.addons.shapes``).
     """
     try:
         current = writable_section(user, section_id)
@@ -147,8 +151,8 @@ def update_section(user: User, section_id: str, *, title: Optional[str] = None, 
     renames: Dict[str, str] = {}
     if title is not None and clean_str(title):
         sets.append("title = ?"); args.append(clean_str(title))
-    if icon is not None:
-        sets.append("icon = ?"); args.append(clean_str(icon))
+    if icon is not None and clean_str(icon) != current.get("icon"):
+        sets.append("icon = ?"); args.append(shapes.emoji(clean_str(icon), ""))
     if kind is not None:
         sets.append("kind = ?"); args.append(norm_section_kind(kind))
     if columns is not None:

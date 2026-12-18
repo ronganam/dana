@@ -334,7 +334,7 @@ def _describe_reply_to_email(user: Optional[User], a: Dict[str, Any]) -> Approva
                     facts=[("Subject", reply.subject), ("Cc", content.show_all(reply.cc, limit=len(reply.cc)))])
 
 
-@addon.tool(stores={"subject": "", "body": ""}, is_write=True, confirm=True, describe=_describe_send_email)
+@addon.tool(stores={"subject": "", "body": "", "to": "", "cc": "", "bcc": ""}, is_write=True, confirm=True, describe=_describe_send_email)
 @_guarded("sending the email")
 async def send_email(conn: Connection, to: str, subject: str, body: str, cc: Optional[str] = None,
                      bcc: Optional[str] = None) -> str:
@@ -441,7 +441,7 @@ def _delete_draft(user: User, draft_id: str, message_id: str) -> None:
     svc.users().drafts().delete(userId=ME, id=draft_id).execute()
 
 
-@addon.tool(stores={"subject": "untrusted", "body": "untrusted"}, is_write=True)
+@addon.tool(stores={"subject": "untrusted", "body": "untrusted", "to": "untrusted"}, is_write=True)
 @_guarded("saving the draft")
 async def create_email_draft(conn: Connection, to: str, subject: str, body: str,
                              reply_to_message_id: Optional[str] = None) -> str:
