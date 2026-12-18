@@ -9,6 +9,7 @@ import io.github.ronganam.dana.data.models.SelectionRequest
 import io.github.ronganam.dana.data.network.AnswerRefusedException
 import io.github.ronganam.dana.data.network.ChatApi
 import io.github.ronganam.dana.data.network.RunAction
+import io.github.ronganam.dana.data.wear.WearMessageListenerService
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -25,6 +26,27 @@ import java.io.File
  * the watch bridge, a notification) cannot approve a connected app's request.
  */
 class ReadProofTest {
+    @Test fun aChatSessionsApprovalAConnectedAppAsksForOffersNoYesOnTheWatch() {
+        // The server's session state (sessions_api._with_card → scope.pending_card) and the run's approval_required
+        // event name the app on the card: the watch bridge marks it so the watch shows who asks, its no and Open on
+        // phone, never its yes (the server refuses that approve from the watch too: card_only).
+        val card = """{"title": "\u2068Helper\u2069 asks to send a note", "question": "Let \u2068Helper\u2069 send a note?",
+            "body": "hi", "yes": "Send", "no": "Don't send", "asker": "Helper", "action": "Send a note"}"""
+        val state = ChatApi.parseState("""{"status": "waiting_approval", "pending_approval": {"status": "pending_approval",
+            "tool_name": "send_note", "tool_args": {"text": "hi"}, "tool_call_id": "c1", "card": $card}}""")
+        val pending = state.pendingApproval!!
+        assertTrue(pending.card!!.byApp)
+        val prompt = WearMessageListenerService.approvalFor(pending.toolName.orEmpty(), pending.toolCallId, pending.card)
+        assertEquals("Helper", prompt.asker)
+        assertTrue("an older watch, which knows no asker, still offers only the no", prompt.cut)
+        val event = ChatApi.parseEvent("""{"type": "approval_required", "id": "c1", "name": "send_note", "args": {"text": "hi"}, "card": $card}""")!!
+        assertEquals("Helper", WearMessageListenerService.approvalFor(event.name, event.id, event.card).asker)
+        // Dana's own short card: the watch offers its yes, as before.
+        val own = WearMessageListenerService.approvalFor("send_note", "c2", ApprovalWords(title = "Send a note", body = "hi", yes = "Send"))
+        assertEquals("", own.asker)
+        assertFalse(own.cut)
+    }
+
     private val long = approvalView("", "", ApprovalWords(
         title = "Claude asks to send an email to Robin", question = "Let Claude send an email to Robin?",
         body = (1..14).joinToString("\n") { "Line $it" }, facts = (1..6).map { listOf("Field $it", "Value $it") },
