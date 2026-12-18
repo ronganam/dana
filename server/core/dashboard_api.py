@@ -27,6 +27,7 @@ from core import dashboard, dashboard_events, pages_api, users
 from core.addons.hooks import WIDGET_SIZES
 from core.auth import request_device, request_user
 from core.devices import Device
+from core.same_origin import json_body
 
 logger = logging.getLogger(__name__)
 
@@ -113,7 +114,7 @@ async def save_api(request: web.Request) -> web.Response:
         return web.json_response({"error": "forbidden", "message": "A tablet or TV cannot change its dashboard"},
                                  status=403)
     try:
-        body: Any = await request.json()
+        body: Any = await json_body(request)
     except Exception:
         body = None
     if not isinstance(body, dict):

@@ -20,13 +20,14 @@ from aiohttp import web
 
 from core import live
 from core.auth import request_user
+from core.same_origin import json_body
 
 NOT_FOUND = {"error": "not_found"}
 
 
 async def _body(request: web.Request) -> Union[Dict[str, Any], web.Response]:
     try:
-        body = await request.json()
+        body = await json_body(request)
     except (json.JSONDecodeError, ValueError):
         body = None
     if not isinstance(body, dict):

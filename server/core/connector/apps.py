@@ -40,7 +40,7 @@ from core.addons.hooks import one_line
 from core.auth import CLOUD_LABEL, MCP_LABEL
 from core.connector import catalog, network, state
 from core.connector.catalog import Invalid
-from core.db import get_db_connection
+from core.db import connection
 from core.users import User
 
 logger = logging.getLogger(__name__)
@@ -61,6 +61,9 @@ CLIENT_MAX = 64
 TOUCH_INTERVAL_SECONDS = 60.0
 _UNSET: Any = object()
 _touched: Dict[str, float] = {}
+# Raised by every change made here (an app made, changed, removed): the connector listener's copy of the cloud
+# apps' keys (core/connector/door.py ``Keys``) is read again at its next request, not a second later.
+_generation = 0
 
 
 @dataclass(frozen=True)
@@ -199,14 +202,14 @@ def _list(value: Any, field: str) -> List[Any]:
 
 def get(user: User, app_id: str) -> Optional[App]:
     """One of ``user``'s apps (None: unknown or another user's)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT * FROM connected_apps WHERE id = ? AND user_id = ?", (app_id, user.id)).fetchone()
     return _app(row) if row else None
 
 
 def list_for(user: User) -> List[App]:
     """``user``'s apps, newest first."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT * FROM connected_apps WHERE user_id = ? ORDER BY created_at DESC, id",
                             (user.id,)).fetchall()
     return [_app(r) for r in rows]
@@ -214,7 +217,7 @@ def list_for(user: User) -> List[App]:
 
 def list_all() -> List[App]:
     """Every user's apps (the operator's CLI), by user, newest first."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: every user's apps, for bin/dana connector list (an operator with shell access)
         rows = conn.execute("SELECT * FROM connected_apps ORDER BY user_id, created_at DESC").fetchall()
     return [_app(r) for r in rows]
@@ -222,7 +225,7 @@ def list_all() -> List[App]:
 
 def by_id(app_id: str) -> Optional[App]:
     """An app by id, whoever's (the operator's CLI; callers that serve a user use :func:`get`)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: by id, for bin/dana connector (an operator with shell access)
         row = conn.execute("SELECT * FROM connected_apps WHERE id = ?", (app_id,)).fetchone()
     return _app(row) if row else None
@@ -233,7 +236,7 @@ def for_token(user: User, token_id: Optional[str], kind: str = LOCAL) -> Optiona
     kind, paused, expired, all apps paused)."""
     if not token_id:
         return None
-    with get_db_connection() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT * FROM connected_apps WHERE token_id = ? AND user_id = ?",
                            (token_id, user.id)).fetchone()
     app = _app(row) if row else None
@@ -245,10 +248,31 @@ def by_token(token_id: str) -> Optional[App]:
     indexed lookup. What a token is comes from this row, never from the token's label (core/auth.py)."""
     if not token_id:
         return None
-    with get_db_connection() as conn:
+    with connection() as conn:
         # scoped: by the token's id, which only its own user's token resolves to (core/connector/door.py)
         row = conn.execute("SELECT * FROM connected_apps WHERE token_id = ?", (token_id,)).fetchone()
     return _app(row) if row else None
+
+
+def generation() -> int:
+    """A number that changes whenever this process made, changed or removed an app."""
+    return _generation
+
+
+def _changed() -> None:
+    global _generation
+    _generation += 1
+
+
+def cloud_keys() -> Dict[str, str]:
+    """Every cloud app's key as the hash ``user_tokens`` keeps (SHA-256, hex) → the app's id, whatever its state
+    (a paused or expired app's key is still the owner's: the connector listener refuses it as ``inactive``, never
+    as a wrong key)."""
+    with connection() as conn:
+        # scoped: every user's cloud apps, for the connector listener's in-memory filter (core/connector/door.py)
+        rows = conn.execute("SELECT t.token_hash, a.id FROM connected_apps a JOIN user_tokens t ON t.id = a.token_id "
+                            "WHERE a.kind = ?", (CLOUD,)).fetchall()
+    return {r["token_hash"]: r["id"] for r in rows}
 
 
 def tools(app: App, user: User) -> List[Any]:
@@ -281,7 +305,7 @@ def create(user: User, name: Any, addons: Iterable[Any], *, level: Any = None, a
     stored, allowed_t = catalog.check(user, _list(addons, "addons"), level, wanted_allowed)
     expiry = cloud_expiry(expires_at) if kind == CLOUD else parse_expiry(expires_at)
     app_id = uuid.uuid4().hex[:12]
-    with get_db_connection() as conn:
+    with connection() as conn:
         raw, token = users.insert_token(conn, user.id, CLOUD_LABEL if kind == CLOUD else MCP_LABEL)
         conn.execute("INSERT INTO connected_apps (id, user_id, token_id, name, addons, level, allowed, state, "
                      "expires_at, created_at, kind) VALUES (?, ?, ?, ?, ?, ?, ?, 'on', ?, ?, ?)",
@@ -289,6 +313,7 @@ def create(user: User, name: Any, addons: Iterable[Any], *, level: Any = None, a
                       expiry, _iso(_now()), kind))
         conn.commit()
     users.invalidate()
+    _changed()
     logger.info(f"Connected app {app_id} made for user {user.id} ({kind}, level {level}, add-ons "
                 f"{', '.join(stored) or 'none'})")
     app = get(user, app_id)
@@ -333,12 +358,13 @@ def update(user: User, app: App, *, name: Any = _UNSET, addons: Any = _UNSET, le
         expiry = cloud_expiry(expires_at)
     else:
         expiry = parse_expiry(expires_at)
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("UPDATE connected_apps SET name = ?, addons = ?, level = ?, allowed = ?, state = ?, "
                      "expires_at = ? WHERE id = ? AND user_id = ?",
                      (new_name, json.dumps(list(stored)), new_level, json.dumps(list(allowed_t)), new_state, expiry,
                       app.id, user.id))
         conn.commit()
+    _changed()
     updated = get(user, app.id)
     assert updated is not None
     return updated
@@ -347,11 +373,12 @@ def update(user: User, app: App, *, name: Any = _UNSET, addons: Any = _UNSET, le
 def remove(user: User, app: App) -> None:
     """Delete ``user``'s ``app`` and its token: its next call is refused (its held calls and
     record go with it; core/connector/held.py ``close_app`` closes the open ones first)."""
-    with get_db_connection() as conn:
+    with connection() as conn:
         conn.execute("DELETE FROM user_tokens WHERE id = ? AND user_id = ?", (app.token_id, user.id))
         conn.execute("DELETE FROM connected_apps WHERE id = ? AND user_id = ?", (app.id, user.id))
         conn.commit()
     users.invalidate()
+    _changed()
     _touched.pop(app.id, None)
     logger.info(f"Connected app {app.id} of user {user.id} removed")
 
@@ -365,7 +392,7 @@ def touch(app: App, client: str) -> bool:
     if app.last_used_at is None and app.id not in _touched:
         _touched[app.id] = now
         try:
-            with get_db_connection() as conn:
+            with connection() as conn:
                 first = conn.execute("UPDATE connected_apps SET last_used_at = ?, last_client = ? WHERE id = ? "
                                      "AND user_id = ? AND last_used_at IS NULL",
                                      (_iso(_now()), client, app.id, app.user_id)).rowcount == 1
@@ -378,7 +405,7 @@ def touch(app: App, client: str) -> bool:
         return False
     _touched[app.id] = now
     try:
-        with get_db_connection() as conn:
+        with connection() as conn:
             conn.execute("UPDATE connected_apps SET last_used_at = ?, last_client = ? WHERE id = ? AND user_id = ?",
                          (_iso(_now()), client, app.id, app.user_id))
             conn.commit()

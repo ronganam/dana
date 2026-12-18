@@ -23,13 +23,14 @@ addon's fails, only that addon is rolled back; it is recorded in the result's
 loader does not load it (:func:`core.addons.loader.migrate`).
 """
 
+import contextlib
 import datetime
 import logging
 import os
 import sqlite3
 import threading
 from pathlib import Path
-from typing import Any, Collection, Dict, Iterable, List, Optional, Set, Tuple, Union
+from typing import Any, Collection, Dict, Iterable, Iterator, List, Optional, Set, Tuple, Union
 
 from core import addon_dirs, db_snapshot
 from core.db import convert
@@ -70,6 +71,20 @@ def get_db_connection(path: Optional[PathLike] = None) -> sqlite3.Connection:
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
+
+
+@contextlib.contextmanager
+def connection(path: Optional[PathLike] = None) -> Iterator[sqlite3.Connection]:
+    """:func:`get_db_connection` for one block: committed (or rolled back on an error) like ``with conn:``, and
+    closed when the block ends. ``with get_db_connection() as conn:`` leaves the connection (and its file
+    descriptors) to the garbage collector, which may keep it long after a flood of requests when a reference
+    cycle holds it; the request paths of the connector use this instead."""
+    conn = get_db_connection(path)
+    try:
+        with conn:
+            yield conn
+    finally:
+        conn.close()
 
 class ChangeWatch:
     """Tells whether anything was committed to the database since the last

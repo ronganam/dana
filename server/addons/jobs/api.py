@@ -25,6 +25,7 @@ from core.addons import store as addon_store
 from core.auth import request_user
 from core.runs import SessionBusyError
 from core.users import User
+from core.same_origin import json_body
 from addons.jobs import payloads, service, store, waits
 from addons.jobs.addon import ADDON
 from addons.jobs.service import JobError
@@ -45,7 +46,7 @@ def _error(e: JobError) -> web.Response:
 
 async def _body(request: web.Request) -> Dict[str, Any]:
     try:
-        body = await request.json()
+        body = await json_body(request)
     except (ValueError, json.JSONDecodeError):
         return {}
     return body if isinstance(body, dict) else {}

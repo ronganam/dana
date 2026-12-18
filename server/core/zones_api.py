@@ -26,6 +26,7 @@ from aiohttp import web
 
 from core import places, user_locale, zones
 from core.auth import request_user
+from core.same_origin import json_body
 
 
 def _invalid(field: str, detail: str) -> web.Response:
@@ -34,7 +35,7 @@ def _invalid(field: str, detail: str) -> web.Response:
 
 async def _body(request: web.Request) -> Union[Dict[str, Any], web.Response]:
     try:
-        body = await request.json()
+        body = await json_body(request)
     except (json.JSONDecodeError, ValueError):
         body = None
     if not isinstance(body, dict):

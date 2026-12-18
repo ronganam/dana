@@ -17,6 +17,7 @@ import os
 from aiohttp import web
 
 from core.auth import request_user
+from core.same_origin import json_body
 from addons.telegram_account import client as tg, config, login
 from addons.telegram_account.addon import CONNECT_PATH
 
@@ -53,7 +54,7 @@ async def password_login(request: web.Request) -> web.Response:
     """POST /api/telegram/login/password"""
     user = request_user(request)
     try:
-        body = await request.json()
+        body = await json_body(request)
     except Exception:
         body = {}
     password = body.get("password") if isinstance(body, dict) else None

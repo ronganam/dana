@@ -21,6 +21,7 @@ from aiohttp import web
 
 from core import demo, users
 from core.auth import DEMO_VIEW_COOKIE, SESSION_MAX_AGE, requires
+from core.same_origin import json_body
 
 
 def _viewing(request: web.Request) -> Optional[str]:
@@ -66,7 +67,7 @@ async def remove_demo_api(request: web.Request) -> web.Response:
 async def view_demo_api(request: web.Request) -> web.Response:
     """POST /api/demo/view"""
     try:
-        body = await request.json() if request.can_read_body else {}
+        body = await json_body(request) if request.can_read_body else {}
     except (json.JSONDecodeError, ValueError):
         body = None
     if not isinstance(body, dict):

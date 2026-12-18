@@ -38,6 +38,7 @@ from core.runs import SessionBusyError
 from core.session_runner import SessionGone
 from core.session import owned_by_someone_else
 from core.users import User
+from core.same_origin import json_body
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +48,7 @@ def _error(code: str, message: str, status: int) -> web.Response:
 
 async def _body(request: web.Request) -> Union[Dict[str, Any], web.Response]:
     try:
-        body = await request.json()
+        body = await json_body(request)
     except Exception:
         body = None
     if not isinstance(body, dict):

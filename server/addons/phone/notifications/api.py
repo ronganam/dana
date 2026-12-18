@@ -15,6 +15,7 @@ from aiohttp import web
 
 from core import clock, undo
 from core.db import get_db_connection
+from core.same_origin import json_body
 from addons.phone import config as phone_config, suggestions as phone_suggestions
 from addons.phone.access import phone_user
 from addons.phone.calls import actions as suggestion_actions
@@ -46,7 +47,7 @@ async def notifications_batch_api(request: web.Request) -> web.Response:
     ``snooze_keys`` [{key, until_ms}] were snoozed in Dana; the phone snoozes them."""
     user = phone_user(request)
     try:
-        data = await request.json()
+        data = await json_body(request)
     except Exception:
         return web.json_response({"error": "Invalid JSON"}, status=400)
     if not isinstance(data, dict):
@@ -92,7 +93,7 @@ async def notifications_status_api(request: web.Request) -> web.Response:
     ("Clear the noise"). Undo restores them in Dana, not in the phone's shade."""
     user = phone_user(request)
     try:
-        data = await request.json()
+        data = await json_body(request)
     except Exception:
         return web.json_response({"error": "Invalid JSON"}, status=400)
     ids = [i for i in (data.get("ids") or []) if isinstance(i, str)]
@@ -134,7 +135,7 @@ async def notifications_bucket_api(request: web.Request) -> web.Response:
     board, the phone's Inbox); a later rule change leaves them there."""
     user = phone_user(request)
     try:
-        data = await request.json()
+        data = await json_body(request)
     except Exception:
         return web.json_response({"error": "Invalid JSON"}, status=400)
     ids = [i for i in (data.get("ids") or []) if isinstance(i, str)][:1000] if isinstance(data, dict) else []
@@ -166,7 +167,7 @@ async def notifications_rule_suggestion_api(request: web.Request) -> web.Respons
     decline → not suggested again for 60 days."""
     user = phone_user(request)
     try:
-        data = await request.json()
+        data = await json_body(request)
     except Exception:
         return web.json_response({"error": "Invalid JSON"}, status=400)
     data = data if isinstance(data, dict) else {}
@@ -191,7 +192,7 @@ async def notifications_alert_kind_api(request: web.Request) -> web.Response:
     stopped (its record starts over), or stop it."""
     user = phone_user(request)
     try:
-        data = await request.json()
+        data = await json_body(request)
     except Exception:
         return web.json_response({"error": "Invalid JSON"}, status=400)
     data = data if isinstance(data, dict) else {}
@@ -206,7 +207,7 @@ async def notifications_seen_api(request: web.Request) -> web.Response:
     """POST /api/notifications/seen {ids: [...]} — the user saw them (alert screen): stop re-nudging."""
     user = phone_user(request)
     try:
-        body = await request.json()
+        body = await json_body(request)
     except Exception:
         return web.json_response({"error": "Invalid JSON"}, status=400)
     ids = body.get("ids") if isinstance(body, dict) else None
@@ -222,7 +223,7 @@ async def notifications_snooze_api(request: web.Request) -> web.Response:
     in its shade; Android brings them back there at ``until``)."""
     user = phone_user(request)
     try:
-        data = await request.json()
+        data = await json_body(request)
     except Exception:
         return web.json_response({"error": "Invalid JSON"}, status=400)
     if not isinstance(data, dict):
@@ -269,7 +270,7 @@ async def notification_act_api(request: web.Request) -> web.Response:
     ``GET /api/notifications/requests/{rid}`` for ``done`` / ``failed`` / ``expired``."""
     user = phone_user(request)
     try:
-        data = await request.json()
+        data = await json_body(request)
     except Exception:
         return web.json_response({"error": "Invalid JSON"}, status=400)
     try:
@@ -292,7 +293,7 @@ async def notification_request_result_api(request: web.Request) -> web.Response:
     """POST /api/notifications/requests/{rid}/result {ok, error?} — the phone's answer."""
     user = phone_user(request)
     try:
-        data = await request.json()
+        data = await json_body(request)
     except Exception:
         return web.json_response({"error": "Invalid JSON"}, status=400)
     req = notification_actions.finish_request(user, request.match_info["rid"], bool(data.get("ok")),
@@ -321,7 +322,7 @@ async def notifications_rule_api(request: web.Request) -> web.Response:
     restores the previous rule and the buckets it moved."""
     user = phone_user(request)
     try:
-        data = await request.json()
+        data = await json_body(request)
     except Exception:
         return web.json_response({"error": "Invalid JSON"}, status=400)
     try:

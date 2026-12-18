@@ -31,6 +31,7 @@ from core.addons import store
 from core.auth import request_user, requires
 from core.db import get_db_connection
 from core.users import User
+from core.same_origin import json_body
 
 
 def _invalid(field: str, detail: str) -> web.Response:
@@ -65,7 +66,7 @@ def member_payload(user: User, caller: User, activity: Dict[str, Tuple[int, Opti
 
 async def _body(request: web.Request) -> Union[Dict[str, Any], web.Response]:
     try:
-        body = await request.json()
+        body = await json_body(request)
     except (json.JSONDecodeError, ValueError):
         body = None
     if not isinstance(body, dict):

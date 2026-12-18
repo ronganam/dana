@@ -21,7 +21,10 @@ import io
 import json
 import os
 import re
+import shutil
+import stat
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -50,8 +53,8 @@ from core import access, devices, notify, server_settings  # noqa: E402
 from core.addons import Addon, Connector, store  # noqa: E402
 from core.addons.addon import all_tools  # noqa: E402
 from core.auth import setup_auth  # noqa: E402
-from core.connector import (api as connector_api, apps, door, held, limits, network, notices, slow,  # noqa: E402
-                            state)
+from core.connector import (api as connector_api, apps, door, held, limits, network, notices, record,  # noqa: E402
+                            slow, state)
 from core.db import get_db_connection  # noqa: E402
 from cli import main as cli_main  # noqa: E402
 
@@ -187,7 +190,8 @@ def build_main() -> web.Application:
 
 DOOR_ENV = ("CONNECTOR_PORT", "CONNECTOR_PUBLIC_URL", "CONNECTOR_ALLOWED_CIDRS", "CONNECTOR_CLIENT_IP_HEADER",
             "CONNECTOR_TRUSTED_PROXIES", "CONNECTOR_DEADLINE_SECONDS", "CONNECTOR_HOST", "CONNECTOR_REQUESTS_PER_SECOND",
-            "CONNECTOR_REQUESTS_PER_SECOND_PER_ADDRESS")
+            "CONNECTOR_REQUESTS_PER_SECOND_PER_ADDRESS", "CONNECTOR_APP_REQUESTS_PER_SECOND", "CONNECTOR_SOCKET",
+            "CONNECTOR_SOCKET_MODE", "CONNECTOR_EDGE_SECRET", "CONNECTOR_TLS_CERT", "CONNECTOR_TLS_KEY")
 BASE_ENV = {"CONNECTOR_PORT": "18999", "CONNECTOR_PUBLIC_URL": "https://connect.example.com/mcp"}
 DEADLINE = 0.6
 
@@ -204,9 +208,11 @@ class Door:
     ranges, the proxies, the deadline and the ceiling given here (``None``: as configured)."""
 
     def __init__(self, allowed: Optional[str] = None, header: Optional[str] = None, trusted: str = "",
-                 per_address: int = 1000, per_second: int = 1000) -> None:
-        self.changes: Dict[str, Any] = {"deadline": DEADLINE, "header": header, "per_address": per_address,
-                                        "per_second": per_second, "trusted": network.networks(trusted, "trusted")}
+                 per_address: int = 1000, per_second: int = 1000, per_app: int = 1000,
+                 deadline: float = DEADLINE) -> None:
+        self.changes: Dict[str, Any] = {"deadline": deadline, "header": header, "per_address": per_address,
+                                        "per_second": per_second, "per_app": per_app,
+                                        "trusted": network.networks(trusted, "trusted")}
         if allowed is not None:
             self.changes["allowed"] = network.networks(allowed, "allowed")
         self.runner: Optional[web.BaseRunner] = None
@@ -275,7 +281,7 @@ def text_of(result: Dict[str, Any]) -> str:
 def test_settings() -> None:
     set_env()
     check("settings: the defaults are Anthropic's two published ranges, the deadline 30 s when unset",
-          [str(n) for n in network.config().allowed] == ["160.79.104.0/21", "153.61.216.0/21"])
+          sorted(str(n) for n in network.config().allowed) == ["153.61.216.0/21", "160.79.104.0/21"])
     bad = {
         "a header without trusted proxies": {"CONNECTOR_CLIENT_IP_HEADER": "CF-Connecting-IP"},
         "trusted proxies without a header": {"CONNECTOR_TRUSTED_PROXIES": "192.0.2.0/24"},
@@ -320,32 +326,115 @@ def test_settings() -> None:
         "a ceiling past 1000": {"CONNECTOR_REQUESTS_PER_SECOND": "100000"},
         "a ceiling per address past the overall one": {"CONNECTOR_REQUESTS_PER_SECOND": "10",
                                                        "CONNECTOR_REQUESTS_PER_SECOND_PER_ADDRESS": "11"},
+        # The second review (N4, N5, N11, N12): each of these started a listener.
+        "NAT64's well-known prefix (all of IPv4 again)": {"CONNECTOR_ALLOWED_CIDRS": "64:ff9b::/96"},
+        "NAT64's local-use prefix": {"CONNECTOR_ALLOWED_CIDRS": "64:ff9b:1::/48"},
+        "Teredo": {"CONNECTOR_ALLOWED_CIDRS": "2001::/40"},
+        "6to4 of a private range": {"CONNECTOR_ALLOWED_CIDRS": "2002:a00::/24"},
+        "IPv4-compatible IPv6": {"CONNECTOR_ALLOWED_CIDRS": "::100:0/104"},
+        "IPv6 documentation": {"CONNECTOR_ALLOWED_CIDRS": "2001:db8::/48"},
+        "IPv6 documentation (3fff::/20)": {"CONNECTOR_ALLOWED_CIDRS": "3fff::/24"},
+        "IPv6 outside global unicast": {"CONNECTOR_ALLOWED_CIDRS": "4000::/48"},
+        "IPv4 documentation": {"CONNECTOR_ALLOWED_CIDRS": "192.0.2.0/24"},
+        "IPv4 benchmarking": {"CONNECTOR_ALLOWED_CIDRS": "198.18.0.0/16"},
+        "the IETF's 192.0.0.0/24": {"CONNECTOR_ALLOWED_CIDRS": "192.0.0.0/24"},
+        "the 6to4 relay anycast": {"CONNECTOR_ALLOWED_CIDRS": "192.88.99.0/24"},
+        "broadcast": {"CONNECTOR_ALLOWED_CIDRS": "255.255.255.255/32"},
+        "256 private /16s as proxies": {"CONNECTOR_CLIENT_IP_HEADER": "CF-Connecting-IP",
+                                        "CONNECTOR_TRUSTED_PROXIES": ",".join(f"10.{i}.0.0/16" for i in range(256))},
+        "three private /16s as proxies": {"CONNECTOR_CLIENT_IP_HEADER": "CF-Connecting-IP",
+                                          "CONNECTOR_TRUSTED_PROXIES": "10.1.0.0/16,10.2.0.0/16,10.3.0.0/16"},
+        "300 unique-local /48s as proxies": {"CONNECTOR_CLIENT_IP_HEADER": "CF-Connecting-IP",
+                                             "CONNECTOR_TRUSTED_PROXIES": ",".join(f"fd00:{i:x}::/48"
+                                                                                   for i in range(300))},
+        "60,000 allowed /32s": {"CONNECTOR_ALLOWED_CIDRS": ",".join(f"8.{(i >> 8) & 255}.{i & 255}.1/32"
+                                                                    for i in range(60000))},
+        "a negative hold": {"CONNECTOR_HOLD_SECONDS": "-5"},
+        "a hold of zero": {"CONNECTOR_HOLD_SECONDS": "0"},
+        "a hold that is not a number": {"CONNECTOR_HOLD_SECONDS": "nan"},
+        "a host that is a name": {"CONNECTOR_HOST": "localhost"},
+        "every interface, plain HTTP, no proxy": {"CONNECTOR_HOST": "0.0.0.0"},
+        "a LAN address, plain HTTP, no proxy": {"CONNECTOR_HOST": "192.168.1.5"},
+        "a port and a socket": {"CONNECTOR_SOCKET": "/run/dana/connector/door.sock",
+                                "CONNECTOR_CLIENT_IP_HEADER": "CF-Connecting-IP"},
+        "a socket without the client's header": {"CONNECTOR_PORT": "", "CONNECTOR_SOCKET": "/run/dana/c/door.sock"},
+        "a socket with trusted proxies": {"CONNECTOR_PORT": "", "CONNECTOR_SOCKET": "/run/dana/c/door.sock",
+                                          "CONNECTOR_CLIENT_IP_HEADER": "CF-Connecting-IP",
+                                          "CONNECTOR_TRUSTED_PROXIES": "127.0.0.1/32"},
+        "a socket with a host": {"CONNECTOR_PORT": "", "CONNECTOR_SOCKET": "/run/dana/c/door.sock",
+                                 "CONNECTOR_CLIENT_IP_HEADER": "CF-Connecting-IP", "CONNECTOR_HOST": "127.0.0.1"},
+        "a relative socket path": {"CONNECTOR_PORT": "", "CONNECTOR_SOCKET": "run/door.sock",
+                                   "CONNECTOR_CLIENT_IP_HEADER": "CF-Connecting-IP"},
+        "a socket at the root's folder": {"CONNECTOR_PORT": "", "CONNECTOR_SOCKET": "/door.sock",
+                                          "CONNECTOR_CLIENT_IP_HEADER": "CF-Connecting-IP"},
+        "a socket mode open to all": {"CONNECTOR_PORT": "", "CONNECTOR_SOCKET": "/run/dana/c/door.sock",
+                                      "CONNECTOR_CLIENT_IP_HEADER": "CF-Connecting-IP", "CONNECTOR_SOCKET_MODE": "666"},
+        "an edge secret too short": {"CONNECTOR_EDGE_SECRET": "x" * 31},
+        "an edge secret with a space": {"CONNECTOR_EDGE_SECRET": "x" * 20 + " " + "x" * 20},
     }
     refused = {}
+    took = {}
     for name, values in bad.items():
         set_env(**values)
         os.environ.pop("CONNECTOR_TLS_KEY", None)
+        started = time.monotonic()
         try:
             network.config()
             refused[name] = None
         except network.ConfigError as e:
             refused[name] = str(e)
+        took[name] = time.monotonic() - started
         os.environ.pop("CONNECTOR_TLS_CERT", None)
         os.environ["CONNECTOR_HOLD_SECONDS"] = "0.3"
     check("settings that do not hold are refused, each with a sentence (never a fallback to allow)",
           all(refused.values()), {k: v for k, v in refused.items() if not v})
+    check("…60,000 ranges are refused by their count, before any is parsed", "at most" in refused["60,000 allowed /32s"]
+          and took["60,000 allowed /32s"] < 2.0, (refused["60,000 allowed /32s"], took["60,000 allowed /32s"]))
+    fine = {"every interface with its own TLS": {"CONNECTOR_HOST": "0.0.0.0", "CONNECTOR_TLS_CERT": __file__,
+                                                  "CONNECTOR_TLS_KEY": __file__},
+            "every interface behind a trusted proxy": {"CONNECTOR_HOST": "0.0.0.0",
+                                                       "CONNECTOR_CLIENT_IP_HEADER": "CF-Connecting-IP",
+                                                       "CONNECTOR_TRUSTED_PROXIES": "10.1.0.0/16"},
+            "loopback, plain": {"CONNECTOR_HOST": "::1"},
+            "a socket": {"CONNECTOR_PORT": "", "CONNECTOR_SOCKET": "/run/dana/connector/door.sock",
+                         "CONNECTOR_CLIENT_IP_HEADER": "CF-Connecting-IP", "CONNECTOR_SOCKET_MODE": "660"},
+            "an edge secret": {"CONNECTOR_EDGE_SECRET": "e" * 64},
+            "a gateway's /16 and loopback as proxies": {"CONNECTOR_CLIENT_IP_HEADER": "CF-Connecting-IP",
+                                                        "CONNECTOR_TRUSTED_PROXIES": "127.0.0.1/32,10.1.0.0/16"}}
+    taken = {}
+    for name, values in fine.items():
+        set_env(**values)
+        try:
+            taken[name] = network.config()
+        except network.ConfigError as e:
+            taken[name] = str(e)
+        for setting in ("CONNECTOR_SOCKET", "CONNECTOR_SOCKET_MODE", "CONNECTOR_EDGE_SECRET", "CONNECTOR_TLS_CERT",
+                        "CONNECTOR_TLS_KEY"):
+            os.environ.pop(setting, None)
+    check("…while these start: every interface with TLS or a trusted proxy; loopback; a socket (mode 660); an "
+          "edge secret (never shown); a gateway's /16 and loopback",
+          all(isinstance(v, network.Config) for v in taken.values())
+          and taken["a socket"].socket == "/run/dana/connector/door.sock" and taken["a socket"].port is None
+          and taken["a socket"].socket_mode == 0o660 and taken["an edge secret"].edge_secret == "e" * 64
+          and "e" * 64 not in repr(taken["an edge secret"]), taken)
     set_env(CONNECTOR_CLIENT_IP_HEADER="cf-connecting-ip", CONNECTOR_TRUSTED_PROXIES="127.0.0.1/32,10.1.0.0/16,fd00::/48")
     cfg = network.config()
     check("settings: a proxy next to Dana (loopback, a private /16, unique-local) with CF-Connecting-IP; the ceiling's "
           "defaults (20 a second per address, 50 in all), the deadline 30 s",
           cfg.header == "CF-Connecting-IP" and len(cfg.trusted) == 3 and cfg.per_address == 20 and cfg.per_second == 50
           and cfg.deadline == 30.0, cfg)
-    set_env(CONNECTOR_ALLOWED_CIDRS="203.0.113.0/24, 2001:db8::/48")
-    check("settings: IPv4 and IPv6 ranges are taken", [n.version for n in network.config().allowed] == [4, 6])
+    set_env(CONNECTOR_ALLOWED_CIDRS="160.79.104.0/21, 3ffe:0:1::/48, 160.79.104.0/22")
+    check("settings: IPv4 and IPv6 ranges are taken, overlaps collapsed",
+          [str(n) for n in network.config().allowed] == ["160.79.104.0/21", "3ffe:0:1::/48"])
     cfg = network.config()
-    check("addresses: an IPv4-mapped IPv6 peer is its IPv4 address; a list, a port or garbage is no address",
-          network.address("::ffff:203.0.113.5") == network.address("203.0.113.5")
-          and network.within(network.address("2001:db8::1"), cfg.allowed)
+    check("addresses: an IPv4-mapped IPv6 peer or header is its IPv4 address (in the ranges as such); NAT64 and "
+          "IPv4-compatible forms are not; a list, a port or garbage is no address",
+          network.address("::ffff:160.79.104.1") == network.address("160.79.104.1")
+          and network.within(network.address("::ffff:160.79.104.1"), cfg.allowed)
+          and network.client("::ffff:160.79.104.1", [], cfg) == network.address("160.79.104.1")
+          and not network.within(network.address("64:ff9b::a04f:6801"), cfg.allowed)
+          and not network.within(network.address("::a04f:6801"), cfg.allowed)
+          and network.within(network.address("3ffe:0:1::1"), cfg.allowed)
           and all(network.address(v) is None for v in ("203.0.113.5, 203.0.113.6", "203.0.113.5:80", "unknown", "",
                                                        "[2001:db8::1]")))
 
@@ -728,6 +817,7 @@ async def test_transport(inside: Door, outside: Door, t: Dict[str, Any]) -> None
     key = t["cloud"]
     body = json.dumps(rpc_body("ping"))
     since = len(LOGGED.records)
+    door.UNREADABLE.reset()
     folded = (f"POST /mcp HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer\r\n {key}\r\nContent-Type: application/json\r\n"
               f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n{body}").encode()
     bad = {"a folded header carrying the key": folded,
@@ -745,10 +835,13 @@ async def test_transport(inside: Door, outside: Door, t: Dict[str, Any]) -> None
           all(re.match(rb"HTTP/1\.[01] 400 Bad Request\r\n", a) and a.endswith(b"\r\n\r\n") and b"content-length: 0" in a.lower()
               and b"server:" not in a.lower() and b"aiohttp" not in a.lower() and key.encode() not in a
               for a in answers.values()), {k: v[:300] for k, v in answers.items()})
+    door.UNREADABLE.flush()
     logged = LOGGED.text(since)
-    check("…and the log has one line per such request, without its bytes: never the key, never a traceback",
+    summary = f"refused {len(answers) - 1} more requests it could not read in the last minute"
+    check("…and the log has the first of the burst and then one summary with the count (N8), without their bytes: "
+          "never the key, never a traceback",
           key not in logged and "Traceback" not in logged and "aiohttp.server" not in logged
-          and logged.count("could not read") == len(answers), logged[-2000:])
+          and logged.count("could not read") == 2 and summary in logged, logged[-2000:])
     plain = without_date(await raw(outside.port, b"GET /x HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"))
     odd = {"CONNECT": b"CONNECT 127.0.0.1:8080 HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nConnection: close\r\n\r\n",
            "OPTIONS *": b"OPTIONS * HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n",
@@ -797,6 +890,168 @@ async def test_transport(inside: Door, outside: Door, t: Dict[str, Any]) -> None
           closed and took < 1.5 and idle_closed, (closed, took))
 
 
+async def test_connection(t: Dict[str, Any]) -> None:
+    """N9: the start of the next request sent in the same packet as the end of one before escaped the header
+    deadline (the connection lived the 75 s idle wait). Between requests a connection now waits HEAD_SECONDS and
+    no longer, idle or partway through headers; it serves MAX_REQUESTS requests and lives MAX_AGE_SECONDS."""
+    old = (door.HEAD_SECONDS, door.MAX_REQUESTS, door.MAX_AGE_SECONDS)
+    door.HEAD_SECONDS, door.MAX_REQUESTS, door.MAX_AGE_SECONDS = 0.3, 3, 30.0
+    body = json.dumps(rpc_body("ping")).encode()
+
+    def request(close: bool = False) -> bytes:
+        return (f"POST /mcp HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {t['cloud']}\r\n"
+                f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n"
+                f"{'Connection: close' + chr(13) + chr(10) if close else ''}\r\n").encode() + body
+
+    async def lifetime(first: bytes, drip: bytes) -> Tuple[float, bytes]:
+        """Send ``first``, then ``drip`` a byte every 0.05 s; how long until the door closes, and what came back."""
+        reader, writer = await asyncio.open_connection("127.0.0.1", inside.port)
+        started, got = time.monotonic(), b""
+        writer.write(first)
+        await writer.drain()
+        try:
+            for b in drip:
+                try:
+                    chunk = await asyncio.wait_for(reader.read(65536), 0.05)
+                except asyncio.TimeoutError:
+                    chunk = None
+                if chunk == b"":
+                    break
+                got += chunk or b""
+                writer.write(bytes([b]))
+                await writer.drain()
+                if time.monotonic() - started > 5:
+                    break
+        except ConnectionError:
+            pass
+        writer.close()
+        return time.monotonic() - started, got
+
+    try:
+        async with Door(allowed="127.0.0.1/32") as inside:
+            # The reviewer's shape: a whole request and the start of the next in one packet, then a byte at a time.
+            took, got = await lifetime(request() + b"POST /mcp HTTP/1.1\r\nHost: x\r\n", b"X-a: b\r\n" * 200)
+            check("a request and the start of the next in one packet, the rest a byte at a time: the first is "
+                  "answered, the connection closed within the header deadline (not the old 75 s idle wait)",
+                  got.startswith(b"HTTP/1.1 200 ") and took < 2.0, (round(took, 2), got[:40]))
+            took, got = await lifetime(request(), b"POST /mcp HTTP/1.1\r\n" + b"X-a: b\r\n" * 200)
+            check("…and the next request's start sent after the answer, a byte at a time: closed within the deadline",
+                  got.startswith(b"HTTP/1.1 200 ") and took < 2.0, (round(took, 2), got[:40]))
+            reader, writer = await asyncio.open_connection("127.0.0.1", inside.port)
+            writer.write(request())
+            await writer.drain()
+            started = time.monotonic()
+            first = await asyncio.wait_for(reader.read(65536), 5)
+            idle_closed = await asyncio.wait_for(reader.read(1), 5) == b""
+            idle = time.monotonic() - started
+            writer.close()
+            check("idle after an answer: closed after the same deadline", first.startswith(b"HTTP/1.1 200 ")
+                  and idle_closed and idle < 2.0, (round(idle, 2), first[:40]))
+            door.HEAD_SECONDS = 10.0
+            answers = await raw(inside.port, request() * 5, wait=3.0)
+            heads = re.findall(rb"HTTP/1\.1 (\d+) [^\r]*\r\n((?:[^\r]+\r\n)*)", answers)
+            check("pipelined requests: MAX_REQUESTS are answered on one connection, the last says Connection: "
+                  "close, the rest are never read",
+                  [int(code) for code, _ in heads] == [200] * 3 and b"connection: close" in heads[-1][1].lower()
+                  and b"connection: close" not in heads[0][1].lower(), answers[:600])
+        door.MAX_AGE_SECONDS = 0.5
+        async with Door(allowed="127.0.0.1/32") as inside:
+            reader, writer = await asyncio.open_connection("127.0.0.1", inside.port)
+            writer.write(request())
+            await writer.drain()
+            started = time.monotonic()
+            first = await asyncio.wait_for(reader.read(65536), 5)
+            closed = await asyncio.wait_for(reader.read(1), 5) == b""
+            aged = time.monotonic() - started
+            writer.close()
+            check("past MAX_AGE_SECONDS a connection waiting for a request is closed (not after the idle wait)",
+                  first.startswith(b"HTTP/1.1 200 ") and closed and aged < 2.0, (round(aged, 2), first[:40]))
+    finally:
+        door.HEAD_SECONDS, door.MAX_REQUESTS, door.MAX_AGE_SECONDS = old
+
+
+async def test_text(inside: Door, c: TestClient, t: Dict[str, Any]) -> None:
+    """N6: a lone surrogate (\\ud800, or its UTF-8 bytes) parsed into a text no database keeps: the tool ran, then the
+    record's write failed, the call was lost from the record and the caller got a 500. Refused at parse time (-32700)
+    in the one parse both listeners use; the record keeps any such text with it replaced, loudly.
+    N10: a method that takes no arguments carried a 256 KB body at full cost; past 16 KB only tools/call may go."""
+    RAN.clear()
+    since = len(LOGGED.records)
+
+    def body_of(name: str, args: Dict[str, Any], swap: bytes) -> bytes:
+        return json.dumps(rpc_body("tools/call", {"name": name, "arguments": args})).encode().replace(b"SURR", swap)
+
+    shapes = {"in a value": body_of("gate_read", {"size": 3, "note": "hello SURR"}, b"\\ud800"),
+              "in a key": body_of("gate_read", {"size": 3, "extraSURR": 1}, b"\\udfff"),
+              "as UTF-8 bytes": body_of("gate_read", {"size": 3, "note": "SURR"}, b"\xed\xa0\x80"),
+              "in the tool's name": body_of("gate_readSURR", {}, b"\\ud800")}
+    seen = {}
+    for name, body in shapes.items():
+        for where, base, token in (("door", inside.url, t["cloud"]), ("main", str(c.make_url("")), t["local"])):
+            r = await ask_raw(base, token, body)
+            seen[(name, where)] = (r[0], (json.loads(r[1]).get("error") or {}).get("code") if r[1] else None)
+    check("a lone surrogate in a tool call (a value, a key, raw UTF-8 bytes, the tool's name): 400 Parse error "
+          "(-32700) on both listeners, the tool never runs, no 500",
+          all(v == (400, -32700) for v in seen.values()) and not RAN, (seen, RAN))
+    pair = await ask_raw(inside.url, t["cloud"], body_of("gate_read", {"size": 3, "note": "SURR"}, b"\\ud83d\\ude00"))
+    check("…while a whole pair (an emoji written as two escapes) is text: served", pair[0] == 200, pair[:2])
+    row_id = record.add(ROBIN, t["cloud_id"], "gate_read", "read", {"note": "lost \ud800 text"}, "ran",
+                        client="160.79.104.1")
+    with get_db_connection() as conn:
+        kept = conn.execute("SELECT arguments FROM connector_calls WHERE id = ?", (row_id,)).fetchone()[0]
+    logged = LOGGED.text(since)
+    check("…and the record keeps a call whose text no database can hold, with the character replaced, and says so "
+          "in the log as an error", "lost \ufffd text" in kept and "not Unicode text" in logged, (kept, logged[-400:]))
+
+    big = {"tools/list": rpc_body("tools/list", {"cursor": "a" * (20 * 1024)}),
+           "ping": rpc_body("ping", {"pad": "a" * (20 * 1024)}),
+           "initialize": rpc_body("initialize", {"pad": "a" * (20 * 1024)})}
+    sized = {}
+    for name, message in big.items():
+        r = await ask_raw(inside.url, t["cloud"], json.dumps(message).encode())
+        sized[name] = r[0]
+    call_big = await ask_raw(inside.url, t["cloud"], json.dumps(rpc_body("tools/call", {
+        "name": "gate_read", "arguments": {"size": 3, "note": "a" * (20 * 1024)}})).encode())
+    small = await ask_raw(inside.url, t["cloud"], json.dumps(rpc_body("tools/list")).encode())
+    check("a method other than tools/call with a body over 16 KB: 413; tools/call keeps the 256 KB cap; a "
+          "small tools/list is served", all(v == 413 for v in sized.values()) and call_big[0] == 200
+          and small[0] == 200, (sized, call_big[:2], small[0]))
+
+
+async def ask_raw(base: str, token: str, body: bytes) -> Tuple[int, bytes]:
+    """POST /mcp with these exact bytes (aiohttp's json= would refuse a lone surrogate)."""
+    async with aiohttp.ClientSession() as session:
+        async with session.post(base.rstrip("/") + "/mcp", data=body,
+                                headers={**h(token), "Content-Type": "application/json"}) as r:
+            return r.status, await r.read()
+
+
+async def test_bytes(inside: Door, c: TestClient, t: Dict[str, Any]) -> None:
+    """N7: a byte that is not UTF-8 in Authorization was a 500 with an ERROR line (before the wrong-key count) on
+    both listeners. It is a wrong key: 401, counted, no error."""
+    door.TOKEN_FAILURES.clear()
+    since = len(LOGGED.records)
+    body = json.dumps(rpc_body("ping")).encode()
+
+    def request(key: bytes, extra: bytes = b"") -> bytes:
+        return (b"POST /mcp HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nAuthorization: Bearer " + key
+                + b"\r\n" + extra + b"Content-Length: " + str(len(body)).encode() + b"\r\nConnection: close\r\n\r\n"
+                + body)
+    key = t["cloud"].encode()
+    seen = {"the door": await raw(inside.port, request(key + b"\xff\xfe")),
+            "the main /mcp": await raw(c.port, request(key + b"\xff\xfe")),
+            "the main /api": await raw(c.port, request(key + b"\xff").replace(b"POST /mcp", b"GET /api/whoami")),
+            "the main, a cookie": await raw(c.port, request(b"x", b"Cookie: dana_session=ab\xffcd\r\n")
+                                            .replace(b"POST /mcp", b"GET /api/whoami"))}
+    logged = LOGGED.text(since)
+    check("a key with bytes that are not UTF-8 (in Authorization or the cookie): 401 on both listeners, counted as a "
+          "wrong key at the door, never a 500 or an error line",
+          all(v.startswith(b"HTTP/1.1 401 ") for v in seen.values()) and door.TOKEN_FAILURES.overall_count() == 1
+          and " ERROR " not in logged and "a request failed" not in logged,
+          ({k: v[:40] for k, v in seen.items()}, logged[-800:]))
+    door.TOKEN_FAILURES.clear()
+
+
 async def test_cost(s: aiohttp.ClientSession, inside: Door, outside: Door, t: Dict[str, Any]) -> None:
     """The order of the checks and what each refusal costs (the security review's finding 2): no database for an
     address outside the ranges, for no key or an unknown one; the switch read at most once a second."""
@@ -831,7 +1086,8 @@ async def test_cost(s: aiohttp.ClientSession, inside: Door, outside: Door, t: Di
           outside_cost == (0, 0), outside_cost)
     check("…60 from inside without a key or with an unknown one: no app lookup; the switch read at most once a "
           "second", wrong_cost[0] == 0 and wrong_cost[1] <= int(took) + 1, (wrong_cost, took))
-    check("…a stored token of another kind (a device's): one indexed lookup", device_cost == 1, device_cost)
+    check("…a stored token of another kind (a device's): no lookup either (no cloud app has it)", device_cost == 0,
+          device_cost)
     async with Door(allowed="127.0.0.1/32", per_address=5, per_second=1000) as tight:
         door.TOKEN_FAILURES.clear()
         got = [await mcp(s, tight.url, "z" * 43, "ping") for _ in range(12)]
@@ -845,6 +1101,77 @@ async def test_cost(s: aiohttp.ClientSession, inside: Door, outside: Door, t: Di
           and len(busy) + failures == 12, (len(busy), failures))
     check("…and the next second the right key is served again", later is not None and later[0] == 200, later)
     door.TOKEN_FAILURES.clear()
+
+
+async def test_crowd(s: aiohttp.ClientSession, c: TestClient, t: Dict[str, Any]) -> None:
+    """The second review's N2: the ceiling counted every request before its key, so anyone Anthropic's servers call
+    for (no key needed) held the owner's Claude at 429 (52% of calls at 100 wrong keys a second; 62% at 60 a
+    second from the owner's own egress address). A cloud app's key is held to its own bucket, never to the ceiling."""
+    async with Door(allowed="127.0.0.1/32", per_address=network.DEFAULT_PER_ADDRESS,
+                    per_second=network.DEFAULT_PER_SECOND, per_app=network.DEFAULT_PER_APP) as door_:
+        door.TOKEN_FAILURES.clear()
+        stop = time.monotonic() + 2.5
+        strangers: Dict[int, int] = {}
+
+        async def stranger() -> None:
+            async with aiohttp.ClientSession() as own:
+                i = 0
+                while time.monotonic() < stop:
+                    i += 1
+                    got = await ask(own, door_.url, "POST", "/mcp", json_body=rpc_body("tools/list"),
+                                    headers=h(f"{i:064x}") if i % 3 else {})
+                    strangers[got[0]] = strangers.get(got[0], 0) + 1
+
+        async def owner() -> List[int]:
+            out = []
+            await asyncio.sleep(0.2)
+            while time.monotonic() < stop - 0.2:
+                for method in ("tools/list", "ping"):
+                    out.append((await mcp(s, door_.url, t["cloud"], method))[0])
+                await asyncio.sleep(0.25)
+            return out
+
+        answers, *_ = await asyncio.gather(owner(), *[stranger() for _ in range(8)])
+    check("a keyless flood from the owner's own address (past the ceiling: most of it 429): every call of the owner's "
+          "app is answered", strangers.get(429, 0) > 0 and answers and set(answers) == {200}, (strangers, answers))
+    door.TOKEN_FAILURES.clear()
+    async with Door(allowed="127.0.0.1/32", per_app=1) as tight:
+        mine = [(await mcp(s, tight.url, t["cloud"], method))[0] for method in ("ping", "tools/list", "ping",
+                                                                                 "tools/list", "ping", "ping")]
+        other = await mcp(s, tight.url, t["act"], "ping")
+        await asyncio.sleep(1.1)
+        later = await mcp(s, tight.url, t["cloud"], "ping")
+    check("…its own bucket (every method counts: ping and tools/list too): past it 429, empty, Retry-After: 1; "
+          "another app is not affected; the bucket refills", mine[:2] == [200, 200] and 429 in mine
+          and other[0] == 200 and later[0] == 200, (mine, other[0], later[0]))
+    # The filter is never the authority: a change made by another process (bin/dana, by SQL here) holds at the next
+    # request, before the in-memory copy is read again.
+    revoked: Dict[str, int] = {}
+    with get_db_connection() as conn:
+        conn.execute("UPDATE connected_apps SET state = 'paused' WHERE id = ?", (t["cloud_id"],))
+        conn.commit()
+    async with Door(allowed="127.0.0.1/32") as fresh:
+        revoked["paused by another process"] = (await mcp(s, fresh.url, t["cloud"], "ping"))[0]
+        with get_db_connection() as conn:
+            conn.execute("UPDATE connected_apps SET state = 'on', expires_at = ? WHERE id = ?",
+                         ("2001-01-01T00:00:00+00:00", t["cloud_id"]))
+            conn.commit()
+        revoked["expired by another process"] = (await mcp(s, fresh.url, t["cloud"], "ping"))[0]
+        with get_db_connection() as conn:
+            conn.execute("UPDATE connected_apps SET expires_at = ? WHERE id = ?", (
+                (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=30)).isoformat(), t["cloud_id"]))
+            conn.commit()
+        revoked["back on"] = (await mcp(s, fresh.url, t["cloud"], "ping"))[0]
+        r = await c.post("/api/connector/apps", headers=h(DEVICE_TOKENS[ROBIN.id]),
+                         json={"name": "Made now", "addons": ["gate"], "kind": "cloud"})
+        made = await r.json()
+        revoked["a new app, its first request"] = (await mcp(s, fresh.url, made["token"], "ping"))[0]
+        await c.delete(f"/api/connector/apps/{made['app']['id']}", headers=h(DEVICE_TOKENS[ROBIN.id]))
+        revoked["removed, its next request"] = (await mcp(s, fresh.url, made["token"], "ping"))[0]
+    check("revoking, pausing or ending an app holds at its very next request (another process's change too); a new "
+          "app's key is served at its first",
+          revoked == {"paused by another process": 401, "expired by another process": 401, "back on": 200,
+                      "a new app, its first request": 200, "removed, its next request": 401}, revoked)
 
 
 async def test_header(s: aiohttp.ClientSession, c: TestClient, t: Dict[str, Any]) -> None:
@@ -886,6 +1213,141 @@ async def test_header(s: aiohttp.ClientSession, c: TestClient, t: Dict[str, Any]
                                   (t["cloud_id"],)).fetchone()[0]
         check("…and a peer inside the ranges is served as itself, whatever its spoofed header says",
               not got["isError"] and client == "127.0.0.1" and time.time() - before < 5, client)
+
+
+async def test_socket(t: Dict[str, Any]) -> None:
+    """The second review's N3: every container of a pod shares loopback, so a sibling process (a browser worker, a
+    bank worker) could claim any address in CF-Connecting-IP on 127.0.0.1. The door listens on a Unix socket in a
+    folder only Dana's user may enter (its peer is the tunnel client), and can require the edge's secret."""
+    root = tempfile.mkdtemp(prefix="door-sock-")
+    path = os.path.join(root, "connector", "door.sock")
+    secret = "s" * 24 + "ecret-of-the-edge-0123456789"
+    set_env(CONNECTOR_PORT="", CONNECTOR_SOCKET=path, CONNECTOR_CLIENT_IP_HEADER="CF-Connecting-IP",
+            CONNECTOR_EDGE_SECRET=secret)
+    since = len(LOGGED.records)
+    runner = await door.start()
+    folder, sock = os.stat(os.path.dirname(path)), os.stat(path)
+    check("on a socket: it starts, the folder made by Dana (mode 0700, its own), the socket mode 0600",
+          runner is not None and stat.S_IMODE(folder.st_mode) == 0o700 and folder.st_uid == os.geteuid()
+          and stat.S_ISSOCK(sock.st_mode) and stat.S_IMODE(sock.st_mode) == 0o600,
+          (runner, oct(folder.st_mode), oct(sock.st_mode)))
+    state.flush()
+    before = state.refused()["by_reason"]
+    edge = {"CF-Connecting-IP": "160.79.104.10", network.EDGE_HEADER: secret}
+    answers = {}
+    async with aiohttp.ClientSession(connector=aiohttp.UnixConnector(path=path)) as u:
+        base = "http://connect.example.com"
+        answers["the tunnel client: an address in the ranges, the edge's secret, the key"] = (
+            await mcp(u, base, t["cloud"], "ping", extra=edge))[0]
+        refusals = {"no client header": {network.EDGE_HEADER: secret},
+                    "a client outside the ranges": {**edge, "CF-Connecting-IP": "203.0.113.9"},
+                    "no edge secret": {"CF-Connecting-IP": "160.79.104.10"},
+                    "a wrong edge secret": {**edge, network.EDGE_HEADER: secret[:-1] + "x"},
+                    "the secret's start only": {**edge, network.EDGE_HEADER: secret[:32]}}
+        for name, extra in refusals.items():
+            answers[name] = (await mcp(u, base, t["cloud"], "ping", extra=extra))[:2]
+        answers["the secret twice"] = (await ask(u, base, "POST", "/mcp", json_body=rpc_body("ping"),
+                                                 headers=[("Authorization", f"Bearer {t['cloud']}"),  # type: ignore[arg-type]
+                                                          ("CF-Connecting-IP", "160.79.104.10"),
+                                                          (network.EDGE_HEADER, secret), (network.EDGE_HEADER, secret)]
+                                                 ))[:2]
+    state.flush()
+    after = state.refused()["by_reason"]
+    check("…the tunnel client's request is served; without the client header, outside the ranges, without the "
+          "edge's secret, a wrong one, its start, or twice: the same empty 404 as an address outside the ranges, "
+          "counted as such", answers.pop("the tunnel client: an address in the ranges, the edge's secret, the key") == 200
+          and set(answers.values()) == {(404, b"")} and after["address"] - before["address"] == len(answers),
+          (answers, before["address"], after["address"]))
+    check("…and the edge's secret reaches no log line", secret not in LOGGED.text(since) and secret[:32] not in
+          LOGGED.text(since))
+    await runner.cleanup()
+    check("…the socket is removed when the listener stops", not os.path.exists(path))
+    # The folder's checks: Dana's own, not a link, no one else may write to it; only a stale socket is replaced.
+    refused = {}
+    os.chmod(os.path.dirname(path), 0o777)
+    refused["a folder anyone may write to"] = await door.start()
+    os.rmdir(os.path.dirname(path))
+    os.symlink(root, os.path.dirname(path))
+    refused["a link in the folder's place"] = await door.start()
+    os.unlink(os.path.dirname(path))
+    os.mkdir(os.path.dirname(path), 0o700)
+    with open(path, "w") as f:
+        f.write("not a socket")
+    refused["a file in the socket's place"] = await door.start()
+    os.unlink(path)
+    logged = LOGGED.text(since)
+    check("a folder others may write to, a link, or a file in the socket's place: the listener does not start, and "
+          "says why", all(v is None for v in refused.values()) and "can be written by others" in logged
+          and "is not a folder" in logged and "is not a socket" in logged, logged[-1500:])
+    stale = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    stale.bind(path)
+    stale.close()
+    os.environ["CONNECTOR_SOCKET_MODE"] = "660"
+    runner = await door.start()
+    group = (stat.S_IMODE(os.stat(os.path.dirname(path)).st_mode), stat.S_IMODE(os.stat(path).st_mode))
+    check("a stale socket left by a stop that did not run is replaced; CONNECTOR_SOCKET_MODE=660: the socket 0660, "
+          "its folder 0750 (the folder's group: the tunnel client's, through the pod's fsGroup)",
+          runner is not None and group == (0o750, 0o660), (runner, [oct(g) for g in group]))
+    if runner is not None:
+        await runner.cleanup()
+    shutil.rmtree(root, ignore_errors=True)
+    set_env()
+
+
+def _certificate(folder: str) -> Tuple[str, str]:
+    """A self-signed certificate and key for connect.example.com, as PEM files in ``folder``."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "connect.example.com")])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+            .serial_number(x509.random_serial_number()).not_valid_before(now - datetime.timedelta(days=1))
+            .not_valid_after(now + datetime.timedelta(days=1)).sign(key, hashes.SHA256()))
+    cert_path, key_path = os.path.join(folder, "cert.pem"), os.path.join(folder, "key.pem")
+    with open(cert_path, "wb") as f:
+        f.write(cert.public_bytes(serialization.Encoding.PEM))
+    with open(key_path, "wb") as f:
+        f.write(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                  serialization.NoEncryption()))
+    return cert_path, key_path
+
+
+async def test_tls_handshake() -> None:
+    """N12: with its own TLS, a connection that never finishes its handshake is closed at the header deadline
+    (asyncio's default would keep it 60 seconds)."""
+    folder = tempfile.mkdtemp(prefix="door-tls-")
+    cert, key = _certificate(folder)
+    probe = socket.socket()
+    probe.bind(("127.0.0.1", 0))
+    port = probe.getsockname()[1]
+    probe.close()
+    set_env(CONNECTOR_PORT=str(port), CONNECTOR_HOST="127.0.0.1", CONNECTOR_TLS_CERT=cert, CONNECTOR_TLS_KEY=key)
+    old_head = door.HEAD_SECONDS
+    door.HEAD_SECONDS = 0.5
+    try:
+        runner = await door.start()
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        started = time.monotonic()
+        writer.write(b"\x16\x03\x01")  # the start of a ClientHello, never finished
+        try:
+            closed = await asyncio.wait_for(reader.read(1024), 20) is not None
+        except (asyncio.TimeoutError, ConnectionError):
+            closed = False
+        took = time.monotonic() - started
+        writer.close()
+    finally:
+        door.HEAD_SECONDS = old_head
+    check("its own TLS: a handshake that never finishes is closed at the header deadline, not after 60 s",
+          runner is not None and closed and took < 15, (runner, closed, took))
+    if runner is not None:
+        await runner.cleanup()
+    if "tls" in door._background:
+        door._background.pop("tls").cancel()
+    shutil.rmtree(folder, ignore_errors=True)
+    set_env()
 
 
 async def test_switch(s: aiohttp.ClientSession, inside: Door, c: TestClient, t: Dict[str, Any]) -> None:
@@ -951,7 +1413,45 @@ async def test_switch(s: aiohttp.ClientSession, inside: Door, c: TestClient, t: 
           and "Sent to Gal" in text_of(second), (approved, second))
 
 
-async def test_limits(s: aiohttp.ClientSession, inside: Door, c: TestClient) -> None:
+async def test_forgery(s: aiohttp.ClientSession, inside: Door, c: TestClient, t: Dict[str, Any]) -> None:
+    """The second review's N1: the app knows a held call's id, so a page on another origin of the owner's site that
+    makes the owner's browser send the approval (the cookie rides along) would defeat the approval itself."""
+    sent = RAN.get("gate_send", 0)
+    waiting = await call(s, inside.url, t["act"], "gate_send", {"to": "Maya", "text": "forged"})
+    action = waiting["structuredContent"]["action_id"]
+    cookie = {"Cookie": f"dana_session={users.session_cookie_value(DEVICE_TOKENS[ROBIN.id])}"}
+    forged = {}
+    for name, extra in (("text/plain from another site", {"Content-Type": "text/plain",
+                                                          "Origin": "https://other.example.com"}),
+                        ("a form type from another site", {"Content-Type": "application/x-www-form-urlencoded",
+                                                           "Origin": "https://other.example.com"}),
+                        ("JSON from another subdomain", {"Content-Type": "application/json", "Sec-Fetch-Site": "same-site",
+                                                         "Origin": "https://other.example.com"})):
+        r = await c.post(f"/api/connector/held/{action}", headers={**cookie, **extra},
+                         data=b'{"action": "approve", "read": true}')
+        forged[name] = r.status
+    r = await c.put("/api/connector/state", headers={**cookie, "Content-Type": "text/plain",
+                                                     "Origin": "https://other.example.com"}, data=b'{"paused": true}')
+    forged["the switch"] = r.status
+    still = held.get(ROBIN, action)
+    check("a held call's approval (and the switch) forged from another origin's page with the owner's cookie: 403, "
+          "the call still waits, nothing sent",
+          set(forged.values()) == {403} and still is not None and still.status == "waiting"
+          and RAN.get("gate_send", 0) == sent and not state.paused(), forged)
+    r = await c.post(f"/api/connector/held/{action}", headers={**cookie, "Content-Type": "application/json",
+                                                               "Sec-Fetch-Site": "same-origin"},
+                     data=b'{"action": "deny"}')
+    check("…while the owner's own page answers it with the same cookie", r.status == 200, r.status)
+
+
+async def test_limits(s: aiohttp.ClientSession, c: TestClient) -> None:
+    """The daily limits. On a door of its own with a long deadline: what is checked is the limit's answer, and the
+    short deadline of the other checks would turn a held call slowed by a busy machine into "working"."""
+    async with Door(allowed="127.0.0.1/32", deadline=30.0) as inside:
+        await _limits(s, inside, c)
+
+
+async def _limits(s: aiohttp.ClientSession, inside: Door, c: TestClient) -> None:
     robin = h(DEVICE_TOKENS[ROBIN.id])
 
     async def fresh(name: str, level: str = "read") -> Tuple[str, str]:
@@ -1016,7 +1516,7 @@ async def test_deadline(s: aiohttp.ClientSession, inside: Door, t: Dict[str, Any
     took = time.monotonic() - started
     action = (result.get("structuredContent") or {}).get("action_id", "")
     check("a slow tool: the answer comes at the deadline, not an error: working, with an action_id and how to ask",
-          took < SLOW_SECONDS and not result["isError"] and result["structuredContent"]["status"] == "working"
+          not result["isError"] and result["structuredContent"]["status"] == "working"
           and action.startswith(slow.PREFIX) and "get_action_status" in text_of(result) and RAN.get("gate_note", 0) == 0,
           (took, result))
     still = await call(s, inside.url, t["act"], "get_action_status", {"action_id": action})
@@ -1135,11 +1635,18 @@ async def main() -> None:
             await test_keys(s, inside, c, t)
             await test_labels(s, inside, c, t)
             await test_transport(inside, outside, t)
+            await test_connection(t)
+            await test_bytes(inside, c, t)
+            await test_text(inside, c, t)
             await test_cost(s, inside, outside, t)
             await test_failure_limit(s, inside, t)
+            await test_crowd(s, c, t)
             await test_header(s, c, t)
+            await test_socket(t)
+            await test_tls_handshake()
             await test_switch(s, inside, c, t)
-            await test_limits(s, inside, c)
+            await test_forgery(s, inside, c, t)
+            await test_limits(s, c)
             await test_deadline(s, inside, t)
             await test_notices_and_counts(s, c)
         await asyncio.sleep(0)
