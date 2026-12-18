@@ -32,8 +32,8 @@ A run in a connected app's session (``connector-<app id>``, core/connector/scope
 **A connected app's request is approved only on its card** (docs/connector.md, "Approve only on the
 card"): the approval push of a held call, or of a prompt asked in work done for an app (its session, a
 watch it made: ``scope.asking_app``), carries no ``approve`` in ``actions`` (``deny`` only: a phone
-build that offers Approve only with ``approve`` there shows none), and :func:`answer` refuses to approve
-one (:class:`CardOnly`) unless the caller answers on the card (``on_card``: Now's card, never
+build that offers Approve only with ``approve`` there shows none; a pick's push carries no ``select``), and
+:func:`answer` refuses to approve one or make its pick (:class:`CardOnly`) unless the caller answers on the card (``on_card``: Now's card, never
 ``/api/followup/answer``, whoever calls it, with the push's token or the device's credentials).
 
 A connected app's call waiting for the user's OK (a held call, core/connector/held.py)
@@ -102,6 +102,18 @@ NOT_THE_CARD = frozenset({"watch", "car"})
 # before the card sent it may approve from another of its screens (the car, the watch bridge), so it must say so.
 READ_FIRST = ("Open this request in Dana and read all of it before you approve it. If your Dana app has no way to, "
               "update the app.")
+
+
+# A connected app's run is never given more steps (``extend_iterations``): it ends at the step limit and says so
+# (core/agent.py), so nothing can let it do ten more steps; a prompt to extend one (asked before) is refused.
+NO_MORE_STEPS = "A connected app's request is never given more steps in Dana: it ended where it stopped."
+
+
+def says_yes(action: str, selection: Any = None) -> bool:
+    """The answer lets a waiting prompt go on: an approve, or a pick of at least one option (an empty pick cancels,
+    like a deny). For a connected app's prompt such an answer is given only on its card, with ``read``, never from
+    the watch or the car (docs/connector.md, "Approve only on the card")."""
+    return action == "approve" or (action == "select" and bool(selection))
 
 
 class ReadFirst(ValueError):
@@ -277,7 +289,9 @@ def payload(run: Run) -> Optional[Dict[str, Any]]:
         options = [o.get("label") if isinstance(o, dict) else str(o) for o in pending.get("options") or []]
         data.update(kind="selection", title="Dana asks", text=short(pending.get("prompt") or "Pick one"),
                     options=[short(o, 80) for o in options if o][:10], multiple=bool(pending.get("multiple")),
-                    call_id=str(pending.get("tool_call_id") or ""), actions=["select", "reply"])
+                    call_id=str(pending.get("tool_call_id") or ""),
+                    # A connected app's pick is made only on its card, as its approve: the tap opens it.
+                    actions=["reply"] if connector_scope.asking_app(sid, pending) is not None else ["select", "reply"])
         call_id = data["call_id"]
     elif status == "iterations_exceeded" or _last_event(run, "iterations_exceeded") is not None:
         # The run's own event too: its owner may have closed the prompt already (a job's run gets stuck).
@@ -350,8 +364,8 @@ def answer(user: User, session_id: str, action: str, call_id: str = "", selectio
     card says it showed the whole text (opened, when it was long).
 
     Raises:
-        CardOnly: an approve of a connected app's request, not ``on_card``.
-        ReadFirst: an approve of a connected app's request ``on_card`` without ``read``.
+        CardOnly: an approve or a pick (:func:`says_yes`) of a connected app's request, not ``on_card``.
+        ReadFirst: an approve or a pick of a connected app's request ``on_card`` without ``read``.
         ValueError: an unknown action, or one that does not fit what waits.
         Gone: nothing waits, or another call than ``call_id`` does.
         core.runs.SessionBusyError: the session is working.
@@ -361,7 +375,7 @@ def answer(user: User, session_id: str, action: str, call_id: str = "", selectio
     status, waiting, pending = _waiting_call(user, session_id)
     if status is None or (call_id and waiting != call_id):
         raise Gone("That was already answered.")
-    if action == "approve" and connector_scope.asking_app(session_id, pending) is not None:
+    if says_yes(action, selection) and connector_scope.asking_app(session_id, pending) is not None:
         if not on_card:
             raise CardOnly()
         if not read:
