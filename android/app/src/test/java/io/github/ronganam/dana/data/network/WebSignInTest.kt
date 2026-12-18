@@ -10,12 +10,27 @@ import org.junit.Test
 class WebSignInTest {
     private val server = "https://dana.example.com"
 
-    @Test fun signsInWithTheTokenWithoutASessionCookie() {
+    @Test fun signsInWithTheTokenAsABearerHeaderWithoutASessionCookie() {
         val load = WebSignIn.load(server, "tok en/+", "/dashboard?zoom=98", cookies = "other=1")
         assertEquals(
-            WebSignIn.Load.Post("https://dana.example.com/login", "token=tok+en%2F%2B&next=%2Fdashboard%3Fzoom%3D98"),
+            WebSignIn.Load.SignIn(
+                "https://dana.example.com/login/device?next=%2Fdashboard%3Fzoom%3D98",
+                mapOf("Authorization" to "Bearer tok en/+")
+            ),
             load
         )
+        // The token never travels in the URL (logs, history, Referer).
+        assertFalse((load as WebSignIn.Load.SignIn).url.contains("tok"))
+    }
+
+    @Test fun fallsBackToTheFormForAnOlderServer() {
+        assertEquals(
+            WebSignIn.Load.Post("https://dana.example.com/login", "token=tok+en%2F%2B&next=%2Fdashboard%3Fzoom%3D98"),
+            WebSignIn.fallback(server, "tok en/+", "/dashboard?zoom=98")
+        )
+        assertTrue(WebSignIn.isDeviceSignIn(server, "$server/login/device?next=%2Fdashboard"))
+        assertFalse(WebSignIn.isDeviceSignIn(server, "$server/login?next=%2Fdashboard"))
+        assertFalse(WebSignIn.isDeviceSignIn(server, "https://elsewhere.example.com/login/device"))
     }
 
     @Test fun loadsThePageWithASessionCookie() {

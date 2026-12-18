@@ -313,6 +313,27 @@ model in [`SECURITY.md`](../../SECURITY.md). Tests: `bin/test test_security`
   by a Bearer token (no page can make a browser add one), `/mcp` (a token
   only), inbound webhooks (they prove their sender). Tests:
   `bin/test test_same_origin`.
+- **The tablet's and the TV's WebView sign-in.** The apps sign their
+  dashboard's WebView in at `GET /login/device?next=<page>` with the device
+  token as an `Authorization: Bearer` header (`WebView.loadUrl` with
+  headers): no page can make a browser send that header, so there is
+  nothing to forge and no origin to judge, on HTTPS and on plain HTTP alike;
+  the token never appears in a URL, a log, the history or a `Referer`. A
+  token that opens nothing: back to `/login?error=1`. Installed apps from
+  before it still `postUrl` the token to `POST /login`. Measured on an
+  Android emulator: over HTTPS (or `localhost`) that arrives with
+  `Origin: null` and `Sec-Fetch-Site: none` (the user's own navigation:
+  accepted as before); on plain HTTP (a LAN address, which a browser does
+  not trust) with `Origin: null` and no fetch metadata at all. That second
+  shape (`auth.legacy_webview_login`: POST `/login`, `Origin: null`, no
+  `Sec-Fetch-Site`, not HTTPS) is also what a sandboxed frame on another
+  plain-HTTP page can send, so it is accepted only with a paired tablet's or
+  TV's own token (refused as another origin's with any other valid token;
+  never a pairing code). Login CSRF through it needs a valid tablet or TV
+  token of this very server: whoever has one could already act as its user,
+  and could at most sign a victim's browser in as that tablet's user (what
+  the victim then does is seen by that user). Refusing it instead would
+  leave every older wall tablet and TV on a plain-HTTP LAN signed out.
 - **Push registrations.** A push registration (an FCM token or a UnifiedPush
   endpoint) belongs to the device that sent it; there is one per address, so
   the same address from another device moves it. Endpoints are https only

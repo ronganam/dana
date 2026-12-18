@@ -24,7 +24,7 @@ import aiohttp  # noqa: E402
 from aiohttp import web  # noqa: E402
 from aiohttp.test_utils import TestClient, TestServer, make_mocked_request  # noqa: E402
 
-from core import access, auth, db, same_origin, users  # noqa: E402
+from core import access, auth, db, devices, same_origin, users  # noqa: E402
 from core.auth import SESSION_COOKIE, setup_auth  # noqa: E402
 
 db.migrate()
@@ -244,6 +244,53 @@ async def main() -> None:
         r = await c.post("/login", data={"token": TOKEN, "next": "/"}, allow_redirects=False,
                          headers={"Origin": mine, "Sec-Fetch-Site": "same-origin"})
         check("…and the login page's own form", r.status == 302, r.status)
+
+        # --- The tablet's and the TV's WebView (third review, finding 7(a)) -----------------------------------
+        # Measured on an Android emulator (WebView 113): postUrl to http://10.0.2.2:PORT/login (not a potentially
+        # trustworthy origin) sends Origin: null and no Sec-Fetch-* at all; to http://localhost:PORT it sends
+        # Origin: null and Sec-Fetch-Site: none. The first was refused: no wall tablet or TV signed in on a LAN.
+        tablet_token, _ = devices.create(ROBIN, "tablet", "Hall tablet")
+        tv_token, _ = devices.create(ROBIN, "tv", "Living room TV")
+        phone_token, _ = devices.create(ROBIN, "phone", "Robin's phone")
+        plain_http = {"Origin": "null", "X-Requested-With": "io.github.ronganam.dana.kiosk"}
+
+        async def legacy(token: str, headers: Dict[str, str]) -> Any:
+            return await c.post("/login", data={"token": token, "next": "/dashboard"}, allow_redirects=False,
+                                headers=headers)
+        r_tab, r_tv = await legacy(tablet_token, plain_http), await legacy(tv_token, plain_http)
+        check("an installed tablet's or TV's postUrl on plain HTTP (Origin null, no fetch metadata) with its own "
+              "token: signed in", r_tab.status == r_tv.status == 302 and SESSION_COOKIE in r_tab.headers.get(
+                  "Set-Cookie", "") and r_tv.headers.get("Location") == "/dashboard", (r_tab.status, r_tv.status))
+        refused = {"a phone's token": (await legacy(phone_token, plain_http)).status,
+                   "a browser's token (TOKEN)": (await legacy(TOKEN, plain_http)).status,
+                   "over HTTPS (behind a proxy)": (await legacy(tablet_token, {**plain_http,
+                                                                                "X-Forwarded-Proto": "https"})).status,
+                   "with Sec-Fetch-Site cross-site": (await legacy(tablet_token, {**plain_http,
+                                                                                  "Sec-Fetch-Site": "cross-site"})).status}
+        code = devices.start_pairing(ROBIN, "browser", by=ROBIN).code
+        wrong = await legacy("not-a-token", plain_http)
+        paired = await legacy(code, plain_http)
+        check("…the same shape with anything else (another kind's token, HTTPS, cross-site fetch "
+              "metadata) is refused as another origin's: login CSRF from a sandboxed frame needs a tablet's or TV's "
+              "own token of this server", set(refused.values()) == {403}, refused)
+        check("…and a token that opens nothing, or a pairing code (never redeemed there), gets the usual "
+              "/login?error=1 without a cookie (the app reads it as unpaired)",
+              all(x.status == 302 and "error=1" in x.headers.get("Location", "") and "Set-Cookie" not in x.headers
+                  for x in (wrong, paired)), (wrong.status, paired.status))
+        r = await c.get("/login/device?next=%2Fdashboard%3Fzoom%3D98", allow_redirects=False,
+                        headers={"Authorization": f"Bearer {tablet_token}", **plain_http})
+        bad = await c.get("/login/device?next=/dashboard", allow_redirects=False,
+                          headers={"Authorization": "Bearer nope"})
+        none = await c.get("/login/device?next=https://other.example.com/", allow_redirects=False)
+        evil_next = await c.get("/login/device?next=//other.example.com/", allow_redirects=False,
+                                headers={"Authorization": f"Bearer {tablet_token}"})
+        check("GET /login/device with the token as a Bearer header (the new apps' WebView): the cookie, then the "
+              "page; a wrong or missing token: /login?error=1; never a redirect off the server; never cached",
+              r.status == 302 and r.headers.get("Location") == "/dashboard?zoom=98"
+              and SESSION_COOKIE in r.headers.get("Set-Cookie", "") and r.headers.get("Cache-Control") == "no-store"
+              and bad.status == none.status == 302 and "error=1" in bad.headers.get("Location", "")
+              and "Set-Cookie" not in bad.headers and evil_next.headers.get("Location") == "/",
+              (r.status, dict(r.headers), bad.status, none.status, evil_next.headers.get("Location")))
 
         # --- Local development's credential-less admin and DNS rebinding (third review, finding 1) ------------
         # A page at http://evil.example:PORT whose name now resolves to 127.0.0.1: same-origin with itself, so
