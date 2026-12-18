@@ -108,7 +108,10 @@ while a stored address / name is not valid (saved before the rules),
 stopped working (``store.needs_reconnect``), ``reconnect`` = ``[{part, label,
 reason, since, fix}]`` (``part`` "" for the whole connection, else e.g. a
 money source's id; ``fix``: where its Reconnect button goes, the addon's
-``reconnect_fix``). A passing ``test`` clears the whole connection's.
+``reconnect_fix``). A passing ``test`` clears the whole connection's. Only
+while some of its tools marked for connected apps are not offered to them
+(a write tool that does not say what free text it stores:
+docs/writing-an-addon.md), ``connector_problems`` = one sentence each.
 
 Every loaded addon the user's level allows is listed (``essentials``, which
 everyone has, with ``everyone: true``; ``ops`` only for a level with the
@@ -147,7 +150,7 @@ from core import addon_dirs, cards, lifecycle, now_hidden, user_locale, users
 from core.access import CAPABILITIES
 from core.auth import request_user, requires
 from core.users import User
-from core.addons import catalog, crypto, install, loader, state, store, webhooks
+from core.addons import catalog, crypto, install, loader, marks, state, store, webhooks
 from core.addons.addon import Addon, Field, InvalidValue, get_addon, all_addons
 from core.addons.hooks import Touches
 from core.same_origin import json_body
@@ -319,6 +322,10 @@ def addon_payload(user: User, addon: Addon, by: User) -> Dict[str, Any]:
         "webhooks": [w if by.id == user.id or not w["per_connection"] else {**w, "url": None}
                      for w in webhooks.described(addon, user)],
     }
+    connector_problems = marks.problems(addon.name)
+    if connector_problems:
+        # Tools marked for connected apps that are not offered to them (docs/writing-an-addon.md).
+        out["connector_problems"] = connector_problems
     if conn is not None and conn.account_conflict:
         # The account its service reports is held by another user's connection (whatsapp).
         out["account_conflict"] = conn.account_conflict

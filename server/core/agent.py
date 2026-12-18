@@ -9,8 +9,8 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 import litellm
 from core.runs import emit, add_undos, current_run
 from core.models import ModelProfile, escalation, resolve_profile
-from core import answer_ui, authorship, budget, clock, llm, text_guard, tool_failure, undo, usage, user_locale, user_profile, users
-from core.text import carries_untrusted, untrusted, wholly_framed_here
+from core import answer_ui, authorship, budget, clock, llm, text_guard, tool_failure, trust, undo, usage, user_locale, user_profile, users
+from core.text import untrusted, wholly_framed_here
 from core.users import User
 from core.addons import registry
 
@@ -655,7 +655,7 @@ class AgentOrchestrator:
 
     @staticmethod
     def _needs_user(tool_name: str, tool_args: Optional[Dict[str, Any]] = None,
-                    untrusted: bool = False) -> bool:
+                    untrusted: bool = False, wary: bool = False) -> bool:
         """The call suspends the run: a selection prompt, or a tool that sends
         something to another person / destroys something (``confirm``), or,
         in a turn with untrusted content, one that acts outside Dana with no
@@ -663,13 +663,15 @@ class AgentOrchestrator:
 
         ``untrusted``: the turn carries the shared phone screen or a tool
         result written by other people (:meth:`_read_untrusted`).
+        ``wary``: others' words read in an earlier turn are still in the
+        conversation (core/trust.py): a tool's ``wary`` calls ask.
 
         A tool the current user does not have never suspends (no approval
         card): it is executed like a made-up name and refused the same way."""
         if not registry.has_tool(users.current(), tool_name):
             return False
         return tool_name == SELECTION_TOOL_NAME or registry.needs_confirmation(
-            tool_name, tool_args or {}, untrusted=untrusted)
+            tool_name, tool_args or {}, untrusted=untrusted, wary=wary)
 
     @staticmethod
     async def _judge_for_app(tc: Dict[str, Any], iteration: int
@@ -694,18 +696,12 @@ class AgentOrchestrator:
 
     @staticmethod
     def _read_untrusted(messages: List[Dict[str, Any]]) -> bool:
-        """A tool of this turn (the messages after the last user message)
-        returned text written by other people: an ``untrusted_result`` tool
-        (an email), or any result holding a ``core.text.untrusted`` frame.
-        Read from the messages, so it holds across a suspension."""
-        for message in reversed(messages):
-            role = message.get("role")
-            if role == "user":
-                return False
-            if role == "tool" and (registry.returns_untrusted(message.get("name"))
-                                   or carries_untrusted(message.get("content"))):
-                return True
-        return False
+        """The turn whose prompt is ``messages`` is untrusted in full (core/trust.py): a connected app's
+        words anywhere in it (the system prompt, the history, a tool's result; framed, or found by the net),
+        or others' words read in this turn (an ``untrusted_result`` tool, any result or message holding a
+        ``core.text.untrusted`` frame after the last user message). Read from the messages, so it holds
+        across a suspension."""
+        return trust.read(messages).untrusted
 
     @staticmethod
     def _changes_something(tool_name: str) -> bool:
@@ -886,7 +882,7 @@ class AgentOrchestrator:
                 ]
                 if user is not None and registry.has_tool(user, answer_ui.TOOL_NAME):
                     shown = self._show(messages, new_entries, tool_calls_to_process,
-                                       bool(untrusted_content) or self._read_untrusted(messages))
+                                       bool(untrusted_content) or trust.read(messages).untrusted)
                     if shown is not None:
                         return shown
 
@@ -899,7 +895,10 @@ class AgentOrchestrator:
                 # needs the user.
                 # Untrusted for the calls that follow: the shared screen, or
                 # an email a tool of this turn has read.
-                tainted = bool(untrusted_content) or self._read_untrusted(messages)
+                # Others' words read in an earlier turn still in the conversation: the calls that matter ask.
+                reading = trust.read(messages)
+                tainted = bool(untrusted_content) or reading.untrusted
+                wary = reading.others_before
                 batch = []
                 held_call = None
                 if registry.acting_for() is not None:
@@ -918,7 +917,7 @@ class AgentOrchestrator:
                 else:
                     for tc in tool_calls_to_process:
                         parsed = self._parse_tool_call(tc)
-                        if self._needs_user(parsed[1], parsed[2], tainted):
+                        if self._needs_user(parsed[1], parsed[2], tainted, wary):
                             break
                         # A call after an untrusted read of the same batch waits for that result:
                         # it is decided again once the read's text is in the turn.
@@ -1009,12 +1008,14 @@ class AgentOrchestrator:
                 logger.info(f"Tool call '{tool_name}' requires confirmation. Suspending agent.")
                 approval = {"type": "approval_required", "id": tc_id, "name": tool_name, "args": tool_args}
                 reason = None
-                if tainted and not registry.needs_confirmation(tool_name, tool_args):
+                if (tainted or wary) and not registry.needs_confirmation(tool_name, tool_args):
                     # Asks only because this turn carries the shared phone
                     # screen, a chat context others wrote, or text a tool read
                     # that other people wrote.
                     if isinstance(untrusted_content, str):
                         reason = untrusted_content  # untrusted_context, or untrusted_result after a hand-over
+                    elif not untrusted_content:
+                        reason = UNTRUSTED_RESULT  # a tool's result, or others' words still in the history
                     else:
                         reason = "device_screen" if untrusted_content else UNTRUSTED_RESULT
                     approval["reason"] = reason

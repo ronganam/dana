@@ -38,8 +38,8 @@ async def _compile_first(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
     return {**args, "_spec": compiled.spec}
 
 
-@addon.tool(is_write=True, acts_outside=True, describe=words.describe, connector=Connector(
-    "add_watch_rule", "Add a watch rule", gives="making watches that act on your events (messages, calls, places) as this app", ask=True, pin=_compile_first, others_text=True, model=True,
+@addon.tool(is_write=True, acts_outside=True, wary=True, describe=words.describe, connector=Connector(
+    "add_watch_rule", "Add a watch rule", stores={"request": "watches.request"}, gives="making watches that act on your events (messages, calls, places) as this app", ask=True, pin=_compile_first, others_text=True, model=True,
     description=("Set up a watch from the user's own words: a standing instruction Dana follows when something happens "
                  "or by a deadline ('make sure the transfer from Maya arrives by tomorrow', 'when the dishwasher "
                  "finishes ask Gal to empty it', 'remind me at 20:30 or when I get in the car'). A reminder also "
@@ -84,7 +84,7 @@ async def list_watches(conn: Connection, include_closed: bool = False) -> str:
     return "\n".join(service.describe(r) for r in rows[:30])
 
 
-@addon.tool(is_write=True, acts_outside=True)
+@addon.tool(is_write=True, acts_outside=True, wary=True)
 async def update_watch(conn: Connection, watch_id: str, change: str) -> str:
     """Change a watch in plain words ('until Friday instead', 'also when I leave work', 'send it to Gal too').
 
@@ -112,7 +112,10 @@ async def _status(conn: Connection, watch_id: str, status: str, verb: str) -> st
     row = store.get(user, watch_id)
     if row is None or not service.app_sees(user, row):  # a connected app changes only the watches it may see
         return f"Error: no watch {watch_id}."
-    after = service.set_status(user, row, status)
+    try:
+        after = service.set_status(user, row, status)
+    except service.Invalid as e:
+        return f"Error: {' '.join(e.errors)}"
     undo.record(f"{verb} watch “{row['title']}”",
                 lambda: store.update(user, watch_id, status=row["status"], closed_at=row["closed_at"],
                                      next_time=row["next_time"], app_id=row.get("app_id")),
@@ -144,7 +147,7 @@ def _status_card(verb: str, yes: str) -> Any:
     return describe
 
 
-@addon.tool(is_write=True, describe=_status_card("Pause", "Pause"), connector=Connector("pause_watch_rule", "Pause a watch rule", gives="pausing a watch", ask=_not_its_own,
+@addon.tool(is_write=True, describe=_status_card("Pause", "Pause"), connector=Connector("pause_watch_rule", "Pause a watch rule", stores={}, gives="pausing a watch", ask=_not_its_own,
                                                others_text=True))
 async def pause_watch(conn: Connection, watch_id: str) -> str:
     """Pause a watch: nothing fires until it is resumed.
@@ -156,7 +159,7 @@ async def pause_watch(conn: Connection, watch_id: str) -> str:
 
 
 # Resuming switches a watch back on (the user's own paused watches too): a connected app always asks.
-@addon.tool(is_write=True, describe=_status_card("Resume", "Resume"), connector=Connector("resume_watch_rule", "Resume a watch rule", gives="resuming a watch", ask=True,
+@addon.tool(is_write=True, wary=True, describe=_status_card("Resume", "Resume"), connector=Connector("resume_watch_rule", "Resume a watch rule", stores={}, gives="resuming a watch", ask=True,
                                                others_text=True))
 async def resume_watch(conn: Connection, watch_id: str) -> str:
     """Resume a paused (or finished) watch.

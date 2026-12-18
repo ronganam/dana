@@ -319,7 +319,7 @@ def _describe_note(user: users.User, args: Dict[str, Any]) -> Approval:
                     question="Send it?", yes="Send", no="Don't send")
 
 
-@essentials_addon.tool(name="zz_fu_held", confirm=True, connector=Connector("zz_fu_held", "Send a note"),
+@essentials_addon.tool(name="zz_fu_held", confirm=True, connector=Connector("zz_fu_held", "Send a note", stores={}),
                        describe=_describe_note)
 async def zz_fu_held(conn, text: str, api_key: str = "") -> str:
     """Send a note to someone (asks first).

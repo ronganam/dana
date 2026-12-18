@@ -4,7 +4,7 @@ the HTTP routes share (docs/watches.md)."""
 import logging
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-from core import clock, undo
+from core import authorship, clock, undo
 from core.addons import may_see, registry
 from core.connector import apps as connector_apps, scope as connector_scope
 from core.users import User
@@ -127,9 +127,12 @@ async def save_new(user: User, sp: Dict[str, Any], request: str) -> Dict[str, An
     """Store a validated spec as a new active watch (a reminder gets its task now); returns the row."""
     task_id = await _with_task(user, sp, sp.get("task_id"))
     sp["task_id"] = task_id
-    doing_for = registry.acting_for()  # made in work for a connected app: the watch is that app's (actions.run_all)
+    # Made in work for a connected app, or from its words (a turn that read them, the request not typed by the
+    # user: core/authorship.py): the watch is that app's (actions.run_all).
+    doing_for = registry.acting_for()
+    app_id = doing_for.app_id if doing_for is not None else authorship.writer("", request)
     return store.create(user, title=sp["title"], kind=sp["kind"], request=request, spec=sp, task_id=task_id,
-                        next_time=_next(sp), app_id=doing_for.app_id if doing_for is not None else None)
+                        next_time=_next(sp), app_id=app_id or None)
 
 
 async def create_from_text(user: User, text: str) -> Tuple[Dict[str, Any], compiler.Compiled]:
@@ -212,19 +215,28 @@ async def enable(user: User, row: Mapping[str, Any]) -> Dict[str, Any]:
 
 
 def set_status(user: User, row: Mapping[str, Any], status: str) -> Dict[str, Any]:
-    """Pause or resume a watch (resuming a closed one makes it active again). The user resuming a watch whose
-    connected app can no longer act (Dana's own work: the page, Dana's chat; never an app) takes it over: it
-    becomes theirs (``app_id`` cleared)."""
+    """Pause or resume a watch (resuming a closed one makes it active again). A watch a connected app made stays
+    that app's for good (``app_id`` is never cleared: its request and spec are the app's words, and its fires
+    are the app's work): while the app can no longer act (paused, expired or removed) it cannot be resumed,
+    by anyone, anywhere.
+
+    Raises:
+        Invalid: a status other than active / paused, or resuming a watch whose app can no longer act.
+    """
     if status not in (store.ACTIVE, store.PAUSED):
         raise Invalid(["status must be active or paused"])
     sp = row["spec"]
-    fields: Dict[str, Any] = {}
-    if (status == store.ACTIVE and row.get("app_id") and registry.acting_for() is None
+    if (status == store.ACTIVE and row.get("app_id")
             and connector_scope.usable_app(user, row["app_id"]) is None):
-        fields["app_id"] = None
+        raise Invalid([ORPHAN])
     out = store.update(user, row["id"], status=status, closed_at=None,
-                       next_time=_next(sp) if status == store.ACTIVE else row["next_time"], **fields)
+                       next_time=_next(sp) if status == store.ACTIVE else row["next_time"])
     return out or dict(row)
+
+
+# Why a watch a connected app made cannot be turned on while that app can no longer act.
+ORPHAN = ("This watch was made by a connected app that can no longer act for you, so it stays paused: what it "
+          "does was written by that app. Delete it, or ask for a watch of your own.")
 
 
 def delete(user: User, watch_id: str) -> Optional[str]:

@@ -106,6 +106,15 @@ APP_SESSION_PREFIX = "connector-"
 OWNER_SPOKEN = f"(for_app IS NULL AND session_id NOT LIKE '{APP_SESSION_PREFIX}%')"
 
 
+def app_of_session(user_id: str, session_id: str) -> Optional[str]:
+    """The connected app whose work wrote into (or made) ``user_id``'s session ``session_id`` (``for_app``), or
+    None: every run there is that app's work (core/connector/scope.py ``app_of_run``)."""
+    with get_db_connection() as conn:
+        row = conn.execute("SELECT for_app FROM sessions WHERE user_id = ? AND session_id = ?",
+                           (user_id, session_id)).fetchone()
+    return str(row["for_app"]) if row is not None and row["for_app"] else None
+
+
 def holds_app_words(session_id: Any, for_app: Any = None) -> bool:
     """A session whose words include a connected app's (its own session, or one an app's work wrote into)."""
     return bool(for_app) or str(session_id or "").startswith(APP_SESSION_PREFIX)
@@ -272,8 +281,10 @@ def _load_json(raw):
 
 
 def create_new_session_db(user_id: str, session_id: str, title: str = "New Chat",
-                          context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """Creates a new session for the user (no-op if it already exists)."""
+                          context: Optional[Dict[str, Any]] = None, for_app: str = "") -> Dict[str, Any]:
+    """Creates a new session for the user (no-op if it already exists). Made in work done for a connected app,
+    or with ``for_app`` (a job started from an app's words: ``core.authorship.writer``), it is that app's for
+    good (``sessions.for_app``): every run in it is the app's work (core/connector/scope.py)."""
     if _is_thread(session_id):
         title, context = thread.THREAD_TITLE, None
     with get_db_connection() as conn:
@@ -282,6 +293,13 @@ def create_new_session_db(user_id: str, session_id: str, title: str = "New Chat"
             "debug_info, context, updated_at) VALUES (?, ?, '[]', NULL, 'idle', ?, '{}', ?, CURRENT_TIMESTAMP)",
             (user_id, session_id, title, json.dumps(context, ensure_ascii=False) if context else None)
         )
+        app = registry.acting_for()
+        owner_app = app.app_id if app is not None and app.user_id == str(user_id) else for_app
+        if owner_app and not _is_thread(session_id):
+            # Made in work done for a connected app (a watch it made, a job it started), or from its words: the
+            # app's for good.
+            conn.execute("UPDATE sessions SET for_app = ? WHERE user_id = ? AND session_id = ? AND for_app IS NULL",
+                         (owner_app, user_id, session_id))
         conn.commit()
     state = get_session_state(user_id, session_id)
     assert state is not None

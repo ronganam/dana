@@ -121,18 +121,25 @@ def _new_messages(history: List[Dict[str, Any]], tail: Optional[str]) -> List[Di
     return history
 
 
-def _conversation_item(msgs: List[Dict[str, Any]], limit: int = LEARN_ITEM_CHARS) -> Tuple[Optional[str], bool]:
-    """``(text, by_others)`` for the new part of a conversation; text None
-    when it is trivial. ``by_others``: a message carries text other people
-    wrote (a framed forward or context), so facts from it are proposals."""
+def _conversation_item(msgs: List[Dict[str, Any]], limit: int = LEARN_ITEM_CHARS,
+                       whole: Optional[List[Dict[str, Any]]] = None) -> Tuple[Optional[str], bool]:
+    """``(text, by_others)`` for the new part of a conversation (``whole``: the conversation it is part of,
+    when more of it is known); text None when it is trivial or when a connected app's words are anywhere in the
+    conversation (nothing a connected app says is ever learned from: core/trust.py, framed or found by the net).
+    ``by_others``: any message of the conversation carries text other people wrote (a tool's result, a framed
+    forward or context: Dana's own reply may restate it), so facts from it are proposals."""
+    from core import trust
+    found = trust.read(list(whole or []) + list(msgs))
+    if found.app:
+        return None, True
     user_texts: List[str] = []
     tools: set = set()
     lines: List[str] = []
-    by_others = False
+    by_others = found.others_now or found.others_before
     for m in msgs:
         role = m.get("role")
         raw = _msg_text(m.get("content"))
-        if role in ("user", "assistant") and carries_untrusted(raw):
+        if carries_untrusted(raw):
             by_others = True
         if role == "user":
             t = clean_text(raw)
@@ -299,7 +306,7 @@ async def collect_items(user: User, now: Optional[datetime.datetime] = None) -> 
         else:
             s, history, bm = data["row"], data["history"], data["bm"]
             new = _new_messages(history, bm.get("tail"))
-            text, by_others = _conversation_item(new) if new else (None, False)
+            text, by_others = _conversation_item(new, whole=history) if new else (None, False)
             if text:
                 if not fits(text):
                     continue

@@ -38,7 +38,7 @@ def probe(folder: Path) -> Dict[str, Any]:
     from cryptography.fernet import Fernet
     os.environ["CREDENTIALS_KEY"] = Fernet.generate_key().decode()
 
-    from core.addons import loader
+    from core.addons import loader, marks
     from core.addons.addon import get_addon
     from core.addons.schema import tool_parameters
     from cli.kit.schema import args_section, manifest_json
@@ -67,7 +67,8 @@ def probe(folder: Path) -> Dict[str, Any]:
         tools.append({"name": t.name, "file": inspect.getsourcefile(t.func), "line": inspect.getsourcelines(t.func)[1],
                       "summary": doc.split("\n\n")[0].strip(), "params": [p.name for p in tool_parameters(t.func)],
                       "documented": sorted(args_section(doc)), "is_write": t.is_write, "confirm": bool(t.confirm),
-                      "acts_outside": t.acts_outside, "schema": t.schema})
+                      "acts_outside": t.acts_outside, "schema": t.schema,
+                      "connector_problem": marks.problem(t)})
     out.update(loaded=True, manifest=manifest_json(a), tools=tools,
                hooks=[{"kind": h.kind, "key": h.key} for h in a.hooks],
                jobs=[j.key for j in a.jobs], services=[s.key for s in a.services],

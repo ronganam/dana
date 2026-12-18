@@ -229,6 +229,9 @@ class Tool:
     realtime: bool = True
     # Its face on the connector (core/connector/); None: no connected app sees it.
     connector: Optional[Connector] = None
+    # The calls that matter enough to ask in any turn that carries others' words, earlier ones included
+    # (core/trust.py; registry.needs_confirmation ``wary``).
+    wary: ConfirmRule = False
 
     @property
     def addons(self) -> Tuple[str, ...]:
@@ -600,7 +603,7 @@ class Addon:
              untrusted_result: bool = False, describe: Optional[DescribeRule] = None,
              shortcut: ConfirmRule = False, shortcut_prep: bool = False,
              shortcut_describe: Optional[Callable[[Optional[User], Dict[str, Any]], str]] = None,
-             connector: Optional[Connector] = None) -> Callable[[F], F]:
+             connector: Optional[Connector] = None, wary: ConfirmRule = False) -> Callable[[F], F]:
         """Register a function as a tool of this addon. The function's first
         parameter is ``conn`` (the user's connection), never in the schema.
 
@@ -653,6 +656,10 @@ class Addon:
                 and the calls that always ask; server/docs/connector.md). What a
                 call may do follows the flags above, decided as in a turn that
                 carries others' text. Without it no connected app sees the tool.
+            wary: The calls that matter enough to ask first in any turn that carries others' words, also when
+                they were read in an earlier turn still in the conversation (core/trust.py): a bool, or a
+                function of the call's arguments (``call_ha_service``: a lock, the alarm, a garage door, a
+                script). Such a call also asks in a turn that reads others' words now, like ``acts_outside``.
 
         Re-registering a name in the same addon replaces that tool in place
         (tests swap a tool for a fake this way); a name owned by another addon
@@ -674,7 +681,7 @@ class Addon:
                               is_write=bool(is_write or confirm), confirm=confirm, acts_outside=bool(acts_outside),
                               needs=needs_t, available=available, untrusted_result=bool(untrusted_result),
                               describe=describe, shortcut=shortcut, shortcut_prep=bool(shortcut_prep),
-                              shortcut_describe=shortcut_describe, connector=connector)
+                              shortcut_describe=shortcut_describe, connector=connector, wary=wary)
             if existing is not None:
                 self.tools[self.tools.index(existing)] = registered
                 logger.info(f"Replaced tool: {tool_name} ({self.name})")
@@ -682,6 +689,8 @@ class Addon:
                 self.tools.append(registered)
             _tools[tool_name] = registered
             _bump()
+            from core.addons import marks
+            marks.offered(registered)  # logs, once, a marked write tool that does not say what it stores
             logger.debug(f"Registered tool: {tool_name} ({self.name}, is_write={registered.is_write}, "
                          f"confirm={bool(confirm)})")
             return func
@@ -1190,8 +1199,10 @@ def _check_connector(tool_name: str, connector: Connector, schema: Mapping[str, 
     """
     known = ((schema.get("function") or {}).get("parameters") or {}).get("properties") or {}
     unknown = [k for k in connector.params or {} if k not in known]
+    unknown += [k for k in connector.stores or {} if k not in known]
     if unknown:
-        raise ValueError(f"Tool {tool_name!r}: Connector params names no parameter of it: {', '.join(unknown)}")
+        raise ValueError(f"Tool {tool_name!r}: Connector params or stores names no parameter of it: "
+                         f"{', '.join(unknown)}")
     if connector.name in CONNECTOR_CORE_TOOLS:
         raise ValueError(f"Tool {tool_name!r}: connector name {connector.name!r} is one of core's own connector tools")
     for other in _tools.values():

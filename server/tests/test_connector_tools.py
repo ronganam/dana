@@ -598,8 +598,13 @@ def test_about() -> None:
     check("every marked tool says what it gives an app (Connector(gives=))",
           all(t.connector.gives for t in marked), [t.connector.name for t in marked if not t.connector.gives])
     check("every add-on with marked tools has a line, made of its marked tools' phrases and what they may do",
-          all(line and line.startswith(catalog.gets(by_addon[a])) and line.endswith(catalog.how(by_addon[a]))
+          all(line and line.startswith(catalog.gets(by_addon[a]))
+              and line.removesuffix(" " + catalog.CODES_READABLE).endswith(catalog.how(by_addon[a]))
               for a, line in lines.items()), lines)
+    readable = sorted(a for a, line in lines.items() if line.endswith(catalog.CODES_READABLE))
+    check("third review, N8: the line of an add-on that lists messages others sent says a code may be readable "
+          "(the net hides the ones it recognises), and only theirs",
+          readable == ["phone", "telegram_account", "whatsapp"], readable)
     described = [a for a, line in lines.items() if get_addon(a).description.strip().rstrip(".") in line]
     check("no line is the add-on's own description (it speaks of what Dana does with it, not what an app gets)",
           not described, described)

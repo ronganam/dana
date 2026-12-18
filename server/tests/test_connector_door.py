@@ -116,7 +116,7 @@ def gate_read(conn: Any, size: int = 10) -> str:
     return "r" * size
 
 
-@gate.tool(is_write=True, connector=Connector("gate_note", "Write a slow note"))
+@gate.tool(is_write=True, connector=Connector("gate_note", "Write a slow note", stores={}))
 async def gate_note(conn: Any, text: str) -> str:
     """Write a note, slowly.
 
@@ -129,7 +129,7 @@ async def gate_note(conn: Any, text: str) -> str:
     return f"Noted {text}."
 
 
-@gate.tool(acts_outside=True, connector=Connector("gate_open", "Open the gate"))
+@gate.tool(acts_outside=True, connector=Connector("gate_open", "Open the gate", stores={}))
 def gate_open(conn: Any, which: str) -> str:
     """Open a gate.
 
@@ -140,7 +140,7 @@ def gate_open(conn: Any, which: str) -> str:
     return f"Opened {which}."
 
 
-@gate.tool(confirm=True, connector=Connector("gate_send", "Send a gate message"))
+@gate.tool(confirm=True, connector=Connector("gate_send", "Send a gate message", stores={}))
 def gate_send(conn: Any, to: str, text: str) -> str:
     """Send a message.
 

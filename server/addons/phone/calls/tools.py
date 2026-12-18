@@ -320,7 +320,7 @@ def _pin_suggestion(user: User, args: Dict[str, Any]) -> Dict[str, Any]:
 
 
 @addon.tool(is_write=True, needs=("tasks",), describe=_describe_accept, connector=Connector(
-    "accept_call_suggestion", "Accept a suggestion", gives="accepting a suggestion (making its task or event)", ask=_not_a_task, pin=_pin_suggestion, others_text=True,
+    "accept_call_suggestion", "Accept a suggestion", stores={"title": "tasks.title", "description": "tasks.description", "location": "", "group": ""}, gives="accepting a suggestion (making its task or event)", ask=_not_a_task, pin=_pin_suggestion, others_text=True,
     model=True,
     description=("Create the task or calendar event that a suggestion from a call or a phone notification describes "
                  "(list_call_suggestions), optionally with changes; it is linked to its source and can be undone in "
@@ -395,7 +395,7 @@ async def accept_call_suggestion(
     return f"Suggestion {result.get('status')}."
 
 
-@addon.tool(is_write=True, connector=Connector("dismiss_call_suggestion", "Dismiss a suggestion", gives="dismissing a suggestion", others_text=True))
+@addon.tool(is_write=True, connector=Connector("dismiss_call_suggestion", "Dismiss a suggestion", stores={}, gives="dismissing a suggestion", others_text=True))
 async def dismiss_call_suggestion(conn: Connection, suggestion_id: str) -> str:
     """Dismiss a call or notification suggestion the user doesn't want.
 
