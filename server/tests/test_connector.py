@@ -1651,6 +1651,9 @@ CODE_MESSAGES = [
  "Click https://accounts.example.com/x/abcdefghijklmnopqrstuvwxyz to continue",
  "Tap to continue: https://app.example.com/l/Ab3dE5fG7hI9jK1lM3nO5pQ7",
  "Here's your link https://example.com/go?token=Ab3dE5fG7hI9jK1lM3nO",
+ # third review, N8: a sign-in's number to match, a service's automated text, any language's word, digits spelled
+ "Someone is trying to sign in. Approve with 73 on your phone", "Uber: 4417. Reply STOP to unsubscribe",
+ "Twój kod weryfikacyjny to 552198", "Kode verifikasi Anda 339120", "Your code is: four one seven two nine three",
 ]
 # … each secret key or token of a known shape hidden wherever it is …
 SECRET_MESSAGES = ["Your access token is ghp_A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8", "key: sk-ant-api03-Ab3dE5fG7hI9jK1lM3nO5pQ7rS",
@@ -1686,6 +1689,9 @@ ORDINARY_MESSAGES = [
  "Use code SUMMER2024 for 20% off", "Discount code: WELCOME10", "Promo code SAVEBIG20", "Gal: 1530",
  "Enter 4500 in the amount field", "Tracking code 7382019AB",
  "See https://github.com/example/repo/commit/4f9a2b7c8d1e0f3a5b6c7d8e9f0a1b2c3d4e5f6a",
+ # third review, N8: a reference named a little further back, a "code" that names an institution or an order
+ "Here is the confirmation number for the hotel: 88321905", "The kids' school code (סמל מוסד) is 441234",
+ "Order code 7712 at the counter",
 ]
 
 def test_codes() -> None:
