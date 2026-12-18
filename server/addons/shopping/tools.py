@@ -13,6 +13,7 @@ from typing import Annotated, Any, Dict, List, Literal, Optional
 from pydantic import WithJsonSchema
 
 from core import users
+from core.text import untrusted
 from core.users import User
 from core.addons import Connection, Connector
 from addons.shopping import aisles, items as store_items, lists
@@ -42,8 +43,13 @@ def _note(lst: ShoppingList) -> str:
 
 def _line(item: Dict[str, Any]) -> str:
     extra = f" ({item['quantity']})" if item["quantity"] else ""
-    note = f" — {item['note']}" if item["note"] else ""
-    return f"- {item['name']}{extra}{note} [id: {item['id']}]"
+    # An item a connected app wrote: its words framed, naming the app (core/authorship.py).
+    name, note = item["name"], item["note"]
+    if item.get("added_by_app"):
+        name = untrusted(f"an item's name, written by the connected app {item['added_by_app']}, not by the user", name)
+        note = note and untrusted(f"an item's note, written by the connected app {item['added_by_app']}", note)
+    note = f" — {note}" if note else ""
+    return f"- {name}{extra}{note} [id: {item['id']}]"
 
 
 # A shared list holds what others added: framed over the connector.

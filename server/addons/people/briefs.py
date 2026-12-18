@@ -19,7 +19,7 @@ import re
 import sqlite3
 from typing import Dict, List, Optional
 
-from core import budget, clock, llm, user_locale, user_profile, users
+from core import authorship, budget, clock, llm, user_locale, user_profile, users
 from core.db import get_db_connection
 from core.text import untrusted
 from core.users import User
@@ -106,7 +106,7 @@ def brief_prompt(conn: sqlite3.Connection, user: User, r: sqlite3.Row) -> str:
     return f"""Write a short brief about {r['name']} for {who.name}, to glance at when they call or before meeting them.
 
 {about}Person: {r['name']}{f' (also: {names})' if names else ''}{f' — {r["relation"]}' if r['relation'] else ''}
-{me}'s notes: {r['notes'] or '(none)'}
+{me}'s notes: {authorship.framed(r, r['notes'], 'notes about this person') or '(none)'}
 Now: {clock.describe_now()}
 
 {heard}

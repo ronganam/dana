@@ -18,7 +18,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from core import outbound
+from core import authorship, outbound
 from core.db import get_db_connection
 from core.users import User
 from core.addons import sharing
@@ -332,8 +332,8 @@ async def create_entry(user: User, project_id: str, *, kind: str = "note", title
         conn.execute(
             """
             INSERT INTO entries (id, project_id, kind, title, body, fields, status, priority, due_at, tags, url,
-                                 user_id, created_by, url_set_by, section_id, decision)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                 user_id, created_by, url_set_by, section_id, decision, written_by_app)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 entry_id, project_id,
@@ -341,6 +341,7 @@ async def create_entry(user: User, project_id: str, *, kind: str = "note", title
                 clean_fields(fields), norm_status(status), norm_priority(priority),
                 clean_str(due_at) or None, clean_tags(tags), clean_str(url) or None,
                 owner, user.id, user.id if clean_str(url) else None, section, norm_decision(decision),
+                authorship.writing_app(),
             ),
         )
         conn.commit()
@@ -411,6 +412,9 @@ def update_entry(user: User, entry_id: str, *, kind: Optional[str] = None, title
     if url_changed:
         # Who set the link decides how freely it is downloaded (media.process_knowledge_media).
         sets.append("url_set_by = ?"); args.append(user.id)
+    if any(s.split(" ", 1)[0] in ("title", "body", "fields") for s in sets):
+        # An app's words, or the user's own once they change them (core/authorship.py).
+        sets.append("written_by_app = ?"); args.append(authorship.writing_app())
     with get_db_connection() as conn:
         if sets:
             sets.append("updated_at = CURRENT_TIMESTAMP")

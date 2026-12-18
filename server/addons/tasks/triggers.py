@@ -32,7 +32,7 @@ import logging
 import os
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from core import clock, notify
+from core import authorship, clock, notify
 from core.db import get_db_connection
 from core.text import escape_markdown
 from core.users import User
@@ -281,8 +281,11 @@ async def send_reminders(user: User, items: List[Dict[str, Any]], trigger_type: 
         return 0
     data = notify.reminder_data([{"task_id": str(i["id"]), "task_title": i.get("title") or "Untitled Task",
                                   "priority": (i.get("priority") or "medium").lower(),
-                                  "trigger_type": trigger_type} for i in ringing])
-    titles = [r["task_title"] for r in data["reminders"]]
+                                  "trigger_type": trigger_type,
+                                  "added_by_app": authorship.app_name(i.get("written_by_app"))} for i in ringing])
+    # A reminder a connected app wrote says so, quietly (core/authorship.py).
+    titles = [r["task_title"] + (f" (added by {r['added_by_app']})" if r.get("added_by_app") else "")
+              for r in data["reminders"]]
     logger.info(f"Sending {len(titles)} reminder(s) ({trigger_type}): {', '.join(titles)}")
     # The phone's push channel counts a queued event as sent (a phone that missed the ping fetches it on
     # its next sync).

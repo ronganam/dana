@@ -7,7 +7,7 @@ docs/access.md, "Sharing"). Data access lives in :mod:`.projects` and
 import logging
 from typing import Any, Callable, Dict, Optional
 
-from core import outbound, undoable
+from core import authorship, outbound, undoable
 from core.db import get_db_connection
 from core.text import escape_markdown
 from core.users import User
@@ -316,7 +316,8 @@ async def get_knowledge_item(conn: Connection, item_id: str) -> str:
             return f"Error: No entry with ID `{item_id}`. Use `list_project_entries` or `search_knowledge` to find valid IDs."
         await files.fill_texts(row["user_id"], entry.get("files") or [])
 
-        title = escape_markdown(entry.get("title") or "Untitled")
+        # An entry a connected app wrote: its words framed, naming the app (core/authorship.py).
+        title = authorship.framed(entry, escape_markdown(entry.get("title") or "Untitled"), "an entry's title")
         res = f"### {title}\n"
         res += f"- ID: `{entry['id']}` | kind: {entry['kind']} | status: {entry['status']} | priority: {entry['priority']}\n"
         if entry.get("section_id"):
@@ -338,12 +339,13 @@ async def get_knowledge_item(conn: Connection, item_id: str) -> str:
             res += "\n**Fields:**\n"
             for f in entry["fields"]:
                 if isinstance(f, dict):
-                    res += f"- {escape_markdown(str(f.get('name', '?')))}: {escape_markdown(str(f.get('value', '')))}\n"
+                    value = authorship.framed(entry, escape_markdown(str(f.get('value', ''))), "an entry's field")
+                    res += f"- {escape_markdown(str(f.get('name', '?')))}: {value}\n"
         for label, key in (("Summary", "summary"), ("Transcript", "transcript")):
             if entry.get(key):
                 res += f"\n**{label}:**\n{escape_markdown(str(entry[key]))}\n"
         if entry.get("body"):
-            res += f"\n**Body:**\n{entry['body']}"
+            res += f"\n**Body:**\n{authorship.framed(entry, entry['body'], 'an entry written by a connected app')}"
         if entry.get("files"):
             res += "\n\n**Files:**\n"
             for f in entry["files"]:

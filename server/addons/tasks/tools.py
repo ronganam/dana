@@ -14,7 +14,7 @@ import re
 import sqlite3
 from typing import Any, Dict, List, Literal, Optional, Tuple
 
-from core import answer_ui, clock, undoable, users, zones
+from core import answer_ui, authorship, clock, undoable, users, zones
 from core.addons import Connection, Connector, sharing
 from core.db import get_db_connection
 from core.text import untrusted
@@ -498,7 +498,7 @@ async def list_tasks(conn: Connection, completed: bool = False, group: Optional[
             rows = db.execute(
                 f"""
                 SELECT t.id, t.title, t.description, t.priority, t.due_date, t.triggers, t.group_id, t.user_id,
-                       tg.name AS group_name
+                       t.written_by_app, tg.name AS group_name
                 FROM tasks t LEFT JOIN task_groups tg ON t.group_id = tg.id
                 WHERE t.status = ? AND {where}
                 ORDER BY {'t.updated_at' if completed else 't.created_at'} DESC, t.rowid DESC LIMIT ?
@@ -534,7 +534,9 @@ async def list_tasks(conn: Connection, completed: bool = False, group: Optional[
         desc = r["description"] or ""
         if len(desc) > DESCRIPTION_SHOWN:
             desc = desc[:DESCRIPTION_SHOWN] + "… (cut)"
-        lines.append(f"- {r['title']} [{place}]" + (f" ({' · '.join(bits)})" if bits else "")
+        # A task a connected app wrote: its words framed, naming the app (core/authorship.py).
+        title, desc = authorship.framed(r, r["title"], "a task's title"), authorship.framed(r, desc, "a task's note")
+        lines.append(f"- {title} [{place}]" + (f" ({' · '.join(bits)})" if bits else "")
                      + (f" — {desc}" if desc else "") + f" (ID: {r['id']})")
     if total > len(rows):
         lines.append(f"(Cut: {len(rows)} of {total} shown; there are {total - len(rows)} more: pass a group"

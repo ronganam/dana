@@ -43,7 +43,7 @@ from core.agent import limit_tool_output
 from core.connector import apps, asks, catalog, held as held_calls, record, slow
 from core.runs import Run, SessionBusyError, runs
 from core.session import create_new_session_db, get_session_state, set_session_title
-from core.text import framed_here, untrusted
+from core.text import untrusted, wholly_framed_here
 from core.users import User
 
 DEVICE = "mcp"
@@ -85,8 +85,9 @@ def failure(sentence: str) -> Reply:
 
 
 def framed(source: str, text: str) -> str:
-    """``text`` inside ``core.text.untrusted``'s frame, unless a frame made here holds it already."""
-    return text if framed_here(text) else untrusted(source, text)
+    """``text`` inside ``core.text.untrusted``'s frame, unless it is already one frame made here, whole (a text
+    with a frame inside, of one task among others, is framed again: the rest is others' text too)."""
+    return text if wholly_framed_here(text) else untrusted(source, text)
 
 
 def failed_sentence(tool_name: str, content: Any) -> str:
