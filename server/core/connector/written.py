@@ -1,4 +1,4 @@
-"""The net under "Whose words" (docs/connector.md, "The net").
+"""The net under "Whose words" (docs/connector.md, "The net"; table ``connector_texts``, core m0022).
 
 Marking an app's words (core/authorship.py) depends on every writer cooperating: an add-on that stores an
 app's text and puts it into a prompt without its frame would let it be read as Dana's own. This net does not

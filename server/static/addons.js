@@ -656,6 +656,7 @@
       : `<button class="btn-primary" data-act="reconnect">${esc(fix.label)}</button>`;
     const tone = st.key === "locked" || st.key === "server-off" ? "" : st.key === "reconnect" ? "warm" : "bad";
     const reason = st.reason ? `<div class="itg-note ${tone}" role="status"><i data-lucide="${st.key === "locked" ? "lock" : st.key === "reconnect" ? "plug-zap" : st.key === "server-off" ? "power-off" : "triangle-alert"}"></i><span>${esc(st.reason)}</span>${fixButton ? `<div class="itg-actions">${fixButton}</div>` : ""}</div>` : "";
+    const appNotes = (item.connector_problems || []).map((p) => `<div class="itg-note warm" role="note"><i data-lucide="unplug"></i><span>${esc(p)}</span></div>`).join("");
     const status = ui.status ? `<div class="itg-status ${esc(ui.status.tone || "")}" role="status">${esc(ui.status.text)}</div>` : `<div class="itg-status hidden" role="status"></div>`;
     let settings = "";
     if (item.connected && !item.everyone) {
@@ -685,7 +686,7 @@
         <div class="itg-hero-text"><p dir="auto">${esc(item.description || "")}</p>
           <span class="itg-hero-meta">${statusChip(st)}${meta ? `<span class="itg-row-meta" dir="auto">${esc(meta)}</span>` : ""}</span></div>
       </header>
-      ${reason}${status}
+      ${reason}${appNotes}${status}
       ${item.connected ? settings + renderExamples(item) + renderAdds(item) + renderNeeds(item, items)
         : renderAdds(item) + renderNeeds(item, items) + renderSteps(item, ui)}
       ${renderWebhooks(item)}

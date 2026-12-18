@@ -839,8 +839,15 @@ class Connector:
     app's call of a tool not marked is refused. ``gives`` is what the tool hands a connected app, in a
     short phrase the person choosing reads on the Connected apps page ("your bank transactions, with payees,
     amounts and dates"): say the sensitive things plainly (whose messages, which numbers, where you were);
-    without it the page shows the title. The input schema is otherwise the tool's own; what a call may do
-    follows its flags."""
+    without it the page shows the title. ``stores`` is required of a tool that changes something (a change or
+    more): which of its arguments are free text and where that text is kept, ``{"name":
+    "showcase_plants.name"}`` (several places separated by commas; ``""``: free text kept nowhere), or ``{}``
+    when it keeps no free text (a send, a device command). A ``UserTable`` over a declared table then marks
+    which connected app wrote each such column, and what the add-on puts into a prompt is framed where it holds
+    an app's words (core/addons/marks.py; docs/writing-an-addon.md, "Text a connected app writes"). A tool
+    that changes something and declares nothing is not offered to connected apps (it still loads, and Dana's own
+    agent uses it as before). The input schema is otherwise the tool's own; what a call may do follows its
+    flags."""
     name: str
     title: str
     description: Optional[str] = None
@@ -850,6 +857,7 @@ class Connector:
     others_text: bool = False
     model: bool = False
     gives: Optional[str] = None
+    stores: Optional[Mapping[str, str]] = field(default=None, hash=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not CONNECTOR_NAME.match(self.name) \
@@ -871,6 +879,9 @@ class Connector:
             raise ValueError(f"Connector({self.name!r}): model must be True or False")
         if self.gives is not None:
             _line(f"Connector({self.name!r})", "gives", self.gives, MAX_CONNECTOR_GIVES)
+        if self.stores is not None:
+            from core.addons.marks import parse_stores
+            parse_stores(self.name, self.stores)
         if self.params is not None and (not isinstance(self.params, Mapping) or any(
                 not isinstance(k, str) or not isinstance(v, str) or not v.strip()
                 or len(v) > MAX_CONNECTOR_DESCRIPTION for k, v in self.params.items())):

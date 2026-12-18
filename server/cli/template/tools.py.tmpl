@@ -1,6 +1,11 @@
 """The ``{{name}}`` tools. The schema the model sees comes from the type hints and the docstring:
 its first line says what the tool does, and every parameter is described under ``Args:``
-(bin/dana addons check fails otherwise). ``conn`` (the user's connection) is left out of it."""
+(bin/dana addons check fails otherwise). ``conn`` (the user's connection) is left out of it.
+
+To offer a tool to connected apps (other assistants using Dana), mark it ``connector=Connector(...)``; one that
+changes something also says which arguments are free text and where they are stored
+(``stores={"title": "{{name}}_items.title"}``, or ``stores={}``), and keeps them in a ``UserTable`` (``texts=``),
+or it is not offered (docs/writing-an-addon.md, "Text a connected app writes")."""
 
 import os
 

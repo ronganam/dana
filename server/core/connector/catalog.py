@@ -13,7 +13,7 @@ import inspect
 import re
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from core.addons import registry
+from core.addons import marks, registry
 from core.addons.addon import Addon, Tool, all_tools, get_addon
 from core.users import User
 
@@ -119,7 +119,9 @@ def annotations(tool: Tool) -> Dict[str, bool]:
 def marked(user: User, addons: Iterable[str] = ()) -> List[Tool]:
     """The marked tools ``user`` has, of ``addons`` (every add-on when empty), in order."""
     wanted = set(addons)
-    return [t for t in registry.tools_for(user) if t.connector is not None and (not wanted or t.addon in wanted)]
+    # A tool that changes something and does not say what free text it stores is never offered (core/addons/marks.py).
+    return [t for t in registry.tools_for(user) if t.connector is not None and marks.offered(t)
+            and (not wanted or t.addon in wanted)]
 
 
 def visible(user: User, addons: Sequence[str], level: str) -> List[Tool]:

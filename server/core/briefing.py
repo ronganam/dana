@@ -49,7 +49,7 @@ import time
 from typing import Any, Dict, FrozenSet, List, Optional, Set, Tuple
 
 from core import authorship, budget, clock, composers, llm, notify as notify_mod, signals, user_locale, user_profile, users, webpush
-from core.addons import BriefingContext, Section, registry, store
+from core.addons import BriefingContext, Section, marks, registry, store
 from core.addons.addon import get_addon
 from core.db import get_db_connection
 from core.notify import notify
@@ -215,7 +215,8 @@ def collect(kind: str, user: User, now: datetime.datetime,
             continue
         if section is None:
             continue
-        out[hook.key] = _trim_counts(kind, hook, section)
+        # A connected app's words in an installed add-on's section are marked, so the prompt frames them.
+        out[hook.key] = _trim_counts(kind, hook, marks.mark_section(hook.addon, user, section))
     return out
 
 
@@ -244,7 +245,8 @@ async def collect_async(kind: str, user: User, now: datetime.datetime,
             continue
         if section is None:
             continue
-        out[hook.key] = _trim_counts(kind, hook, section)
+        # A connected app's words in an installed add-on's section are marked, so the prompt frames them.
+        out[hook.key] = _trim_counts(kind, hook, marks.mark_section(hook.addon, user, section))
     return out
 
 

@@ -38,7 +38,7 @@ from typing import Any, Dict, FrozenSet, Iterable, Iterator, List, Mapping, Opti
 
 from core import action_log, events, text_guard, tool_usage
 from core.users import User
-from core.addons import state, store
+from core.addons import marks, state, store
 from core.addons.addon import Addon, Tool, all_tools, find_tool, get_addon, all_addons, version
 from core.addons.hooks import Channel, EventType, Handler, Hook, Job, Service, SessionOwner
 from core.addons.schema import flatten_for_realtime
@@ -387,6 +387,8 @@ async def execute(user: Optional[User], name: str, arguments: Mapping[str, Any])
         value = await action_log.logged(user, name, arguments, call)
     else:
         value = await call()
+    # A connected app's words the add-on's result holds unframed are framed whole (core/addons/marks.py).
+    value = marks.frame_unmarked(tool.addon, user, value, f"what the {name} tool returned")
     if acting_for() is not None:  # a connected app never reads login codes or whole card numbers
         others = tool.untrusted_result or (tool.connector is not None and tool.connector.others_text)
         value = text_guard.value_for_app(value, others)
@@ -412,7 +414,8 @@ def prompt_section(user: Optional[User], name: str) -> str:
     except Exception:
         logger.exception(f"prompt section of {name} failed for user {user.id}; continuing without it")
         return ""
-    return text if isinstance(text, str) else ""
+    # A connected app's words the add-on put in unframed are framed whole (core/addons/marks.py).
+    return marks.frame_unmarked(name, user, text, f"the {addon.title} add-on's section") if isinstance(text, str) else ""
 
 
 def prompt_sections(user: Optional[User]) -> List[str]:

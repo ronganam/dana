@@ -52,9 +52,12 @@ def welcome(user: User) -> None:
 
 # --- reference: prompt_section ---
 def plants_section(user: User) -> str:
-    """The user's plants in the system prompt, every turn (cheap: one small query)."""
+    """The user's plants in the system prompt, every turn (cheap: one small query). A name a connected app wrote
+    is framed as its words (``framed``): while one is here, every turn reads an app's words and asks before
+    acting outside Dana, so a section like this one is better left to the user's own words where it can."""
+    from core.addons import framed
     from addons.showcase import store
-    names = [p["name"] for p in store.plants(user)]
+    names = [framed(p, "name", "a plant's name") for p in store.plants(user)]
     return f"The user's house plants: {', '.join(names)}." if names else ""
 # --- end ---
 

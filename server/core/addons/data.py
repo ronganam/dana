@@ -14,13 +14,18 @@ Every method accepts a :class:`~core.users.User` (or user id string) and an
 optional open ``sqlite3.Connection`` (when omitted it opens one via
 :func:`core.db.get_db_connection` and commits writes). Table and column names
 are validated as SQL identifiers; values are always parameterised.
+
+A connected app's words: the text columns a tool declared in ``Connector(stores=)`` (or ``texts=``) are marked
+with whose words each write is (core/addons/marks.py), and rows an app wrote text in come back with
+``app_text`` / ``written_by_app``, so ``core.addons.framed(row, column, what)`` frames that text in a prompt.
 """
 
 import re
 import sqlite3
 from contextlib import contextmanager
-from typing import Any, Dict, Iterator, List, Mapping, Optional, Sequence, Union
+from typing import Any, Dict, Iterator, List, Mapping, Optional, Sequence, Set, Union
 
+from core.addons import marks
 from core.db import get_db_connection
 from core.users import User
 
@@ -44,10 +49,26 @@ def _uid(user: UserRef) -> str:
 class UserTable:
     """User-scoped CRUD helpers for one SQLite table with a ``user_id`` column."""
 
-    def __init__(self, table: str, *, id_col: str = "id", user_col: str = "user_id") -> None:
+    def __init__(self, table: str, *, id_col: str = "id", user_col: str = "user_id", texts: Sequence[str] = ()) -> None:
         self.table = _ident(table, "table name")
         self.id_col = _ident(id_col, "id column")
         self.user_col = _ident(user_col, "user column")
+        self.texts = tuple(_ident(c, "text column") for c in texts)
+
+    def text_columns(self) -> Set[str]:
+        """The columns whose text a connected app may write: ``texts`` and those a tool declared in
+        ``Connector(stores=)`` (core/addons/marks.py). Their writes are marked with whose words they are."""
+        return set(self.texts) | marks.declared_columns(self.table)
+
+    def _mark(self, c: sqlite3.Connection, uid: str, row_id: Any, values: Mapping[str, Any]) -> None:
+        columns = self.text_columns()
+        if columns and row_id is not None and any(k in columns for k in values):
+            marks.write(c, uid, self.table, row_id, columns, values)
+
+    def _attach(self, c: sqlite3.Connection, uid: str, rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        if rows and self.text_columns():
+            marks.attach(c, uid, self.table, self.id_col, rows)
+        return rows
 
     @contextmanager
     def _conn(self, conn: Optional[sqlite3.Connection], *, write: bool = False) -> Iterator[sqlite3.Connection]:
@@ -65,7 +86,7 @@ class UserTable:
         with self._conn(conn) as c:
             row = c.execute(f"SELECT * FROM {self.table} WHERE {self.id_col} = ? AND {self.user_col} = ?",
                             (row_id, uid)).fetchone()
-        return dict(row) if row is not None else None
+            return self._attach(c, uid, [dict(row)])[0] if row is not None else None
 
     def exists(self, user: UserRef, row_id: Any, *, conn: Optional[sqlite3.Connection] = None) -> bool:
         """True when ``user`` owns a row with ``id_col == row_id``."""
@@ -91,7 +112,7 @@ class UserTable:
             args.append(int(limit))
         with self._conn(conn) as c:
             rows = c.execute(sql, args).fetchall()
-        return [dict(r) for r in rows]
+            return self._attach(c, uid, [dict(r) for r in rows])
 
     def count(self, user: UserRef, *, where: str = "", params: Sequence[Any] = (),
               conn: Optional[sqlite3.Connection] = None) -> int:
@@ -118,7 +139,9 @@ class UserTable:
         sql = f"INSERT INTO {self.table} ({', '.join(cols)}) VALUES ({placeholders})"
         with self._conn(conn, write=True) as c:
             cur = c.execute(sql, [data[k] for k in cols])
-        return data[self.id_col] if self.id_col in data else cur.lastrowid
+            row_id = data[self.id_col] if self.id_col in data else cur.lastrowid
+            self._mark(c, uid, row_id, data)
+        return row_id
 
     def update(self, user: UserRef, row_id: Any, values: Mapping[str, Any], *,
                conn: Optional[sqlite3.Connection] = None) -> bool:
@@ -133,6 +156,8 @@ class UserTable:
         sql = f"UPDATE {self.table} SET {sets} WHERE {self.id_col} = ? AND {self.user_col} = ?"
         with self._conn(conn, write=True) as c:
             cur = c.execute(sql, [*values.values(), row_id, uid])
+            if cur.rowcount > 0:
+                self._mark(c, uid, row_id, values)
         return cur.rowcount > 0
 
     def delete(self, user: UserRef, row_id: Any, *, conn: Optional[sqlite3.Connection] = None) -> bool:
@@ -141,6 +166,8 @@ class UserTable:
         with self._conn(conn, write=True) as c:
             cur = c.execute(f"DELETE FROM {self.table} WHERE {self.id_col} = ? AND {self.user_col} = ?",
                             (row_id, uid))
+            if cur.rowcount > 0 and self.text_columns():
+                marks.forget(c, uid, self.table, [row_id])
         return cur.rowcount > 0
 
     def delete_where(self, user: UserRef, where: str = "", params: Sequence[Any] = (), *,
@@ -153,5 +180,11 @@ class UserTable:
             sql += f" AND ({where})"
             args.extend(params)
         with self._conn(conn, write=True) as c:
+            gone = None
+            if self.text_columns():
+                gone = [r[0] for r in c.execute(sql.replace("DELETE FROM", f"SELECT {self.id_col} FROM", 1),
+                                                 args).fetchall()]
             cur = c.execute(sql, args)
+            if gone:
+                marks.forget(c, uid, self.table, gone)
         return int(cur.rowcount)
