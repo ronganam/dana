@@ -203,6 +203,32 @@ def search_conversations(user_id: str, q: str, limit: int = 20) -> List[Dict[str
     return list(found.values())
 
 
+# A frame of others' words, and one around a connected app's words, as stored messages hold them.
+_OTHERS = "%UNTRUSTED_TEXT%"
+_APP = "%written by the connected app%"
+
+
+def carried(user_id: str, conversation_ids: Sequence[int] = (), thread_id: str = "") -> Dict[Any, str]:
+    """Whose words the model read in each of ``user_id``'s archived conversations (``conversation_ids``), and in
+    the messages still in ``thread_id`` (key ``"live"``): ``"app"`` (a connected app's), ``"others"`` (other
+    people's: a tool's result or a context that held a frame) or ``""``. Dana's words there may repeat them."""
+    out: Dict[Any, str] = {}
+    ids = sorted({int(i) for i in conversation_ids})
+    with get_db_connection() as conn:
+        if ids:
+            marks = ",".join("?" * len(ids))
+            for r in conn.execute(
+                    f"SELECT conversation_id, MAX(message LIKE ?) AS app, MAX(message LIKE ?) AS others "
+                    f"FROM thread_archive WHERE user_id = ? AND conversation_id IN ({marks}) GROUP BY conversation_id",
+                    (_APP, _OTHERS, user_id, *ids)).fetchall():
+                out[r["conversation_id"]] = "app" if r["app"] else "others" if r["others"] else ""
+        if thread_id:
+            r = conn.execute("SELECT MAX(message LIKE ?) AS app, MAX(message LIKE ?) AS others FROM thread_messages "
+                             "WHERE user_id = ? AND thread_id = ?", (_APP, _OTHERS, user_id, thread_id)).fetchone()
+            out["live"] = "app" if r and r["app"] else "others" if r and r["others"] else ""
+    return out
+
+
 def _snippet(text: str, terms: Sequence[str]) -> str:
     low = text.casefold()
     at = min((i for i in (low.find(t.casefold()) for t in terms) if i >= 0), default=0)
