@@ -12,7 +12,8 @@ its answer is kept for :data:`KEEP_SECONDS`. The caller gets, in time:
 
 Held calls and ``ask_dana`` return on their own at ``CONNECTOR_HOLD_SECONDS`` (25), inside the
 deadline. Kept in memory: a restart forgets the answers of calls still running (their record
-stays). At most :data:`MAX_KEPT` answers per app.
+stays). At most :data:`MAX_KEPT` answers per app. A call that ends while every connected app is
+paused (core/connector/state.py) keeps no answer: its action_id is then unknown.
 """
 
 import asyncio
@@ -22,6 +23,8 @@ import uuid
 from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Dict, Optional, Set
+
+from core.connector import state
 
 PREFIX = "call-"
 KEEP_SECONDS = 600.0
@@ -57,6 +60,8 @@ def _keep(app_id: str, task: "asyncio.Task[Optional[Dict[str, Any]]]") -> str:
 
     def ended(_: Any) -> None:
         slow.ended_at = time.monotonic()
+        if state.paused():  # every app was paused while it ran: its answer is not kept for anyone to ask for
+            _kept.pop(action_id, None)
     task.add_done_callback(ended)
     return action_id
 

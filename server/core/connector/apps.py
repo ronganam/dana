@@ -6,14 +6,15 @@ Each app has a kind, chosen when it is made and never changed (a token never mov
 between doors): ``local``, served on the main listener's ``/mcp``, or ``cloud``,
 served only on the connector listener (core/connector/door.py). Its own token (a
 ``user_tokens`` row labelled ``mcp``, or ``mcp-cloud`` for a cloud app, made with
-``users.insert_token``, stored hashed, shown once; core/auth.py lets a local app's
-token open only ``/mcp`` and a cloud app's nothing on the main listener), the user's
+``users.insert_token``, stored hashed, shown once; the token is an app's because this
+table names it, never because of its label: core/auth.py lets a local app's token open
+only ``/mcp`` and a cloud app's nothing on the main listener), the user's
 add-ons it may see, a level (``read``: read tools only;
 ``act``: changes too), the ``acts_outside`` tools it may run without asking
 (``allowed``), a state (``on`` | ``paused``) and an optional expiry. A paused or
 expired app, one whose token or user is gone, and every app while all are paused
 (core/connector/state.py), is no app at all for ``/mcp`` (:func:`for_token`,
-:func:`cloud_for_token`: 401 like a wrong token).
+and the connector listener's check of :func:`by_token`: 401 like a wrong token).
 
 A cloud app, while its sign-in is a static key, keeps three rules whatever a client
 sends (:func:`create`, :func:`update`): it always has an end date (default
@@ -239,17 +240,15 @@ def for_token(user: User, token_id: Optional[str], kind: str = LOCAL) -> Optiona
     return app if app is not None and app.kind == kind and app.usable else None
 
 
-def cloud_for_token(token_id: str) -> Optional[Tuple[App, User]]:
-    """The usable cloud app whose token is ``token_id`` and its user (None: anything else). The lookup
-    runs whatever ``token_id`` is ("" included), so a wrong token costs what a right one does."""
+def by_token(token_id: str) -> Optional[App]:
+    """The app whose token is ``token_id``, whoever's and in whatever state (None: no app has it): one
+    indexed lookup. What a token is comes from this row, never from the token's label (core/auth.py)."""
+    if not token_id:
+        return None
     with get_db_connection() as conn:
         # scoped: by the token's id, which only its own user's token resolves to (core/connector/door.py)
-        row = conn.execute("SELECT * FROM connected_apps WHERE token_id = ?", (token_id or "",)).fetchone()
-    app = _app(row) if row else None
-    user = users.get(app.user_id) if app is not None else None
-    if app is None or user is None or app.kind != CLOUD or not app.usable:
-        return None
-    return app, user
+        row = conn.execute("SELECT * FROM connected_apps WHERE token_id = ?", (token_id,)).fetchone()
+    return _app(row) if row else None
 
 
 def tools(app: App, user: User) -> List[Any]:

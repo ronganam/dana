@@ -33,6 +33,7 @@ app's (paused, expired, unknown) with 401, as a wrong token.
 import asyncio
 import json
 import logging
+import math
 from typing import Any, Dict, Optional, Tuple, Union
 
 from aiohttp import web
@@ -99,6 +100,17 @@ def _one(user: User, app: apps.App) -> Dict[str, Any]:
 
 # --- MCP -----------------------------------------------------------------------------------
 
+def _no_constant(name: str) -> Any:
+    raise ValueError(f"{name} is not JSON")
+
+
+def _finite(text: str) -> float:
+    value = float(text)
+    if not math.isfinite(value):  # 1e999999
+        raise ValueError("a number too large for JSON")
+    return value
+
+
 def _too_deep(value: Any, limit: int = MAX_DEPTH) -> bool:
     """``value`` (parsed JSON) nests lists and objects more than ``limit`` deep (walked without recursion)."""
     stack = [(value, 1)]
@@ -140,7 +152,7 @@ async def serve(request: web.Request, app: apps.App, user: User, client: str, *,
     if raw is None:
         return 413, protocol.error(None, protocol.INVALID_REQUEST, "The request is too large"), {}
     try:
-        message = json.loads(raw)
+        message = json.loads(raw, parse_constant=_no_constant, parse_float=_finite)  # NaN, Infinity: not JSON
         deep = _too_deep(message)
     except (ValueError, RecursionError):  # RecursionError: JSON nested deeper than Python parses
         message, deep = None, True
@@ -171,6 +183,8 @@ async def mcp_api(request: web.Request) -> web.StreamResponse:
     if app is None:
         return web.json_response(UNAUTHORIZED, status=401)
     status, body, headers = await serve(request, app, user, ratelimit.client_key(request))
+    if state.paused():  # every app was paused while it ran: what it did stays done, its answer is not given
+        return web.json_response(UNAUTHORIZED, status=401)
     if body is None:
         return web.Response(status=status, headers=headers)
     return web.json_response(body, status=status, headers=headers)
