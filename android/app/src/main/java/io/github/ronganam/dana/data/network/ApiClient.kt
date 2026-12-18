@@ -45,6 +45,32 @@ class TapRefusedException(val reason: String) : Exception("The answer's button w
     }
 }
 
+/**
+ * The server refused an answer to a connected app's request (`POST /api/assistant/approve`, server
+ * docs/connector.md, "Approve only on the card"): [reason] `read_first` (409: the card did not say
+ * it showed it whole: an app built before the rule), `card_only` (403: from the watch or the car)
+ * or `not_offered` (403: more steps for an app's run). Nothing ran and the prompt still waits
+ * (more steps: it can still be ended); [sentence] is the server's, said as it is.
+ */
+class AnswerRefusedException(val reason: String, val sentence: String) : Exception(sentence) {
+    companion object {
+        const val READ_FIRST = "read_first"
+        const val CARD_ONLY = "card_only"
+        const val NOT_OFFERED = "not_offered"
+        val REASONS = setOf(READ_FIRST, CARD_ONLY, NOT_OFFERED)
+
+        /** The refusal in the answer [code] / [body] (`{error, message}`), null for anything else. */
+        fun of(code: Int, body: String): AnswerRefusedException? {
+            if (code != 409 && code != 403) return null
+            val json = HttpResult(code, body).json()
+            val reason = json.text("error").orEmpty()
+            if (reason !in REASONS) return null
+            val sentence = json.text("message").orEmpty().ifBlank { json.text("detail").orEmpty() }
+            return AnswerRefusedException(reason, sentence)
+        }
+    }
+}
+
 /** One HTTP answer read whole: its status and body text. */
 data class HttpResult(val code: Int, val body: String) {
     val ok: Boolean get() = code in 200..299

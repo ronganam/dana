@@ -101,6 +101,7 @@ class WearMessageListenerService : WearableListenerService() {
         const val BUSY_TEXT = "Dana is still answering the last request. Try again when she's done."
         const val UNREACHABLE_TEXT = "Your phone couldn't reach Dana. Try again."
         const val LOST_TEXT = "Dana didn't get that. Try again."
+        const val CARD_ONLY_TEXT = "A connected app asks for this: open it in Dana on your phone and read it all to answer it."
 
         /**
          * The voice turn in flight, for the whole process: Play services
@@ -136,8 +137,13 @@ class WearMessageListenerService : WearableListenerService() {
         )
     }
 
+    /**
+     * The pick the run waits for; a connected app's names the app ([WearSelection.asker]): it is picked only on
+     * its card on the phone (the server refuses a pick of it from the watch too: `card_only`).
+     */
     private fun selectionFor(sel: SelectionRequest) =
-        WearSelection(prompt = clamp(sel.prompt, MAX_OPTION_CHARS * 2), multiple = sel.multiple, options = clampOptions(sel.options))
+        WearSelection(prompt = clamp(sel.prompt, MAX_OPTION_CHARS * 2), multiple = sel.multiple, options = clampOptions(sel.options),
+            asker = clamp(sel.asker, MAX_OPTION_CHARS))
 
     private val job = SupervisorJob()
     private val scope = CoroutineScope(Dispatchers.IO + job)
@@ -324,6 +330,9 @@ class WearMessageListenerService : WearableListenerService() {
         } catch (e: io.github.ronganam.dana.data.network.SessionBusyException) {
             // Another device's request is still running in the shared thread.
             return WearReply(status = "completed", response = BUSY_TEXT)
+        } catch (e: io.github.ronganam.dana.data.network.AnswerRefusedException) {
+            // A connected app's request answered from the watch (an older watch, a stale prompt): the server's sentence.
+            return WearReply(status = "completed", response = e.sentence.ifBlank { CARD_ONLY_TEXT })
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {

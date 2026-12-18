@@ -183,7 +183,23 @@ fun AssistantScreen(
 
                 pendingSelection?.let { selection ->
                     item(key = "selection") {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (selection.phoneOnly) {
+                            // A connected app's pick: made only on its card on the phone, as its approve (Cancel works here).
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                ApprovalCard(
+                                    title = selection.prompt.ifBlank { stringResource(R.string.choose_an_option) },
+                                    body = selection.options.joinToString("\n") { it.label.ifBlank { it.value } },
+                                    note = stringResource(R.string.waiting_app_pick, selection.asker)
+                                )
+                                TextButton(stringResource(R.string.cancel), onClick = { viewModel.submitSelection(emptyList()) })
+                                TonalButton(stringResource(R.string.open_on_phone), onClick = {
+                                    coroutineScope.launch {
+                                        val ok = PhoneHandoff.openThread(context, currentSession)
+                                        Toast.makeText(context, if (ok) R.string.opened_on_phone else R.string.phone_not_reachable, Toast.LENGTH_SHORT).show()
+                                    }
+                                })
+                            }
+                        } else Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
                                 selection.prompt.ifBlank { stringResource(R.string.choose_an_option) },
                                 style = DanaType.Title.copy(textDirection = TextDirection.Content), color = DanaWear.Ink,

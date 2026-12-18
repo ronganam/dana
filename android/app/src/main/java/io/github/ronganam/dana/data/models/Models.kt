@@ -191,8 +191,16 @@ data class SelectionOption(
 data class SelectionRequest(
     val prompt: String,
     val options: List<SelectionOption>,
-    val multiple: Boolean = false
-)
+    val multiple: Boolean = false,
+    /**
+     * The connected app it was asked for (server `asker`; "" for Dana's own): picked only on its
+     * card, which shows it whole ([io.github.ronganam.dana.data.chat.ApprovalReading.Picked]),
+     * never from the watch or the car (server docs/connector.md, "Picks and more steps").
+     */
+    val asker: String = ""
+) {
+    val byApp: Boolean get() = asker.isNotBlank()
+}
 
 /**
  * The agent ran out of iteration budget mid-task. The user decides whether to

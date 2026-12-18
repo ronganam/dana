@@ -4,6 +4,9 @@ import io.github.ronganam.dana.data.chat.ApprovalReading
 import io.github.ronganam.dana.data.chat.ApprovalReading.Drawn
 import io.github.ronganam.dana.data.chat.approvalView
 import io.github.ronganam.dana.data.models.ApprovalWords
+import io.github.ronganam.dana.data.models.SelectionOption
+import io.github.ronganam.dana.data.models.SelectionRequest
+import io.github.ronganam.dana.data.network.AnswerRefusedException
 import io.github.ronganam.dana.data.network.ChatApi
 import io.github.ronganam.dana.data.network.RunAction
 import kotlinx.serialization.json.boolean
@@ -46,6 +49,48 @@ class ReadProofTest {
         assertFalse("read" in ChatApi.actBody(approve.copy(action = "deny"), read))
     }
 
+    private val pick = SelectionRequest("Which list?", listOf(SelectionOption("Groceries", "g"), SelectionOption("Hardware", "h")), asker = "Claude")
+
+    @Test fun aPicksProofComesOnlyFromACardThatDrewItWhole() {
+        assertNotNull(ApprovalReading.Picked.of(pick, listOf(1)))
+        // An empty pick is a cancel: no proof (it needs none). An option not there, twice, or two in a single pick: none.
+        assertNull(ApprovalReading.Picked.of(pick, emptyList()))
+        assertNull(ApprovalReading.Picked.of(pick, listOf(2)))
+        assertNull(ApprovalReading.Picked.of(pick, listOf(-1)))
+        assertNull(ApprovalReading.Picked.of(pick, listOf(0, 1)))
+        assertNotNull(ApprovalReading.Picked.of(pick.copy(multiple = true), listOf(0, 1)))
+        assertNull(ApprovalReading.Picked.of(pick.copy(multiple = true), listOf(1, 1)))
+        // A card that drew fewer options than the pick has (the TV's panel) makes none, whatever was picked.
+        assertNull(ApprovalReading.Picked.of(pick, listOf(0), drawn = 1))
+    }
+
+    @Test fun onlyAPickWithItsOwnProofSaysRead() {
+        val picked = ApprovalReading.Picked.of(pick, listOf(1))!!
+        val select = RunAction("watch-1", "select", device = "phone", selection = listOf(1))
+        val body = ChatApi.actBody(select, picked)
+        assertTrue(body.getValue("read").jsonPrimitive.boolean)
+        assertEquals("select", body.getValue("action").jsonPrimitive.content)
+        assertFalse("read" in ChatApi.actBody(select, null))
+        // The proof of one pick says nothing of another, of a cancel, or of an approve; an approve's says nothing of a pick.
+        assertFalse("read" in ChatApi.actBody(select.copy(selection = listOf(0)), picked))
+        assertFalse("read" in ChatApi.actBody(select.copy(selection = emptyList()), picked))
+        assertFalse("read" in ChatApi.actBody(select.copy(action = "approve", selection = null), picked))
+        assertFalse("read" in ChatApi.actBody(select.copy(action = "extend_iterations", selection = null), picked))
+        val read = ApprovalReading.Read.of(long, Drawn(), measured = true, opened = true)!!
+        assertFalse("read" in ChatApi.actBody(select, read))
+    }
+
+    @Test fun theServersRefusalsAreSaidInItsWords() {
+        val readFirst = AnswerRefusedException.of(409, """{"error": "read_first", "message": "Open this request in Dana and read all of it before you approve it.", "detail": "x"}""")
+        assertEquals(AnswerRefusedException.READ_FIRST, readFirst?.reason)
+        assertEquals("Open this request in Dana and read all of it before you approve it.", readFirst?.sentence)
+        assertEquals(AnswerRefusedException.CARD_ONLY, AnswerRefusedException.of(403, """{"error": "card_only", "message": "A connected app asks for this."}""")?.reason)
+        assertEquals(AnswerRefusedException.NOT_OFFERED, AnswerRefusedException.of(403, """{"error": "not_offered", "message": "No more steps."}""")?.reason)
+        // A busy session's 409 and other errors stay what they were.
+        assertNull(AnswerRefusedException.of(409, """{"error": "session_busy", "active_run": {"run_id": "r1"}}"""))
+        assertNull(AnswerRefusedException.of(500, """{"error": "card_only"}"""))
+    }
+
     /** The app's own sources (every flavor), tests left out. */
     private fun sources(): List<File> = File("src").listFiles().orEmpty()
         .filter { it.isDirectory && !it.name.startsWith("test") }
@@ -59,7 +104,11 @@ class ReadProofTest {
         val allowed = setOf("ToolCards.kt", "TvApprovalReading.kt")
         val makers = files.filter { f -> Regex("""Read\.of\(""").containsMatchIn(f.readText()) }.map { it.name }.toSet()
         assertEquals(allowed, makers)
-        // Nothing writes the field by hand: only Read.into does.
+        // A pick's proof: made by the pick cards only (the chat's, the overlay's and the incoming-call card's
+        // SelectionCard, the TV's SelectionRows), nowhere else (not the watch bridge, the car, a notification).
+        val pickMakers = files.filter { f -> Regex("""Picked\.of\(""").containsMatchIn(f.readText()) }.map { it.name }.toSet()
+        assertEquals(setOf("SelectionCard.kt", "TvAssistantOverlay.kt"), pickMakers)
+        // Nothing writes the field by hand: only Proof.into does.
         val byHand = files.filter { f -> Regex("""put\(\s*"read"""").containsMatchIn(f.readText()) }.map { it.name }
         assertEquals(emptyList<String>(), byHand)
         // The screens that are not the card answer a held call with its no only.
