@@ -74,9 +74,31 @@ async def search(user: User, query: str, section: Optional[str] = None) -> Dict[
     live = await asyncio.to_thread(thread_archive.search_live, user.id, thread.THREAD_ID, q, MAX_LIVE)
     picked = [m for m in archived if m["conversation_id"] not in shown][:MAX_MESSAGES] or archived[:MAX_MESSAGES // 2]
     out["messages"] = [_message(m, "thread") for m in live] + [_message(m, "archive") for m in picked]
+    # Whose words each conversation read: Dana's summaries and replies there may repeat them (as_text frames them).
+    whose = await asyncio.to_thread(thread_archive.carried, user.id,
+                                    [c["id"] for c in convs] + [m["conversation_id"] for m in picked],
+                                    thread.THREAD_ID if live else "")
+    for c in out["conversations"]:
+        c["read"] = whose.get(c["id"], "")
+    for m in out["messages"]:
+        m["read"] = whose.get(m["conversation_id"] if m["where"] == "archive" else "live", "")
     hits = await asyncio.to_thread(global_search.search, user, q, MAX_ITEMS)
     out["items"] = [{"kind": h.get("kind", ""), "id": h.get("id", ""), "title": h.get("title", ""),
                      "subtitle": h.get("subtitle", "")} for h in hits]
+    return out
+
+
+def _framed_lines(head: str, lines: List[Any]) -> List[str]:
+    """``lines`` (``(whose, line)``: ``app`` or ``others``) of past conversations that read others' words, framed
+    as such: Dana's summaries and replies there may repeat them (docs/connector.md, "Whose words")."""
+    out = []
+    for whose in ("app", "others"):
+        picked = [line for w, line in lines if w == whose]
+        if not picked:
+            continue
+        source = ("past conversations that read words written by the connected app named there, not by the user"
+                  if whose == "app" else "past conversations that read words other people wrote")
+        out.append(f"{head}:\n" + untrusted(source, escape_markdown("\n".join(picked))))
     return out
 
 
@@ -102,16 +124,27 @@ def as_text(user: User, found: Dict[str, Any]) -> str:
         blocks.append(escape_markdown("\n".join(["Older saved notes:",
                                                  *[f"- {r['key']}: {r['value']}" for r in found["older_notes"]]])))
     if found["conversations"]:
-        blocks.append(escape_markdown("\n".join(
-            ["Past conversations (summaries):",
-             *[f"- {_when(c['ts'])} [conversation {c['id']}]: {c['summary']}" for c in found["conversations"]]])))
+        plain = [c for c in found["conversations"] if not c.get("read")]
+        if plain:
+            blocks.append(escape_markdown("\n".join(
+                ["Past conversations (summaries):",
+                 *[f"- {_when(c['ts'])} [conversation {c['id']}]: {c['summary']}" for c in plain]])))
+        blocks += _framed_lines("Past conversations (summaries) that read words others wrote",
+                                [(c.get("read"), f"- {_when(c['ts'])} [conversation {c['id']}]: {c['summary']}")
+                                 for c in found["conversations"] if c.get("read")])
     if found["messages"]:
-        lines = ["Messages from your conversations with " + owner + ":"]
+        lines, framed = ["Messages from your conversations with " + owner + ":"], []
         for m in found["messages"]:
             who = owner if m["role"] == "user" else "Dana"
             where = f" [conversation {m['conversation_id']}]" if m["where"] == "archive" else ""
-            lines.append(f"- {_when(m['ts'])}, {who}: “{m['snippet']}”{where}")
-        blocks.append(escape_markdown("\n".join(lines)))
+            line = f"- {_when(m['ts'])}, {who}: “{m['snippet']}”{where}"
+            if m.get("read"):
+                framed.append((m["read"], line))
+            else:
+                lines.append(line)
+        if len(lines) > 1:
+            blocks.append(escape_markdown("\n".join(lines)))
+        blocks += _framed_lines("Messages from conversations with " + owner + " that read words others wrote", framed)
     if found["items"]:
         lines = [f"- {i['kind']}: {i['title']}" + (f" — {i['subtitle']}" if i["subtitle"] else "")
                  for i in found["items"]]
