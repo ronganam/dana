@@ -185,9 +185,12 @@ async def serve(request: web.Request, app: apps.App, user: User, client: str, *,
     except (ValueError, RecursionError):  # RecursionError: JSON nested deeper than Python parses
         message, unfit = None, "not JSON"
     else:
-        if len(raw) > SMALL_BODY and not (isinstance(message, dict) and message.get("method") == "tools/call"):
-            return 413, protocol.error(None, protocol.INVALID_REQUEST, "The request is too large for its method"), {}
+        # Before the size for its method: where the machine's stack lets Python parse a very deep body, it is
+        # still a parse error, on every machine the same answer.
         unfit = _unfit(message)
+        if not unfit and len(raw) > SMALL_BODY and not (isinstance(message, dict)
+                                                        and message.get("method") == "tools/call"):
+            return 413, protocol.error(None, protocol.INVALID_REQUEST, "The request is too large for its method"), {}
     if unfit:
         logger.info(f"POST /mcp from connected app {app.id}: a body that does not parse ({unfit})")
         return 400, protocol.error(None, protocol.PARSE_ERROR, "Parse error"), {}
