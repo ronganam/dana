@@ -362,7 +362,7 @@ Where the code settles what the rules above leave open:
 - `POST /api/jobs/{id}/answer` takes `selected` as option indices or labels.
 - Now: an open choice is a card whose primary is "Open job" (its options as facts); at most 5 job cards.
 - The nudge is a `notify` message (`data.open` `/jobs/<id>`, tag `job-<id>`); the web push opens a `notify`'s
-  `data.open` when it is a safe Dana path (`webpush.dana_path`: starts with one `/`, no scheme).
+  `data.open` when it is a safe Dana path (`webpush.dana_path`: `same_origin.local_path`, no `:` before its query).
 - The web page: opening a job anew (a link, Now's "Answer", a push) starts it over even when it is on screen
   (the question's box focused); a dropped stream of a running job is followed again after 1, 2, 4 s, then the
   job is read every 15 s (`DanaJobsCore.followDelay`); a deleted job opened from "What Dana did" goes back to

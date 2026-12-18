@@ -204,10 +204,8 @@ def _request_identity(request: web.Request) -> Tuple[Optional[Identity], bool]:
 
 
 def _safe_next(target: str) -> str:
-    """Only allow same-origin relative redirects."""
-    if target.startswith("/") and not target.startswith("//") and "\\" not in target:
-        return target
-    return "/"
+    """``target`` when it is a path on this server (``same_origin.local_path``: the one rule), else ``/``."""
+    return same_origin.local_path(target) or "/"
 
 
 def request_user(request: web.Request) -> User:

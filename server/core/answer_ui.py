@@ -40,7 +40,7 @@ import threading
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
-from core import clock, server_settings, user_locale
+from core import clock, same_origin, server_settings, user_locale
 from core.runs import current_run
 
 logger = logging.getLogger(__name__)
@@ -530,8 +530,7 @@ def _path(value: Any, where: str) -> str:
     """A Dana path to open ("" for none): ``/money``, ``/chat/<id>``; never a web address."""
     if value is None or value == "":
         return ""
-    if (not isinstance(value, str) or len(value) > MAX_PATH or not value.startswith("/") or value.startswith("//")
-            or "://" in value or "\\" in value or any(c.isspace() for c in value)):
+    if not same_origin.local_path(value, MAX_PATH) or "://" in value:
         raise ShowRefused(f"{where} must be a Dana path such as /money (no web addresses)")
     return value
 

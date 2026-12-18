@@ -292,6 +292,47 @@ async def main() -> None:
               and "Set-Cookie" not in bad.headers and evil_next.headers.get("Location") == "/",
               (r.status, dict(r.headers), bad.status, none.status, evil_next.headers.get("Location")))
 
+        # --- Where a sign-in sends the browser on (the fourth review, finding 2) ------------------------------
+        # _safe_next checked the string before yarl dropped a tab, CR or LF: next=/<TAB>/evil.example left as
+        # Location: //evil.example. Every target a caller gives now passes same_origin.local_path, the one rule.
+        offsite = ["%2F%09%2Fevil.example", "/%09/evil.example", "%2F%0A%2Fevil.example", "%2F%0D%2Fevil.example",
+                   "%2F%09%09%2Fevil.example", "%2F%20%2Fevil.example", "%2F%00%2Fevil.example", "/%5Cevil.example",
+                   "%2F%5C%2Fevil.example", "%5C%5Cevil.example", "//evil.example", "%2F%2Fevil.example",
+                   "///evil.example", "https://evil.example/", "HtTpS://evil.example/", "javascript:alert(1)",
+                   "JaVaScRiPt:alert(1)", "//robin@evil.example", "evil.example", "%2F%0B%2Fevil.example",
+                   "%2F%0C%2Fevil.example", "%2F%7F%2Fevil.example", "%2F%C2%A0%2Fevil.example",
+                   "%2F%E2%80%8B%2Fevil.example", "%2F%E2%80%A8%2Fevil.example", "/..//evil.example",
+                   "/%2e%2e//evil.example", "/./%2Fevil.example", "/a/" + "b" * 3000]
+        kept = {"/dashboard": "/dashboard", "%2Fdashboard%3Fzoom%3D98": "/dashboard?zoom=98",
+                "%2F%252F%2Fevil.example": "/%2F/evil.example", "/%E3%80%82evil.example": "/%E3%80%82evil.example",
+                "/%EF%BC%8F%EF%BC%8Fevil.example": "/%EF%BC%8F%EF%BC%8Fevil.example",
+                "/chat/abc%3Ax": "/chat/abc:x", "/x%3Fnext%3D%2F%2Fevil.example": "/x?next=//evil.example", "/%2F/evil.example": "/"}
+        bearer = {"Authorization": f"Bearer {tablet_token}"}
+        went = {}
+        for target in offsite + list(kept):
+            r = await c.get(f"/login/device?next={target}", allow_redirects=False, headers=bearer)
+            went[target] = (r.status, r.headers.get("Location"))
+        wrong = {t: w for t, w in went.items() if w != (302, "/" if t in offsite else kept[t])}
+        check("/login/device: every next that could leave the server (a tab, CR, LF, NUL, DEL, Unicode spaces, "
+              "backslashes, //, schemes in any case, user info, dot segments, too long) sends the browser to /; "
+              "a path on the server, percent-encoded slashes and Unicode dots and slashes included, is kept",
+              not wrong, wrong)
+        form = {}
+        for target in ("/\t/evil.example", "/\n/evil.example", "/\r/evil.example", "/\\evil.example",
+                       "/\u3000/evil.example", "/dashboard"):
+            r = await c.post("/login", data={"token": TOKEN, "next": target}, allow_redirects=False,
+                             headers={"Origin": mine, "Sec-Fetch-Site": "same-origin"})
+            form[target] = (r.status, r.headers.get("Location"))
+        check("…and POST /login's form the same (the reviewer's next=\"/<TAB>/evil.example\")",
+              form == {**{t: (302, "/") for t in form if t != "/dashboard"}, "/dashboard": (302, "/dashboard")},
+              form)
+        table = {"/": "/", "/money": "/money", "/jobs/12?tab=log#x": "/jobs/12?tab=log#x", "": None, "money": None,
+                 "/\t/x": None, "/a\\b": None, "//x": None, "/x/../y": None, "/x/%2E/y": None, "/x\u00a0": None,
+                 "/x\u200b": None, "/x\ufeff": None, "/שלום": "/שלום", None: None, 7: None, "/" + "a" * 2048: None}
+        got = {repr(k): same_origin.local_path(k) for k in table}
+        check("same_origin.local_path: the table of paths kept and refused",
+              got == {repr(k): v for k, v in table.items()}, got)
+
         # --- Local development's credential-less admin and DNS rebinding (third review, finding 1) ------------
         # A page at http://evil.example:PORT whose name now resolves to 127.0.0.1: same-origin with itself, so
         # Origin equals Host and a GET's answer is readable by the page.
