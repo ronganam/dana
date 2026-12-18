@@ -39,11 +39,13 @@ Claude (claude.ai and its apps) calls a connector from Anthropic's servers, so a
        service: unix:/run/dana/connector/door.sock
        originRequest:
          connectTimeout: 10s
-         keepAliveTimeout: 5s       # under Dana's 10 s wait between requests, so cloudflared never reuses a connection Dana just closed
+         keepAliveTimeout: 5s       # required: under Dana's 10 s idle wait, so cloudflared always closes an idle connection first
      - service: http_status:404
    ```
 
-   A dashboard-managed tunnel (`cloudflared tunnel run --token …`): the same public hostname with the service `unix:/run/dana/connector/door.sock`, and nothing else on that tunnel.
+   A dashboard-managed tunnel (`cloudflared tunnel run --token …`): the same public hostname with the service `unix:/run/dana/connector/door.sock`, and nothing else on that tunnel; and in that public hostname's **Additional application settings → Connection**, **Keep Alive Timeout** `5s` and **Connect Timeout** `10s` (the same `originRequest` fields; the dashboard's default keep-alive is 90 s, which is wrong here). cloudflared logs the configuration it received at start ("Updated to new configuration"): check that it carries `"keepAliveTimeout":"5s"`.
+
+   **Why 5 s.** cloudflared keeps idle connections to Dana in a pool and sends a later request on one; Go's HTTP client does not resend a POST on a connection the server closed under it, so that call fails (a 502 to Claude). Dana never closes an idle connection itself before its idle wait, 10 seconds (`door.HEAD_SECONDS`, which is also the deadline for a request's headers once its first byte came: the two cannot differ, because aiohttp's parser does not say whether it holds the start of a request), and a connection that reached its 100 requests or 5 minutes is only marked: its next answer says `Connection: close`, which cloudflared obeys. So with cloudflared's `keepAliveTimeout` under 10 s it always closes an idle connection first, and no call is ever sent on a connection Dana closed. 5 s leaves room for the last bytes of a large answer to drain to cloudflared after Dana wrote them. Above 10 s (the dashboard's 90 s default included), an idle pooled connection Dana closed at 10 s can still be picked for a call: rare, but that call fails.
 2. **At the edge** (the zone's rules), on that hostname:
    - a WAF custom rule that **blocks every source outside Anthropic's ranges**: `(http.host eq "connect.example.com" and not ip.src in {160.79.104.0/21 153.61.216.0/21})` → Block. No Access (sign-in) policy: Claude cannot sign in to one.
    - optionally, a **Transform Rule** (Modify Request Header) for the same hostname that **sets** `X-Dana-Edge-Secret` to the value of `CONNECTOR_EDGE_SECRET` (`openssl rand -hex 32`). Set, never add: the edge's value replaces one a client sent.
@@ -58,7 +60,7 @@ Claude (claude.ai and its apps) calls a connector from Anthropic's servers, so a
    ```
 
    No port, no Service, no Ingress, nothing published: the tunnel needs none. `CONNECTOR_TRUSTED_PROXIES`, `CONNECTOR_HOST` and the TLS settings are refused with a socket (its peer is the tunnel client).
-4. **Timeouts on every hop.** Dana answers every call within `CONNECTOR_DEADLINE_SECONDS` (30; a held call answers at `CONNECTOR_HOLD_SECONDS`, 25, inside it), plus up to 10 seconds to read a body. Every hop between Claude and the listener must wait longer than that with a margin, and Cloudflare's edge ends a proxied request at 100 seconds: so each hop's request (response) timeout is **at least 45 seconds and under 100**. `cloudflared` has no response timeout of its own (it waits for Dana); its `connectTimeout` and `keepAliveTimeout` are the ones above. A hop that cuts sooner loses the very answer that carries a slow call's `action_id`, while Dana carries on. Raising `CONNECTOR_DEADLINE_SECONDS` (at most 90) means raising every hop with it.
+4. **Timeouts on every hop.** Dana answers every call within `CONNECTOR_DEADLINE_SECONDS` (30; a held call answers at `CONNECTOR_HOLD_SECONDS`, 25, inside it), plus up to 10 seconds to read a body. Every hop between Claude and the listener must wait longer than that with a margin, and Cloudflare's edge ends a proxied request at 100 seconds: so each hop's request (response) timeout is **at least 45 seconds and under 100**. `cloudflared` has no response timeout of its own (it waits for Dana); its `connectTimeout` and `keepAliveTimeout` are the ones above. In order, every hop's timeout sits between the door's deadline and the client's: Dana's deadline (30 s, plus 10 s for a body) < cloudflared (none: it waits) < Cloudflare's edge (100 s) < Claude's own wait; a hop you add (a gateway, a load balancer) goes in that order too, at least 45 s and under 100. A hop that cuts sooner loses the very answer that carries a slow call's `action_id`, while Dana carries on. Raising `CONNECTOR_DEADLINE_SECONDS` (at most 90) means raising every hop with it.
 
 **Kubernetes: what the pod must have.**
 
@@ -125,7 +127,7 @@ No third party in the path, but the home address is in DNS and a flood reaches D
 
    No client header: the socket's peer is the client, so the source address must arrive unchanged (Docker's published ports keep it for outside traffic; a NAT or proxy that rewrites it makes every request 404). Publish `8443:8443`.
 
-Dana bounds a slow sender itself here: a TLS handshake must finish within 10 seconds, every request's line and headers within 10 seconds of their first byte (`door.HEAD_SECONDS`; between requests a connection waits as long, idle or not), a body within 10 seconds, and a connection serves at most 100 requests and lives at most 5 minutes. What it cannot do is shed a flood before Python sees it: every connection still costs a TLS handshake. With a firewall that admits only Anthropic's ranges that is a small population; without one, use (A).
+Dana bounds a slow sender itself here: a TLS handshake must finish within 10 seconds, every request's line and headers within 10 seconds of their first byte (`door.HEAD_SECONDS`; between requests a connection waits as long, idle or not), a body within 10 seconds, and a connection serves at most 100 requests and is retired after 5 minutes (its next answer says `Connection: close`; an idle connection is closed only by the 10-second idle wait). What it cannot do is shed a flood before Python sees it: every connection still costs a TLS handshake. With a firewall that admits only Anthropic's ranges that is a small population; without one, use (A).
 
 ### The checklist
 
