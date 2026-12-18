@@ -11,10 +11,9 @@ A value that does not parse trusts no one (and says so in the log).
 
 - :func:`client`: who is asking, for counting wrong codes and for the record: from a trusted peer, the last
   ``X-Forwarded-For`` entry (the address that proxy saw), else the peer's address.
-- :func:`https`: the browser used HTTPS. The socket's own TLS; else, from a trusted peer, ``X-Forwarded-Proto``'s
-  first value (the client-facing hop of a chain); else ``PUBLIC_URL``'s scheme when the request addressed
-  ``PUBLIC_URL``'s host. The one answer for the session cookie's ``Secure`` flag, the same-origin scheme check
-  (core/same_origin.py) and the older tablet's sign-in exception (core/auth.py).
+- :func:`https`: the browser used HTTPS (the session cookie's ``Secure`` flag, the same-origin scheme check:
+  core/same_origin.py); :func:`plain_http`: it certainly did not (the older tablet's sign-in exception,
+  core/auth.py). The rule, as a table, is :func:`https`'s docstring.
 """
 
 import ipaddress
@@ -100,21 +99,76 @@ def client(request: web.BaseRequest) -> str:
     return str(found)[:64] if found is not None else peer[:64]
 
 
-def https(request: web.BaseRequest) -> bool:
-    """The browser used HTTPS to reach Dana (see the module's docstring for the order)."""
+def _says(request: web.BaseRequest) -> Optional[bool]:
+    """What the request itself proves about the browser's scheme: True for this socket's TLS, a trusted proxy's
+    ``X-Forwarded-Proto`` first value (``https`` or not), None when neither says."""
     if request.secure:
         return True
     if trusted(request):
         proto = request.headers.get("X-Forwarded-Proto", "").split(",")[0].strip().lower()
         if proto:
             return proto == "https"
+    return None
+
+
+def _public_https_host(request: web.BaseRequest) -> bool:
+    """``PUBLIC_URL`` is https and the request's ``Host`` is its host and port exactly (no port: that scheme's
+    default), as a tunnel forwards the browser's ``Host``. A name with another port (``dana.example.com:8080``,
+    split DNS to Dana's own port) is not it."""
     configured = public_url.configured()
-    if configured:
-        try:
-            url = URL(configured)
-            host = (request.headers.get("Host") or "").strip().lower()
-            asked = URL(f"http://{host}").host if host else None
-        except ValueError:
-            return False
-        return url.scheme == "https" and bool(url.host) and asked == url.host.lower()
-    return False
+    if not configured:
+        return False
+    try:
+        url = URL(configured)
+        host = (request.headers.get("Host") or "").strip().lower()
+        asked = URL(f"https://{host}") if host else None
+    except ValueError:
+        return False
+    return (url.scheme == "https" and bool(url.host) and asked is not None
+            and asked.host == url.host.lower() and asked.port == url.port)
+
+
+def _loopback(request: web.BaseRequest) -> bool:
+    found = address(request.remote or "")
+    return found is not None and found.is_loopback
+
+
+def https(request: web.BaseRequest) -> bool:
+    """The browser used HTTPS to reach Dana: the answer for the session cookie's ``Secure`` flag and the
+    same-origin scheme check. First row that matches:
+
+    =====================================================================  =========  ===========================
+    The request                                                            ``https``  :func:`plain_http`
+    =====================================================================  =========  ===========================
+    this socket's TLS                                                      yes        no
+    a trusted proxy's ``X-Forwarded-Proto`` (its first value)              its value  not ``https``
+    (Caddy, Traefik, nginx, Envoy)
+    no such header (or from an untrusted peer), ``PUBLIC_URL`` https,      yes        no
+    ``Host`` its host and port, the peer loopback: a tunnel client on
+    this machine that says nothing (cloudflared, Tailscale serve)
+    …the same from a peer that is not loopback: a tunnel in another        no         no (in doubt)
+    container, or a browser on the LAN on split DNS to Dana on port 80
+    anything else: another ``Host`` (an address, ``…:8080``, another       no         yes
+    name), or no https ``PUBLIC_URL``: plain HTTP straight to Dana
+    =====================================================================  =========  ===========================
+
+    The fourth row cannot be told apart from the request alone: a tunnel in another container and a browser on
+    the LAN that reached Dana's port 80 by the public name look the same (no TLS, no header, the public
+    ``Host``, a private peer). The cookie takes the working side there (no ``Secure``: a ``Secure`` cookie over
+    plain HTTP breaks sign-in, a plain one over HTTPS still works), the older tablet's plain-HTTP sign-in
+    exception the safe side (never granted in doubt). A tunnel that should count as HTTPS there sets
+    ``X-Forwarded-Proto`` or runs on loopback. A browser on this machine that reached Dana by the public name
+    with no port (a hosts file pointing it here, Dana on port 80) is read as the third row."""
+    said = _says(request)
+    if said is not None:
+        return said
+    return _public_https_host(request) and _loopback(request)
+
+
+def plain_http(request: web.BaseRequest) -> bool:
+    """The browser certainly reached Dana over plain HTTP (the table in :func:`https`): the older tablet's
+    sign-in exception applies only then, never in doubt."""
+    said = _says(request)
+    if said is not None:
+        return not said
+    return not _public_https_host(request)
