@@ -73,7 +73,7 @@ from typing import Awaitable, Callable, Optional, Tuple
 from aiohttp import web
 from yarl import URL
 
-from core import devices, ratelimit, same_origin, setup, users
+from core import devices, proxies, ratelimit, same_origin, setup, users
 from core.access import CAPABILITIES
 from core.devices import Device, PairingError
 from core.users import Identity, User
@@ -322,7 +322,8 @@ WEBVIEW_KINDS = devices.ROLE_KINDS
 
 
 def _secure(request: web.BaseRequest) -> bool:
-    return request.secure or request.headers.get("X-Forwarded-Proto", "").strip().lower() == "https"
+    """The browser used HTTPS (core/proxies.py ``https``: the one answer)."""
+    return proxies.https(request)
 
 
 def legacy_webview_login(request: web.BaseRequest) -> bool:
@@ -404,7 +405,7 @@ def set_session_cookie(request: web.Request, response: web.StreamResponse, token
         max_age=SESSION_MAX_AGE,
         httponly=True,
         samesite="Lax",
-        secure=request.secure or request.headers.get("X-Forwarded-Proto") == "https",
+        secure=proxies.https(request),
         path="/",
     )
 

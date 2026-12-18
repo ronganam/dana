@@ -20,24 +20,75 @@
 
 Dana refuses a browser's request that changes something unless it comes from Dana's own page (`docs/access.md`, "Security rules"). A browser on HTTPS says so itself (`Sec-Fetch-Site`); on plain HTTP (a LAN address) it sends no such header, and Dana compares the page's `Origin` with the `Host` the request arrived with. So the proxy must **keep `Host`**, or `PUBLIC_URL` must name the address browsers use (`https://dana.example.com`): otherwise every button of the web UI on such a page is refused (403 `cross_origin`), and the log line of each refusal says to set one of them.
 
-- **Caddy** keeps `Host` and sets `X-Forwarded-Proto`: `dana.example.com { reverse_proxy 127.0.0.1:8080 }`.
-- **Traefik** keeps `Host` (`passHostHeader`, on by default).
-- **nginx** does not: `proxy_pass` sends the upstream's address as `Host` unless told otherwise. With the WebSocket upgrade (voice) and streamed answers (SSE) unbuffered:
+What Dana needs from any proxy, and why:
+
+- **`Host` kept** (above), or `PUBLIC_URL` set.
+- **`X-Forwarded-For` set to the browser's address**, one value or the browser's last. Dana counts wrong pairing and setup codes per client (`core/ratelimit.py`): without it every browser is the proxy's address, and ten wrong codes from anyone stop code sign-in for everyone for ten minutes. Dana believes the header only from a peer in `TRUSTED_PROXIES` (`docs/configuration.md`; unset: loopback and the private ranges, where a proxy on the same machine, in Compose's network or in a cluster connects from) and reads only its last entry (`core/proxies.py`). Reached without a proxy (a LAN address), set `TRUSTED_PROXIES=none`; behind a proxy on a public address, name it.
+- **`X-Forwarded-Proto`**: the browser used HTTPS. Dana then marks the session cookie `Secure`, compares the scheme of a browser's `Origin`, and refuses the older tablet's plain-HTTP sign-in shape (`core/proxies.py` `https`: the socket's TLS, else a trusted proxy's header, its first value, else `PUBLIC_URL`'s scheme when the request addressed `PUBLIC_URL`'s host).
+- **WebSocket upgrades** (voice, `/api/assistant/realtime`) and **streamed answers unbuffered** (SSE: a chat's stream and the dashboards' send a heartbeat every 5 seconds).
+- **Bodies up to 300 MB** (an app's APK at `/api/app/upload`; files on knowledge entries up to 60 MB, call recordings).
+- **Timeouts**: a request's answer can stream for as long as a chat runs and a voice WebSocket stays open while you talk: no read timeout under an hour; an upload of 300 MB on a slow line needs minutes to be read.
+- **A certificate** for the name browsers use (the apps reach the same address).
+
+The three below do all of that as written; set `PUBLIC_URL=https://dana.example.com` as well (the pairing QR code and the Google sign-in use it).
+
+- **Caddy** keeps `Host`, sets `X-Forwarded-For` (the browser's address: a client's own value is replaced), `X-Forwarded-Proto` and `X-Forwarded-Host`, passes WebSocket upgrades, flushes `text/event-stream` at once, has no body limit and no timeouts by default, and gets a certificate itself (Let's Encrypt for a public name, ports 80 and 443 reachable; `tls internal` for a name only your LAN knows, its root installed on your devices):
+
+  ```caddy
+  dana.example.com {
+      reverse_proxy 127.0.0.1:8080
+  }
+  ```
+
+- **Traefik** keeps `Host` (`passHostHeader`, on by default), sets `X-Forwarded-For` (a client's own `X-Forwarded-*` are removed unless you list it in `forwardedHeaders.trustedIPs`), `X-Forwarded-Proto` and `X-Forwarded-Host`, passes WebSocket upgrades and flushes `text/event-stream` at once. Its entry point reads a request for at most 60 seconds by default (`respondingTimeouts.readTimeout`, Traefik 3): raise it for large uploads. A certificate from a resolver:
+
+  ```yaml
+  # static configuration
+  entryPoints:
+    websecure:
+      address: ":443"
+      transport:
+        respondingTimeouts: {readTimeout: 600s}   # a 300 MB upload on a slow line
+  certificatesResolvers:
+    letsencrypt:
+      acme: {email: admin@example.com, storage: /data/acme.json, tlsChallenge: {}}
+  # dynamic configuration
+  http:
+    routers:
+      dana: {rule: "Host(`dana.example.com`)", entryPoints: [websecure], service: dana, tls: {certResolver: letsencrypt}}
+    services:
+      dana: {loadBalancer: {servers: [{url: "http://127.0.0.1:8080"}]}}
+  ```
+
+- **nginx** keeps nothing by itself: `proxy_pass` sends the upstream's address as `Host`, no `X-Forwarded-*`, buffers answers, takes bodies up to 1 MB and closes a quiet upstream after 60 seconds. All of that set here:
 
   ```nginx
   map $http_upgrade $connection_upgrade { default upgrade; '' close; }
   server {
-      listen 443 ssl;
+      listen 80;
       server_name dana.example.com;
+      return 301 https://$host$request_uri;
+  }
+  server {
+      listen 443 ssl;
+      http2 on;
+      server_name dana.example.com;
+      ssl_certificate     /etc/letsencrypt/live/dana.example.com/fullchain.pem;   # certbot, or your own
+      ssl_certificate_key /etc/letsencrypt/live/dana.example.com/privkey.pem;
+      client_max_body_size 300m;                   # uploads (an app's APK)
       location / {
           proxy_pass http://127.0.0.1:8080;
-          proxy_set_header Host $host;                 # required: Dana compares Origin with it
-          proxy_set_header X-Forwarded-Proto $scheme;  # the session cookie is Secure behind HTTPS
+          proxy_set_header Host $host;                       # required: Dana compares Origin with it
+          proxy_set_header X-Forwarded-For $remote_addr;     # each browser counted on its own (one value)
+          proxy_set_header X-Forwarded-Proto $scheme;        # the session cookie is Secure behind HTTPS
+          proxy_set_header X-Forwarded-Host $host;
           proxy_http_version 1.1;
-          proxy_set_header Upgrade $http_upgrade;
+          proxy_set_header Upgrade $http_upgrade;            # voice (WebSocket)
           proxy_set_header Connection $connection_upgrade;
-          proxy_buffering off;                         # streamed answers (SSE)
-          proxy_read_timeout 1h;
+          proxy_buffering off;                               # streamed answers (SSE)
+          proxy_request_buffering off;                       # an upload streams through
+          proxy_read_timeout 1h;                             # a long stream, a voice call
+          proxy_send_timeout 1h;
       }
   }
   ```

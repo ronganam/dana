@@ -7,8 +7,8 @@ A :class:`FailureLimit` counts failures in a sliding window, per client
 (:func:`client_key`) and for the whole server: past either limit every
 attempt is refused until the window has moved on, the right one included. A
 success does not reset the count. The overall limit bounds guessing from many
-addresses (or forged ``X-Forwarded-For`` values on a server reached without a
-proxy) at the cost of pausing that one action for everybody for a while.
+addresses (or ``X-Forwarded-For`` values a client sends from a peer Dana trusts as
+a proxy: core/proxies.py) at the cost of pausing that one action for everybody for a while.
 
 Both are keyed by a value the caller chooses (an address, or an ``X-Forwarded-For`` entry), so
 neither grows without bound: a client's entry goes once its failures leave the window (on the
@@ -23,18 +23,15 @@ from typing import Callable, Deque, Dict, Optional
 
 from aiohttp import web
 
+from core import proxies
+
 Clock = Callable[[], float]
 
 
 def client_key(request: web.Request) -> str:
-    """Who is asking, for counting: the last ``X-Forwarded-For`` entry (the
-    address the nearest proxy saw) when there is one, else the peer address."""
-    forwarded = request.headers.get("X-Forwarded-For", "")
-    if forwarded.strip():
-        last = forwarded.split(",")[-1].strip()
-        if last:
-            return last[:64]
-    return request.remote or "unknown"
+    """Who is asking, for counting (core/proxies.py ``client``): the client a trusted proxy names in
+    ``X-Forwarded-For``, else the peer's address. The header is never believed from another peer."""
+    return proxies.client(request)
 
 
 class FailureLimit:

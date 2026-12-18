@@ -300,8 +300,11 @@ model in [`SECURITY.md`](../../SECURITY.md). Tests: `bin/test test_security`
   browser sends it (`same-site` and `cross-site` are refused); without it,
   no `Origin`, or one whose host and port are the request's `Host` (kept by
   the proxy in front: nginx's `proxy_pass` rewrites it unless told to keep
-  it, `operations.md`, "Behind a reverse proxy") or `PUBLIC_URL`'s, and its scheme too when the socket
-  itself is TLS (`X-Forwarded-*` are not believed; `Origin: null` is
+  it, `operations.md`, "Behind a reverse proxy") or `PUBLIC_URL`'s, and its scheme too when the browser
+  used HTTPS (`proxies.https`: the socket's TLS, a trusted proxy's
+  `X-Forwarded-Proto`, or `PUBLIC_URL`'s scheme for its own host; the same
+  answer sets the cookie's `Secure` flag and closes the older tablet's
+  exception below; `X-Forwarded-Host` is never believed; `Origin: null` is
   foreign). Refused: 403 `{"error": "cross_origin", detail}` and one line in
   the log. A request with neither header passes: a client that is not a
   browser holds the cookie itself, and no browser can send a cross-origin

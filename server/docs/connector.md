@@ -16,7 +16,7 @@ A connected app is one other app's access for one user (never called a "connecti
 | `allowed` | `acts_outside` tools (connector names) the user lets this app run without asking; always empty for a cloud app (setting it is refused with a sentence) |
 | `state` | `on` or `paused` |
 | `expires_at` | optional for a local app; a cloud app always has one: the end of the day 90 days on by default, at most 180 days on (clearing it is refused), and the user is told a week before |
-| `last_used_at`, `last_client` | when and from which address it last called (`ratelimit.client_key`) |
+| `last_used_at`, `last_client` | when and from which address it last called (`ratelimit.client_key`: a trusted proxy's `X-Forwarded-For`, else the peer; `core/proxies.py`) |
 
 `/mcp` answers a token of no usable app (paused, expired, its user gone, every app paused by the switch, a cloud app's token at the main listener or a local one at the connector listener, or a valid token of another kind) with 401 and the same body as a wrong token (`{"error": "Unauthorized"}`): a refusal says nothing about why. Turning an add-on off for a user takes it out of their apps (a trigger on `connections`), and the app's `allowed` loses that add-on's tools the next time it is changed. Deleting an app revokes its token at once and ends its open held calls as expired.
 
