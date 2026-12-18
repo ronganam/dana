@@ -225,8 +225,8 @@ class Tool:
     shortcut: ConfirmRule = False
     shortcut_prep: bool = False
     shortcut_describe: Optional[Callable[[Optional[User], Dict[str, Any]], str]] = None
-    # Offered in realtime voice too when its addon is (False: chat only).
-    realtime: bool = True
+    # Offered in realtime voice: True / False; None: as its addon is (Tool.in_voice).
+    realtime: Optional[bool] = None
     # Its face on the connector (core/connector/); None: no connected app sees it.
     connector: Optional[Connector] = None
     # The calls that matter enough to ask in any turn that carries others' words, earlier ones included
@@ -235,6 +235,11 @@ class Tool:
     # Which arguments are free text and where each is kept ({"arg": "table.column"}; "" kept nowhere; "untrusted"
     # read back as others' words); None: not said (core/addons/marks.py, docs/writing-an-addon.md).
     stores: Optional[Mapping[str, str]] = None
+
+    @property
+    def in_voice(self) -> bool:
+        """Offered in realtime voice: its own ``realtime`` when said, else its addon's."""
+        return self.realtime if self.realtime is not None else bool(get_addon(self.addon).realtime)
 
     @property
     def addons(self) -> Tuple[str, ...]:
@@ -358,9 +363,10 @@ class Addon:
             addons: ``/api/google/connect``); clients offer it as a button.
         connect_label: That button's words ("Connect Telegram"); empty: the
             Google sign-in's.
-        realtime: False keeps the addon's tools out of realtime voice calls,
-            which have no Approve card and no rule for untrusted content
-            (``gmail``): there they are neither offered nor run.
+        realtime: False keeps the addon's tools out of realtime voice calls
+            (``gmail``: mail is read best on a screen): there they are neither
+            offered nor run, but those marked ``@addon.tool(realtime=True)``
+            (its sends, which voice hands to the chat for approval).
         icon: Its icon on the Addons page: a Lucide icon name (``"house"``).
         features: What it adds for the user, a short line each in plain words
             ("Turn lights and devices on and off"); empty: the first line of
@@ -607,7 +613,7 @@ class Addon:
              shortcut: ConfirmRule = False, shortcut_prep: bool = False,
              shortcut_describe: Optional[Callable[[Optional[User], Dict[str, Any]], str]] = None,
              connector: Optional[Connector] = None, wary: ConfirmRule = False,
-             realtime: bool = True, stores: Optional[Mapping[str, str]] = None) -> Callable[[F], F]:
+             realtime: Optional[bool] = None, stores: Optional[Mapping[str, str]] = None) -> Callable[[F], F]:
         """Register a function as a tool of this addon. The function's first
         parameter is ``conn`` (the user's connection), never in the schema.
 
@@ -665,8 +671,11 @@ class Addon:
                 function of the call's arguments (``call_ha_service``: a lock, the alarm, a garage door, a
                 script). Such a call also asks in a turn that reads others' words now, like ``acts_outside``.
 
-            realtime: False keeps this tool out of realtime voice calls (chat only), as ``Addon(realtime=False)``
-                does for a whole add-on (WhatsApp's sends: a voice call never sends a message).
+            realtime: False keeps this tool out of realtime voice calls (chat only); True offers it there even
+                when its add-on is chat only (``Addon(realtime=False)``); None (the default): as its add-on. A
+                message's send is offered in voice in every add-on (Gmail's, Telegram's, WhatsApp's): the voice
+                gate never runs it and hands the request to the chat, where the user approves it on the card
+                (docs/agent-actions.md, "Realtime voice").
             stores: For a tool that changes something: which arguments are free text and where each is kept,
                 ``{"note": "plants.note"}`` (``"table.column"``, several separated by commas; ``""``: kept
                 nowhere, a message sent or a name looked up; ``"untrusted"``: kept outside Dana where every tool
@@ -699,7 +708,8 @@ class Addon:
                               needs=needs_t, available=available, untrusted_result=bool(untrusted_result),
                               describe=describe, shortcut=shortcut, shortcut_prep=bool(shortcut_prep),
                               shortcut_describe=shortcut_describe, connector=connector, wary=wary,
-                              realtime=bool(realtime), stores=dict(stores) if stores is not None else None)
+                              realtime=None if realtime is None else bool(realtime),
+                              stores=dict(stores) if stores is not None else None)
             if existing is not None:
                 self.tools[self.tools.index(existing)] = registered
                 logger.info(f"Replaced tool: {tool_name} ({self.name})")
@@ -717,7 +727,7 @@ class Addon:
     def add_tool(self, name: str, func: Callable[..., Any], *, description: str, parameters: Mapping[str, Any],
                  confirm: ConfirmRule = False, acts_outside: bool = False, untrusted_result: bool = False,
                  available: Optional[AvailabilityRule] = None, describe: Optional[DescribeRule] = None,
-                 realtime: bool = True, stores: Optional[Mapping[str, str]] = None) -> Tool:
+                 realtime: Optional[bool] = None, stores: Optional[Mapping[str, str]] = None) -> Tool:
         """Register a tool whose JSON schema is given instead of read from a signature
         (one known only at run time: an MCP server's; one a signature can't describe:
         essentials' ``show``). ``func(conn, **arguments)`` (async or not); ``parameters``:
@@ -739,7 +749,8 @@ class Addon:
         schema = {"type": "function", "function": {"name": name, "description": description, "parameters": params}}
         registered = Tool(name=name, addon=self.name, func=func, schema=schema, is_write=bool(confirm or acts_outside),
                           confirm=confirm, acts_outside=bool(acts_outside), needs=(), available=available,
-                          untrusted_result=bool(untrusted_result), describe=describe, realtime=bool(realtime),
+                          untrusted_result=bool(untrusted_result), describe=describe,
+                          realtime=None if realtime is None else bool(realtime),
                           stores=dict(stores) if stores is not None else None)
         if existing is not None:
             self.tools[self.tools.index(existing)] = registered

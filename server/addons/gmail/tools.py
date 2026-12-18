@@ -334,7 +334,7 @@ def _describe_reply_to_email(user: Optional[User], a: Dict[str, Any]) -> Approva
                     facts=[("Subject", reply.subject), ("Cc", content.show_all(reply.cc, limit=len(reply.cc)))])
 
 
-@addon.tool(stores={"subject": "", "body": "", "to": "", "cc": "", "bcc": ""}, is_write=True, confirm=True, describe=_describe_send_email)
+@addon.tool(stores={"subject": "", "body": "", "to": "", "cc": "", "bcc": ""}, is_write=True, confirm=True, describe=_describe_send_email, realtime=True)
 @_guarded("sending the email")
 async def send_email(conn: Connection, to: str, subject: str, body: str, cc: Optional[str] = None,
                      bcc: Optional[str] = None) -> str:
@@ -363,7 +363,7 @@ def _reply(conn: Connection, message_id: str, body: str, reply_all: bool) -> Tup
     return message, svc.users().messages().send(userId=ME, body=compose.body_for(message)).execute()
 
 
-@addon.tool(stores={"body": ""}, is_write=True, confirm=True, describe=_describe_reply_to_email)
+@addon.tool(stores={"body": ""}, is_write=True, confirm=True, describe=_describe_reply_to_email, realtime=True)
 @_guarded("sending the reply")
 async def reply_to_email(conn: Connection, message_id: str, body: str, reply_all: bool = False) -> str:
     """Reply to an email the user received, in the same conversation (the subject and the threading

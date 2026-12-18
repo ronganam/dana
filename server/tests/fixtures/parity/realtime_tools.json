@@ -2530,6 +2530,39 @@
   },
   {
     "type": "function",
+    "name": "send_whatsapp_message",
+    "description": "Send a WhatsApp text message to a chat by contact/group name or chat ID. To pass along something someone else sent (a file, photo, voice note or their message), use forward_whatsapp_message instead of describing it in text. IMPORTANT: The 'text' parameter must contain the user's exact original phrasing. Do not rephrase, formalize, translate, or add greetings/closings — send exactly what the user wrote unless they explicitly ask you to rewrite it. The chat_id can be: - An existing contact/group name from your WhatsApp (e.g. 'John', 'ענבל', 'Family') — auto-resolved. - A properly formatted chat ID (e.g. '15550100301@c.us') — use this for new/newly-validated numbers. WhatsApp chat IDs ALWAYS include a suffix: '@c.us' for individuals, '@g.us' for groups. Bare phone numbers like '0500000302' are NOT valid chat IDs. If you only have a bare phone number (not in your contacts/chats yet): 1. First call check_whatsapp_number(phone) to validate it and get the chat ID. 2. Then pass the returned chat ID (e.g. '15550100302@c.us') here. The tool supports bilingual matching (Hebrew <-> English translations/transliterations, e.g. 'ענבל' matches 'Inbal Cohen'), nicknames, and partial searches. When a name matches multiple contacts, the tool automatically prefers the most recently active one. If the name query is still ambiguous after recency filtering, it returns all candidates so you can ask the user to clarify.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "chat_id": {
+          "type": "string",
+          "description": "The WhatsApp chat ID (with @c.us/@g.us suffix), contact name, or group name."
+        },
+        "text": {
+          "type": "string",
+          "description": "The text message content to send."
+        },
+        "reply_to": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional id of the message to reply to, as shown (`id: ...`) by read_chat_messages / get_latest_messages (e.g. 'false_11111111111@c.us_AAAAAAAAAAAAAAAAAAAA')."
+        }
+      },
+      "required": [
+        "chat_id",
+        "text"
+      ]
+    }
+  },
+  {
+    "type": "function",
     "name": "check_whatsapp_number",
     "description": "Check if a phone number is registered on WhatsApp and get its chat ID. Use this FIRST when you need to send a message to a bare phone number (not yet in your chats/contacts). The returned chat ID (in the format 'XXXXXXXXX@c.us') can then be passed directly to send_whatsapp_message.",
     "parameters": {
@@ -2542,6 +2575,143 @@
       },
       "required": [
         "phone"
+      ]
+    }
+  },
+  {
+    "type": "function",
+    "name": "send_whatsapp_file",
+    "description": "Send a file to a WhatsApp chat: a file Dana holds (a call recording, a file on a project entry, an image sent in chat) or one at a public http(s) URL. The user approves it with the file's name and size shown. A file someone sent on WhatsApp: pass it along with forward_whatsapp_message instead (the `id: ...` read_chat_messages shows). The chat_id can be: - An existing contact/group name from your WhatsApp — auto-resolved. - A properly formatted chat ID (e.g. '15550100301@c.us') — use for new/newly-validated numbers. WhatsApp chat IDs ALWAYS include a suffix: '@c.us' for individuals, '@g.us' for groups. Bare phone numbers are NOT valid chat IDs.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "chat_id": {
+          "type": "string",
+          "description": "The WhatsApp chat ID (with @c.us/@g.us suffix), contact name, or group name."
+        },
+        "file": {
+          "type": "string",
+          "description": "What to send: 'call:<call id>' (a call recording, from list_recent_calls / search_calls), 'file:<file id>' (a file on a project entry, from get_knowledge_item), 'image:<name>' or an /api/images/ link (an image sent in chat), or a public http(s) URL."
+        },
+        "caption": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional text sent with the file."
+        },
+        "filename": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The name it shows in the chat; default the file's own name."
+        },
+        "mimetype": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The MIME type; default the file's own (guessed from the name for a URL)."
+        }
+      },
+      "required": [
+        "chat_id",
+        "file"
+      ]
+    }
+  },
+  {
+    "type": "function",
+    "name": "forward_whatsapp_message",
+    "description": "Forward a WhatsApp message to another chat exactly as it is: a file (PDF, document), photo, video, voice note or text that someone sent. Use this whenever the user asks to send / pass along / forward something they received; nothing is downloaded and no URL is needed. First read the source chat (read_chat_messages or get_latest_messages) and take the message's id from its `id: ...`; never make one up. To forward several messages (e.g. a file and the text around it), call this once per message.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "chat_id": {
+          "type": "string",
+          "description": "Where to forward it: chat ID (with @c.us/@g.us suffix), contact name, or group name."
+        },
+        "message_id": {
+          "type": "string",
+          "description": "The full id of the message to forward, exactly as shown (e.g. 'false_15550101234@c.us_3EB0C0FFEE')."
+        },
+        "what": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A few words on what is being forwarded, shown to the user on the approval card (e.g. \"Ori's price quote PDF\")."
+        }
+      },
+      "required": [
+        "chat_id",
+        "message_id"
+      ]
+    }
+  },
+  {
+    "type": "function",
+    "name": "edit_whatsapp_message",
+    "description": "Edit a WhatsApp text message previously sent. IMPORTANT: The 'new_text' parameter must contain the user's exact original phrasing. Do not rephrase, formalize, or translate — send exactly what the user wrote unless they explicitly ask you to rewrite it.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "chat_id": {
+          "type": "string",
+          "description": "The WhatsApp chat ID (e.g. '15550100301@c.us') or contact/group name (e.g. 'John', 'ORA')."
+        },
+        "message_id": {
+          "type": "string",
+          "description": "The id of your own message to edit, as shown (`id: ...`) by read_chat_messages / get_latest_messages (e.g. 'true_15550100301@c.us_3EB01234567890')."
+        },
+        "new_text": {
+          "type": "string",
+          "description": "The new text content for the message."
+        }
+      },
+      "required": [
+        "chat_id",
+        "message_id",
+        "new_text"
+      ]
+    }
+  },
+  {
+    "type": "function",
+    "name": "delete_whatsapp_message",
+    "description": "Delete (revoke) a sent message from a WhatsApp chat.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "chat_id": {
+          "type": "string",
+          "description": "The WhatsApp chat ID (e.g. '15550100301@c.us') or contact/group name (e.g. 'John', 'ORA')."
+        },
+        "message_id": {
+          "type": "string",
+          "description": "The id of your own message to delete, as shown (`id: ...`) by read_chat_messages / get_latest_messages (e.g. 'true_15550100301@c.us_3EB01234567890')."
+        }
+      },
+      "required": [
+        "chat_id",
+        "message_id"
       ]
     }
   },
