@@ -118,8 +118,8 @@ def settle_run(user: User, app_id: str, tool: str, outcome: str, result_chars: i
                            "AND outcome = 'held' ORDER BY at DESC LIMIT 1", (user.id, app_id, str(tool)[:80])).fetchone()
         if row is None:
             return 0
-        conn.execute("UPDATE connector_calls SET outcome = ?, result_chars = ? WHERE id = ?",
-                     (outcome, int(result_chars), row["id"]))
+        conn.execute("UPDATE connector_calls SET outcome = ?, result_chars = ? WHERE id = ? AND user_id = ?",
+                     (outcome, int(result_chars), row["id"], user.id))
         conn.commit()
     return 1
 
