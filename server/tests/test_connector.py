@@ -1291,6 +1291,7 @@ async def test_attacks(c: TestClient) -> None:
     robin_app = next(a for a in apps.list_for(ROBIN))
     with scope.acting_for(ROBIN, robin_app.id):
         inherited = (scope.app_of_run(ROBIN, "main"), scope.app_of_run(GAL, "main"), scope.current_app(GAL))
+        picks_name = (scope.asker_now(ROBIN), scope.asker_now(GAL))
         with scope.runs_in(GAL, "main"):
             gal_work = registry.acting_for()
         with scope.runs_in(ROBIN, "main"):
@@ -1299,6 +1300,8 @@ async def test_attacks(c: TestClient) -> None:
           inherited == (robin_app.id, None, None) and gal_work is None
           and robin_work is not None and robin_work.app_id == robin_app.id and robin_work.user_id == ROBIN.id,
           (inherited, gal_work, robin_work))
+    check("a pick asked in an app's work names the app (selection_required's asker), never another user's",
+          picks_name == (robin_app.name, "") and scope.asker_now(ROBIN) == "", picks_name)
 
     # 14. A schema that refers to itself neither recurses to a server error nor lets a deep value through.
     loop = {"type": "object", "properties": {"x": {"$ref": "#/$defs/a"}}, "required": ["x"],

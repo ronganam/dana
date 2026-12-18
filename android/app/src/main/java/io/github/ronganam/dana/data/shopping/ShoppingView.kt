@@ -223,9 +223,10 @@ object ShoppingView {
 
     // ---------- the editor ----------
 
-    data class Draft(val itemId: String, val name: String, val quantity: String, val note: String, val category: String)
+    /** The item being edited; [addedByApp]: the connected app that wrote some of its text (said quietly in the editor). */
+    data class Draft(val itemId: String, val name: String, val quantity: String, val note: String, val category: String, val addedByApp: String? = null)
 
-    fun draft(item: ShoppingItem) = Draft(item.id, item.name, item.quantity, item.note, item.category)
+    fun draft(item: ShoppingItem) = Draft(item.id, item.name, item.quantity, item.note, item.category, item.addedByApp)
 
     /** Plain numbers (and empty) get the − / + stepper; free text ("1 kg") doesn't. */
     fun isCount(q: String): Boolean = q.isBlank() || q.trim().all { it.isDigit() }

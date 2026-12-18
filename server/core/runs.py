@@ -47,7 +47,8 @@ so a client can attach at any time, replay what it missed and keep following:
                                                       the turn started with such text (a chat
                                                       opened from a call, a notification or a
                                                       transaction; a forwarded message)
-    selection_required {prompt, options, multiple}
+    selection_required {prompt, options, multiple, asker?}  asker: the connected app it was asked for
+                                                      (picked only on its card: docs/connector.md)
     iterations_exceeded{iteration, max_iterations, summary}
     cancelled          {}
     ignored            {text, message_seq, reason}    a spoken message not meant for Dana

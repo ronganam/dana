@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import io.github.ronganam.dana.ui.components.AddedByApp
 import io.github.ronganam.dana.data.shopping.Aisle
 import io.github.ronganam.dana.data.shopping.ListPerson
 import io.github.ronganam.dana.data.shopping.ShoppingText
@@ -584,7 +585,11 @@ fun EditorContent(
 ) {
     Column(modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Edit item", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            Column(Modifier.weight(1f)) {
+                Text("Edit item", style = MaterialTheme.typography.titleLarge)
+                // A connected app wrote some of it: said quietly (server docs/connector.md, "Whose words").
+                draft.addedByApp?.let { AddedByApp(it) }
+            }
             Button(onClick = onDone) { Text("Done") }
         }
         Field("Name") {

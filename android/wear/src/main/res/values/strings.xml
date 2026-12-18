@@ -213,6 +213,7 @@
     <string name="waiting_nothing">Nothing waiting on you.</string>
     <string name="waiting_cut">Too long for the watch — approve on your phone.</string>
     <string name="waiting_app">%1$s asks — read it all and approve it on your phone.</string>
+    <string name="waiting_app_pick">%1$s asks you to pick — open it on your phone to read it all and choose.</string>
     <string name="waiting_sending">Sending…</string>
     <string name="waiting_no_answer">No answer from phone.</string>
     <plurals name="need_you_count">

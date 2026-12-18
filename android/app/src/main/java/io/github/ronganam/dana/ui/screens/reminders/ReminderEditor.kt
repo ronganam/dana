@@ -59,6 +59,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.ui.draw.clip
+import io.github.ronganam.dana.ui.components.AddedByApp
 import io.github.ronganam.dana.ui.components.MetaLabel
 import io.github.ronganam.dana.ui.components.Rule
 import io.github.ronganam.dana.ui.components.friendlyDateTime
@@ -194,6 +195,8 @@ fun ReminderEditor(
             imeAction = ImeAction.Default,
             modifier = Modifier.padding(top = 4.dp, start = 6.dp)
         )
+        // A connected app wrote some of it: one quiet line (server docs/connector.md, "Whose words").
+        AddedByApp(task.addedByApp, Modifier.padding(top = 6.dp, start = 6.dp))
 
         // The page's verbs: Done (the one filled button) and Snooze (tonal); Delete and Ask Dana are in ⋯.
         Row(Modifier.padding(top = 16.dp, start = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

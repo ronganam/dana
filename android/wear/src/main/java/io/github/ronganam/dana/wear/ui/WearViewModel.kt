@@ -73,8 +73,12 @@ data class WearSelectionOption(
 data class WearSelectionRequest(
     val prompt: String,
     val options: List<WearSelectionOption>,
-    val multiple: Boolean = false
-)
+    val multiple: Boolean = false,
+    /** The connected app it was asked for: picked only on its card on the phone (Cancel and Open on phone here). */
+    val asker: String = ""
+) {
+    val phoneOnly: Boolean get() = asker.isNotBlank()
+}
 
 /** A run that hit its step limit and is waiting on the user's decision. */
 data class WearPendingExtension(
@@ -764,7 +768,8 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
             _pendingSelection.value = WearSelectionRequest(
                 prompt = sel.prompt ?: str(R.string.choose_an_option),
                 options = sel.options.map { WearSelectionOption(label = it.label, value = it.value) },
-                multiple = sel.multiple
+                multiple = sel.multiple,
+                asker = sel.asker
             )
         } ?: run {
             if (reply.status != null) _pendingSelection.value = null
@@ -813,8 +818,10 @@ class WearViewModel(app: Application) : AndroidViewModel(app), MessageClient.OnM
         sendAction(WearRunAction(sessionId, "decline_iterations", conversation = WatchConversationRules.wire(sessionId)))
     }
 
+    /** A pick ([indices]); an empty one cancels, which works for any pick. A connected app's is picked only on the phone. */
     fun submitSelection(indices: List<Int>) {
         val request = _pendingSelection.value ?: return
+        if (request.phoneOnly && indices.isNotEmpty()) return
         _pendingSelection.value = null
         _statusText.value = str(R.string.status_submitting)
         awaitingReply = true

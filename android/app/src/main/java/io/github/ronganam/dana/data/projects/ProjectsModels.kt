@@ -83,7 +83,9 @@ data class Entry(
     val files: List<EntryFile> = emptyList(),
     val sharedBy: String? = null,
     val access: String? = null,
-    val createdAt: String? = null
+    val createdAt: String? = null,
+    /** The connected app that wrote some of its text (server `added_by_app`; null for the user's own). */
+    val addedByApp: String? = null
 )
 
 data class ProjectTask(val id: String, val title: String, val status: String) {
